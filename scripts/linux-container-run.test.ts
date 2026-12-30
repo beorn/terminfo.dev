@@ -94,13 +94,14 @@ function launchArgs(
 
 // @failure Ghostty's forced --title silently disables OSC 2 and its OSC 7 public-title fallback.
 // Execute the production descriptor's argument construction; no terminal or container starts here.
-it.each(["ghostty", "wezterm"])(
+it.each(["ghostty", "wezterm", "alacritty"])(
   "records %s's production launch settings without suppressing application titles",
   (app) => {
     const args = launchArgs(app)
     expect(args.length).toBeGreaterThan(0)
     expect(args.some((arg) => arg === "--title" || arg.startsWith("--title="))).toBe(false)
     if (app === "wezterm") expect(args.slice(-2)).toEqual(["--config", "log_unknown_escape_sequences=true"])
+    if (app === "alacritty") expect(args[0]).toBe("-vv")
   },
 )
 

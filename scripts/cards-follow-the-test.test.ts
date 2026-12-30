@@ -213,11 +213,241 @@ describe("a card claims what its run compared", () => {
     expect(words).not.toContain("Send Escape")
   })
 
+  // The conditions as the tests store them; the replies and states are shortened (#34529).
+  const said = (id: string, status: Status, expected: string, more: Readonly<Record<string, unknown>> = {}) =>
+    runSentence(
+      { ...judged(id, status, expected, ["x"]), received: { words: "", ...((more.received as object) ?? {}) } },
+      id,
+      (more.kind as string) ?? "term",
+      (more.stored as string) ?? "",
+      expected,
+    ).received?.words
+  const flags = "Acknowledged flags include mask 24"
+  const key = "OS XTEST ctrl+i arrives as CSI 105;5u after CSI > 1 u and a plain-a delivery control"
+  const shifted = "OS XTEST ctrl+shift+d arrives as CSI 100:68;6u after CSI > 5 u and a plain-a delivery control"
+  const reset = (name: string) =>
+    `sgr.selective-reset.${name}: measured setup attributes clear on Y and unrelated attributes remain set`
+  const after = (set: object) =>
+    JSON.stringify({ before: { bold: true, italic: true }, after: { bg: { r: 1 }, bold: false, dim: false, ...set } })
+  const marks = "Each target feed appends exactly one prompt start at its observed screen position"
+  const kept = (first: object[], second: object[]) =>
+    JSON.stringify({ before: [], first, secondBefore: first, second, cell: "X" })
+  const mark = { startCol: 0, startRow: 0, type: "prompt" }
+  const ends =
+    "Each target feed appends exactly one command-end with its exact raw status and preserves earlier history"
+  const lib = { kind: "lib" }
+
+  it.each<[string, Status, string, string, Readonly<Record<string, unknown>>?]>([
+    [
+      "modes.decsclm",
+      "supported",
+      "Only mode 4 shows intermediate motion while scrolling nine lines",
+      "With mode 4 on, the text scrolls smoothly",
+    ],
+    [
+      "modes.decsclm",
+      "unsupported",
+      "Only mode 4 shows intermediate motion while scrolling nine lines",
+      "The text jumps, with the mode on just as without it",
+    ],
+    [
+      "modes.synchronized-output",
+      "unsupported",
+      "The new paint stays hidden until release",
+      "The text appears before synchronized output is turned off",
+    ],
+    [
+      "extensions.kitty-keyboard.report-text",
+      "unsupported",
+      flags,
+      "The multiplexer answers that flags 8 and 16 are off",
+      { kind: "mux", received: { code: "ESC [ ?1 u" } },
+    ],
+    [
+      "extensions.kitty-keyboard.report-text",
+      "unsupported",
+      flags,
+      "The multiplexer answers that flag 8 is on, but flag 16 is off",
+      { kind: "mux", received: { code: "ESC [ ?9 u" } },
+    ],
+    [
+      "extensions.kitty-keyboard.report-text",
+      "unsupported",
+      flags,
+      "The library answers that flag 16 is on, but flag 8 is off",
+      { ...lib, received: { code: "ESC [ ?17 u" } },
+    ],
+    [
+      "extensions.kitty-keyboard.disambiguate",
+      "unsupported",
+      key,
+      "Ctrl+I arrives as a tab",
+      { stored: JSON.stringify({ flags: 1, report: "\t" }) },
+    ],
+    [
+      "extensions.kitty-keyboard.disambiguate",
+      "unsupported",
+      key,
+      "Ctrl+I arrives in xterm’s older form",
+      { stored: JSON.stringify({ flags: 1, report: "\x1b[27;5;105~" }) },
+    ],
+    [
+      "extensions.kitty-keyboard.report-alternate",
+      "unsupported",
+      shifted,
+      "Ctrl+Shift+D arrives without its shifted form",
+      { stored: JSON.stringify({ flags: 5, report: "\x1b[100;6u" }) },
+    ],
+    [
+      "extensions.osc99-kitty-notify",
+      "supported",
+      "The terminal sends a Notify carrying the target OSC nonce to the owned desktop service",
+      "A notification arrived",
+    ],
+    [
+      "modes.alt-screen.exit",
+      "unsupported",
+      "CSI ? 1049 l restores the primary buffer and the saved cursor",
+      "The text is back, but the cursor isn’t where it was",
+    ],
+    [
+      "modes.auto-wrap",
+      "unsupported",
+      "the overflow character wraps only with DECAWM set and stops wrapping after reset",
+      "The extra character starts the next row with auto-wrap off too",
+      { stored: "ESC [ ?7;1 $ y, ESC [ 1;1 R, ESC [ 1;80 R, ESC [ 2;2 R and 2 more." },
+    ],
+    [
+      "text.wide.emoji-flags",
+      "supported",
+      "Each flag is a single drawing across two columns. Overwriting its second column clears both.",
+      "The flag is drawn as one character",
+    ],
+    [
+      "text.wide.emoji-flags",
+      "unsupported",
+      "Each flag is a single drawing across two columns. Overwriting its second column clears both.",
+      "The flag is drawn as two separate letters",
+    ],
+    [
+      "sgr.selective-reset.underline",
+      "unsupported",
+      reset("underline"),
+      "Underline is off, but bold is gone too",
+      { ...lib, stored: after({ underline: false }) },
+    ],
+    [
+      "sgr.selective-reset.inverse",
+      "unsupported",
+      reset("inverse"),
+      "Reverse video is off, but bold is gone too",
+      { ...lib, stored: after({ inverse: false }) },
+    ],
+    [
+      "sgr.selective-reset.italic",
+      "unsupported",
+      reset("italic"),
+      "Italic is off, but bold is gone too",
+      { ...lib, stored: after({ italic: false }) },
+    ],
+    [
+      "sgr.selective-reset.bold",
+      "unsupported",
+      reset("bold"),
+      "Bold is off, but italic is gone too",
+      { ...lib, stored: after({ italic: false }) },
+    ],
+    [
+      "extensions.osc133-a",
+      "unsupported",
+      marks,
+      "Neither of the two marks is stored",
+      { ...lib, stored: kept([], []) },
+    ],
+    [
+      "extensions.osc133-a",
+      "unsupported",
+      marks,
+      "The two marks aren’t both stored as we sent them",
+      { ...lib, stored: kept([mark], [mark]) },
+    ],
+    ["extensions.osc633-d", "unsupported", ends, "Neither of the two ends is stored", { ...lib, stored: kept([], []) }],
+    [
+      "extensions.osc633-d",
+      "unsupported",
+      ends,
+      "The two ends aren’t both stored as we sent them",
+      { ...lib, stored: kept([mark], [mark]) },
+    ],
+  ])("%s, %s: says which part of the test decided", (id, status, expected, words, more) => {
+    expect(said(id, status, expected, more)).toBe(words)
+  })
+
+  it("keeps the plain sentence when the style that should go is still there", () => {
+    const stored = after({ underline: true })
+    expect(said("sgr.selective-reset.underline", "unsupported", reset("underline"), { ...lib, stored })).toBe("")
+  })
+
+  it.each([
+    ["erase.el-with-attrs", "The erased cells don’t have the background color"],
+    ["text.reverse-index-scroll", "The region doesn’t move down"],
+    ["scrollback.set-region", "The region doesn’t scroll"],
+  ])("%s has a No of its own", (id, words) => {
+    expect(card(id, "unsupported", ["\x1b[2K"]).received?.words).toBe(words)
+  })
+
   it("says so when the step list leaves out what a reader needs to repeat the test", () => {
     const line = "\x1b[0m\x1b[2J\x1b[H"
     const short = card("text.wrap", "supported", [`\x1b[?7l${line}XXXXXXXX!`, `\x1b[?7h${line}XXXXXXXX!`])
     expect(short.stepsNote).toBe("This is a short list: cursor moves, clears, resets and repeats are left out.")
     expect(card("sgr.bold", "supported", ["\x1b[1mAaBb"]).stepsNote).toBeUndefined()
+  })
+})
+
+/** Zellij 0.46.1's run, one round of two: each round ends every command with code 0 before the next one (#34529). */
+describe("a multiplexer's own record of the shell", () => {
+  const before = "\x1b]133;A\x07\x1b]2;08a533bb-1\x07$ \x1b]133;B\x07cmd\x1b]133;C\x07"
+  const round = (end: string) => [before, `\x1b]${end}\x07\x1b]2;08a533bb-2\x07`, "\x1b]133;D;0\x07\r\n"]
+  const shell = (featureId: string, declaredSequence: string, ends: readonly string[]) =>
+    card(featureId, "supported", [...ends.flatMap(round), "\x1b]2;/nix/store/abc-bun/bin/bun serve\x07"], {
+      subjectKind: "mux",
+      assertionType: "buffer_state",
+      hasPicture: false,
+      captures: undefined,
+      declaredSequence,
+      exchange: {
+        status: "supported",
+        evidence: [],
+        events: [...ends.flatMap(round), "\x1b]2;/nix/store/abc-bun/bin/bun serve\x07"].map((sequence) => ({
+          kind: "write",
+          sequence,
+        })),
+        assertions: [
+          { kind: "positive", expected: "App stores this row's semantic state; unknown command leaves it unchanged" },
+        ],
+      },
+    })
+  const marked = (model: { steps: readonly { code: string; result?: string }[] }) =>
+    model.steps.filter((step) => step.result).map((step) => step.code)
+
+  it("marks the exit code the test looks for, not the zero that ends each round", () => {
+    const d133 = shell("extensions.osc133-d", "OSC 133 ; D ST", ["7999;D;17", "633;D;17", "133;D;17"])
+    expect(marked(d133)).toEqual(["ESC ]133;D;17 BEL"])
+    const d633 = shell("extensions.osc633-d", "OSC 633 ; D ST", ["7999;D;17", "133;D;17", "633;D;17"])
+    expect(marked(d633)).toEqual(["ESC ]633;D;17 BEL"])
+    expect(d133.received?.words).toBe("Both commands are recorded as finished, with exit codes 17 and 23")
+  })
+
+  it("lists none of the test's own titles, and calls the made-up command unknown", () => {
+    const { steps } = shell("extensions.osc133-d", "OSC 133 ; D ST", ["7999;D;17", "133;D;17"])
+    expect(steps.map((step) => step.code).join()).not.toMatch(/\]2;/)
+    expect(steps.find((step) => step.code.includes("]7999;"))?.words).toBe("Send an unknown command, to compare")
+  })
+
+  // tmux's older run has the same stored condition, but one command and one exit code.
+  it("says two commands only where the run sent two", () => {
+    const old = shell("extensions.osc133-d", "OSC 133 ; D ST", ["133;Z", "133;D;17"])
+    expect(old.received?.words).not.toMatch(/Both|23/)
   })
 })
 

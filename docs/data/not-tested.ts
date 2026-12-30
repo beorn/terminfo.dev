@@ -83,7 +83,7 @@ export const NOT_TESTED: Readonly<Record<string, string>> = {
   "extensions.osc99-kitty-notify":
     "buttons, icons and urgency. When the terminal answers that it knows OSC 99, we don't check that a notification appears.",
   "extensions.semantic-prompts": "the mark <code>B</code>; it has its own page.",
-  "extensions.reflow": "mode 2028; we only resize the window.",
+  "extensions.reflow": "an app’s scroll history, and mode 2028; we only resize the window.",
   "extensions.truecolor": "the background and the form with colons.",
   "input.button-event-mouse":
     "the effect in some libraries; there we only check that the library knows the mode, or that it goes on and off.",
@@ -101,7 +101,7 @@ export const NOT_TESTED: Readonly<Record<string, string>> = {
   "modes.bracketed-paste": MODE_IN_A_LIBRARY,
   "modes.color-scheme-reporting": "the reports themselves.",
   "modes.deccolm": "whether the screen is cleared.",
-  "modes.decsclm": "whether text really scrolls smoothly.",
+  "modes.decsclm": "whether text really scrolls smoothly in a library; there we only check that it knows the mode.",
   "modes.focus-tracking": MODE_IN_A_LIBRARY,
   "modes.mouse-all": MODE_IN_A_LIBRARY,
   "modes.mouse-sgr": `columns above 223, and ${MODE_IN_A_LIBRARY}`,

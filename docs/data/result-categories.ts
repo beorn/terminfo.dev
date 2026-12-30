@@ -155,12 +155,13 @@ export function categoryOf(bar: Pick<CurrentAggregate, "idsByState"> | undefined
  * @cto 760e9219 keeps an undecided test's reason out of every public card). The build reads the cell's
  * own status and reason and keeps only this class; the sentence lives here, once.
  */
-export type NoResultClass = "not-run" | "unclear" | "fault" | "not-allowed" | "no-observable" | "unknown"
+export type NoResultClass = "not-run" | "disagree" | "unclear" | "fault" | "not-allowed" | "no-observable" | "unknown"
 
 const NO_RESULT_SENTENCES: Readonly<Record<NoResultClass, string | undefined>> = {
   "not-run": "Not tested yet on this system.",
   unclear: "Tested, but the result was unclear.",
   fault: "Tested, but we can't confirm the result yet.",
+  disagree: "Two of our runs disagree, so there's no result yet.",
   "not-allowed": "Not tested: our test isn't set up for this yet.",
   "no-observable": "Our test has no way to see this here yet.",
   unknown: undefined,

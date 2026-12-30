@@ -1543,11 +1543,16 @@ export async function altScroll1007(ctx: TermProbeSource): Promise<ProbeCallback
   }
   ctx.write(ALT_SCREEN_SET + ALT_SCROLL_RESET)
   try {
-    const control = await withMouseModes(ctx, () => wheel())
-    const one = await arms()
-    // One notch may be less than a line, and then it sends nothing whatever the mode says.
-    const quiet = control !== undefined && Object.values(one).every((read) => read === "a")
-    const more = quiet ? { notches: ALT_SCROLL_NOTCHES, ...(await arms(ALT_SCROLL_NOTCHES)) } : one
+    // One notch may be less than a line. It then sends nothing whatever the mode says, and the rest adds to the next.
+    const first = await withMouseModes(ctx, () => wheel())
+    const partial = first === "a"
+    const control = partial ? await withMouseModes(ctx, () => wheel(ALT_SCROLL_NOTCHES)) : first
+    const one = partial ? undefined : await arms()
+    const quiet = one !== undefined && Object.values(one).every((read) => read === "a")
+    const more =
+      one && !(quiet && control !== undefined)
+        ? one
+        : { notches: ALT_SCROLL_NOTCHES, ...(await arms(ALT_SCROLL_NOTCHES)) }
     const { reset, set, again } = more
     const observed = { control, ...more }
     if (!control || !/^(?:\x1b\[<64;\d+;\d+M)+a$/.test(control)) {
@@ -1567,7 +1572,9 @@ export async function altScroll1007(ctx: TermProbeSource): Promise<ProbeCallback
     }
     // The same arrows with the mode off, on and off again: 1007 changes nothing. Not inside a multiplexer, where an
     // outer program may make the arrows (Screen inside Kitty).
-    if (reset === set && set === again && arrows(set) && !ctx.insideMultiplexer) {
+    // Where notches add up to lines, their number differs from arm to arm while the key stays the same.
+    const sent = (read: string) => (partial ? read.replace(/(\x1b\[A|\x1bOA)\1*/, "$1") : read)
+    if (sent(reset) === sent(set) && sent(set) === sent(again) && arrows(set) && !ctx.insideMultiplexer) {
       return unsupportedInteraction("alt-scroll-1007:4", expected, observed)
     }
     // The same quiet answer every time is what an alternate screen that is not on looks like: the mode question decides.

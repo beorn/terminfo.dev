@@ -7,6 +7,8 @@ const OSC0_NO_ICON_LABEL =
   "OSC 0 set the window title; this terminal keeps no icon label apart from the title, so the icon half cannot be read"
 
 const reportFeatures = new Set([
+  "extensions.osc9-progress",
+  "extensions.osc720-scroll-up",
   "extensions.osc176-app-id",
   "extensions.osc3008-context",
   "extensions.osc440-audio",

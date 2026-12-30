@@ -127,3 +127,44 @@ test.each([
     vi.useRealTimers()
   }
 })
+
+test("iTerm2 fills the row a rejoined line frees from its history, which CSI 3 J leaves alone", async () => {
+  // Mac run 52829199341: above the rejoined line stood "WiMgWiMg", the text of the row measured before.
+  const history = ["WiMgWiMg"]
+  let cols = 80
+  let clock = 0
+  let cursor = 1
+  const source = {
+    backendName: "iterm2",
+    cols,
+    rows: 25,
+    captureGeometry: { geometry: { cellWidth: 7, cellHeight: 17, textWidth: 560, textHeight: 425 } },
+    now: () => (clock += 100),
+    input: {
+      resizeWindow: async (width: number) => {
+        cols = width / 7
+        return { width: 560, height: 425 }
+      },
+    },
+    queryWithSentinelOutcome: async () => ({ match: ["", "25", String(cols)] }),
+    queryCursorPosition: async () => ({ row: cursor, col: 1 }),
+    write(text: string) {
+      if (text.endsWith("\r\n".repeat(25))) history.push("")
+      cursor = cols === 80 ? 4 : 5
+    },
+    capture: async ({ label }: { label: string }) => {
+      const pulled = history.at(-1) === "" ? "reflowed one row lower" : "an older line above"
+      const layout = label.split(" ref ")[1] ?? (cols === 80 ? pulled : "reflowed-history")
+      return { label, ref: label, regionDigest: cols + layout }
+    },
+  } as unknown as TermProbeSource
+  vi.useFakeTimers()
+  try {
+    const pending = extensionsProbes.find((probe) => probe.id === "extensions.reflow")!.term!(source)
+    await vi.runAllTimersAsync()
+    const result = await pending
+    expect(result.tests?.[0]).toMatchObject({ status: "supported", reason: expect.stringContaining("one row lower") })
+  } finally {
+    vi.useRealTimers()
+  }
+})

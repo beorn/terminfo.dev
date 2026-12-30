@@ -1008,13 +1008,25 @@ export function projectResults(
   }
 }
 
-/** Every witness of a reopened row is a run the projection read, citing the row's feature at that assertion index. */
+/**
+ * Every witness of a reopened row is a run the projection read, citing the row's feature at that assertion index; one
+ * without an index holds the withdrawn grade itself.
+ */
 function checkReopenedWitnesses(rows: readonly ReopenedCell[], runs: readonly ProjectionRun[]): void {
   const byId = new Map(runs.map((run) => [run.runId, run]))
   for (const row of rows) {
     for (const { runId, assertionIndex } of row.witnesses) {
       const run = byId.get(runId)
       if (!run) throw new Error(`Reopened cell ${cellLabel(row)} cites witness run ${runId}, which is not placed`)
+      if (assertionIndex === undefined) {
+        const status = run.results.find((entry) => entry.featureId === row.featureId)?.status ?? "nothing"
+        if (status !== row.graded) {
+          throw new Error(
+            `Reopened cell ${cellLabel(row)} cites ${runId} for ${row.graded}, but that run says ${status}`,
+          )
+        }
+        continue
+      }
       const assertion = run.assertions[assertionIndex]
       if (assertion?.featureId !== row.featureId) {
         throw new Error(

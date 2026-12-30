@@ -4,7 +4,10 @@
  * @consumer Authenticated admin /probe owner assertion parser.
  * @testonly none
  */
-import { expect, test } from "vitest"
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { expect, test, vi } from "vitest"
 import {
   ALACRITTY_0_17_VIEWPORT_ROUTE,
   LINUX_ALACRITTY_0_17_VIEWPORT_ROUTE,
@@ -20,6 +23,7 @@ import {
   viewportRouteApplies,
   parseProcessOwnerAssertion,
   parseTerminalAppOwner,
+  requireHostedDarwinAppAncestor,
 } from "./owned-terminal.ts"
 import { withRunSignal } from "./tty.ts"
 import { itermPromptTargetReviewed } from "./app-semantic-state.ts"
@@ -389,5 +393,75 @@ test("Linux Ghostty needs its own 1.4.0 launch with the overlay scrollbar hidden
   }
   expect(linuxViewportKeys({ ...qualified, appId: "alacritty", targetVersion: "0.17.0" })?.viewportKeys.route).toBe(
     LINUX_ALACRITTY_0_17_VIEWPORT_ROUTE,
+  )
+})
+
+test("a hosted Mac run refuses the receipt of another launch", async () => {
+  const identity = {
+    machineIdSha256: "1a".repeat(32),
+    productUuidSha256: "2b".repeat(32),
+    bootIdSha256: "3c".repeat(32),
+  }
+  const receipt = {
+    schemaVersion: 1,
+    kind: "github-hosted-runner",
+    runId: "b".repeat(32),
+    collectedAt: "2026-12-30T19:57:09Z",
+    job: {
+      repository: "beorn/terminfo.dev",
+      workflow: "macos-measurement",
+      workflowRef: "beorn/terminfo.dev/.github/workflows/macos-measurement.yml@refs/heads/main",
+      githubRunId: "52827137470",
+      githubRunAttempt: "1",
+      job: "measure-macos",
+      jobId: "163527284986",
+    },
+    runner: {
+      environment: "github-hosted",
+      name: "GitHub Actions 1",
+      os: "macOS",
+      arch: "ARM64",
+      imageOS: "macos26",
+      imageVersion: "20261215.0569.1",
+      trackingId: "github_df9c885b-be27-441b-804c-a80836280279",
+    },
+    vm: { identityAtJobStart: identity, identityAtCollection: identity },
+    appLaunch: {
+      bundlePath: "/Applications/iTerm.app",
+      cfBundleShortVersionString: "3.7.10",
+      cfBundleVersion: "3.7.10",
+      executablePath: "/Applications/iTerm.app/Contents/MacOS/iTerm2",
+      executableSha256: "4a".repeat(32),
+      sourceArtifact: { path: "/Users/runner/work/_temp/iterm2.zip", sha256: "5b".repeat(32) },
+    },
+  }
+  const directory = mkdtempSync(join(tmpdir(), "terminfo-hosted-receipt-"))
+  const platform = vi.spyOn(process, "platform", "get").mockReturnValue("darwin")
+  try {
+    const receiptPath = join(directory, "host-measured.json")
+    writeFileSync(receiptPath, JSON.stringify(receipt))
+    const run = "c".repeat(32)
+    await expect(
+      createOwnedTerminal({
+        captureRunId: run,
+        out: process.stdout,
+        expectedLaunchRunId: run,
+        darwinHosted: { receiptPath },
+      }),
+    ).rejects.toThrow(`Hosted Darwin receipt run id ${receipt.runId} differs from this launch ${run}`)
+  } finally {
+    platform.mockRestore()
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
+
+test("a hosted Mac app counts only when its full path is the receipt's", () => {
+  const code = "/Applications/Visual Studio Code.app/Contents/MacOS/Code"
+  const row = (pid: number, comm: string) => ({ pid, ppid: pid - 1, comm, tty: "??" })
+  const rows = (app: string) =>
+    [row(9, "/bin/zsh"), row(8, app), row(1, "/sbin/launchd")] as Parameters<typeof requireHostedDarwinAppAncestor>[1]
+  expect(requireHostedDarwinAppAncestor("Code", rows(code), code).pid).toBe(8)
+  expect(() => requireHostedDarwinAppAncestor("Code", rows("/Users/runner/old/Code"), code)).toThrow(
+    "never reached Code",
   )
 })

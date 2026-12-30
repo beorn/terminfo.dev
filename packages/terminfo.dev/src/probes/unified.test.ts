@@ -503,9 +503,9 @@ it.each(["coverage", "explicit todo"] as const)(
 // declaration; the stubbed two-path case above cannot see it because both stub shapes carry one.
 // @level l1
 // @consumer current-child App declarations -> runProbeBatch canonical recorder -> OSC 710 callback.
-it("applies the audited Alacritty declaration to the real OSC 710 coverage result", async () => {
+it("applies the audited xterm declaration to the real OSC 710 coverage result", async () => {
   const id = "extensions.osc710-font-normal"
-  const subject = { kind: "term" as const, id: "alacritty", version: "0.17.0", os: "linux" as const }
+  const subject = { kind: "term" as const, id: "xterm", version: "412", os: "linux" as const }
   const declarations = appSemanticDeclarations(
     subject,
     {
@@ -522,7 +522,7 @@ it("applies the audited Alacritty declaration to the real OSC 710 coverage resul
     ids: [id],
     subject,
     appDeclarations: declarations,
-    ownedTerminal: geometryOwner(noGeometry),
+    ownedTerminal: geometryOwner(measured(30, 100)),
   })
   expect(declared.results.find((result) => result.featureId === id)).toMatchObject({
     status: "untestable",
@@ -532,7 +532,7 @@ it("applies the audited Alacritty declaration to the real OSC 710 coverage resul
     ids: [id],
     subject,
     appDeclarations: {},
-    ownedTerminal: geometryOwner(noGeometry),
+    ownedTerminal: geometryOwner(measured(30, 100)),
   })
   expect(undeclared.results.find((result) => result.featureId === id)).toMatchObject({ status: "probe-todo" })
 })
@@ -638,15 +638,7 @@ it.each([
   { kind: "term", id: "xterm", version: "412", count: 23, feature: "extensions.osc3008-context" },
   { kind: "term", id: "xterm", version: "412", count: 23, feature: "extensions.osc555-flash" },
   { kind: "term", id: "xterm", version: "412", count: 23, feature: "extensions.osc710-font-normal" },
-  // #32601: existing subjects cannot catch a missing Alacritty audit or identity leakage from its one-cell declaration.
-  { kind: "term", id: "alacritty", version: "0.17.0", count: 21, feature: "extensions.osc710-font-normal" },
-  // #32918: Alacritty implements no OSC 133/633, so its thirteen prompt cells are declarations, not runs.
-  { kind: "term", id: "alacritty", version: "0.17.0", count: 21, feature: "extensions.osc133-a" },
-  // #32889: Alacritty 0.17.0 and tmux 3.8 drop OSC 176/3008/440/666 (and tmux 710) in their unknown-OSC parser paths.
-  { kind: "term", id: "alacritty", version: "0.17.0", count: 21, feature: "extensions.osc176-app-id" },
-  { kind: "term", id: "alacritty", version: "0.17.0", count: 21, feature: "extensions.osc3008-context" },
-  { kind: "term", id: "alacritty", version: "0.17.0", count: 21, feature: "extensions.osc440-audio" },
-  { kind: "term", id: "alacritty", version: "0.17.0", count: 21, feature: "extensions.osc666-termprop" },
+  // #32889: tmux 3.8 drops OSC 176/3008/440/666/710 in its unknown-OSC parser path.
   { kind: "mux", id: "tmux", version: "3.8", count: 10, feature: "extensions.osc176-app-id" },
   { kind: "mux", id: "tmux", version: "3.8", count: 10, feature: "extensions.osc3008-context" },
   { kind: "mux", id: "tmux", version: "3.8", count: 10, feature: "extensions.osc440-audio" },
@@ -657,7 +649,8 @@ it.each([
   // reads its owned OSC 8 link spans, so its declarations drop to 8 and omit extensions.osc8 (33455).
   { kind: "mux", id: "screen", version: "5.0.2", count: 26, feature: "extensions.osc8" },
   { kind: "term", id: "xterm", version: "412", count: 23, feature: "extensions.osc8" },
-  { kind: "term", id: "alacritty", version: "0.17.0", count: 21, feature: "extensions.osc8" },
+  // #34529: Alacritty's own log answers what it doesn't know; OSC 8 and the two notification rows stay prepared.
+  { kind: "term", id: "alacritty", version: "0.17.0", count: 3, feature: "extensions.osc8" },
   { kind: "term", id: "ghostty", version: "1.4.0", count: 16, feature: "extensions.osc8" },
   // #44173: the same rows for the next builds, each read again in its own source.
   { kind: "term", id: "wezterm", version: "0-unstable-2026-12-10", count: 8, feature: "extensions.osc133-d" },
@@ -8944,6 +8937,8 @@ it("a callback that outlives its wall cannot write while the next probe runs and
     slow.wallMs = 80
     slow.term = async (source) => {
       source.write("\x1b[c")
+      source.write("\x1b[?1049h\x1b[?1000;1006h\x1b[?25l")
+      source.write("\x1b[?1006l\x1b[?7h")
       order.push("slow:before-hang")
       await afterTheWall
       order.push("slow:late-write")
@@ -8953,8 +8948,10 @@ it("a callback that outlives its wall cannot write while the next probe runs and
     next.termWrites = "query"
     delete next.termNeedsDisposable
     next.wallMs = 20_000
+    let beforeNext: string[] = []
     next.term = async (source) => {
       order.push("next:started")
+      beforeNext = [...ttyWrites]
       source.write("\x1b[5n")
       return { pass: false, tests: [{ id: "criterion", status: "probe-todo", reason: "next ran after the wall" }] }
     }
@@ -8964,6 +8961,7 @@ it("a callback that outlives its wall cannot write while the next probe runs and
       out: { write: (text: string) => ttyWrites.push(text) } as unknown as NodeJS.WriteStream,
       ownedTerminal: geometryOwner(measured(30, 100)),
     })
+    expect.soft(beforeNext).toContain("\x1b[?1049l\x1b[?1000l\x1b[?25h")
     const row = batch.results.find((result) => result.featureId === slow.id)!
     const nextRow = batch.results.find((result) => result.featureId === next.id)!
     expect.soft(nextRow.status).toBe("probe-todo")

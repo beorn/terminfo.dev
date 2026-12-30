@@ -52,6 +52,7 @@ import {
   HEADLESS_OBSERVABLE_REVIEW,
   SEMANTIC_PROMPT_SOURCE_REVIEW,
   decrpmPs,
+  type DecrpmPs,
   decrpmReplyPattern,
   decrpmReading,
   decrpmResult,
@@ -668,8 +669,13 @@ function clipboardMismatchNote(replyName: string, text: string): string {
  * #48560 slice (c): write a nonce through OSC 5522 and read it back through OSC 52 and through OSC 5522. The
  * control writes a second, different nonce and reads it back through both. Only a read-granting (allow) run
  * reaches the effect; a default or deny-read run says so rather than guessing what a read would have answered.
+ * A write needs no read grant, so "always off" (Ps 4) is tried in every run: iTerm2 3.6.11 answers that for each mode
+ * it has no line for (#45888).
  */
-async function liveOsc5522ClipboardEffect(ctx: TermProbeSource, ps: 1 | 2 | 3): Promise<ProbeCallbackResult> {
+async function liveOsc5522ClipboardEffect(
+  ctx: TermProbeSource,
+  ps: Exclude<DecrpmPs, 0>,
+): Promise<ProbeCallbackResult> {
   if (!ctx.withClipboardFixture) {
     return noEffectRoute(ps, 5522, "the clipboard effect needs an OSC 5522 write read back through OSC 52 and OSC 5522")
   }
@@ -680,7 +686,8 @@ async function liveOsc5522ClipboardEffect(ctx: TermProbeSource, ps: 1 | 2 | 3): 
     )
   }
   return ctx.withClipboardFixture(async (fixture) => {
-    if (fixture.readProfile?.profile !== "allow") {
+    const noReadGrant = () => {
+      if (fixture.readProfile?.profile === "allow") return undefined
       const applied =
         fixture.readProfile !== undefined
           ? `this run applied the ${fixture.readProfile.profile} profile (${fixture.readProfile.setting})`
@@ -691,6 +698,8 @@ async function liveOsc5522ClipboardEffect(ctx: TermProbeSource, ps: 1 | 2 | 3): 
         `OSC 5522 clipboard effect needs a clipboard read grant; ${applied}, so a read can wait on a person or stay refused`,
       )
     }
+    const refusedBefore = ps === 4 ? undefined : noReadGrant()
+    if (refusedBefore) return refusedBefore
     if (fixture.realKeyEvent) {
       const refused = await realKeyEventBeforeWrite(ctx, fixture.realKeyEvent, "OSC 5522")
       if (refused) return refused
@@ -782,7 +791,18 @@ async function liveOsc5522ClipboardEffect(ctx: TermProbeSource, ps: 1 | 2 | 3): 
 
     const firstNonce = `terminfo-osc52-${sourceRandomUUID(ctx)}`
     const firstWrite = await writeThrough5522(firstNonce)
+    if (ps === 4 && firstWrite.kind === "incomplete") {
+      const next = await ctx.queryWithSentinelOutcome("\x1b[?5522$p", decrpmReplyPattern(5522))
+      if (replyFrame(next) !== null) {
+        return osc5522Unsupported(
+          "The terminal says mode 5522 is always off, and it answered our next question but not the OSC 5522 write",
+          "no write status",
+        )
+      }
+    }
     if (firstWrite.kind !== "done") return osc5522WriteFailure(firstWrite)
+    const refusedRead = noReadGrant()
+    if (refusedRead) return refusedRead
     const firstOsc5522 = await readThroughOsc5522(firstNonce, undefined)
     if (firstOsc5522) return firstOsc5522
     const firstOsc52 = await readThroughOsc52(firstNonce, undefined)
@@ -2329,17 +2349,17 @@ async function colorSetupAppCapture(
   }
 }
 
-/** Two names: the alias most systems map, and a font every Mac and Windows installs that is no terminal's default. */
+/** Two names: the alias most systems map, and a font every Mac has that is no terminal's default. Windows is asked. */
 const FONT_MESSAGE_NAMES = ["monospace", "Courier New"]
 const FONT_STAYED =
-  "Text drawn after OSC 710 with two installed fonts looks exactly as before. The same picture shows bold text differently."
+  "Text drawn after OSC 710 asked for monospace and Courier New looks exactly as before. The same picture shows bold text differently."
 const FONT_CHANGED = "Text drawn after OSC 710 looks different. A made-up command with the same fonts changed nothing."
 
 /** The same text drawn before and after the font message. Bold text proves that the picture would show other letters. */
 async function fontMessageApp(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
   const id = "extensions.osc710-font-normal"
   const open = unmeasuredStateEffect("OSC 710 font selection")
-  // The font names are only known to be installed on a Mac and on Windows; around a multiplexer another program draws.
+  // Around a multiplexer another program draws.
   const fontsInstalled = ctx.inputMechanism === "CGEvent" || ctx.inputMechanism === "SendInput"
   if (!fontsInstalled || ctx.insideMultiplexer) return open
   if (!ctx.capture) raiseRefusedCapture(ctx, `${id}: the font change needs a picture`)
@@ -2365,6 +2385,7 @@ async function fontMessageApp(ctx: TermProbeSource): Promise<ProbeCallbackResult
       control,
     })
   }
+  const installed = ctx.inputMechanism === "SendInput" ? await ctx.installedFont?.("Courier New") : true
   const target = await drawnAfter(710)
   const drawn = regionDigests(target)
   const frames = target?.observation?.frames
@@ -2374,6 +2395,14 @@ async function fontMessageApp(ctx: TermProbeSource): Promise<ProbeCallbackResult
   }
   const changed = drawn.after !== drawn.seed
   if (changed) ctx.refuseLaterCaptures?.(`${id} changed the font and cannot put it back`)
+  if (!changed && installed !== true) {
+    return notTestedResult(
+      installed === false
+        ? "Courier New isn't installed here, so the unchanged text decides nothing"
+        : "Could not find out whether Courier New is installed here, so the unchanged text decides nothing",
+      { control, target },
+    )
+  }
   const note = changed ? FONT_CHANGED : FONT_STAYED
   const response = JSON.stringify({ fonts: FONT_MESSAGE_NAMES, control: quiet, drawn })
   return {
@@ -2899,6 +2928,14 @@ async function wholeWindowOscAppCapture(
       for (let more = 1; shot.pixelsDigest !== baseline && more < 5; more += 1) shot = await shoot(`${label} ${more}`)
       return shot
     }
+    // The other way round: Kitty 0.51.1 on Linux had not drawn its progress yet when the only picture was taken 0.2 s
+    // after the command (run 94e94517), and six other runs saw it. Five pictures at most look for the change.
+    const untilChanged = async (label: string) => {
+      let shot = await shoot(label, "target")
+      for (let more = 1; shot.pixelsDigest === baseline && more < 5; more += 1)
+        shot = await shoot(`${label} ${more}`, "target")
+      return shot
+    }
     // The ordinary Linux settle alone exceeds a 50 ms flash. Test the same
     // short read on a visible write before trusting a flat first sample.
     const paintStart = early ? sourceNow(ctx) : undefined
@@ -2932,7 +2969,10 @@ async function wholeWindowOscAppCapture(
     for (const offset of kind === "flash" ? [0, 250, 500, 750, 1000, 1250, 1500, 1750, FLASH_SAMPLE_MS] : [0]) {
       const wait = start + offset - sourceNow(ctx)
       if (wait > 0) await kittyWait(wait)
-      targets.push(await shoot(`effect sample +${offset}ms`, "target", compare, early && offset === 0))
+      const label = `effect sample +${offset}ms`
+      targets.push(
+        kind === "progress" ? await untilChanged(label) : await shoot(label, "target", compare, early && offset === 0),
+      )
     }
     if (tolerance !== undefined) {
       const firstCapturedAt = targets[0]?.frame.capturedAt
@@ -3017,7 +3057,7 @@ async function wholeWindowOscAppCapture(
         const sample = await captureStabilityPair(
           id,
           "screenshot",
-          () => shoot(`${phase} first`, "target"),
+          () => untilChanged(`${phase} first`),
           () => shoot(`${phase} second`, "target"),
         )
         ctx.write(clear)
@@ -7050,10 +7090,16 @@ async function liveClipboardProbe(
           pass: false,
           response,
           note,
-          observation: { outcome: "unsupported", assertionType: "query_reply", frames: pictures.frames, note },
+          observation: {
+            outcome: "unsupported",
+            assertionType: "screenshot",
+            frames: pictures.frames,
+            screenshotRef: pictures.frames.at(-1)!.ref,
+            note,
+          },
           assertions: [
             {
-              assertionType: "query_reply" as const,
+              assertionType: "screenshot" as const,
               kind: "negative" as const,
               expected: "OSC 52 c returns the independently written payload, or the terminal asks the person first",
               observed: response,
@@ -9649,6 +9695,9 @@ const extensionDefinitions: ProbeDefinition[] = [
         const growRow2 = "G2-Z"
         const growSoft = growRow1 + growRow2
         if (resetHistory) observed.growSeedHistory = await resetHistory()
+        // iTerm2 keeps its history through CSI 3 J until the person allows it, and fills the row a rejoined line frees
+        // with the last line of it. A blank line up there makes that row blank, not the text of an earlier row.
+        else ctx.write(`\x1b[0m\x1b[2J\x1b[H${"\r\n".repeat(initial.rows)}`)
         ctx.write(`\x1b[?7h\x1b[0m\x1b[2J\x1b[3J\x1b[H${growSoft}\r\nHARD-a\r\nHARD-b\r\n`)
         const growSeedCpr = await ctx.queryCursorPosition()
         observed.growSeedCpr = growSeedCpr
@@ -9691,15 +9740,12 @@ const extensionDefinitions: ProbeDefinition[] = [
           return todoResult("No cursor-position reply after painting main-grow ref reflowed")
         }
         const growReflowed = await grab("control", "main-grow ref reflowed", growCells)
-        // A mux that keeps the last hard row anchored inserts one blank row above the rejoined line.
-        let growReflowedAnchored: ObservationFrame | undefined
-        if (mux) {
-          ctx.write(`\x1b[?7h\x1b[0m\x1b[2J\x1b[3J\x1b[H\r\n${growSoft}\r\nHARD-a\r\nHARD-b\r\n`)
-          if (!(await ctx.queryCursorPosition())) {
-            return todoResult("No cursor-position reply after painting main-grow ref reflowed one row lower")
-          }
-          growReflowedAnchored = await grab("control", "main-grow ref reflowed one row lower", growCells)
+        // A mux or an app that keeps the last hard row anchored shows one blank row above the rejoined line.
+        ctx.write(`\x1b[?7h\x1b[0m\x1b[2J\x1b[3J\x1b[H\r\n${growSoft}\r\nHARD-a\r\nHARD-b\r\n`)
+        if (!(await ctx.queryCursorPosition())) {
+          return todoResult("No cursor-position reply after painting main-grow ref reflowed one row lower")
         }
+        const growReflowedAnchored = await grab("control", "main-grow ref reflowed one row lower", growCells)
         ctx.write(`\x1b[?7h\x1b[0m\x1b[2J\x1b[3J\x1b[H${growRow1}\r\n${growRow2}\r\nHARD-a\r\nHARD-b\r\n`)
         if (!(await ctx.queryCursorPosition())) {
           return todoResult("No cursor-position reply after painting main-grow ref preserved")
@@ -9712,7 +9758,7 @@ const extensionDefinitions: ProbeDefinition[] = [
         const growClipped = await grab("control", "main-grow ref clipped", growCells)
         const growRefs = {
           reflowed: growReflowed,
-          ...(growReflowedAnchored && { "reflowed one row lower": growReflowedAnchored }),
+          "reflowed one row lower": growReflowedAnchored,
           preserved: growPreserved,
           clipped: growClipped,
         }
@@ -11218,12 +11264,13 @@ const extensionDefinitions: ProbeDefinition[] = [
         const matched = replyFrame(reply) !== null
         const window = readSentinelReply(reply.raw, decrpmReplyPattern(5522))
         const ps = matched ? decrpmPs(window.match?.[1]) : null
-        // #48560 slice (c): a recognized mode 5522 (Ps 1, 2 or 3, on time) is read for its clipboard effect.
+        // #48560 slice (c): a mode 5522 the terminal has an answer for (Ps 1 to 4, on time) is read for its clipboard effect.
         // A late reply (`sentinel` set, or the frame after the DA1 answer) is graded by the recognition rule only.
         const onTimeReply = reply.sentinel === undefined && window.kind !== "answered" && window.kind !== "unmatched"
-        if ((ps === 1 || ps === 2 || ps === 3) && onTimeReply) {
+        if (ps && onTimeReply) {
           return liveOsc5522ClipboardEffect(ctx, ps)
         }
+        if (ps === 4) return noEffectRoute(ps, 5522, "the answer came too late to try a write")
         return osc5522DetectionResult(reply)
       },
       "query_reply",

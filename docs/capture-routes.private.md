@@ -482,7 +482,7 @@ a window/collector with an OpenGL error; it supplies no successful WezTerm measu
 
 ## macOS text qualification remains separate
 
-On an owned Mac, pixel capture is window-only. When the window server refuses the selected
+On every Mac, pixel capture is window-only. When the window server refuses the selected
 window's image, the collector records the refusal. Capturing a screen region could include
 other apps' windows. [Darwin capture](../packages/terminfo.dev/src/darwin-capture.ts)
 

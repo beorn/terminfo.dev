@@ -1055,7 +1055,9 @@ export function requireHostedDarwinAppAncestor(
   const named = rows.findLast((row) =>
     expectedComm === "cmux"
       ? receiptExecutablePath === CMUX_GUI_EXECUTABLE_PATH && row.comm.trim() === receiptExecutablePath
-      : hostedDarwinCommBase(row.comm) === expectedComm,
+      : receiptExecutablePath === undefined
+        ? hostedDarwinCommBase(row.comm) === expectedComm
+        : row.comm.trim() === receiptExecutablePath,
   )
   if (!named) {
     const found = [...rows]
@@ -2081,6 +2083,9 @@ export async function createOwnedTerminal(options: {
     if (!executablePath) {
       throw new Error("Hosted Darwin github-hosted-runner receipt names no appLaunch executable")
     }
+    if (receipt.runId !== expectedLaunchRunId) {
+      throw new Error(`Hosted Darwin receipt run id ${receipt.runId} differs from this launch ${expectedLaunchRunId}`)
+    }
     hostedApp = hostedDarwinAppFromExecutablePath(executablePath)
     hostedAppExecutablePath = executablePath
     binding = darwinHostedOutput(out)
@@ -2196,7 +2201,7 @@ export async function createOwnedTerminal(options: {
         disposableHost: { receiptKind: "github-hosted-runner" },
         // #37240: the hosted job's default launch at the version macos-measurement.yml exported, so a cited default
         // grades the read and an uncited version names the citation it is missing.
-        ...(isClipboardApp(hostedApp.id) && {
+        ...((isClipboardApp(hostedApp.id) || hostedApp.id === "warp") && {
           readDefaultChoice: clipboardReadDefault(hostedApp.id, "default", process.env.TERMINFO_TARGET_VERSION),
         }),
         assertOwned: () =>

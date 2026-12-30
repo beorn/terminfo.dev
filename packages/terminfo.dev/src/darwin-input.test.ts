@@ -140,6 +140,8 @@ describe("clicks on a hosted Mac open only after this run proved one (#30723)", 
     movesLost?: boolean
     appName?: string
     dragStops?: boolean
+    /** Which drags, counted from 1, report press and release but no movement. */
+    stillDrags?: readonly number[]
     pointerElsewhere?: boolean
     coveredMove?: string
     drag?: "whole" | "still" | "release only" | "beside" | "not posted"
@@ -195,7 +197,8 @@ describe("clicks on a hosted Mac open only after this run proved one (#30723)", 
             const start = cellAt(from)
             const end =
               faults.drag === "still" ? start : cellAt(faults.drag === "beside" ? { ...to, x: to.x + 30 } : to)
-            const held = faults.drag === "release only" ? "" : `\x1b[<32;${end}M`
+            const still = faults.stillDrags?.includes(reached.filter((verb) => verb.startsWith("drag")).length)
+            const held = faults.drag === "release only" || still ? "" : `\x1b[<32;${end}M`
             arrived += `\x1b[<0;${start}M${held}\x1b[<0;${end}m`
           },
         }),
@@ -285,7 +288,14 @@ describe("clicks on a hosted Mac open only after this run proved one (#30723)", 
     await expect(mac.input.injectMove!(60, 70)).rejects.toThrow(POINTER_NOT_QUALIFIED)
   })
 
+  it("tries a drag again when Warp dropped its movement, and says at which try it came", async () => {
+    const mac = await hosted({ appName: "warp", movesLost: true, drag: "whole", stillDrags: [2, 4, 5] })
+    expect(await mac.prove()).toContain("was reported before (try 2) and after (try 3): a press at 400,300")
+    expect(mac.input.unreportedMoves!()).toBeDefined()
+  })
+
   it.each([
+    ["with three drags in a row that report no movement", { stillDrags: [2, 3, 4] }],
     ["of another app", { appName: "iTerm2" }],
     ["followed by a lost drag", { dragStops: true }],
     ["with the pointer elsewhere", { pointerElsewhere: true }],
