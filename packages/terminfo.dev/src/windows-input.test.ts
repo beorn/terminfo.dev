@@ -262,12 +262,13 @@ function focusFixture() {
   const { options, state, posted, lost } = consoleFixture()
   const own = 789n
   const steps: string[] = []
-  const windows = { refuses: 0n, unfocused: 0n, nobodyBefore: 0n, nobodyMs: 30 }
+  const windows = { refuses: 0n, unfocused: 0n, nobodyBefore: 0n, nobodyMs: 30, attaches: false }
+  let joined = false
   options.os.foreground = () => ({ hwnd: state.foreground, pid: state.foreground === own ? 1 : 42, tid: 5 })
   options.os.focusedWindow = () => ({ hwnd: state.focus, pid: state.focus === own ? 1 : 42 })
   options.os.setForeground = (hwnd) => {
     steps.push(`front ${hwnd}`)
-    if (hwnd === windows.refuses) return false
+    if (hwnd === windows.refuses && !joined) return false
     state.foreground = hwnd === windows.nobodyBefore ? 0n : hwnd
     if (state.foreground === 0n) setTimeout(() => (state.foreground = hwnd), windows.nobodyMs)
     // The keyboard focus follows a moment later.
@@ -275,9 +276,10 @@ function focusFixture() {
     return true
   }
   const attached: number[] = []
-  options.os.attachThreadInput = (_from, to) => {
+  options.os.attachThreadInput = (_from, to, attach) => {
     attached.push(to)
-    return false
+    joined = attach && windows.attaches
+    return windows.attaches
   }
   options.os.openWindow = () => {
     steps.push("open")
@@ -358,6 +360,15 @@ test.each([789n, 123n])("a moment with no window in front isn't another program 
   expect(steps).toEqual(["open", "show", "front 789", "front 123", "hide"])
   expect(state.foreground).toBe(123n)
   expect(attached).toEqual([])
+  expect(lost.signal.aborted).toBe(false)
+})
+
+test("the second, attached try gives a window that moment too", async () => {
+  const { focusRoundTrip, state, attached, lost, windows } = focusFixture()
+  Object.assign(windows, { refuses: 789n, nobodyBefore: 789n, attaches: true })
+  await focusRoundTrip()
+  expect(attached).toEqual([5, 5])
+  expect(state.foreground).toBe(123n)
   expect(lost.signal.aborted).toBe(false)
 })
 
