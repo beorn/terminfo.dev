@@ -3148,6 +3148,16 @@ describe("private finite daemon startup", () => {
       { arm: "darwinHosted", app: "wezterm", route: "absent", retained: false, pid: true, input: "installed" },
       { arm: "darwinHosted", app: "kitty", route: "pixels", retained: true, pid: true, input: "installed" },
       { arm: "darwinHosted", app: "iterm2", route: "pixels", retained: true, pid: true, input: "installed" },
+      // #34529: this app's own scroll keys go through the listener, so a key that reaches the program proves nothing.
+      {
+        arm: "darwinHosted",
+        app: "cursor",
+        route: "pixels",
+        retained: true,
+        pid: true,
+        input: "installed",
+        routeInput: "own-keys",
+      },
       { arm: "darwinHosted", app: "kitty", route: "pixels", retained: true, pid: true },
       // #30723 rev 2 / #37249: this subject carries a viewport route that performs its own steps (hosted Ghostty
       // 1.4.0's AppleScript actions). Its own injectKey fixture must not become the run's `input`, and nothing installs.
@@ -3192,6 +3202,9 @@ describe("private finite daemon startup", () => {
       const retained = process.env.FIXTURE_RETAINED === "yes"
       const inputMode = process.env.FIXTURE_INPUT === "installed" ? "installed" : "real"
       const routeOwnInput = process.env.FIXTURE_ROUTE_INPUT === "yes"
+      const pageKeys = process.env.FIXTURE_ROUTE_INPUT === "own-keys"
+      const { HOSTED_PAGE_ROUTES } = await import("@terminfo/probe-defs")
+      let leakedKey = ""
       Object.defineProperty(process, "platform", { value: process.env.FIXTURE_PLATFORM || (arm === "windowsHosted" ? "win32" : "darwin") })
       const unified = await import("./packages/terminfo.dev/src/probes/unified.ts")
       const tty = await import("./packages/terminfo.dev/src/tty.ts")
@@ -3204,7 +3217,7 @@ describe("private finite daemon startup", () => {
       const provedOn = []
       const clicksArm = arm === "darwinHosted" && inputMode === "installed" && route === "pixels"
       const pressed = []
-      const fixtureInput = { mechanism: "CGEvent", injectKey: async (keysym) => { pressed.push(keysym) }, injectClick: async () => {} }
+      const fixtureInput = { mechanism: "CGEvent", injectKey: async (keysym) => { pressed.push(keysym); if (leakedKey) process.stdin.emit("data", Buffer.from(leakedKey)) }, injectClick: async () => {} }
       const hostedClipboard = { profile: "default", config: null, permissions: "fixture", summary: "{}", pasteboard: "darwin", pasteboardApp: app, assertOwned: async () => {} }
       const routeOwnKeys = { injectKey: async () => {} }
       let calibratedAgainst
@@ -3248,6 +3261,7 @@ describe("private finite daemon startup", () => {
           captureWindowSelection: app === "terminal-app" || app === "iterm2" ? "largest" : "unique",
           ...(process.env.FIXTURE_PID === "yes" && { appPid: 5705 }),
           // #37249: the route's own input is injectKey only (owned-terminal.ts types it so); nothing else may read it.
+          ...(pageKeys && { viewportKeys: { route: HOSTED_PAGE_ROUTES.cursor, keys: { pageUp: "Page_Up", pageDown: "Page_Down", top: "cmd+Home", bottom: "cmd+End" } } }),
           ...(routeOwnInput && { viewportKeys: { route: "ghostty-1.4-applescript (fixture)", keys: { pageUp: "scroll_page_up", pageDown: "scroll_page_down", top: "scroll_to_top", bottom: "scroll_to_bottom" }, input: routeOwnKeys } }),
           summary: arm === "process"
             ? JSON.stringify({ preflightIdentity: { pid: process.pid, launchRunId: "a".repeat(32), startedAtEpochSeconds: 1795120000 } })
@@ -3352,6 +3366,12 @@ describe("private finite daemon startup", () => {
         runProbeBatch: async options => {
           capture = options.capture
           captureKind = options.captureKind ?? "absent"
+          if (pageKeys) {
+            await options.viewportScroll.press("pageUp")
+            leakedKey = "\\x1b[5~"
+            await assert.rejects(options.viewportScroll.press("pageUp"), /Page_Up reached the program as 4 bytes/)
+            leakedKey = ""
+          }
           if (routeOwnInput) {
             // #30723: a route's own fixture is the route's for scroll, and it is not a key install — treating it as one
             // is what left Ghostty's key rows with no key pressed at all. The run installs its own keys either way, and
@@ -3396,7 +3416,7 @@ describe("private finite daemon startup", () => {
           if (arm === "darwinHosted") {
             // #34529: the tests read the owner's adapter; it carries Command-V only for a reviewed app with proven keys.
             const paste = options.ownedTerminal.clipboard.pasteRoute
-            assert.equal(paste !== undefined, inputMode === "installed" && app === "iterm2")
+            assert.equal(paste !== undefined, inputMode === "installed" && ["iterm2", "cursor"].includes(app))
             pressed.length = 0
             await paste?.press()
             assert.deepEqual(pressed, paste ? ["cmd+v"] : [])

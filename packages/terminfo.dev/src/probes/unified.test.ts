@@ -1597,6 +1597,35 @@ it("leaves Cursor's other viewport checks open when its Page Up control could no
   expect(pressed).toEqual([])
 })
 
+it("needs a picture of Cursor's own Page Up, not only a Supported, before its other viewport checks", async () => {
+  verifiedBatchFixture()
+  const first = ALL_PROBES.find((probe) => probe.id === "scrollback.accumulate")!
+  const original = { term: first.term, termWrites: first.termWrites, termNeedsGeometry: first.termNeedsGeometry }
+  const secondReason = async (observed: string) => {
+    first.termWrites = "query"
+    delete first.termNeedsGeometry
+    first.term = async () => ({
+      pass: true,
+      tests: [{ id: "criterion", status: "supported", reason: "fixture" }],
+      observation: { outcome: "supported", assertionType: "query_reply" },
+      assertions: [{ assertionType: "query_reply", kind: "positive", expected: "a scroll and return", observed }],
+    })
+    const batch = await runProbeBatch({
+      ids: ["scrollback.accumulate", "scrollback.total-lines"],
+      subject: { kind: "term", id: "cursor", os: "macos", version: "3.35.4" },
+      ownedTerminal: geometryOwner(measured(24, 80)),
+      viewportScroll: { route: HOSTED_PAGE_ROUTES.cursor, press: async () => {} },
+    })
+    expect(batch.results.find((row) => row.featureId === "scrollback.accumulate")?.status).toBe("supported")
+    return batch.results.find((row) => row.featureId === "scrollback.total-lines")?.reason
+  }
+  try {
+    expect(await secondReason(JSON.stringify(HOSTED_PAGE_ROUTES.cursor))).toContain("Cursor Page Up did not prove")
+  } finally {
+    Object.assign(first, original)
+  }
+})
+
 describe("held-viewport reader handoff (34693)", () => {
   const id = "scrollback.accumulate"
   const definition = ALL_PROBES.find((probe) => probe.id === id)!
