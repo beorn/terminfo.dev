@@ -301,6 +301,22 @@
  {
   "page": "vs-code",
   "program": "VS Code",
+  "feature": "extensions.kitty-graphics.transmit",
+  "setting": "terminal.integrated.enableImages = true",
+  "url": "https://raw.githubusercontent.com/microsoft/vscode/1.151.0/src/vs/workbench/contrib/terminal/common/terminalConfiguration.ts",
+  "versions": [
+   {
+    "version": "1.151.0",
+    "os": "macos"
+   }
+  ],
+  "readOn": "2026-12-30",
+  "quote": "Enables image support in the terminal, this will only work when {0} is enabled. Sixel and iTerm's inline image protocol are supported on Linux and macOS. The kitty graphics protocol is supported on all platforms.",
+  "appMust": "Images also need terminal.integrated.gpuAcceleration, which is \"auto\" by default."
+ },
+ {
+  "page": "vs-code",
+  "program": "VS Code",
   "feature": "extensions.sixel",
   "setting": "terminal.integrated.enableImages = true",
   "url": "https://raw.githubusercontent.com/microsoft/vscode/1.151.0/src/vs/workbench/contrib/terminal/common/terminalConfiguration.ts",
