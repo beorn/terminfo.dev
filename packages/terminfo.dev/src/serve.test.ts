@@ -751,6 +751,7 @@ it.each([
   "inconclusive",
   "source-capable",
   "qualified Alacritty",
+  "qualified xterm",
   "Alacritty missing family",
 ])("retains %s font proof and its named TODO reason in final Linux visual evidence", (proofState) => {
   home = mkdtempSync(join(tmpdir(), "terminfo-serve-linux-origin-"))
@@ -777,14 +778,16 @@ it.each([
     const digest = seed => createHash("sha256").update(seed).digest("hex")
     // Synthetic receipt bytes exercise custody, not a claim about installed fonts or HarfBuzz.
     const fixtureCase = process.env.FONT_CONTROL_PROOF_STATE
+    const xterm = fixtureCase === "qualified xterm"
     const alacritty = fixtureCase === "qualified Alacritty" || fixtureCase === "Alacritty missing family"
-    const app = alacritty ? "alacritty" : "kitty", version = alacritty ? "0.17.0" : "0.49.2"
-    const proofState = alacritty ? "source-capable" : fixtureCase
+    const [app, version] = alacritty ? ["alacritty", "0.17.0"] : xterm ? ["xterm", "414"] : ["kitty", "0.49.2"]
+    const proofState = alacritty || xterm ? "source-capable" : fixtureCase
     const fontReceipt = proofState === "absent" ? "DejaVu Sans Mono | /fixture/dejavu.ttf" : JSON.stringify({
       fixture: "synthetic font-source receipt", proofState, reason: "synthetic source-control state",
       requestedFamily: "JetBrains Mono", face: "/fixture/JetBrainsMono-Regular.ttf",
       sample: "!= -> => <= ==", launch: { path: "/fixture/mono.ttf", matched: "/fixture/mono.ttf",
-        args: fixtureCase === "Alacritty missing family" ? [] : ["--option", 'font.normal.family="JetBrains Mono"'] },
+        args: fixtureCase === "Alacritty missing family" ? [] : xterm ? ["-fa", "JetBrains Mono"]
+          : ["--option", 'font.normal.family="JetBrains Mono"'] },
       source: { path: "/fixture/JetBrainsMono-Regular.ttf", sha256: digest("fixture font bytes") },
       harfbuzz: { version: "fixture", text: "!= -> => <= ==", featuresOn: "liga=1,calt=1",
         featuresOff: "liga=0,calt=0", on: "fixture substituted clusters", off: "fixture separate clusters" } })
@@ -866,7 +869,7 @@ it.each([
       return readingAt(grantedReadings.length + 1)
     } }))
     mock.module("./packages/terminfo.dev/src/probes/unified.ts", () => ({ ...unified, runProbeBatch: async options => {
-      assert.equal(options.qualifiedLigatureFont, fixtureCase === "qualified Alacritty"
+      assert.equal(options.qualifiedLigatureFont, fixtureCase === "qualified Alacritty" || xterm
         ? "JetBrains Mono (" + digest("fixture font bytes") + ")" : undefined)
       assert.equal(typeof options.prepareCapture, "function", "Linux serve installation must prepare capture before probe callbacks")
       source = { kind: "live", rows: 24, cols: 80 }
