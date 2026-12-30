@@ -1139,6 +1139,12 @@ describe("WezTerm D2 audited interface absence", () => {
       ["extensions.osc133-d", [], "untestable"],
       ["modes.decsscls", [], "probe-todo"],
       ["extensions.osc666-termprop", ["666"], "unsupported", weztermIdentity("0.15.1", weztermAddon)],
+      [
+        "extensions.osc666-termprop",
+        ["666"],
+        "unsupported",
+        weztermIdentity("0.15.5", "ca78767e86d590418e69d3d70225b4be6f350335723d820423662561a8e03cc2"),
+      ],
       ["extensions.osc133-d", [], "probe-todo", weztermIdentity("0.15.1", "d".repeat(64))],
       ["extensions.osc666-termprop", ["666"], "probe-todo", weztermIdentity("0.15.1", "d".repeat(64))],
     ] as const)("%s with %j is %s", (id, named, status, ident) => {

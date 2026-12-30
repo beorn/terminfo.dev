@@ -296,7 +296,9 @@ export function hasAuditedOscInterfaceAbsence(
             // The one of Termless 332e1b9e adds the start as shipped; it has no reader for an icon name or DECSACE either.
             ((identity.loadedBinary.sha256 === "8260843aaf3be400b0c5d9ed6b6b5ec96322b2dcd4b123db38a01d4ba965c017" ||
               identity.loadedBinary.sha256 === "a73336ab6b1180ba6052f2a50c8c9455f729e0d7c3af37a9b1b1251f667162d9" ||
-              identity.loadedBinary.sha256 === "3950a57f66c12a82283111b9ed780c5b61d62e49ce7c1e44b0018e30ed85466e") &&
+              identity.loadedBinary.sha256 === "3950a57f66c12a82283111b9ed780c5b61d62e49ce7c1e44b0018e30ed85466e" ||
+              // The key action reaches the encoder. The parser and OSC callback are unchanged.
+              identity.loadedBinary.sha256 === "84733298acf68f765352d55cc7a47cefbd2605bac520b21943c936ae45cea82f") &&
               auditedAdapterSources(identity, "ghosttyNativeVt110R0151")))))
     )
   }
@@ -12142,7 +12144,9 @@ function auditedWezTerm0150Addon(identity: LibProbeSource["runtimeIdentity"]): b
     adapterVersionAtLeast(identity.adapterVersion, 0, 15) &&
     (identity.loadedBinary.sha256 === "c05e1c5ece356c98d3f7f57b3b9ab2b2b7485480e1434a32943ea5061a43aff4" ||
       // Termless 3dcc6dce, with asShipped (#48916).
-      identity.loadedBinary.sha256 === "f0680b0dcb8e6f7f61776789614b483c5f8ad1863bf2dab34fddd9b2681b76e6") &&
+      identity.loadedBinary.sha256 === "f0680b0dcb8e6f7f61776789614b483c5f8ad1863bf2dab34fddd9b2681b76e6" ||
+      // The additional key-up call writes through the same encoder and leaves OSC reports alone.
+      identity.loadedBinary.sha256 === "ca78767e86d590418e69d3d70225b4be6f350335723d820423662561a8e03cc2") &&
     auditedAdapterSources(identity, "wezterm0150")
   )
 }

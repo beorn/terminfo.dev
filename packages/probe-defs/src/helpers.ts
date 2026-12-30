@@ -496,6 +496,14 @@ const ADAPTER_SOURCE_SUCCESSORS: readonly AdapterUpdates[] = [
       "packages/wezterm/native/src/lib.rs": "bf57a1ee66b72ae83b06435e881dd95af9de03e0",
     },
   },
+  // The as-shipped reset calls the library directly. Neither adapter changes its OSC readers.
+  {
+    xtermjsR0151: { "packages/xtermjs/src/backend.ts": "3b06d1a42071f62ef15d049f64a1e7eb3aa9b6fb" },
+    libvtermClipboardWrites: {
+      "packages/libvterm/src/backend.ts": "55e08dac73e495a7e4f742630a92296c3804c459",
+      "src/terminal/key-mapping.ts": "3e7191aaab30aae1781526628f7be09b96a59ab1",
+    },
+  },
 ]
 
 export function auditedAdapterSources(
