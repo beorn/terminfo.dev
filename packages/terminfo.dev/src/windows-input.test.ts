@@ -330,6 +330,16 @@ test("in front without the keyboard focus isn't away, and a console that doesn't
   expect(back.lost.signal.aborted).toBe(true)
 }, 10_000)
 
+test.each([
+  ["another program came to the front", { foreground: 456n }, /0x1c8 of pid 42 came to the front/],
+  ["the console changed", { stillOwned: false }, /console changed/],
+])("the focus isn't taken back when %s meanwhile, and the run ends", async (_case, change, message) => {
+  const { focusRoundTrip, state, lost, steps } = focusFixture()
+  await expect(focusRoundTrip(async () => void Object.assign(state, change))).rejects.toThrow(message)
+  expect(steps).toEqual(["open", "front 789", "close"])
+  expect(lost.signal.aborted).toBe(true)
+})
+
 test("no second window is opened while another program is in front", async () => {
   const { focusRoundTrip, state, steps, lost } = focusFixture()
   state.foreground = 456n

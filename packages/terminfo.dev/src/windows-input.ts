@@ -1,6 +1,7 @@
 /**
  * Hosted Windows input is bound to a Windows Terminal control or the run's classic console window.
- * The console never takes focus. It rechecks its capture binding and the window under the pointer.
+ * The console never takes the focus from another program. It rechecks its capture binding and the window under the
+ * pointer. The focus tests lend the focus to a second window of this process and take it back from there only.
  * Losing that target ends the run even if the same window comes back later.
  *
  * What a post must prove first (@cto 30723 round-2 corrections 1 and 4, /hh/var/@cto/do-20261114T1623/30723-hosted-input-r2-go.md):
@@ -789,8 +790,8 @@ export const WINDOWS_INPUT_SELF_TEST_KEYSYM = "z"
 /** The opt-in a declared qualification job sets; without it the hosted Windows arm installs no input. */
 export const WINDOWS_INPUT_ENV = "TERMINFO_WINDOWS_INPUT"
 
-// Keep the trial bounded even if the collector is launched directly. Focus transfers
-// and held buttons need their own evidence before they can join this list.
+// The only list of console tests that may use input: the workflow passes on its switches and names no test.
+// Held buttons need their own evidence before they can join it.
 const consoleKeys = new Set([
   "input.xtest-key",
   "input.csi-u",
@@ -940,6 +941,13 @@ export function consoleWindowInput(
         const own = os.openWindow!()
         const back = async () => {
           try {
+            consoleWindow.assertOwned()
+            const front = os.foreground()
+            if (![hwnd, own.hwnd].some((window) => hwnd32(window) === hwnd32(front.hwnd))) {
+              throw new WindowsInputRefused(
+                `window ${hex(front.hwnd)} of pid ${front.pid} came to the front, so the console doesn't take the focus back`,
+              )
+            }
             await giveFocus(hwnd)
           } catch (error) {
             consoleWindow.lost.abort(error)

@@ -406,12 +406,14 @@ export function loadWin32InputOs(): Win32InputOs {
       if (delivered === 0n) throw new Error(`WM_VSCROLL ${wParam} failed or timed out`)
     },
     openWindow() {
-      const text = (value: string) => ptr(Buffer.from(`${value}\0`, "utf16le"))
+      // Named, so that both texts stay in memory until the call is over.
+      const windowClass = Buffer.from("STATIC\0", "utf16le")
+      const title = Buffer.from("terminfo focus test\0", "utf16le")
       const none = handle(0n)
       const hwnd = user32.CreateWindowExW(
         num(WS_EX_TOOLWINDOW),
-        text("STATIC"),
-        text("terminfo focus test"),
+        ptr(windowClass),
+        ptr(title),
         num(WS_POPUP_VISIBLE),
         num(0),
         num(0),
