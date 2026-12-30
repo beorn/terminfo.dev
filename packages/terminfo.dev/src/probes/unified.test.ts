@@ -9822,6 +9822,70 @@ describe("34961: the rendered hold runs on the collector's own probe source", ()
     expect(cursor).toBe(true)
   })
 
+  it.each([
+    [0, 100, "normal", "unsupported"],
+    [4, 100, "normal", "unsupported"],
+    [4, 320, "normal", "unsupported"],
+    [4, 100, "changed reply", "probe-todo"],
+    [0, 100, "silent", "unsupported"],
+    [2, 100, "normal", "probe-todo"],
+    [0, 101, "normal", "probe-todo"],
+    [0, 100, "late control", "probe-todo"],
+    [0, 100, "changed reply", "probe-todo"],
+    [0, 100, "changed baseline", "probe-todo"],
+  ] as const)(
+    "only three timely visible paints qualify a missing hold (Ps %s, last picture %s ms, %s)",
+    async (ps, last, behavior, expected) => {
+      const { source, writes } = holdSource({ cellWidth: 10, cellHeight: 22, textWidth: 800, textHeight: 528 }, ps)
+      const write = source.write
+      const capture = source.capture!
+      let clock = 0
+      let targets = 0
+      source.now = () => clock
+      source.captureDuringSettle = true
+      if (behavior === "silent") source.queryWithSentinel = async () => null
+      if (behavior === "changed reply") {
+        source.queryWithSentinel = async (_, pattern) => pattern.exec(`\x1b[?2026;${targets === 0 ? ps : 2}$y`)
+      }
+      source.write = (text) => write(text.replace("\x1b[?2026h", ""))
+      source.capture = async (request) => {
+        const frame = await capture(request)
+        const slow = behavior === "late control" && request.label.endsWith(" control") && targets === 2
+        const delay = request.role === "target" && ++targets === (ps === 4 ? 1 : 3) ? last : slow ? 101 : 70
+        const capturedAt = clock + (request.settleMs ?? 150) + delay
+        clock = capturedAt + 130
+        if (behavior === "changed baseline" && targets === 2 && request.label.endsWith(" cleared")) {
+          return { ...frame, capturedAt, pixelsDigest: "sha256:other" }
+        }
+        return { ...frame, capturedAt }
+      }
+      const result = await definition().term!(source)
+      expect(result.observation?.outcome ?? result.tests?.[0]?.status).toBe(expected)
+      if (ps === 4 && expected === "unsupported") expect(result.observation?.assertionType).toBe("query_reply")
+      if (ps === 0) expect(targets).toBe(3)
+      expect(writes.at(-1)).toContain("\x1b[?2026l")
+    },
+  )
+
+  it("keeps a visible hold open when the terminal reports mode 2026 permanently reset", async () => {
+    const { source } = holdSource({ cellWidth: 10, cellHeight: 22, textWidth: 800, textHeight: 528 }, 4)
+    const result = await definition().term!(source)
+    expect(result.observation).toBeUndefined()
+    expect(result.tests?.[0]?.status).toBe("probe-todo")
+    expect(result.note).toContain("permanently reset")
+  })
+
+  it("leaves early paint open when the terminal reports mode 2026 available with a flush timeout", async () => {
+    const { source } = holdSource({ cellWidth: 10, cellHeight: 22, textWidth: 800, textHeight: 528 }, 2)
+    source.syncOutputFlushMs = 10_000
+    const write = source.write
+    source.write = (text) => write(text.replace("\x1b[?2026h", ""))
+    const result = await definition().term!(source)
+    expect(result.observation).toBeUndefined()
+    expect(result.tests?.[0]?.status).toBe("probe-todo")
+    expect(result.note).toContain("reports mode 2026 available")
+  })
+
   it("a subject without the hold flag only records the DECRPM reply", async () => {
     const { source } = holdSource({ cellWidth: 10, cellHeight: 22, textWidth: 800, textHeight: 528 })
     delete source.syncOutputRenderedHold

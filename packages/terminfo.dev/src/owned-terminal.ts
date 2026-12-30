@@ -80,6 +80,7 @@ import {
   ALACRITTY_0_17_VIEWPORT_ROUTE,
   GHOSTTY_1_4_VIEWPORT_ROUTE,
   LINUX_ALACRITTY_0_17_VIEWPORT_ROUTE,
+  LINUX_GHOSTTY_1_4_VIEWPORT_ROUTE,
   XTERM_411_VIEWPORT_ROUTE,
   ScrollbackReadingUnavailable,
   type InputFixture,
@@ -756,6 +757,7 @@ export function hostedViewportKeys(subject: {
  * for the arm whose keys the container script declares at launch.
  */
 export function linuxViewportKeys(subject: {
+  readonly launchConfig?: string | null
   readonly appId: string | undefined
   readonly platform: string
   readonly targetVersion: string | undefined
@@ -779,9 +781,15 @@ export function linuxViewportKeys(subject: {
   if (subject.appId === "alacritty" && subject.targetVersion === "0.17.0") {
     return { viewportKeys: { route: LINUX_ALACRITTY_0_17_VIEWPORT_ROUTE, keys: ALACRITTY_0_17_VIEWPORT_KEYS } }
   }
-  // Linux Ghostty has no route (#37276). Pressing its viewport keys left a 1 px x 9-row strip in the window's
-  // bottom-right corner (its overlay scrollbar), so the next calibration renewal refused the grid and every probe
-  // after it (runs 2026-11-21T00-21-49Z and 00-34-20Z). A route returns only once that renewal is proven clean.
+  // The overlay covered nine pixels of the next calibration (#37276). Only the isolated history
+  // launch hides it. This version has the same four default viewport bindings as Alacritty.
+  if (
+    subject.appId === "ghostty" &&
+    subject.targetVersion === "1.4.0" &&
+    subject.launchConfig?.split(" ").includes("--scrollbar=never")
+  ) {
+    return { viewportKeys: { route: LINUX_GHOSTTY_1_4_VIEWPORT_ROUTE, keys: ALACRITTY_0_17_VIEWPORT_KEYS } }
+  }
   return undefined
 }
 
@@ -2727,6 +2735,7 @@ export async function createOwnedTerminal(options: {
       }),
       // 34632: the same question for the Linux arm's own xterm launch, answered from the same subject shape.
       ...linuxViewportKeys({
+        launchConfig: clipboard?.config,
         appId: ownedAppId,
         platform: binding.platform,
         targetVersion: process.env.TERMINFO_TARGET_VERSION,

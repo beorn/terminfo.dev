@@ -163,6 +163,19 @@ type Qualified = { readonly candidate: HeldViewportCandidate; readonly reference
 const sameView = (a: HeldViewportFrame, b: HeldViewportFrame) =>
   a.regionDigest === b.regionDigest && JSON.stringify(a.regionRectangle) === JSON.stringify(b.regionRectangle)
 
+// The reader also reports no-unique-shift for a moving view. Only two stable targets can prove no movement.
+function unchangedTargets(reading: HeldViewportReading, bottom: HeldViewportFrame) {
+  if (
+    reading.status !== "unavailable" ||
+    reading.reason !== "no-unique-shift" ||
+    reading.restored !== "bottom-pressed"
+  ) {
+    return undefined
+  }
+  const targets = reading.frames.filter((frame) => frame.recorded.role === "target")
+  return targets.length === 2 && targets.every((frame) => sameView(frame, bottom)) ? targets : undefined
+}
+
 /** The heldViewportReadTodo branch's replacement: the reader, when this source installed one. */
 export function heldViewportReader(ctx: TermProbeSource): Reader | undefined {
   const read = ctx.readHeldViewport
@@ -207,8 +220,9 @@ function decidedFrames(
   target: ObservationFrame | undefined,
   state: object,
 ): ProbeCallbackResult {
-  const byRef = new Map(observedFrames.map((frame) => [frame.ref, frame]))
-  const frames = [...byRef.values()].sort((a, b) => a.capturedAt - b.capturedAt)
+  // Identical pictures can be separate captures, including a control and the target it matches.
+  const byCapture = new Map(observedFrames.map((frame) => [`${frame.ref}:${frame.capturedAt}`, frame]))
+  const frames = [...byCapture.values()].sort((a, b) => a.capturedAt - b.capturedAt)
   // #34632: a decided screenshot has to cite the frame digests it decided on (run-parser's
   // requireCitedFrameDigests). The held crop and the observed reference it was compared against are exactly the two
   // frames this grade rests on, so they travel in the assertion's own evidence; the plain state alone left a
@@ -480,7 +494,11 @@ export function heldAltScreen(ctx: TermProbeSource, reader: Reader): Promise<Pro
 
 /** The qualified Linux output row reuses the same held reader and observed-model qualification. */
 export function heldViewportHoldOutput(ctx: TermProbeSource, reader: Reader): Promise<ProbeCallbackResult> {
-  if (reader.route !== LINUX_ALACRITTY_0_17_VIEWPORT_ROUTE && reader.route !== XTERM_411_VIEWPORT_ROUTE) {
+  if (
+    reader.route !== LINUX_ALACRITTY_0_17_VIEWPORT_ROUTE &&
+    reader.route !== XTERM_411_VIEWPORT_ROUTE &&
+    reader.route !== LINUX_GHOSTTY_1_4_VIEWPORT_ROUTE
+  ) {
     return Promise.resolve(
       todo(`viewport output hold has no qualified Linux route: ${reader.route}`, {
         route: reader.route,
@@ -562,15 +580,8 @@ export function heldViewportHoldOutput(ctx: TermProbeSource, reader: Reader): Pr
         if (target.reading.status === "unavailable") {
           const reading = target.reading
           remember(...reading.frames)
-          const held = reading.frames.filter((frame) => frame.recorded.role === "target")
-          // no-unique-shift occurs only after the unchanged trace marks closed. A snap needs the two actual
-          // stable target crops AND the independent restored bottom, never an error-message interpretation.
-          if (
-            reading.reason === "no-unique-shift" &&
-            reading.restored === "bottom-pressed" &&
-            held.length === 2 &&
-            held.every((frame) => sameView(frame, future.frame))
-          ) {
+          const held = unchangedTargets(reading, future.frame)
+          if (held) {
             phases.push({ ...state, outcome: "snapped", held: held.map((frame) => frame.ref) })
             return finish(
               decidedFrames(
@@ -726,8 +737,33 @@ export function heldOsc720(ctx: TermProbeSource, reader: Reader): Promise<ProbeC
     ctx.write(OSC720_SCROLL_UP)
     const held = await bracket("after OSC 720", "already-held", bottom.frame)
     return async (qualify) => {
+      const targets = unchangedTargets(held.reading, bottom.frame)
+      if (targets) {
+        // Page Up starts on the restored screen, before any reference painting changes the fixture.
+        const control = await qualify(await bracket("Page Up after OSC 720", "pageUp"))
+        if (typeof control === "string") return todo(control, { held: held.reading })
+        const { b0, held: page, b1, shift } = control.candidate
+        if (!sameView(b0, bottom.frame) || !sameView(b1, bottom.frame) || sameView(page[0], bottom.frame)) {
+          return todo("Page Up did not move and return to the same bottom after OSC 720", { held: held.reading })
+        }
+        return decidedFrames(
+          "unsupported",
+          `OSC 720 left the same lines visible twice. Page Up showed ${shift} earlier lines and returned to the bottom`,
+          "OSC 720 scrolls the viewport up",
+          [bottom.frame, ...targets, b0, ...page, b1, control.reference].map((frame) => frame.recorded),
+          targets[0]?.recorded,
+          {
+            route: reader.route,
+            bottom: bottom.frame.ref,
+            held: targets.map((frame) => frame.ref),
+            pageUp: page[0].ref,
+            shift,
+            reference: control.reference.ref,
+            restored: b1.ref,
+          },
+        )
+      }
       const seen = await qualify(held)
-      // The smaller OSC 720 slice (@cto 1154): Supported from a qualified changed view, otherwise TODO.
       if (typeof seen === "string") return todo(`OSC 720: ${seen}`, { held: held.reading })
       return decided(
         "supported",
