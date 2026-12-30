@@ -748,11 +748,23 @@ async function csiUByFlagsOrXterm(ctx: TermProbeSource): Promise<ProbeCallbackRe
   }
 }
 
+/** Ghostty sends CSI 105;5u for Ctrl+I without any setting, so a library shows flags 1 with Escape (@dev/37 8a0a3447). */
+const LIBRARY_DISAMBIGUATE_CHECK: KittyKeyCheck = {
+  flags: 1,
+  key: "escape",
+  changedForm: "CSI 27u or CSI 27;1u",
+  changed: /^\x1b\[27(?:;1)?u$/,
+  old: /^\x1b$/,
+}
+const KEY_SAME_WITHOUT_SETTING =
+  "The library sends this key the same way without the setting, so the key does not show what the setting does."
+
 export function libraryKeyUnderFlags(
   ctx: LibProbeSource,
-  check: KittyKeyCheck,
+  asked: KittyKeyCheck,
   stored?: ProbeCallbackResult,
 ): ProbeCallbackResult {
+  const check = stored && asked.flags === 1 ? LIBRARY_DISAMBIGUATE_CHECK : asked
   const encode = ctx.encodeKey
   const flags = stored ? { flags: check.flags, flagsReply: stored.response } : undefined
   if (stored && ctx.backendName === "ghostty") {
@@ -777,7 +789,10 @@ export function libraryKeyUnderFlags(
       ? { key: "i", ctrl: true }
       : check.key === "ctrl+shift+d"
         ? { key: "D", ctrl: true, shift: true }
-        : { key: "a" }
+        : check.key === "escape"
+          ? { key: "Escape" }
+          : { key: "a" }
+  const release = () => (check.flags === 3 ? send({ ...event, action: "release" }) : undefined)
   const action = stored ? "kitty-keyboard:" + check.key : "csi-u:ctrl+i"
   const expected = stored
     ? check.key + " sends " + check.changedForm + " under flags " + check.flags
@@ -786,21 +801,24 @@ export function libraryKeyUnderFlags(
     const report = send(event)
     if (check.changed.test(report)) return interactionResult(action, expected, { ...key, command: null, report })
   }
+  const before = stored && send(event) + (release() ?? "")
   let sentXterm = false
   ctx.feed("\x1b[>" + check.flags + "u")
   try {
     const kitty = send(event)
     if (!kitty) return notTestedResult(KEY_AFTER_SETTING_MISSING, { ...key, report: kitty })
     if (stored) {
-      const release = check.flags === 3 ? send({ ...event, action: "release" }) : undefined
-      const report = kitty + (release ?? "")
-      const observed = { ...key, press: kitty, release, report }
+      const released = release()
+      const report = kitty + (released ?? "")
+      const observed = { ...key, before, press: kitty, release: released, report }
       // A press that already includes the release cannot attest a separate key-up call.
       if (
         check.changed.test(report) &&
-        (release === undefined || (CSI_KEY_REPORT.test(kitty) && CSI_KEY_REPORT.test(release)))
+        (released === undefined || (CSI_KEY_REPORT.test(kitty) && CSI_KEY_REPORT.test(released)))
       ) {
-        return interactionResult(action, expected, observed)
+        return report === before
+          ? notTestedResult(KEY_SAME_WITHOUT_SETTING, observed)
+          : interactionResult(action, expected, observed)
       }
       if (check.old.test(report)) return unsupportedInteraction(action, expected, observed)
       return notTestedResult("The library returned an unrecognized key report", observed)
