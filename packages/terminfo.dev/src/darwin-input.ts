@@ -951,9 +951,9 @@ export async function createDarwinInput(options: DarwinInputOptions): Promise<In
   }
 }
 
-/** The window size and the focus round trip of a hosted Mac, each checked by what the window server says. */
-function windowSteps(
-  mechanism: DarwinInputMechanism,
+/** The window size and the focus round trip on a hosted Mac or Windows, each checked by what the system says. */
+export function windowSteps(
+  mechanism: Pick<DarwinInputMechanism, "geometry" | "focus" | "resize" | "away">,
   ownedWindowId: string,
   resized?: DarwinInputOptions["resized"],
 ): Pick<InputFixture, "focusRoundTrip" | "resizeWindow"> {

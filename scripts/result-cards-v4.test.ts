@@ -54,6 +54,7 @@ import {
   runSentence,
   osc66NamesItsAnsweredRead,
   altScrollNamesItsFailure,
+  wheelSaysWhatItSent,
   osc1IconNamesItsFailure,
   osc0IconTitleNamesItsFailure,
   decsaceNamesItsFailure,
@@ -2657,6 +2658,9 @@ describe("card-explain #38777 — command under test, deciding values, library s
     // The main test too: 16 cards said "The terminal answers …" above a key press.
     const ctrlI = kittyKeyArrived(passed("ESC [ 105;5 u"), "extensions.kitty-keyboard")
     expect(ctrlI.received?.words).toBe("Ctrl+I arrives as its own code, not as a tab")
+    // Flag 1 is shown with Escape since Dec 30, because Ghostty sends that code for Ctrl+I without any command.
+    const escape = kittyKeyArrived(passed("ESC [ 27 u"), "extensions.kitty-keyboard.disambiguate")
+    expect(escape.received?.words).toBe("Escape arrives as its own code, not as a single byte")
     const flags = passed("ESC [ ?25 u")
     expect(kittyKeyArrived(flags, "extensions.kitty-keyboard")).toBe(flags)
     expect(kittyKeyArrived(flags, text)).toBe(flags)
@@ -3079,6 +3083,46 @@ describe("card-explain #38777 — command under test, deciding values, library s
     ).toBe(ok)
     expect(altScrollNamesItsFailure(box, "modes.alt-scroll-1007", "not json")).toBe(box)
     expect(altScrollNamesItsFailure(box, "modes.alt-scroll-1007", undefined)).toBe(box)
+  })
+
+  it("#34529: a wheel that sends nothing with mode 1007 on is said so, not shown as the comparison's report", () => {
+    const report = "ESC [<64;31;12M"
+    const box = {
+      measured: true,
+      steps: [],
+      readouts: [{ label: "Terminal sent", text: "Mouse wheel up at 31;12", code: report, mark: "no" as const }],
+      closing: "Mode 1007 doesn’t change what the wheel sends.",
+      truncated: false,
+      verdict: { tone: "no" as const, text: "Mode 1007 doesn’t change what the wheel sends." },
+      expected: { code: "ESC [ A", words: "The mouse wheel sends arrow keys only while mode 1007 is on" },
+      received: { code: report, words: "Mode 1007 doesn’t change what the wheel sends" },
+    }
+    // The reads of tmux 3.8a's stored run: the wheel with mouse reports on, then with the mode off, on and off again.
+    const reads = (...answers: string[]) =>
+      answers.map((answer) => ({ kind: "query" as const, sequence: "", match: [answer] })) as never
+    const silent = wheelSaysWhatItSent(box, "modes.alt-scroll-1007", reads("\u001b[<64;31;12Ma", "a", "a", "a"))
+    expect(silent.received).toEqual({
+      words: "The wheel sends nothing, with mode 1007 on or off",
+      codeMuted: "nothing",
+      nothingArrived: true,
+    })
+    expect(silent.readouts[0]).toEqual(expect.objectContaining({ text: "Nothing arrived", code: "" }))
+    expect(silent.closing).toBe("The wheel sends nothing, with mode 1007 on or off.")
+    // WezTerm's and Warp's stored runs: arrows each time.
+    const arrows = "\u001b[A\u001b[A\u001b[Aa"
+    const wheel = "\u001b[<64;40;12Ma"
+    const always = wheelSaysWhatItSent(box, "modes.alt-scroll-1007", reads(wheel, arrows, arrows, arrows))
+    expect(always.closing).toBe("The wheel sends arrow keys, with mode 1007 on or off.")
+    expect(always.received).toMatchObject({ words: "The wheel sends arrow keys, with mode 1007 on or off" })
+    // Mixed answers keep their own words, and a run whose wheel never arrived proves nothing.
+    expect(wheelSaysWhatItSent(box, "modes.alt-scroll-1007", reads(wheel, "a", arrows, arrows))).toBe(box)
+    expect(wheelSaysWhatItSent(box, "modes.alt-scroll-1007", reads("a", "a", "a", "a"))).toBe(box)
+    expect(wheelSaysWhatItSent(box, "text.wrap", reads(wheel, "a", "a", "a"))).toBe(box)
+  })
+
+  it("#34529: a key in application mode is written as one report, on both sides of a card", () => {
+    expect(formatControlBytes("\u001bOk")).toBe("ESC O k")
+    expect(formatControlBytes("\u001bOA\u001bOAa")).toBe("ESC O A ESC O A a")
   })
 
   // #45920 (@cpo/term c0e242df item 4): two of osc1-icon's five stored page reds never read an icon — they store the
@@ -4547,8 +4591,8 @@ describe("classifyUntestableCause #39485 — specific causes for every untestabl
       label: "xterm.js without a clipboard to write",
       featureId: "extensions.osc52-write",
       subjectKind: "lib",
-      rawReason:
-        "Untestable: @xterm/headless 6.0.0 has no clipboard and leaves both writing and reading it to the app.",
+      // The newer sentence names no version (library-text-versions.test.ts); stored results keep the older one above.
+      rawReason: "Untestable: @xterm/headless has no clipboard and leaves both writing and reading it to the app.",
       expectedCause: "lib-no-clipboard-add-on",
       expectedText: /^The library has no clipboard of its own; the app that uses it has to bring one\.$/,
     },

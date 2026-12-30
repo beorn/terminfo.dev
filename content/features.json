@@ -707,7 +707,7 @@
     "url": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Functions-using-CSI-_-ordered-by-the-final-character_s_",
     "tags": ["ecma-48"],
     "body": "CPL (Cursor Preceding Line) moves the cursor to the beginning of the line N rows up. The sequence is <code>CSI Ps F</code> (default Ps=1).",
-    "probe": "Position cursor at row 5, col 10, send <code>\\x1b[2F</code> (CPL 2), verify cursor is at row 3, column 0.",
+    "probe": "Position cursor at row 6, col 10, send <code>\\x1b[2F</code> (CPL 2), verify cursor is at row 4, column 1.",
     "baseline": "core",
     "sequence": "CSI Ps F"
   },
@@ -1738,7 +1738,7 @@
     "tags": ["unicode"],
     "group": "wide",
     "body": "The family 👨‍👩‍👧 is three emoji joined by zero-width joiners. If the font has no picture for the family, a terminal may still show three.",
-    "probe": "We write a family emoji made of several joined emoji. In a library it must fill one cell two columns wide, and in an app the cursor must move two columns. That is Supported, and any other width or nothing drawn once the ASCII control reads correctly is Unsupported; if that control cannot be read, there is no result. In an app we do not check that a single picture is drawn.",
+    "probe": "We write a family emoji made of several joined emoji. In a library it must fill one cell two columns wide, and in an app the cursor must move two columns. That is Supported, and any other width or nothing drawn once the ASCII control reads correctly is Unsupported; if that control cannot be read, there is no result. In an app we do not check that a single picture is drawn. If the emoji misses as delivered, we turn on mode 2027 where the terminal knows it and try once more; a Yes then says after CSI ? 2027 h.",
     "baseline": "unicode",
     "url": "https://unicode.org/reports/tr51/#ZWJ_Sequences"
   },
@@ -1758,7 +1758,7 @@
     "tags": ["unicode"],
     "group": "wide",
     "body": "Some characters have a plain and an emoji form. U+FE0F after the character asks for the emoji, two columns wide. After a character that is already wide, such as 世, it adds no column.",
-    "probe": "Write U+263A alone, which must take one column, then U+263A + U+FE0F, and verify the pair occupies 2 columns in emoji presentation. If the bare base is already 2 columns wide, the selector shows nothing and the result is not decided.",
+    "probe": "Write U+263A alone, which must take one column, then U+263A + U+FE0F, and verify the pair occupies 2 columns in emoji presentation. If the bare base is already 2 columns wide, the selector shows nothing and the result is not decided. If the emoji misses as delivered, we turn on mode 2027 where the terminal knows it and try once more; a Yes then says after CSI ? 2027 h.",
     "baseline": "unicode",
     "url": "https://unicode.org/reports/tr51/#Presentation_Style"
   },
@@ -1786,7 +1786,7 @@
     "tags": ["unicode"],
     "baseline": "unicode",
     "body": "The family 👨‍👩‍👧 is three emoji joined by zero-width joiners.",
-    "probe": "Write the family emoji ZWJ sample and measure its two-cell display width; do not infer CUF/CUB behavior.",
+    "probe": "Write the family emoji ZWJ sample and measure its two-cell display width; do not infer CUF/CUB behavior. If the emoji misses as delivered, we turn on mode 2027 where the terminal knows it and try once more; a Yes then says after CSI ? 2027 h.",
     "url": "https://unicode.org/reports/tr29/#Grapheme_Cluster_Boundaries"
   },
   "unicode.wrap-boundary": {
@@ -2145,7 +2145,7 @@
     "tags": ["xterm-extensions"],
     "baseline": "rich",
     "body": "<code>CSI 20 t</code> asks for the icon label, which OSC 1 sets. The answer is <code>OSC L label ST</code>. A program could read there what another one wrote, so a terminal can have a reason not to answer.",
-    "probe": "Send <code>\\x1b[20t</code>, verify the terminal sends an <code>OSC L</code> response. Headless emulators that don't store icon labels return <code>partial</code>. A device attributes answer with no reply before it is Unsupported.",
+    "probe": "Send <code>\\x1b[20t</code>, verify the terminal sends an <code>OSC L</code> response. A device attributes answer with no reply before it is Unsupported.",
     "sequence": "ESC [ 20 t"
   },
   "device.xtwinops-21": {
@@ -2156,7 +2156,7 @@
     "tags": ["xterm-extensions"],
     "baseline": "rich",
     "body": "<code>CSI 21 t</code> asks for the window title. The answer is <code>OSC l title ST</code>. A program could read there what another one wrote, so a terminal can have a reason not to answer.",
-    "probe": "Send <code>\\x1b[21t</code>, verify the terminal sends an <code>OSC l</code> response. Many real terminals refuse to report titles for security; headless emulators that don't store titles return <code>partial</code>. A device attributes answer with no reply before it is Unsupported.",
+    "probe": "Send <code>\\x1b[21t</code>, verify the terminal sends an <code>OSC l</code> response. Many real terminals refuse to report titles for security. A device attributes answer with no reply before it is Unsupported.",
     "sequence": "ESC [ 21 t"
   },
   "device.xtwinops-22": {
@@ -2372,7 +2372,7 @@
     "url": "https://sw.kovidgoyal.net/kitty/clipboard/",
     "tags": ["osc", "kitty-extensions"],
     "body": "OSC 5522 is Kitty's clipboard command. Unlike OSC 52, it can carry several formats at once, such as plain text, HTML and an image.",
-    "probe": "We ask whether the terminal knows clipboard mode 5522 with <code>CSI ? 5522 $ p</code>. When it answers that it knows the mode, in an owned run with clipboard reads allowed we write a nonce through OSC 5522 and read it back through OSC 52 and through OSC 5522; a second, different nonce is the control. Both texts returning whole is Supported. A reply that the mode is unknown or permanently off can show Unsupported, and a library that reports the clipboard command as unhandled after we checked its report can also show Unsupported. If the terminal knows the mode but the run has no clipboard-read grant, there is no result.",
+    "probe": "We ask whether the terminal knows clipboard mode 5522 with <code>CSI ? 5522 $ p</code>. When it answers that it knows the mode, in an owned run with clipboard reads allowed we write a nonce through OSC 5522 and read it back through OSC 52 and through OSC 5522; a second, different nonce is the control. Both texts returning whole is Supported. A reply that the mode is unknown can show Unsupported. 'Permanently off' does so in an app only when a write through OSC 5522 gets no answer either, in a library by itself. A library that reports the clipboard command as unhandled after we checked its report can also show Unsupported. If the terminal knows the mode but the run has no clipboard-read grant, there is no result.",
     "baseline": "rich",
     "sequence": "ESC ] 5522 ; type=write ST … ESC ] 5522 ; type=read ; <base64 MIME> ST"
   },
@@ -2382,7 +2382,7 @@
     "url": "https://contour-terminal.org/vt-extensions/color-palette-update-notifications/",
     "tags": ["xterm-extensions"],
     "body": "With mode 2031 on, the terminal sends <code>CSI ? 997 ; Ps n</code> when its color scheme changes: <code>1</code> for dark, <code>2</code> for light. It may also send it when only the colors change and dark or light stays the same. Turn it off with <code>ESC [ ? 2031 l</code> before your program ends; otherwise it can stay on.\n\nA program can also ask for the current one with <code>CSI ? 996 n</code>.",
-    "probe": "We turn on color scheme reports (mode 2031) and ask for the mode's state. In an app, two answers are Unsupported: 'permanently off', and 'not recognized' (0) followed by no answer to the extension's own scheme question (CSI ? 996 n) with the device attributes still answering. An answer to that question gives no result, because we don't watch for the reports themselves. In a library we turn the mode on and off and read its replies. Supported means it reports on after we turn it on and off after we turn it off. 'Permanently off', or the library listing the command as unhandled, is Unsupported. Anything else gives no result.",
+    "probe": "We turn on color scheme reports (mode 2031) and ask for the mode's state. In an app, 'not recognized' (0) followed by no answer to the extension's own scheme question (CSI ? 996 n), with the device attributes still answering, is Unsupported. 'Permanently off', or an answer to that question, gives no result, because we don't watch for the reports themselves. In a library we turn the mode on and off and read its replies. Supported means it reports on after we turn it on and off after we turn it off. 'Permanently off', or the library listing the command as unhandled, is Unsupported. Anything else gives no result.",
     "baseline": "modern",
     "sequence": "ESC [ ? 2031 h"
   },
@@ -3038,7 +3038,7 @@
     "url": "https://vt100.net/docs/vt510-rm/DECSCLM.html",
     "tags": ["vt510", "dec-private-modes"],
     "body": "<code>CSI ? 4 h</code> makes text scroll smoothly, line by line. <code>CSI ? 4 l</code> makes it jump.",
-    "probe": "We turn on smooth scrolling (mode 4) and ask for the mode's state. In an app, only the answer 'permanently off' is Unsupported; any other answer gives no result, because we don't watch the scrolling. In a library we turn the mode on and off and read its replies, and check that insert mode does not change. Supported means it reports on after we turn it on and off after we turn it off. 'Permanently off', the library listing the command as unhandled, or a change to insert mode, is Unsupported. Anything else gives no result.",
+    "probe": "In an app we turn smooth scrolling (mode 4) on and off and take pictures while nine lines move. Supported means we see the text on its way only with the mode on. Unsupported means the text jumps with the mode on just as without it, or the app says the mode is permanently off. In a library we turn the mode on and off and read its replies, and check that insert mode does not change. Supported means it reports on after we turn it on and off after we turn it off. 'Permanently off', the library listing the command as unhandled, or a change to insert mode, is Unsupported. Anything else gives no result.",
     "baseline": "legacy",
     "sequence": "ESC [ ? 4 h"
   },

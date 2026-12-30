@@ -15,12 +15,19 @@ if (!probe?.term) throw new Error("missing extensions.osc5522-clipboard term arm
 
 const UUID_A = "11111111-1111-4111-8111-111111111111"
 const UUID_B = "22222222-2222-4222-8222-222222222222"
+const PICTURE = `sha256:${"c".repeat(64)}`
 
 interface FakeOptions {
   readonly ps?: "0" | "1" | "2" | "4"
   readonly readProfile?: { readonly profile: string; readonly setting: string }
   readonly launchProfile?: "default" | "allow" | "deny-read"
+  /** What the app's own documentation says a read does as shipped. */
+  readonly readDefault?: "ask" | "deny"
+  /** The read waits on a question nobody answers. */
+  readonly readUnanswered?: boolean
   readonly lateReply?: boolean
+  /** Takes every OSC 5522 command without a word. */
+  readonly deaf?: true
   readonly writeError?: string
   readonly readError?: string
   readonly osc52Silent?: boolean
@@ -49,7 +56,7 @@ function harness(options: FakeOptions = {}) {
 
   const respond = (sequence: string): string => {
     const scan = scanOsc5522(sequence)
-    if (scan.frames.length === 0) return ""
+    if (options.deaf || scan.frames.length === 0) return ""
     let out = ""
     for (const frame of scan.frames) {
       const type = frame.metadata.get("type")
@@ -65,7 +72,7 @@ function harness(options: FakeOptions = {}) {
           clipboard = staged
           out += "\x1b]5522;type=write:status=DONE\x1b\\"
         }
-      } else if (type === "read") {
+      } else if (type === "read" && !options.readUnanswered) {
         const reply = options.readError
           ? `\x1b]5522;type=read:status=${options.readError}\x1b\\`
           : `${"\x1b]5522;type=read:status=OK\x1b\\"}${`\x1b]5522;type=read:status=DATA:mime=${encodeOsc5522Base64("text/plain")};${encodeOsc5522Base64(clipboard)}\x1b\\`}\x1b]5522;type=read:status=DONE\x1b\\`
@@ -86,6 +93,7 @@ function harness(options: FakeOptions = {}) {
       pending.push(respond(sequence))
     },
     queryCursorPosition: async () => ({ row: 1, col: 1 }),
+    capture: async ({ role, label }: { role: string; label: string }) => ({ role, label, ref: PICTURE, capturedAt: 1 }),
     queryWithSentinelOutcome: async (sequence: string, pattern: RegExp) => {
       if (sequence.startsWith("\x1b[?5522$p")) {
         const raw = `\x1b[?5522;${options.ps ?? "2"}$y`
@@ -130,6 +138,9 @@ function harness(options: FakeOptions = {}) {
               },
               ...(options.readProfile ? { readProfile: options.readProfile } : {}),
               ...(options.launchProfile ? { launchProfile: options.launchProfile } : {}),
+              ...(options.readDefault
+                ? { readDefault: { posture: options.readDefault, source: "documentation" } }
+                : {}),
               writeDeadlineMs: 50,
               writePollMs: 1,
             }),
@@ -164,6 +175,30 @@ test("a default-profile run says a read grant is missing", async () => {
   const { ctx } = harness()
   const result = await probe.term!(ctx)
   expect(result.tests?.[0]).toMatchObject({ status: "probe-todo" })
+  expect(result.tests?.[0]?.reason).toContain("default profile")
+})
+
+// #34529: as shipped, an app documented to ask first is asked once. The question stays unanswered, its picture is kept.
+test("where the documentation says the app asks first, the read is sent and the picture of the question is kept", async () => {
+  const { ctx, writes } = harness({ readDefault: "ask", readUnanswered: true })
+  const result = await probe.term!(ctx)
+  expect(writes.filter((write) => write.includes("type=read"))).toHaveLength(1)
+  expect(result.tests?.[0]).toMatchObject({ status: "probe-todo" })
+  expect(result.observation).toMatchObject({ outcome: "inconclusive", screenshotRef: PICTURE })
+  expect(result.assertions).toBeUndefined()
+})
+
+test("an app documented to ask first that answers by itself stays open and is no Yes", async () => {
+  const result = await probe.term!(harness({ readDefault: "ask" }).ctx)
+  expect(result.pass).toBe(false)
+  expect(result.tests?.[0]).toMatchObject({ status: "probe-todo" })
+  expect(result.tests?.[0]?.reason).toContain("answered the OSC 5522 read itself")
+})
+
+test("an app documented to refuse reading isn't asked", async () => {
+  const { ctx, writes } = harness({ readDefault: "deny" })
+  const result = await probe.term!(ctx)
+  expect(writes.some((write) => write.includes("type=read"))).toBe(false)
   expect(result.tests?.[0]?.reason).toContain("default profile")
 })
 
@@ -238,6 +273,22 @@ test("a late Ps 2 reply is graded by the recognition rule and never writes throu
   expect(result.note).toMatch(/^Recognized; effect not tested: /u)
   expect(result.observation).toBeUndefined()
   expect(writes.some((write) => write.includes("]5522;"))).toBe(false)
+})
+
+// iTerm2 3.6.11 answers "always off" for every mode it has no line for, so that answer alone says nothing (#45888).
+test.each([
+  ["the text comes back", { ...allow }, "supported", undefined, true],
+  ["the write gets no answer", { deaf: true }, "unsupported", undefined, true],
+  ["the write is answered, but nothing may read", {}, undefined, "needs a clipboard read grant", true],
+  ["no clipboard to try it with", { withFixture: false }, undefined, "always off, and nothing tried it", false],
+  ["it says so too late", { ...allow, lateReply: true }, undefined, "always off, and nothing tried it", false],
+] as const)("mode 5522 is always off and %s", async (_name, options, expected, note, written) => {
+  const { ctx, writes, reads } = harness({ ...options, ps: "4" })
+  const result = await probe.term!(ctx)
+  expect(result.observation?.outcome).toBe(expected)
+  if (note) expect(result.note ?? result.tests?.[0]?.reason).toContain(note)
+  expect(writes.some((write) => write.includes("]5522;"))).toBe(written)
+  if (expected !== "supported") expect(reads()).toEqual({ osc52Reads: 0, osc5522Reads: 0 })
 })
 
 test("an allow launch that applies no read setting says so rather than naming the default profile", async () => {

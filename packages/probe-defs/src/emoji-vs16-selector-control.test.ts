@@ -28,6 +28,8 @@ function widths(bySample: Record<string, number>): TermProbeSource {
     write() {},
     measureRenderedWidth: async (text: string) => bySample[text] ?? 1,
     utf8Decoding: async () => "utf-8" as const,
+    // It doesn't know mode 2027.
+    queryWithSentinel: async () => null,
   }
   return ctx as unknown as TermProbeSource
 }

@@ -55,6 +55,7 @@ import { raiseRefusedCapture } from "../../../probe-defs/src/refused-capture.ts"
 import { DECIDED_ON } from "../../../probe-defs/src/deciding-calls.ts"
 import { parseRun, parseSuiteManifest, decodeCollectorDraft } from "@terminfo/run-parser"
 import * as terminalOwnership from "../owned-terminal.ts"
+import * as windowsFonts from "../windows-fonts.ts"
 import { verifyTerminalIdentity } from "../identity-guard.ts"
 import { ANSWER_STILL_OWED, measureUtf8Decoding, withTTYOperation, writeTTY } from "../tty.ts"
 import {
@@ -102,6 +103,33 @@ vi.mock("node:fs", async (importOriginal) => {
 })
 
 const linuxGeometrySource = "stty size on a /proc/self/fd reopen of the verified output device" as const
+
+// @failure The font test on Windows never hears whether the font is installed, or the run doesn't say what was found.
+it.each([
+  ["windows", true],
+  ["linux", undefined],
+] as const)("asks for installed fonts for an app on %s: %s", async (os, expected) => {
+  const id = "device.term-features"
+  verifiedBatchFixture()
+  const definition = ALL_PROBES.find((probe) => probe.id === id)!
+  const original = definition.term
+  const reading = { installed: true, basis: "listed" }
+  const read = vi.spyOn(windowsFonts, "readInstalledFont").mockReturnValue(reading)
+  let heard: boolean | undefined
+  try {
+    definition.term = async (ctx) => {
+      heard = await ctx.installedFont?.("Courier New")
+      return notTestedResult("only the font was asked for", {})
+    }
+    const batch = await runProbeBatch({ ids: [id], subject: { kind: "term", id: "conhost", os } })
+    expect(heard).toBe(expected)
+    const stored = batch.rawReplies["collector.installedFont"]
+    expect(stored && JSON.parse(stored)).toEqual(expected && { family: "Courier New", ...reading })
+  } finally {
+    definition.term = original
+    read.mockRestore()
+  }
+})
 
 it("leaves unobserved flag drawing open on the owned App path", async () => {
   const id = "text.wide.emoji-flags"
@@ -503,9 +531,9 @@ it.each(["coverage", "explicit todo"] as const)(
 // declaration; the stubbed two-path case above cannot see it because both stub shapes carry one.
 // @level l1
 // @consumer current-child App declarations -> runProbeBatch canonical recorder -> OSC 710 callback.
-it("applies the audited Alacritty declaration to the real OSC 710 coverage result", async () => {
+it("applies the audited xterm declaration to the real OSC 710 coverage result", async () => {
   const id = "extensions.osc710-font-normal"
-  const subject = { kind: "term" as const, id: "alacritty", version: "0.17.0", os: "linux" as const }
+  const subject = { kind: "term" as const, id: "xterm", version: "412", os: "linux" as const }
   const declarations = appSemanticDeclarations(
     subject,
     {
@@ -638,15 +666,7 @@ it.each([
   { kind: "term", id: "xterm", version: "412", count: 23, feature: "extensions.osc3008-context" },
   { kind: "term", id: "xterm", version: "412", count: 23, feature: "extensions.osc555-flash" },
   { kind: "term", id: "xterm", version: "412", count: 23, feature: "extensions.osc710-font-normal" },
-  // #32601: existing subjects cannot catch a missing Alacritty audit or identity leakage from its one-cell declaration.
-  { kind: "term", id: "alacritty", version: "0.17.0", count: 21, feature: "extensions.osc710-font-normal" },
-  // #32918: Alacritty implements no OSC 133/633, so its thirteen prompt cells are declarations, not runs.
-  { kind: "term", id: "alacritty", version: "0.17.0", count: 21, feature: "extensions.osc133-a" },
-  // #32889: Alacritty 0.17.0 and tmux 3.8 drop OSC 176/3008/440/666 (and tmux 710) in their unknown-OSC parser paths.
-  { kind: "term", id: "alacritty", version: "0.17.0", count: 21, feature: "extensions.osc176-app-id" },
-  { kind: "term", id: "alacritty", version: "0.17.0", count: 21, feature: "extensions.osc3008-context" },
-  { kind: "term", id: "alacritty", version: "0.17.0", count: 21, feature: "extensions.osc440-audio" },
-  { kind: "term", id: "alacritty", version: "0.17.0", count: 21, feature: "extensions.osc666-termprop" },
+  // #32889: tmux 3.8 drops OSC 176/3008/440/666/710 in its unknown-OSC parser path.
   { kind: "mux", id: "tmux", version: "3.8", count: 10, feature: "extensions.osc176-app-id" },
   { kind: "mux", id: "tmux", version: "3.8", count: 10, feature: "extensions.osc3008-context" },
   { kind: "mux", id: "tmux", version: "3.8", count: 10, feature: "extensions.osc440-audio" },
@@ -657,7 +677,8 @@ it.each([
   // reads its owned OSC 8 link spans, so its declarations drop to 8 and omit extensions.osc8 (33455).
   { kind: "mux", id: "screen", version: "5.0.2", count: 26, feature: "extensions.osc8" },
   { kind: "term", id: "xterm", version: "412", count: 23, feature: "extensions.osc8" },
-  { kind: "term", id: "alacritty", version: "0.17.0", count: 21, feature: "extensions.osc8" },
+  // #34529: Alacritty's own log answers what it doesn't know; OSC 8 and the two notification rows stay prepared.
+  { kind: "term", id: "alacritty", version: "0.17.0", count: 3, feature: "extensions.osc8" },
   { kind: "term", id: "ghostty", version: "1.4.0", count: 16, feature: "extensions.osc8" },
   // #44173: the same rows for the next builds, each read again in its own source.
   { kind: "term", id: "wezterm", version: "0-unstable-2026-12-10", count: 8, feature: "extensions.osc133-d" },
@@ -5521,6 +5542,10 @@ const defaultClipboardCases: Array<{
   noPrimary?: boolean
   /** What the app's own documentation says a read does as shipped. */
   readDefault?: "ask" | "deny" | "absent"
+  /** Another row of the same run. */
+  beside?: string
+  /** The app is asked, its question stays unanswered, and the row stays open. */
+  asks?: boolean
   eligible: boolean
 }> = [
   { name: "direct Kitty default paste", eligible: true },
@@ -5661,12 +5686,30 @@ const defaultClipboardCases: Array<{
     eligible: false,
   },
   ...(["ask", "absent"] as const).map((readDefault) => ({
-    name: `default OSC52 read where the documented default is ${readDefault}`,
+    name: `default OSC52 read beside another row where the documented default is ${readDefault}`,
     featureId: "extensions.osc52-read",
     subject: { kind: "term" as const, id: "kitty", os: "linux" },
     readDefault,
+    beside: "device.primary-da",
     eligible: false,
   })),
+  // #34529: only alone, because an open question could cover another row's picture.
+  {
+    name: "default OSC52 read alone where the documented default is absent",
+    featureId: "extensions.osc52-read",
+    subject: { kind: "term", id: "wezterm", os: "linux" },
+    readDefault: "absent",
+    eligible: false,
+  },
+  {
+    name: "default OSC52 read alone, which puts Ghostty's own question on screen",
+    featureId: "extensions.osc52-read",
+    subject: { kind: "term", id: "ghostty", os: "linux" },
+    readDefault: "ask",
+    asks: true,
+    expectRefusalNames: ["default asks the user; the prompt was not answered"],
+    eligible: false,
+  },
   {
     name: "unverified mux subject without attachment proof",
     subject: { kind: "mux", id: "tmux", os: "linux" },
@@ -6034,7 +6077,7 @@ it.each(defaultClipboardCases)("keeps clipboard fixture routing scoped to $name"
       ? appSemanticDeclarations({ kind: "term", id: "xterm", version: "411", os: "linux" })
       : undefined
   const collected = runProbeBatch({
-    ids: [featureId],
+    ids: [featureId, ...(scenario.beside ? [scenario.beside] : [])],
     subject,
     captureRunId: "a".repeat(32),
     ownedTerminal: {
@@ -6145,10 +6188,10 @@ it.each(defaultClipboardCases)("keeps clipboard fixture routing scoped to $name"
         }),
       )
     } else {
-      expect(batch.assertions).toEqual([])
+      expect(batch.assertions.filter((assertion) => assertion.featureId === featureId)).toEqual([])
     }
   }
-  expect(withClipboardFixture).toHaveBeenCalledTimes(scenario.eligible && !isXtermPaste ? 1 : 0)
+  expect(withClipboardFixture).toHaveBeenCalledTimes((scenario.eligible && !isXtermPaste) || scenario.asks ? 1 : 0)
   expect(withPrimaryFixture).toHaveBeenCalledTimes(scenario.eligible && isXtermPaste ? 1 : 0)
   const pasteKey = macRoute?.label ?? (isXtermPaste ? "shift+Insert" : "ctrl+shift+v")
   expect(injectKey.mock.calls.map(([keys]) => keys)).toEqual(
@@ -6157,7 +6200,7 @@ it.each(defaultClipboardCases)("keeps clipboard fixture routing scoped to $name"
   expect(menuPress).toHaveBeenCalledTimes(scenario.menuPaste && scenario.eligible ? 3 : 0)
   expect(clipboardText).toBe(baseline)
   expect(primaryText).toBe(primaryBaseline)
-  if (scenario.eligible && isOsc52) {
+  if ((scenario.eligible && isOsc52) || scenario.asks) {
     expect(writes.join("")).toContain("\x1b]52;c;")
   } else {
     expect(writes.join("")).not.toContain("\x1b]52;")

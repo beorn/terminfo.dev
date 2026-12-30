@@ -94,13 +94,14 @@ function launchArgs(
 
 // @failure Ghostty's forced --title silently disables OSC 2 and its OSC 7 public-title fallback.
 // Execute the production descriptor's argument construction; no terminal or container starts here.
-it.each(["ghostty", "wezterm"])(
+it.each(["ghostty", "wezterm", "alacritty"])(
   "records %s's production launch settings without suppressing application titles",
   (app) => {
     const args = launchArgs(app)
     expect(args.length).toBeGreaterThan(0)
     expect(args.some((arg) => arg === "--title" || arg.startsWith("--title="))).toBe(false)
     if (app === "wezterm") expect(args.slice(-2)).toEqual(["--config", "log_unknown_escape_sequences=true"])
+    if (app === "alacritty") expect(args[0]).toBe("-vv")
   },
 )
 
@@ -241,10 +242,13 @@ if [[ "$*" == *liga=1,calt=1* ]]; then
 else printf '[{"g":17,"cl":0,"ax":10,"dx":0}]\n'; fi`,
     )
   }
-  const args = app === "alacritty" ? launchArgs(app) : ["--config", "NONE", "--override", "font_family=JetBrains Mono"]
+  const launched = app === "alacritty" || app === "xterm"
+  const args = launched
+    ? launchArgs(app, app === "xterm" ? ["extensions.font-ligatures"] : [])
+    : ["--config", "NONE", "--override", "font_family=JetBrains Mono"]
   const source = readFileSync(launcher, "utf8")
-  const call = source.indexOf(") prepare_font_control /out ")
-  const start = source.lastIndexOf('  case "$target_id" in', call)
+  const call = source.indexOf("prepare_font_control /out ")
+  const start = source.lastIndexOf('  case "$target_id:${xterm_font:-}" in', call)
   const end = source.indexOf("\n  esac", call)
   if (call < 0 || start < 0 || end < 0) throw new Error("Production font selection is missing")
   const selection = source.slice(start, end + "\n  esac".length).replaceAll("/out", '"$output"')
@@ -258,8 +262,9 @@ shift
 output=$1
 shift
 target_id=${app}
+${app === "xterm" ? "xterm_font='JetBrains Mono'" : ""}
 target_launch_args=("$@")
-${app === "alacritty" ? selection : 'prepare_font_control "$output" "JetBrains Mono" "$@"'}
+${launched ? selection : 'prepare_font_control "$output" "JetBrains Mono" "$@"'}
 printf '%s' "$FONTCONFIG_FILE" > "$output/exported-fontconfig.txt"
 `,
       "_",
@@ -284,7 +289,7 @@ printf '%s' "$FONTCONFIG_FILE" > "$output/exported-fontconfig.txt"
   return { result, output, font, styledFonts, args, log }
 }
 
-it.each(["kitty", "alacritty"])(
+it.each(["kitty", "alacritty", "xterm"])(
   "%s font control retains capable glyph IDs, exact font hash and the actual private launch pin",
   (app) => {
     const fixture = fontControl("capable", app)
@@ -1988,7 +1993,7 @@ describe("xterm rendering is pinned AND RECORDED so a repaint is byte-exact (#28
     const start = source.indexOf("\n    xterm)")
     if (start < 0) throw new Error("xterm case not found in scripts/linux-container-run.sh")
     const xtermCase = source.slice(start, source.indexOf("parse_version", start))
-    expect(xtermCase).toContain("-fa 'DejaVu Sans Mono'")
+    expect(xtermCase).toContain("xterm_font='DejaVu Sans Mono'")
     expect(xtermCase).toContain("-fs 16 -geometry 100x30")
     expect(xtermCase).toContain("-xrm 'Xft.antialias: false'")
     // The pin must be RECORDED, not only applied: the run's context states it so an old run (which
@@ -2009,6 +2014,22 @@ describe("xterm rendering is pinned AND RECORDED so a repaint is byte-exact (#28
     expect(source).toContain("--arg render ")
     expect(source).toMatch(/context:"linux-x86_64-xvfb-llvmpipe"[^\n]*render:\$render/)
   })
+})
+
+/**
+ * @failure xterm's ligature test ran in a font without ligatures and could decide nothing (#34529), or another xterm
+ *   picture changes its font.
+ * @level l1
+ * @consumer The Linux xterm launcher.
+ */
+it("gives xterm a font with ligatures only for the ligature test alone", () => {
+  const ids = ["extensions.font-ligatures"]
+  const plain = launchArgs("xterm", [], "414")
+  expect(plain[plain.indexOf("-fa") + 1]).toBe("DejaVu Sans Mono")
+  expect(launchArgs("xterm", [...ids, "sgr.bold"], "414")).toEqual(plain)
+  expect(launchArgs("xterm", ids, "414")).toEqual(
+    plain.map((arg) => (arg === "DejaVu Sans Mono" ? "JetBrains Mono" : arg)),
+  )
 })
 
 /**

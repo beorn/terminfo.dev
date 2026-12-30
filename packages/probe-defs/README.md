@@ -207,6 +207,29 @@ A matching or mismatching DECRQSS reply stays in the record. Without a deciding
 screenshot from that run, the result stays at `probe-todo`. Libraries use the two
 foreground cell samples.
 
+An App may answer that it knows a command and still show no effect. Its pictures then
+decide Unsupported for `modes.decsclm`, `modes.synchronized-output`, `sgr.blink` and
+the line styles, under two conditions in the same run. The same reading saw such an
+effect: our own paced scroll, our own text switched on and off, or a single underline.
+A key pressed after the pictures arrived, so the window had the focus. Without either,
+the result stays open. For synchronized output the effect is the same half-drawn text
+without the mode, and both pictures must be taken within 100 ms, because an App may
+stop holding by itself.
+`extensions.kitty-graphics.unicode-placeholders` follows the same two conditions when an
+App neither draws the image nor refuses it: the same image, placed the ordinary way, was
+drawn.
+Two equal runs and the App's own documentation are checked before such a No is placed.
+
+Silence under mode 1003 decides Unsupported only after the same row has seen the pointer
+move: with a button held, mode 1002 must report the movement. A click proves only the
+button. Without that movement the row stays open on every system.
+
+A No for `extensions.font-ligatures` needs a font with ligatures. Alacritty names it in
+its launch arguments. On Linux xterm gets JetBrains Mono only in a run of that test alone.
+
+SGR 2 on black text can look unchanged because black cannot get darker. `sgr.faint`
+then takes its samples again in light text on black and decides by those.
+
 For app and mux SGR pictures, brighter ink can demonstrate bold when the strokes
 and background stay the same and contrast increases. For inverse, the more frequent colour wins a
 tie in distance from the background. A regular underline with three pixels of ink
@@ -254,17 +277,33 @@ tell**, **app**, **no setup** or **no observer**. A library that reports a comma
 as it does the made-up one in the same run, is Unsupported, not Untestable. A step blocked by an Unsupported prerequisite in
 the same run names that prerequisite and its recorded result under **no setup**. A plain
 inconclusive observation stays unmeasured.
+A reason that goes by the library's name alone names no version: the run carries the measured one, and the next
+version's card would repeat the old number ([`library-text-versions.test.ts`](src/library-text-versions.test.ts)).
+
+The emoji width tests (`text.wide.emoji-vs16`, `text.wide.emoji-zwj`, `unicode.grapheme-cursor`) measure a subject as it
+ships. Only a miss asks for mode 2027, and only a subject that knows the mode and has it off is measured once more with
+it on. A sample that joins then is Supported with the note `off by default (CSI ? 2027 h)`; a second try that can't be
+read decides nothing. [`measureUnderGraphemeMode`](src/helpers.ts) does this for libraries,
+[`triedUnderGraphemeMode`](src/helpers.ts) for apps. The flag test does it only in a library: in an app, one result
+would hold the pictures of both tries.
 
 A reason prepared for one App version in
 [`app-semantic-state.ts`](../terminfo.dev/src/app-semantic-state.ts) decides only when its entry
 names a review: the date and the exact build examined. Without one, a test that ends with no
 result, cut off at its time limit or without a reader, stays PROBE TODO with its own reason.
 
+An App's own log decides a row in the same file (`reader: "report"`): a line that names the exact
+command as unhandled is Unsupported, if the same run's log also named a made-up command and the App
+applied a title. Silence about the command decides nothing. On Linux, WezTerm and Alacritty are
+launched with that log turned on.
+
 On Windows, the [capture writer](../terminfo.dev/src/capture-writer.ts) keeps an app
 or mux result at PROBE TODO when the console host could have answered, filtered the
 commands, or redrawn the screen. The recorded observations remain with the result.
 A positive query reply attributed to the terminal can decide the result. The hold
-exempts `conhost`'s own measurements.
+exempts `conhost`'s own measurements. It also exempts an App result read from the
+terminal child's environment (`process_environment`) when the same reading found this
+run's launch marker: such a test sends the terminal nothing that the host could change.
 
 Classic conhost title tests read the visible caption of the captured console
 window. The reader checks the console handle and window owner before and
@@ -289,12 +328,16 @@ Default tmux needs a printed forwarding control through its own pane for OSC 701
 702, 776 and 7770. The absence of a forwarded title leaves these rows at PROBE TODO.
 
 A multiplexer answers the DA1 sentinel itself. Inside any multiplexer, a matched reply to
-an OSC colour query, a plain OSC query or the OSC 99 query that arrives after that DA1
-answer was passed on and answered by the outer terminal, so the result stays at PROBE TODO.
-A colour reset whose starting colour returns in such a reply stays at PROBE TODO as well;
-a colour that stays changed after the reset is still Unsupported.
+an OSC colour query, a plain OSC query, the OSC 21, OSC 52 or OSC 99 query, the Kitty
+graphics query or the Sixel geometry query that arrives after that DA1 answer was passed on
+and answered by the outer terminal, so the result stays at PROBE TODO. A colour reset or a
+colour-stack operation whose earlier colour returns in such a reply stays at PROBE TODO as
+well; a colour that stays changed is still Unsupported.
 `TermProbeSource.insideMultiplexer` carries the fact for all four multiplexers; `mux`
 names only tmux and Screen.
+
+tmux's stored progress is read from outside the pane, so the pane answers a cursor-position
+query before each reading. Without that answer the row stays at PROBE TODO.
 
 A key or click goes through the window system and can overtake a mode switch written just
 before it. So the collector asks the cursor position before it presses a key, clicks, moves
@@ -327,9 +370,12 @@ decides nothing. A step without its proof is PROBE TODO.
 
 A flags reply shows only that a terminal stored a Kitty keyboard setting. The six Kitty
 keyboard rows and `input.csi-u` therefore decide by a key. `keyUnderKittyFlags` presses a
-plain a as the control, pushes the row's flags, presses the one key in `KITTY_KEY_CHECKS`
-that shows that setting's effect, and reads its bytes: the changed form is Supported, the
-old form is Unsupported, and a key that never arrives is PROBE TODO. A row's changed form
+plain a as the control, then the one key that shows that setting's effect, once before the
+row's flags and once under them, and reads its bytes: the changed form only under the flags
+is Supported, the old form under them is Unsupported. The changed form both times, or a key
+that never arrives under the flags, is PROBE TODO. Flag 1 is shown with Escape, because
+Ghostty sends `CSI 105;5u` for Ctrl+I without any command; the other keys are in
+`KITTY_KEY_CHECKS`. A row's changed form
 covers every right way to send its key, not one terminal's way: a modifier field written
 out as 1, and a release that names whichever modifiers were still held. A run with no key
 route records PROBE TODO with the reason "The terminal stored the setting; no key was
@@ -339,7 +385,9 @@ release may produce zero bytes. A refusal to deliver it cannot establish a negat
 If the app must encode the key or copy the flags to a separate encoder, the library
 row is Untestable. A flag the terminal does not store stays Unsupported without a key.
 
-`input.csi-u` also asks xterm's own way (#45888, @cto 48e073eb): Kitty's flags push is
+`input.csi-u` presses Ctrl+I before any command. A terminal that already sends CSI u is
+Supported, and the result names no command. Otherwise it also asks xterm's own way (#45888,
+@cto 48e073eb): Kitty's flags push is
 sent first, and when it brings a form other than CSI u the probe sends `CSI > 4 ; 1 f`
 (XTFMTKEYS formatOtherKeys 1) with `CSI > 4 ; 2 m` (modifyOtherKeys 2) and presses Ctrl+I
 again. A key that does not arrive ends the row with no result, and xterm's commands are not

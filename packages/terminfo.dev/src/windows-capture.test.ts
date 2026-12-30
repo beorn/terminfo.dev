@@ -184,6 +184,29 @@ test("the console refuses a new attachment even if the old window is still visib
   }
 })
 
+test("only the size this run announced for its own window is accepted in a picture", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "conhost-resize-"))
+  try {
+    let client = { width: 960, height: 480 }
+    const capture = await createWindowsCapture(directory, {
+      appPid: APP_PID,
+      consoleHwnd: CONSOLE_HWND,
+      readConsoleIdentity: () => String(CONSOLE_HWND),
+      os: fakeOs(() => [consoleWindow({ client })], []),
+      onRetained: () => {},
+    })
+    client = { width: 480, height: 480 }
+    await expect(capture.captureRaw(checkpoint("conhost.window"))).rejects.toThrow("changed during capture")
+    capture.consoleWindow!.resized(client)
+    const { decoded } = await capture.captureRaw(checkpoint("conhost.window"))
+    expect([decoded.width, decoded.height]).toEqual([480, 480])
+    client = { width: 960, height: 480 }
+    await expect(capture.captureRaw(checkpoint("conhost.window"))).rejects.toThrow("changed during capture")
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
+
 test("refuses a picture when the console window's owner changes between the start and the picture", async () => {
   const directory = mkdtempSync(join(tmpdir(), "conhost-owner-"))
   try {

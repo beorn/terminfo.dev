@@ -3,6 +3,9 @@
  * 6bb918d3 where the start picture was e0f2301e), so the row gave no result although the progress had been seen.
  * @level l1
  * @consumer Owned app OSC 9;4 progress callback -> whole-window capture -> a clear read until the start picture
+ *
+ * @failure #34529: Kitty 0.51.1 drew its bar later than the one picture taken 0.2 s after the command, and the row said
+ * the window showed no progress, though six other runs had seen it.
  */
 import { expect, test } from "vitest"
 import { ALL_PROBES } from "./index.ts"
@@ -11,26 +14,31 @@ import type { TermProbeSource } from "./types.ts"
 const probe = ALL_PROBES.find((entry) => entry.id === "extensions.osc9-progress")!
 
 /**
- * A window whose picture follows the writes: the paint and its restore, the effect, and a clear that takes
- * `clearSettle` captures to come back. `progressChanges: false` is a program that draws no progress at all.
+ * A window whose picture follows the writes: the paint and its restore, the effect, which `drawSettle` captures do
+ * not show yet, and a clear that takes `clearSettle` captures to come back. `progressChanges: false` is a program that
+ * draws no progress at all. `labels` receives the name of every picture.
  */
-function window(options: { clearSettle?: number; progressChanges?: boolean } = {}) {
+function window(
+  options: { clearSettle?: number; drawSettle?: number; progressChanges?: boolean; labels?: string[] } = {},
+) {
   const progressChanges = options.progressChanges ?? true
   let digest = "start"
-  let fade: string[] = []
+  let coming: string[] = []
   let count = 0
   const write = (text: string) => {
     if (text.includes("terminfo-progress-control-37")) return
     const progress = /\x1b\]9;4;1;(\d+)\x07/.exec(text)
     if (progress) {
-      if (progressChanges) digest = `progress-${progress[1]}`
+      const late = Array.from({ length: options.drawSettle ?? 0 }, () => "start")
+      if (progressChanges) coming = [...late, `progress-${progress[1]}`]
       return
     }
     if (text.includes("\x1b]9;4;0")) {
+      coming = []
       if (digest.startsWith("progress-")) {
         const settle = options.clearSettle ?? 0
         if (settle === 0) digest = "start"
-        else fade = [...Array.from({ length: settle }, (_, index) => `fade-${settle - index}`), "start"]
+        else coming = [...Array.from({ length: settle }, (_, index) => `fade-${settle - index}`), "start"]
       }
       return
     }
@@ -39,7 +47,8 @@ function window(options: { clearSettle?: number; progressChanges?: boolean } = {
     if (text.includes("\x1b[2;2H ")) return (digest = "start")
   }
   const capture = async ({ role, label }: { role: "control" | "target"; label: string }) => {
-    if (fade.length > 0) digest = fade.shift()!
+    if (coming.length > 0) digest = coming.shift()!
+    options.labels?.push(label)
     count += 1
     return {
       kind: "pixels" as const,
@@ -73,8 +82,22 @@ test("gives no result when the window does not come back to the start picture wi
   expect(result.notTested?.noObservable).toContain("did not restore its baseline")
 }, 30_000)
 
-test("gives no result in a program whose window shows no progress at all", async () => {
-  const result = await probe.term!(window({ progressChanges: false }))
-  expect(result.observation).toBeUndefined()
-  expect(result.notTested?.noObservable).toContain("no OSC 9;4 progress")
+test("finds progress that the first two pictures after each command do not show yet", async () => {
+  const result = await probe.term!(window({ drawSettle: 2 }))
+  expect(result.observation?.outcome).toBe("supported")
 }, 30_000)
+
+test.each([
+  ["shows no progress at all", { progressChanges: false }],
+  ["draws it after the fifth picture", { drawSettle: 5 }],
+])(
+  "looks five times and gives no result in a program that %s",
+  async (_, options) => {
+    const labels: string[] = []
+    const result = await probe.term!(window({ ...options, labels }))
+    expect(result.observation).toBeUndefined()
+    expect(result.notTested?.noObservable).toContain("no OSC 9;4 progress")
+    expect(labels.filter((label) => label.includes("effect sample"))).toHaveLength(5)
+  },
+  30_000,
+)

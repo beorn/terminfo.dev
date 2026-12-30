@@ -7,7 +7,7 @@
 import { createHash, randomUUID } from "node:crypto"
 import { expect, test } from "vitest"
 import { ALL_PROBES, type TermProbeSource } from "@terminfo/probe-defs"
-import { viewportScrollRoute } from "./darwin-input.ts"
+import { viewportScrollRoute, WINDOW_SIZE_LOST } from "./darwin-input.ts"
 import { createHeldViewportReader } from "./held-viewport.ts"
 import { hostedViewportKeys } from "./owned-terminal.ts"
 import { readConsoleInputMode, readWindowsConsolePosition } from "./windows-console-ffi.ts"
@@ -15,6 +15,7 @@ import { INVALID_HANDLE_VALUE, kernel32Declaration, type Kernel32 } from "./wind
 import {
   conhostInputSelection,
   consoleScrollInput,
+  consoleWindowInput,
   createWindowsInputMechanism,
   installWindowsInput,
   type Win32InputOs,
@@ -28,7 +29,6 @@ test("only an explicit selection of supported console actions can install input"
   expect(conhostInputSelection(["input.xtest-key", "sgr.bold"])).toBeUndefined()
   expect(conhostInputSelection(["input.xtest-key", "input.future"])).toBeUndefined()
   expect(conhostInputSelection(["input.button-event-mouse"])).toBeUndefined()
-  expect(conhostInputSelection(["modes.focus-tracking"])).toBeUndefined()
   expect(conhostInputSelection(["scrollback.total-lines", "input.xtest-key"])).toBeUndefined()
   expect(conhostInputSelection(["scrollback.future"])).toBeUndefined()
   expect(conhostInputSelection(["erase.screen.scrollback", "scrollback.total-lines"])).toBe("scroll")
@@ -45,6 +45,10 @@ test("only an explicit selection of supported console actions can install input"
   ).toBe("clipboard")
   expect(conhostInputSelection(["input.xtest-key", "modes.application-keypad"])).toBe("keys")
   expect(conhostInputSelection(["sgr.blink"])).toBe("keys")
+  expect(conhostInputSelection(["extensions.reflow"])).toBe("keys")
+  expect(conhostInputSelection(["modes.focus-tracking"])).toBe("keys")
+  expect(conhostInputSelection(["extensions.reflow", "modes.utf8-mouse-1005"])).toBe("pointer")
+  expect(conhostInputSelection(["extensions.reflow", "extensions.osc52-write"])).toBeUndefined()
   expect(conhostInputSelection(["input.xtest-key", "modes.mouse-all"])).toBe("pointer")
 })
 
@@ -160,6 +164,187 @@ test("a console that can't be read is not scrolled back by guess, and the run st
   }
   options.readConsole = () => Promise.reject(new Error("buffer unreadable"))
   await expect(consoleScrollInput(options).injectKey("SB_THUMBPOSITION")).rejects.toThrow(/unreadable/)
+  expect(lost.signal.aborted).toBe(true)
+})
+
+/** A console window with a 16x39 border that takes whole 8x16 cells and is at most as wide as `widest`. */
+function resizeFixture(widest = 2000) {
+  const { options, state, posted, lost } = consoleFixture()
+  const client = { x: 20, y: 30, width: 960, height: 480 }
+  const asked: [bigint, number, number][] = []
+  const announced: { width: number; height: number }[] = []
+  const window = { stuck: false }
+  options.os.clientFrame = () => ({ ...client })
+  options.os.windowFrame = () => ({ x: 12, y: 0, width: client.width + 16, height: client.height + 39 })
+  options.os.resizeWindow = (hwnd, width, height) => {
+    asked.push([hwnd, width, height])
+    if (window.stuck) return
+    client.width = Math.floor(Math.min(width - 16, widest) / 8) * 8
+    client.height = Math.floor((height - 39) / 16) * 16
+  }
+  const resized = (size: { width: number; height: number }) => {
+    announced.push({ width: size.width, height: size.height })
+  }
+  const input = consoleWindowInput({ ...options, consoleWindow: { ...options.consoleWindow, resized } })
+  return { resizeWindow: input.resizeWindow!, options, state, posted, lost, client, asked, announced, window }
+}
+
+test("resize only the run's own console by its text area, say the real size, and go back", async () => {
+  const { resizeWindow, asked, announced, posted, lost } = resizeFixture()
+  expect(await resizeWindow(485, 480)).toMatchObject({ width: 960, height: 480 })
+  await resizeWindow(960, 480)
+  expect(asked).toEqual([
+    [123n, 501, 519],
+    [123n, 976, 519],
+  ])
+  expect(announced).toEqual([
+    { width: 480, height: 480 },
+    { width: 960, height: 480 },
+  ])
+  expect(posted).toEqual([])
+  expect(lost.signal.aborted).toBe(false)
+})
+
+test("a screen too small for the asked size gives its real size", async () => {
+  const { resizeWindow, announced } = resizeFixture(1264)
+  await resizeWindow(1400, 600)
+  expect(announced).toEqual([{ width: 1264, height: 592 }])
+})
+
+test("less than a cell more changes nothing and is no error, but a window that can't go back ends the run", async () => {
+  const { resizeWindow, announced, window, lost } = resizeFixture()
+  await resizeWindow(485, 480)
+  expect(await resizeWindow(486, 480)).toMatchObject({ width: 480, height: 480 })
+  expect(announced).toEqual([
+    { width: 480, height: 480 },
+    { width: 480, height: 480 },
+  ])
+  expect(lost.signal.aborted).toBe(false)
+  window.stuck = true
+  await expect(resizeWindow(960, 480)).rejects.toThrow(WINDOW_SIZE_LOST)
+}, 10_000)
+
+test("a window that takes a moment is read until its size stands still", async () => {
+  const { resizeWindow, options, client, announced } = resizeFixture()
+  const sizes = [960, 800, 600, 480]
+  options.os.resizeWindow = () => {
+    options.os.clientFrame = () => ({ ...client, width: sizes.length > 1 ? sizes.shift()! : sizes[0]! })
+  }
+  await resizeWindow(480, 480)
+  expect(announced).toEqual([{ width: 480, height: 480 }])
+})
+
+test.each(["foreground", "focus", "stillOwned"] as const)(
+  "no resize once the console has lost its %s",
+  async (what) => {
+    const { resizeWindow, state, asked, lost } = resizeFixture()
+    if (what === "stillOwned") state.stillOwned = false
+    else state[what] = 456n
+    await expect(resizeWindow(480, 480)).rejects.toThrow()
+    expect(asked).toEqual([])
+    expect(lost.signal.aborted).toBe(true)
+  },
+)
+
+test("stop if the console changes while it is resized", async () => {
+  const { resizeWindow, options, state, lost } = resizeFixture()
+  const resize = options.os.resizeWindow!
+  options.os.resizeWindow = (...size) => {
+    resize(...size)
+    state.foreground = 456n
+  }
+  await expect(resizeWindow(480, 480)).rejects.toThrow()
+  expect(lost.signal.aborted).toBe(true)
+})
+
+/** The console in front, and a second window of this process that may take the front from it. */
+function focusFixture() {
+  const { options, state, posted, lost } = consoleFixture()
+  const own = 789n
+  const steps: string[] = []
+  const windows = { refuses: 0n, unfocused: 0n }
+  options.os.foreground = () => ({ hwnd: state.foreground, pid: state.foreground === own ? 1 : 42, tid: 5 })
+  options.os.focusedWindow = () => ({ hwnd: state.focus, pid: state.focus === own ? 1 : 42 })
+  options.os.setForeground = (hwnd) => {
+    steps.push(`front ${hwnd}`)
+    if (hwnd === windows.refuses) return false
+    state.foreground = hwnd
+    // The keyboard focus follows a moment later.
+    if (hwnd !== windows.unfocused) setTimeout(() => (state.focus = hwnd), 20)
+    return true
+  }
+  options.os.openWindow = () => {
+    steps.push("open")
+    return { hwnd: own, close: () => void steps.push("close") }
+  }
+  const input = consoleWindowInput({ ...options, consoleWindow: { ...options.consoleWindow, resized: () => {} } })
+  return { focusRoundTrip: input.focusRoundTrip!, state, posted, lost, steps, windows }
+}
+
+test("the focus goes to a second window of this process and back, and nothing is typed there", async () => {
+  const { focusRoundTrip, state, posted, lost, steps } = focusFixture()
+  let during: unknown
+  const trip = await focusRoundTrip(async (readFocus) => {
+    during = [await readFocus(), state.focus]
+  })
+  expect(trip).toEqual({
+    ownedWindowId: "0x7b",
+    helperWindowId: "0x315",
+    focusedWindowIds: ["0x7b", "0x315", "0x7b"],
+  })
+  expect(during).toEqual(["0x315", 789n])
+  expect(state.focus).toBe(123n)
+  expect(steps).toEqual(["open", "front 789", "front 123", "close"])
+  expect(posted).toEqual([])
+  expect(lost.signal.aborted).toBe(false)
+})
+
+test("the console gets the focus back and the second window goes, also when the work fails", async () => {
+  const { focusRoundTrip, state, lost, steps } = focusFixture()
+  await expect(focusRoundTrip(() => Promise.reject(new Error("work failed")))).rejects.toThrow("work failed")
+  expect(state.foreground).toBe(123n)
+  expect(steps.at(-1)).toBe("close")
+  expect(lost.signal.aborted).toBe(false)
+})
+
+test("a second window that never comes to the front is an error, not a result, and it is closed", async () => {
+  const { focusRoundTrip, state, lost, steps, windows } = focusFixture()
+  windows.refuses = 789n
+  await expect(focusRoundTrip()).rejects.toThrow(/0x315\) did not take/)
+  expect(state.foreground).toBe(123n)
+  expect(steps.at(-1)).toBe("close")
+  expect(lost.signal.aborted).toBe(false)
+})
+
+test("in front without the keyboard focus isn't away, and a console that doesn't get it back ends the run", async () => {
+  const away = focusFixture()
+  away.windows.unfocused = 789n
+  await expect(away.focusRoundTrip()).rejects.toThrow(/0x315 is in front but never got the keyboard focus/)
+  expect(away.steps.at(-1)).toBe("close")
+  expect(away.lost.signal.aborted).toBe(false)
+
+  const back = focusFixture()
+  back.windows.unfocused = 123n
+  await expect(back.focusRoundTrip()).rejects.toThrow(/0x7b is in front but never got the keyboard focus/)
+  expect(back.steps.at(-1)).toBe("close")
+  expect(back.lost.signal.aborted).toBe(true)
+}, 10_000)
+
+test.each([
+  ["another program came to the front", { foreground: 456n }, /0x1c8 of pid 42 came to the front/],
+  ["the console changed", { stillOwned: false }, /console changed/],
+])("the focus isn't taken back when %s meanwhile, and the run ends", async (_case, change, message) => {
+  const { focusRoundTrip, state, lost, steps } = focusFixture()
+  await expect(focusRoundTrip(async () => void Object.assign(state, change))).rejects.toThrow(message)
+  expect(steps).toEqual(["open", "front 789", "close"])
+  expect(lost.signal.aborted).toBe(true)
+})
+
+test("no second window is opened while another program is in front", async () => {
+  const { focusRoundTrip, state, steps, lost } = focusFixture()
+  state.foreground = 456n
+  await expect(focusRoundTrip()).rejects.toThrow()
+  expect(steps).toEqual([])
   expect(lost.signal.aborted).toBe(true)
 })
 

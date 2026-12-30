@@ -8,6 +8,12 @@ import { textProbes } from "./text.ts"
 import type { CaptureRequest, TermProbeSource } from "./types.ts"
 
 const term = textProbes.find(({ id }) => id === "text.wide.emoji-flags")!.term!
+/** The wide control where no font has the character: as drawn and after its second column was overwritten. */
+const missingGlyph: Record<string, string[]> = {
+  "wide control drawn narrow": ["? ", "  "],
+  "narrow control left standing": ["? ", "? "],
+  "wide control not drawn": ["  ", "  "],
+}
 /** Flags the terminal counts as four columns: [US, UA], each as drawn and after its second column was overwritten. */
 const fourColumns: Record<string, [string[], string[]]> = {
   // As measured in run 52824498125: the A begins in the third column and reaches one pixel into the second ("/").
@@ -43,7 +49,7 @@ async function measure(fault: string) {
       const pair = {
         "Empty pair": ["  "],
         "Two letters": ["AB", fault === "letters" ? "  " : "A "],
-        "Wide character": ["LR", fault === "wide" ? "L " : "  "],
+        "Wide character": missingGlyph[fault] ?? ["LR", fault === "wide" ? "L " : "  "],
         "US flag": fourColumns[fault]?.[0] ?? (fault === "split" ? ["US", "U "] : ["12", "  "]),
         "UA flag":
           fourColumns[fault]?.[1] ??
@@ -92,7 +98,13 @@ test("two letters over four columns refute the flag", async () => {
   expect(apart.observation?.outcome).toBe("unsupported")
   expect(apart.assertions).toMatchObject([{ kind: "negative" }])
 })
+// @failure Two correct flags stayed open because no installed font had the Chinese character of the control (#34529).
+test("a wide control drawn narrow still proves the flag when both its columns clear together", async () => {
+  expect((await measure("wide control drawn narrow")).observation?.outcome).toBe("supported")
+})
 test.each([
+  "narrow control left standing",
+  "wide control not drawn",
   "missing",
   "invisible",
   "mixed",

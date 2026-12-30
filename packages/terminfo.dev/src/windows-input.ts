@@ -1,6 +1,7 @@
 /**
  * Hosted Windows input is bound to a Windows Terminal control or the run's classic console window.
- * The console never takes focus. It rechecks its capture binding and the window under the pointer.
+ * The console never takes the focus from another program. It rechecks its capture binding and the window under the
+ * pointer. The focus tests lend the focus to a second window of this process and take it back from there only.
  * Losing that target ends the run even if the same window comes back later.
  *
  * What a post must prove first (@cto 30723 round-2 corrections 1 and 4, /hh/var/@cto/do-20261114T1623/30723-hosted-input-r2-go.md):
@@ -29,6 +30,7 @@
  * Out of scope here (plan section 4): no first-existing-process fallback, no SendInput after a failed
  * focus, no second focus ladder, no app-level IPC substitute, no ad-hoc download.
  */
+import { setTimeout as sleep } from "node:timers/promises"
 import {
   createInjectedInput,
   provePointer,
@@ -40,6 +42,7 @@ import {
   type OwnedFrame,
 } from "./input-fixture.ts"
 import { POINTER_NOT_QUALIFIED, type InputFixture } from "@terminfo/probe-defs"
+import { windowSteps } from "./darwin-input.ts"
 import type { ConsolePosition } from "./windows-console-ffi.ts"
 import { classifyPowerShellReply, runPowerShell, type PowerShellReply } from "./windows-terminal-text.ts"
 
@@ -75,6 +78,14 @@ export interface Win32InputOs {
   sendInput(events: readonly Win32InputEvent[]): number
   /** Send one WM_VSCROLL: the command in the low word of `wParam`, a line for the thumb in the high word. */
   scrollConsole?(hwnd: bigint, wParam: number): void
+  /** Ask for a new outer size, in pixels. It doesn't wait, so the size is read back afterwards. */
+  resizeWindow?(hwnd: bigint, width: number, height: number): void
+  /** A small window of this process's own, for the moment the console must not have the focus. */
+  openWindow?(): { readonly hwnd: bigint; close(): void }
+  /** Windows' "Animation effects" switch. The classic console blinks text only while it is on. */
+  animationEffects?(): boolean
+  /** Switch them on for this Windows session and tell every window. Not kept in the user's profile. */
+  turnOnAnimationEffects?(): void
 }
 
 /** One UIA reading of the run's TermControl. */
@@ -329,6 +340,35 @@ export type WindowsInputOptions = {
   | { readonly readControl?: never; readonly consoleWindow: ConsoleInputWindow }
 )
 
+/** Put one of the run's own windows in front, or say which window stayed there. */
+function bringToFront(os: Win32InputOs, hwnd: bigint): void {
+  let foreground = os.foreground()
+  if (hwnd32(foreground.hwnd) === hwnd32(hwnd)) return
+  os.setForeground(hwnd)
+  foreground = os.foreground()
+  if (hwnd32(foreground.hwnd) === hwnd32(hwnd)) return
+  // One bounded attach, on the desktop proven at creation, to the current foreground thread.
+  const self = os.currentThreadId()
+  if (!os.attachThreadInput(self, foreground.tid, true)) {
+    throw new WindowsInputRefused(
+      `SetForegroundWindow(${hex(hwnd)}) did not take and AttachThreadInput to thread ` +
+        `${foreground.tid} failed (GetLastError ${os.lastError()})`,
+    )
+  }
+  try {
+    os.setForeground(hwnd)
+  } finally {
+    os.attachThreadInput(self, foreground.tid, false)
+  }
+  const after = os.foreground()
+  if (hwnd32(after.hwnd) !== hwnd32(hwnd)) {
+    throw new WindowsInputRefused(
+      `the foreground window is still ${hex(after.hwnd)} of pid ${after.pid} after one attached ` +
+        `SetForegroundWindow(${hex(hwnd)})`,
+    )
+  }
+}
+
 /** Bind the run's own target and refuse any post whose destination cannot be confirmed. */
 export function createWindowsInputMechanism(options: WindowsInputOptions): {
   mechanism: InputMechanism
@@ -549,31 +589,7 @@ export function createWindowsInputMechanism(options: WindowsInputOptions): {
           target(false)
           return
         }
-        let foreground = os.foreground()
-        if (hwnd32(foreground.hwnd) === hwnd32(binding.topLevel)) return
-        os.setForeground(binding.topLevel)
-        foreground = os.foreground()
-        if (hwnd32(foreground.hwnd) === hwnd32(binding.topLevel)) return
-        // One bounded attach, on the desktop proven at creation, to the current foreground thread.
-        const self = os.currentThreadId()
-        if (!os.attachThreadInput(self, foreground.tid, true)) {
-          throw new WindowsInputRefused(
-            `SetForegroundWindow(${hex(binding.topLevel)}) did not take and AttachThreadInput to thread ` +
-              `${foreground.tid} failed (GetLastError ${os.lastError()})`,
-          )
-        }
-        try {
-          os.setForeground(binding.topLevel)
-        } finally {
-          os.attachThreadInput(self, foreground.tid, false)
-        }
-        const after = os.foreground()
-        if (hwnd32(after.hwnd) !== hwnd32(binding.topLevel)) {
-          throw new WindowsInputRefused(
-            `the foreground window is still ${hex(after.hwnd)} of pid ${after.pid} after one attached ` +
-              `SetForegroundWindow(${hex(binding.topLevel)})`,
-          )
-        }
+        bringToFront(os, binding.topLevel)
       }),
     geometry: () =>
       later(() => {
@@ -778,8 +794,8 @@ export const WINDOWS_INPUT_SELF_TEST_KEYSYM = "z"
 /** The opt-in a declared qualification job sets; without it the hosted Windows arm installs no input. */
 export const WINDOWS_INPUT_ENV = "TERMINFO_WINDOWS_INPUT"
 
-// Keep the trial bounded even if the collector is launched directly. Focus transfers
-// and held buttons need their own evidence before they can join this list.
+// The only list of console tests that may use input: the workflow passes on its switches and names no test.
+// Held buttons need their own evidence before they can join it.
 const consoleKeys = new Set([
   "input.xtest-key",
   "input.csi-u",
@@ -787,6 +803,8 @@ const consoleKeys = new Set([
   "input.modify-other-keys-3",
   "modes.application-cursor",
   "modes.application-keypad",
+  "extensions.reflow",
+  "modes.focus-tracking",
   // The console blinks text only while its window has the focus, which the key check proves.
   "sgr.blink",
 ])
@@ -881,6 +899,100 @@ export function consoleScrollInput(
       })
     },
   }
+}
+
+const RESIZE_POLL_MS = 50
+const RESIZE_POLLS = 20
+
+/**
+ * What a test may do to the run's own console window besides keys and clicks: resize it, and take the focus away for
+ * a moment. The focus goes only to a second window of this process and comes back to the console, whose identity and
+ * keyboard focus are checked before and after. Nothing is ever typed into the second window.
+ *
+ * Sizes are those of the text area, going in and coming back. The console takes
+ * whole cells and no more than the screen has, so it may give less than was asked, or not change at all: `resized` and
+ * the caller's own reading get the size it really has. A window that doesn't get its old size back ends the run.
+ */
+export function consoleWindowInput(
+  options: WindowsInputOptions & {
+    consoleWindow: ConsoleInputWindow & { resized(size: { width: number; height: number }): void }
+  },
+): Pick<InputFixture, "resizeWindow" | "focusRoundTrip"> {
+  const { mechanism } = createWindowsInputMechanism(options)
+  const step = consoleStep(options)
+  const { os, consoleWindow } = options
+  const { hwnd } = consoleWindow
+  const frame = (read: (hwnd: bigint) => OwnedFrame | null) => {
+    const found = read(hwnd)
+    if (!found) throw new Error(`the console window ${hex(hwnd)} has no readable size`)
+    return found
+  }
+  const geometry = async () => frame(os.clientFrame)
+  /** In front isn't enough: the keyboard focus follows a moment later, and only then has the other window lost it. */
+  const giveFocus = async (to: bigint) => {
+    bringToFront(os, to)
+    for (let poll = 0; poll < RESIZE_POLLS; poll++) {
+      if (hwnd32(os.focusedWindow(0)?.hwnd ?? 0n) === hwnd32(to)) return
+      await sleep(RESIZE_POLL_MS)
+    }
+    throw new WindowsInputRefused(`window ${hex(to)} is in front but never got the keyboard focus`)
+  }
+  return windowSteps(
+    {
+      geometry,
+      focus: () => mechanism.focus(),
+      async away() {
+        const own = os.openWindow!()
+        const back = async () => {
+          try {
+            consoleWindow.assertOwned()
+            const front = os.foreground()
+            if (![hwnd, own.hwnd].some((window) => hwnd32(window) === hwnd32(front.hwnd))) {
+              throw new WindowsInputRefused(
+                `window ${hex(front.hwnd)} of pid ${front.pid} came to the front, so the console doesn't take the focus back`,
+              )
+            }
+            await giveFocus(hwnd)
+          } catch (error) {
+            consoleWindow.lost.abort(error)
+            throw error
+          } finally {
+            own.close()
+          }
+          await mechanism.focus()
+        }
+        try {
+          await giveFocus(own.hwnd)
+        } catch (error) {
+          await back()
+          throw error
+        }
+        return { helper: hex(own.hwnd), front: async () => hex(os.foreground().hwnd), back }
+      },
+      async resize(width, height) {
+        if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 1 || height < 1) {
+          throw new Error(`a console window can't be ${width}x${height}`)
+        }
+        const before = await geometry()
+        let after = before
+        await step(async () => {
+          const outer = frame(os.windowFrame)
+          consoleWindow.assertOwned()
+          os.resizeWindow!(hwnd, width + outer.width - before.width, height + outer.height - before.height)
+          for (let poll = 0; poll < RESIZE_POLLS; poll++) {
+            await sleep(RESIZE_POLL_MS)
+            const now = await geometry()
+            const settled = now.width === after.width && now.height === after.height
+            after = now
+            if (settled && (now.width !== before.width || now.height !== before.height)) break
+          }
+          consoleWindow.resized(after)
+        })
+        return { before, after }
+      },
+    },
+    hex(hwnd),
+  )
 }
 
 /**

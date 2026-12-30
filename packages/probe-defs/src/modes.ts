@@ -31,7 +31,6 @@ import {
   isBlank,
   queryDecrpm,
   decrpmReading,
-  decrpmResult,
   decrpmEffectNote,
   noEffectRoute,
   decrpmPs,
@@ -1651,11 +1650,13 @@ function leftRightMarginHeadless(ctx: LibProbeSource): ProbeCallbackResult {
       "Measured grid needs two rows and eight columns",
     )
   }
+  const cells: { char: string }[] = []
   const read = () => {
     const origin = activeScreenRow(ctx, 0)
     const char = (row: number, col: number) => {
-      const value = ctx.getCell(origin + row, col).char
-      return isBlank(value) ? " " : value
+      const cell = ctx.getCell(origin + row, col)
+      cells.push(cell)
+      return isBlank(cell.char) ? " " : cell.char
     }
     return { wrapped: char(1, 2), unbounded: char(0, 6) }
   }
@@ -1671,16 +1672,21 @@ function leftRightMarginHeadless(ctx: LibProbeSource): ProbeCallbackResult {
     if (!wrapped(placement) || !unbounded(control)) {
       return notTestedResult(NO_SAME_PATH_CONTROL, { placement, control })
     }
-    ctx.feed(`${reset}\x1b[?69h\x1b[3;6s\x1b[1;3HABCDE`)
+    const tested = `${reset}\x1b[?69h\x1b[3;6s\x1b[1;3HABCDE`
+    ctx.feed(tested)
     const target = read()
     const state = { placement, control, margins: "3-6", target }
-    if (wrapped(target)) return parserStateResult(true, LR_MARGIN_EXPECTED, state)
+    const decided = { sent: tested, read: cells.at(-1)! }
+    if (wrapped(target)) return decidedOn(decided, parserStateResult(true, LR_MARGIN_EXPECTED, state))
     if (unbounded(target)) {
-      return parserStateResult(
-        false,
-        LR_MARGIN_EXPECTED,
-        state,
-        "Write under DECSLRM 3;6 stayed unbounded at 1;7 with 2;3 blank, exactly as the control without margins did",
+      return decidedOn(
+        decided,
+        parserStateResult(
+          false,
+          LR_MARGIN_EXPECTED,
+          state,
+          "Write under DECSLRM 3;6 stayed unbounded at 1;7 with 2;3 blank, exactly as the control without margins did",
+        ),
       )
     }
     return parserStateResult(
@@ -3091,8 +3097,7 @@ const modeDefinitions: ProbeDefinition[] = [
           return primaryRestoreCapture(ctx, "modes.altscreen-1047", 1047, "MAIN47", "ALT1047")
         }
         const ps = await queryDecrpm(ctx, 1047)
-        // Ps 4 says the terminal knows 1047 and cannot set it: the shared grader marks it unsupported (#30557 r2).
-        if (ps === 4) return decrpmResult(ps, 1047)
+        if (ps === 4) return noEffectRoute(ps, 1047, "alternate-screen effect needs owned marker readback")
         if (ps === null) {
           return replyFailure(
             "no usable DECRPM reply; alternate-buffer clearing was not measured; the public projection returned null and retained no bytes",
@@ -3303,7 +3308,8 @@ const modeDefinitions: ProbeDefinition[] = [
         // Gate control A: with ?40 closed the mode must not move the width.
         ctx.feed(change)
         const gateBefore = sweepCellWidth(ctx)
-        ctx.feed(restore + "\x1b[?40h" + change)
+        const set = restore + "\x1b[?40h" + change
+        ctx.feed(set)
         const enabled = sweepCellWidth(ctx)
         const enabled18t = reply18t("enabled")
         ctx.feed(restore)
@@ -3327,7 +3333,7 @@ const modeDefinitions: ProbeDefinition[] = [
           decrpm,
           reply18t: { initial: initial18t, enabled: enabled18t, restored: restored18t },
         }
-        const result = cellWidthTransition(reads)
+        const result = cellWidthTransition(reads, set)
         if (ctx.backendName === "xterm" && result.observation?.outcome === "unsupported") {
           const rows = ctx.getScrollback().screenLines
           if (
@@ -3361,14 +3367,17 @@ const modeDefinitions: ProbeDefinition[] = [
               "The direct resize did not show both widths and return to the starting width",
               evidence,
             )
-          return parserStateResult(
-            false,
-            "Mode 3 changes the column count with mode 40 enabled",
-            evidence,
-            [
-              `Headless xterm.js leaves column switching off by default. Mode 3 kept ${initial.width} columns. A direct resize reached ${target} and returned to ${initial.width}.`,
-              ...replyNotes,
-            ].join(" "),
+          return decidedOn(
+            { sent: set, read: enabled.cursor },
+            parserStateResult(
+              false,
+              "Mode 3 changes the column count with mode 40 enabled",
+              evidence,
+              [
+                `Headless xterm.js leaves column switching off by default. Mode 3 kept ${initial.width} columns. A direct resize reached ${target} and returned to ${initial.width}.`,
+                ...replyNotes,
+              ].join(" "),
+            ),
           )
         }
         if (replyNotes.length) {

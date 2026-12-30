@@ -1514,6 +1514,14 @@ function windowsHostedOutput(out: NodeJS.WriteStream, consoleIdentity: string): 
   return { platform: "windows", consoleIdentity }
 }
 
+/** What a child-environment reading names as its terminal: the measured device, or on Windows the console window. */
+export const childTerminalName = (binding: OutputBinding): string =>
+  binding.platform === "linux"
+    ? `tty_nr=${binding.controllingTtyNr};fd=${binding.selectedFd};rdev=${binding.outputRdev}`
+    : binding.platform === "darwin"
+      ? binding.controllingTty
+      : `console=${binding.consoleIdentity}`
+
 const geometrySource = (binding: OutputBinding): OwnedTerminal["geometrySource"] =>
   binding.platform === "linux"
     ? "stty size on a /proc/self/fd reopen of the verified output device"
@@ -2902,17 +2910,11 @@ export async function createOwnedTerminal(options: {
           }
           // Reuses this owner's device check; geometry need not be measurable to bind the TTY.
           await owner.readGeometry()
-          const tty =
-            binding.platform === "linux"
-              ? `tty_nr=${binding.controllingTtyNr};fd=${binding.selectedFd};rdev=${binding.outputRdev}`
-              : binding.platform === "darwin"
-                ? binding.controllingTty
-                : `console=${binding.consoleIdentity}`
           return readTerminalChildEnvironment(
             process.env,
             expectedLaunchRunId,
             process.pid,
-            tty,
+            childTerminalName(binding),
             muxAttachmentProof ? OSC7577_MUX_SENTINEL_TOKEN : undefined,
           )[key]
         }

@@ -191,6 +191,21 @@ describe("what a library leaves to its app, in the words of its cards (page revi
   })
 })
 
+describe("a look a reader doesn't expect (#45872)", () => {
+  const note = (id: string, featureId: string, status: string) =>
+    supportNote({ run: { subject: { kind: "term", id } }, featureId, status, result: { status } })
+
+  it("says how the console draws bold and reports moves, on those rows and nowhere else", () => {
+    expect(note("conhost", "sgr.bold", "supported")).toBe("bold is drawn brighter, not thicker")
+    expect(note("conhost", "sgr.bold", "unsupported")).toBeUndefined()
+    expect(note("conhost", "modes.mouse-all", "supported")).toBe(
+      "moves without a button end in a small m, like a release",
+    )
+    expect(note("conhost", "sgr.inverse", "supported")).toBeUndefined()
+    expect(note("windows-terminal", "sgr.bold", "supported")).toBeUndefined()
+  })
+})
+
 describe("Request Setting (DECRQSS): one setting answered is Supported, and the row says which (#34529)", () => {
   const note = (kind: string, id: string, status = "supported") =>
     supportNote({ run: { subject: { kind, id } }, featureId: "device.decrqss", status, result: { status } })

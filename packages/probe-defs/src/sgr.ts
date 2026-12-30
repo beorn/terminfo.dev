@@ -207,7 +207,10 @@ export function blinkSeriesDecision(input: {
  * fresh literal input and a changed handled repaint on row 2; the subject-aware finalizer keeps
  * mux negatives pending.
  */
-async function blinkCapture(ctx: TermProbeSource, fixture: SgrCaptureFixture): Promise<ProbeCallbackResult> {
+async function blinkCapture(
+  ctx: TermProbeSource,
+  fixture: SgrCaptureFixture,
+): Promise<ProbeCallbackResult & { effectSeen?: boolean }> {
   const capture = ctx.capture
   if (!capture) throw new Error("sgr.blink: SGR pixel capture requires a capture callback")
   const { sequence, sample, row, col } = fixture
@@ -571,9 +574,15 @@ async function blinkCapture(ctx: TermProbeSource, fixture: SgrCaptureFixture): P
       paintObserved,
     )
   }
+  // Our own text switched on and off again: the same reading sees a line of text come and go.
+  ctx.write(`\x1b[0m\x1b[2;${String(col)}H${" ".repeat(sample.length)}\x1b[2;1H`)
+  const paintGone = await shoot("control", "Third-region text cleared again", paintCells, undefined, textRows)
+  frames.push(paintGone)
+  const effectSeen = frameDigests(paintGone).cells === beforeDigest
   const note = `${String(witness.frames)} styled samples changed ${String(witness.transitions)} times across measured ${String(spanMs)} ms (${gapsWording}) with focus, row-local input age ${String(keyAgeMs)} ms and a post-sampling handled repaint; no blink in this window. A blink slower than the measured span, or faster than the measured gaps could show, remains outside this bound.`
   return {
     pass: false,
+    effectSeen,
     response: paintObserved,
     criterionBranch: "sgr-blink-flat",
     tests: [
@@ -864,42 +873,13 @@ async function consumedSgr(
 }
 
 /**
- * Capture check for a reset sequence (SGR 39/49/59). The control renders the same XXYY run under
- * `controlPrefix` (empty for a plain default-color comparison, SGR 4 for an underlined default);
- * the target renders the setup value on XX and the reset on YY, so an ignored reset cannot look
- * identical to a supported one. Consumption alone never proves the visual reset.
+ * A reset sequence (SGR 39/49/59) in a run without pictures; with them, sgrTermReadback has its verdict before it
+ * gets here. Consumption alone never proves the visual reset.
  */
-async function consumedSgrReset(
-  ctx: TermProbeSource,
-  id: string,
-  setup: string,
-  reset: string,
-  controlPrefix = "",
-): Promise<ProbeCallbackResult> {
+async function consumedSgrReset(ctx: TermProbeSource, setup: string, reset: string): Promise<ProbeCallbackResult> {
   const encoding = sgrColourEncoding(setup)
   const prefix = encoding ? `SGR ${reset.slice(2, -1)} after setup ${encoding}; ` : ""
   const note = `${prefix}Cursor advance does not verify the reset rendered`
-  if (ctx.capture) {
-    const refusal = sgrCaptureTooSmall(
-      ctx,
-      encoding ? `${id}: selected ${encoding}; selected setup and reset bytes were not sent; fixture` : id,
-    )
-    if (refusal) return refusal
-    // A reset-family row never reaches this fallback: the DECRQSS readback path in
-    // sgrTermReadback asks the same-run region oracle first and returns its verdict.
-    try {
-      return await sgrCaptureFrames(
-        ctx,
-        `\x1b[0m\x1b[2J\x1b[3;3H${controlPrefix}XXYY`,
-        `\x1b[0m\x1b[2J\x1b[3;3H${setup}XX${reset}YY`,
-        id,
-        { startRow: 3, startCol: 3, setupCells: 2, resetCells: 2, controlPrefix },
-        `${prefix}XX carries the setup value and YY carries the reset; compare each against the control run before grading the reset`,
-      )
-    } finally {
-      ctx.write("\x1b[0m")
-    }
-  }
   try {
     ctx.write("\x1b[1;1H\x1b[2K")
     ctx.write(setup + "X" + reset + "Y")
@@ -1147,30 +1127,8 @@ function measuredReset(
   )
 }
 
-async function consumedResetSgr(
-  ctx: TermProbeSource,
-  id: string,
-  setup: string,
-  reset: string,
-): Promise<ProbeCallbackResult> {
-  if (ctx.capture) {
-    const refusal = sgrCaptureTooSmall(ctx, id)
-    if (refusal) return refusal
-    // A reset-family row never reaches this fallback: the DECRQSS readback path in
-    // sgrTermReadback asks the same-run region oracle first and returns its verdict.
-    try {
-      return await sgrCaptureFrames(
-        ctx,
-        "\x1b[0m\x1b[2J\x1b[3;3H" + setup + "X",
-        "\x1b[0m\x1b[2J\x1b[3;3H" + setup + "X" + reset + "Y",
-        id,
-        { setup, reset },
-        "The control shows the styled X without the reset; the target adds the reset Y; the capture alone does not decide the reset effect",
-      )
-    } finally {
-      ctx.write("\x1b[0m")
-    }
-  }
+/** The same for the resets that clear attributes. */
+async function consumedResetSgr(ctx: TermProbeSource, setup: string, reset: string): Promise<ProbeCallbackResult> {
   try {
     ctx.write("\x1b[1;1H\x1b[2K")
     ctx.write(`${setup}X${reset}Y`)
@@ -1228,7 +1186,7 @@ function resetProbe(
           require: preserve.map((attribute) => RESET_ATTRIBUTE_CODE[attribute]),
           forbid: set.map((attribute) => RESET_ATTRIBUTE_CODE[attribute]),
         },
-        (ctx) => consumedResetSgr(ctx, id, setup, reset),
+        (ctx) => consumedResetSgr(ctx, setup, reset),
         {
           sequence: setup,
           baseline: { require: [], forbid: [...set, ...preserve].map((attribute) => RESET_ATTRIBUTE_CODE[attribute]) },
@@ -1582,7 +1540,7 @@ function defaultColorProbe(id: string, channel: ColorChannel): ProbeDefinition {
         id,
         `\x1b[${reset}m`,
         { require: [], forbid: nondefaultColors },
-        (ctx) => consumedSgrReset(ctx, id, `\x1b[${setup}m`, `\x1b[${reset}m`),
+        (ctx) => consumedSgrReset(ctx, `\x1b[${setup}m`, `\x1b[${reset}m`),
         {
           sequence: `\x1b[${setup}m`,
           baseline: { require: [], forbid: nondefaultColors },
@@ -1640,7 +1598,8 @@ const sgrProbeDefinitions: ProbeDefinition[] = [
       "Cell readback cannot distinguish unsupported faint styling from an unreported or collapsed attribute",
       attributePixelCapture("sgr.faint", faintPixels, [inverseReference]),
     ),
-    wallMs: 45_000,
+    // Two rounds of samples where the plain text is black; one took 21 s on xterm 414.
+    wallMs: 90_000,
   },
 
   {
@@ -2050,8 +2009,7 @@ const sgrProbeDefinitions: ProbeDefinition[] = [
         "sgr.underline-color-reset",
         "\x1b[59m",
         { require: [4], forbid: [58] },
-        (ctx) =>
-          consumedSgrReset(ctx, "sgr.underline-color-reset", "\x1b[4m\x1b[58:2::255:0:128m", "\x1b[59m", "\x1b[4m"),
+        (ctx) => consumedSgrReset(ctx, "\x1b[4m\x1b[58:2::255:0:128m", "\x1b[59m"),
         {
           sequence: "\x1b[4m\x1b[58:2::255:0:128m",
           baseline: { require: [], forbid: [4, 58] },

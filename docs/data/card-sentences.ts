@@ -87,7 +87,8 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
   "editing.decsera": {
     expected: "In the area, only the protected “P” stays",
     yes: "Only the unprotected letters were erased.",
-    no: "All the text stays",
+    // Some erase nothing, others erase the protected letter too (iTerm2 3.6.11), so the words fit both (#34529).
+    no: "It doesn’t erase only the unprotected letters",
   },
   "extensions.osc66-text-sizing": {
     expected: "A double-size space takes two columns",
@@ -206,7 +207,8 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
   "erase.selective": {
     expected: "Only the protected “P” stays",
     yes: "Only the unprotected cells were erased.",
-    no: "All the text stays",
+    // Some erase nothing, others erase the protected letter too (iTerm2 3.6.11), so the words fit both (#34529).
+    no: "It doesn’t erase only the unprotected letters",
   },
   "modes.xtsave": {
     expected: "The saved mode is back",
@@ -1534,12 +1536,17 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     expected: "A blank line at the top; the other lines move down",
     yes: "The screen moved down one line.",
   },
-  "scrollback.set-region": { expected: "The region scrolls, the rows above it stay", yes: "The region scrolled." },
+  "scrollback.set-region": {
+    expected: "The region scrolls, the rows above it stay",
+    yes: "The region scrolled.",
+    no: "The region doesn’t scroll",
+  },
   "sgr.reset": { expected: "The text looks plain again", yes: "The styles were reset." },
   "text.overwrite": { expected: "The new letter replaces the one under the cursor", yes: "The letter was replaced." },
   "text.reverse-index-scroll": {
     expected: "The region moves down; its top row is blank",
     yes: "The region moved down.",
+    no: "The region doesn’t move down",
   },
   "cursor.cud-past-bottom": {
     expected: "The cursor stops on the last row",
@@ -1577,6 +1584,7 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
   "erase.el-with-attrs": {
     expected: "The erased cells keep the background color",
     yes: "The line was erased in the background color.",
+    no: "The erased cells don’t have the background color",
   },
   "extensions.osc7-cwd": {
     sides: {

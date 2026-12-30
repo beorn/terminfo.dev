@@ -1000,7 +1000,10 @@ export const cursorProbes: ProbeDefinition[] = [
           ctx.feed("\x08\x08") // first reaches col 0; second must reverse-wrap
           const cursor = ctx.getCursor()
           if (cursor.y !== 0 || cursor.x !== cols - 1) {
-            return parserStateResult(false, expected, { cols, start, wrapped, cursor })
+            return decidedOn(
+              { sent: "\x1b[?45h", read: cursor },
+              parserStateResult(false, expected, { cols, start, wrapped, cursor }),
+            )
           }
           // The control: the same two backspaces with the mode reset. A backspace that goes back either
           // way is not switched by mode 45 (Kitty 0.51.1, tmux 3.8 and GNU Screen 5.0.3 read Supported
@@ -1021,7 +1024,12 @@ export const cursorProbes: ProbeDefinition[] = [
           const held = ctx.getCursor()
           const state = { cols, start, wrapped, cursor, rewrapped, held }
           if (held.y === 1 && held.x === 0) return parserStateResult(true, expected, state)
-          if (held.y === 0 && held.x === cols - 1) return parserStateResult(false, expected, state, REVERSES_EITHER_WAY)
+          if (held.y === 0 && held.x === cols - 1) {
+            return decidedOn(
+              { sent: "\x1b[?45l", read: held },
+              parserStateResult(false, expected, state, REVERSES_EITHER_WAY),
+            )
+          }
           return parserStateResult(null, expected, state, "With mode 45 reset the cursor was at neither place")
         } finally {
           ctx.feed("\x1b[?45l")
@@ -1085,17 +1093,25 @@ export const cursorProbes: ProbeDefinition[] = [
           ctx.write("\x08\x08") // first backspace to column 1; second must reverse-wrap
           const reverted = await ask("reverted")
           if (!reverted) return inconclusive()
-          const unsupported = (note: string): ProbeCallbackResult => {
+          const unsupported = (note: string, sent: string, read: object): ProbeCallbackResult => {
             const response = JSON.stringify({ measured })
             return {
               pass: false,
               response,
               observation: { outcome: "unsupported", assertionType: "query_reply", note },
-              assertions: [{ assertionType: "query_reply" as const, kind: "negative", expected, observed: response }],
+              assertions: [
+                {
+                  assertionType: "query_reply" as const,
+                  kind: "negative",
+                  expected,
+                  observed: response,
+                  [DECIDED_ON]: { sent, read },
+                },
+              ],
             }
           }
           if (reverted.row !== 1 || reverted.col !== cols) {
-            return unsupported("Measured wrap was not reversed to row 1 column " + cols)
+            return unsupported("Measured wrap was not reversed to row 1 column " + cols, "\x1b[?45h", reverted)
           }
           // The control: the same two backspaces with the mode reset. A backspace that goes back either
           // way is not switched by mode 45 (Kitty 0.51.1, tmux 3.8 and GNU Screen 5.0.3 read Supported
@@ -1111,7 +1127,7 @@ export const cursorProbes: ProbeDefinition[] = [
           ctx.write("\x08\x08")
           const held = await ask("held")
           if (!held) return inconclusive()
-          if (held.row === 1 && held.col === cols) return unsupported(REVERSES_EITHER_WAY)
+          if (held.row === 1 && held.col === cols) return unsupported(REVERSES_EITHER_WAY, "\x1b[?45l", held)
           if (held.row !== 2 || held.col !== 1) {
             return inconclusive("With mode 45 reset the cursor was reported at neither 2;1 nor 1;" + cols)
           }
@@ -1570,64 +1586,13 @@ export const cursorProbes: ProbeDefinition[] = [
             ],
           }
         }
-        if (adapter) {
-          const verdict = await captureRegionCallbackResult(
-            ctx,
-            "cursor.cup-scroll-region",
-            CURSOR_CUP_SCROLL_REGION_READBACK,
-          )
-          if (verdict) return verdict
-          try {
-            // Control: label physical rows 1, 5 and 15 with no scroll region or origin mode, and
-            // reset DECOM and margins explicitly so a carried-in mode cannot contaminate the control.
-            ctx.write("\x1b[?6l")
-            ctx.write("\x1b[r")
-            ctx.write("\x1b[0m\x1b[2J\x1b[H")
-            ctx.write("\x1b[1;1HR01")
-            ctx.write("\x1b[5;1HR05")
-            ctx.write("\x1b[15;1HR15")
-            const control = await ctx.capture!({
-              role: "control",
-              label: "Physical row markers R01/R05/R15 with no DECOM or scroll region",
-            })
-            // Target: region rows 5-15 with DECOM; CUP 1;1 and CUP 11;1 are region-relative.
-            ctx.write("\x1b[2J")
-            ctx.write("\x1b[5;15r")
-            ctx.write("\x1b[?6h")
-            ctx.write("\x1b[1;1H<")
-            ctx.write("\x1b[11;1H>")
-            const relativeCpr = await ctx.queryCursorPosition()
-            const target = await ctx.capture!({
-              role: "target",
-              label: "DECOM region rows 5-15: marker < at CUP 1;1 and > at CUP 11;1",
-            })
-            const observed = JSON.stringify({
-              rows: ctx.rows,
-              cols: ctx.cols,
-              region: "5-15",
-              cursorMarkers: ["1;1", "11;1"],
-              relativeCpr,
-              control: control.label,
-              target: target.label,
-            })
-            return {
-              pass: false,
-              response: observed,
-              observation: {
-                outcome: "inconclusive",
-                reason: "insufficient-evidence",
-                assertionType: "screenshot",
-                screenshotRef: target.ref,
-                frames: [control, target],
-                note: "Control marks physical rows 1, 5 and 15; the target places a marker at DECOM region-relative rows 1 and 11. No same-run check decides whether those markers land on physical rows 5 and 15, and CPR stays region-relative so it cannot prove the physical row",
-              },
-            }
-          } finally {
-            ctx.write("\x1b[?6l")
-            ctx.write("\x1b[r")
-            ctx.write("\x1b[0m\x1b[2J\x1b[H")
-          }
-        }
+        // Null only when the run has no reader at all; then the cursor reports below are all there is.
+        const verdict = await captureRegionCallbackResult(
+          ctx,
+          "cursor.cup-scroll-region",
+          CURSOR_CUP_SCROLL_REGION_READBACK,
+        )
+        if (verdict) return verdict
         const rows = ctx.rows
         const measured: Array<{ step: string; report: { row: number; col: number } | null }> = []
         const ask = async (step: string) => {

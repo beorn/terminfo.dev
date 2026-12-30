@@ -32,6 +32,7 @@ import { evidenceRuntimeIdentity } from "./runtime-identity.ts"
 import { raiseRefusedCapture } from "./refused-capture.ts"
 import { CALIBRATION_SOLID_PAINT } from "./calibrated-capture-geometry.ts"
 import { DECIDED_ON, decidedOn } from "./deciding-calls.ts"
+import { graphemeModeQualifier } from "./grapheme-mode-qualifier.ts"
 import { sourceNow } from "./source-clock.ts"
 
 /** Translate a screen row into the absolute buffer retained by the library source. */
@@ -509,6 +510,28 @@ const ADAPTER_SOURCE_SUCCESSORS: readonly AdapterUpdates[] = [
   { xtermjsR0151: { "packages/xtermjs/src/backend.ts": "c2207b6d8c15aceb3355fc5e7e732e394aaee878" } },
   // xterm.js reports its public alternate buffer length alongside the active row count.
   { xtermjsR0151: { "packages/xtermjs/src/backend.ts": "7e93aabda440843df0bce7175733f6d9c60b4e2f" } },
+  // Termless 60310992: xterm.js reads an underline's form and color in the cell's own row, with history in front too.
+  // libvterm, as shipped, hands a clipboard question to the app. The OSC readers of both are unchanged.
+  {
+    xtermjsR0151: { "packages/xtermjs/src/backend.ts": "ed0935673561f96d69f9b48cea17ad86cf840dcb" },
+    libvtermClipboardWrites: {
+      "packages/libvterm/src/backend.ts": "220820a3d396ec91bc14e44e1ca41d506421cab5",
+      "packages/libvterm/src/wasm-bindings.ts": "2581bb4a6896a1e798bc9b54083ac950f0d10db5",
+      "packages/libvterm/wasm/libvterm.js": "9040de781f32756bf07d0fef4df88991a09ced56",
+      "src/terminal/key-mapping.ts": "3e7191aaab30aae1781526628f7be09b96a59ab1",
+    },
+  },
+  // Termless 7c45fcd1: both name refused control sequences too, and Alacritty lists the events it sends.
+  {
+    alacritty0150: {
+      "packages/alacritty/src/backend.ts": "a68d293ca2516359b7582ac1225a4ffd20239fb3",
+      "packages/alacritty/native/src/lib.rs": "cfa0ff9a0e8acbc0a81db3774d3fad3a47f7ab05",
+    },
+    wezterm0150: {
+      "packages/wezterm/src/backend.ts": "c13768b31e5070ce781a2b69c00c06eb8e339478",
+      "packages/wezterm/native/src/lib.rs": "266a071740cf68ee46a6a3070fbcb7389fb908fd",
+    },
+  },
 ]
 
 export function auditedAdapterSources(
@@ -537,7 +560,7 @@ export function auditedLibvtermR1Sources(identity: LibProbeSource["runtimeIdenti
 }
 
 /**
- * The audited kitty 0.49.2 library: the engine version, the upstream commit the run read from the loaded binary
+ * The audited kitty library, 0.49.2 or 0.51.1: the engine version, the upstream commit the run read from the loaded binary
  * (KITTY_VCS_REV), and an audited adapter cohort. kitty-official is upstream's prebuilt archive with only
  * interpreter and runpath fixups, so its binary bytes move with every derivation edit while the engine does not;
  * the binary sha stays in the record and decides nothing (@cto bef7054c, the vt100-rust shape of 90d6183a).
@@ -554,8 +577,7 @@ export function auditedKittyIdentity(identity: LibProbeSource["runtimeIdentity"]
   }
   if (
     identity.engineVersion === "0.51.1" &&
-    identity.provenance.sourceCommit === "1dadc7931b7ccfa1b05d2fbe044e1c094e766862" &&
-    identity.loadedBinary.sha256 === "8fc6912dda2982021a4ab0281b4404dbd51534e546b0bab00cb4c0d2f3b1501a"
+    identity.provenance.sourceCommit === "1dadc7931b7ccfa1b05d2fbe044e1c094e766862"
   ) {
     return (
       auditedAdapterSources(identity, "kitty0511") ||
@@ -1086,18 +1108,25 @@ export function unhandledSequenceVerdict(
           })
     if (!matches) return undefined
     let unknown: UnhandledSequence | undefined
-    if (
+    // A made-up command beside it: the same report must name that one too. Alacritty and WezTerm write both to a log.
+    const madeUp =
       first.kind === "osc" &&
       (ctx.backendName === "alacritty" || ctx.backendName === "ghostty-native" || first.code === "5")
-    ) {
+        ? { feed: "\x1b]1234567;control\x07", kind: "osc", code: "1234567", label: "OSC 1234567" }
+        : first.kind === "csi" && (ctx.backendName === "alacritty" || ctx.backendName === "wezterm")
+          ? { feed: "\x1b[12345 ~", kind: "csi", code: " 12345~", label: "CSI 12345 SP ~" }
+          : ctx.backendName === "vt100-rust" && first.code === "9p"
+            ? { feed: "\x1b[12345 ~", kind: "csi", code: "12345~", label: "CSI 12345 SP ~" }
+            : undefined
+    if (madeUp) {
       const beforeUnknown = readReport().length
       if (reportFailed) return reportFailedResult()
-      ctx.feed("\x1b]1234567;control\x07")
+      ctx.feed(madeUp.feed)
       const afterUnknown = readReport()
       if (reportFailed) return reportFailedResult()
       unknown = afterUnknown[beforeUnknown]
-      if (afterUnknown.length !== beforeUnknown + 1 || unknown?.kind !== "osc" || unknown.code !== "1234567") {
-        return notTestedResult("The same parser did not report the made-up OSC 1234567", {
+      if (afterUnknown.length !== beforeUnknown + 1 || unknown?.kind !== madeUp.kind || unknown.code !== madeUp.code) {
+        return notTestedResult(`The same parser did not report the made-up ${madeUp.label}`, {
           ...evidence,
           added,
           afterUnknown,
@@ -1503,7 +1532,11 @@ export function decrpmStatus(ps: string | undefined): "set" | "reset" | "unknown
 export const GRAPHEME_MODE_NUMBER = 2027
 export const GRAPHEME_MODE_ON = "\x1b[?2027h"
 export const GRAPHEME_MODE_OFF = "\x1b[?2027l"
-export { graphemeModeQualifier } from "./grapheme-mode-qualifier.ts"
+export { graphemeModeQualifier }
+
+/** An app's miss stands only when the try with the mode on missed too. */
+const GRAPHEME_MODE_TRY_UNREAD =
+  "The emoji doesn't join as delivered. The app knows mode 2027, but the try with it on could not be read."
 
 /** One attempt: a reading, or the reason the sample could not be measured at all. */
 export type GraphemeAttempt<T> = { readonly reading: T } | { readonly unmeasured: string }
@@ -1599,6 +1632,39 @@ export function measureUnderGraphemeMode<T>(
         decrpm,
         why: "the sample still did not join with mode 2027 on",
       }
+}
+
+/**
+ * The same rule on the app arm: `measure` runs as the app is delivered, and only a miss asks for mode 2027. Known and
+ * off, it is turned on for the whole measurement once more, controls included, and off again. Any other answer, or none,
+ * leaves the miss as it stands. (WezTerm answers 3, so its own Unicode switch inside a measurement never runs under this.)
+ */
+export function triedUnderGraphemeMode(
+  measure: (ctx: TermProbeSource) => Promise<ProbeCallbackResult>,
+): (ctx: TermProbeSource) => Promise<ProbeCallbackResult> {
+  return async (ctx) => {
+    const delivered = await measure(ctx)
+    if (delivered.observation?.outcome !== "unsupported") return delivered
+    if ((await queryDecrpm(ctx, GRAPHEME_MODE_NUMBER)) !== 2) return delivered
+    ctx.write(GRAPHEME_MODE_ON)
+    let withMode: ProbeCallbackResult
+    try {
+      withMode = await measure(ctx)
+    } finally {
+      ctx.write(GRAPHEME_MODE_OFF)
+    }
+    const readings = { default: delivered.response, withMode: withMode.response }
+    if (withMode.observation?.outcome === "unsupported") return delivered
+    if (withMode.observation === undefined || withMode.observation.outcome !== "supported")
+      return notTestedResult(GRAPHEME_MODE_TRY_UNREAD, readings)
+    const note = graphemeModeQualifier.text
+    return {
+      ...withMode,
+      note,
+      response: JSON.stringify(readings),
+      observation: { ...withMode.observation, note },
+    }
+  }
 }
 
 /**
@@ -1817,7 +1883,7 @@ export async function sgrReadbackDecision(
   sequence: string,
   readback: SgrReadback,
   setup?: { sequence: string; baseline: SgrReadback; readback: SgrReadback },
-  independentCapture?: () => Promise<ProbeCallbackResult | null>,
+  independentCapture?: () => ReturnType<SgrCapture>,
 ): Promise<ProbeCallbackResult | null> {
   const observed: Record<string, string> = {}
   const captureReadback = async (reply: Record<string, string>, phase: "setup" | "visual") => {
@@ -1863,7 +1929,10 @@ export async function sgrReadbackDecision(
             independentCapture
           ) {
             const captured = await captureReadback(observed, "setup")
-            if (captured) return captured
+            if (captured) {
+              const { effectSeen: _, ...picture } = captured
+              return picture
+            }
           }
           const colourSetup = sgrColourEncoding(setup.sequence)
           const target = `SGR ${sequence.slice(2, -1)}`
@@ -1906,12 +1975,44 @@ export async function sgrReadbackDecision(
       (result.notTested || result.observation?.outcome === "supported" || result.observation?.outcome === "unsupported")
     ) {
       const captured = await captureReadback(reply, "visual")
-      if (captured) return sgrCaptureReplyConflict(id, reply, result.observation?.outcome, captured) ?? captured
+      if (captured) {
+        const { effectSeen, ...picture } = captured
+        const conflict = sgrCaptureReplyConflict(id, reply, result.observation?.outcome, picture)
+        if (!conflict) return picture
+        if (!effectSeen || picture.observation?.outcome !== "unsupported") return conflict
+        const unreached = await keyMissesWindow(ctx)
+        return unreached ? withNote(conflict, unreached) : withNote(picture, CLAIM_WITHOUT_EFFECT)
+      }
     }
     return result
   } finally {
     ctx.write("\x1b[0m")
   }
+}
+
+/**
+ * A status answer may name a command that shows nothing (Ghostty 1.4.0 stores blinking and keeps the text
+ * still). Its pictures then decide No, if the same reading saw such an effect elsewhere in the run and a key pressed
+ * after the pictures arrived, so the window was in front with the focus (#34529).
+ */
+export const CLAIM_WITHOUT_EFFECT = "the status answer names this command, and a key reached the window"
+
+/** Why a key pressed now does not prove that the app's window has the focus; undefined when the key arrived. */
+export async function keyMissesWindow(ctx: TermProbeSource): Promise<string | undefined> {
+  const { input, readInput } = ctx
+  if (!input || !readInput) return "this run cannot press a key to prove the window's focus"
+  try {
+    const key = (await readInput(/^a$/, 1000, () => input.injectKey("a")))?.[0]
+    return key === "a" ? undefined : "a key pressed after the pictures did not arrive"
+  } catch (error) {
+    return `a key pressed after the pictures failed: ${String(error)}`
+  }
+}
+
+function withNote(result: ProbeCallbackResult, addition: string): ProbeCallbackResult {
+  const note = [result.note, addition].filter(Boolean).join("; ")
+  if (!result.observation) return { ...result, note }
+  return { ...result, note, observation: { ...result.observation, note } }
 }
 
 /** Outcomes that decide a row, as opposed to a reading that leaves it open. */
@@ -1922,7 +2023,7 @@ const SGR_DECIDED_OUTCOMES = new Set<ObservationOutcome>(["supported", "unsuppor
  * outcomes is a fact about the PROBE, not a tie to break. The capture is the paint row's deciding
  * assertion (a58ca2b5) and the report is retained beside it, so neither decides the row and the
  * result grades PROBE CONFLICT. Agreement, a report that names nothing, or a report that could not
- * be established leave the capture deciding, exactly as before.
+ * be established leave the capture deciding, exactly as before. {@link CLAIM_WITHOUT_EFFECT} is the one exception.
  */
 function sgrCaptureReplyConflict(
   id: string,
@@ -2085,8 +2186,12 @@ export type SgrCaptureFixture = Readonly<{ sequence: string; sample: string; row
  * A probe-owned pixel capture, for an attribute one control/target pair cannot show (sgr.blink, #31812).
  * Null says this run has no owned pixel capture, so the caller's existing capture path stays in force
  * (#39295: the same-run attribute arms fall back to the two-shot frames capture on a text-cells run).
+ * `effectSeen`: the same reading saw an effect of this kind in this run, which {@link CLAIM_WITHOUT_EFFECT} needs.
  */
-export type SgrCapture = (ctx: TermProbeSource, fixture: SgrCaptureFixture) => Promise<ProbeCallbackResult | null>
+export type SgrCapture = (
+  ctx: TermProbeSource,
+  fixture: SgrCaptureFixture,
+) => Promise<(ProbeCallbackResult & { effectSeen?: boolean }) | null>
 
 // These checked public types do not expose the null attribute. A matching engine version binds
 // the audit. The approved hidden/overline no-observable arms declare no way; other entries remain
@@ -2139,6 +2244,18 @@ const UNHANDLED_CSI_CELLS: ReadonlySet<string> = new Set([
  * exposed-but-uncalibrated observations retain their unresolved result.
  * sgr.underline-color-reset calls it directly for "59m" (@cto routes-32 section 1, 23:02 PST Nov 5 2026).
  */
+// Alacritty and native Ghostty record each unknown OSC code once. WezTerm and kitty rebuild the report from the whole log.
+// Take the baseline before the probe itself can send the target.
+export function reportBeforeTarget(ctx: LibProbeSource) {
+  if (!["alacritty", "ghostty-native", "wezterm", "kitty"].includes(ctx.backendName) || !ctx.getUnhandledSequences)
+    return undefined
+  try {
+    return ctx.getUnhandledSequences()
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : String(error) }
+  }
+}
+
 export function withUnhandledSgrReport(
   id: string,
   sequence: string,
@@ -2146,6 +2263,8 @@ export function withUnhandledSgrReport(
   target?: Parameters<typeof unhandledSequenceVerdict>[1],
 ): (ctx: LibProbeSource) => ProbeCallbackResult {
   return (ctx) => {
+    // Alacritty names a code once, and the body sends it.
+    const before = ctx.backendName === "alacritty" ? reportBeforeTarget(ctx) : undefined
     const result = body(ctx)
     if (reportsDecidedOutcome(result)) return result
     if (target !== undefined && result.notTested?.reason !== "no-semantic-observable") return result
@@ -2159,6 +2278,8 @@ export function withUnhandledSgrReport(
         cleanup: "\x1b[0m",
       },
       { sequence, ...(result.response !== undefined && { body: result.response }) },
+      undefined,
+      before,
     )
     if (!reported && target === undefined) return result
     const selected = reported ?? result
@@ -2360,7 +2481,7 @@ export function sgrProbe(
         const refusal = sgrCaptureTooSmall(ctx, "SGR fixture")
         if (refusal) return refusal
       }
-      const captureResult = async () => {
+      const captureResult = async (): ReturnType<SgrCapture> => {
         if (!ctx.capture) return null
         const sample = "AaBb 0123456789 - terminal text"
         try {
@@ -2393,7 +2514,10 @@ export function sgrProbe(
         if (decided) return decided
       }
       const captured = await captureResult()
-      if (captured) return captured
+      if (captured) {
+        const { effectSeen: _, ...picture } = captured
+        return picture
+      }
       ctx.write("\x1b[1;1H\x1b[2K") // clear line
       ctx.write(sequence + "X\x1b[0m")
       const pos = await ctx.queryCursorPosition()
@@ -2627,8 +2751,8 @@ export const SYNC_OUTPUT_PAINT_WAIT_MS = 2000
  * - after the final reset, the colour is gone and DECRPM reads Ps 2 (when snapshot === 2) or stays silent/Ps 2
  *   (when snapshot === null).
  *
- * A direct app that does not report the mode available needs three matching visible paint pairs inside 100 ms
- * to establish a missing hold. A silent Screen session cannot distinguish a dropped marker from an outer app
+ * A direct app needs three matching visible paint pairs inside 100 ms to establish a missing hold, and a key that
+ * arrives afterwards if it reports the mode available ({@link CLAIM_WITHOUT_EFFECT}). A silent Screen session cannot distinguish a dropped marker from an outer app
  * that ignores it. The callback runs only on a disposable terminal and leaves the painted cell blank.
  */
 async function syncOutputRenderedHold(ctx: TermProbeSource, snapshot: DecrpmPs | null): Promise<ProbeCallbackResult> {
@@ -2680,7 +2804,9 @@ async function syncOutputRenderedHold(ctx: TermProbeSource, snapshot: DecrpmPs |
     located: CaptureLocated | null
   }[] = []
   const evidence = { snapshot, cell, rgb: sentinel.rgb, form: sentinel.form, writes, reads }
-  const checkEarlyPaint = !ctx.mux && !ctx.insideMultiplexer && (snapshot === null || snapshot === 0)
+  const direct = !ctx.mux && !ctx.insideMultiplexer
+  const claimed = direct && snapshot === 2
+  let checkEarlyPaint = direct && (snapshot === null || snapshot === 0)
   type Read = { frame: ObservationFrame; requestedMs: number; returnedMs: number; located: CaptureLocated | null }
   type HoldMeasure =
     | { kind: "held"; held: Read; control: Read; controlAt: number; heldAt: number }
@@ -2776,21 +2902,25 @@ async function syncOutputRenderedHold(ctx: TermProbeSource, snapshot: DecrpmPs |
       return { kind: "held", held, control, controlAt, heldAt }
     }
     measured = await measure()
-    while (checkEarlyPaint && measured.kind === "not-held") {
+    // An app that reports the mode is first read with ordinary pictures. They come too late for a missing hold, because
+    // an app may let go by itself; only then are the pictures taken without waiting.
+    let mayBeLate = claimed
+    while ((checkEarlyPaint || claimed) && measured.kind === "not-held") {
       const { held, heldAt, control, controlAt } = measured
       const timely = (r: Read, at: number) =>
         r.requestedMs >= at &&
         r.frame.capturedAt >= start + r.requestedMs &&
         r.frame.capturedAt <= start + r.returnedMs &&
         capturedAfter(r, at) <= 100
-      if (
-        !timely(held, heldAt) ||
-        !timely(control, controlAt) ||
-        !sameFrame(held.frame, control.frame) ||
-        JSON.stringify(held.located) !== JSON.stringify(control.located)
-      )
-        break
-      earlyPaintMs.push(capturedAfter(held, heldAt))
+      const early =
+        timely(held, heldAt) &&
+        timely(control, controlAt) &&
+        sameFrame(held.frame, control.frame) &&
+        JSON.stringify(held.located) === JSON.stringify(control.located)
+      if (!early && !mayBeLate) break
+      mayBeLate = false
+      checkEarlyPaint = true
+      if (early) earlyPaintMs.push(capturedAfter(held, heldAt))
       if (earlyPaintMs.length === 3) break
       write("clear before repeat", `\x1b[?2026l${blank}`)
       measured = await measure()
@@ -2814,7 +2944,7 @@ async function syncOutputRenderedHold(ctx: TermProbeSource, snapshot: DecrpmPs |
   }
   if (measured.kind === "not-held" && earlyPaintMs.length !== 3 && (snapshot !== null || ctx.mux !== "screen")) {
     return open(
-      `The picture ${capturedAfter(measured.held, measured.heldAt)} ms after DECSET 2026 showed the paint. Three matching controls within 100 ms and an unrecognized or unavailable mode are required to rule out a hold.`,
+      `The picture ${capturedAfter(measured.held, measured.heldAt)} ms after DECSET 2026 showed the paint. Three matching controls within 100 ms ${claimed ? "" : "and an unrecognized or unavailable mode "}are required to rule out a hold.`,
       response,
     )
   }
@@ -2834,7 +2964,11 @@ async function syncOutputRenderedHold(ctx: TermProbeSource, snapshot: DecrpmPs |
       reads.some((reading, i) => i > 0 && reading.capturedMs <= reads[i - 1]!.capturedMs)
     )
       return open("The repeated holds, picture times or mode replies disagreed", response)
-    const note = `Before release, the paint matched the ordinary paint after ${earlyPaintMs.join(", ")} ms in three trials.`
+    const unreached = claimed ? await keyMissesWindow(ctx) : undefined
+    if (unreached) return open(`The paint was not held, but the status answer names mode 2026; ${unreached}`, response)
+    const note =
+      `Before release, the paint matched the ordinary paint after ${earlyPaintMs.join(", ")} ms in three trials.` +
+      (claimed ? ` Yet ${CLAIM_WITHOUT_EFFECT}.` : "")
     const observed = JSON.stringify(response)
     return {
       pass: false,
@@ -3380,12 +3514,14 @@ async function scrollCadence(ctx: TermProbeSource, snapshot: DecrpmPs | null): P
     if (snapshot === 4 || afterSet === 4) {
       return unresolved("The pictures or replies disagree with the permanently reset report for mode 4")
     }
-    if (!smooth && (motion.some(Boolean) || [snapshot, afterSet].some((ps) => ps === 1 || ps === 2 || ps === 3))) {
-      return unresolved("The pictures or mode reports disagree about smooth scrolling")
-    }
+    if (!smooth && motion.some(Boolean)) return unresolved("The pictures disagree about smooth scrolling")
+    const claimed = !smooth && [snapshot, afterSet].some((ps) => ps === 1 || ps === 2 || ps === 3)
+    const unreached = claimed ? await keyMissesWindow(ctx) : undefined
+    if (unreached) return unresolved(`The text jumped, but the status answer names mode 4; ${unreached}`)
     const note = smooth
       ? "Only with mode 4 on did all three scrolls show intermediate positions."
-      : "The text jumped, with the mode on just as without it. All nine lines moved within 250 ms in all three pairs."
+      : "The text jumped, with the mode on just as without it. All nine lines moved within 250 ms in all three pairs." +
+        (claimed ? ` Yet ${CLAIM_WITHOUT_EFFECT}.` : "")
     const observed = evidence()
     return {
       pass: smooth,
@@ -3519,27 +3655,7 @@ export function decrpmModeProbe(
         }
       }
       const effectGap = MODE_EFFECT_GAPS[modeNum]
-      if (effectGap) {
-        if (ps === 4) {
-          const response = JSON.stringify(state)
-          const note = `DECRPM mode ${modeNum} reported permanently reset: the terminal states this mode cannot be enabled`
-          return {
-            pass: false,
-            response,
-            note,
-            observation: { outcome: "unsupported", assertionType: "query_reply", note },
-            assertions: [
-              {
-                assertionType: "query_reply",
-                kind: "negative",
-                expected: `DECRPM mode ${modeNum} not permanently reset`,
-                observed: response,
-              },
-            ],
-          }
-        }
-        return notTestedResult(effectGap, state)
-      }
+      if (effectGap) return ps === 4 ? noEffectRoute(ps, modeNum, effectGap) : notTestedResult(effectGap, state)
       const response = JSON.stringify(state)
       const supported = ps === 1 || ps === 3
       const reading = decrpmReading(ps)
@@ -4233,9 +4349,10 @@ function gateNotHonoured(response: string, held: number, phase: string, sweep: {
 /**
  * The DECCOLM decision (#31381, @cto cee6d003, 9e841266). The measured sweep decides: unchanged width
  * with ?40 held is Unsupported whatever DECRPM reads. Refusing Ps 0/4 readings remain in the note.
- * A silent `18 t` decides by width; an answering `18 t` disagreement is a named FAILURE.
+ * A silent `18 t` decides by width; an answering `18 t` disagreement is a named FAILURE. `set` is the command that
+ * sets the mode: a width that stays after it decides No by itself, while a Yes needs every sweep.
  */
-export function cellWidthTransition(reads: CellWidthTransitionReads): ProbeCallbackResult {
+export function cellWidthTransition(reads: CellWidthTransitionReads, set?: string): ProbeCallbackResult {
   const response = JSON.stringify(reads)
   const unmeasured = [reads.initial, reads.gateBefore, reads.enabled, reads.restored, reads.gateAfter].find(
     (sweep) => sweep.kind === "unmeasured",
@@ -4312,6 +4429,8 @@ export function cellWidthTransition(reads: CellWidthTransitionReads): ProbeCallb
         kind: moved ? "positive" : "negative",
         expected: `DECCOLM changes measured columns ${initial} -> ${target} -> ${initial} with ?40 honoured`,
         observed: response,
+        ...(set !== undefined &&
+          reads.enabled.width === initial && { [DECIDED_ON]: { sent: set, read: reads.enabled.cursor } }),
       },
       ...(moved
         ? [
@@ -4488,50 +4607,6 @@ export const SOURCE_ONLY_NEGATIVE_REVIEW_BRANCHES: ReadonlySet<string> = new Set
   SOURCE_NEGATIVE_REVIEW,
   REPLY_PATH_AUDIT_REVIEW,
 ])
-
-/**
- * Historical libvterm profiles without a retained-history reader, keyed as in ADAPTER_SOURCE_AUDITS.
- * Reader-bearing builds use the measured history criterion, rather than inheriting this absence review.
- * Each key names the review's own source citation (31386/32220).
- */
-const LIBVTERM_HISTORY_ARTIFACTS = {
-  libvterm3b7c0232: {
-    engineVersion: "0.3.3",
-    adapterVersion: "0.10.2",
-    wasmSha256: "3b7c02322357c00adb8addea05240d1d348d901cf6d6300c10401eb62b945fe0",
-  },
-  libvterm: {
-    engineVersion: "0.3.3",
-    adapterVersion: "0.10.2",
-    wasmSha256: "3d67045bb43c5e4081c70dc58088af8f735416c20df2d7843d765e5aad8ef62a",
-  },
-  libvterm712298af: {
-    engineVersion: "0.3.3",
-    adapterVersion: "0.10.2",
-    wasmSha256: "712298aff45c7c53a22dc028b13cb58dae1e984199b520bbbc0475ae64d83159",
-  },
-} as const satisfies Partial<
-  Record<keyof typeof ADAPTER_SOURCE_AUDITS, { engineVersion: string; adapterVersion: string; wasmSha256: string }>
->
-
-/** Exact source/API audit; an embedding application's history is a different subject. */
-export function libvtermHistoryReview(ctx: LibProbeSource): ProbeCallbackResult | undefined {
-  const identity = evidenceRuntimeIdentity(ctx.runtimeIdentity)
-  if (!identity || identity.kind !== "js" || identity.runtimeFormat !== "wasm") return undefined
-  const cohort = (["libvterm3b7c0232", "libvterm712298af", "libvterm"] as const).find((key) =>
-    auditedAdapterSources(ctx.runtimeIdentity, key),
-  )
-  if (cohort === undefined) return undefined
-  const artifact = LIBVTERM_HISTORY_ARTIFACTS[cohort]
-  if (identity.engineVersion !== artifact.engineVersion || identity.adapterVersion !== artifact.adapterVersion) {
-    return undefined
-  }
-  // No source review decides this cell any more (#32246): the adapter offers no history reader, so it stays PROBE TODO.
-  return notTestedResult(`libvterm v${artifact.engineVersion} adapter exposes no retained scrollback history count`, {
-    engineVersion: identity.engineVersion,
-    adapterVersion: identity.adapterVersion,
-  })
-}
 
 /** The collector's test row for a capture that reached an engine callback its adapter does not reproduce. */
 export const HARNESS_INCOMPLETE_TEST = "harness"

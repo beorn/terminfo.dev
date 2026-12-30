@@ -131,9 +131,10 @@ test("the branch is the answer 0 only: a reset mode that reads 1 after DECSET ke
   expect(result.notTested).toMatchObject({ reason: "no-semantic-observable" })
 })
 
-test("answer 4 stays Unsupported, as today", async () => {
+test("answer 4 alone is no result: nothing watched a theme switch (#45888)", async () => {
   const result = await run([decrpm(4)], silent)
-  expect(result.observation).toMatchObject({ outcome: "unsupported" })
+  expect(result.note).toContain("The terminal says mode 2031 is always off, and nothing tried it")
+  expect(result.observation).toBeUndefined()
 })
 
 test.each([
@@ -143,7 +144,7 @@ test.each([
   ["0 then unread bytes", [0], unread, "probe-todo"],
   ["0 then bytes beside the sentinel", [0], { match: null, reason: "sentinel", raw: `${DA1}\x1b[?997;3n`, rawBase64: "", sentinel: { atMs: 3, graceMs: 250 } }, "probe-todo"],
   ["2 then 1 after DECSET", [2, 1], silent, "probe-todo"],
-  ["4", [4], silent, "unsupported"],
+  ["4", [4], silent, "probe-todo"],
 ] as const)("one status per kind of evidence: %s", async (_name, reply, scheme, status) => {
   const result = await run(reply.map((ps) => decrpm(ps)), scheme)
   expect(statusOf(result)).toBe(status)

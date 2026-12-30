@@ -39,18 +39,7 @@ const TERM_PROGRAM_MAP: Record<string, string> = {
 }
 
 /** Known macOS bundle IDs for version lookup */
-const BUNDLE_IDS: Record<string, string> = {
-  cmux: "com.cmuxterm.app",
-  cursor: "com.todesktop.230313mzl4w4u92",
-  ghostty: "com.mitchellh.ghostty",
-  kitty: "net.kovidgoyal.kitty",
-  iterm2: "com.googlecode.iterm2",
-  "terminal-app": "com.apple.Terminal",
-  wezterm: "org.wezfurlong.wezterm",
-  alacritty: APP_BUNDLE_IDS.alacritty,
-  warp: "dev.warp.Warp-Stable",
-  rex: APP_BUNDLE_IDS.rex,
-}
+const BUNDLE_IDS: Record<string, string> = APP_BUNDLE_IDS
 
 export function detectTerminal(): TerminalInfo {
   const os = detectOS()
@@ -255,25 +244,5 @@ function detectOSVersion(): string {
     return release()
   } catch {
     return ""
-  }
-}
-
-/**
- * Query terminal identity via DA2 (Secondary Device Attributes).
- * Must be called with raw mode enabled on stdin.
- */
-export async function queryDA2(
-  readResponse: (pattern: RegExp, timeoutMs: number) => Promise<string[] | null>,
-): Promise<{ terminalId: number; version: number } | null> {
-  process.stdout.write("\x1b[>0c")
-  const match = await readResponse(/\x1b\[>(\d+);(\d+);(\d+)c/, 1000)
-  if (!match) return null
-  const [, terminalId, version] = match
-  if (terminalId === undefined || version === undefined) {
-    throw new Error("DA2 response is missing the expected terminal ID or version capture")
-  }
-  return {
-    terminalId: parseInt(terminalId, 10),
-    version: parseInt(version, 10),
   }
 }

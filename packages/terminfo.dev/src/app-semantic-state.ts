@@ -76,6 +76,30 @@ type AppSemanticCapability = {
   }
 }
 
+/**
+ * Two Apps log every OSC they have no handler for. This is that line for a command, and the words it starts with.
+ * WezTerm: term/src/terminalstate/performer.rs:776-785, the parameters joined by spaces. Alacritty 0.17.0: its parser,
+ * vte 0.15.0 ansi.rs:1332-1341, each parameter in brackets and each character quoted. Both launches turn the log on.
+ */
+const unhandledOscLog: Readonly<Record<string, { start: string; line: (body: string) => string }>> = {
+  wezterm: { start: "Unhandled OSC  ", line: (body) => `Unhandled OSC  ${body.replaceAll(";", " ")}` },
+  alacritty: {
+    start: "[unhandled osc_dispatch]: ",
+    line: (body) => {
+      const parameters = body.split(";").map((part) => `[${[...part].map((letter) => `'${letter}'`).join("")}],`)
+      return `[unhandled osc_dispatch]: [${parameters.join("")}] at line 1341`
+    },
+  },
+}
+
+/** How each App with a reader on Linux says its version. */
+const linuxVersionLine: Readonly<Record<string, RegExp>> = {
+  kitty: /^kitty (\S+) created by /m,
+  ghostty: /^Ghostty (\S+)/m,
+  wezterm: /^wezterm (\S+)/m,
+  alacritty: /^alacritty (\S+)/m,
+}
+
 // 34841: the reachable reads of Terminal.app 2.15 on macOS 26.6.2, each exercised on an owned Mac on 2026-11-18.
 const TERMINAL_APP_215_INVENTORY =
   "Exercised on Terminal.app 2.15 (bundle CDHash arm64 113489a0, x86_64 df446fa4) on macOS 26.6.2 build 25G83 at shipped settings, owned Mac, 2026-11-18: screen text through the scripting dictionary's contents and history; window pixels with View > Show Marks; Terminal's own line marks and Edit > Navigate > Select to Previous Mark, whose control (a keyboard prompt auto-mark) stops the selection, while after the emitted sequences the selection ran to the first line, so none left a navigable mark (this says nothing about hidden protocol state) - and the mark store is set by keyboard prompt marking with no protocol-created control, so it cannot decide this row; the accessibility tree of the window, walked completely (elements_complete true, 11 elements, every attribute, parameterized attribute and action listed), whose text area offers only AXValue screen text, selection ranges, line geometry and AXStringForRange plain text, with no attributed-string, style or mark attribute, and whose window AXDocument carries the working directory as a full file URL that follows OSC 7; the scripting dictionary (Terminal.sdef SHA256 efc515ec), whose tab properties are contents, history, processes, busy, tty and titles; and the window title and proxy icon, which show the AXDocument folder name."
@@ -269,8 +293,7 @@ export const declarations: readonly AppSemanticCapability[] = [
       targetLine: `resetting dynamic color ${colour} not implemented`,
     },
   })),
-  // WezTerm Linux audited builds (wezterm-linux-reviewed.ts):
-  // term/src/terminalstate/performer.rs:776-785 space-joins unspecified OSC parameters in this warning when logging is on.
+  // WezTerm Linux audited builds (wezterm-linux-reviewed.ts), read through unhandledOscLog.
   ...WEZTERM_LINUX_SEMANTIC_BUILDS.flatMap(({ version }) =>
     (
       [
@@ -300,13 +323,47 @@ export const declarations: readonly AppSemanticCapability[] = [
       featureId,
       reader: "report" as const,
       command: { code, body },
-      reportControls: {
-        sentinel: { code: "7655", body: "7655;{nonce}", line: "Unhandled OSC  7655 {nonce}" },
-        handled: { code: "2", body: "2;Q-{nonce}", line: "Unhandled OSC  2 Q-{nonce}" },
-        targetLine: `Unhandled OSC  ${body.replaceAll(";", " ")}`,
-      },
     })),
   ),
+  // #34529: Alacritty's own log names each of these as unhandled, so a run measures them (unhandledOscLog).
+  ...(
+    [
+      ["extensions.osc7-cwd", "7", "7;file://localhost/terminfo-cwd"],
+      ["extensions.osc9-progress", "9", "9;4;1;50"],
+      ["extensions.osc113-reset-pointer-fg", "113", "113"],
+      ["extensions.osc114-reset-pointer-bg", "114", "114"],
+      ["extensions.osc117-reset-highlight-bg", "117", "117"],
+      ["extensions.osc119-reset-highlight-fg", "119", "119"],
+      ["extensions.osc133-a", "133", "133;A"],
+      ["extensions.osc133-b", "133", "133;B"],
+      ["extensions.osc133-c", "133", "133;C"],
+      ["extensions.osc133-d", "133", "133;D;0"],
+      ["extensions.osc133-p", "133", "133;P"],
+      ["extensions.semantic-prompts", "133", "133;A"],
+      ["extensions.osc176-app-id", "176", "176;terminfo-test"],
+      ["extensions.osc440-audio", "440", "440;bell.wav"],
+      ["extensions.osc555-flash", "555", "555"],
+      ["extensions.osc633-a", "633", "633;A"],
+      ["extensions.osc633-b", "633", "633;B"],
+      ["extensions.osc633-c", "633", "633;C"],
+      ["extensions.osc633-d", "633", "633;D;0"],
+      ["extensions.osc633-e", "633", "633;E;ls -la;nonce123"],
+      ["extensions.osc633-p", "633", "633;P;Cwd=/tmp"],
+      ["extensions.osc-633-vscode", "633", "633;A"],
+      ["extensions.osc666-termprop", "666", "666;test-prop=value"],
+      ["extensions.osc710-font-normal", "710", "710;monospace"],
+      ["extensions.osc720-scroll-up", "720", "720;3"],
+      ["extensions.osc3008-context", "3008", `3008;start=${OSC3008_CONTEXT_ID};type=command`],
+    ] as const
+  ).map(([featureId, code, body]) => ({
+    kind: "term",
+    id: "alacritty",
+    version: "0.17.0",
+    os: "linux",
+    featureId,
+    reader: "report" as const,
+    command: { code, body },
+  })),
   // CTO third-table Ask4: preserve the separately delivered bus-dependent rows.
   ...[
     { kind: "term", id: "kitty", version: "0.49.2" },
@@ -581,50 +638,6 @@ export const declarations: readonly AppSemanticCapability[] = [
       reason: `Untestable (no way): xterm ${version} has no OSC 710 font-selection handler or public font readback. Read the complete do_osc dispatch in misc.c:${dispatch}, numeric OSC aliases at ${codes} and colour codes at ptyx.h:${colours + 1}-${colours + 17} in xterm-${version}.tgz (SHA256 ${sha256}); OSC 710 reaches the unnamed default trace at ${unknown}-${unknown + 2}. That generic trace is not a command-specific rejection or font reading.`,
     },
   ]),
-  {
-    kind: "term",
-    id: "alacritty",
-    version: "0.17.0",
-    os: "linux",
-    featureId: "extensions.osc710-font-normal",
-    reason:
-      "Untestable (no way): Alacritty 0.17.0's locked VTE 0.15.0 OSC parser has no OSC 710 font-selection handler. Read the complete OSC dispatch in vte-0.15.0/src/ansi.rs:1329-1525 (crate SHA256 a5924018406ce0063cd67f8e008104968b74b563ee1b85dde3ed1f7cb87d3dbd, pinned by Alacritty's Cargo.lock:2119-2125): 710 reaches only the unhandled Debug path at 1341/1523, not Alacritty's Term handler. The existing Warn launch has no qualified same-run report reader; silence is not Unsupported.",
-  },
-  // Alacritty does not implement OSC 133/633: the sequence is dropped at the parser, before any
-  // handler runs, so this is a source read of an absent feature rather than a missing probe. The
-  // version link is the shipped crate, not the engine receipt alone: Alacritty 0.17.0 pins
-  // alacritty_terminal 0.26.0 (alacritty/Cargo.toml:3,13-15 at tag v0.17.0, file SHA256
-  // ccbe547a224e9a13d3a08e6cd24f2c1fd1c92c28e02eda9324c14892244238ff), which is the crate the
-  // App backend builds (receipt: upstreamCrate alacritty_terminal 0.26.0, crate SHA256
-  // bda177466b9524d59f1b12f0dd30b68696788e9992a7e959021c4a0ed96fcf59), and that crate's locked
-  // VTE 0.15.0 is the same dispatch already cited for its OSC 710 row.
-  ...promptFeatures.map((featureId) => ({
-    kind: "term",
-    id: "alacritty",
-    version: "0.17.0",
-    os: "linux",
-    featureId,
-    reason:
-      "Untestable (no way): Alacritty 0.17.0 does not implement OSC 133 or OSC 633 at all - the sequence is dropped at the parser, so no prompt mark exists to observe. This is a source read of an absent feature, not a silent runtime probe. It ships alacritty_terminal 0.26.0 (alacritty/Cargo.toml:3,13-15 at tag v0.17.0, file SHA256 ccbe547a224e9a13d3a08e6cd24f2c1fd1c92c28e02eda9324c14892244238ff), the crate this App backend is built from (engine receipt: upstreamCrate alacritty_terminal 0.26.0, crate SHA256 bda177466b9524d59f1b12f0dd30b68696788e9992a7e959021c4a0ed96fcf59), and that crate's locked VTE 0.15.0 (crate SHA256 a5924018406ce0063cd67f8e008104968b74b563ee1b85dde3ed1f7cb87d3dbd) dispatches only OSC 0/2, 4, 8, 10-12, 22, 50, 52, 104 and 110-112: ansi.rs:1329-1525 sends every other code to `_ => unhandled(params)` at :1523, whose Debug line at :1341 never reaches the handler. alacritty_terminal 0.26.0 has no prompt-mark code at all - impl Handler for Term (src/term/mod.rs:1059) declares no OSC 133/633 method, and semantic_escape_chars there is selection word separators - and Alacritty's own escape table (extra/man/alacritty-escapes.7.scd:215-255 at the same tag, file SHA256 bf0e0fdadcb3be999e810ba07794f305f8ebb749491c872f2bf84970fa13da44) lists no 133 or 633.",
-  })),
-  // #32889: Alacritty 0.17.0 implements none of OSC 176, 3008, 440 or 666; VTE drops all four at
-  // the parser before any handler runs, corroborated by the 47 [unhandled osc_dispatch] lines in
-  // run 2026-11-10T00-20-28-870Z-502b6144aa69 / 2026-11-10T01-37-06-356Z-f7a0a479fab4.
-  ...(
-    [
-      ["extensions.osc176-app-id", "176"],
-      ["extensions.osc3008-context", "3008"],
-      ["extensions.osc440-audio", "440"],
-      ["extensions.osc666-termprop", "666"],
-    ] as const
-  ).map(([featureId, code]) => ({
-    kind: "term" as const,
-    id: "alacritty",
-    version: "0.17.0",
-    os: "linux",
-    featureId,
-    reason: `Untestable (no way): Alacritty 0.17.0 does not implement OSC ${code} - its locked VTE 0.15.0 parser drops the sequence before any handler runs, so no state or reply exists to observe. Read from source, not measured. It ships alacritty_terminal 0.26.0 (alacritty/Cargo.toml:3,13-15 at tag v0.17.0, file SHA256 ccbe547a224e9a13d3a08e6cd24f2c1fd1c92c28e02eda9324c14892244238ff; engine receipt: upstreamCrate alacritty_terminal 0.26.0, crate SHA256 bda177466b9524d59f1b12f0dd30b68696788e9992a7e959021c4a0ed96fcf59), and that crate's locked VTE 0.15.0 (crate SHA256 a5924018406ce0063cd67f8e008104968b74b563ee1b85dde3ed1f7cb87d3dbd, pinned by Cargo.lock:2119-2125) dispatches only OSC 0/2, 4, 8, 10-12, 22, 50, 52, 104 and 110-112: ansi.rs:1329-1525 sends every other code to \`_ => unhandled(params)\` at :1523, whose Debug line at :1341 never reaches the handler. Across alacritty_terminal 0.26.0, impl Handler for Term (src/term/mod.rs:1059) has no osc_dispatch override (only dynamic_color_sequence at :1675 and set_title at :2221), and Alacritty's own escape table (extra/man/alacritty-escapes.7.scd:215-255 at tag v0.17.0, file SHA256 bf0e0fdadcb3be999e810ba07794f305f8ebb749491c872f2bf84970fa13da44) lists no ${code}.`,
-  })),
   {
     kind: "mux",
     id: "screen",
@@ -3816,6 +3829,7 @@ export async function readAppSemanticState(
         appId !== "kitty" &&
         appId !== "ghostty" &&
         appId !== "wezterm" &&
+        appId !== "alacritty" &&
         appId !== "cmux" &&
         // 34870: Terminal.app has only its owned cwd getter; without one it has no reader here.
         !(appId === "terminal-app" && input.readCwd !== undefined))
@@ -4339,7 +4353,8 @@ export async function readAppSemanticState(
       detail.identity = { identity, runId: input.runId }
       subject = { kind: "mux", id: "tmux", version, os: "linux" }
     } else {
-      if (appId !== "kitty" && appId !== "ghostty" && appId !== "wezterm") {
+      const versionLine = appId === undefined ? undefined : linuxVersionLine[appId]
+      if (appId === undefined || versionLine === undefined) {
         return { status: "unavailable", reason: "No semantic reader for this App", detail }
       }
       const pid = kittyAncestor(input.executable)
@@ -4350,9 +4365,7 @@ export async function readAppSemanticState(
       const versionExecutable =
         appId === "wezterm" ? join(dirname(input.executable.path), "wezterm") : input.executable.path
       const versionText = run([versionExecutable, "--version"])
-      const version = (
-        appId === "kitty" ? /^kitty (\S+) created by /m : appId === "wezterm" ? /^wezterm (\S+)/m : /^Ghostty (\S+)/m
-      ).exec(versionText)?.[1]
+      const version = versionLine.exec(versionText)?.[1]
       if (!version || version !== env.TERMINFO_TARGET_VERSION) {
         throw new Error(`App semantic reader ${appId} version differs from its launch`)
       }
@@ -4602,8 +4615,8 @@ export async function readAppSemanticState(
     const letter = input.featureId.slice(-1).toUpperCase()
     if (row.reader === "report") {
       const controls = row.reportControls
-      const nonceControl = controls?.sentinel.body.includes("{nonce}") === true
-      if (nonceControl) {
+      const unhandled = unhandledOscLog[subject.id]
+      if (subject.id === "wezterm") {
         const before = readFileSync(join(dirname(capture), "owner-executable.sha256"), "utf8")
         const expected = `${input.executable.sha256}  ${input.executable.path}\n`
         if (before !== expected) throw new Error("App report owner differs from its prelaunch executable digest")
@@ -4614,7 +4627,7 @@ export async function readAppSemanticState(
       }
       let title: (() => string) | undefined
       let original: string | undefined
-      if (!controls || nonceControl) {
+      if (!controls) {
         const windows = run(["xdotool", "search", "--onlyvisible", "--pid", String(appPid)])
           .trim()
           .split(/\s+/)
@@ -4628,13 +4641,13 @@ export async function readAppSemanticState(
       }
       const log = openAppCommandLog(capture)
       let phase = 0
-      const readPhase = async (name: string, feed: string, targetLine = controls?.targetLine) => {
+      const handledBody = controls?.handled.body ?? `2;Q-${nonce}`
+      const readPhase = async (name: string, feed: string, targetBody = row.command?.body) => {
         const offset = log.mark()
-        const marker = `${nonce}-${phase++}`
-        const sentinel = controls?.sentinel.body.replaceAll("{nonce}", marker) ?? `7655;${marker}`
+        const sentinel = controls?.sentinel.body ?? `7655;${nonce}-${phase++}`
         input.write(feed + osc(sentinel))
         const completionLine =
-          controls?.sentinel.line.replaceAll("{nonce}", marker) ?? `Unknown OSC escape code: ${sentinel}`
+          controls?.sentinel.line ?? unhandled?.line(sentinel) ?? `Unknown OSC escape code: ${sentinel}`
         const completion = `${completionLine}\n`
         const reading = await log.read(offset, `app-semantic-${nonce}-${name}.log`, (text) => {
           const end = text.indexOf(completion)
@@ -4656,19 +4669,19 @@ export async function readAppSemanticState(
         return reading.text
           .split("\n")
           .filter((value) =>
-            nonceControl
-              ? value.includes(" > Unhandled OSC  ") && !value.endsWith(completionLine)
+            unhandled
+              ? value.includes(unhandled.start) && !value.endsWith(completionLine)
               : controls
                 ? value.includes("resetting dynamic color ") && !value.endsWith(controls.sentinel.line)
                 : value.includes("[PARSE ERROR]") && !value.endsWith(`Unknown OSC escape code: ${sentinel}`),
           )
           .map((value) => {
-            if (nonceControl) {
-              const report = / > (Unhandled OSC  (\d+)(?: .*)?)$/.exec(value)
-              const code = report?.[2]
-              if (code === controls?.handled.code) throw new Error(`App handled OSC ${code} reported a refusal`)
-              if (code && report?.[1] === targetLine && code === row.command?.code) return code
-              if (report?.[1] === `Unhandled OSC  7654 ${nonce}`) return "7654"
+            if (unhandled) {
+              const report = value.slice(value.indexOf(unhandled.start))
+              if (report === unhandled.line(handledBody)) throw new Error("App handled OSC 2 reported a refusal")
+              if (row.command && targetBody !== undefined && report === unhandled.line(targetBody))
+                return row.command.code
+              if (report === unhandled.line(`7654;${nonce}`)) return "7654"
               throw new Error(`Unrecognized App command-report format: ${value}`)
             }
             if (controls && value.endsWith(controls.handled.line)) {
@@ -4684,11 +4697,8 @@ export async function readAppSemanticState(
           })
       }
       try {
-        const unknown = controls && !nonceControl ? [] : await readPhase("unknown", osc(`7654;${nonce}`))
-        const handled = await readPhase(
-          "handled",
-          osc(controls?.handled.body.replaceAll("{nonce}", nonce) ?? `2;Q-${nonce}`),
-        )
+        const unknown = controls ? [] : await readPhase("unknown", osc(`7654;${nonce}`))
+        const handled = await readPhase("handled", osc(handledBody))
         if (controls && handled.length) throw new Error(`App handled OSC ${controls.handled.code} reported a refusal`)
         if (title) await until(title, (value) => value === `Q-${nonce}`, "handled title")
         const contextStart = row.command?.code === "3008"
@@ -4706,11 +4716,7 @@ export async function readAppSemanticState(
             return await readPhase("target", body)
           } finally {
             if (contextStart) {
-              await readPhase(
-                "cleanup",
-                `\x1b]3008;end=${OSC3008_CONTEXT_ID}\x1b\\`,
-                `Unhandled OSC  3008 end=${OSC3008_CONTEXT_ID}`,
-              )
+              await readPhase("cleanup", `\x1b]3008;end=${OSC3008_CONTEXT_ID}\x1b\\`, `3008;end=${OSC3008_CONTEXT_ID}`)
             }
           }
         })()
@@ -4719,8 +4725,8 @@ export async function readAppSemanticState(
           reader: "report",
           runId: input.runId,
           unknown: {
-            code: controls && !nonceControl ? controls.sentinel.code : "7654",
-            reports: controls && !nonceControl ? [controls.sentinel.code] : unknown,
+            code: controls ? controls.sentinel.code : "7654",
+            reports: controls ? [controls.sentinel.code] : unknown,
           },
           handled: { applied: true, reports: handled },
           target: { code: row.command?.code ?? "633", reports: target },
@@ -4728,7 +4734,7 @@ export async function readAppSemanticState(
         }
       } finally {
         if (original !== undefined) input.write(osc(`2;${original}`))
-        if (nonceControl && title && original !== undefined) {
+        if (unhandled && title && original !== undefined) {
           await until(title, (value) => value === original, "restored title")
         }
       }

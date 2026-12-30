@@ -1099,7 +1099,11 @@ if [[ "${1:-}" == "--inside" ]]; then
       # antialiasing off makes the target frame byte-identical to the expected frame — measured
       # locally on xterm 411 + DejaVu Sans Mono 16 at window 1304x814: AA on 1 px differing at
       # (28,76), AA off 0 px. Exact equality only: no tolerance, no similarity (CTO ruling #28752).
-      target_launch_args=(-name "terminfo-$target_id-container-daemon" -u8 -fa 'DejaVu Sans Mono'
+      # A No for ligatures needs a font that has them. Only a run of that test alone takes JetBrains Mono, whose
+      # ligatures prepare_font_control proves; every other xterm picture keeps its font.
+      xterm_font='DejaVu Sans Mono'
+      [[ "${TERMINFO_PROBE_IDS:-}" != '["extensions.font-ligatures"]' ]] || xterm_font='JetBrains Mono'
+      target_launch_args=(-name "terminfo-$target_id-container-daemon" -u8 -fa "$xterm_font"
         -fs 16 -geometry 100x30 -xrm 'Xft.antialias: false'
         -xrm "$xterm_viewport_override")
       target_command_lead=(-e)
@@ -1160,7 +1164,10 @@ if [[ "${1:-}" == "--inside" ]]; then
       target_xtversion_mode=record
       ;;
     alacritty)
-      target_launch_args=(--option 'font.normal.family="JetBrains Mono"')
+      # Alacritty's log names each OSC its parser has no handler for, and app-semantic-state.ts reads those lines
+      # from daemon.log. They are Debug lines of the parser's crate, so the launch asks for both (#34529).
+      target_launch_args=(-vv --option 'font.normal.family="JetBrains Mono"')
+      export ALACRITTY_EXTRA_LOG_TARGETS=vte
       target_command_lead=(-e)
       # Measured 2026-10-07: alacritty resolves the run user from USER/HOME/SHELL before its passwd
       # fallback, and refuses with `pw not found` only when that lookup fails. No passwd entry for
@@ -1284,8 +1291,9 @@ if [[ "${1:-}" == "--inside" ]]; then
   # several numbers is refused by name. The line kept is the one parse_version reads, and the full
   # report stays in /out/executable-version.txt and in the app's own daemon log.
   executable_version=$(head -n 1 /out/executable-version.txt)
-  case "$target_id" in
-    kitty|ghostty|alacritty) prepare_font_control /out 'JetBrains Mono' "${target_launch_args[@]}" ;;
+  case "$target_id:${xterm_font:-}" in
+    kitty:*|ghostty:*|alacritty:*|xterm:'JetBrains Mono')
+      prepare_font_control /out 'JetBrains Mono' "${target_launch_args[@]}" ;;
     *) fc-match -f '%{family} | %{file}\n' 'DejaVu Sans Mono' > /out/font.txt ;;
   esac
 

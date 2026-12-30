@@ -128,6 +128,7 @@ import {
   conhostInputSelection,
   consoleScrollInput,
   consoleStep,
+  consoleWindowInput,
   installWindowsInput,
   WINDOWS_INPUT_ENV,
 } from "./windows-input.ts"
@@ -478,7 +479,8 @@ export function readOuterColourControl(
   }
 }
 
-function qualifiedAlacrittyLigatureFont(font: string | undefined): string | undefined {
+/** The font a launch named and the font control proved to have ligatures, for the Apps that name it on their command line. */
+function launchedLigatureFont(font: string | undefined): string | undefined {
   if (!font) return undefined
   try {
     const receipt = JSON.parse(font) as {
@@ -495,7 +497,9 @@ function qualifiedAlacrittyLigatureFont(font: string | undefined): string | unde
     if (
       !Array.isArray(launch.args) ||
       !launch.args.some(
-        (arg, index, args) => arg === "--option" && args[index + 1] === `font.normal.family="${requestedFamily}"`,
+        (arg, index, args) =>
+          (arg === "--option" && args[index + 1] === `font.normal.family="${requestedFamily}"`) ||
+          (arg === "-fa" && args[index + 1] === requestedFamily),
       )
     )
       return undefined
@@ -503,7 +507,7 @@ function qualifiedAlacrittyLigatureFont(font: string | undefined): string | unde
     return `${requestedFamily} (${source.sha256})`
   } catch (error) {
     process.stderr.write(
-      `Alacritty ligature font receipt could not be read: ${error instanceof Error ? error.message : String(error)}\n`,
+      `Ligature font receipt could not be read: ${error instanceof Error ? error.message : String(error)}\n`,
     )
     return undefined
   }
@@ -2016,6 +2020,11 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
             step: consoleStep({ pid, os: loadWin32InputOs(), consoleWindow: { ...consoleWindow, lost: consoleStop } }),
           }
         }
+        if ((consoleSelection === "keys" || consoleSelection === "pointer") && consoleWindow && consoleStop) {
+          const { loadWin32InputOs } = await import("./windows-user32.ts")
+          const owned = { ...consoleWindow, lost: consoleStop }
+          return { ...installed, ...consoleWindowInput({ pid, os: loadWin32InputOs(), consoleWindow: owned }) }
+        }
         return installed
       } catch (error) {
         consoleStop?.signal.throwIfAborted()
@@ -2419,12 +2428,25 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
           const key = "collector.consoleInputMode"
           const vt = 0x0200 // ENABLE_VIRTUAL_TERMINAL_INPUT
           const start = readConsoleInputMode()
-          draft.rawReplies[key] = JSON.stringify({ start })
-          if (!(start & vt)) {
+          // Without these effects the console keeps blinking text still, and that would look like a missing feature.
+          // A console selection exists only on GitHub's own runner, which is thrown away after the job.
+          let animationEffects: { found: boolean; measured: boolean } | undefined
+          if (options.ids?.includes("sgr.blink")) {
+            const os = (await import("./windows-user32.ts")).loadWin32InputOs()
+            const found = os.animationEffects!()
+            if (!found) os.turnOnAnimationEffects!()
+            animationEffects = { found, measured: os.animationEffects!() }
+          }
+          draft.rawReplies[key] = JSON.stringify({ start, animationEffects })
+          const refusal = !(start & vt)
+            ? `VT input is off (mode ${start})`
+            : animationEffects?.measured === false &&
+              "Windows' animation effects stayed off, and the console blinks text only with them on"
+          if (refusal) {
             input = undefined
             proveClicks = undefined
             if (consoleSelection === "scroll") viewportScroll = undefined
-            inputInstallFact = `refused: VT input is off (mode ${start}). ${inputInstallFact ?? ""}`.trim()
+            inputInstallFact = `refused: ${refusal}. ${inputInstallFact ?? ""}`.trim()
             process.stderr.write(`collector.inputInstall ${inputInstallFact}\n`)
           }
           let result: typeof batch | undefined
@@ -2433,7 +2455,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
             return result
           } finally {
             const end = readConsoleInputMode()
-            const evidence = JSON.stringify({ start, end })
+            const evidence = JSON.stringify({ start, end, animationEffects })
             draft.rawReplies[key] = evidence
             if (result) result.rawReplies[key] = evidence
             if (result && (start ^ end) & vt)
@@ -2534,10 +2556,10 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                 provenancePath &&
                 !muxSubject &&
                 terminal.os === "linux" &&
-                terminal.name === "alacritty" &&
+                (terminal.name === "alacritty" || terminal.name === "xterm") &&
                 fontVersion !== "unknown" &&
                 selectedIds.includes("extensions.font-ligatures")
-                  ? qualifiedAlacrittyLigatureFont(
+                  ? launchedLigatureFont(
                       parseRunProvenance(
                         provenanceSource,
                         { ...appSubject, version: fontVersion },

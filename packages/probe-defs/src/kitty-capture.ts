@@ -576,13 +576,16 @@ export interface KittyPlaceholderEvidence {
   readonly cellReadback: KittyDigestPair | null
   /** Refusal of this image's virtual a=T,U=1 placement, never its ordinary-placement control. */
   readonly refusal?: string
+  /** Why the window's focus is unproven after the pictures; null when a key pressed afterwards arrived. */
+  readonly unfocused: string | null
 }
 
 /**
  * The placeholder decision table, from pixels on a pixel arm. Two in-run controls stand where the cell
  * readback used to: the layout guard must hold still between the states, and the with-image rectangle
  * must equal the ordinary `a=p` placement of the same opaque image over the same cells. Equal pixels
- * require an exact virtual-placement refusal for a negative; a cells adapter can only veto.
+ * are a negative after an exact virtual-placement refusal, or without one when a key pressed after the pictures
+ * reached the window (WezTerm ignores `U=1` and says nothing, #34529); a cells adapter can only veto.
  */
 export function decideKittyPlaceholders(evidence: KittyPlaceholderEvidence): KittyCaptureDecision {
   const [withFirst, withSecond] = evidence.withImage
@@ -669,11 +672,18 @@ export function decideKittyPlaceholders(evidence: KittyPlaceholderEvidence): Kit
       decidedBy: `the with-image and without-image pair, with the ordinary placement identical and the ${guardHeld}`,
     }
   }
-  if (!evidence.refusal) {
+  if (!evidence.refusal && evidence.unfocused !== null) {
     return {
       outcome: "inconclusive",
-      note: "Kitty unicode placeholders: the placeholder rectangle is pixel-identical with and without the image, but no exact virtual-placement refusal was observed; unchanged pixels alone cannot establish Unsupported",
+      note: `Kitty unicode placeholders: the placeholder rectangle is pixel-identical with and without the image, but no exact virtual-placement refusal was observed and ${evidence.unfocused}; unchanged pixels alone cannot establish Unsupported`,
       decidedBy: "a missing virtual-placement refusal",
+    }
+  }
+  if (!evidence.refusal) {
+    return {
+      outcome: "unsupported",
+      note: `Kitty unicode placeholders: the image was drawn when placed the ordinary way, but nothing appeared at the placeholders (${withSecond} with the image and without it); the layout guard held still and a key reached the window after the pictures`,
+      decidedBy: `the equal pixel pair, ${guardHeld}, qualified ordinary placement and an arriving key`,
     }
   }
   return {

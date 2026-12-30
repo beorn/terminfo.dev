@@ -88,3 +88,19 @@ test.runIf(process.platform === "linux" && process.arch === "x64").each([
     }
   },
 )
+
+// A pinned adapter nobody has read here takes answers away without a word: its rows just say "not tested".
+test.each(["vt100", "vt220", "vterm", "xtermjs", "libvterm", "ghostty", "wezterm", "kitty"])(
+  "knows the files of the pinned %s adapter",
+  async (name) => {
+    const [, create] = Object.entries(await import(`@termless/${name}`)).find(([key]) =>
+      /^create\w+Backend$/.test(key),
+    )!
+    const adapterSources = (create as typeof createAlacrittyBackend)().getAdapterSources()
+    const runtimeIdentity = { kind: "native", loadedBinary: {}, provenance: {}, adapterSources }
+    expect(adapterSources.length).toBeGreaterThan(0)
+    expect(
+      unauditedAdapterSourceDiagnostic(name, runtimeIdentity as unknown as LibProbeSource["runtimeIdentity"]),
+    ).toBeUndefined()
+  },
+)

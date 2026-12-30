@@ -41,7 +41,6 @@ const ADAPTER_SOURCE_PATHS = [
   // They run during capture, so a change to any of them must move the suite id.
   "packages/terminfo.dev/src/rendering-axes.ts",
   "packages/terminfo.dev/src/retained-pixel-source.ts",
-  "packages/terminfo.dev/src/retained-png.ts",
   "packages/terminfo.dev/src/png-decode.ts",
   "packages/admin/corpus-placement.ts",
   "packages/admin/suite-retention.ts",
@@ -83,6 +82,7 @@ const ADAPTER_SOURCE_PATHS = [
   "packages/terminfo.dev/src/windows-input.ts",
   "packages/terminfo.dev/src/windows-user32.ts",
   "packages/terminfo.dev/src/windows-clipboard.ts",
+  "packages/terminfo.dev/src/windows-fonts.ts",
   "packages/terminfo.dev/src/windows-wezterm-text.ts",
   "packages/terminfo.dev/src/disposable-receipt.ts",
   "packages/terminfo.dev/src/app-bundles.ts",

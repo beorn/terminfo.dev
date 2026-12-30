@@ -54,6 +54,7 @@ import { WEZTERM_LINUX_POINTER_IMAGE_VERSIONS, WEZTERM_LINUX_SYNC_OUTPUT_VERSION
 import { declaredAlacrittySyncOutputFlushMs } from "../alacritty-sync-output-reviewed.ts"
 
 import { SentinelFrameMoved } from "../sentinel-read.ts"
+import { readInstalledFont } from "../windows-fonts.ts"
 import {
   ANSWER_STILL_OWED,
   query,
@@ -1510,8 +1511,14 @@ async function runProbeBatchInRun(
         (isDirectLinuxApp && probe.id === "extensions.osc52-write") ||
         // Reading is asked as shipped only where this version's own documentation turns it off (xterm 414, Alacritty
         // 0.17.0: CLIPBOARD_READ_DEFAULTS), so that silence is the answer. Elsewhere silence could be an unanswered
-        // prompt, and the row stays open (#44175, @cto 145a7517).
+        // prompt, and the row stays open (#44175, @cto 145a7517). Where the documentation says the app asks first, a
+        // run of this row alone puts the question on screen and keeps its picture; beside other rows the open question
+        // could cover theirs (#34529).
         (isDirectLinuxApp && probe.id === "extensions.osc52-read" && clipboard.readDefault?.posture === "deny") ||
+        (isDirectLinuxApp &&
+          (probe.id === "extensions.osc52-read" || probe.id === "extensions.osc5522-clipboard") &&
+          clipboard.readDefault?.posture === "ask" &&
+          selected.length === 1) ||
         (directLinuxPasteRoute && PASTE_PROBE_IDS.has(probe.id)) ||
         (directPasteboard &&
           (paste ||
@@ -1573,7 +1580,14 @@ async function runProbeBatchInRun(
       // named a thing the same artifact records as present. Say what the gate actually found instead.
       probeSource.clipboardFixtureRefusal = clipboardGateRefusal(clipboard, options.subject)
     }
-    if (options.subject?.os === "windows") probeSource.inputMechanism = "SendInput"
+    if (options.subject?.os === "windows") {
+      probeSource.inputMechanism = "SendInput"
+      probeSource.installedFont = async (family) => {
+        const reading = readInstalledFont(family)
+        batch.rawReplies["collector.installedFont"] = JSON.stringify({ family, ...reading })
+        return reading.installed
+      }
+    }
     if (options.subject?.os === "macos") probeSource.inputMechanism = "CGEvent"
     if (options.subject?.os === "linux") probeSource.inputMechanism = "XTEST"
     if (options.input) {

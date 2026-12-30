@@ -2605,6 +2605,73 @@ test.each(SELECTIVE_COMPANION_ROWS)(
   },
 )
 
+/**
+ * Paints the sample as xterm does: black on white unless told otherwise, SGR 2 takes two thirds of each channel, and
+ * every underline is one line below the letters.
+ */
+function paintLikeXterm(terminal: StatefulTerminal, dims: boolean, underlines = true): void {
+  const capture = terminal.ctx.capture!
+  terminal.ctx.capture = async (request) => {
+    const frame = (await capture(request)) as PixelObservationFrame
+    const { top, left, bottom, right } = request.cells!
+    if (top === bottom && left === right) return frame
+    const { width, height } = frame.regionRectangle!
+    const rgb = new Uint8Array(width * height * 3).fill(255)
+    for (let col = left; col <= right; col += 1) {
+      const [char, flags, fg, bg] = (terminal.cells.get(`${top},${col}`) ?? " |-----||").split("|")
+      const faint = dims && flags![1] === "f"
+      const colours = [bg === "40" ? 0 : 255, Math.floor(((fg === "37" ? 229 : 0) * (faint ? 2 : 3)) / 3)]
+      if (flags![3] === "v") colours.reverse()
+      for (let y = 0; y < height; y += 1) {
+        for (let x = 0; x < 8; x += 1) {
+          const line = underlines && flags![4] === "u" && y === 14
+          const inked = line || (char !== " " && y >= 4 && y < 12 && x >= 2 && x < 5)
+          rgb.fill(
+            colours[inked ? 1 : 0]!,
+            (y * width + (col - left) * 8 + x) * 3,
+            (y * width + (col - left) * 8 + x) * 3 + 3,
+          )
+        }
+      }
+    }
+    const digest = `sha256:${createHash("sha256").update(rgb).digest("hex")}`
+    const rendering = { background: "#ffffff", inkColour: "#000000", contrast: 255, inkCount: 1, rgb }
+    return { ...frame, kind: "pixels" as const, regionDigest: digest, pixelsDigest: digest, rendering }
+  }
+}
+
+// @failure Black text cannot get darker, so an app that dims text read as one that ignores SGR 2 (xterm 414, #34529).
+test.each([
+  ["dims it", true, "supported"],
+  ["draws it like plain text", false, "unsupported"],
+] as const)("faint text is read again light on black where an app %s", async (_, dims, outcome) => {
+  const terminal = statefulTerminal(ALL_ATTRS, { replies: [dims ? "0;2" : "0"] })
+  paintLikeXterm(terminal, dims)
+  const result = await sgrProbes.find(({ id }) => id === "sgr.faint")!.term!(terminal.ctx)
+  expect(result.observation?.outcome, result.observation?.note).toBe(outcome)
+  expect(result.observation?.note).toContain("light text on black")
+  expect(terminal.writes.join("")).toContain("\x1b[37;40m\x1b[2m")
+})
+
+// @failure An app that answers "I know overline" and draws no line stayed in conflict forever (#34529).
+test.each([
+  ["another line style was seen and the key arrives", true, "a", "unsupported"],
+  ["no line style was seen in the run", false, "a", "inconclusive"],
+  ["the key does not arrive", true, undefined, "inconclusive"],
+] as const)("pictures against an app's claim: %s", async (_, underlines, arrives, outcome) => {
+  const terminal = statefulTerminal(ALL_ATTRS, { replies: ["0;53"] })
+  paintLikeXterm(terminal, true, underlines)
+  terminal.ctx.input = { injectKey: async () => {}, injectClick: async () => {} }
+  terminal.ctx.readInput = async (pattern, _timeoutMs, inject) => {
+    await inject?.()
+    return arrives ? pattern.exec(arrives) : null
+  }
+  const result = await sgrProbes.find(({ id }) => id === "sgr.overline")!.term!(terminal.ctx)
+  expect(result.observation?.outcome, result.observation?.note).toBe(outcome)
+  if (outcome === "unsupported") expect(result.observation?.note).toContain("the status answer names this command")
+  expect(result).not.toHaveProperty("effectSeen")
+})
+
 test("a valid final reset reply that disagrees with the pixels grades PROBE CONFLICT", async () => {
   const terminal = statefulTerminal(ALL_ATTRS, { ris: true, replies: ["0", "1;3", "1"], resetMisses: ["italic"] })
   const probe = sgrProbes.find((candidate) => candidate.id === "sgr.selective-reset.italic")

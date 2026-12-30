@@ -751,6 +751,7 @@ it.each([
   "inconclusive",
   "source-capable",
   "qualified Alacritty",
+  "qualified xterm",
   "Alacritty missing family",
 ])("retains %s font proof and its named TODO reason in final Linux visual evidence", (proofState) => {
   home = mkdtempSync(join(tmpdir(), "terminfo-serve-linux-origin-"))
@@ -777,14 +778,16 @@ it.each([
     const digest = seed => createHash("sha256").update(seed).digest("hex")
     // Synthetic receipt bytes exercise custody, not a claim about installed fonts or HarfBuzz.
     const fixtureCase = process.env.FONT_CONTROL_PROOF_STATE
+    const xterm = fixtureCase === "qualified xterm"
     const alacritty = fixtureCase === "qualified Alacritty" || fixtureCase === "Alacritty missing family"
-    const app = alacritty ? "alacritty" : "kitty", version = alacritty ? "0.17.0" : "0.49.2"
-    const proofState = alacritty ? "source-capable" : fixtureCase
+    const [app, version] = alacritty ? ["alacritty", "0.17.0"] : xterm ? ["xterm", "414"] : ["kitty", "0.49.2"]
+    const proofState = alacritty || xterm ? "source-capable" : fixtureCase
     const fontReceipt = proofState === "absent" ? "DejaVu Sans Mono | /fixture/dejavu.ttf" : JSON.stringify({
       fixture: "synthetic font-source receipt", proofState, reason: "synthetic source-control state",
       requestedFamily: "JetBrains Mono", face: "/fixture/JetBrainsMono-Regular.ttf",
       sample: "!= -> => <= ==", launch: { path: "/fixture/mono.ttf", matched: "/fixture/mono.ttf",
-        args: fixtureCase === "Alacritty missing family" ? [] : ["--option", 'font.normal.family="JetBrains Mono"'] },
+        args: fixtureCase === "Alacritty missing family" ? [] : xterm ? ["-fa", "JetBrains Mono"]
+          : ["--option", 'font.normal.family="JetBrains Mono"'] },
       source: { path: "/fixture/JetBrainsMono-Regular.ttf", sha256: digest("fixture font bytes") },
       harfbuzz: { version: "fixture", text: "!= -> => <= ==", featuresOn: "liga=1,calt=1",
         featuresOff: "liga=0,calt=0", on: "fixture substituted clusters", off: "fixture separate clusters" } })
@@ -866,7 +869,7 @@ it.each([
       return readingAt(grantedReadings.length + 1)
     } }))
     mock.module("./packages/terminfo.dev/src/probes/unified.ts", () => ({ ...unified, runProbeBatch: async options => {
-      assert.equal(options.qualifiedLigatureFont, fixtureCase === "qualified Alacritty"
+      assert.equal(options.qualifiedLigatureFont, fixtureCase === "qualified Alacritty" || xterm
         ? "JetBrains Mono (" + digest("fixture font bytes") + ")" : undefined)
       assert.equal(typeof options.prepareCapture, "function", "Linux serve installation must prepare capture before probe callbacks")
       source = { kind: "live", rows: 24, cols: 80 }
@@ -3147,11 +3150,17 @@ describe("private finite daemon startup", () => {
       { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true, input: "covered" },
       { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true, input: "detached" },
       { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true, input: "vt-off" },
+      { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true, input: "blink" },
+      { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true, input: "still" },
+      { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true, input: "still-off" },
       { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true, input: "clicks" },
       { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true, input: "scroll" },
       { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true, input: "other-build" },
       { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true, input: "clipboard" },
       { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true, input: "full-clipboard" },
+      { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true, input: "unlisted" },
+      { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true, input: "clipboard-unlisted" },
+      { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true, input: "clipboard-mixed" },
       { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true, input: "vt-drift" },
       { arm: "terminalApp", app: "terminal-app", route: "absent", retained: false, pid: true },
       { arm: "darwinHosted", app: "iterm2", route: "absent", retained: false, pid: true },
@@ -3214,15 +3223,26 @@ describe("private finite daemon startup", () => {
       const detached = process.env.FIXTURE_INPUT === "detached"
       const covered = detached || process.env.FIXTURE_INPUT === "covered"
       const vtOff = process.env.FIXTURE_INPUT === "vt-off"
+      // The blink test with Windows' animation effects on, off until the run switches them on, and off for good.
+      const stuck = process.env.FIXTURE_INPUT === "still-off"
+      const still = stuck || process.env.FIXTURE_INPUT === "still"
+      const blink = still || process.env.FIXTURE_INPUT === "blink"
+      let effects = !still
       const vtDrift = process.env.FIXTURE_INPUT === "vt-drift"
       let driftPath
       const consoleClicks = process.env.FIXTURE_INPUT === "clicks"
       const consoleScroll = process.env.FIXTURE_INPUT === "scroll"
       const otherBuild = process.env.FIXTURE_INPUT === "other-build"
       const consoleClipboard = process.env.FIXTURE_INPUT === "clipboard"
-      // The same tests with the switch for keys: nobody has emptied this machine's clipboard.
-      const fullClipboard = process.env.FIXTURE_INPUT === "full-clipboard"
-      const consoleKeys = covered || vtOff || vtDrift || consoleClicks || consoleScroll || otherBuild || consoleClipboard
+      // Selections the collector itself must refuse, before it opens anything: the workflow only passes them on.
+      const refusedNames = {
+        // The clipboard tests with the switch for keys: nobody has emptied this machine's clipboard.
+        "full-clipboard": ["extensions.clipboard-paste"],
+        unlisted: ["input.xtest-key", "sgr.bold"],
+        "clipboard-unlisted": ["sgr.bold"],
+        "clipboard-mixed": ["extensions.clipboard-paste", "input.xtest-key"],
+      }[process.env.FIXTURE_INPUT]
+      const consoleKeys = blink || covered || vtOff || vtDrift || consoleClicks || consoleScroll || otherBuild || consoleClipboard
       let modeReads = 0
       let stopConsole, stopDraft, stopPicture = false
       const routeOwnInput = process.env.FIXTURE_ROUTE_INPUT === "yes"
@@ -3247,6 +3267,7 @@ describe("private finite daemon startup", () => {
         return "clicks proved: fixture"
       }
       const pressed = []
+      const resizeConsole = async () => ({ width: 77, height: 30 })
       const fixtureInput = { mechanism: "CGEvent", injectKey: async (keysym) => { pressed.push(keysym); if (leakedKey) process.stdin.emit("data", Buffer.from(leakedKey)) }, injectClick: async () => {} }
       const hostedClipboard = { profile: "default", config: null, permissions: "fixture", summary: "{}", pasteboard: "darwin", pasteboardApp: app, assertOwned: async () => {} }
       const routeOwnKeys = { injectKey: async () => {} }
@@ -3389,8 +3410,14 @@ describe("private finite daemon startup", () => {
         const windowsInput = await import("./packages/terminfo.dev/src/windows-input.ts")
         mock.module("./packages/terminfo.dev/src/windows-user32.ts", () => ({
           loadWin32InputOs: () => {
-            assert.ok(consoleScroll || consoleClipboard)
-            return {}
+            assert.ok(consoleKeys)
+            return {
+              animationEffects: () => (assert.ok(blink, "only the blink test asks for this"), effects),
+              turnOnAnimationEffects: () => {
+                assert.ok(still, "leave the setting alone when it is on")
+                effects = !stuck
+              },
+            }
           },
           loadWin32ClipboardOs: () => {
             assert.ok(consoleClipboard)
@@ -3399,6 +3426,7 @@ describe("private finite daemon startup", () => {
               open: () => true,
               close: () => {},
               content: () => ({ formats: text === null ? 0 : 1, owner: 0n, text }),
+              holder: () => "fixture",
               replace: next => { text = next },
               windowMenu: hwnd => hwnd === 0x301ccn ? [{ text: "&Edit", id: 0, submenu: 1n }] : [],
               menuItems: () => [{ text: "&Paste\tCtrl-V", id: 65521, submenu: 0n }],
@@ -3410,6 +3438,14 @@ describe("private finite daemon startup", () => {
           consoleScrollInput(options) {
             assert.equal(options.consoleWindow.hwnd, 0x301ccn)
             return { injectKey: async (step) => pressed.push(step) }
+          },
+          consoleWindowInput(options) {
+            assert.ok(!consoleScroll && !consoleClipboard, "only key and click runs may resize or leave their window")
+            assert.equal(options.pid, 7991)
+            assert.equal(options.consoleWindow.hwnd, 0x301ccn)
+            assert.equal(options.consoleWindow.lost, stopConsole, "a failed resize must stop this run")
+            options.consoleWindow.resized({ width: 77, height: 30 })
+            return { resizeWindow: resizeConsole }
           },
           consoleStep(options) {
             assert.equal(options.pid, 7991)
@@ -3437,6 +3473,7 @@ describe("private finite daemon startup", () => {
             windowId: "0x301cc",
             ...(app === "conhost" && { consoleWindow: {
               hwnd: options.consoleHwnd, ownerPid: 7991, readTitle: () => "console caption",
+              resized: size => { announced = size.width },
               assertOwned() { if (detached && stopConsole?.signal.aborted) throw new Error("console detached") },
             }}),
             writesDuringSettle: false,
@@ -3467,7 +3504,10 @@ describe("private finite daemon startup", () => {
           captureKind = options.captureKind ?? "absent"
           if (app === "conhost") {
             assert.equal(await options.ownedTerminal.readTitle(), "console caption")
-            assert.equal(options.input, covered || vtDrift || consoleClicks || consoleClipboard ? fixtureInput : undefined)
+            assert.deepEqual(JSON.parse(options.draft.rawReplies["collector.consoleInputMode"] ?? "{}").animationEffects, blink ? { found: !still, measured: !stuck } : undefined)
+            const resizes = covered || vtDrift || consoleClicks || (blink && !stuck)
+            assert.deepEqual(options.input, resizes ? { ...fixtureInput, resizeWindow: resizeConsole } : consoleClipboard ? fixtureInput : undefined)
+            if (resizes) assert.equal(announced, 77, "the pictures must be told the new size")
             if (consoleClipboard) {
               const { clipboard } = options.ownedTerminal
               await clipboard.assertOwned()
@@ -3614,7 +3654,7 @@ describe("private finite daemon startup", () => {
                 : { flag: "--run", value: launchRunId } },
               tty: "/dev/ttys004", intendedVersion: "1.4.0"
             } })
-          : collectProbeRun({ ids: [consoleClipboard || fullClipboard ? "extensions.clipboard-paste" : consoleScroll || otherBuild ? "scrollback.total-lines" : consoleClicks || vtOff ? "input.xtest-click" : consoleKeys ? "input.xtest-key" : "device.xtversion"] })
+          : collectProbeRun({ ids: refusedNames ?? [consoleClipboard ? "extensions.clipboard-paste" : consoleScroll || otherBuild ? "scrollback.total-lines" : consoleClicks || vtOff ? "input.xtest-click" : blink ? "sgr.blink" : consoleKeys ? "input.xtest-key" : "device.xtversion"] })
       if (vtDrift) {
         await assert.rejects(collect(), /VT input changed/)
         assert.equal(modeReads, 2)
@@ -3662,6 +3702,7 @@ describe("private finite daemon startup", () => {
         assert.deepEqual(JSON.parse(run.rawReplies["collector.consoleInputMode"]), { start: 8, end: 8 })
         assert.match(run.rawReplies["collector.inputInstall"], /VT input is off/)
       }
+      if (blink) assert.deepEqual(JSON.parse(run.rawReplies["collector.consoleInputMode"]), { start: 520, end: 520, animationEffects: { found: !still, measured: !stuck } })
       if (arm === "process") await assert.rejects(nativeTitle(), /no installed capture owner/)
       if (app === "terminal-app" && retained && arm !== "process") {
         assert.match(run.rawReplies["collector.windowDisposal"], arm === "darwinHosted" ? /pending the hosted workflow's/ : /pending launcher/)
@@ -3709,14 +3750,18 @@ describe("private finite daemon startup", () => {
               "covered",
               "detached",
               "vt-off",
+              "blink",
+              "still",
+              "still-off",
               "vt-drift",
               "clicks",
               "scroll",
               "other-build",
               "full-clipboard",
+              "unlisted",
             ].includes(input ?? "")
               ? "conhost"
-              : input === "clipboard"
+              : input?.startsWith("clipboard")
                 ? "conhost-clipboard"
                 : "0",
             FIXTURE_ROUTE_INPUT: routeInput ?? "",
@@ -3739,7 +3784,11 @@ describe("private finite daemon startup", () => {
       expect(result.status, result.stderr).toBe(0)
       if (input === "covered" || input === "detached" || input === "vt-drift") return
       const windowsTextAbsent = !retained && arm === "windowsHosted" && app !== "alacritty"
-      const consoleNotice = ["vt-off", "clicks", "scroll", "other-build", "full-clipboard"].includes(input ?? "")
+      const refusedSelection = ["full-clipboard", "unlisted", "clipboard-unlisted", "clipboard-mixed"].includes(
+        input ?? "",
+      )
+      const consoleNotice =
+        refusedSelection || ["vt-off", "still-off", "clicks", "scroll", "other-build"].includes(input ?? "")
       expect(lines, result.stderr).toHaveLength(windowsTextAbsent || consoleNotice ? 1 : 0)
       // 33587: an owned Terminal.app run installs keyboard input too, so with a pid and no helper it
       // reaches the adapter and refuses there by name. A refused platform or owner stops the run first.
@@ -3759,10 +3808,14 @@ describe("private finite daemon startup", () => {
         expect(result.stderr).toContain("collector.inputInstall refused: scrolling needs the owned console on build")
       } else if (arm === "windowsHosted" && input === "clipboard") {
         expect(result.stderr).not.toContain("collector.inputInstall")
-      } else if (arm === "windowsHosted" && input === "full-clipboard") {
+      } else if (arm === "windowsHosted" && refusedSelection) {
         expect(result.stderr).toContain(
           "collector.inputInstall refused: classic console input needs its captured window",
         )
+      } else if (arm === "windowsHosted" && (input === "blink" || input === "still")) {
+        expect(result.stderr).not.toContain("collector.inputInstall refused")
+      } else if (arm === "windowsHosted" && input === "still-off") {
+        expect(result.stderr).toContain("collector.inputInstall refused: Windows' animation effects stayed off")
       } else if (arm === "windowsHosted" && input === "vt-off") {
         expect(result.stderr).toContain("collector.inputInstall refused: VT input is off (mode 8)")
       } else if (arm === "windowsHosted") {
