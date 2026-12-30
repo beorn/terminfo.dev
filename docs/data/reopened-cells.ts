@@ -96,7 +96,8 @@ export function checkPublicText(text: string, where: string, field: string): str
 const sha256 = (text: string): string => createHash("sha256").update(text).digest("hex")
 
 /**
- * Read and check content/reopened-cells.json. A missing file is no rows. A malformed row, a duplicate cell, or a
+ * Read and check content/reopened-cells.json. A missing file throws, because every withdrawn result would come back
+ * without a word (#34529). A malformed row, a duplicate cell, or a
  * criterion-text row whose criterion has changed throws, naming the rows.
  */
 export function loadReopenedCells(
@@ -104,7 +105,7 @@ export function loadReopenedCells(
   features: Readonly<Record<string, { probe?: string }>>,
 ): ReopenedCell[] {
   const path = join(contentDir, REOPENED_CELLS_FILE)
-  if (!existsSync(path)) return []
+  if (!existsSync(path)) throw new Error(`${path} is missing: without it every withdrawn result would be shown again`)
   const parsed = JSON.parse(readFileSync(path, "utf8")) as { rows?: unknown; unmeasured?: Unmeasured[] }
   if (!Array.isArray(parsed.rows)) throw new Error(`${path}: rows must be an array`)
   const rows = [...parsed.rows, ...(parsed.unmeasured ?? []).flatMap(unmeasuredRows)].map((row, index) =>

@@ -388,14 +388,15 @@ describe("loadReopenedCells", () => {
   // iTerm2’s pixel mouse row left the same day: a repaired run answers it.
   // Fourteen rows are new the same day (#34529): Nos that rested only on "I don’t know this mode", and WezTerm’s old
   // Yes for the cursor past the edge, which only asked for the position.
-  // 91 = 2 multiplexer + 89 remeasured.
-  it("the committed file holds the 2 remaining multiplexer rows and 89 remeasured rows, all current (#34674 retired six tmux rows whose exit was met)", async () => {
+  // Five more: smooth scrolling was a Yes only because the mode can be switched on and off.
+  // 96 = 2 multiplexer + 94 remeasured.
+  it("the committed file holds the 2 remaining multiplexer rows and 94 remeasured rows, all current (#34674 retired six tmux rows whose exit was met)", async () => {
     const content = join(import.meta.dirname, "..", "content")
     const { loadFeatures } = await import("@terminfo/catalog")
     const all = loadReopenedCells(content, loadFeatures(content))
     const byRun = (row: ReopenedCell) => row.witnesses.every(({ assertionIndex }) => assertionIndex === undefined)
     const [rows, unmeasured] = [all.filter((row) => !byRun(row)), all.filter(byRun)]
-    expect(rows).toHaveLength(91)
+    expect(rows).toHaveLength(96)
     // #34529 (2026-12-30): 223 Untestable results no test decided: notes from the programs' source, or a test that couldn't see the effect.
     expect(new Set(unmeasured.map((row) => `${row.graded}/${row.exit.kind}`))).toEqual(
       new Set(["untestable/remeasured"]),
@@ -515,6 +516,11 @@ describe("loadReopenedCells", () => {
       "term/wezterm/linux/modes.decsclm",
       "term/wezterm/macos/modes.decsclm",
       "term/xterm/linux/modes.synchronized-output",
+      "mux/herdr/linux/modes.decsclm",
+      "term/cmux/macos/modes.decsclm",
+      "term/ghostty/linux/modes.decsclm",
+      "term/ghostty/macos/modes.decsclm",
+      "term/xterm/linux/modes.decsclm",
     ])
     const criterion = rows.filter((row) => row.exit.kind === "criterion-text")
     expect(criterion).toHaveLength(2)
@@ -615,6 +621,11 @@ describe("loadReopenedCells", () => {
       "wezterm/modes.decsclm",
       "wezterm/modes.decsclm",
       "xterm/modes.synchronized-output",
+      "herdr/modes.decsclm",
+      "cmux/modes.decsclm",
+      "ghostty/modes.decsclm",
+      "ghostty/modes.decsclm",
+      "xterm/modes.decsclm",
     ])
     for (const row of rows) {
       expect(publicReopenedReason(row), cellLabel(row)).not.toMatch(/@|\b[0-9a-f]{7,}\b|#\d|\b\d{5}\b/)

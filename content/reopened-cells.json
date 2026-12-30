@@ -2835,6 +2835,146 @@
           "assertionIndex": 167
         }
       ]
+    },
+    {
+      "kind": "mux",
+      "id": "herdr",
+      "os": "linux",
+      "featureId": "modes.decsclm",
+      "graded": "supported",
+      "reason": "It knows the mode, but we didn’t watch whether the text really scrolls smoothly; it gets tested with pictures",
+      "reopenedOn": "2026-12-30",
+      "ruling": "@cpo/term 2026-12-30, issue 34529; list by @dev/37 (65d36731)",
+      "evidence": "the only ground was that the mode can be switched on and off (DECRPM 2, then 1)",
+      "exit": {
+        "kind": "remeasured",
+        "suiteIds": ["3a29b67b1bda", "a3c3a1eced22"]
+      },
+      "witnesses": [
+        {
+          "runId": "37c955b39528d17e6d32fd3994e9b9a4",
+          "assertionIndex": 171
+        }
+      ]
+    },
+    {
+      "kind": "term",
+      "id": "cmux",
+      "os": "macos",
+      "featureId": "modes.decsclm",
+      "graded": "supported",
+      "reason": "It knows the mode, but we didn’t watch whether the text really scrolls smoothly; it gets tested with pictures",
+      "reopenedOn": "2026-12-30",
+      "ruling": "@cpo/term 2026-12-30, issue 34529; list by @dev/37 (65d36731)",
+      "evidence": "the only ground was that the mode can be switched on and off (DECRPM 2, then 1)",
+      "exit": {
+        "kind": "remeasured",
+        "suiteIds": [
+          "33d157ab5e0a",
+          "3671743a134f",
+          "67b2828ffcd7",
+          "7c7b609d47fa",
+          "7f3b2fe429a6",
+          "a09688a36b13",
+          "bcb324529aa8",
+          "c160394125b9",
+          "d9b35a933cc1",
+          "ea084c114b9e",
+          "eddeab8ab928"
+        ]
+      },
+      "witnesses": [
+        {
+          "runId": "7c24aa3b67b921371aa7daa39e447b33",
+          "assertionIndex": 162
+        }
+      ]
+    },
+    {
+      "kind": "term",
+      "id": "ghostty",
+      "os": "linux",
+      "featureId": "modes.decsclm",
+      "graded": "supported",
+      "reason": "It knows the mode, but we didn’t watch whether the text really scrolls smoothly; it gets tested with pictures",
+      "reopenedOn": "2026-12-30",
+      "ruling": "@cpo/term 2026-12-30, issue 34529; list by @dev/37 (65d36731)",
+      "evidence": "the only ground was that the mode can be switched on and off (DECRPM 2, then 1)",
+      "exit": {
+        "kind": "remeasured",
+        "suiteIds": [
+          "07a42ec1d359",
+          "194fb28a0abb",
+          "3a29b67b1bda",
+          "42147b5e8364",
+          "4b01b0117e18",
+          "6722b2437108",
+          "7c7b609d47fa",
+          "91038808c439",
+          "bd8cfc7bcfc3",
+          "d1dfc188ec70",
+          "def9e878f4e7"
+        ]
+      },
+      "witnesses": [
+        {
+          "runId": "5bc692e1cf0a739e51242a8dc7ae897b",
+          "assertionIndex": 186
+        }
+      ]
+    },
+    {
+      "kind": "term",
+      "id": "ghostty",
+      "os": "macos",
+      "featureId": "modes.decsclm",
+      "graded": "supported",
+      "reason": "It knows the mode, but we didn’t watch whether the text really scrolls smoothly; it gets tested with pictures",
+      "reopenedOn": "2026-12-30",
+      "ruling": "@cpo/term 2026-12-30, issue 34529; list by @dev/37 (65d36731)",
+      "evidence": "the only ground was that the mode can be switched on and off (DECRPM 2, then 1)",
+      "exit": {
+        "kind": "remeasured",
+        "suiteIds": [
+          "0eafcaca0d95",
+          "3671743a134f",
+          "7c7b609d47fa",
+          "a09688a36b13",
+          "b16dfe7de564",
+          "b9579e53d31b",
+          "bcb324529aa8",
+          "c160394125b9",
+          "d9b35a933cc1",
+          "eddeab8ab928"
+        ]
+      },
+      "witnesses": [
+        {
+          "runId": "07b867ebd533e046365f18b209ebfafc",
+          "assertionIndex": 164
+        }
+      ]
+    },
+    {
+      "kind": "term",
+      "id": "xterm",
+      "os": "linux",
+      "featureId": "modes.decsclm",
+      "graded": "supported",
+      "reason": "It knows the mode, but we didn’t watch whether the text really scrolls smoothly; it gets tested with pictures",
+      "reopenedOn": "2026-12-30",
+      "ruling": "@cpo/term 2026-12-30, issue 34529; list by @dev/37 (65d36731)",
+      "evidence": "the only ground was that the mode can be switched on and off (DECRPM 2, then 1)",
+      "exit": {
+        "kind": "remeasured",
+        "suiteIds": ["2ca71652b194", "3a29b67b1bda", "6722b2437108", "6e9b6e1cd76b", "b9579e53d31b"]
+      },
+      "witnesses": [
+        {
+          "runId": "feffe463d1d130621d7aca79756f9d86",
+          "assertionIndex": 184
+        }
+      ]
     }
   ],
   "unmeasured": [
