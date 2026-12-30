@@ -3057,6 +3057,27 @@
           "assertionIndex": 0
         }
       ]
+    },
+    {
+      "kind": "term",
+      "id": "iterm2",
+      "os": "macos",
+      "featureId": "erase.screen.scrollback",
+      "graded": "unsupported",
+      "reason": "iTerm2 asks the person first, and our own start setting had answered No for them. It gets tested again without that setting",
+      "reopenedOn": "2026-12-30",
+      "ruling": "@cpo/term 2026-12-30, issue 34529; found by @dev/11 (4b32dc1b)",
+      "evidence": "macos-measurement.yml writes PreventEscapeSequenceFromClearingHistory = true before iTerm2 opens (run 52840059423)",
+      "exit": {
+        "kind": "remeasured",
+        "suiteIds": ["8c5cde5fbc88"]
+      },
+      "witnesses": [
+        {
+          "runId": "31b9aec0c7dfae164653a59db91c63e7",
+          "assertionIndex": 4
+        }
+      ]
     }
   ],
   "unmeasured": [
