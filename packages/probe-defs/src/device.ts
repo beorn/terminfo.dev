@@ -729,7 +729,7 @@ function decrqssAfterRefusal(
 }
 
 function describeDeviceReply(result: ProbeCallbackResult, setting: string): ProbeCallbackResult {
-  if (result.observation?.outcome !== "supported") return result
+  if (!result.observation || result.observation.outcome !== "supported") return result
   const note = [result.observation.note, setting].filter(Boolean).join("; ")
   return { ...result, note, observation: { ...result.observation, note } }
 }

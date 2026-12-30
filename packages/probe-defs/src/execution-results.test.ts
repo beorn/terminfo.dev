@@ -32,6 +32,7 @@ import {
 } from "./helpers.ts"
 import { extensionsProbes } from "./extensions.ts"
 import { deviceProbes } from "./device.ts"
+import { inertLibProbeSource } from "./testing/group-harness.ts"
 import { modesProbes } from "./modes.ts"
 import { resetProbes } from "./reset.ts"
 import { sgrProbes, finalizeVisualResult, SGR_STATUS_REPLY_ONLY } from "./sgr.ts"
@@ -402,7 +403,7 @@ it.each([
 ] as const)("XTVERSION identifies an adapter-supplied name on %s (%s)", (backendName, text, supplied) => {
   const read = deviceProbes.find((probe) => probe.id === "device.xtversion")!.lib!
   const frame = "\x1bP>|" + text + "\x1b\\"
-  const result = read({ backendName, feedCapture: () => frame } as LibProbeSource)
+  const result = read({ ...inertLibProbeSource(), backendName, feedCapture: () => frame })
   expect(result.observation?.outcome).toBe("supported")
   expect(result.assertions?.[0]?.observed).toBe(frame)
   expect(result.observation?.note?.includes("Termless adapter") ?? false).toBe(supplied)

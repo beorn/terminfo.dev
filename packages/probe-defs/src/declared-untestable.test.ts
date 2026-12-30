@@ -2111,8 +2111,9 @@ describe("kitty 0.51.1 adapter cohorts (0.15.1 and 0.15.2)", () => {
     }) as unknown as LibProbeSource["runtimeIdentity"]
 
   test("the release-aware bridge and its backend must belong to the same build", () => {
-    const build = identity("kitty0152")
-    const files = build!.adapterSources!
+    const source = identity("kitty0152")!
+    const files = source.adapterSources!.map((file) => ({ ...file }))
+    const build = { ...source, adapterSources: files }
     const bridge = files.find((source) => source.path === "packages/kitty/build/bridge.py")!
     const backend = files.find((source) => source.path === "packages/kitty/src/backend.ts")!
     backend.blobOid = "cb36837c16ae1be1d6ab0d01a8c2cb7afb2760a2"

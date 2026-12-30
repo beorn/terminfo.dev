@@ -41,16 +41,19 @@ function libraryWheel(bytes: (string | null)[], switches = true, xterm?: Headles
   return result.observation?.outcome ?? result.tests?.[0]?.status
 }
 test("headless xterm leaves wheel fallback to the app only with a proven wheel, alternate screen and reviewed reader", () => {
-  const identity = {
+  const identity: HeadlessRuntimeIdentity = {
     kind: "js",
     runtimeFormat: "js",
     engineVersion: "6.0.0",
+    resolvedPath: "xterm-headless.js",
+    adapterVersion: "0.15.1",
+    termlessRevision: "a".repeat(40),
     integrity: {
       kind: "registry",
       lockIntegrity: "sha512-5Yj1QINYCyzrZtf8OFIHi47iQtI+0qYFPHmouEfG8dHNxbZ9Tb9YGSuLcsEwj9Z+OL75GJqPyJbyoFer80a2Hw==",
     },
     adapterSources: Object.entries(ADAPTER_SOURCE_AUDITS.xtermjsR0151).map(([path, blobOid]) => ({ path, blobOid })),
-  } as HeadlessRuntimeIdentity
+  }
   const quiet = () => ["\x1b[<64;5;3M", null, null, null]
   expect(libraryWheel(quiet(), true, identity)).toBe("untestable")
   expect(libraryWheel(quiet(), false, identity)).not.toBe("untestable")
