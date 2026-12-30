@@ -109,6 +109,45 @@ it("leaves unobserved flag drawing open on the owned App path", async () => {
   expect(batch.assertions.filter((assertion) => assertion.featureId === id)).toEqual([])
 })
 
+// @failure A pane that always sends numeric keypad bytes gets a No when the outer control is missing.
+// @level l1
+// @consumer The keypad result after collector replay, before recording an assertion.
+it("leaves constant mux keypad reports open without a matched outer control", async () => {
+  const id = "modes.application-keypad"
+  const definition = ALL_PROBES.find((probe) => probe.id === id)!
+  const original = { term: definition.term, termWrites: definition.termWrites }
+  try {
+    definition.termWrites = "query"
+    definition.term = async () => {
+      const samples = ["a", "+", "+a", "+a", "+a"]
+      return original.term!({
+        insideMultiplexer: true,
+        inputMechanism: "XTEST",
+        input: { injectKey: async () => {} },
+        write: () => {},
+        readInjected: async () => {
+          const raw = samples.shift()!
+          return { raw, rawBase64: btoa(raw), reason: "timeout", match: null }
+        },
+      } as unknown as TermProbeSource)
+    }
+    const batch = await runProbeBatch({ ids: [id], subject: { kind: "mux", id: "zellij", os: "linux" } })
+    expect(batch.results.find((row) => row.featureId === id)).toMatchObject({
+      status: "probe-todo",
+      reason: expect.stringContaining("direct three-mode control"),
+    })
+    expect(JSON.parse(batch.rawReplies[`${id}.callbackResponse`]!)).toMatchObject({
+      numeric: { raw: "+a" },
+      application: { raw: "+a" },
+      restored: { raw: "+a" },
+    })
+    expect(batch.assertions.some((a) => a.featureId === id)).toBe(false)
+  } finally {
+    definition.term = original.term
+    definition.termWrites = original.termWrites
+  }
+})
+
 // @failure An owned pointer route missing from this run reads as a decided App property.
 it.each([
   ["wezterm", "20240203-110809-5046fc22"],
