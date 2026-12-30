@@ -29,7 +29,7 @@ export interface User32Symbols {
   GetClientRect: User32Symbol
   SetWindowPos: User32Symbol
   CreateWindowExW: User32HandleSymbol
-  DestroyWindow: User32Symbol
+  GetCaretBlinkTime: User32Symbol
   GetWindowRect: User32Symbol
   ClientToScreen: User32Symbol
   GetCursorPos: User32Symbol
@@ -82,8 +82,6 @@ export const GUITHREADINFO_FOCUS_OFFSET = 16
 const INPUT_MOUSE = 0
 const INPUT_KEYBOARD = 1
 const SPI_GETCLIENTAREAANIMATION = 0x1042
-const SPI_SETCLIENTAREAANIMATION = 0x1043
-const SPIF_SENDCHANGE = 0x02
 const SM_XVIRTUALSCREEN = 76
 const SM_YVIRTUALSCREEN = 77
 const SM_CXVIRTUALSCREEN = 78
@@ -92,7 +90,10 @@ const SWP_NOMOVE = 0x0002
 const SWP_NOZORDER = 0x0004
 const SWP_NOACTIVATE = 0x0010
 const SWP_ASYNCWINDOWPOS = 0x4000
-const WS_POPUP_VISIBLE = 0x90000000
+const SWP_NOSIZE = 0x0001
+const SWP_SHOWWINDOW = 0x0040
+const SWP_HIDEWINDOW = 0x0080
+const WS_POPUP = 0x80000000
 const WS_EX_TOOLWINDOW = 0x80
 const GA_ROOT = 2
 const UOI_NAME = 2
@@ -142,7 +143,7 @@ export function user32Declaration(types: {
       ],
       returns: types.u64,
     },
-    DestroyWindow: { args: [types.u64], returns: types.i32 },
+    GetCaretBlinkTime: { args: [], returns: types.u32 },
     SetWindowPos: {
       args: [types.u64, types.u64, types.i32, types.i32, types.i32, types.i32, types.u32],
       returns: types.i32,
@@ -418,12 +419,10 @@ export function loadWin32InputOs(): Win32InputOs {
       }
       return new DataView(on.buffer).getInt32(0, true) !== 0
     },
-    turnOnAnimationEffects() {
-      // For this action pvParam is the value itself, not an address. The notice makes the console read it again.
-      const on = 1 as never
-      if (user32.SystemParametersInfoW(num(SPI_SETCLIENTAREAANIMATION), num(0), on, num(SPIF_SENDCHANGE)) === 0) {
-        throw new Error(`switching on Windows' animation effects failed (GetLastError ${kernel32.GetLastError()})`)
-      }
+    caretBlinkMs() {
+      const ms = user32.GetCaretBlinkTime()
+      if (ms === 0) throw new Error(`reading the cursor's blink time failed (GetLastError ${kernel32.GetLastError()})`)
+      return ms
     },
     openWindow() {
       // Named, so that both texts stay in memory until the call is over.
@@ -434,7 +433,7 @@ export function loadWin32InputOs(): Win32InputOs {
         num(WS_EX_TOOLWINDOW),
         ptr(windowClass),
         ptr(title),
-        num(WS_POPUP_VISIBLE),
+        num(WS_POPUP),
         num(0),
         num(0),
         num(64),
@@ -445,14 +444,13 @@ export function loadWin32InputOs(): Win32InputOs {
         none,
       )
       if (hwnd === 0n) throw new Error(`CreateWindowExW failed (GetLastError ${kernel32.GetLastError()})`)
-      return {
-        hwnd,
-        close() {
-          if (user32.DestroyWindow(handle(hwnd)) === 0) {
-            throw new Error(`DestroyWindow failed (GetLastError ${kernel32.GetLastError()})`)
-          }
-        },
+      const change = (what: number) => {
+        const flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | what
+        if (user32.SetWindowPos(handle(hwnd), none, num(0), num(0), num(0), num(0), num(flags)) === 0) {
+          throw new Error(`the second window didn't change (GetLastError ${kernel32.GetLastError()})`)
+        }
       }
+      return { hwnd, show: () => change(SWP_SHOWWINDOW), hide: () => change(SWP_HIDEWINDOW) }
     },
     resizeWindow(hwnd, width, height) {
       // Size only: no move, no change of order, no activation, and no waiting for a window that hangs.

@@ -69,7 +69,7 @@ test("a click under 1015 that goes unreported while the key behind it arrives is
 /** A Mac app: what a click, a wheel notch and the keypad's plus send, given the modes the test has set. */
 async function app(
   id: string,
-  sends: (act: "click" | "wheel" | "a" | "KP_Add", modes: Set<string>, column: number) => string,
+  sends: (act: "click" | "drag" | "wheel" | "a" | "KP_Add", modes: Set<string>, column: number) => string,
   more: Record<string, unknown> = {},
   evidence?: string,
 ) {
@@ -102,6 +102,9 @@ async function app(
       injectMove: async () => {
         throw new Error("macOS move refused")
       },
+      injectDrag: async () => {
+        received += sends("drag", modes, 48)
+      },
       unreportedMoves: () => evidence && { evidence, move: async () => {} },
       resizeWindow: async (width: number, height: number) => {
         cols = width === 1400 ? 144 : 80
@@ -123,9 +126,10 @@ async function app(
   return { outcome: result.observation?.outcome, note: result.observation?.note, response: result.response, modes }
 }
 
-/** Warp 2026-12, but silent about plain moves: SGR while 1000 and 1006 are both on, and nothing at all otherwise. */
+/** Warp 2026-12, but silent about plain moves: SGR while 1000 and 1006 are both on, a drag under 1002, nothing else. */
 const warp = (act: string, modes: Set<string>, column: number) => {
   if (act === "a") return "a"
+  if (act === "drag") return modes.has("1002") && modes.has("1006") ? `\x1b[<32;${column};12M` : ""
   const reports = act === "click" && modes.has("1000") && modes.has("1006")
   return reports ? `\x1b[<0;${column};12M\x1b[<0;${column};12m` : ""
 }
@@ -139,6 +143,14 @@ test("a run that saw Warp report drags but no plain moves says so, and only then
   expect(note).toBe("With this mode the terminal reports a drag, but nothing when the pointer moves without a button.")
   expect(response).toContain("a drag between the two")
   await expect(app("modes.mouse-all", warp, { captureGeometry })).rejects.toThrow("macOS move refused")
+  // Without a drag reported under 1002 in the same row, the silence decides nothing.
+  const still = await app(
+    "modes.mouse-all",
+    (act, modes, column) => (act === "drag" ? "" : warp(act, modes, column)),
+    { captureGeometry },
+    "a drag between the two",
+  )
+  expect(still.outcome).toBeUndefined()
 })
 
 test.each([

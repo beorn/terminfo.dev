@@ -49,6 +49,8 @@ import {
   type OuterColourControl,
   type InputFixture,
   type ViewportScroll,
+  BLINK_CLASS_MAX_PERIOD_MS,
+  BLINK_CLASS_MIN_PERIOD_MS,
   LINUX_GHOSTTY_1_4_VIEWPORT_ROUTE,
   LINUX_KITTY_HOLD_ROUTE,
 } from "@terminfo/probe-defs"
@@ -2429,19 +2431,25 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
           const vt = 0x0200 // ENABLE_VIRTUAL_TERMINAL_INPUT
           const start = readConsoleInputMode()
           // Without these effects the console keeps blinking text still, and that would look like a missing feature.
-          // A console selection exists only on GitHub's own runner, which is thrown away after the job.
-          let animationEffects: { found: boolean; measured: boolean } | undefined
+          // It reads the switch when its window opens, so the job turns it on before that and names what it found.
+          let animationEffects: { found: boolean; measured: boolean; caretBlinkMs: number } | undefined
+          let blinkRefusal: string | undefined
           if (options.ids?.includes("sgr.blink")) {
             const os = (await import("./windows-user32.ts")).loadWin32InputOs()
-            const found = os.animationEffects!()
-            if (!found) os.turnOnAnimationEffects!()
-            animationEffects = { found, measured: os.animationEffects!() }
+            const measured = os.animationEffects!()
+            const before = process.env.TERMINFO_ANIMATION_EFFECTS_FOUND
+            const caretBlinkMs = os.caretBlinkMs!()
+            animationEffects = { found: before === undefined ? measured : before === "true", measured, caretBlinkMs }
+            // Text goes on and off at half the cursor's rate (ToggleBlinkRendition, microsoft/terminal v1.22.10352.0).
+            const period = caretBlinkMs * 4
+            if (!measured) {
+              blinkRefusal = "Windows' animation effects are off, and the console blinks text only with them on"
+            } else if (period < BLINK_CLASS_MIN_PERIOD_MS || period > BLINK_CLASS_MAX_PERIOD_MS) {
+              blinkRefusal = `the cursor's blink time is ${caretBlinkMs} ms, and the pictures can't rule out text blinking every ${period} ms`
+            }
           }
           draft.rawReplies[key] = JSON.stringify({ start, animationEffects })
-          const refusal = !(start & vt)
-            ? `VT input is off (mode ${start})`
-            : animationEffects?.measured === false &&
-              "Windows' animation effects stayed off, and the console blinks text only with them on"
+          const refusal = start & vt ? blinkRefusal : `VT input is off (mode ${start})`
           if (refusal) {
             input = undefined
             proveClicks = undefined

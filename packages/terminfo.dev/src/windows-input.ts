@@ -80,12 +80,12 @@ export interface Win32InputOs {
   scrollConsole?(hwnd: bigint, wParam: number): void
   /** Ask for a new outer size, in pixels. It doesn't wait, so the size is read back afterwards. */
   resizeWindow?(hwnd: bigint, width: number, height: number): void
-  /** A small window of this process's own, for the moment the console must not have the focus. */
-  openWindow?(): { readonly hwnd: bigint; close(): void }
-  /** Windows' "Animation effects" switch. The classic console blinks text only while it is on. */
+  /** A small window of this process's own, for the moment the console must not have the focus. Hidden at first. */
+  openWindow?(): { readonly hwnd: bigint; show(): void; hide(): void }
+  /** Windows' "Animation effects" switch. The classic console blinks text only if it was on when its window opened. */
   animationEffects?(): boolean
-  /** Switch them on for this Windows session and tell every window. Not kept in the user's profile. */
-  turnOnAnimationEffects?(): void
+  /** How long the cursor stays on or off, in milliseconds. 0xffffffff if it doesn't blink. */
+  caretBlinkMs?(): number
 }
 
 /** One UIA reading of the run's TermControl. */
@@ -928,6 +928,8 @@ export function consoleWindowInput(
     return found
   }
   const geometry = async () => frame(os.clientFrame)
+  // One second window for the whole run: tests compare its number before and after. It goes with this process.
+  let second: ReturnType<NonNullable<Win32InputOs["openWindow"]>> | undefined
   /** In front isn't enough: the keyboard focus follows a moment later, and only then has the other window lost it. */
   const giveFocus = async (to: bigint) => {
     bringToFront(os, to)
@@ -942,7 +944,8 @@ export function consoleWindowInput(
       geometry,
       focus: () => mechanism.focus(),
       async away() {
-        const own = os.openWindow!()
+        const own = (second ??= os.openWindow!())
+        own.show()
         const back = async () => {
           try {
             consoleWindow.assertOwned()
@@ -957,7 +960,7 @@ export function consoleWindowInput(
             consoleWindow.lost.abort(error)
             throw error
           } finally {
-            own.close()
+            own.hide()
           }
           await mechanism.focus()
         }

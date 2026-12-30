@@ -403,6 +403,8 @@ test.each([
   ["ends the old form at 95 and does not know 1005", false, "to 95", "unsupported", undefined],
   ["reports nothing more once 1005 is off", true, "none", undefined, CONTROL_FAILED],
   ["answers in another form once 1005 is off", true, "other", undefined, CONTROL_FAILED],
+  // At column 51 both forms are the same bytes, so only the silence at column 96 shows that UTF-8 is off.
+  ["goes on writing UTF-8 once 1005 is off", true, "stays", undefined, CONTROL_FAILED],
 ] as const)(
   "columns past 95 on a narrow screen, a terminal that %s",
   async (_name, knows1005, old, expected, reason) => {
@@ -434,7 +436,7 @@ test.each([
           if (!modes.has("1000")) return
           if (modes.has("1006")) arrived.push(...bytes(`\x1b[<0;${x};${y}M\x1b[<0;${x};${y}m`))
           else {
-            const utf8 = knows1005 && modes.has("1005")
+            const utf8 = knows1005 && (modes.has("1005") || old === "stays")
             if (!utf8 && old !== "all" && (x > 95 || old === "none")) return
             const cell = utf8 ? bytes(String.fromCharCode(x + 32, y + 32)) : [x + 32, y + (old === "other" ? 33 : 32)]
             arrived.push(27, 91, 77, 32, ...cell, 27, 91, 77, 35, ...cell)
