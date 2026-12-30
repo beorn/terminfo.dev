@@ -218,6 +218,12 @@ test.each<Row>([
   ["xtermjs", "sgr.selective-reset.bold", "C\x1b[1;2;3;4mX\x1b[22mY", "getCell", 3],
   ["xtermjs", "text.cht", "\x1b[2I", "getCursor", 1],
   ["xtermjs", "text.cbt", "\x1b[Z", "getCursor", 1],
+  // Both answers: vterm keeps the margins, xterm.js doesn't know them.
+  ["vterm", "modes.left-right-margin", text("\x1b[?69h\x1b[3;6s\x1b[1;3HABCDE"), "getCell", 3],
+  ["xtermjs", "modes.left-right-margin", text("\x1b[?69h\x1b[3;6s\x1b[1;3HABCDE"), "getCell", 3],
+  // A width that stays 80 decides, before any of the other sweeps.
+  ["xtermjs", "modes.deccolm", "\x1b[?3l\x1b[?40h\x1b[?3h", "getCursor", 3],
+  ["vt100", "modes.deccolm", "\x1b[?3l\x1b[?40h\x1b[?3h", "getCursor", 3],
   ["xtermjs", "text.wide.emoji-flags", "\u{1F1FA}\u{1F1F8}X", "getCell", 83],
   // It drops the emoji whole, which its control shows before the sample is drawn.
   ["vt100", "text.wide.emoji-flags", "\u{1F30D}X", "getCursor", 5],
@@ -254,6 +260,9 @@ test.each<readonly [id: string, "supported" | "unsupported", () => TerminalBacke
   // The stops are looked at again after these two, but the command's own reading decides.
   ["text.cht", "unsupported", () => xterm("\x1b[2I"), "\x1b[2I", AT, 1],
   ["text.cbt", "unsupported", () => xterm("\x1b[Z"), "\x1b[Z", AT, 1],
+  // With the mode on the cursor has to go back, with it off it has to stay. Each of the two can say No alone.
+  ["cursor.reverse-wrap", "unsupported", () => xterm("\x1b[?45h"), "\x1b[?45h", AT, 7],
+  ["cursor.reverse-wrap", "unsupported", () => xterm("\x1b[?45l"), "\x1b[?45l", AT, 5],
   ["input.x10-mouse", "unsupported", () => xterm("\x1b[?9h"), "\x1b[?9h", "readInput", 1],
   ["input.pixel-mouse", "unsupported", () => xterm("\x1b[?1016h"), "\x1b[?1016h", "readInput", 1],
   ["modes.application-keypad", "unsupported", () => xterm("\x1b="), "\x1b=", "readInput", 1],
@@ -307,6 +316,8 @@ test.each<readonly [id: string, () => TerminalBackend, ...Calls]>([
   ["modes.xtrestore", () => xterm("\x1b[?7r", "\x1b[?7l"), "\x1b[?7r", "getCell", 5],
   ["text.cht", () => xterm("\x1b[2I"), "\x1b[2I", "getCursor", 1],
   ["text.cbt", () => xterm("\x1b[Z"), "\x1b[Z", "getCursor", 1],
+  ["cursor.reverse-wrap", () => xterm("\x1b[?45h"), "\x1b[?45h", "getCursor", 6],
+  ["cursor.reverse-wrap", () => xterm("\x1b[?45l"), "\x1b[?45l", "getCursor", 5],
   ["sgr.fg.standard", () => withDefaultColor(xterm(/\x1b\[3\dm/g)), "C\x1b[31mX\x1b[34mY", "getCell", 3],
 ])("a library without %s", async (id, terminal, ...calls) => {
   expect(await asLibrary(id, terminal())).toEqual({ answer: "unsupported", calls })

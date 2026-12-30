@@ -8,7 +8,7 @@
 import { createCallLog, readCallLog, withCallLog } from "../../viprobe/src/index.ts"
 import { expect, test } from "vitest"
 import { callLogKey, DECIDED_ON, decidedOn, storedAssertion, withDecidingCalls } from "./deciding-calls.ts"
-import { parserStateResult } from "./helpers.ts"
+import { cellWidthTransition, parserStateResult } from "./helpers.ts"
 import { underlineColourIndexedCaptureResult } from "./sgr-colour-capture.ts"
 import type { CaptureRequest, ObservationFrame, ProbeCallbackResult, TermProbeSource } from "./types.ts"
 
@@ -137,4 +137,25 @@ test("a colour test hands over the picture of the tested colour and its command,
   expect(writes).toContain(compared?.sent)
   expect(compared?.sent).toContain("\x1b[58:5:")
   expect(frames.find((frame) => frame === compared?.read)?.role).toBe("target")
+})
+
+// A width that moves is judged on every sweep, so naming the one after the set command would be wrong there.
+test.each([
+  ["stays, by the sweep after the set command", 80, 80, true],
+  ["moves and comes back, by nothing", 132, 80, false],
+  ["moves and stays there, by nothing", 132, 132, false],
+] as const)("a column width that %s", (_, enabled, restored, names) => {
+  const sweep = (width: 80 | 132) => ({ kind: "width" as const, width, cursor: { x: width === 80 ? 53 : 1, y: 1 } })
+  const reads = {
+    initial: sweep(80),
+    gateBefore: sweep(80),
+    enabled: sweep(enabled),
+    restored: sweep(restored),
+    gateAfter: sweep(restored),
+    decrpm: null,
+    reply18t: { initial: null, enabled: null, restored: null },
+  }
+  const decided = cellWidthTransition(reads, "the set command").assertions?.[0]?.[DECIDED_ON]
+  expect(decided?.sent).toBe(names ? "the set command" : undefined)
+  expect(decided?.read).toBe(names ? reads.enabled.cursor : undefined)
 })

@@ -1000,7 +1000,10 @@ export const cursorProbes: ProbeDefinition[] = [
           ctx.feed("\x08\x08") // first reaches col 0; second must reverse-wrap
           const cursor = ctx.getCursor()
           if (cursor.y !== 0 || cursor.x !== cols - 1) {
-            return parserStateResult(false, expected, { cols, start, wrapped, cursor })
+            return decidedOn(
+              { sent: "\x1b[?45h", read: cursor },
+              parserStateResult(false, expected, { cols, start, wrapped, cursor }),
+            )
           }
           // The control: the same two backspaces with the mode reset. A backspace that goes back either
           // way is not switched by mode 45 (Kitty 0.51.1, tmux 3.8 and GNU Screen 5.0.3 read Supported
@@ -1021,7 +1024,12 @@ export const cursorProbes: ProbeDefinition[] = [
           const held = ctx.getCursor()
           const state = { cols, start, wrapped, cursor, rewrapped, held }
           if (held.y === 1 && held.x === 0) return parserStateResult(true, expected, state)
-          if (held.y === 0 && held.x === cols - 1) return parserStateResult(false, expected, state, REVERSES_EITHER_WAY)
+          if (held.y === 0 && held.x === cols - 1) {
+            return decidedOn(
+              { sent: "\x1b[?45l", read: held },
+              parserStateResult(false, expected, state, REVERSES_EITHER_WAY),
+            )
+          }
           return parserStateResult(null, expected, state, "With mode 45 reset the cursor was at neither place")
         } finally {
           ctx.feed("\x1b[?45l")
@@ -1085,17 +1093,25 @@ export const cursorProbes: ProbeDefinition[] = [
           ctx.write("\x08\x08") // first backspace to column 1; second must reverse-wrap
           const reverted = await ask("reverted")
           if (!reverted) return inconclusive()
-          const unsupported = (note: string): ProbeCallbackResult => {
+          const unsupported = (note: string, sent: string, read: object): ProbeCallbackResult => {
             const response = JSON.stringify({ measured })
             return {
               pass: false,
               response,
               observation: { outcome: "unsupported", assertionType: "query_reply", note },
-              assertions: [{ assertionType: "query_reply" as const, kind: "negative", expected, observed: response }],
+              assertions: [
+                {
+                  assertionType: "query_reply" as const,
+                  kind: "negative",
+                  expected,
+                  observed: response,
+                  [DECIDED_ON]: { sent, read },
+                },
+              ],
             }
           }
           if (reverted.row !== 1 || reverted.col !== cols) {
-            return unsupported("Measured wrap was not reversed to row 1 column " + cols)
+            return unsupported("Measured wrap was not reversed to row 1 column " + cols, "\x1b[?45h", reverted)
           }
           // The control: the same two backspaces with the mode reset. A backspace that goes back either
           // way is not switched by mode 45 (Kitty 0.51.1, tmux 3.8 and GNU Screen 5.0.3 read Supported
@@ -1111,7 +1127,7 @@ export const cursorProbes: ProbeDefinition[] = [
           ctx.write("\x08\x08")
           const held = await ask("held")
           if (!held) return inconclusive()
-          if (held.row === 1 && held.col === cols) return unsupported(REVERSES_EITHER_WAY)
+          if (held.row === 1 && held.col === cols) return unsupported(REVERSES_EITHER_WAY, "\x1b[?45l", held)
           if (held.row !== 2 || held.col !== 1) {
             return inconclusive("With mode 45 reset the cursor was reported at neither 2;1 nor 1;" + cols)
           }

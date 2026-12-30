@@ -4295,9 +4295,10 @@ function gateNotHonoured(response: string, held: number, phase: string, sweep: {
 /**
  * The DECCOLM decision (#31381, @cto cee6d003, 9e841266). The measured sweep decides: unchanged width
  * with ?40 held is Unsupported whatever DECRPM reads. Refusing Ps 0/4 readings remain in the note.
- * A silent `18 t` decides by width; an answering `18 t` disagreement is a named FAILURE.
+ * A silent `18 t` decides by width; an answering `18 t` disagreement is a named FAILURE. `set` is the command that
+ * sets the mode: a width that stays after it decides No by itself, while a Yes needs every sweep.
  */
-export function cellWidthTransition(reads: CellWidthTransitionReads): ProbeCallbackResult {
+export function cellWidthTransition(reads: CellWidthTransitionReads, set?: string): ProbeCallbackResult {
   const response = JSON.stringify(reads)
   const unmeasured = [reads.initial, reads.gateBefore, reads.enabled, reads.restored, reads.gateAfter].find(
     (sweep) => sweep.kind === "unmeasured",
@@ -4374,6 +4375,8 @@ export function cellWidthTransition(reads: CellWidthTransitionReads): ProbeCallb
         kind: moved ? "positive" : "negative",
         expected: `DECCOLM changes measured columns ${initial} -> ${target} -> ${initial} with ?40 honoured`,
         observed: response,
+        ...(set !== undefined &&
+          reads.enabled.width === initial && { [DECIDED_ON]: { sent: set, read: reads.enabled.cursor } }),
       },
       ...(moved
         ? [
