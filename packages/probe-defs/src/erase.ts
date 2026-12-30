@@ -12,7 +12,6 @@ import {
   parserStateResult,
   noHostHistoryResult,
   notTestedResult,
-  declaredUntestableResult,
   libvtermHistoryReview,
   heldViewportReadTodo,
 } from "./helpers.ts"
@@ -516,7 +515,6 @@ async function scrollbackEraseApp(ctx: TermProbeSource): Promise<ProbeCallbackRe
   if (heldReader) return heldEraseScrollback(ctx, heldReader)
   const heldTodo = heldViewportReadTodo(ctx)
   if (heldTodo) return heldTodo
-  if (ctx.scrollbackUnavailable) return declaredUntestableResult(ctx.scrollbackUnavailable, {})
   if (ctx.scrollbackProbeTodo) return notTestedResult(ctx.scrollbackProbeTodo, {})
   if (!Number.isSafeInteger(ctx.rows) || !Number.isSafeInteger(ctx.cols) || ctx.rows < 5 || ctx.cols < 5) {
     return {

@@ -491,16 +491,9 @@ export interface OwnedTerminal {
     readonly lastRead: CmuxLastRead | null
   }
   /**
-   * This run's app was measured to expose no permitted read of its own pane (#31741, @cto 20b9ffed).
-   * Carried on the record so the batch handoff in probes/unified.ts can put it on the probe source once,
-   * where the history rows read it as their declared Untestable reason. Absent where the app has a read;
-   * a later app version that grows one removes the entry.
-   */
-  readonly scrollbackUnavailable?: string
-  /**
-   * Why this arm cannot reach an owned read the app may well expose — a PROBE TODO reason, never the
-   * declaration above (8c084f05). The history rows say "hosted WezTerm pane published no socket" instead of
-   * falling back to a screenshot arm that cannot read retained history, and no grade follows from it.
+   * Why this run has no owned read of the app's history — a PROBE TODO reason, never a grade (8c084f05, #34529).
+   * The history rows say "hosted WezTerm pane published no socket" or "no pane read on this app" instead of
+   * falling back to a screenshot arm that cannot read retained history.
    */
   readonly scrollbackProbeTodo?: string
   /**
@@ -635,13 +628,6 @@ export type HostedDarwinApp = {
   /** A wait after launch, before the first probe, for an app whose frame is measured to move early (37225). */
   launchSettle?: LaunchSettle
   captureWindowSelection?: "largest" | "unique"
-  /**
-   * This app was measured and exposes no permitted read of its own pane (#31741, @cto 20b9ffed). The
-   * history rows return it as their declared Untestable reason instead of falling back to a screenshot
-   * arm that cannot read retained history, and instead of "the first route tried failed". Absent where
-   * the app has a read; a later app version that grows one removes the entry.
-   */
-  scrollbackUnavailable?: string
   scrollbackProbeTodo?: string
 }
 export type AncestryRow = {
@@ -662,7 +648,7 @@ export type AncestryRow = {
   kernelExecutableAttempts?: { reader: string; result: number | string | null; error: string | null }[]
 }
 
-/** @cto 20b9ffed verbatim: the reason text these apps' history rows declare, so one string names the absence. */
+/** The one text for an app without a read of its own pane. An open reason: nobody reviewed it as Untestable (#34529). */
 const NO_PANE_READ = "no pane read on this app"
 const EDITOR_SCROLLBACK_PROBE_TODO =
   "This run has no owned Page Up or wheel capture for the editor terminal's scrollback"
@@ -899,10 +885,9 @@ export function resolveOwnedAppId(input: {
 
 /**
  * History arm for a Linux app that has no installed reader (#34278).
- * Alacritty matches the Darwin declaration (@cto 20b9ffed): the app exposes no pane read.
- * Ghostty stays undeclared: its scrollback-file action is an accepted read (@cto a1663f9d) and this
- * arm does not invoke it, so the row stays work. xterm has no reader among the installed ones
- * (kitty, screen, tmux, wezterm), so that missing arm stays work too, not a measured absence.
+ * Alacritty exposes no pane read, as on macOS. Ghostty's scrollback-file action is an accepted read
+ * (@cto a1663f9d) that this arm does not invoke. xterm has no reader among the installed ones
+ * (kitty, screen, tmux, wezterm). Each is a missing arm, so the row stays work.
  * A reader already installed, or any non-Linux arm, returns nothing so this cannot replace it.
  * The two checks live here so createOwnedTerminal's complexity does not grow.
  */
@@ -910,12 +895,9 @@ export function linuxScrollbackArm(
   linux: object | undefined,
   readScrollback: unknown,
   appId: string | undefined,
-): {
-  readonly scrollbackUnavailable?: string
-  readonly scrollbackProbeTodo?: string
-} {
+): { readonly scrollbackProbeTodo?: string } {
   if (linux === undefined || readScrollback !== undefined) return {}
-  if (appId === "alacritty") return { scrollbackUnavailable: NO_PANE_READ }
+  if (appId === "alacritty") return { scrollbackProbeTodo: NO_PANE_READ }
   if (appId === "ghostty") {
     return { scrollbackProbeTodo: "this Linux arm does not invoke Ghostty's scrollback-file action" }
   }
@@ -944,13 +926,13 @@ const HOSTED_DARWIN_EXECUTABLE: Record<string, HostedDarwinApp> = {
     id: "alacritty",
     comm: "alacritty",
     titleRead: "window",
-    scrollbackUnavailable: NO_PANE_READ,
+    scrollbackProbeTodo: NO_PANE_READ,
   },
   Alacritty: {
     id: "alacritty",
     comm: "alacritty",
     titleRead: "window",
-    scrollbackUnavailable: NO_PANE_READ,
+    scrollbackProbeTodo: NO_PANE_READ,
   },
   // WezTerm.app's CFBundleExecutable is wezterm-gui; the `wezterm` CLI only starts it.
   "wezterm-gui": { id: "wezterm", comm: "wezterm-gui", titleRead: "window" },
@@ -2812,9 +2794,8 @@ export async function createOwnedTerminal(options: {
         binding.platform === "windows" && { consoleWindow: binding.consoleIdentity }),
       ...(hostedApp?.captureChromeBand && { captureChromeBand: hostedApp.captureChromeBand }),
       ...(hostedApp?.launchSettle && { launchSettle: hostedApp.launchSettle }),
-      ...(hostedApp?.scrollbackUnavailable && { scrollbackUnavailable: hostedApp.scrollbackUnavailable }),
       // 34313: chosen here, from the qualified subject, BEFORE any input install, so a failed install keeps the
-      // route (and its named TODO) instead of leaving the rows on the declaration above.
+      // route (and its named TODO) instead of leaving the rows on the missing pane read below.
       ...hostedViewportKeys({
         hostedAppId,
         platform: binding.platform,

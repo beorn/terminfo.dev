@@ -23,7 +23,6 @@ import {
   storedAssertion,
   withDecidingCalls,
   declaredUntestableResult,
-  isEditorOsc720ObserverGap,
   type ProbeResult,
   type ProbeSubject,
   type RunDraft,
@@ -56,6 +55,7 @@ import { declaredAlacrittySyncOutputFlushMs } from "../alacritty-sync-output-rev
 
 import { SentinelFrameMoved } from "../sentinel-read.ts"
 import {
+  ANSWER_STILL_OWED,
   query,
   queryOutcome,
   queryWithSentinel,
@@ -1335,17 +1335,9 @@ async function runProbeBatchInRun(
       }
       const reset = options.ownedTerminal?.resetScrollback
       if (reset) probeSource.resetScrollback = () => withTTYOperation(reset, out, verify)
-      // The collector's measured absence of a pane read has to reach the rows through THIS handoff, not only
-      // through the OwnedTerminal record: without this copy every history row fell back to its screenshot arm
-      // and declared nothing (0/12 in the peer's faithful replay, @dev/3 REVISE at b48438b96).
-      const unavailableReason = options.ownedTerminal?.scrollbackUnavailable
-      const unobservedEditorOsc720 = isEditorOsc720ObserverGap(probe.id, unavailableReason, options.subject)
-      if (unavailableReason && !unobservedEditorOsc720) probeSource.scrollbackUnavailable = unavailableReason
-      // The arm's own missing prerequisite, kept distinct from the declaration above: the rows say what this
-      // run could not reach instead of quietly using the screenshot path (8c084f05, A0).
-      const probeTodoReason =
-        options.ownedTerminal?.scrollbackProbeTodo ??
-        (unobservedEditorOsc720 ? "This run has no owned viewport observer for OSC 720" : undefined)
+      // The missing history read has to reach the rows through THIS handoff, not only through the OwnedTerminal
+      // record: the rows say what this run could not reach instead of quietly using the screenshot path (8c084f05, A0).
+      const probeTodoReason = options.ownedTerminal?.scrollbackProbeTodo
       if (probeTodoReason) probeSource.scrollbackProbeTodo = probeTodoReason
     }
     if (ownsTerminal && (options.subject?.kind === "term" || options.subject?.kind === "mux")) {
@@ -2010,6 +2002,8 @@ async function runProbeBatchInRun(
       const sourceSession = withCallLog(probeSource, { mode: "record", log: sourceLog })
       let result: ProbeCallbackResult | undefined
       let liveCompleted = false
+      /** Questions and key presses this row held back, because an earlier answer was still owed (#34529). */
+      let heldBack = 0
       let serializedCallLog: string | undefined
       let probeWallExceeded = false
       /** Set when the wall could not return a held viewport; thrown outside the per-probe catch (34645). */
@@ -2145,6 +2139,7 @@ async function runProbeBatchInRun(
         } else {
           // #30932 AC3 + #30933: live return value is discarded; domain grading runs strictly from offline replay below.
           liveCompleted = true
+          heldBack = traceScope?.unasked() ?? 0
         }
       } catch (error) {
         // An unavailable Screen query before the first write is an absent apparatus, not a target negative.
@@ -2192,6 +2187,11 @@ async function runProbeBatchInRun(
         result = JSON.parse(
           JSON.stringify(withDecidingCalls(replayedValue, replaySession.locate)),
         ) as ProbeCallbackResult
+        // The callback read our silence as the terminal's, so its grade doesn't count. A row that pressed the wheel
+        // down unanswered keeps its own reason, given further down (#44175 12).
+        if (heldBack > 0 && wheelDownUnansweredHere === 0) {
+          result = { pass: false, tests: [{ id: "criterion", status: "probe-todo", reason: ANSWER_STILL_OWED }] }
+        }
       }
       if (result === undefined) {
         throw new Error(`No replay or harness result produced for ${probe.id}`)
@@ -2574,7 +2574,9 @@ async function runProbeBatchInRun(
         ...(callbackEvidence !== undefined ? { evidence: callbackEvidence } : {}),
       })
       if (probe.id === "device.primary-da" || probe.id === "device.secondary-da" || probe.id === "device.xtversion") {
-        const queriedRaw = queries.map((item) => item.raw).join("")
+        // Only the row's own question: a marker before it brought another question's late answer (#34529), and the
+        // identity check takes this text for the bare reply.
+        const queriedRaw = queries.flatMap((item) => (item.sequence.endsWith("\x1b[c") ? [item.raw] : [])).join("")
         const emittedNotTested = batch.notTested.some((entry) => entry.featureId === probe.id)
         batch.rawReplies[probe.id] = emittedNotTested && queriedRaw.length === 0 ? trace : queriedRaw
         batch.rawReplies[`${probe.id}.trace`] = trace

@@ -2112,26 +2112,16 @@ export interface TermProbeSource {
    */
   clipboardFixtureRefusal?: string
   /**
-   * Present exactly when the collector knows this run's subject app exposes no permitted read of its own
-   * pane — the app was measured and none exists, not "the first route failed" (#31741, @cto 20b9ffed).
-   * The history rows return this as their declared Untestable reason instead of falling back to a
-   * screenshot arm that cannot read retained history. A later app version that grows a read removes the
-   * field, which is what makes the declaration reversible.
-   */
-  scrollbackUnavailable?: string
-  /**
-   * Present when this arm cannot reach an owned read the app may well expose — a missing prerequisite on the
-   * collector's side, not a measured absence of a read (8c084f05, A0). The history rows return it as their
-   * PROBE TODO reason, so the row names what is missing instead of silently falling back to a screenshot arm.
-   * Distinct from `scrollbackUnavailable`: that one declares the app unreadable and is reversible by app
-   * version; this one says the arm, not the app, is the obstacle.
+   * Present when this run has no read of the app's retained history (8c084f05, A0). The history rows return it as
+   * their PROBE TODO reason, so the row names what is missing instead of silently falling back to a screenshot arm.
+   * Never Untestable: that needs a declaration with its own review (#34529).
    */
   scrollbackProbeTodo?: string
   /**
    * The viewport scroll route this run's subject owner installed (34313, @cto cf1ffd6d): present exactly
    * when the route APPLIES to the qualified subject, whether or not its input installed. A failed install
    * keeps the field and its `press` rejects by name, so the history rows report an apparatus TODO instead of
-   * falling back to `scrollbackUnavailable`. Only the viewport-history callbacks read it; it is not an
+   * falling back to `scrollbackProbeTodo`. Only the viewport-history callbacks read it; it is not an
    * input fixture and grants no other callback a route.
    */
   viewportScroll?: ViewportScroll

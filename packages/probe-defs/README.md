@@ -357,6 +357,14 @@ For XTGETTCAP, a refused terminal name followed by silence on the color count st
 Both replies are retained. A valid color count still establishes support.
 Untestable still uses its separate declared-result path.
 
+An answer can come after its question has run out of time, and it would then be read as the
+answer to the next one. So the reader in [tty.ts](../terminfo.dev/src/tty.ts) remembers an
+unanswered question for the rest of the run, also when its row was cut off. Before the next
+question or key it sends a marker, the status question `CSI 5 n`. Terminals answer in order,
+so the marker's answer shows that the late one has come or never will. Until then nothing
+else goes out, and every row that held a question or a key back stays To do, whatever its
+callback returned.
+
 The canonical reader decodes stored results through
 [run-parser](../run-parser/src/index.ts). The result may later contribute to the public
 [status categories and API](../../docs/api.md#five-recorded-statuses). Keep the status
