@@ -2658,6 +2658,9 @@ describe("card-explain #38777 — command under test, deciding values, library s
     // The main test too: 16 cards said "The terminal answers …" above a key press.
     const ctrlI = kittyKeyArrived(passed("ESC [ 105;5 u"), "extensions.kitty-keyboard")
     expect(ctrlI.received?.words).toBe("Ctrl+I arrives as its own code, not as a tab")
+    // Flag 1 is shown with Escape since Dec 30, because Ghostty sends that code for Ctrl+I without any command.
+    const escape = kittyKeyArrived(passed("ESC [ 27 u"), "extensions.kitty-keyboard.disambiguate")
+    expect(escape.received?.words).toBe("Escape arrives as its own code, not as a single byte")
     const flags = passed("ESC [ ?25 u")
     expect(kittyKeyArrived(flags, "extensions.kitty-keyboard")).toBe(flags)
     expect(kittyKeyArrived(flags, text)).toBe(flags)

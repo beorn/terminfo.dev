@@ -169,7 +169,8 @@ test.each<Row>([
   // A key or a click, after the setting it was pressed under.
   ["ghostty", "extensions.kitty-keyboard", "\x1b[>1u", "readInput", 1],
   ["ghostty", "extensions.kitty-keyboard.report-alternate", "\x1b[>5u", "readInput", 1],
-  ["ghostty", "input.csi-u", "\x1b[>1u", "readInput", 1],
+  // Ghostty sends this form without any command, so none is named: the read stands alone.
+  ["ghostty", "input.csi-u", expect.objectContaining({ kind: "regexp" }), "readInput", 0],
   ["ghostty", "input.modify-other-keys", "\x1b[>4;2m", "readInput", 3],
   ["xtermjs", "input.modify-other-keys", "\x1b[>4;2m", "readInput", 3],
   ["xtermjs", "input.modify-other-keys-3", "\x1b[>4;3m", "readInput", 1],

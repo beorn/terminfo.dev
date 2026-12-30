@@ -81,7 +81,8 @@ export function libraryAsApp(
     if (key === "KP_Add") return library.getMode("applicationKeypad") ? "\x1bOk" : "+"
     if (library.encodeKey) {
       const modifiers = { ctrl: held.includes("ctrl"), shift: held.includes("shift"), alt: held.includes("alt") }
-      return decoder.decode(library.encodeKey({ key: key === "Up" ? "ArrowUp" : key, ...modifiers }) ?? undefined)
+      const named = key === "Up" ? "ArrowUp" : key === "Return" ? "Enter" : key
+      return decoder.decode(library.encodeKey({ key: named, ...modifiers }) ?? undefined)
     }
     if (key === "Up") return library.getMode("applicationCursor") ? "\x1bOA" : "\x1b[A"
     return held.includes("ctrl") ? String.fromCharCode(key.charCodeAt(0) & 31) : key

@@ -1339,6 +1339,10 @@ test("the CSI u card gets the command that brought the answer, and only that rec
   expect(shape(JSON.stringify({ command: null, key: "ctrl+i", control: "a", report: null, other: "i" }))).toBe(true)
   // A command nobody named, a read window, and the old flags query stay unpublished.
   expect(shape(JSON.stringify({ command: "someone's", key: "ctrl+i", control: "a", report: "x" }))).toBe(false)
+  const flagOne = OBSERVED_SHAPES["extensions.kitty-keyboard.disambiguate"]!
+  const escape = { flags: 1, key: "Escape", control: "a", before: "\u001b", report: "\u001b[27u" }
+  expect(flagOne(JSON.stringify(escape))).toBe(true)
+  expect(flagOne(JSON.stringify({ ...escape, before: 1 }))).toBe(false)
   expect(shape(JSON.stringify({ command: "xterm's", key: "ctrl+i", control: "a", report: "x", rawReply: "x" }))).toBe(
     false,
   )

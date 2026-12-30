@@ -489,6 +489,7 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     [
       ["disambiguate", /"report":"\\u001b\[27;5;105~"/, "Ctrl+I arrives in xterm’s older form"],
       ["disambiguate", /"report":"\\t"/, "Ctrl+I arrives as a tab"],
+      ["disambiguate", /"key":"Escape",.*"report":"\\u001b"/, "Escape arrives as a single byte"],
       ["report-alternate", /"report":"/, "Ctrl+Shift+D arrives without its shifted form"],
     ] as const
   ).map(([flag, when, no]) => ({
@@ -498,7 +499,9 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     on: "no" as const,
     expected:
       flag === "disambiguate"
-        ? "Ctrl+I arrives as its own code, not as a tab"
+        ? no.startsWith("Escape")
+          ? "Escape arrives as its own code, not as a single byte"
+          : "Ctrl+I arrives as its own code, not as a tab"
         : "The key arrives together with its shifted form",
     no,
   })),
