@@ -2125,27 +2125,6 @@
       ]
     },
     {
-      "kind": "term",
-      "id": "iterm2",
-      "os": "macos",
-      "featureId": "input.pixel-mouse",
-      "graded": "unsupported",
-      "reason": "iTerm2 answers that this mode is always off, but its source code can turn it on: its answer and its behavior differ. Our test only asked and didn’t click",
-      "reopenedOn": "2026-12-30",
-      "ruling": "@cto 2026-12-30 06:59 PST (b265a4eb-87ad-444b-bf63-aa3b8e811902), issue 45888; requested by @cpo/term (f5ed18c3-ef74-465f-b645-d65cc2472d85)",
-      "evidence": "iTerm2 3.7.10, sources/VT100/VT100Terminal.m: line 1012 (case 1016) switches SGR pixels on, line 6136 (case 10016) answers for it, so mode 1016 falls to the answer for unknown modes",
-      "exit": {
-        "kind": "remeasured",
-        "suiteIds": ["352fbdbf4221"]
-      },
-      "witnesses": [
-        {
-          "runId": "823c87e6c97fc60ea4fa2e547d244189",
-          "assertionIndex": 172
-        }
-      ]
-    },
-    {
       "kind": "lib",
       "id": "ghostty-native",
       "os": "linux",

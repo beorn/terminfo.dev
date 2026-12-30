@@ -382,12 +382,13 @@ describe("loadReopenedCells", () => {
   // One row is new the same day (#34529): we printed the line already broken, so WezTerm couldn't join it again.
   // Two rows are new the same day (#34529): a wheel report five lines off in Warp, and cmux's number pad, which our
   // test asked without switching mode 1035 off.
-  // 78 = 2 multiplexer + 76 remeasured.
-  it("the committed file holds the 2 remaining multiplexer rows and 76 remeasured rows, all current (#34674 retired six tmux rows whose exit was met)", async () => {
+  // iTerm2’s pixel mouse row left the same day: a repaired run answers it.
+  // 77 = 2 multiplexer + 75 remeasured.
+  it("the committed file holds the 2 remaining multiplexer rows and 75 remeasured rows, all current (#34674 retired six tmux rows whose exit was met)", async () => {
     const content = join(import.meta.dirname, "..", "content")
     const { loadFeatures } = await import("@terminfo/catalog")
     const rows = loadReopenedCells(content, loadFeatures(content))
-    expect(rows).toHaveLength(78)
+    expect(rows).toHaveLength(77)
     // The set, not only the count: a wrong swap keeps the row count, one kind, one os and one reason, so the count
     // alone would stay green while the file names different cells (@dev/11 carve-out on the 34674 GO).
     expect(rows.map((row) => `${row.kind}/${row.id}/${row.os}/${row.featureId}`)).toEqual([
@@ -460,7 +461,6 @@ describe("loadReopenedCells", () => {
       "term/terminal-app/macos/cursor.reverse-wrap",
       "lib/kitty/linux/extensions.osc52-read",
       "lib/kitty/linux/extensions.osc52-clipboard",
-      "term/iterm2/macos/input.pixel-mouse",
       "lib/ghostty-native/linux/input.kitty-click-events",
       "lib/xtermjs/linux/device.decrqss",
       "lib/wezterm/linux/reset.method",
@@ -547,7 +547,6 @@ describe("loadReopenedCells", () => {
       "terminal-app/cursor.reverse-wrap",
       "kitty/extensions.osc52-read",
       "kitty/extensions.osc52-clipboard",
-      "iterm2/input.pixel-mouse",
       "ghostty-native/input.kitty-click-events",
       "xtermjs/device.decrqss",
       "wezterm/reset.method",
