@@ -89,12 +89,13 @@ test.each(["osc133-a", "osc633-a", "osc133-b", "osc633-b", "osc133-p"])(
   },
 )
 
-function folderPane(ignore = "", restore = true) {
+function folderPane(ignore = "", restore = true, local = true) {
   const model = terminal()
-  let cwd = { path: "/private/example", source: "Osc7", is_local: true }
+  let cwd = { path: "/private/example", source: "Osc7", is_local: local }
   const observe = (text: string) => {
     for (const [, code, value] of text.matchAll(/\x1b\](7|633|7999);([^\x07]+)\x07/g)) {
       if (code === ignore) continue
+      if (ignore === "targets" && (value === "file:///usr" || value === "file:///etc")) continue
       if (code === "7") cwd = { path: new URL(value!).pathname, source: "Osc7", is_local: true }
       if (code === "633" && value!.startsWith("P;Cwd="))
         cwd = { path: value!.slice(6), source: "Vscode", is_local: true }
@@ -135,4 +136,17 @@ test("folder results need a working control and successful restoration", async (
   expect((await measure("osc633-p", folderPane("7"))).observation).toBeUndefined()
   expect((await measure("osc7-cwd", folderPane("7"))).observation).toBeUndefined()
   await expect(measure("osc7-cwd", folderPane("", false))).rejects.toThrow("folder")
+})
+
+test("OSC 7 moving the control but ignoring both targets stays open", async () => {
+  const model = folderPane("targets")
+  expect((await measure("osc7-cwd", model)).observation).toBeUndefined()
+  expect(model.writes.filter((s) => s.includes("7;file:///var"))).toHaveLength(2)
+  expect((await model.pane()).command_state.cwd.path).toBe("/private/example")
+})
+
+test("a remote starting folder prevents any pane write", async () => {
+  const model = folderPane("", true, false)
+  expect((await measure("osc633-p", model)).observation).toBeUndefined()
+  expect(model.writes).toEqual([])
 })
