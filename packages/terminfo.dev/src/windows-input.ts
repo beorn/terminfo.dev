@@ -813,10 +813,41 @@ const consoleScroll = new Set([
   "scrollback.viewport-hold-output",
 ])
 
-export function conhostInputSelection(ids: readonly string[] | undefined): "keys" | "pointer" | "scroll" | undefined {
-  if (ids?.length && ids.every((id) => consoleScroll.has(id))) return "scroll"
-  if (!ids?.length || !ids.every((id) => consoleKeys.has(id) || consolePointer.has(id))) return undefined
+const consoleClipboard = new Set([
+  "extensions.clipboard-paste",
+  "extensions.osc52-clipboard",
+  "extensions.osc52-read",
+  "extensions.osc52-write",
+  "modes.bracketed-paste",
+])
+
+export function conhostInputSelection(
+  ids: readonly string[] | undefined,
+): "keys" | "pointer" | "scroll" | "clipboard" | undefined {
+  if (!ids?.length) return undefined
+  if (ids.every((id) => consoleScroll.has(id))) return "scroll"
+  if (ids.every((id) => consoleClipboard.has(id))) return "clipboard"
+  if (!ids.every((id) => consoleKeys.has(id) || consolePointer.has(id))) return undefined
   return ids.some((id) => consolePointer.has(id)) ? "pointer" : "keys"
+}
+
+/**
+ * One bounded action on the run's own console window. Its identity, size and focus are checked before and after.
+ * A failed action ends the run, because its late effect could land in the next test.
+ */
+export function consoleStep(options: WindowsInputOptions & { consoleWindow: ConsoleInputWindow }) {
+  const { mechanism } = createWindowsInputMechanism(options)
+  const { lost } = options.consoleWindow
+  return async (act: () => void | Promise<void>): Promise<void> => {
+    await mechanism.focus()
+    try {
+      await act()
+    } catch (error) {
+      lost.abort(error)
+      throw error
+    }
+    await mechanism.focus()
+  }
 }
 
 /**
@@ -827,7 +858,7 @@ export function conhostInputSelection(ids: readonly string[] | undefined): "keys
 export function consoleScrollInput(
   options: WindowsInputOptions & { consoleWindow: ConsoleInputWindow; readConsole: () => Promise<ConsolePosition> },
 ) {
-  const { mechanism } = createWindowsInputMechanism(options)
+  const step = consoleStep(options)
   const { os, consoleWindow, readConsole } = options
   const commands = new Map([
     ["SB_PAGEUP", 2],
@@ -837,23 +868,17 @@ export function consoleScrollInput(
   ])
   return {
     async injectKey(name: string) {
-      const step = commands.get(name)
-      if (step === undefined || !os.scrollConsole) throw new Error(`Unknown console scroll action ${name}`)
-      await mechanism.focus()
-      consoleWindow.lost.signal.throwIfAborted()
-      try {
+      const command = commands.get(name)
+      if (command === undefined || !os.scrollConsole) throw new Error(`Unknown console scroll action ${name}`)
+      await step(async () => {
         let line = 0
         if (name === "SB_THUMBPOSITION") {
           const { top, bottom, cursorRow } = await readConsole()
           line = Math.max(0, cursorRow - (bottom - top))
         }
         consoleWindow.assertOwned()
-        os.scrollConsole(consoleWindow.hwnd, (line << 16) | step)
-      } catch (error) {
-        consoleWindow.lost.abort(error)
-        throw error
-      }
-      await mechanism.focus()
+        os.scrollConsole!(consoleWindow.hwnd, (line << 16) | command)
+      })
     },
   }
 }

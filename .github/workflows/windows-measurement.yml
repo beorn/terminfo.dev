@@ -28,6 +28,11 @@ on:
         type: boolean
         required: false
         default: false
+      conhost_clipboard:
+        description: "Try the classic Windows console's clipboard tests, by name and alone. Empties the machine's clipboard first."
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -81,6 +86,17 @@ jobs:
               "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/contents/$source?ref=$GITHUB_SHA"
           done
           node --experimental-strip-types "$APPARATUS/scripts/hosted-runner-receipt.ts" start "$OUT/job-start.json"
+
+      # A fresh machine may already hold something. From here on the collector refuses whatever it didn't put there itself.
+      - name: Empty the clipboard once for the console's clipboard tests
+        if: matrix.id == 'conhost' && inputs.conhost_clipboard
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Add-Type -AssemblyName System.Windows.Forms
+          [System.Windows.Forms.Clipboard]::Clear()
+          $left = [System.Windows.Forms.Clipboard]::GetDataObject()
+          if ($null -ne $left -and $left.GetFormats().Count -ne 0) { throw 'The clipboard is not empty after it was emptied' }
 
       - name: Configure git to preserve LF line endings
         run: git config --global core.autocrlf false
@@ -292,6 +308,7 @@ jobs:
           APP_ID: ${{ matrix.id }}
           WINDOWS_INPUT: ${{ inputs.windows_input }}
           CONHOST_INPUT: ${{ inputs.conhost_input }}
+          CONHOST_CLIPBOARD: ${{ inputs.conhost_clipboard }}
         run: |
           set -euo pipefail
           OUT="$RUNNER_TEMP/measurement-artifacts"
@@ -353,6 +370,12 @@ jobs:
           WINDOWS_INPUT_FLAG=0
           if [[ "$WINDOWS_INPUT" == true && "$APP_ID" == windows-terminal ]]; then
             WINDOWS_INPUT_FLAG=1
+          elif [[ "$WINDOWS_INPUT" == true && "$APP_ID" == conhost && "$CONHOST_CLIPBOARD" == true ]] &&
+            jq -e 'type == "array" and length > 0 and
+              all(.[]; . == "extensions.clipboard-paste" or . == "extensions.osc52-clipboard" or
+                . == "extensions.osc52-read" or . == "extensions.osc52-write" or
+                . == "modes.bracketed-paste")' <<< "$PROBE_IDS" > /dev/null; then
+            WINDOWS_INPUT_FLAG=conhost-clipboard
           elif [[ "$WINDOWS_INPUT" == true && "$APP_ID" == conhost && "$CONHOST_INPUT" == true ]] &&
             jq -e 'type == "array" and length > 0 and
               (all(.[]; type == "string" and (startswith("input.") or startswith("modes.") or . == "sgr.blink")) or

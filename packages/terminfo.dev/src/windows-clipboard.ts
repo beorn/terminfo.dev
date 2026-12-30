@@ -1,79 +1,113 @@
 import { randomUUID } from "node:crypto"
+import { setTimeout as sleep } from "node:timers/promises"
+import type { PasteRoute } from "@terminfo/probe-defs"
 import { createClipboardTransaction, type ClipboardAdapter } from "./linux-clipboard.ts"
 
-const probes = new Set([
-  "extensions.clipboard-paste",
-  "extensions.osc52-clipboard",
-  "extensions.osc52-read",
-  "extensions.osc52-write",
-  "modes.bracketed-paste",
-])
-
-export function conhostClipboardSelection(ids: readonly string[] | undefined): boolean {
-  return !!ids?.length && ids.every((id) => probes.has(id))
+/** What the clipboard holds while this process has it open. It is compared, never logged. */
+export interface ClipboardContent {
+  /** How many formats are on it. Zero means it is empty. */
+  readonly formats: number
+  /** The window that filled it, or 0 when no window did. */
+  readonly owner: bigint
+  /** Its text, or null when there is none short enough to be one of our test texts. */
+  readonly text: string | null
 }
 
-/** Native access is synchronous inside OpenClipboard/CloseClipboard. Only the empty
- * starting clipboard and text owned by this run's exact console can reach the callback. */
-export interface ConsoleClipboard {
-  access(change: (current: string | null) => string | null | undefined): void
-  paste(): void
+export interface WindowMenuItem {
+  readonly text: string
+  readonly id: number
+  readonly submenu: bigint
 }
 
-const fixtureText = /^terminfo-(?:paste|osc52)-[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i
+/** The native calls: windows-user32.ts in a run, a fake in tests. From `open` to `close` nothing may wait. */
+export interface Win32ClipboardOs {
+  /** False while another program has it open. */
+  open(): boolean
+  close(): void
+  content(): ClipboardContent
+  /** Empties the clipboard, then puts the text there, if one is given. */
+  replace(text: string | null): void
+  windowMenu(hwnd: bigint): readonly WindowMenuItem[]
+  menuItems(menu: bigint): readonly WindowMenuItem[]
+  /** The same message a click on this entry of the window's menu sends. */
+  menuCommand(hwnd: bigint, id: number): void
+}
 
-/** Created only for the verified hosted console. Nothing opens the clipboard before the
- * first selected probe, when the capture has bound the window and raw VT input is live. */
-export function windowsClipboard(assertOwned: () => Promise<ConsoleClipboard>): ClipboardAdapter {
+/** This run's own console window, once its pictures and its keys are proven. */
+export interface OwnedConsole {
+  readonly hwnd: bigint
+  readonly os: Win32ClipboardOs
+  assertOwned(): void
+  /** One action on the window, with its identity, size and focus checked before and after. */
+  step(act: () => void): Promise<void>
+}
+
+const testText = /^terminfo-(?:paste|osc52)-[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i
+const sameWindow = (left: bigint, right: bigint) => (left & 0xffffffffn) === (right & 0xffffffffn)
+
+/** "&Paste\tCtrl-V" is shown as "Paste". The number behind it is read from this window, never assumed. */
+function pasteCommand({ os, hwnd }: OwnedConsole): { id?: number; binding: string } {
+  const named = (items: readonly WindowMenuItem[], name: string) =>
+    items.filter(({ text }) => text.split("\t")[0]!.replaceAll("&", "") === name)
+  const edit = named(os.windowMenu(hwnd), "Edit")
+  const paste = edit.length === 1 ? named(os.menuItems(edit[0]!.submenu), "Paste") : []
+  return paste.length === 1
+    ? { id: paste[0]!.id, binding: `command ${paste[0]!.id} in this console window's own menu` }
+    : {
+        binding: `this console window's own menu has no single Edit > Paste (${edit.length} Edit, ${paste.length} Paste)`,
+      }
+}
+
+/**
+ * The clipboard of a disposable Windows machine, for the run's own classic console. The job has emptied it before
+ * anything else ran. From then on it may hold only our own test text, or the text the console was asked to put there.
+ * Anything else ends the run without being printed or overwritten.
+ */
+export function windowsClipboard(ownedConsole: () => OwnedConsole): ClipboardAdapter {
   const baseline = `terminfo-baseline-${randomUUID()}`
+  /** The text we expect to find, or null while the clipboard must be empty. */
   let last: string | null = null
-  let disposed = false
+  let ended = false
   let refused: unknown
-  const check = async () => {
+
+  const owned = (): OwnedConsole => {
     if (refused) throw refused
-    if (disposed) throw new Error("Windows clipboard fixture has ended")
-    return assertOwned()
+    if (ended) throw new Error("Windows clipboard fixture has ended")
+    const own = ownedConsole()
+    own.assertOwned()
+    return own
   }
-  const access = async (write?: string | null, observe = false) => {
+
+  /** Compare, and write when asked, while no other program can change the clipboard. */
+  const access = async (write?: string | null): Promise<string | null> => {
+    const { os, hwnd } = owned()
     try {
-      const os = await check()
-      os.access((current) => {
-        if (current !== last) {
-          // Only a terminal OSC 52 write may change the nonce independently.
-          if (!observe || last !== baseline || !current?.startsWith("terminfo-osc52-") || !fixtureText.test(current)) {
-            throw new Error("The Windows clipboard is occupied or changed outside this test")
-          }
+      // Windows itself opens the clipboard for a moment after each change.
+      for (let wait = 10; !os.open(); wait *= 2) {
+        if (wait > 500) throw new Error("Another program kept the Windows clipboard open")
+        await sleep(wait)
+      }
+      try {
+        const { formats, owner, text } = os.content()
+        const expected = last === null ? formats === 0 : text === last
+        // The console may replace our starting text, and only with the random text an OSC 52 test sent it.
+        const written = last === baseline && !!text?.startsWith("terminfo-osc52-") && testText.test(text)
+        const foreignWindow = last !== null && owner !== 0n && !sameWindow(owner, hwnd)
+        if (foreignWindow || !(expected || written)) {
+          throw new Error("The Windows clipboard is occupied or changed outside this test")
         }
-        last = write === undefined ? current : write
-        return write
-      })
+        if (write !== undefined) os.replace(write)
+        last = write === undefined ? text : write
+      } finally {
+        os.close()
+      }
       return last
     } catch (error) {
       refused = error
       throw error
     }
   }
-  const transaction = createClipboardTransaction(
-    baseline,
-    {
-      async readText(trace, kind, verify) {
-        await verify()
-        if (last === null) await access(baseline)
-        const text = await access(undefined, kind === "clipboard-read")
-        if (text === null) throw new Error("Windows clipboard did not retain the test value")
-        trace({ kind, at: new Date().toISOString(), length: text.length })
-        return text
-      },
-      async writeText(text, trace, kind, verify) {
-        await verify()
-        if (last === null) throw new Error("Windows clipboard was never seeded")
-        if (text !== baseline && !fixtureText.test(text)) throw new Error("Expected a clipboard test nonce")
-        await access(text)
-        trace({ kind, at: new Date().toISOString(), length: text.length })
-      },
-    },
-    { foreignReadDigest: "omit" },
-  )
+
   return {
     pasteboard: "windows",
     pasteboardApp: "conhost",
@@ -81,27 +115,53 @@ export function windowsClipboard(assertOwned: () => Promise<ConsoleClipboard>): 
     config: null,
     permissions: "clipboard: read=allow,write=allow",
     summary: "Windows disposable conhost clipboard",
-    withClipboardFixture: transaction,
-    assertOwned: async () => {
-      await check()
+    // Read at each use: the run binds its window only after this adapter exists.
+    get pasteRoute(): PasteRoute {
+      const { id, binding } = pasteCommand(ownedConsole())
+      return {
+        selection: "clipboard",
+        label: "Edit > Paste",
+        binding,
+        async press() {
+          if (id === undefined) throw new Error(binding)
+          if (!last?.startsWith("terminfo-paste-")) throw new Error("No test text to paste")
+          await access()
+          const { os, hwnd, step } = owned()
+          await step(() => os.menuCommand(hwnd, id))
+        },
+      }
     },
-    pasteRoute: {
-      selection: "clipboard",
-      label: "Edit > Paste",
-      binding: "The owned conhost window's current system menu",
-      async press() {
-        if (!last?.startsWith("terminfo-paste-")) throw new Error("No paste nonce in this test")
-        const os = await check()
-        await access()
-        os.paste()
+    async assertOwned() {
+      owned()
+    },
+    withClipboardFixture: createClipboardTransaction(
+      baseline,
+      {
+        async readText(trace, kind, verify) {
+          await verify()
+          if (last === null) await access(baseline)
+          const text = await access()
+          if (text === null) throw new Error("The Windows clipboard did not keep the test text")
+          trace({ kind, at: new Date().toISOString(), length: text.length })
+          return text
+        },
+        async writeText(text, trace, kind, verify) {
+          await verify()
+          // The transaction restores after every failure, so the first refusal must come through here too.
+          if (last === null) throw refused ?? new Error("The Windows clipboard was never filled")
+          if (text !== baseline && !testText.test(text)) throw new Error("Expected a clipboard test text")
+          await access(text)
+          trace({ kind, at: new Date().toISOString(), length: text.length })
+        },
       },
-    },
+      { foreignReadDigest: "omit" },
+    ),
     async dispose() {
-      if (disposed) return
+      if (ended) return
       try {
         if (last !== null && !refused) await access(null)
       } finally {
-        disposed = true
+        ended = true
       }
     },
   }

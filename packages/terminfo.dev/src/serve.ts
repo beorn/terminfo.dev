@@ -124,7 +124,14 @@ import {
 } from "./owned-terminal.ts"
 import { cmuxHistoryEvidence } from "./cmux-history-record.ts"
 import type { ConsoleCellRead } from "./windows-console-cells.ts"
-import { conhostInputSelection, consoleScrollInput, installWindowsInput, WINDOWS_INPUT_ENV } from "./windows-input.ts"
+import type { OwnedConsole } from "./windows-clipboard.ts"
+import {
+  conhostInputSelection,
+  consoleScrollInput,
+  consoleStep,
+  installWindowsInput,
+  WINDOWS_INPUT_ENV,
+} from "./windows-input.ts"
 import type { TerminalTextRead } from "./darwin-terminal-text.ts"
 import { holdLaunchSettle, stampMsAfterLaunchSettle } from "./launch-settle.ts"
 import {
@@ -1940,10 +1947,12 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
       }
     }
     const windowsInputMode = process.env[WINDOWS_INPUT_ENV]
+    const consoleNames =
+      kind === "windowsHosted" && terminal.name === "conhost" ? conhostInputSelection(options.ids) : undefined
+    // The clipboard tests have their own switch: the job sets it only after it has emptied the machine's clipboard.
     const consoleSelection =
-      kind === "windowsHosted" && terminal.name === "conhost" && windowsInputMode === "conhost"
-        ? conhostInputSelection(options.ids)
-        : undefined
+      windowsInputMode === (consoleNames === "clipboard" ? "conhost-clipboard" : "conhost") ? consoleNames : undefined
+    let ownedConsole: OwnedConsole | undefined
     const consoleStop = consoleSelection ? new AbortController() : undefined
     let consoleCapture: Awaited<ReturnType<typeof createWindowsCapture>> | undefined
     const installWindowsHostedInput = async (terminal: OwnedTerminal): Promise<InputFixture | undefined> => {
@@ -1955,7 +1964,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
       }
       const consoleWindow =
         consoleStop && terminal.hostedAppId === "conhost" ? consoleCapture?.consoleWindow : undefined
-      if (windowsInputMode === "conhost" && !consoleWindow) {
+      if (windowsInputMode?.startsWith("conhost") && !consoleWindow) {
         return record("refused: classic console input needs its captured window and a selection of input tests", true)
       }
       if (!consoleWindow && windowsInputMode !== "1") {
@@ -1989,7 +1998,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
           viewportScroll = viewportScrollRoute(terminal.viewportKeys, { input: scroll })
           return record(`installed: ${viewportScroll.route}`, false)
         }
-        return await installWindowsInput({
+        const installed = await installWindowsInput({
           pid,
           ...(consoleWindow && consoleStop && { consoleWindow: { ...consoleWindow, lost: consoleStop } }),
           ...(consoleWindow && consoleSelection === "pointer" && { pointer: (prove) => (proveClicks = prove) }),
@@ -2000,6 +2009,16 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
             process.stderr.write(`collector.inputInstall ${fact}\n`)
           },
         })
+        if (consoleSelection === "clipboard" && consoleWindow && consoleStop) {
+          const { loadWin32ClipboardOs, loadWin32InputOs } = await import("./windows-user32.ts")
+          ownedConsole = {
+            hwnd: consoleWindow.hwnd,
+            os: loadWin32ClipboardOs(),
+            assertOwned: consoleWindow.assertOwned,
+            step: consoleStep({ pid, os: loadWin32InputOs(), consoleWindow: { ...consoleWindow, lost: consoleStop } }),
+          }
+        }
+        return installed
       } catch (error) {
         consoleStop?.signal.throwIfAborted()
         return record(`refused: ${error instanceof Error ? error.message : String(error)}`, true)
@@ -2279,6 +2298,12 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                   return consoleCapture.consoleWindow.readTitle()
                 },
               }),
+            ...(consoleSelection === "clipboard" && {
+              ownedConsole() {
+                if (!ownedConsole) throw new Error(`No console window for the clipboard: ${inputInstallFact}`)
+                return ownedConsole
+              },
+            }),
           },
         })
         assertHostedIdentity(terminal.name, ownedTerminal, "Windows")

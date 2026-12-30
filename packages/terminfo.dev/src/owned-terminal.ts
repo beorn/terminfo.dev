@@ -123,6 +123,7 @@ import {
   type TerminalTextApp,
   type TerminalTextRead,
 } from "./darwin-terminal-text.ts"
+import { windowsClipboard, type OwnedConsole } from "./windows-clipboard.ts"
 import { readConsoleGeometry } from "./windows-console-geometry.ts"
 import { readITermCells, readITermLinks, withITermPromptSession, type ITermLinkRead } from "./iterm2-protocol.ts"
 import { GHOSTTY_1_4_VIEWPORT_ACTIONS, ghosttyOwnedCwd, ghosttyViewportInput } from "./ghostty-applescript.ts"
@@ -1919,7 +1920,12 @@ export async function createOwnedTerminal(options: {
   /** Retain this outer collector's identity before the launcher attaches a mux. */
   darwinPreflight?: boolean
   darwinHosted?: { receiptPath: string }
-  windowsHosted?: { receiptPath: string; readConsoleCaption?: TermProbeSource["readTitle"] }
+  windowsHosted?: {
+    receiptPath: string
+    readConsoleCaption?: TermProbeSource["readTitle"]
+    /** Present only in a run of the classic console's clipboard tests. It answers once the window has proven keys. */
+    ownedConsole?: () => OwnedConsole
+  }
   /** The collector's already-owned window capture, called before native semantic fixture restoration. */
   appSemanticCapture?: (featureId: string, phase: string) => Promise<unknown>
   /** The collector's one installed Darwin capture owner, bound after this terminal is constructed. */
@@ -2215,6 +2221,8 @@ export async function createOwnedTerminal(options: {
             ? Promise.resolve()
             : Promise.reject(new Error("Darwin pasteboard read left Darwin")),
       })
+    } else if (hostedWindowsApp?.id === "conhost" && windowsHosted?.ownedConsole) {
+      clipboard = windowsClipboard(windowsHosted.ownedConsole)
     }
     if (!clipboard && binding.platform === "darwin" && terminalApp) {
       // @cto 1c7e19df and @dev/3's REVISE: condition 4 is about the machine's SHARED pasteboard, so

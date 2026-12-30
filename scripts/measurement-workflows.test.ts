@@ -2569,6 +2569,13 @@ test("the direct-binary arms launch under the TERM_FEATURES marker helper, which
 
 // 30723 (@cto 505d8c89, 43d2e5ed): hosted Windows input is on by default since its keys-only route qualified (run
 // 46158937517). The classic console needs a separate opt-in and a selection of input tests.
+const consoleClipboard = JSON.stringify([
+  "extensions.clipboard-paste",
+  "extensions.osc52-clipboard",
+  "extensions.osc52-read",
+  "extensions.osc52-write",
+  "modes.bracketed-paste",
+])
 test.each([
   { input: "false", app: "windows-terminal", expected: "0" },
   { input: "true", app: "windows-terminal", expected: "1" },
@@ -2593,9 +2600,25 @@ test.each([
   { input: "true", app: "conhost", optIn: "true", probes: '[["input.xtest-key"]]', expected: "0" },
   { input: "true", app: "conhost", optIn: "true", probes: '["input.xtest-key","sgr.bold"]', expected: "0" },
   { input: "false", app: "conhost", optIn: "true", probes: '["input.xtest-key"]', expected: "0" },
+  { input: "true", app: "conhost", clipboard: "true", probes: consoleClipboard, expected: "conhost-clipboard" },
+  { input: "true", app: "conhost", probes: consoleClipboard, expected: "0" },
+  { input: "true", app: "conhost", optIn: "true", probes: consoleClipboard, expected: "0" },
+  { input: "false", app: "conhost", clipboard: "true", probes: consoleClipboard, expected: "0" },
+  { input: "true", app: "windows-terminal", clipboard: "true", probes: consoleClipboard, expected: "1" },
+  { input: "true", app: "wezterm", clipboard: "true", probes: consoleClipboard, expected: "0" },
+  { input: "true", app: "conhost", clipboard: "true", probes: "null", expected: "0" },
+  { input: "true", app: "conhost", clipboard: "true", probes: "[]", expected: "0" },
+  { input: "true", app: "conhost", clipboard: "true", probes: '["extensions.osc52-future"]', expected: "0" },
+  {
+    input: "true",
+    app: "conhost",
+    clipboard: "true",
+    probes: '["modes.bracketed-paste","input.xtest-key"]',
+    expected: "0",
+  },
 ])(
   "Windows input opt-in $input on $app with $probes writes TERMINFO_WINDOWS_INPUT=$expected",
-  ({ input, app, expected, optIn = "false", probes = "null" }) => {
+  ({ input, app, expected, optIn = "false", clipboard = "false", probes = "null" }) => {
     const workflow = parse(readFileSync(join(root, ".github/workflows/windows-measurement.yml"), "utf8"))
     const declared = workflow.on.workflow_dispatch.inputs.windows_input
     expect(declared, "windows_input is a dispatch input").toBeDefined()
@@ -2605,11 +2628,20 @@ test.each([
     expect(step.env.WINDOWS_INPUT).toBe("${{ inputs.windows_input }}")
     expect(workflow.on.workflow_dispatch.inputs.conhost_input.default).toBe(false)
     expect(step.env.CONHOST_INPUT).toBe("${{ inputs.conhost_input }}")
+    expect(workflow.on.workflow_dispatch.inputs.conhost_clipboard.default).toBe(false)
+    expect(step.env.CONHOST_CLIPBOARD).toBe("${{ inputs.conhost_clipboard }}")
     const collect = step.run as string
     const select = collect.match(/WINDOWS_INPUT_FLAG=0\n[\s\S]*?(?=\n\s*PROBE_IDS_ARGS=)/)
     expect(select, "the collect step selects the Windows input flag").not.toBeNull()
     const run = spawnSync("bash", ["-c", `set -euo pipefail\n${select![0]}\nprintf %s "$WINDOWS_INPUT_FLAG"`], {
-      env: { PATH: process.env.PATH ?? "", WINDOWS_INPUT: input, CONHOST_INPUT: optIn, APP_ID: app, PROBE_IDS: probes },
+      env: {
+        PATH: process.env.PATH ?? "",
+        WINDOWS_INPUT: input,
+        CONHOST_INPUT: optIn,
+        CONHOST_CLIPBOARD: clipboard,
+        APP_ID: app,
+        PROBE_IDS: probes,
+      },
       encoding: "utf8",
     })
     expect(run.stderr).toBe("")
@@ -2617,6 +2649,18 @@ test.each([
     expect(collect).toContain('\\$env:TERMINFO_WINDOWS_INPUT = "$WINDOWS_INPUT_FLAG"')
   },
 )
+
+test("only the console's clipboard run empties the clipboard, once, right after the job's first sample", () => {
+  const workflow = parse(readFileSync(join(root, ".github/workflows/windows-measurement.yml"), "utf8"))
+  const steps = workflow.jobs["measure-windows"].steps as { if?: string; run?: string }[]
+  const emptying = steps.filter((step) => step.run?.includes("Clipboard]::Clear()"))
+  expect(emptying.map((step) => steps.indexOf(step))).toEqual([1])
+  const runs = (id: string, conhost_clipboard: boolean) =>
+    runInNewContext(emptying[0]!.if!, { matrix: { id }, inputs: { conhost_clipboard } })
+  expect(runs("conhost", true)).toBe(true)
+  expect(runs("conhost", false)).toBe(false)
+  expect(runs("windows-terminal", true)).toBe(false)
+})
 
 test("WezTerm's zip is checked and hashed, but not handed over with every run", () => {
   const workflow = parse(readFileSync(join(root, ".github/workflows/windows-measurement.yml"), "utf8"))
