@@ -10102,6 +10102,7 @@ describe("34961: the rendered hold runs on the collector's own probe source", ()
       source.write = (text) => write(text.replace("\x1b[?2026h", ""))
       source.capture = async (request) => {
         const frame = await capture(request)
+        if (frame.kind === "text-cells") throw new Error("The held paint is compared in pixel frames")
         const slow = behavior === "late control" && request.label.endsWith(" control") && targets === 2
         const delay = request.role === "target" && ++targets === (ps === 4 ? 1 : 3) ? last : slow ? 101 : 70
         const capturedAt = clock + (request.settleMs ?? 150) + delay
