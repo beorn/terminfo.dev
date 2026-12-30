@@ -632,11 +632,11 @@ function inert(value: object, seen = new Set<object>()): boolean {
 /**
  * Name the two recorded calls behind one comparison: `read` is a value a call returned, or an object inside it, and
  * `sent` the first argument the caller gave the call that caused it. The answer is their ids in the log. An object is
- * found by identity, never by its contents; a string only when exactly one call after `sent` returned it. One call that
+ * found by identity, never by its contents; a string or a number only when exactly one call after `sent` returned it. One call that
  * took `sent` and returned `read` stands there twice, and so does the reading call when `sent` is left out.
  * Undefined when the log does not settle it.
  */
-export type LocateCalls = (read: object | string, sent?: string) => { sent: number; read: number } | undefined
+export type LocateCalls = (read: object | string | number, sent?: string) => { sent: number; read: number } | undefined
 
 /** Whether an object lies somewhere inside a decoded outcome, by identity. Decoded outcomes are never cyclic. */
 function holds(whole: unknown, part: object): boolean {
@@ -885,10 +885,11 @@ export function withCallLog<Subject extends object>(
 
   const locate: LocateCalls = (read, sent) => {
     if (mode !== "replay") throw new Error("Only a replay can locate the calls behind a reading")
-    const part = typeof read === "string" ? read : (originals.get(read) ?? read)
+    const plain = typeof read === "string" || typeof read === "number"
+    const part = plain ? read : (originals.get(read) ?? read)
     const whole = replayed.filter(({ value }) => value === part)
     const readers =
-      whole.length > 0 || typeof part === "string" ? whole : replayed.filter(({ value }) => holds(value, part))
+      whole.length > 0 || typeof part !== "object" ? whole : replayed.filter(({ value }) => holds(value, part))
     const pairs = readers.flatMap(({ call }) => {
       if (sent === undefined) return [{ sent: call.id, read: call.id }]
       // A call that runs its caller's write inside itself has the lower id, and it is the one that did both.

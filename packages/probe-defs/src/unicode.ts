@@ -1,4 +1,5 @@
 import type { ProbeDefinition } from "./types.ts"
+import { DECIDED_ON } from "./deciding-calls.ts"
 import {
   activeScreenRow,
   ambiguousWidthUnder,
@@ -90,6 +91,7 @@ export const unicodeProbes: ProbeDefinition[] = [
               kind: pass ? "positive" : "negative",
               expected: `width ${under.expected}, as ${locale}'s wcwidth gives`,
               observed: JSON.stringify({ width, locale }),
+              [DECIDED_ON]: { sent: "●", read: width },
             },
           ],
         }
@@ -186,6 +188,7 @@ export const unicodeProbes: ProbeDefinition[] = [
               kind: width === 2 ? "positive" : "negative",
               expected: "2",
               observed: String(width),
+              [DECIDED_ON]: { sent: "\u{1F468}\u200D\u{1F469}\u200D\u{1F467}", read: width },
             },
           ],
         }

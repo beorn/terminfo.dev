@@ -1280,6 +1280,15 @@ function namedColorProbe(id: string, channel: ColorChannel, firstCode: number, s
         const neutral = baseline[channel]
         const a = firstCell[channel]
         const b = secondCell[channel]
+        if (control?.char === "R" && a && !sameCellColor(neutral, a) && sameCellColor(control[channel], a)) {
+          const drawn = `SGR ${firstCode} drew the color of SGR ${firstCode - 60}`
+          return parserStateResult(
+            null,
+            expected,
+            state,
+            `${drawn}, so the bright color was not told apart from the plain one`,
+          )
+        }
         // An undefined neutral is the default reported as absent, which already differs from an
         // exposed RGB value (#30701, @cto ruling C).
         if (a && b && !sameCellColor(neutral, a) && !sameRgb(a, b)) {
