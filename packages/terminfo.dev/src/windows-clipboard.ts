@@ -25,6 +25,8 @@ export interface Win32ClipboardOs {
   open(): boolean
   close(): void
   content(): ClipboardContent
+  /** Names the formats on it and the program that filled it, never what they hold. For a refusal. */
+  holder(): string
   /** Empties the clipboard, then puts the text there, if one is given. */
   replace(text: string | null): void
   windowMenu(hwnd: bigint): readonly WindowMenuItem[]
@@ -94,7 +96,10 @@ export function windowsClipboard(ownedConsole: () => OwnedConsole): ClipboardAda
         const written = last === baseline && !!text?.startsWith("terminfo-osc52-") && testText.test(text)
         const foreignWindow = last !== null && owner !== 0n && !sameWindow(owner, hwnd)
         if (foreignWindow || !(expected || written)) {
-          throw new Error("The Windows clipboard is occupied or changed outside this test")
+          const wanted = last === null ? "an empty one" : "our own test text"
+          throw new Error(
+            `The Windows clipboard is occupied or changed outside this test: expected ${wanted}, found ${os.holder()}`,
+          )
         }
         if (write !== undefined) os.replace(write)
         last = write === undefined ? text : write

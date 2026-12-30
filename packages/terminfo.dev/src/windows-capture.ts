@@ -570,6 +570,8 @@ export async function createWindowsCapture(
   )
   const target = installed.selected.window
   const windowId = formatHwnd(target.hwnd)
+  // The only size a picture may have. It changes only when this run resizes its own window and says so.
+  let client: { readonly width: number; readonly height: number } = target.client
   if (vtMode !== undefined) {
     process.stderr.write(
       `Windows capture installed: hwnd=${windowId} client=${target.client.width}x${target.client.height} ` +
@@ -590,12 +592,12 @@ export async function createWindowsCapture(
     if (
       now.ownerPid !== target.ownerPid ||
       now.dpi !== target.dpi ||
-      now.client.width !== target.client.width ||
-      now.client.height !== target.client.height
+      now.client.width !== client.width ||
+      now.client.height !== client.height
     ) {
       throw new Error(
         `Windows owned window ${windowId} (${step}) changed during capture: ` +
-          `expected ${target.client.width}x${target.client.height} @ ${target.dpi} DPI (pid ${target.ownerPid}), ` +
+          `expected ${client.width}x${client.height} @ ${target.dpi} DPI (pid ${target.ownerPid}), ` +
           `got ${now.client.width}x${now.client.height} @ ${now.dpi} DPI (pid ${now.ownerPid})`,
       )
     }
@@ -606,7 +608,7 @@ export async function createWindowsCapture(
     await assertTerminalOwned?.()
     // The first picture after a write can still show the screen before it: Windows Terminal (run 51941726529) and the
     // console host (run 52031022502, where the read then wiped a character). So one picture is thrown away.
-    winOs.captureClientBgra(target.hwnd, target.client.width, target.client.height)
+    winOs.captureClientBgra(target.hwnd, client.width, client.height)
     await sleep(LATE_PICTURE_GAP_MS)
     const censusStart = performance.now()
     const preCapture = assertOwned("window census")
@@ -636,7 +638,7 @@ export async function createWindowsCapture(
         ownerPid: target.ownerPid,
         className: target.className,
         dpi: target.dpi,
-        client: target.client,
+        client,
         bounds: preCapture.selected.window.window,
       },
       ownedWindows: serializeOwnedWindows(preCapture.ownedWindows),
@@ -691,6 +693,9 @@ export async function createWindowsCapture(
           hwnd: target.hwnd,
           ownerPid: target.ownerPid,
           assertOwned: assertConsole,
+          resized(size: { readonly width: number; readonly height: number }) {
+            client = { width: size.width, height: size.height }
+          },
           readTitle() {
             assertConsole()
             const caption = winOs.windowTitle(target.hwnd)

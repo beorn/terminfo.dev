@@ -128,6 +128,7 @@ import {
   conhostInputSelection,
   consoleScrollInput,
   consoleStep,
+  consoleWindowInput,
   installWindowsInput,
   WINDOWS_INPUT_ENV,
 } from "./windows-input.ts"
@@ -2015,6 +2016,11 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
             assertOwned: consoleWindow.assertOwned,
             step: consoleStep({ pid, os: loadWin32InputOs(), consoleWindow: { ...consoleWindow, lost: consoleStop } }),
           }
+        }
+        if ((consoleSelection === "keys" || consoleSelection === "pointer") && consoleWindow && consoleStop) {
+          const { loadWin32InputOs } = await import("./windows-user32.ts")
+          const owned = { ...consoleWindow, lost: consoleStop }
+          return { ...installed, ...consoleWindowInput({ pid, os: loadWin32InputOs(), consoleWindow: owned }) }
         }
         return installed
       } catch (error) {
