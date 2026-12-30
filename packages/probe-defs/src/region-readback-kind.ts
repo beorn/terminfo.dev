@@ -21,6 +21,7 @@
 import type { ProbeDefinition, LibProbeSource } from "./types.ts"
 import { captureRegionCallbackResult, type RegionReadback } from "./region-readback.ts"
 import { isBlank, parserStateResult } from "./helpers.ts"
+import { decidedOn } from "./deciding-calls.ts"
 import { raiseRefusedCapture } from "./refused-capture.ts"
 
 /** One write between the seed frame and the final read, and the cursor report it must reach. */
@@ -773,12 +774,18 @@ export function regionReadbackProbe(
           const cell = after[control.row]?.[control.col]
           return cell !== undefined && sameCell(cell, control.char)
         })
-        return parserStateResult(
+        const graded = parserStateResult(
           controlsValid ? grid("assertion", after, row.after, before) : null,
           row.expected,
           { before: responseGrid(before, row.before), setup, after: responseGrid(after, row.after) },
           controlsValid ? undefined : row.controlNote,
         )
+        // The whole grid decides, and its last cell stands for it: only that call completes the reading. A row with
+        // several steps doesn't say which one is its command, so it names no calls.
+        const read = after.at(-1)?.at(-1)
+        const [command, ...others] = row.steps
+        if (read === undefined || command === undefined || others.length > 0) return graded
+        return decidedOn({ sent: command.write, read }, graded)
       } finally {
         // The parser arm sets the same extent mode the app arm does (`2*x` inside the row's step), and
         // 2J does not reset it, so the row's own cleanup lands here too on every exit: decided,

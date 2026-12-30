@@ -31,6 +31,8 @@ import {
   recordCollectorAttempt,
   withReplyFailureEvidence,
   finalizeProbeResult,
+  storedAssertion,
+  withDecidingCalls,
 } from "@terminfo/probe-defs"
 import type {
   AssertionType,
@@ -723,7 +725,7 @@ export function recordResult(
   }
   batch.observations.push({ featureId: id, ...explicit, ...(bound && { rawReplyRef: id }) })
   for (const assertion of result.assertions ?? []) {
-    batch.assertions.push({ featureId: id, ...assertion, ...(bound && { rawReplyRef: id }) })
+    batch.assertions.push(storedAssertion(id, assertion, bound ? id : undefined))
   }
 }
 
@@ -1050,7 +1052,9 @@ async function collectPass(
       replaySession.finish()
       const callback = withReplyFailureEvidence(
         probe.id,
-        JSON.parse(JSON.stringify(replayedCallback)) as ProbeCallbackResult,
+        JSON.parse(
+          JSON.stringify(withDecidingCalls(replayedCallback, pass?.callLog ? replaySession.locate : undefined)),
+        ) as ProbeCallbackResult,
         {
           producer: "headless",
           attempts: replyFailureAttempts(replyCaptures),
@@ -1290,7 +1294,9 @@ export async function collectBatch(
   first.rawReplies["collector.repeatPasses"] = JSON.stringify({
     second: second.rawReplies,
     third: third.rawReplies,
-    secondAssertions: second.assertions,
+    // The copies lose their deciding calls: here `<id>` would name the first pass's log, whose ids mean other calls.
+    // The third pass keeps no log, so its checks never had any.
+    secondAssertions: second.assertions.map(({ decidingCalls: _calls, ...assertion }) => assertion),
     thirdAssertions: third.assertions,
   })
   const repeatedAssertionOffset = first.assertions.length

@@ -29,8 +29,10 @@
  * measurement in this run. The collector must prove registration: an offset crop can compare only
  * part of a glyph and still pass a witness, so symmetry alone does not establish the right pixels.
  */
+import { DECIDED_ON } from "./deciding-calls.ts"
 import { sourceNow } from "./source-clock.ts"
 import type {
+  DecidedOn,
   CaptureCells,
   AssertionType,
   CapturePixelGeometry,
@@ -2384,7 +2386,8 @@ export interface SameRunCapture {
   geometrySource: PixelGeometrySource
   stability: unknown
   frames: ObservationFrame[]
-  measured: Array<{ name: string; capture: RegionCapture }>
+  /** Each phase's picture, with the exact text that painted it. */
+  measured: Array<{ name: string; capture: RegionCapture; sent: string }>
 }
 
 /**
@@ -2452,7 +2455,8 @@ export async function captureSameRunPhases(
       .slice(0, 24)
     for (const [index, phase] of phases.entries()) {
       const label = `${id}: ${phase.name}`
-      ctx.write(`\x1b[0m\x1b[2J\x1b[3;3H${phase.sequence}${phase.sample}\x1b[0m\x1b[2;1H\x1b[1;1H `)
+      const sent = `\x1b[0m\x1b[2J\x1b[3;3H${phase.sequence}${phase.sample}\x1b[0m\x1b[2;1H\x1b[1;1H `
+      ctx.write(sent)
       const baseline = await read({ role: "control", label: `${label} — baseline`, region: witnessCell, pixelGeometry })
       const options = {
         read,
@@ -2488,7 +2492,7 @@ export async function captureSameRunPhases(
       const capture = await read({ role: roleOf(phase), label, region, pixelGeometry })
       if (!capture.regionRectangle) throw new Error(`${label}: pixel capture omitted the measured sample rectangle`)
       frames.push(capture.frame)
-      measured.push({ name: phase.name, capture })
+      measured.push({ name: phase.name, capture, sent })
     }
     const compared: ComparedCrop[] = measured.map(({ name, capture }) => ({
       role: name,
@@ -2809,6 +2813,8 @@ export async function captureRegionReadbackDecision(
   let targetScreenshotRef: string | undefined
   let cursorAfterEdit: { row: number; col: number } | null | undefined
   const digests: string[] = []
+  // Each digest's own picture and the exact text its step sent, in lockstep with it: what a verdict on it was read from.
+  const readings: DecidedOn[] = []
   // Each digest's own crop rectangle, pushed in lockstep with it: two digests mean the same cells
   // only when their rectangles match (29580).
   const cropRectangles: Array<CaptureRectangle | undefined> = []
@@ -2960,6 +2966,7 @@ export async function captureRegionReadbackDecision(
         pixelGeometry: pixelGeometry,
       })
       digests.push(measured.regionDigest)
+      readings.push({ sent: stepWrites, read: measured.frame })
       cropRectangles.push(measured.regionRectangle)
       // The band reader reads exact colours out of `rendering.rgb`; a replayed frame supplies them from the
       // retained PNG it names (#39295).
@@ -3111,6 +3118,7 @@ export async function captureRegionReadbackDecision(
                     : `${id}: reset returns the crop to the independently separated expected subset ${expected}, after qualified subsets, restores and ${savedRendition.control.label}`
                 }${reduced ? `; ${reduced}` : ""}`,
                 observed: measured.regionDigest,
+                [DECIDED_ON]: { sent: stepWrites, read: measured.frame },
               },
             ],
           }
@@ -3124,6 +3132,7 @@ export async function captureRegionReadbackDecision(
     const seed = digests[0]
     const after = digests[1]
     const expected = digests[2]
+    const [, afterReading, expectedReading] = readings
     const ignored = spec.ignored === undefined ? undefined : digests[3]
     const referenceIndex = spec.ignored === undefined ? 3 : 4
     const setupReference = spec.setupReference === undefined ? undefined : digests[referenceIndex]
@@ -3274,6 +3283,7 @@ export async function captureRegionReadbackDecision(
             kind: "negative",
             expected: `${id}: the terminal paints SGR ${sequence} as something other than ${attribute} on the seed`,
             observed: expected,
+            ...(afterReading && { [DECIDED_ON]: afterReading }),
           },
         ],
       }
@@ -3313,6 +3323,7 @@ export async function captureRegionReadbackDecision(
               observed: expected,
               note: reason,
               witness,
+              ...(expectedReading && { [DECIDED_ON]: expectedReading }),
             },
           ],
         }
@@ -3388,6 +3399,7 @@ export async function captureRegionReadbackDecision(
               kind: "negative",
               expected: `${id}: cell-aligned region ${JSON.stringify(spec.region)} equals the same-run expected frame after ${JSON.stringify(spec.edit)}`,
               observed: `${after}, equal to the alternative paint "${alternative.label}"`,
+              ...(afterReading && { [DECIDED_ON]: afterReading }),
             },
           ],
         })
@@ -3439,6 +3451,7 @@ export async function captureRegionReadbackDecision(
               kind: pass ? "positive" : "negative",
               expected: `${id}: the underline band (crop rows ${band.rows.join(",")}) of cell-aligned region ${JSON.stringify(spec.region)} is exactly the same-run expected frame's ${band.expectedColour} after ${JSON.stringify(spec.edit)}`,
               observed: `band ${band.afterColour} (seed ${band.seedColour}); region ${after}`,
+              ...(afterReading && { [DECIDED_ON]: afterReading }),
             },
           ],
         })
@@ -3472,6 +3485,7 @@ export async function captureRegionReadbackDecision(
               kind: "negative",
               expected: `${id}: cell-aligned region ${JSON.stringify(spec.region)} equals the same-run expected frame's geometry and background after ${JSON.stringify(spec.edit)}, in the frame's own ink colour`,
               observed: `${after} at ink ${renderings[1]?.inkColour ?? "unrecorded"} (expected ink ${renderings[2]?.inkColour ?? "unrecorded"}; ink pixels ${renderings[1]?.inkCount ?? 0} vs ${renderings[2]?.inkCount ?? 0}, contrast ${renderings[1]?.contrast ?? 0} vs ${renderings[2]?.contrast ?? 0} of 255)`,
+              ...(afterReading && { [DECIDED_ON]: afterReading }),
             },
           ],
         })
@@ -3548,6 +3562,7 @@ export async function captureRegionReadbackDecision(
           kind: supported ? "positive" : "negative",
           expected: `${id}${discriminator ? ` (${discriminator.signal}, expected ${discriminator.expected})` : ""}: cell-aligned region ${JSON.stringify(spec.region)} equals the same-run expected frame after ${JSON.stringify(spec.edit)}, behind a paint witness in cell ${spec.sentinel.row},${spec.sentinel.col}`,
           observed: after,
+          ...(afterReading && { [DECIDED_ON]: afterReading }),
         },
       ],
     }

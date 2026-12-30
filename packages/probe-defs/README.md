@@ -35,7 +35,7 @@ is a separate change to that model.
 | Probe source   | The source of answers, either a live subject or a retained trace. Schema 4 trace references bind the artifact to its capture run, suite and source revision.                                                 |
 | Probe trace    | The ordered record of a probe's captured calls and observations, with references to other evidence. Replayable calls use the canonical log. The run can also retain private or live-only apparatus evidence. |
 | Test           | One required condition with its status and assertion references. Callbacks provide `ProbeTestInput` and the record stores `ProbeTestResult`.                                                                 |
-| Assertion      | An expected-versus-observed comparison. `ProbeAssertion` records polarity separately from its observation type.                                                                                              |
+| Assertion      | An expected-versus-observed comparison. `ProbeAssertion` records polarity separately from its observation type. `decidingCalls` names the calls it was decided on.                                           |
 | Probe result   | The result of one probe on one subject. The callback returns `ProbeCallbackResult` and the run stores `ProbeResult`.                                                                                         |
 | Feature result | The result selected across eligible evidence for a feature and context. Release scope and placement determine where it may appear.                                                                           |
 
@@ -102,6 +102,25 @@ replay. The replay reader validates artifact bindings and passes the observation
 through the callback and the shared grader. A capture can retain private feeds or
 apparatus data outside the publishable log. Those inputs remain separately bound to the
 run, and an offline comparison names any missing evidence.
+
+`ProbeAssertion.decidingCalls` names the two calls in that log a check was decided on:
+`sent` sent the command and `read` read its effect. One call that did both stands there
+twice. [`callLogKey`](src/deciding-calls.ts) finds the log from the check's `rawReplyRef`,
+because a repeat counts its calls from 0 again.
+
+No test types a number. The code that writes a verdict wraps it in
+`decidedOn({ sent, read }, result)`: the exact text it sent, and the value or object a
+context call returned to it. Leave `sent` out when the reading call asked its own question.
+The collector finds both calls in the replayed log, an object by identity and never by its
+contents. What the verdict compared stands under the symbol `DECIDED_ON`, so no JSON text of
+a result holds it. A grid is many calls, and its last one stands for it. A check decided on
+several separate readings hands nothing over; `decidedOn(undefined, result)` takes off what a
+shared grader handed over for one of them.
+
+When the log does not settle which calls decided, the check has no `decidingCalls` and a
+reader names no step. Runs collected before the field stay without it, and so does an
+offline replay of them. The run reader stops on a number the log does not hold, on a reading
+before its command, and on a check whose `rawReplyRef` leads to no log.
 
 Collection stores raw replies as inline strings.
 [Corpus placement](../admin/corpus-placement.ts) may externalize a large reply's JSON
