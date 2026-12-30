@@ -24,6 +24,7 @@ import {
 } from "./clipboard-config.ts"
 import { readScreenScrollback, resetScreenScrollback } from "./linux-screen-text.ts"
 import { readPaneMarks } from "./pane-shell-marks.ts"
+import { readHerdrOutput } from "./herdr-output.ts"
 import { mappedLibX11, readSelectionTaker, selectionOwnerIo, type SelectionTakerRead } from "./linux-selection-owner.ts"
 import { WEZTERM_LINUX_CLIPBOARD_READ_DEFAULTS } from "./wezterm-linux-reviewed.ts"
 
@@ -753,6 +754,7 @@ export async function readOwnedPaneMarks(
   featureId: string,
   write: (text: string) => void,
   privateWrite: (text: string) => Promise<void>,
+  paneWindow?: Pick<TermProbeSource, "readSystemSize" | "input">,
 ): Promise<AppSemanticReading> {
   const mux = proof.mux
   if (mux !== "zellij" && mux !== "herdr") throw new Error("Mark reader lost its owned session")
@@ -770,12 +772,7 @@ export async function readOwnedPaneMarks(
   }
   if (mux === "herdr") {
     let id: string | undefined
-    return readPaneMarks({
-      mux,
-      featureId,
-      write,
-      privateWrite,
-      runId: proof.launchRunId,
+    const reader = {
       async pane() {
         const pane = herdrPane(await action("list"))
         if (typeof pane.pane_id !== "string" || !pane.pane_id) throw new Error("Owned herdr pane has no id")
@@ -789,7 +786,15 @@ export async function readOwnedPaneMarks(
           throw new Error("Herdr did not return the whole visible text of its owned pane")
         return read.text
       },
-    })
+    }
+    if (featureId === "extensions.osc133-c" || featureId === "extensions.osc633-c") {
+      const resize = paneWindow?.input?.resizeWindow
+      const size = paneWindow?.readSystemSize
+      if (!resize || !size) return { status: "unavailable", reason: "The owned pane has no resize control" }
+      await reader.pane()
+      return readHerdrOutput({ featureId, runId: proof.launchRunId, write, visible: reader.history, size, resize })
+    }
+    return readPaneMarks({ mux, featureId, write, privateWrite, runId: proof.launchRunId, ...reader })
   }
   return readPaneMarks({
     mux,

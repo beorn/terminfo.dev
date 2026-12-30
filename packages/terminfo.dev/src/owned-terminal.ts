@@ -420,6 +420,7 @@ export interface OwnedTerminal {
     featureId: string,
     write: (text: string) => void,
     recordCapture: (captured: unknown) => void,
+    paneWindow?: Pick<TermProbeSource, "readSystemSize" | "input">,
   ) => ReturnType<NonNullable<TermProbeSource["readAppSemanticState"]>>
   /** When present, only these rows consume this owner's reader; other rows retain their term callbacks. */
   readonly appSemanticStateFeatures?: ReadonlySet<string>
@@ -3114,7 +3115,12 @@ export async function createOwnedTerminal(options: {
       ...((linux ||
         (ownedAppId === "wezterm" && (binding.platform === "linux" || binding.platform === "darwin")) ||
         ((ownedAppId === "ghostty" || ownedAppId === "cmux") && binding.platform === "darwin")) && {
-        async readAppSemanticState(featureId: string, write: (text: string) => void) {
+        async readAppSemanticState(
+          featureId: string,
+          write: (text: string) => void,
+          _capture: (captured: unknown) => void,
+          paneWindow?: Pick<TermProbeSource, "readSystemSize" | "input">,
+        ) {
           if (!verifiedTerminalOwners.has(owner)) {
             return { status: "invalid" as const, reason: "App semantic read has no live owned terminal" }
           }
@@ -3125,7 +3131,10 @@ export async function createOwnedTerminal(options: {
             ((muxAttachmentProof.mux === "zellij" &&
               (ITERM_PROMPT_FEATURES.has(featureId) || featureId === "extensions.osc7-cwd")) ||
               (muxAttachmentProof.mux === "herdr" &&
-                (featureId === "extensions.osc7-cwd" || featureId === "extensions.osc633-p")))
+                (featureId === "extensions.osc7-cwd" ||
+                  featureId === "extensions.osc633-p" ||
+                  featureId === "extensions.osc133-c" ||
+                  featureId === "extensions.osc633-c")))
           ) {
             await owner.readGeometry()
             return readOwnedPaneMarks(
@@ -3134,9 +3143,11 @@ export async function createOwnedTerminal(options: {
               featureId,
               write,
               gatedPrivateWrite(async () => {
-                if (!verifiedTerminalOwners.has(owner) || !clipboard) throw new Error("Pane ownership is no longer live")
+                if (!verifiedTerminalOwners.has(owner) || !clipboard)
+                  throw new Error("Pane ownership is no longer live")
                 await clipboard.assertOwned()
               }, out),
+              paneWindow,
             )
           }
           // 34905: cmux 0.65.2 on macOS reads cwd through its owned control-socket workspace.current current_directory.
