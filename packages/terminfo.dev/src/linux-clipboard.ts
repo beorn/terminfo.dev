@@ -1561,6 +1561,18 @@ export async function createLinuxClipboardAdapter(
     assertLiveExecutable(receipt.terminal.pid, executable)
     const argv = readFileSync(`/proc/${receipt.terminal.pid}/cmdline`, "utf8").split("\0").filter(Boolean)
     assertClipboardProfile(app, receipt.profile, argv)
+    if (app === "kitty") {
+      const boundary = argv.indexOf("bun")
+      const options = boundary < 0 ? argv : argv.slice(0, boundary)
+      const controls = options.filter((arg) => arg.startsWith("scrollbar="))
+      const recorded = / -o scrollbar=never(?: |$)/.test(receipt.config.split(" bun ", 1)[0]!)
+      if (
+        controls.length !== (recorded ? 1 : 0) ||
+        (recorded && !options.some((arg, i) => arg === "scrollbar=never" && options[i - 1] === "-o"))
+      ) {
+        throw new Error("Kitty scrollbar setting differs from the recorded launch")
+      }
+    }
     if (
       app === "ghostty" &&
       receipt.config.split(" ").includes("--scrollbar=never") !== argv.includes("--scrollbar=never")

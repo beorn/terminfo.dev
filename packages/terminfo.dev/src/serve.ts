@@ -50,6 +50,7 @@ import {
   type InputFixture,
   type ViewportScroll,
   LINUX_GHOSTTY_1_4_VIEWPORT_ROUTE,
+  LINUX_KITTY_HOLD_ROUTE,
 } from "@terminfo/probe-defs"
 import { CLIPBOARD_READ_ALLOWED_KEY, clipboardConfigAgrees, parseXtermReadAllowedReply } from "./clipboard-config.ts"
 import { readThroughSentinel, SentinelPaintWiderThanCell } from "./sentinel-read.ts"
@@ -2084,6 +2085,14 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
         // XTEST adapter installed above is what it presses. A run whose adapter was not installed keeps the route and
         // names the missing apparatus on every press instead of dropping back to no pane read.
         const viewportKeys = ownedTerminal.viewportKeys
+        if (
+          viewportKeys?.route === LINUX_KITTY_HOLD_ROUTE &&
+          (JSON.stringify(selectedIds) !== process.env.TERMINFO_PROBE_IDS ||
+            selectedIds.length !== 1 ||
+            selectedIds[0] !== "scrollback.viewport-hold-output")
+        ) {
+          throw new Error("The hidden-scrollbar Kitty window can only measure held output")
+        }
         if (
           viewportKeys?.route === LINUX_GHOSTTY_1_4_VIEWPORT_ROUTE &&
           JSON.stringify(selectedIds) !== process.env.TERMINFO_PROBE_IDS

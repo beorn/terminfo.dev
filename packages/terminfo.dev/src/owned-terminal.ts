@@ -830,7 +830,11 @@ export function linuxViewportKeys(subject: {
   if (subject.appId === "xterm" && XTERM_VIEWPORT_KEY_VERSIONS.includes(subject.targetVersion ?? "")) {
     return { viewportKeys: { route: XTERM_411_VIEWPORT_ROUTE, keys: XTERM_411_VIEWPORT_KEYS } }
   }
-  if (subject.appId === "kitty" && subject.targetVersion === "0.51.1") {
+  if (
+    subject.appId === "kitty" &&
+    subject.targetVersion === "0.51.1" &&
+    / -o scrollbar=never(?: |$)/.test(subject.launchConfig?.split(" bun ", 1)[0] ?? "")
+  ) {
     return {
       viewportKeys: {
         route: LINUX_KITTY_HOLD_ROUTE,
