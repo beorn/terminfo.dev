@@ -33,6 +33,9 @@ function libraryWheel(bytes: (string | null)[], switches = true) {
     },
   })
   expect(screen).toBe(0)
+  if (result.observation?.outcome === "supported" || result.observation?.outcome === "unsupported") {
+    expect(result.assertions?.[0]?.action).toBe("alt-scroll-1007:4")
+  }
   return result.observation?.outcome
 }
 test("a library must accept the wheel and switch screens before its arrow bytes count", () => {

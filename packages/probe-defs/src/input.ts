@@ -11,6 +11,9 @@ import type {
 import {
   HEADLESS_OBSERVABLE_REVIEW,
   activeScreenRow,
+  auditedAdapterSources,
+  auditedKittyIdentity,
+  auditedLibvtermR1Sources,
   headlessDecrpmArm,
   declaredUntestableResult,
   decrpmResult,
@@ -1341,20 +1344,47 @@ export function libraryAltScroll1007(ctx: LibProbeSource): ProbeCallbackResult {
   const observed = { main, ...trial, restored, mode: stored.response }
   const { control, reset, set, again } = trial
   if (control !== "\x1b[<64;5;3M") return notTestedResult("The wheel control did not report row 3, column 5", observed)
+  const identity = ctx.runtimeIdentity
+  const quiet = reset === null && set === null && again === null
   if (main !== "M" || trial.alternate !== "A" || restored !== "M") {
+    if (
+      quiet &&
+      main === "M" &&
+      trial.entered === "M" &&
+      trial.alternate === "A" &&
+      restored === "A" &&
+      ctx.backendName === "libvterm" &&
+      identity?.engineVersion === "0.3.3" &&
+      auditedLibvtermR1Sources(identity)
+    ) {
+      return declaredUntestableResult(
+        "Untestable (no setup): the wheel report worked, but both writes went to one screen. The app must enable libvterm’s alternate screen first.",
+        observed,
+      )
+    }
     return notTestedResult("The alternate screen did not preserve the main screen marker", observed)
   }
   const expected = "The wheel sends up arrows only when mode 1007 is on in the alternate screen"
   if (set && /^(?:\x1b\[A|\x1bOA)+$/.test(set)) {
-    if (!reset && !again) return parserStateResult(true, expected, observed, undefined, undefined, "input_bytes")
-    if (reset === set && again === set)
-      return parserStateResult(
-        false,
-        expected,
+    if (!reset && !again) return interactionResult("alt-scroll-1007:4", expected, observed)
+    if (reset === set && again === set) return unsupportedInteraction("alt-scroll-1007:4", expected, observed)
+  }
+  // A mouse-report encoder cannot exercise the app's wheel handler. Require the control, both buffers
+  // and all three calls above before attributing that boundary to a reviewed library.
+  if (quiet && trial.entered !== "M") {
+    if (
+      ctx.backendName === "xtermjs" &&
+      identity?.engineVersion === "6.0.0" &&
+      auditedAdapterSources(identity, "xtermjsR0151")
+    )
+      return declaredUntestableResult(
+        "The headless xterm.js package sends mouse reports. With tracking off the app handles the wheel and would have to send arrow keys.",
         observed,
-        "The wheel sent the same arrows with mode 1007 off, on and off again",
-        undefined,
-        "input_bytes",
+      )
+    if (ctx.backendName === "kitty" && identity?.engineVersion === "0.51.1" && auditedKittyIdentity(identity))
+      return declaredUntestableResult(
+        "Kitty’s screen library sends mouse reports. The app handles the wheel when mouse tracking is off.",
+        observed,
       )
   }
   return notTestedResult("The wheel did not show a repeatable switch to up arrows", observed)
