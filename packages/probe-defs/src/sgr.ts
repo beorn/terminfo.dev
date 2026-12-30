@@ -1721,9 +1721,11 @@ const sgrProbeDefinitions: ProbeDefinition[] = [
       attributePixelCapture("sgr.underline.dashed", underlineDashedPixels, [
         inverseReference,
         singleUnderlineReference,
+        { name: "dotted underline", sequence: "\x1b[4:4m" },
       ]),
     ),
-    // 34694 second fold: 32 captures, worst arm 40.8 s (Cursor); 40.8 x 1.20 = 48.9 rounds up to 60 s.
+    // The dotted reference adds five frames. Projecting the previous 40.8 s over 32 frames
+    // to 37 frames with 20% headroom still fits in 60 s.
     wallMs: 60_000,
   },
 

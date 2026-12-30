@@ -144,7 +144,8 @@ export function sgrPixelsOf(
   for (const [colour, count] of counts) {
     if (count < inkFloor) continue
     const distance = channelDistance(colour, background)
-    if (distance > furthest) {
+    // A coloured antialiasing edge may tie the actual ink on a single channel.
+    if (distance > furthest || (distance === furthest && count > (counts.get(ink) ?? 0))) {
       furthest = distance
       ink = colour
     }
@@ -433,8 +434,24 @@ export const boldPixels: SgrPixelPredicate = (reading) => {
   const inverse = drawnAsInverse(reading)
   if (inverse) return inverse
   const ink = ratio(target.inkCount, plain.inkCount)
-  if (sgrLines(target).length === 0 && ink >= 1.05) {
+  const noLine = sgrLines(target).length === 0
+  if (noLine && ink >= 1.05) {
     return { status: "supported", note: `ink is ${ink.toFixed(2)}x the plain sample, with no line or band added` }
+  }
+  // SGR 1 can raise intensity alone. Require the same glyphs and a visible rise in all
+  // three channels, so a change of hue or antialiasing alone is insufficient.
+  if (
+    noLine &&
+    plain.background === target.background &&
+    plain.width === target.width &&
+    plain.height === target.height &&
+    plain.inkCount > 0 &&
+    plain.strokeInkCount === target.strokeInkCount &&
+    plain.rows.every((count, row) => count === target.rows[row]) &&
+    plain.cellCentroids?.every((rows, cell) => rows.every((x, row) => x === target.cellCentroids?.[cell]?.[row])) &&
+    [0, 8, 16].every((shift) => ((target.ink >> shift) & 255) - ((plain.ink >> shift) & 255) > 12)
+  ) {
+    return { status: "supported", note: "brighter, not heavier: the same strokes have brighter ink" }
   }
   return { status: "probe-todo", note: `ink is ${ink.toFixed(2)}x plain: no thicker stroke or brighter ink measured` }
 }
@@ -682,6 +699,25 @@ export const underlineDashedPixels: SgrPixelPredicate = (reading) => {
       note: `one partial row below the glyphs with a regular dash period (${describePeriod(period)})`,
     }
   }
+  // A three-pixel mark can also be a dot. Resolve it only against the terminal's own
+  // shorter dots, drawn under the same sample in this capture.
+  if (period?.markMean === 3 && period.gapMean === 1 && period.markSpread === 0 && period.gapSpread === 0) {
+    const dotted = reading.reference("dotted underline")
+    const dots = dotted && markPeriod(dotted.pattern)
+    if (
+      dotted &&
+      dots &&
+      partialBelowGlyphs(dotted, plain).groups.length === 1 &&
+      dots.markMean <= 2 &&
+      dots.markSpread <= PERIOD_SPREAD_MAX &&
+      dots.gapSpread <= PERIOD_SPREAD_MAX
+    ) {
+      return {
+        status: "supported",
+        note: `dashes (${describePeriod(period)}) are longer than the same-run dots (${describePeriod(dots)})`,
+      }
+    }
+  }
   if (period !== null && dotShape(period)) {
     return { status: "probe-todo", note: `the pattern is a dot period (${describePeriod(period)}), not dashes` }
   }
@@ -808,7 +844,7 @@ export function attributePixelCapture(
           return result(run, id, "probe-todo", `${id}: handled control drew nothing; capture is blind`)
         }
         const frame = (name: string) => run.measured.find((entry) => entry.name === name)?.capture.frame
-        const measureGlyphs = predicate === italicPixels || predicate === faintPixels
+        const measureGlyphs = predicate === italicPixels || predicate === faintPixels || predicate === boldPixels
         const of = (name: string) => sgrPixelsOf(frame(name), sample.length, measureGlyphs)
         const plainPixels = of("plain")
         const targetPixels = of("target")

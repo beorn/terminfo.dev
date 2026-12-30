@@ -1,16 +1,19 @@
 /**
- * @failure A thinner font leaves faint at Probe TODO, a solid center hides a curly underline, or a weak first glyph hides italic slant.
+ * @failure Antialiasing, colour changes or a shared underline pattern can misidentify a style.
  * @level l1
- * @consumer SGR 2, 3 and 4:3 app and mux screenshot grades
+ * @consumer SGR app and mux screenshot grades
  * @testonly none
  */
 import { expect, test } from "vitest"
 import {
+  boldPixels,
   faintPixels,
+  inversePixels,
   italicPixels,
   sgrPixelsOf,
   underlineCropRowsBelow,
   underlineCurlyPixels,
+  underlineDashedPixels,
   underlineDoublePixels,
 } from "./sgr-attribute-pixels.ts"
 import type { PixelObservationFrame } from "./types.ts"
@@ -32,6 +35,49 @@ function pixelFrame(rows: readonly string[], intensity = 255, fringe = 0): Pixel
     rendering: { background: "#000000", inkColour: "#ffffff", contrast: 255, inkCount: 0, rgb },
   }
 }
+
+test("inverse reads the common ink when a coloured edge is just as far from the background", () => {
+  const sample = pixelFrame(["21100000", "00100000"], 204)
+  sample.rendering!.rgb!.set([118, 177, 204])
+  const plain = sgrPixelsOf(sample, 2)!
+  const target = sgrPixelsOf(pixelFrame(["00011111", "11011111"], 204), 2)!
+  const verdict = inversePixels({ plain, target, unchanged: false, sameAs: () => false, reference: () => null })
+  expect(verdict.status, verdict.note).toBe("supported")
+})
+
+test("bold can brighten the same strokes, but a colour fringe or a shifted glyph is inconclusive", () => {
+  const plain = sgrPixelsOf(pixelFrame(["011000", "010000"], 204), 1, true)!
+  const read = (row: string, intensity: number) =>
+    boldPixels({
+      plain,
+      target: sgrPixelsOf(pixelFrame([row, "010000"], intensity), 1, true)!,
+      unchanged: false,
+      sameAs: () => false,
+      reference: () => null,
+    })
+  expect(read("011000", 242)).toMatchObject({ status: "supported", note: expect.stringContaining("brighter") })
+  expect(read("011000", 205).status).toBe("probe-todo")
+  expect(read("001100", 242).status).toBe("probe-todo")
+})
+
+test("three pixels on and one off count as dashes only beside a distinct dotted underline", () => {
+  const line = (pattern: string) =>
+    sgrPixelsOf(pixelFrame(["01100000", "00100000", "00000000", pattern].map((row) => row.repeat(5))), 5)!
+  const plain = line("00000000")
+  const target = line("11101110")
+  const read = (dots?: string) =>
+    underlineDashedPixels({
+      plain,
+      target,
+      unchanged: false,
+      sameAs: () => false,
+      reference: (name) => (dots && name === "dotted underline" ? line(dots) : null),
+    }).status
+  expect(read("10101010")).toBe("supported")
+  expect(read("11101110")).toBe("probe-todo")
+  expect(read("00000000")).toBe("probe-todo")
+  expect(read()).toBe("probe-todo")
+})
 
 test.each([
   ["lighter glyphs in the same cells", "lighter", "supported"],
