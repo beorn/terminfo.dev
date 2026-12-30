@@ -255,6 +255,51 @@ it("hands the collector no prepared reason without a review", () => {
   }
 })
 
+// @failure iTerm2's clipboard question stays open for ever, or its reason reaches the write, another version or a real answer.
+// @consumer appSemanticDeclarations -> runProbeBatch canonical recorder.
+describe("iTerm2 3.7.10 asks before a program may read the clipboard", () => {
+  const iterm = { kind: "term" as const, id: "iterm2", version: "3.7.10", os: "macos" as const }
+  const ids = ["extensions.osc52-read", "extensions.osc52-clipboard"]
+  const sentence =
+    "Untestable (no setup): iTerm2 asks before a program may read the clipboard. Allowing it for good needs an administrator’s password, so our test can’t get past the question."
+
+  it("names the read and the round trip only, for this version on macOS only", () => {
+    expect(appSemanticDeclarations(iterm)).toEqual(Object.fromEntries(ids.map((id) => [id, sentence])))
+    expect(appSemanticDeclarations({ ...iterm, version: "3.7.9" })).toEqual({})
+    expect(appSemanticDeclarations({ ...iterm, os: "linux" })).toEqual({})
+  })
+
+  it.each(
+    ids.flatMap((id) => [
+      { id, answer: "no answer", status: "untestable" },
+      { id, answer: "the clipboard's text", status: "supported" },
+    ]),
+  )("$id with $answer is $status", async ({ id, answer, status }) => {
+    verifiedBatchFixture()
+    const probe = ALL_PROBES.find((candidate) => candidate.id === id)!
+    const original = { term: probe.term, termWrites: probe.termWrites, termNeedsDisposable: probe.termNeedsDisposable }
+    const reason = "OSC 52 c query timed out without a DA1 fence"
+    try {
+      probe.termWrites = "query"
+      probe.termNeedsDisposable = undefined
+      probe.term = async () =>
+        answer === "no answer"
+          ? { pass: false, note: reason, tests: [{ id: "criterion", status: "probe-todo", reason }] }
+          : { pass: true, response: "\x1b]52;c;dGVzdA==\x07" }
+      const batch = await runProbeBatch({
+        ids: [id],
+        subject: iterm,
+        appDeclarations: appSemanticDeclarations(iterm),
+        ownedTerminal: geometryOwner(measured(30, 100)),
+      })
+      const row = batch.results.find((result) => result.featureId === id)
+      expect(row).toMatchObject(status === "untestable" ? { status, reason: sentence } : { status })
+    } finally {
+      Object.assign(probe, original)
+    }
+  })
+})
+
 // @failure An owned pointer route missing from this run reads as a decided App property.
 it.each([
   ["wezterm", "20240203-110809-5046fc22"],
