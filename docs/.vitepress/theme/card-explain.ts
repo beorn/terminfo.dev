@@ -148,6 +148,7 @@ const OSC_NAMES: Readonly<Record<string, string | readonly [string, string]>> = 
   "888": "Send an unknown command, to compare",
   "7110": "Send an unknown command, to compare",
   "7207": "Send an unknown command, to compare",
+  "7999": "Send an unknown command, to compare",
   "9999": "Send an unknown command, to compare",
   "99999": "Send an unknown command, to compare",
 }
@@ -672,6 +673,16 @@ export function testedMethodOf(
   }
   return methodWord(type)
 }
+
+/**
+ * A title that belongs to the test, not to what it tests: a numbered one between two shell marks, which says that the
+ * mark was read, and the start command that a multiplexer had as its title before, put back at the end.
+ */
+const isOwnTitle = (raw: string): boolean =>
+  /^\x1b\]2;(?:[0-9a-f]{8}-\d+|\/nix\/store\/[^\x07\x1b]*)(?:\x07|\x1b\\)$/u.test(raw)
+
+/** A multiplexer's title is read from its own list of panes, never from the window around it. */
+const titleOf = (kind: string | undefined): string => (kind === "mux" ? "Pane title" : "Window title")
 
 function isCollectorScaffoldingWrite(raw: string): boolean {
   if (
@@ -2263,7 +2274,7 @@ function untestableCauseExplanation(
     case "no-dbus-session":
       return "The test machine had no notification service, so nothing could arrive."
     case "mux-no-forwarding":
-      return "With default settings, the multiplexer doesn’t pass our command to the terminal around it."
+      return "Our test couldn’t see whether the multiplexer passes our command to the terminal around it."
     case "mux-no-icon":
       return "The multiplexer keeps no icon label apart from the window title, so there’s nothing to read."
     case "renderer-ligatures-only":
@@ -5621,6 +5632,7 @@ function buildCardModelInner(input: BuildCardInput, partWords: ReturnType<typeof
       if (!da1Feature && isDa1Fence(cmd.raw)) continue
       flatIdx++
       if (hasAppLogPlumbing && isAppLogCalibrationCmd(cmd.raw, featureId)) continue
+      if (isOwnTitle(cmd.raw)) continue
       const underTest = (!cmd.isText && isUnderTest(cmd.raw)) || (!isQuery && isTextUnderTest(cmd))
       // A cursor placement right before the command under test is where that command acts: keep it as setup.
       const placesUnderTest =
@@ -6261,7 +6273,7 @@ function buildCardModelInner(input: BuildCardInput, partWords: ReturnType<typeof
   } else if (assertionType === "notification") {
     received = status === "supported" ? { words: "a notification arrived" } : { words: "none", nothingArrived: true }
   } else if (featureId === "extensions.osc2-title" || featureId === "extensions.osc7-cwd") {
-    const label = featureId === "extensions.osc2-title" ? "Window title" : "Working folder"
+    const label = featureId === "extensions.osc2-title" ? titleOf(input.subjectKind) : "Working folder"
     const unit = featureId === "extensions.osc2-title" ? "test titles" : "test paths"
     const matched = /(\d+)\s+of\s+(\d+)\s+readings matched/i.exec(traceEvidence?.[0] ?? "")
     received = {
@@ -6289,8 +6301,8 @@ function buildCardModelInner(input: BuildCardInput, partWords: ReturnType<typeof
           : cleanEv
             ? capitalizeFirst(cleanEv)
             : status === "supported"
-              ? "Window title updated to test text"
-              : "Window title stayed unchanged",
+              ? `${titleOf(input.subjectKind)} updated to test text`
+              : `${titleOf(input.subjectKind)} stayed unchanged`,
     }
   } else {
     received = {
@@ -7354,6 +7366,45 @@ export function decsaceNamesItsFailure(
           : "The style changes only in the chosen area",
     },
     received: { ...(model.received as NonNullable<CardModel["received"]>), words },
+    verdict: { tone: "no", text: `${words}.` },
+    closing: `${words}.`,
+  }
+}
+
+/**
+ * The wheel test turns the wheel once with mouse reports on, to show that it arrives, and then with mode 1007 off, on
+ * and off again. When only the plain key after the turn came back with the mode on, the wheel sent nothing: the card
+ * says that, not the report from the comparison (tmux 3.8a, #34529). Arrow keys each time: the fault is that they come
+ * with the mode off too, not which arrow code came (Warp, WezTerm).
+ */
+export function wheelSaysWhatItSent(
+  model: CardModel,
+  featureId: string | undefined,
+  events: readonly TraceEvent[] | undefined,
+): CardModel {
+  if (featureId !== "modes.alt-scroll-1007" || model.verdict?.tone !== "no" || !model.received || !events) return model
+  const [arrives, ...turns] = events.filter((event) => event.kind === "query" && event.sequence === "")
+  if (!arrives?.match?.[0]?.startsWith("\x1b[<64;")) return model
+  if (turns.length !== 3) return model
+  if (turns.every((turn) => /^\x1b[[O]A/.test(turn.match?.[0] ?? ""))) {
+    const words = "The wheel sends arrow keys, with mode 1007 on or off"
+    return {
+      ...model,
+      received: { ...model.received, words },
+      verdict: { tone: "no", text: `${words}.` },
+      closing: `${words}.`,
+    }
+  }
+  if (turns.some((turn) => turn.match?.[0] !== "a")) return model
+  const words = "The wheel sends nothing, with mode 1007 on or off"
+  return {
+    ...model,
+    received: { words, codeMuted: "nothing", nothingArrived: true },
+    readouts: model.readouts.map((row) => {
+      if (row.label !== "Terminal sent") return row
+      const { fullCode: _fullCode, ...plain } = row
+      return { ...plain, text: "Nothing arrived", code: "", codeMuted: "nothing" }
+    }),
     verdict: { tone: "no", text: `${words}.` },
     closing: `${words}.`,
   }
@@ -8856,11 +8907,17 @@ const firstAfterText: TestedStep = (steps, same, from) => {
   return text > from ? steps.findIndex((step, i) => i > text && same(step)) : -1
 }
 const firstAfterComparison: TestedStep = (steps, same, from) => {
-  const compared = steps.findIndex((step) => step.words === "Send an unknown mark, to compare")
+  const compared = steps.findIndex((step) => /^Send an unknown (?:mark|command), to compare$/.test(step.words))
   const mark = (step?: CardStepRow) => step?.code?.slice(0, "ESC ]133;A".length)
   return compared > from
     ? steps.findIndex((step, i) => i > compared && same(step) && mark(step) === mark(steps[from]))
     : -1
+}
+/** Every round ends its command with code 0; the one the test looks for ends with 17. */
+const endedWith17: TestedStep = (steps, same, from) => {
+  const mark = steps[from]!.code.slice(0, "ESC ]133;D".length)
+  const ended = steps.findIndex((step) => same(step) && step.code === `${mark};17 BEL`)
+  return ended >= 0 ? ended : firstAfterComparison(steps, same, from)
 }
 const firstAfterStyle: TestedStep = (steps, same) => {
   const style = steps.findLastIndex((step) => step.words.startsWith("Set style"))
@@ -8882,7 +8939,8 @@ const TESTED_STEP: Readonly<Record<string, TestedStep>> = {
   "extensions.osc133-a": firstAfterComparison,
   "extensions.osc133-b": firstAfterComparison,
   "extensions.osc133-c": firstAfterComparison,
-  "extensions.osc133-d": firstAfterComparison,
+  "extensions.osc133-d": endedWith17,
+  "extensions.osc633-d": endedWith17,
   "extensions.osc8": (steps) => steps.findLastIndex((step) => step.words === "Start hyperlink"),
   // An app's test ends by clearing the bar; the last one with a number is the tested one.
   "extensions.osc9-progress": (steps) =>
@@ -9353,7 +9411,7 @@ export function runSentence(
   const who = side === "lib" ? "The library" : side === "mux" ? "The multiplexer" : "The terminal"
   const { code, fullCode, codeNote, differs, ...plain } = model.expected ?? { words: "" }
   const kept = { ...(code ? { code } : {}), ...(fullCode ? { fullCode } : {}), ...(codeNote ? { codeNote } : {}) }
-  const { value, ...seen } = model.received
+  const { value, codeMuted, ...seen } = model.received
   const own = tone === "ok" ? row.yes : typeof row.no === "function" ? row.no(seen.words) : row.no
   const said = (own ?? seen.words).replace("{who}", who)
   return {
@@ -9373,7 +9431,8 @@ export function runSentence(
     received: {
       ...seen,
       ...(value !== undefined && row.value !== false ? { value } : {}),
-      ...(row.receivedCode ? { code: row.receivedCode } : {}),
+      // A row that names the bytes that came replaces "nothing" (Zellij's keypad, #34529).
+      ...(row.receivedCode ? { code: row.receivedCode } : codeMuted ? { codeMuted } : {}),
       words: said,
     },
     verdict: { tone, text: `${said}.` },
@@ -9508,6 +9567,7 @@ export function buildCardModel(input: BuildCardInput): CardModel {
     (m) => reverseWrapNamesItsFailure(m, input.featureId, input.exchange?.assertions?.[0]?.observed),
     (m) => decsaceNamesItsFailure(m, input.featureId, input.exchange?.assertions?.[0]?.observed),
     (m) => altScrollNamesItsFailure(m, input.featureId, input.exchange?.assertions?.[0]?.observed),
+    (m) => wheelSaysWhatItSent(m, input.featureId, input.exchange?.events),
     (m) =>
       osc1IconNamesItsFailure(
         m,

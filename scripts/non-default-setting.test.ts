@@ -11,6 +11,7 @@ import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 import {
   filledSupportNote,
+  hiddenScrollbarNote,
   nonDefaultSettingQualifier,
   rowSettingQualifier,
   secondProfileNote,
@@ -201,13 +202,34 @@ describe("second profile wording", () => {
     expect(testedWithSentence("unsupported", undefined)).toBeUndefined()
   })
 
+  it("says when a run about the lines above the screen had the scrollbar hidden (#34529)", () => {
+    const note = "Measured with the scrollbar hidden."
+    const ghostty = "ghostty --window-padding-balance=false --scrollbar=never -e bun index.js test --serve"
+    for (const id of [
+      "scrollback.accumulate",
+      "scrollback.total-lines",
+      "scrollback.alt-screen",
+      "scrollback.viewport-hold-output",
+      "erase.screen.scrollback",
+      "extensions.osc720-scroll-up",
+    ]) {
+      expect(hiddenScrollbarNote(ghostty, id), id).toBe(note)
+      expect(hiddenScrollbarNote("kitty -o scrollbar=never bun index.js", id), id).toBe(note)
+      expect(hiddenScrollbarNote("ghostty --scrollbar=system -e bun", id), id).toBeUndefined()
+      expect(hiddenScrollbarNote(null, id), id).toBeUndefined()
+    }
+    // The same run's other rows have nothing to do with the bar.
+    expect(hiddenScrollbarNote(ghostty, "sgr.bold")).toBeUndefined()
+    expect(hiddenScrollbarNote(ghostty, "erase.screen.all")).toBeUndefined()
+  })
+
   it("the card prints the sentence under the name line, in the bold line's place and never beside it", () => {
     const card = readFileSync(join(import.meta.dirname, "..", "docs/.vitepress/theme/ResultEvidenceCell.vue"), "utf8")
     expect(card).toMatch(
       /<p v-if="profileNote" class="rc-profile">\{\{ secondProfileSentence\(profileNote\) \}\}<\/p>\s*<p v-else-if="testedWith" class="rc-tested">\{\{ testedWith \}\}<\/p>/,
     )
     expect(card).toContain("testedWithSentence(effectiveStatus.value, currentResult.value?.supplement)")
-    expect(card).toContain("conditionNote.value),")
+    expect(card).toMatch(/conditionNote\.value \?\?\s*hiddenScrollbarNote\(sourceRun\.value\?\.subject\.config,/)
     // The one function behind every green row's condition asks for a filled result's setting too (#45888).
     expect(card).toContain("supportNote({")
     expect(readFileSync(join(import.meta.dirname, "..", "docs/data/row-note.ts"), "utf8")).toContain(

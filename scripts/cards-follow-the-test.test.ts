@@ -221,6 +221,53 @@ describe("a card claims what its run compared", () => {
   })
 })
 
+/** Zellij 0.46.1's run, one round of two: each round ends every command with code 0 before the next one (#34529). */
+describe("a multiplexer's own record of the shell", () => {
+  const before = "\x1b]133;A\x07\x1b]2;08a533bb-1\x07$ \x1b]133;B\x07cmd\x1b]133;C\x07"
+  const round = (end: string) => [before, `\x1b]${end}\x07\x1b]2;08a533bb-2\x07`, "\x1b]133;D;0\x07\r\n"]
+  const shell = (featureId: string, declaredSequence: string, ends: readonly string[]) =>
+    card(featureId, "supported", [...ends.flatMap(round), "\x1b]2;/nix/store/abc-bun/bin/bun serve\x07"], {
+      subjectKind: "mux",
+      assertionType: "buffer_state",
+      hasPicture: false,
+      captures: undefined,
+      declaredSequence,
+      exchange: {
+        status: "supported",
+        evidence: [],
+        events: [...ends.flatMap(round), "\x1b]2;/nix/store/abc-bun/bin/bun serve\x07"].map((sequence) => ({
+          kind: "write",
+          sequence,
+        })),
+        assertions: [
+          { kind: "positive", expected: "App stores this row's semantic state; unknown command leaves it unchanged" },
+        ],
+      },
+    })
+  const marked = (model: { steps: readonly { code: string; result?: string }[] }) =>
+    model.steps.filter((step) => step.result).map((step) => step.code)
+
+  it("marks the exit code the test looks for, not the zero that ends each round", () => {
+    const d133 = shell("extensions.osc133-d", "OSC 133 ; D ST", ["7999;D;17", "633;D;17", "133;D;17"])
+    expect(marked(d133)).toEqual(["ESC ]133;D;17 BEL"])
+    const d633 = shell("extensions.osc633-d", "OSC 633 ; D ST", ["7999;D;17", "133;D;17", "633;D;17"])
+    expect(marked(d633)).toEqual(["ESC ]633;D;17 BEL"])
+    expect(d133.received?.words).toBe("Both commands are recorded as finished, with exit codes 17 and 23")
+  })
+
+  it("lists none of the test's own titles, and calls the made-up command unknown", () => {
+    const { steps } = shell("extensions.osc133-d", "OSC 133 ; D ST", ["7999;D;17", "133;D;17"])
+    expect(steps.map((step) => step.code).join()).not.toMatch(/\]2;/)
+    expect(steps.find((step) => step.code.includes("]7999;"))?.words).toBe("Send an unknown command, to compare")
+  })
+
+  // tmux's older run has the same stored condition, but one command and one exit code.
+  it("says two commands only where the run sent two", () => {
+    const old = shell("extensions.osc133-d", "OSC 133 ; D ST", ["133;Z", "133;D;17"])
+    expect(old.received?.words).not.toMatch(/Both|23/)
+  })
+})
+
 /** The box with Expected and Actual finds its step by the step's words, so a step can't be renamed alone. */
 describe("the result box finds its step", () => {
   it.each([

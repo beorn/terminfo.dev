@@ -208,6 +208,9 @@ describe("reopened cells (33164)", () => {
     expect(() => project([first], [silenceRow({ witnesses: [{ runId: "first", assertionIndex: 1 }] })])).toThrow(
       /cites first assertion 1, which is for sgr\.blink/,
     )
+    expect(() => project([first], [silenceRow({ graded: "untestable", witnesses: [{ runId: "first" }] })])).toThrow(
+      /cites first for untestable, but that run says unsupported/,
+    )
   })
 })
 
@@ -379,12 +382,46 @@ describe("loadReopenedCells", () => {
   // Two rows are new on Dec 30 (#45888, @cto b265a4eb): a mode answer we never tried, and a click the library leaves to its app.
   // Four rows are new the same day (#34529): the text style xterm.js always answers the same, there, in VS Code and in
   // Cursor, and our own code counted as WezTerm’s library’s.
-  // 75 = 2 multiplexer + 73 remeasured.
-  it("the committed file holds the 2 remaining multiplexer rows and 73 remeasured rows, all current (#34674 retired six tmux rows whose exit was met)", async () => {
+  // One row is new the same day (#34529): we printed the line already broken, so WezTerm couldn't join it again.
+  // Two rows are new the same day (#34529): a wheel report five lines off in Warp, and cmux's number pad, which our
+  // test asked without switching mode 1035 off.
+  // iTerm2’s pixel mouse row left the same day: a repaired run answers it.
+  // Fourteen rows are new the same day (#34529): Nos that rested only on "I don’t know this mode", and WezTerm’s old
+  // Yes for the cursor past the edge, which only asked for the position.
+  // Five more: smooth scrolling was a Yes only because the mode can be switched on and off.
+  // 96 = 2 multiplexer + 94 remeasured.
+  it("the committed file holds the 2 remaining multiplexer rows and 94 remeasured rows, all current (#34674 retired six tmux rows whose exit was met)", async () => {
     const content = join(import.meta.dirname, "..", "content")
     const { loadFeatures } = await import("@terminfo/catalog")
-    const rows = loadReopenedCells(content, loadFeatures(content))
-    expect(rows).toHaveLength(75)
+    const all = loadReopenedCells(content, loadFeatures(content))
+    const byRun = (row: ReopenedCell) => row.witnesses.every(({ assertionIndex }) => assertionIndex === undefined)
+    const [rows, unmeasured] = [all.filter((row) => !byRun(row)), all.filter(byRun)]
+    expect(rows).toHaveLength(96)
+    // #34529 (2026-12-30): 223 Untestable results no test decided: notes from the programs' source, or a test that couldn't see the effect.
+    expect(new Set(unmeasured.map((row) => `${row.graded}/${row.exit.kind}`))).toEqual(
+      new Set(["untestable/remeasured"]),
+    )
+    const perProgram: Record<string, number> = {}
+    for (const { id, os } of unmeasured) perProgram[`${id}/${os}`] = (perProgram[`${id}/${os}`] ?? 0) + 1
+    expect(perProgram).toEqual({
+      "alacritty/linux": 23,
+      "alacritty/macos": 23,
+      "cmux/macos": 16,
+      "com.microsoft.VSCode/macos": 8,
+      "cursor/macos": 3,
+      "ghostty/linux": 21,
+      "ghostty/macos": 15,
+      "kitty/linux": 8,
+      "terminal-app/macos": 12,
+      "warp/macos": 3,
+      "wezterm/linux": 8,
+      "wezterm/macos": 14,
+      "xterm/linux": 22,
+      "screen/linux": 29,
+      "tmux/linux": 14,
+      "herdr/linux": 2,
+      "zellij/linux": 2,
+    })
     // The set, not only the count: a wrong swap keeps the row count, one kind, one os and one reason, so the count
     // alone would stay green while the file names different cells (@dev/11 carve-out on the 34674 GO).
     expect(rows.map((row) => `${row.kind}/${row.id}/${row.os}/${row.featureId}`)).toEqual([
@@ -457,12 +494,33 @@ describe("loadReopenedCells", () => {
       "term/terminal-app/macos/cursor.reverse-wrap",
       "lib/kitty/linux/extensions.osc52-read",
       "lib/kitty/linux/extensions.osc52-clipboard",
-      "term/iterm2/macos/input.pixel-mouse",
       "lib/ghostty-native/linux/input.kitty-click-events",
       "lib/xtermjs/linux/device.decrqss",
       "lib/wezterm/linux/reset.method",
       "term/com.microsoft.VSCode/macos/device.decrqss",
       "term/cursor/macos/device.decrqss",
+      "term/wezterm/linux/extensions.reflow",
+      "term/warp/macos/input.xtest-wheel",
+      "term/cmux/macos/modes.application-keypad",
+      "mux/tmux/linux/modes.decsclm",
+      "term/alacritty/linux/modes.decsclm",
+      "term/alacritty/linux/modes.reverse-video",
+      "term/alacritty/linux/modes.synchronized-output",
+      "term/alacritty/macos/modes.decsclm",
+      "term/com.microsoft.VSCode/macos/modes.decsclm",
+      "term/conhost/windows/modes.decsclm",
+      "term/conhost/windows/modes.synchronized-output",
+      "term/cursor/macos/modes.decsclm",
+      "term/kitty/linux/modes.decsclm",
+      "term/wezterm/linux/cursor.cup-boundaries",
+      "term/wezterm/linux/modes.decsclm",
+      "term/wezterm/macos/modes.decsclm",
+      "term/xterm/linux/modes.synchronized-output",
+      "mux/herdr/linux/modes.decsclm",
+      "term/cmux/macos/modes.decsclm",
+      "term/ghostty/linux/modes.decsclm",
+      "term/ghostty/macos/modes.decsclm",
+      "term/xterm/linux/modes.decsclm",
     ])
     const criterion = rows.filter((row) => row.exit.kind === "criterion-text")
     expect(criterion).toHaveLength(2)
@@ -541,12 +599,33 @@ describe("loadReopenedCells", () => {
       "terminal-app/cursor.reverse-wrap",
       "kitty/extensions.osc52-read",
       "kitty/extensions.osc52-clipboard",
-      "iterm2/input.pixel-mouse",
       "ghostty-native/input.kitty-click-events",
       "xtermjs/device.decrqss",
       "wezterm/reset.method",
       "com.microsoft.VSCode/device.decrqss",
       "cursor/device.decrqss",
+      "wezterm/extensions.reflow",
+      "warp/input.xtest-wheel",
+      "cmux/modes.application-keypad",
+      "tmux/modes.decsclm",
+      "alacritty/modes.decsclm",
+      "alacritty/modes.reverse-video",
+      "alacritty/modes.synchronized-output",
+      "alacritty/modes.decsclm",
+      "com.microsoft.VSCode/modes.decsclm",
+      "conhost/modes.decsclm",
+      "conhost/modes.synchronized-output",
+      "cursor/modes.decsclm",
+      "kitty/modes.decsclm",
+      "wezterm/cursor.cup-boundaries",
+      "wezterm/modes.decsclm",
+      "wezterm/modes.decsclm",
+      "xterm/modes.synchronized-output",
+      "herdr/modes.decsclm",
+      "cmux/modes.decsclm",
+      "ghostty/modes.decsclm",
+      "ghostty/modes.decsclm",
+      "xterm/modes.decsclm",
     ])
     for (const row of rows) {
       expect(publicReopenedReason(row), cellLabel(row)).not.toMatch(/@|\b[0-9a-f]{7,}\b|#\d|\b\d{5}\b/)

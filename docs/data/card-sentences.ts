@@ -87,7 +87,8 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
   "editing.decsera": {
     expected: "In the area, only the protected “P” stays",
     yes: "Only the unprotected letters were erased.",
-    no: "All the text stays",
+    // Some erase nothing, others erase the protected letter too (iTerm2 3.6.11), so the words fit both (#34529).
+    no: "It doesn’t erase only the unprotected letters",
   },
   "extensions.osc66-text-sizing": {
     expected: "A double-size space takes two columns",
@@ -206,7 +207,8 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
   "erase.selective": {
     expected: "Only the protected “P” stays",
     yes: "Only the unprotected cells were erased.",
-    no: "All the text stays",
+    // Some erase nothing, others erase the protected letter too (iTerm2 3.6.11), so the words fit both (#34529).
+    no: "It doesn’t erase only the unprotected letters",
   },
   "modes.xtsave": {
     expected: "The saved mode is back",

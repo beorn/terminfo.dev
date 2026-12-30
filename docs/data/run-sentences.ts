@@ -356,6 +356,22 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     when: /Requested name refused/,
     no: "{who} refuses the question",
   },
+  // A multiplexer's title is read from its own list of panes, so these cards say nothing about the window around it.
+  {
+    test: "extensions.osc2-title",
+    kind: "mux",
+    check: /OSC 2 sets both exact requested titles/,
+    expected: "The pane takes each title we send",
+    yes: "The pane takes each title we send",
+  },
+  ...["device.xtwinops-22", "device.xtwinops-23"].map((test) => ({
+    test,
+    kind: "mux" as const,
+    check: /restores both controlled pushed titles/,
+    on: "ok" as const,
+    expected: "Both saved pane titles come back, one in each round",
+    yes: "Both saved pane titles come back, one in each round",
+  })),
   ...["device.xtwinops-22", "device.xtwinops-23"].map((test) => ({
     test,
     check: /restores both controlled pushed titles/,
@@ -471,6 +487,26 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     yes: "The library stores the message",
     value: false,
   },
+  // A multiplexer that records what each pane's shell is doing. Only the state was read, never a column. An older test
+  // has the same stored condition but ran one command only; this one compares with OSC 7999.
+  ...(
+    [
+      ["extensions.osc133-c", "Both commands are recorded as running"],
+      ["extensions.osc633-c", "Both commands are recorded as running"],
+      ["extensions.osc133-d", "Both commands are recorded as finished, with exit codes 17 and 23"],
+      ["extensions.osc633-d", "Both commands are recorded as finished, with exit codes 17 and 23"],
+      ["extensions.osc633-e", "Both command lines are recorded exactly as we sent them"],
+      ["extensions.semantic-prompts", "Both rounds are recorded: at the prompt, typing, running, finished"],
+      ["extensions.osc-633-vscode", "Both rounds are recorded: at the prompt, typing, running, finished"],
+    ] as const
+  ).map(([test, words]) => ({
+    test,
+    kind: "mux" as const,
+    check: /App stores this row's semantic state/,
+    sent: /^ESC \]7999;/,
+    expected: words,
+    yes: words,
+  })),
   {
     test: "extensions.osc-633-vscode",
     kind: "term",
@@ -832,6 +868,16 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     expected: "The test text is gone when we come back to the second screen",
     no: "The old text is still on the second screen when we come back",
     step: /^ESC \[ \?1047 h/,
+  },
+  {
+    test: "modes.application-keypad",
+    kind: "mux",
+    check: /^KP_Add followed by a yields \+a, SS3 k then a, \+a in numeric/,
+    on: "no",
+    expected: "The + key of the number pad sends its keypad code only while the mode is on",
+    expectedCode: "ESC O k",
+    no: "The + key always sends its keypad code. A program can’t switch that off",
+    receivedCode: "ESC O k",
   },
   {
     test: "modes.application-keypad",
