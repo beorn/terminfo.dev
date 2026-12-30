@@ -715,9 +715,11 @@ const kittyKeyDeliveryShape = (observed: string): boolean => {
   }
   if (!isRecord(parsed)) return false
   const keys = ["control", "flags", "key", "report"]
-  if (Object.keys(parsed).length !== keys.length) return false
+  // Since Dec 30 a run also stores how the key arrived before the setting, null when it didn't (#34529).
+  if (!Object.keys(parsed).every((key) => key === "before" || keys.includes(key))) return false
   return (
     keys.every((key) => key in parsed) &&
+    (parsed.before === undefined || parsed.before === null || typeof parsed.before === "string") &&
     typeof parsed.flags === "number" &&
     Number.isInteger(parsed.flags) &&
     typeof parsed.key === "string" &&
@@ -741,7 +743,7 @@ const csiUCommandShape = (observed: string): boolean => {
     return false
   }
   if (!isRecord(parsed)) return false
-  const keys = ["command", "key", "control", "report", "kittyReport", "other"]
+  const keys = ["command", "key", "control", "before", "report", "kittyReport", "other"]
   if (!Object.keys(parsed).every((key) => keys.includes(key))) return false
   if (typeof parsed.key !== "string" || typeof parsed.control !== "string") return false
   if (!(parsed.command === null || parsed.command === "Kitty's" || parsed.command === "xterm's")) return false
@@ -749,6 +751,7 @@ const csiUCommandShape = (observed: string): boolean => {
   if (!(parsed.kittyReport === undefined || parsed.kittyReport === null || typeof parsed.kittyReport === "string")) {
     return false
   }
+  if (!(parsed.before === undefined || parsed.before === null || typeof parsed.before === "string")) return false
   return parsed.other === undefined || typeof parsed.other === "string"
 }
 
