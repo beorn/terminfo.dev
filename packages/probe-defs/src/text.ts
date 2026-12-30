@@ -409,10 +409,17 @@ async function flagDrawing(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
     const split = (pair: typeof letters) => pair.after.left === pair.before.left && pair.after.right === blank.right
     if (!visiblePair(letters) || !split(letters) || !visiblePair(wide) || !cleared(wide))
       return open("Overwriting the second column did not distinguish two letters from a wide character")
-    if (!visiblePair(us) || !visiblePair(ua) || us.before.right === ua.before.right)
+    // Four columns, and both flags begin with the same picture: their shared first letter stands there by itself
+    // (classic Windows console, run 52824498125). The wide character took two columns on the same question. One flag
+    // drawn over four columns would begin differently for two countries, and stays open. The second column says nothing:
+    // there, the A of the UA flag reaches one pixel into it from the third.
+    const fourColumns =
+      [us, ua].every(({ cursor, before }) => cursor?.row === 2 && cursor.col === 7 && before.left !== blank.left) &&
+      us.before.left === ua.before.left
+    if (!fourColumns && (!visiblePair(us) || !visiblePair(ua) || us.before.right === ua.before.right))
       return open("Two distinct flag drawings spanning two columns were not visible")
     const joined = cleared(us) && cleared(ua) && us.before.left !== ua.before.left
-    const separate = split(us) && split(ua) && us.before.left === ua.before.left
+    const separate = fourColumns || (split(us) && split(ua) && us.before.left === ua.before.left)
     if (!joined && !separate) return open("The two flag drawings did not agree on a single or split character")
     const response = JSON.stringify(evidence)
     return {
