@@ -331,6 +331,40 @@ test.each([
   if (code === "666") expect(measure({ st: false }).observation?.outcome).toBeUndefined()
 })
 
+test.each([
+  ["editing.decsace", "2*x", "*2x"],
+  ["modes.decsscls", "9 p", " p"],
+])("ghostty-web's own report decides %s with any adapter that has one", (id, sequence, code) => {
+  const measure = (madeUp: boolean, boldApplies: boolean) =>
+    ALL_PROBES.find((entry) => entry.id === id)!.lib!({
+      ...reportingSource({ records: [{ ...recordsCsi(sequence), code: { kind: "csi", code } }], madeUp, boldApplies }),
+      backendName: "ghostty",
+      runtimeIdentity: {
+        kind: "js",
+        runtimeFormat: "wasm",
+        adapterVersion: "0.15.3",
+        termlessRevision: "d4705535c89decaec86a7c2c8f30f46d3e794c5e",
+        engineVersion: "0.4.0",
+        resolvedPath: "ghostty-web/dist/ghostty-web.js",
+        loadedBinary: {
+          path: "vendor/termless/vendor/ghostty-web/ghostty-vt.wasm",
+          sha256: "aaf8ce18ad92e98b1233d85b5f71043aceccf3abbc75dea07e1c704cd3ae690a",
+        },
+        integrity: {
+          kind: "source",
+          repository: "git@github.com:beorn/termless.git",
+          revision: "d4705535c89decaec86a7c2c8f30f46d3e794c5e",
+          treeOid: "5b2708cb4ee7b99b0a80c8970ec13c7ac673cbe4",
+          sharedTreeOid: null,
+          cleanTree: true,
+        },
+      },
+    })
+  expect(measure(true, true).observation?.outcome).toBe("unsupported")
+  expect(measure(false, true).observation?.outcome).not.toBe("unsupported")
+  expect(measure(true, false).observation?.outcome).not.toBe("unsupported")
+})
+
 test.each(["alacritty", "ghostty-native"])(
   "%s reports the exact OSC and a made-up one while the title control works",
   (backendName) => {

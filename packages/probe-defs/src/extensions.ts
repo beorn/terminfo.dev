@@ -13391,8 +13391,7 @@ export function withD2LibraryObservation(definition: ProbeDefinition): ProbeDefi
       const ghosttyCsiReport =
         ctx.backendName === "ghostty" &&
         (decsace || definition.id === "modes.decsscls") &&
-        hasAuditedOscInterfaceAbsence(ctx, "ghostty-web-d2") &&
-        auditedAdapterSources(identity, "ghosttyCsiNrg")
+        hasAuditedOscInterfaceAbsence(ctx, "ghostty-web-d2")
       const r1Report =
         ctx.backendName === "libvterm" &&
         hasAuditedOscInterfaceAbsence(ctx, "libvterm-r1") &&
