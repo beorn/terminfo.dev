@@ -277,13 +277,19 @@ function tabClearResult(
     }
   }
   const pass = after.row === 1 && after.col === cols
-  const failedClear = after.row === 1 && [1, 9, 17, 25].includes(after.col)
+  // A Tab that stays in column 1 found no stop at all: that is no old stop left standing.
+  const failedClear = after.row === 1 && [9, 17, 25].includes(after.col)
   return {
     pass,
     response,
     observation: {
       outcome: pass ? "supported" : failedClear ? "unsupported" : "inconclusive",
-      ...(pass || failedClear ? {} : { reason: "insufficient-evidence" as const }),
+      ...(pass || failedClear
+        ? {}
+        : {
+            reason: "insufficient-evidence" as const,
+            note: `After clearing all tab stops, Tab stopped at row ${after.row}, column ${after.col}: neither an old stop nor the right margin`,
+          }),
       assertionType,
     },
     ...(pass || failedClear

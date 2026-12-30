@@ -1,7 +1,8 @@
 /**
  * @failure A fenced silence (DA1 answered, nothing before it) is graded by each callback on its own instead of once by
  *   the row's declared rule, so a row's text and its grade drift apart; or the default rule stops producing today's
- *   Unsupported result; or a multiplexer silence that may have stopped at the hop is turned into Unsupported.
+ *   Unsupported result; or a multiplexer silence that may have stopped at the hop is turned into Unsupported; or a wait
+ *   that was cut short counts as a silence.
  * @level l1
  * @consumer recordExecutedProbe, the one recorder both collectors call, fed sentinelNegativeResult's marked silence
  *   and the row's `silence` declaration from content/features.json (#33165, @cto be3fb080).
@@ -264,6 +265,47 @@ test.each([
       )
   },
 )
+
+// The reader leaves the times out when the wait behind the DA1 answer was cut short (tty.ts). OSC 7501 filled in zeros and
+// read a No (#34529), so every app test that asks this way meets such a terminal once.
+test("no app test decides on a silence whose wait was cut short", async () => {
+  const decided: string[] = []
+  let asking = 0
+  for (const { id, term } of ALL_PROBES) {
+    let asked = false
+    const source = {
+      kind: "live",
+      cols: 80,
+      rows: 24,
+      now: () => 0,
+      randomUUID: () => "00000000-0000-4000-8000-000000000000",
+      locale: () => "en_US.UTF-8",
+      write: () => {},
+      queryCursorPosition: async () => ({ row: 1, col: 1 }),
+      measureRenderedWidth: async () => ({ kind: "no-reply", step: "sample" }),
+      query: async () => null,
+      queryMode: async () => null,
+      queryWithSentinel: async () => null,
+      queryOutcome: async () => ({ match: null, reason: "timeout", raw: "", rawBase64: "" }),
+      queryWithSentinelOutcome: async () => {
+        asked = true
+        return { match: null, reason: "sentinel", raw: DA1, rawBase64: btoa(DA1) }
+      },
+    } as unknown as TermProbeSource
+    const run = async () => term?.(source)
+    // A test that needs more than this terminal offers may stop, but not after it has asked.
+    const result = await run().catch((error: unknown) => {
+      if (asked) throw new Error(`${id} stopped after it asked`, { cause: error })
+    })
+    if (!asked) continue
+    asking += 1
+    const outcome = result?.observation?.outcome
+    if (isFencedSilence(result?.observation) || outcome === "supported" || outcome === "unsupported") decided.push(id)
+  }
+  expect(asking).toBeGreaterThan(80)
+  // Kitty's protocol settles it by the order alone: a DA1 answer with no flags reply before it means "not supported".
+  expect(decided.filter((id) => !id.startsWith("extensions.kitty-keyboard"))).toEqual([])
+})
 
 const roundTrip = {
   ownedWindowId: "1",
