@@ -79,6 +79,7 @@ import { createCallLog, readCallLog, withCallLog } from "viprobe"
 import { CAPTURE_BINDING_SUFFIX, captureBinding } from "@terminfo/probe-defs"
 import {
   ownedTerminalVerifiedFor,
+  viewportRouteApplies,
   ownedTerminalProcessBasisFor,
   type GeometryMeasurement,
   type OwnedTerminal,
@@ -1595,7 +1596,10 @@ async function runProbeBatchInRun(
         }),
       }
     }
-    if (options.viewportScroll) {
+    if (
+      options.viewportScroll &&
+      viewportRouteApplies(options.ownedTerminal?.viewportKeys?.route ?? options.viewportScroll.route, probe.id)
+    ) {
       // 34313: the owner's viewport route reaches the four history rows through THIS handoff, each press under
       // the same TTY lease as every input action. The route presses with the owner's own fixture when it has one;
       // since #30723 rev 2 a hosted keys-only install also sets the public input fixture (Alacritty's route has none).
