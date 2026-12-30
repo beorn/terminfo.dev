@@ -297,10 +297,45 @@ async function run(mode: Mode) {
   return { result, model }
 }
 
-test.each(["scrolls", "ignored", "moving", "no control", "failed restore", "wrong bottom"] as const)(
-  "OSC 720 needs two unchanged views and a working Page Up on the same lines (%s)",
+test.each([
+  "scrolls",
+  "ignored",
+  "moving",
+  "no control",
+  "failed restore",
+  "wrong bottom",
+  "late",
+  "late at the control",
+  "question returns the view",
+] as const)(
+  "OSC 720 needs an answer, two unchanged views and a working Page Up on the same lines (%s)",
   async (mode) => {
-    const { source, writes } = terminal("separate", mode)
+    const slow = mode.startsWith("late") || mode === "question returns the view"
+    const { source, writes } = terminal("separate", slow ? "ignored" : (mode as "scrolls"))
+    const { readHeldViewport } = source
+    let held = false
+    source.viewportScroll = {
+      route: source.viewportScroll!.route,
+      press: async () => {
+        held = true
+      },
+      adoptHold: () => {},
+      returnToBottom: async () => {
+        held = false
+        return "bottom-pressed"
+      },
+    }
+    source.queryCursorPosition = async () => {
+      if (!writes.includes("\x1b]720;3\x07")) return { row: 1, col: 1 }
+      if (mode === (held ? "late at the control" : "late")) return null
+      if (mode === "question returns the view") held = false
+      return { row: 1, col: 1 }
+    }
+    source.readHeldViewport = async (hold, label, bottom) => {
+      const reading = await readHeldViewport!(held ? "pageUp" : hold, label, bottom)
+      held = false
+      return reading
+    }
     const reader = heldViewportReader(source)!
     const result = await heldOsc720(source, reader)
     expect(writes).toContain("\x1b]720;3\x07")
