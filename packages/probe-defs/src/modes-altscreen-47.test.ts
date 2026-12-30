@@ -14,11 +14,13 @@ import { createSemanticSurface } from "./testing/semantic-surface.ts"
 import type { CaptureRequest, ObservationFrame, TermProbeSource } from "./types.ts"
 
 test.each([
-  [24, 0, true],
-  [24, 24, false],
-  [0, 0, false],
-  [24, undefined, false],
-] as const)("1047 exit with %s then %s alternate rows avoids reopening with 47", (inside, outside, cleared) => {
+  [24, 0, true, 0],
+  [24, 24, false, 0],
+  [0, 0, false, 0],
+  [24, undefined, false, 0],
+  [24, 0, false, 1],
+  [24, 0, false, 3],
+] as const)("1047 exit %s → %s rows, cleared %s, damaged primary line %s", (inside, outside, cleared, damaged) => {
   const base = libProbeSource(createSemanticSurface())
   let active = false
   const writes: string[] = []
@@ -31,6 +33,7 @@ test.each([
       if (text.includes("\x1b[?1047l")) active = false
       writes.push(text)
       base.feed(text)
+      if (damaged && text.includes("\x1b[?1047l")) base.feed("\x1b[" + damaged + ";1H!")
     },
   })
   expect(writes.join("")).not.toContain("\x1b[?47h")
