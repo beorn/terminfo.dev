@@ -5539,6 +5539,10 @@ const defaultClipboardCases: Array<{
   noPrimary?: boolean
   /** What the app's own documentation says a read does as shipped. */
   readDefault?: "ask" | "deny" | "absent"
+  /** Another row of the same run. */
+  beside?: string
+  /** The app is asked, its question stays unanswered, and the row stays open. */
+  asks?: boolean
   eligible: boolean
 }> = [
   { name: "direct Kitty default paste", eligible: true },
@@ -5679,12 +5683,30 @@ const defaultClipboardCases: Array<{
     eligible: false,
   },
   ...(["ask", "absent"] as const).map((readDefault) => ({
-    name: `default OSC52 read where the documented default is ${readDefault}`,
+    name: `default OSC52 read beside another row where the documented default is ${readDefault}`,
     featureId: "extensions.osc52-read",
     subject: { kind: "term" as const, id: "kitty", os: "linux" },
     readDefault,
+    beside: "device.primary-da",
     eligible: false,
   })),
+  // #34529: only alone, because an open question could cover another row's picture.
+  {
+    name: "default OSC52 read alone where the documented default is absent",
+    featureId: "extensions.osc52-read",
+    subject: { kind: "term", id: "wezterm", os: "linux" },
+    readDefault: "absent",
+    eligible: false,
+  },
+  {
+    name: "default OSC52 read alone, which puts Ghostty's own question on screen",
+    featureId: "extensions.osc52-read",
+    subject: { kind: "term", id: "ghostty", os: "linux" },
+    readDefault: "ask",
+    asks: true,
+    expectRefusalNames: ["default asks the user; the prompt was not answered"],
+    eligible: false,
+  },
   {
     name: "unverified mux subject without attachment proof",
     subject: { kind: "mux", id: "tmux", os: "linux" },
@@ -6052,7 +6074,7 @@ it.each(defaultClipboardCases)("keeps clipboard fixture routing scoped to $name"
       ? appSemanticDeclarations({ kind: "term", id: "xterm", version: "411", os: "linux" })
       : undefined
   const collected = runProbeBatch({
-    ids: [featureId],
+    ids: [featureId, ...(scenario.beside ? [scenario.beside] : [])],
     subject,
     captureRunId: "a".repeat(32),
     ownedTerminal: {
@@ -6163,10 +6185,10 @@ it.each(defaultClipboardCases)("keeps clipboard fixture routing scoped to $name"
         }),
       )
     } else {
-      expect(batch.assertions).toEqual([])
+      expect(batch.assertions.filter((assertion) => assertion.featureId === featureId)).toEqual([])
     }
   }
-  expect(withClipboardFixture).toHaveBeenCalledTimes(scenario.eligible && !isXtermPaste ? 1 : 0)
+  expect(withClipboardFixture).toHaveBeenCalledTimes((scenario.eligible && !isXtermPaste) || scenario.asks ? 1 : 0)
   expect(withPrimaryFixture).toHaveBeenCalledTimes(scenario.eligible && isXtermPaste ? 1 : 0)
   const pasteKey = macRoute?.label ?? (isXtermPaste ? "shift+Insert" : "ctrl+shift+v")
   expect(injectKey.mock.calls.map(([keys]) => keys)).toEqual(
@@ -6175,7 +6197,7 @@ it.each(defaultClipboardCases)("keeps clipboard fixture routing scoped to $name"
   expect(menuPress).toHaveBeenCalledTimes(scenario.menuPaste && scenario.eligible ? 3 : 0)
   expect(clipboardText).toBe(baseline)
   expect(primaryText).toBe(primaryBaseline)
-  if (scenario.eligible && isOsc52) {
+  if ((scenario.eligible && isOsc52) || scenario.asks) {
     expect(writes.join("")).toContain("\x1b]52;c;")
   } else {
     expect(writes.join("")).not.toContain("\x1b]52;")
