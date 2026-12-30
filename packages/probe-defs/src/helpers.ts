@@ -444,7 +444,8 @@ export const ADAPTER_SOURCE_AUDITS = {
  * Termless c7678e53, read 2026-12-29: Ghostty native and vt100 (Rust) start as shipped too, so what only the adapter adds
  * is gone (vt100: mouse reports, notifications, the current folder, the history); Kitty only words a refusal differently.
  */
-const ADAPTER_SOURCE_SUCCESSORS: Partial<Record<keyof typeof ADAPTER_SOURCE_AUDITS, Readonly<Record<string, string>>>> =
+type AdapterUpdates = Partial<Record<keyof typeof ADAPTER_SOURCE_AUDITS, Readonly<Record<string, string>>>>
+const ADAPTER_SOURCE_SUCCESSORS: readonly AdapterUpdates[] = [
   {
     xtermjsR0151: { "packages/xtermjs/src/backend.ts": "9b74928b1bf49050d74a11efb72205268631fc46" },
     vtermClipboardWrites: { "packages/vterm/src/backend.ts": "a2d8ba73693b7fe99e4959fc018df6ff3fc9c759" },
@@ -468,18 +469,62 @@ const ADAPTER_SOURCE_SUCCESSORS: Partial<Record<keyof typeof ADAPTER_SOURCE_AUDI
       "packages/wezterm/src/backend.ts": "d9f0672d0e1bb1771d9465f70d8098e82a948daa",
       "packages/wezterm/native/src/lib.rs": "67deaf12f63fd9bd937d5621f669d7a48b698e38",
     },
-  }
+  },
+  // Compare each complete build separately. A bridge from one build paired with another's
+  // backend is not an audited adapter. Key events now carry press/release, and Kitty forwards
+  // shifted capitals. Alacritty advertises the existing OSC report. Ghostty-web still refuses
+  // asShipped because the bundled runtime includes patches.
+  {
+    ghosttyR0151: { "packages/ghostty/src/backend.ts": "e4fc6ded987eecf2de2d7b2ff22dfcffc28a138c" },
+    ghosttyNativeVt110R0151: {
+      "packages/ghostty-native/src/backend.ts": "479973288aae3a120ccd2143b2aba2c5e8c382b6",
+    },
+    kitty0152: {
+      "packages/kitty/src/backend.ts": "43e56f69e3f103a1860be89c11d9608b082906cf",
+      "packages/kitty/build/bridge.py": "e618273129ddf3ab94df514d661ff0832b7b7690",
+    },
+    libvtermClipboardWrites: {
+      "packages/libvterm/src/backend.ts": "7655ac8ece18bd22b562b925deeca9f389e34018",
+      "src/terminal/key-mapping.ts": "3e7191aaab30aae1781526628f7be09b96a59ab1",
+    },
+    alacritty0150: {
+      "packages/alacritty/src/backend.ts": "3cf1381c6c99a7bbd021a950b2c1ce7410b85572",
+      "packages/alacritty/native/src/lib.rs": "cb69abceb921b5e8db24f474f8d9bd1600033cc4",
+    },
+    wezterm0150: {
+      "packages/wezterm/src/backend.ts": "c13768b31e5070ce781a2b69c00c06eb8e339478",
+      "packages/wezterm/native/src/lib.rs": "bf57a1ee66b72ae83b06435e881dd95af9de03e0",
+    },
+  },
+  // The as-shipped reset calls the library directly. Neither adapter changes its OSC readers.
+  {
+    xtermjsR0151: { "packages/xtermjs/src/backend.ts": "3b06d1a42071f62ef15d049f64a1e7eb3aa9b6fb" },
+    libvtermClipboardWrites: {
+      "packages/libvterm/src/backend.ts": "55e08dac73e495a7e4f742630a92296c3804c459",
+      "src/terminal/key-mapping.ts": "3e7191aaab30aae1781526628f7be09b96a59ab1",
+    },
+  },
+  // Reads DECSCUSR from xterm.js private modes. The host callbacks and OSC readers are unchanged.
+  { xtermjsR0151: { "packages/xtermjs/src/backend.ts": "c2207b6d8c15aceb3355fc5e7e732e394aaee878" } },
+  // xterm.js reports its public alternate buffer length alongside the active row count.
+  { xtermjsR0151: { "packages/xtermjs/src/backend.ts": "7e93aabda440843df0bce7175733f6d9c60b4e2f" } },
+]
 
 export function auditedAdapterSources(
   identity: LibProbeSource["runtimeIdentity"],
   engine: keyof typeof ADAPTER_SOURCE_AUDITS,
 ): boolean {
   const audited: Readonly<Record<string, string>> = ADAPTER_SOURCE_AUDITS[engine]
-  const successor = ADAPTER_SOURCE_SUCCESSORS[engine]
   const sources = evidenceRuntimeIdentity(identity)?.adapterSources
   const matches = (blobs: Readonly<Record<string, string>>) =>
     sources?.length === Object.keys(blobs).length && sources.every((source) => blobs[source.path] === source.blobOid)
-  return matches(audited) || (successor !== undefined && matches({ ...audited, ...successor }))
+  return (
+    matches(audited) ||
+    ADAPTER_SOURCE_SUCCESSORS.some((updates) => {
+      const successor = updates[engine]
+      return successor !== undefined && matches({ ...audited, ...successor })
+    })
+  )
 }
 
 /**
@@ -985,8 +1030,9 @@ export function unhandledSequenceVerdict(
     /** Called only when the primary control's own entry proves the engine handles none of this path. */
     readonly arm: () => { readonly feed: string; readonly applied: () => boolean; readonly cleanup?: string }
   },
-  preFed?: readonly UnhandledSequence[],
+  preFed?: readonly UnhandledSequence[] | { readonly error: string },
 ): ProbeCallbackResult | undefined {
+  if (preFed && "error" in preFed) return notTestedResult(UNHANDLED_REPORT_THROWS, { ...evidence, error: preFed.error })
   const codes = target.code !== undefined ? [target.code] : target.codes
   const first = codes[0]
   if (first === undefined) return undefined
@@ -1020,10 +1066,26 @@ export function unhandledSequenceVerdict(
             return actual !== undefined && actual.kind === code.kind && actual.code === code.code
           })
     if (!matches) return undefined
+    let unknown: UnhandledSequence | undefined
+    if (first.kind === "osc" && (ctx.backendName === "alacritty" || first.code === "5")) {
+      const beforeUnknown = readReport().length
+      if (reportFailed) return reportFailedResult()
+      ctx.feed("\x1b]1234567;control\x07")
+      const afterUnknown = readReport()
+      if (reportFailed) return reportFailedResult()
+      unknown = afterUnknown[beforeUnknown]
+      if (afterUnknown.length !== beforeUnknown + 1 || unknown?.kind !== "osc" || unknown.code !== "1234567") {
+        return notTestedResult("The same parser did not report the made-up OSC 1234567", {
+          ...evidence,
+          added,
+          afterUnknown,
+        })
+      }
+    }
     return parserStateResult(
       false,
       `${label}: the library's own report carries this exact code, with both same-run controls qualified`,
-      { evidence, unhandled: { control: controlFeed, target: target.code ?? target.codes, added } },
+      { evidence, unhandled: { control: controlFeed, target: target.code ?? target.codes, added, unknown } },
       UNHANDLED_SEQUENCE_REASON,
     )
   }
@@ -3594,7 +3656,12 @@ export function headlessDecrpmArm(
         const setPs = decrpmPs(decrpmReplyPattern(modeNum).exec(setReply)?.[1])
         const resetPs = decrpmPs(decrpmReplyPattern(modeNum).exec(resetReply)?.[1])
         if (modeNum === 2026 || modeNum === 1007) {
-          if (modeNum === 2026 && ctx.backendName === "alacritty") return modeStateReadback(ctx, modeNum, key, state)
+          if (
+            modeNum === 2026 &&
+            (ctx.backendName === "alacritty" ||
+              ((ctx.backendName === "libvterm" || ctx.backendName === "wezterm") && (setPs !== 1 || resetPs !== 2)))
+          )
+            return modeStateReadback(ctx, modeNum, key, state)
           const facet = modeNum === 2026 ? "buffered output hold and release" : "wheel-to-cursor-key translation"
           const note = `Mode ${modeNum} returned ${setPs ?? "no reply"} after set and ${resetPs ?? "no reply"} after reset. The ${facet} remains unmeasured.`
           return setPs === 1 && resetPs === 2
@@ -3765,7 +3832,7 @@ export function headlessDecrpmArm(
 
 /** The opted-in state criterion applies only after the existing DECRPM reader found no reply. */
 function modeStateReadback(ctx: LibProbeSource, number: number, key: string, prior: object): ProbeCallbackResult {
-  if (number === 2026 && ctx.backendName === "alacritty") {
+  if (number === 2026) {
     const expected = "synchronized output defers X until reset; ordinary and unknown-mode writes appear immediately"
     try {
       ctx.feed("\x1b[?2026l\x1b[1;1H\x1b[2KA")
@@ -3779,16 +3846,31 @@ function modeStateReadback(ctx: LibProbeSource, number: number, key: string, pri
       const unknown = ctx.getCell(0, 2).char
       const qualified =
         ordinary === "A" && isBlank(initial) && after === "X" && unknown === "Y" && (isBlank(during) || during === "X")
+      const observed = { prior, ordinary, initial, during, after, unknown }
+      if (qualified && during === "X" && ctx.backendName === "wezterm") {
+        // tattoy-wezterm-term's terminalstate/mod.rs leaves both commands to the mux.
+        if (ctx.runtimeIdentity?.engineVersion !== "0.1.0-fork.5")
+          return notTestedResult(
+            "X appeared before release. Check which component handles mode 2026 in this version.",
+            observed,
+          )
+        return declaredUntestableResult(
+          "X appeared in the grid before release. WezTerm’s multiplexer holds the output before it reaches this library.",
+          observed,
+        )
+      }
       return parserStateResult(
         qualified ? isBlank(during) : null,
         expected,
-        { prior, ordinary, initial, during, after, unknown },
-        qualified
-          ? "buffered effect measured; rendered tearing unmeasured"
-          : "ordinary output, reset or unknown-mode control did not qualify",
+        observed,
+        !qualified
+          ? "The ordinary write, release or unknown-mode control failed"
+          : isBlank(during)
+            ? "The library held X until release. This checks its grid only."
+            : "X appeared in the library grid before release. The app may still defer painting.",
       )
     } finally {
-      ctx.feed("\x1b[?2026l")
+      ctx.feed("\x1b[?9999l\x1b[?2026l")
     }
   }
   const otherKey =

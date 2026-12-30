@@ -8,7 +8,52 @@
 import { createHash } from "node:crypto"
 import { expect, test } from "vitest"
 import { cursorProbes } from "./cursor.ts"
-import type { CaptureRequest, ObservationFrame, TermProbeSource } from "./types.ts"
+import { inertLibProbeSource } from "./testing/group-harness.ts"
+import type {
+  CaptureRequest,
+  HeadlessRuntimeIdentity,
+  LibProbeSource,
+  ObservationFrame,
+  TermProbeSource,
+} from "./types.ts"
+const shape = (ctx: LibProbeSource) => cursorProbes.find((probe) => probe.id === "cursor.shape")!.lib!(ctx)
+test.each([
+  ["vt100", "9c50019802c9662a0178b6f32c74f56abd7b8dc7"],
+  ["vt220", "7195720d6b2adca146a8f8b735c56031f2de1ff1"],
+])("%s leaves cursor drawing to the app only on a reviewed Screen with no shape", (backendName, treeOid) => {
+  const runtimeIdentity = {
+    kind: "js",
+    runtimeFormat: "js",
+    engineVersion: "0.17.1",
+    integrity: {
+      kind: "source",
+      repository: "git@github.com:beorn/vterm.git",
+      treeOid,
+      sharedTreeOid: "946dd90f916da9221c00ba3428d9e34dacb16725",
+      cleanTree: true,
+    },
+  } as HeadlessRuntimeIdentity
+  const source = { ...inertLibProbeSource(), backendName, runtimeIdentity }
+  expect(shape(source).tests?.[0]).toMatchObject({ status: "untestable", reason: expect.stringContaining("app draws") })
+  expect(
+    shape({ ...source, runtimeIdentity: { ...runtimeIdentity, engineVersion: "0.18.0" } }).tests?.[0]?.status,
+  ).not.toBe("untestable")
+  let style: "block" | "beam" | "underline" = "block"
+  const measured = shape({
+    ...source,
+    feed: (bytes) => {
+      style = bytes === "\x1b[6 q" ? "beam" : bytes === "\x1b[4 q" ? "underline" : "block"
+    },
+    getCursor: () => ({ ...source.getCursor(), style }),
+  })
+  expect(measured.observation?.outcome).toBe("supported")
+})
+test("a cursor reader stuck on beam cannot prove DECSCUSR", () => {
+  const source = inertLibProbeSource()
+  const result = shape({ ...source, getCursor: () => ({ ...source.getCursor(), style: "beam" }) })
+  expect(result.pass).toBe(false)
+  expect(result.observation?.outcome).not.toBe("unsupported")
+})
 
 /** Kitty 0.51.1 (screen.c, screen_set_cursor): odd styles blink, and a style above 6 takes the shape from the settings. */
 function kitty(configuredShape: string): TermProbeSource {

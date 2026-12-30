@@ -1549,7 +1549,12 @@ export interface LibProbeSource {
   getCursor(): { x: number; y: number; visible: boolean | null; style: string | null }
   getMode(mode: string): ModeState
   getText(): string
-  getScrollback(): { viewportOffset: number; totalLines: number; screenLines: number }
+  getScrollback(): {
+    viewportOffset: number
+    totalLines: number
+    screenLines: number
+    alternateRows?: number | undefined
+  }
   /**
    * Viewport scroll control, present only when the adapter can drive the backend's documented
    * `scrollViewport(delta)`. Both directions are needed to qualify a viewport observation: backends
@@ -1646,6 +1651,7 @@ export interface TerminalQueryOutcome {
 /** Library key-event input; the collector translates only these named fields. */
 export interface LibKeyEvent {
   key: string
+  action?: "press" | "release"
   shift?: boolean
   ctrl?: boolean
   alt?: boolean

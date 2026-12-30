@@ -10,6 +10,10 @@ import type {
 } from "./types.ts"
 import {
   HEADLESS_OBSERVABLE_REVIEW,
+  activeScreenRow,
+  auditedAdapterSources,
+  auditedKittyIdentity,
+  headlessDecrpmArm,
   declaredUntestableResult,
   decrpmResult,
   noEffectRoute,
@@ -36,7 +40,6 @@ const inputDefinitions: ProbeDefinition[] = [
     libAssertionType: "input_bytes",
   },
 
-  // Negotiation only; actual key encoding requires an input-event observation.
   csiUProbe(),
 
   {
@@ -716,24 +719,88 @@ async function csiUByFlagsOrXterm(ctx: TermProbeSource): Promise<ProbeCallbackRe
   }
 }
 
-/**
- * #44175 A7: the row's claim is the fixterms (CSI u) key encoding, but the probe only asked the kitty
- * keyboard flags question — no key was ever pressed. Press Ctrl+I after a flags push and read the bytes.
- * A library row needs a controlled key press with a state-coupled encoder. This callback leaves that
- * measurement open and retains whether the adapter provides an encoder.
- */
+export function libraryKeyUnderFlags(
+  ctx: LibProbeSource,
+  check: KittyKeyCheck,
+  stored?: ProbeCallbackResult,
+): ProbeCallbackResult {
+  const encode = ctx.encodeKey
+  const flags = stored ? { flags: check.flags, flagsReply: stored.response } : undefined
+  if (stored && ctx.backendName === "ghostty") {
+    return declaredUntestableResult(
+      "The app must copy the keyboard settings to ghostty-web's separate KeyEncoder with setKittyFlags.",
+      { ...flags, keyEncoderAvailable: !!encode },
+    )
+  }
+  if (!encode) {
+    const reason = NO_LIBRARY_KEY_ENCODER[ctx.backendName]
+    const state = { ...flags, keyEncoderAvailable: false }
+    return reason
+      ? declaredUntestableResult("The app encodes the keys. " + reason, state)
+      : notTestedResult(stored ? KITTY_STORED_NO_KEY : "No library key encoder was available in this run", state)
+  }
+  const send = (event: LibKeyEvent) => String.fromCharCode(...encode.call(ctx, event))
+  const control = send({ key: "a" })
+  const key = { ...flags, key: check.key, control }
+  if (control !== "a") return notTestedResult("Plain a did not reach the library key encoder", key)
+  const event: LibKeyEvent =
+    check.key === "ctrl+i"
+      ? { key: "i", ctrl: true }
+      : check.key === "ctrl+shift+d"
+        ? { key: "D", ctrl: true, shift: true }
+        : { key: "a" }
+  const action = stored ? "kitty-keyboard:" + check.key : "csi-u:ctrl+i"
+  const expected = stored
+    ? check.key + " sends " + check.changedForm + " under flags " + check.flags
+    : "The library encodes Ctrl+I as CSI 105;5u"
+  if (!stored) {
+    const report = send(event)
+    if (check.changed.test(report)) return interactionResult(action, expected, { ...key, command: null, report })
+  }
+  let sentXterm = false
+  ctx.feed("\x1b[>" + check.flags + "u")
+  try {
+    const kitty = send(event)
+    if (!kitty) return notTestedResult(KEY_AFTER_SETTING_MISSING, { ...key, report: kitty })
+    if (stored) {
+      const release = check.flags === 3 ? send({ ...event, action: "release" }) : undefined
+      const report = kitty + (release ?? "")
+      const observed = { ...key, press: kitty, release, report }
+      // A press that already includes the release cannot attest a separate key-up call.
+      if (
+        check.changed.test(report) &&
+        (release === undefined || (CSI_KEY_REPORT.test(kitty) && CSI_KEY_REPORT.test(release)))
+      ) {
+        return interactionResult(action, expected, observed)
+      }
+      if (check.old.test(report)) return unsupportedInteraction(action, expected, observed)
+      return notTestedResult("The library returned an unrecognized key report", observed)
+    }
+    if (check.changed.test(kitty))
+      return interactionResult(action, expected, { ...key, command: "Kitty's", report: kitty })
+    sentXterm = true
+    ctx.feed(FORMAT_OTHER_KEYS_1)
+    ctx.feed(MODIFY_OTHER_KEYS_2)
+    const report = send(event)
+    const observed = { ...key, kittyReport: kitty, report }
+    if (check.changed.test(report)) return interactionResult(action, expected, { ...observed, command: "xterm's" })
+    if (check.old.test(kitty) && check.old.test(report)) return unsupportedInteraction(action, expected, observed)
+    return notTestedResult(
+      report ? "The library returned an unrecognized key report" : KEY_AFTER_SETTING_MISSING,
+      observed,
+    )
+  } finally {
+    if (sentXterm) {
+      ctx.feed(MODIFY_OTHER_KEYS_RESET)
+      ctx.feed(FORMAT_OTHER_KEYS_RESET)
+    }
+    ctx.feed("\x1b[<u")
+  }
+}
+
 function csiUProbe(): ProbeDefinition {
   return {
-    ...probe(
-      "input.csi-u",
-      (ctx) =>
-        notTestedResult(
-          "CSI u needs a controlled key press after the keyboard-flags push; this library probe does not perform that check",
-          { keyEncoderAvailable: ctx.encodeKey !== undefined },
-        ),
-      csiUByFlagsOrXterm,
-      "input_bytes",
-    ),
+    ...probe("input.csi-u", (ctx) => libraryKeyUnderFlags(ctx, KITTY_KEY_CHECKS[1]), csiUByFlagsOrXterm, "input_bytes"),
     libAssertionType: "input_bytes",
   }
 }
@@ -1260,6 +1327,72 @@ export async function allMotion1003(ctx: TermProbeSource): Promise<ProbeCallback
   }
 }
 
+const altScrollMode = headlessDecrpmArm(1007, "altScroll", { requireReadback: true })
+export function libraryAltScroll1007(ctx: LibProbeSource): ProbeCallbackResult {
+  const stored = altScrollMode(ctx)
+  if (reportsDecidedOutcome(stored) || !ctx.encodeMouse || !ctx.capabilities.extensions.has("mouse-encoding"))
+    return stored
+  const encode = ctx.encodeMouse.bind(ctx)
+  const wheel = () => {
+    const bytes = encode({ x: 4, y: 2, button: "wheelUp", action: "press" })
+    return bytes === null ? null : String.fromCharCode(...bytes)
+  }
+  const cell = () => ctx.getCell(activeScreenRow(ctx, 0), 0).char
+  const mouseOff = "\x1b[?1000l\x1b[?1006l"
+  ctx.feed("\x1b[HM")
+  const main = cell()
+  let trial
+  try {
+    ctx.feed(ALT_SCREEN_SET + ALT_SCROLL_RESET)
+    const entered = cell()
+    ctx.feed("\x1b[HA")
+    const alternate = cell()
+    ctx.feed("\x1b[?1000h\x1b[?1006h")
+    const control = wheel()
+    ctx.feed(mouseOff)
+    const reset = wheel()
+    ctx.feed(ALT_SCROLL_SET)
+    const set = wheel()
+    ctx.feed(ALT_SCROLL_RESET)
+    const again = wheel()
+    trial = { entered, alternate, control, reset, set, again }
+  } finally {
+    ctx.feed(mouseOff + ALT_SCROLL_RESET + ALT_SCREEN_RESET)
+  }
+  const restored = cell()
+  const observed = { main, ...trial, restored, mode: stored.response }
+  const { control, reset, set, again } = trial
+  if (control !== "\x1b[<64;5;3M") return notTestedResult("The wheel control did not report row 3, column 5", observed)
+  const identity = ctx.runtimeIdentity
+  const quiet = reset === null && set === null && again === null
+  if (main !== "M" || trial.alternate !== "A" || restored !== "M") {
+    return notTestedResult("The alternate screen did not preserve the main screen marker", observed)
+  }
+  const expected = "The wheel sends up arrows only when mode 1007 is on in the alternate screen"
+  if (set && /^(?:\x1b\[A|\x1bOA)+$/.test(set)) {
+    if (!reset && !again) return interactionResult("alt-scroll-1007:4", expected, observed)
+    if (reset === set && again === set) return unsupportedInteraction("alt-scroll-1007:4", expected, observed)
+  }
+  // A mouse-report encoder cannot exercise the app's wheel handler. Require the control, both buffers
+  // and all three calls above before attributing that boundary to a reviewed library.
+  if (quiet && trial.entered !== "M") {
+    if (
+      ctx.backendName === "xterm" &&
+      identity?.engineVersion === "6.0.0" &&
+      auditedAdapterSources(identity, "xtermjsR0151")
+    )
+      return declaredUntestableResult(
+        "The headless xterm.js package sends mouse reports. With tracking off the app handles the wheel and would have to send arrow keys.",
+        observed,
+      )
+    if (ctx.backendName === "kitty" && identity?.engineVersion === "0.51.1" && auditedKittyIdentity(identity))
+      return declaredUntestableResult(
+        "Kitty’s screen library sends mouse reports. The app handles the wheel when mouse tracking is off.",
+        observed,
+      )
+  }
+  return notTestedResult("The wheel did not show a repeatable switch to up arrows", observed)
+}
 export async function altScroll1007(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
   const input = ctx.input
   const readInput = ctx.readInput

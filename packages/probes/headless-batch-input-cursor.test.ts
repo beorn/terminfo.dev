@@ -16,12 +16,12 @@ function definitions(...ids: string[]) {
   })
 }
 
-test("CSI u retains the library coverage gap without claiming key behavior", async () => {
+test("CSI u on vterm.js leaves key encoding to the app", async () => {
   const id = "input.csi-u"
   const batch = await collectBatch(async () => createVtermBackend(), "vterm", definitions(id))
-  expect(batch.results).toMatchObject([{ featureId: id, status: "probe-todo", rawReplyRef: id }])
-  expect(batch.results[0]?.reason).toContain("key press")
-  expect(JSON.parse(batch.rawReplies[id]!)).toEqual({ keyEncoderAvailable: expect.any(Boolean) })
+  expect(batch.results).toMatchObject([{ featureId: id, status: "untestable", rawReplyRef: id }])
+  expect(batch.results[0]?.reason).toContain("vterm.js")
+  expect(JSON.parse(batch.rawReplies[id]!)).toMatchObject({ keyEncoderAvailable: false })
 })
 
 test.each([

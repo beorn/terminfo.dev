@@ -6,6 +6,8 @@ and the records shared by collectors and readers. Start with the
 [the result guide](../../docs/how-it-works/how-to-read-a-result.md) to interpret a
 published cell.
 
+Probe what the terminal or library does on its own. Test behavior specific to our tools in those tools.
+
 A feature's callback and its row in [the feature catalogue](../../content/features.json)
 own the grading rule. The row's `probe` field describes the stimulus and the evidence
 that decides it. Change the callback and that criterion together. The catalogue's
@@ -225,8 +227,7 @@ On Windows, the [capture writer](../terminfo.dev/src/capture-writer.ts) keeps an
 or mux result at PROBE TODO when the console host could have answered, filtered the
 commands, or redrawn the screen. The recorded observations remain with the result.
 A positive query reply attributed to the terminal can decide the result. The hold
-exempts `conhost`'s own measurements and the backend-only `reset.method`, which is
-Untestable in apps and muxes on every OS.
+exempts `conhost`'s own measurements.
 
 Classic conhost title tests read the visible caption of the captured console
 window. The reader checks the console handle and window owner before and
@@ -290,9 +291,11 @@ old form is Unsupported, and a key that never arrives is PROBE TODO. A row's cha
 covers every right way to send its key, not one terminal's way: a modifier field written
 out as 1, and a release that names whichever modifiers were still held. A run with no key
 route records PROBE TODO with the reason "The terminal stored the setting; no key was
-pressed." and the host gap `no-owned-input-route`. A library records the same reason
-without a host gap, because it has no keyboard. A flag the terminal does not store stays
-Unsupported without a key.
+pressed." and the host gap `no-owned-input-route`. A library uses its own encoder after
+the flags reply. The events test records the press and release separately. A delivered
+release may produce zero bytes. A refusal to deliver it cannot establish a negative.
+If the app must encode the key or copy the flags to a separate encoder, the library
+row is Untestable. A flag the terminal does not store stays Unsupported without a key.
 
 `input.csi-u` also asks xterm's own way (#45888, @cto 48e073eb): Kitty's flags push is
 sent first, and when it brings a form other than CSI u the probe sends `CSI > 4 ; 1 f`
@@ -301,6 +304,13 @@ again. A key that does not arrive ends the row with no result, and xterm's comma
 sent under Kitty's flags. The result names the command that brought the answer, Kitty's or
 xterm's, and a terminal that still sends only `CSI 27 ; 5 ; 105 ~` stays
 Unsupported. The other Kitty keyboard rows keep Kitty's command only.
+
+For `input.csi-u`, the library's own key encoder receives plain a, then Ctrl+I under
+the same settings. CSI 105;5u shows that the encoder can send the key in this form,
+even if it already did so by default. Two old forms after a successful control show
+Unsupported. An absent or unrecognized key leaves the measurement open. Where the
+library takes bytes and the app encodes keys, the row is Untestable unless the parser
+itself reports all three commands as unhandled with a passing control.
 
 The default recorder leaves `FrameUnavailable` and coverage at PROBE TODO. Errors and
 diagnostics become PROBE INVALID. The callback can attach a validated explicit test to

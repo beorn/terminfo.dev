@@ -191,6 +191,100 @@ const recordsOsc = (code: string) => ({
   match: new RegExp(`\\x1b\\]${code}(?=;|\\x07|\\x1b)`),
   code: { kind: "osc" as const, code },
 })
+test.each(["alacritty", "kitty", "vt100", "vt220"])(
+  "OSC 5 needs a current rejection and two controls on %s",
+  (backendName) => {
+    const probe = ALL_PROBES.find((entry) => entry.id === "extensions.osc5-special-color")!.lib!
+    function measure(unknown: boolean, working: boolean, extra = "105") {
+      const dec = backendName === "vt100" || backendName === "vt220"
+      const target = recordsOsc("5")
+      const reader = reportingSource({
+        records: [
+          target,
+          ...(backendName === "kitty" ? [{ match: target.match, code: recordsOsc(extra).code }] : []),
+          ...(dec ? [recordsOsc("2")] : []),
+          ...(unknown ? [recordsOsc("1234567")] : []),
+        ],
+        titleApplies: !dec && working,
+        boldApplies: working,
+      })
+      return probe({
+        ...reader,
+        backendName,
+        getUnhandledSequences: () => {
+          const log = reader.getUnhandledSequences!()
+          return dec ? log : [...new Map(log.map((entry) => [entry.code, entry])).values()]
+        },
+        queryWithSentinelOutcome: (text) => {
+          reader.feed(text)
+          return {
+            match: null,
+            reason: "sentinel",
+            raw: "\x1b[?1;2c",
+            rawBase64: btoa("\x1b[?1;2c"),
+            sentinel: { atMs: 0, graceMs: 250 },
+          }
+        },
+      })
+    }
+    const result = measure(true, true)
+    expect(result.observation?.outcome).toBe("unsupported")
+    expect(result.response).toContain("1234567")
+    expect(measure(false, true).observation?.outcome).not.toBe("unsupported")
+    expect(measure(true, false).observation?.outcome).not.toBe("unsupported")
+    if (backendName === "kitty") expect(measure(true, true, "106").observation?.outcome).not.toBe("unsupported")
+  },
+)
+test("Alacritty reports the exact OSC and a made-up one while the title control works", () => {
+  const source = (codes: string[], titleApplies = true) => ({
+    ...reportingSource({ records: codes.map(recordsOsc), titleApplies }),
+    backendName: "alacritty",
+  })
+  const read = (ctx: LibProbeSource) =>
+    unhandledSequenceVerdict(
+      ctx,
+      { feed: "\x1b]633;A\x07", code: recordsOsc("633").code },
+      { feed: "\x1b]2;control\x07", applied: () => ctx.getTitle() === "control" },
+      {},
+    )
+  const both = ["633", "1234567"]
+  const result = read(source(both))
+  expect(result?.observation?.outcome).toBe("unsupported")
+  expect(result?.response).toContain("1234567")
+  expect(read(source(["633"]))?.observation?.outcome).toBeUndefined()
+  expect(read(source(["1234567"]))).toBeUndefined()
+  expect(read(source(both, false))).toBeUndefined()
+})
+
+test.each([
+  ["extensions.osc1-icon", "1"],
+  ["extensions.osc9-progress", "9"],
+  ["extensions.osc133-a", "133"],
+  ["extensions.osc633-p", "633"],
+  ["extensions.osc3008-context", "3008"],
+  ["extensions.osc777-notify", "777"],
+  ["input.kitty-click-events", "133"],
+])("Alacritty reports each code once, including %s", (id, target) => {
+  const source = reportingSource({ records: [recordsOsc(target), recordsOsc("1234567")] })
+  const writes: string[] = []
+  const ctx = {
+    ...source,
+    backendName: "alacritty",
+    feed(text: string) {
+      writes.push(text)
+      source.feed(text)
+    },
+    getUnhandledSequences() {
+      return [...new Map(source.getUnhandledSequences!().map((row) => [row.code, row])).values()]
+    },
+  }
+  const read = ALL_PROBES.find((p) => p.id === id)!.lib!
+  expect(read(ctx).observation?.outcome).toBe("unsupported")
+  expect(writes.filter((text) => recordsOsc(target).match.test(text))).toHaveLength(target === "3008" ? 2 : 1)
+  // The previous run's entries cannot decide a new attempt.
+  expect(read(ctx).observation?.outcome).not.toBe("unsupported")
+})
+
 const recordsCsi = (code: string) => ({
   match: new RegExp(`\\x1b\\[${code.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`),
   code: { kind: "csi" as const, code },
@@ -828,10 +922,13 @@ describe("vt100-rust controlled reports at the ALL_PROBES consumer", () => {
     overrides: Partial<LibProbeSource> = {},
   ) => ({
     ...reportingSource({
-      records: (typeof code === "string" ? [code] : code).map((one) => ({
-        match: new RegExp(feed.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")),
-        code: { kind, code: one },
-      })),
+      records: [
+        ...(typeof code === "string" ? [code] : code).map((one) => ({
+          match: new RegExp(feed.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")),
+          code: { kind, code: one },
+        })),
+        ...(kind === "osc" && code === "5" ? [recordsOsc("1234567")] : []),
+      ],
     }),
     backendName: "vt100-rust",
     runtimeIdentity: identity,

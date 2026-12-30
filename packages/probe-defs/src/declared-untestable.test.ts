@@ -40,6 +40,26 @@ const fold = (featureId: string, result: ProbeCallbackResult) =>
     ...(result.criterionBranch ? { criterionBranch: result.criterionBranch } : {}),
   })
 
+test.each(["alacritty", "wezterm"])(
+  "%s needs a visible inverse control before declaring no DECCARA setup",
+  (backendName) => {
+    const read = ALL_PROBES.find((probe) => probe.id === "editing.decsace")!.lib!
+    const measure = (drop: string) => {
+      const source = libProbeSource(createSemanticSurface())
+      return read({
+        ...source,
+        backendName,
+        feed: (text) => source.feed(text.replace("\x1b[1;2;2;3;7$r", "").replace(drop, "")),
+      })
+    }
+    const plain = measure("")
+    expect(plain.tests?.[0]).toMatchObject({ status: "untestable", reason: expect.stringContaining("no setup") })
+    expect(plain.response).toContain("########|########")
+    expect(isDeclaredUntestable(measure("\x1b[7m"))).toBe(false)
+    expect(isDeclaredUntestable(measure("abcdefgh"))).toBe(false)
+    expect(read({ ...libProbeSource(createSemanticSurface()), backendName }).pass).toBe(true)
+  },
+)
 const library = (backendName = "alacritty"): LibProbeSource =>
   ({
     backendName,
@@ -1139,6 +1159,12 @@ describe("WezTerm D2 audited interface absence", () => {
       ["extensions.osc133-d", [], "untestable"],
       ["modes.decsscls", [], "probe-todo"],
       ["extensions.osc666-termprop", ["666"], "unsupported", weztermIdentity("0.15.1", weztermAddon)],
+      [
+        "extensions.osc666-termprop",
+        ["666"],
+        "unsupported",
+        weztermIdentity("0.15.5", "ca78767e86d590418e69d3d70225b4be6f350335723d820423662561a8e03cc2"),
+      ],
       ["extensions.osc133-d", [], "probe-todo", weztermIdentity("0.15.1", "d".repeat(64))],
       ["extensions.osc666-termprop", ["666"], "probe-todo", weztermIdentity("0.15.1", "d".repeat(64))],
     ] as const)("%s with %j is %s", (id, named, status, ident) => {
@@ -2084,6 +2110,20 @@ describe("kitty 0.51.1 adapter cohorts (0.15.1 and 0.15.2)", () => {
       adapterSources: Object.entries(ADAPTER_SOURCE_AUDITS[cohort]).map(([path, blobOid]) => ({ path, blobOid })),
     }) as unknown as LibProbeSource["runtimeIdentity"]
 
+  test("the release-aware bridge and its backend must belong to the same build", () => {
+    const source = identity("kitty0152")!
+    const files = source.adapterSources!.map((file) => ({ ...file }))
+    const build = { ...source, adapterSources: files }
+    const bridge = files.find((source) => source.path === "packages/kitty/build/bridge.py")!
+    const backend = files.find((source) => source.path === "packages/kitty/src/backend.ts")!
+    backend.blobOid = "cb36837c16ae1be1d6ab0d01a8c2cb7afb2760a2"
+    bridge.blobOid = "fed68cdca68397d054faaac16f04eb9b3d80b93b"
+    expect(auditedKittyIdentity(build)).toBe(true)
+    bridge.blobOid = "e618273129ddf3ab94df514d661ff0832b7b7690"
+    expect(auditedKittyIdentity(build)).toBe(false)
+    backend.blobOid = "43e56f69e3f103a1860be89c11d9608b082906cf"
+    expect(auditedKittyIdentity(build)).toBe(true)
+  })
   test("accepts both released adapters and refuses an unknown diagnostics.ts", () => {
     expect(auditedKittyIdentity(identity("kitty0151"))).toBe(true)
     expect(auditedKittyIdentity(identity("kitty0152"))).toBe(true)

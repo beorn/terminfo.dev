@@ -11,6 +11,7 @@ import {
   queryCursorStyle,
   focusWithPlainKeyReadback,
   decrpmReading,
+  declaredUntestableResult,
   notTestedResult,
   recognizedNotTestedResult,
   parserStateResult,
@@ -198,6 +199,20 @@ async function appSavedCursor(
   }
 }
 
+function decScreenWithoutCursorStyle(ctx: LibProbeSource): boolean {
+  const id = ctx.runtimeIdentity
+  if (id?.kind !== "js" || id.runtimeFormat !== "js" || id.engineVersion !== "0.17.1") return false
+  const source = id.integrity
+  // Both Screen interfaces expose cursor position and visibility. Neither stores a cursor shape.
+  return (
+    source.kind === "source" &&
+    source.cleanTree === true &&
+    source.repository === "git@github.com:beorn/vterm.git" &&
+    source.sharedTreeOid === "946dd90f916da9221c00ba3428d9e34dacb16725" &&
+    ((ctx.backendName === "vt100" && source.treeOid === "9c50019802c9662a0178b6f32c74f56abd7b8dc7") ||
+      (ctx.backendName === "vt220" && source.treeOid === "7195720d6b2adca146a8f8b735c56031f2de1ff1"))
+  )
+}
 /** The reason for a reverse-wrap No when the backspace goes back with mode 45 set and reset alike. */
 const REVERSES_EITHER_WAY = "Backspace reversed the wrap with mode 45 reset too; mode 45 does not switch it"
 
@@ -521,10 +536,27 @@ export const cursorProbes: ProbeDefinition[] = [
     ...probe(
       "cursor.shape",
       (ctx) => {
-        ctx.feed("\x1b[6 q")
-        const style = ctx.getCursor().style
-        if (style === null) return notTestedResult("Cursor style readback is unavailable after CSI 6 SP q", { style })
-        return parserStateResult(style === "beam", "DECSCUSR reports a beam cursor after CSI 6 SP q", { style })
+        try {
+          ctx.feed("\x1b[2 q")
+          const block = ctx.getCursor().style
+          ctx.feed("\x1b[6 q")
+          const style = ctx.getCursor().style
+          ctx.feed("\x1b[4 q")
+          const underline = ctx.getCursor().style
+          const state = { block, style, underline }
+          if (block === null && style === null && underline === null && decScreenWithoutCursorStyle(ctx)) {
+            return declaredUntestableResult(
+              ctx.backendName +
+                ".js reports cursor position and visibility. The app draws the cursor and chooses its shape.",
+              state,
+            )
+          }
+          if (style === null || block !== "block" || underline !== "underline")
+            return notTestedResult("Could not read the beam between the block and underline controls", state)
+          return parserStateResult(style === "beam", "DECSCUSR reports a beam cursor after CSI 6 SP q", state)
+        } finally {
+          ctx.feed("\x1b[0 q")
+        }
       },
       async (ctx) => {
         ctx.write("\x1b[6 q")

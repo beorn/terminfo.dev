@@ -1381,11 +1381,6 @@
       "Application cursor keys (mode 1) are off after the reset"
     ]
   },
-  "reset.method": {
-    "lib": [
-      "After reset(), the text is gone and the cursor is at the top left"
-    ]
-  },
   "reset.decaln": {
     "app": [
       "All the cells we check show an E"

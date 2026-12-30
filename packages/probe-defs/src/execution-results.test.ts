@@ -32,6 +32,7 @@ import {
 } from "./helpers.ts"
 import { extensionsProbes } from "./extensions.ts"
 import { deviceProbes } from "./device.ts"
+import { inertLibProbeSource } from "./testing/group-harness.ts"
 import { modesProbes } from "./modes.ts"
 import { resetProbes } from "./reset.ts"
 import { sgrProbes, finalizeVisualResult, SGR_STATUS_REPLY_ONLY } from "./sgr.ts"
@@ -393,6 +394,72 @@ it("strips callback-only reply metadata from stored result and draft serializati
   })
   expect(result).not.toHaveProperty("replyFailureTestIds")
   expect(JSON.stringify(draft)).not.toContain("replyFailureTestIds")
+})
+
+it.each([
+  ["wezterm", "termless-wezterm 0.1.0", true],
+  ["wezterm", "WezTerm 2026", false],
+  ["xterm", "termless-wezterm 0.1.0", false],
+] as const)("XTVERSION identifies an adapter-supplied name on %s (%s)", (backendName, text, supplied) => {
+  const read = deviceProbes.find((probe) => probe.id === "device.xtversion")!.lib!
+  const frame = "\x1bP>|" + text + "\x1b\\"
+  const result = read({ ...inertLibProbeSource(), backendName, feedCapture: () => frame })
+  expect(result.observation?.outcome).toBe("supported")
+  expect(result.assertions?.[0]?.observed).toBe(frame)
+  expect(result.observation?.note?.includes("Termless adapter") ?? false).toBe(supplied)
+})
+
+it.each([
+  ["bold", "SGR", "supported"],
+  ["reset before bold", "SGR", "supported"],
+  ["reset after bold", "DECSTBM", "supported"],
+  ["fixed plain", "DECSTBM", "supported"],
+  ["fixed bold", "DECSTBM", "supported"],
+  ["colour index 1", "DECSTBM", "supported"],
+  ["conformance only", "", "inconclusive"],
+  ["cursor only", "DECSCUSR", "supported"],
+  ["fixed cursor", "", "inconclusive"],
+  ["fixed margins", "", "inconclusive"],
+  ["refusal", "", "unsupported"],
+] as const)("library DECRQSS names the deciding setting (%s)", (mode, selector, outcome) => {
+  const read = deviceProbes.find((probe) => probe.id === "device.decrqss")!.lib!
+  const refused = "\x1bP0$r\x1b\\"
+  const reply = (setting: string) => "\x1bP1$r" + setting + "\x1b\\"
+  let bold = false
+  let margins = "1;24r"
+  let cursor = "2 q"
+  const result = read({
+    feed(text: string) {
+      if (text.includes("\x1b[0m")) bold = false
+      if (text.includes("\x1b[1m")) bold = true
+      if (text.includes("\x1b[3;6r")) margins = "3;6r"
+      if (text.includes("\x1b[r")) margins = "1;24r"
+      if (text.includes("\x1b[6 q")) cursor = "6 q"
+      if (text.includes("\x1b[0 q")) cursor = "2 q"
+    },
+    feedCapture(text: string) {
+      if (mode === "refusal") return refused
+      if (mode === "cursor only" || mode === "fixed cursor") {
+        return text === "\x1bP$q q\x1b\\" ? reply(mode === "cursor only" ? cursor : "2 q") : refused
+      }
+      if (mode === "conformance only") return text === '\x1bP$q"p\x1b\\' ? reply('62;1"p') : refused
+      if (text === "\x1bP$qr\x1b\\") return reply(mode === "fixed margins" ? "1;24r" : margins)
+      if (text !== "\x1bP$qm\x1b\\") return refused
+      if (mode === "colour index 1") return reply(bold ? "38;5;1m" : "0m")
+      if (mode === "reset before bold") return reply(bold ? "0;22;1m" : "m")
+      if (mode === "reset after bold") return reply(bold ? "1;0m" : "m")
+      return reply(mode === "fixed bold" || (mode === "bold" && bold) ? "0;1m" : "0m")
+    },
+  } as LibProbeSource)
+  expect({ bold, margins, cursor }).toEqual({ bold: false, margins: "1;24r", cursor: "2 q" })
+  expect(result.observation?.outcome).toBe(outcome)
+  if (selector) expect(result.observation?.note).toContain(selector + " reported")
+  if (selector === "SGR") expect(result.assertions?.[0]?.observed).toBe(reply(mode === "bold" ? "0;1m" : "0;22;1m"))
+  if (selector === "DECSTBM") expect(result.assertions?.[0]?.observed).toBe(reply("3;6r"))
+  if (mode === "conformance only") {
+    expect(result.response).toContain(refused + refused + reply('62;1"p'))
+    expect(result.observation?.note).toContain("DECSCL")
+  }
 })
 
 it.each([
