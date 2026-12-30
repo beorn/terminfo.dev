@@ -11,6 +11,7 @@ import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 import {
   filledSupportNote,
+  animationEffectsNote,
   hiddenScrollbarNote,
   nonDefaultSettingQualifier,
   rowSettingQualifier,
@@ -223,6 +224,18 @@ describe("second profile wording", () => {
     expect(hiddenScrollbarNote(ghostty, "erase.screen.all")).toBeUndefined()
   })
 
+  it("says that the classic Windows console was measured with the animation effects on (#34529)", () => {
+    const conhost = { kind: "term", id: "conhost", version: "10.0.26100.34029" }
+    expect(animationEffectsNote(conhost, "sgr.blink", "supported")).toBe(
+      "Measured with Windows’ animation effects on. With them off, the text doesn’t blink.",
+    )
+    expect(animationEffectsNote(conhost, "sgr.blink", "unsupported")).toBeUndefined()
+    expect(animationEffectsNote(conhost, "sgr.bold", "supported")).toBeUndefined()
+    expect(animationEffectsNote({ ...conhost, id: "windows-terminal" }, "sgr.blink", "supported")).toBeUndefined()
+    // Another version says it only after its own runs were read.
+    expect(animationEffectsNote({ ...conhost, version: "10.0.99999.1" }, "sgr.blink", "supported")).toBeUndefined()
+  })
+
   it("the card prints the sentence under the name line, in the bold line's place and never beside it", () => {
     const card = readFileSync(join(import.meta.dirname, "..", "docs/.vitepress/theme/ResultEvidenceCell.vue"), "utf8")
     expect(card).toMatch(
@@ -230,6 +243,7 @@ describe("second profile wording", () => {
     )
     expect(card).toContain("testedWithSentence(effectiveStatus.value, currentResult.value?.supplement)")
     expect(card).toMatch(/conditionNote\.value \?\?\s*hiddenScrollbarNote\(sourceRun\.value\?\.subject\.config,/)
+    expect(card).toContain("animationEffectsNote(sourceRun.value?.subject, props.featureId, effectiveStatus.value)")
     // The one function behind every green row's condition asks for a filled result's setting too (#45888).
     expect(card).toContain("supportNote({")
     expect(readFileSync(join(import.meta.dirname, "..", "docs/data/row-note.ts"), "utf8")).toContain(
