@@ -989,6 +989,19 @@ describe("rows decided from the outer terminal's command record (#33630)", () =>
       `${command} did not reach it, but the title change sent after it did.`,
     ])
   })
+
+  test.each([
+    ["title", "the text and the title sent after it did"],
+    ["title-by-setting", "the text and the title sent after it did, with the multiplexer's window_title setting on"],
+    ["nothing", "the text printed after it did"],
+  ])("a run that stored '%s' as passed on names that control", (passedOn, rest) => {
+    const stored = record("extensions.osc440-audio")
+    ;(stored.callback as { outerCommands: Record<string, unknown> }).outerCommands.passedOn = passedOn
+    expect(evidenceSentences("extensions.osc440-audio", evidenceFacts(stored))).toEqual([
+      "Read the outer terminal's own log of the commands it got.",
+      `The OSC 440 command did not reach it, but ${rest}.`,
+    ])
+  })
 })
 
 // #33630: Screen's reverse video words its card from the outer record's findings and the row's own pixel outcome.

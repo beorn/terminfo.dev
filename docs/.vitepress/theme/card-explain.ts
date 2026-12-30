@@ -6818,7 +6818,7 @@ export function variationSelectorNamesItsFailure(
  * pairing earns the sentence; anything else keeps the words it has.
  */
 const MUX_NOT_FORWARDED =
-  /The (?:OSC \d+ \S+ query|SGR 5[89] .+ command) did not reach it, but the title change sent after it did\./
+  /The (?:OSC \d+ \S+ query|SGR 5[89] .+ command) did not reach it, but the title change sent after it did\.|did not reach it, but the text (?:and the title sent|printed) after it did\b/
 
 /**
  * D7 (@cpo/term, repairs-1225-2 part D, 25 Dec): a screenshot card whose trace keeps no cell contents answered with
@@ -7064,6 +7064,15 @@ const MUX_QUERY_FORWARDED: ReadonlySet<string> = new Set([
   "extensions.osc702-version",
   "extensions.osc776-cell-size",
   "extensions.osc7770-font-size",
+  "extensions.osc9-progress",
+  "extensions.osc22-pointer",
+  "extensions.osc113-reset-pointer-fg",
+  "extensions.osc114-reset-pointer-bg",
+  "extensions.osc176-app-id",
+  "extensions.osc440-audio",
+  "extensions.osc666-termprop",
+  "extensions.osc710-font-normal",
+  "extensions.osc3008-context",
 ])
 
 /**

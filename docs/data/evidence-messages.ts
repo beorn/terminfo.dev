@@ -100,7 +100,15 @@ export type EvidenceFacts =
   | { kind: "app-state"; read: "counts"; surface: string; counts: Array<{ label: string; lines: number }> }
   | { kind: "app-state"; read: "mux-progress"; steps: Array<{ label: string; state: number; value: number | null }> }
   | { kind: "app-state"; read: "links"; linked: number; carried: number; beside: number; leaked: number }
-  | { kind: "app-state"; read: "outer-log"; command: string; control: string; sent: boolean; controlArrived: boolean }
+  | {
+      kind: "app-state"
+      read: "outer-log"
+      command: string
+      control: string
+      sent: boolean
+      controlArrived: boolean
+      titleBySetting: boolean
+    }
   | {
       kind: "app-state"
       read: "outer-reverse"
@@ -422,6 +430,7 @@ export const REPLY_SHAPES: Readonly<Record<string, readonly ReplyShape[]>> = {
       "erase.screen.below",
       "erase.screen.scrollback",
       "erase.selective",
+      "extensions.notifications",
       "extensions.kitty-keyboard",
       "extensions.kitty-keyboard.disambiguate",
       "extensions.kitty-keyboard.report-all-keys",
@@ -871,6 +880,12 @@ const LINE_TOTALS: AppStateRead = {
   ],
 }
 
+const outerLog = (command: string): AppStateRead => ({
+  read: "outer-log",
+  command,
+  control: "the title change sent after it",
+})
+
 export const APP_STATE_READS: Readonly<Record<string, readonly AppStateRead[]>> = {
   "extensions.osc0-icon-title": [ICON_AND_TITLE, ICON_AND_TITLE_STORED],
   "extensions.osc1-icon": [ICON_AND_TITLE],
@@ -917,7 +932,15 @@ export const APP_STATE_READS: Readonly<Record<string, readonly AppStateRead[]>> 
   "extensions.osc7577-silent": [{ read: "cursor", command: "OSC 7577 program-resume report" }],
   "extensions.osc88-silent": [{ read: "cursor", command: "OSC 88 resume command" }],
   "extensions.osc8": [{ read: "links" }],
-  "extensions.osc9-progress": [{ read: "mux-progress" }],
+  "extensions.osc9-progress": [{ read: "mux-progress" }, outerLog("The OSC 9;4 progress command")],
+  // #34529: Zellij and Herdr, from the outer log. Other subjects keep their own evidence.
+  "extensions.osc113-reset-pointer-fg": [outerLog("The OSC 113 command")],
+  "extensions.osc114-reset-pointer-bg": [outerLog("The OSC 114 command")],
+  "extensions.osc176-app-id": [outerLog("The OSC 176 command")],
+  "extensions.osc440-audio": [outerLog("The OSC 440 command")],
+  "extensions.osc666-termprop": [outerLog("The OSC 666 command")],
+  "extensions.osc710-font-normal": [outerLog("The OSC 710 command")],
+  "extensions.osc3008-context": [outerLog("The OSC 3008 command")],
   "extensions.osc7501-silent": [{ read: "cursor", command: "OSC 7501 program-status report" }],
   "modes.reverse-video": [{ read: "outer-reverse" }],
   "extensions.osc22-pointer": [
@@ -1522,11 +1545,20 @@ function declaredFacts(stored: StoredEvidence, read: AppStateRead): EvidenceFact
   ) {
     fail(stored, "app-state", "an outer command log without the target, the control's text and the logged lines")
   }
+  // Newer runs also print a text right after the command and store what the multiplexer passed on with it (#34529).
+  const passedOn = at(stored.callback, "outerCommands.passedOn")
+  const control =
+    passedOn === undefined
+      ? read.control
+      : passedOn === "nothing"
+        ? "the text printed after it"
+        : "the text and the title sent after it"
   return {
     kind: "app-state",
     read: "outer-log",
     command: read.command,
-    control: read.control,
+    control,
+    titleBySetting: passedOn === "title-by-setting",
     sent,
     controlArrived:
       (controls as number) > 0 ||
@@ -2014,7 +2046,9 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
       return [
         "Read the outer terminal's own log of the commands it got.",
         `${facts.command} ${facts.sent ? "reached it" : "did not reach it"}${
-          facts.controlArrived ? `${facts.sent ? ", and" : ", but"} ${facts.control} did.` : "."
+          facts.controlArrived
+            ? `${facts.sent ? ", and" : ", but"} ${facts.control} did${facts.titleBySetting ? ", with the multiplexer's window_title setting on" : ""}.`
+            : "."
         }`,
       ]
     }
