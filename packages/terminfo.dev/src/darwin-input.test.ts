@@ -358,7 +358,7 @@ describe("window size and window switching on a hosted Mac (#34529, @cto 1fefd87
   afterEach(() => rmSync(join(folder, "calls"), { force: true }))
 
   /** A stand-in for the built helper: `resize` and `away` are the shell lines given, every other call answers. */
-  const helped = async (lines: { resize?: string; away?: string }) => {
+  const helped = async (lines: { resize?: string; away?: string }, appName = "iTerm2") => {
     const helperPath = join(folder, "helper")
     const script = [
       "#!/bin/sh",
@@ -374,7 +374,7 @@ describe("window size and window switching on a hosted Mac (#34529, @cto 1fefd87
     chmodSync(helperPath, 0o755)
     return createDarwinInput({
       appPid: 4242,
-      appName: "iTerm2",
+      appName,
       helperPath,
       keysOnly: true,
       windowId: 77,
@@ -413,6 +413,18 @@ describe("window size and window switching on a hosted Mac (#34529, @cto 1fefd87
     })
     const old = await input.resizeWindow!(1400, 600)
     await expect(input.resizeWindow!(old.width, old.height)).rejects.toThrow(WINDOW_SIZE_LOST)
+  })
+
+  it("hides the side bar only in cmux, with cmux's own key", async () => {
+    expect((await helped({})).toggleSideBar).toBeUndefined()
+    const input = await helped({}, "cmux")
+    rmSync(join(folder, "calls"), { force: true })
+    await input.toggleSideBar!()
+    const keys = calls()
+      .split("\n")
+      .filter((line) => line.startsWith("key"))
+    expect(keys).toHaveLength(1)
+    expect(keys[0]).toMatch(/cmd|command/iu)
   })
 
   it("leaves a refused new size to the test when the window kept its old one", async () => {

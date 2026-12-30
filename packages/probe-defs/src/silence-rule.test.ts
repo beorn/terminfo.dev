@@ -393,15 +393,20 @@ test.each([
   else expect(outcome).toBe(expected)
 })
 
-// GitHub's Mac: a 1024 wide screen, and in cmux the text begins 240 points into the window (#34529).
+// GitHub's Mac: a 1024 wide screen, and in cmux the text begins 240 points into the window (#34529). The last points
+// before the window's edge take no click, so column 96 is out of reach until cmux's side bar is hidden.
 test.each([
-  ["writes them as UTF-8", true, "supported"],
-  ["keeps the old bytes", false, "unsupported"],
-] as const)("columns past 95 on a narrow screen, a terminal that %s", async (_name, knows1005, expected) => {
+  ["writes them as UTF-8", true, false, "supported"],
+  ["keeps the old bytes", false, false, "unsupported"],
+  ["writes them as UTF-8, with a side bar in the way", true, true, "supported"],
+  ["keeps the old bytes, with a side bar in the way", false, true, "unsupported"],
+] as const)("columns past 95 on a narrow screen, a terminal that %s", async (_name, knows1005, sideBar, expected) => {
   const probe = ALL_PROBES.find((one) => one.id === "modes.utf8-mouse-1005")?.term
   if (!probe) throw new Error("modes.utf8-mouse-1005 has no term arm")
   const modes = new Set<string>()
   let cols = 94
+  let shown: boolean = sideBar
+  let toggles = 0
   let arrived: number[] = []
   const bytes = (text: string) => [...new TextEncoder().encode(text)]
   const result = await probe({
@@ -421,7 +426,8 @@ test.each([
     input: {
       injectClick: async (_button: number, at: { x: number; y: number }) => {
         if (at.x >= 1012) throw new Error(`the point ${at.x} is off the screen`)
-        const x = Math.floor((at.x - 240) / 8) + 1
+        if (sideBar && at.x >= 1000) return
+        const x = Math.floor((at.x - (sideBar && !shown ? 8 : 240)) / 8) + 1
         const y = Math.floor((at.y - 60) / 17) + 1
         if (!modes.has("1000")) return
         if (modes.has("1006")) arrived.push(...bytes(`\x1b[<0;${x};${y}M\x1b[<0;${x};${y}m`))
@@ -434,9 +440,16 @@ test.each([
         arrived.push(97)
       },
       resizeWindow: async (width: number, height: number) => {
-        cols = width === 1400 ? 144 : 94
+        cols = width === 1400 ? (sideBar ? 96 : 144) : 94
         return { width: 1000, height }
       },
+      ...(sideBar && {
+        toggleSideBar: async () => {
+          toggles += 1
+          shown = !shown
+          cols = shown ? 96 : 125
+        },
+      }),
     },
     readInput: async (pattern: RegExp, _timeout: number, inject?: () => Promise<void>) => {
       arrived = []
@@ -452,4 +465,5 @@ test.each([
     },
   } as unknown as TermProbeSource)
   expect([result.observation?.outcome, result.tests?.[0]?.reason]).toEqual([expected, undefined])
+  expect([shown, toggles]).toEqual([sideBar, sideBar ? 2 : 0])
 })

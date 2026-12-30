@@ -506,6 +506,9 @@ interface WindowSize {
 
 /** What the built helper can do beyond a key, a click and a move, each in one call (@cto 1fefd874). */
 /** Apps seen reporting drags but no plain moves with mode 1003 (Warp, run 52807371863). Another app needs its own look. */
+/** cmux's own key for its side bar (its README, "Toggle sidebar"). GitHub's Mac screen is too narrow for both. */
+const SIDE_BAR_KEY: Readonly<Record<string, string>> = { cmux: "cmd+b" }
+
 const REPORTS_ONLY_DRAGS: ReadonlySet<string> = new Set(["warp"])
 
 export interface DarwinInputMechanism extends InputMechanism {
@@ -937,12 +940,14 @@ export async function createDarwinInput(options: DarwinInputOptions): Promise<In
     unproved[verb] === undefined
       ? post()
       : Promise.reject(new Error(`macOS ${verb} refused: ${POINTER_NOT_QUALIFIED}; ${unproved[verb]}`))
+  const sideBarKey = SIDE_BAR_KEY[options.appName]
   return {
     ...input,
     injectMove: (x, y) => proved("move", () => injectMove(x, y)),
     injectDrag: (button) => proved("drag", () => injectDrag(button)),
     unreportedMoves: () => unreported,
     ...windowSteps(unlimited, String(options.windowId), options.resized),
+    ...(sideBarKey && { toggleSideBar: () => input.injectKey(sideBarKey) }),
   }
 }
 

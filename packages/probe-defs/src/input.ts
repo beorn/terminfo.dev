@@ -1139,11 +1139,20 @@ export async function utf8Mouse1005(ctx: TermProbeSource): Promise<ProbeCallback
   const observed: Record<string, unknown> = { decrpm, before }
   let original: { width: number; height: number } | undefined
   let restored = false
+  let sideBarHidden = false
   let result: ProbeCallbackResult
   try {
     original = await resizeWindow(1400, 600)
-    const resized = await poll((reading) => reading.cols > 95)
+    let resized = await poll((reading) => reading.cols > 95)
     observed.resized = resized
+    // Column 96 at the window's very edge takes no click (cmux, Mac run 52822861469).
+    if (resized.reading && resized.reading.cols < 100 && input.toggleSideBar) {
+      const narrow = resized.reading.cols
+      sideBarHidden = true
+      await input.toggleSideBar()
+      resized = await poll((reading) => reading.cols > Math.max(95, narrow))
+      observed.withoutSideBar = resized
+    }
     if (!resized.reading) {
       result = invalidInteraction("UTF8 mouse resized-window CSI18t read is missing or invalid", observed)
     } else if (!resized.matched || resized.reading.cols <= 95) {
@@ -1274,6 +1283,7 @@ export async function utf8Mouse1005(ctx: TermProbeSource): Promise<ProbeCallback
   } finally {
     ctx.write("\x1b[?1000l\x1b[?1005l\x1b[?1006l")
     if (original) {
+      if (sideBarHidden) await input.toggleSideBar?.()
       await resizeWindow(original.width, original.height)
       const restoration = await poll((reading) => reading.cols === before.cols && reading.rows === before.rows)
       observed.restoration = restoration
