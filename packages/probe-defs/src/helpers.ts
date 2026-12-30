@@ -504,6 +504,8 @@ const ADAPTER_SOURCE_SUCCESSORS: readonly AdapterUpdates[] = [
       "src/terminal/key-mapping.ts": "3e7191aaab30aae1781526628f7be09b96a59ab1",
     },
   },
+  // Reads DECSCUSR from xterm.js private modes. The host callbacks and OSC readers are unchanged.
+  { xtermjsR0151: { "packages/xtermjs/src/backend.ts": "c2207b6d8c15aceb3355fc5e7e732e394aaee878" } },
 ]
 
 export function auditedAdapterSources(
