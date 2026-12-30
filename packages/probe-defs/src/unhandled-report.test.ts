@@ -191,7 +191,9 @@ function reportingSource(spec: {
         spec.madeUp === false || named.length > 0
           ? undefined
           : Object.entries(MADE_UP).find(([sent]) => text.includes(sent))?.[1]
-      if (madeUp) report.push(this.backendName === "vt100-rust" ? { ...madeUp, code: madeUp.code.trim() } : madeUp)
+      const unnumbered = ["kitty", "ghostty", "ghostty-native"].includes(this.backendName)
+      const code = madeUp?.code === "#12345Z" && unnumbered ? "#Z" : madeUp?.code
+      if (madeUp) report.push({ ...madeUp, code: this.backendName === "vt100-rust" ? code!.trim() : code! })
     },
   }
 }
@@ -203,6 +205,7 @@ const MADE_UP: Readonly<Record<string, UnhandledSequence>> = {
   "\x1b[12345m": { kind: "csi", code: "12345m" },
   "\x1b[12345%p": { kind: "csi", code: "%p" },
   "\x1b[12345 ~": { kind: "csi", code: " 12345~" },
+  "\x1b[12345#Z": { kind: "csi", code: "#12345Z" },
 }
 
 test.each([
@@ -211,6 +214,7 @@ test.each([
   ["csi", "?2026h", "\x1b[?2026h"],
   ["csi", "5m", "\x1b[5m"],
   ["csi", " 9p", "\x1b[9 p"],
+  ["csi", "#P", "\x1b[#P"],
 ] as const)("a reported %s %s is a No only when the same report names a made-up one", (kind, code, feed) => {
   const read = (madeUp: boolean, backendName: string) => {
     const source = reportingSource({
@@ -290,6 +294,11 @@ test.each(["alacritty", "kitty", "vt100", "vt220", "ghostty-native", "xterm"])(
 test.each([
   ["editing.decsace", "\x1b[2*x", "csi", "*2x"],
   ["modes.decsscls", "\x1b[9 p", "csi", " 9p"],
+  ["extensions.osc7-cwd", "\x1b]7;", "osc", "7"],
+  ["extensions.notifications", "\x1b]9;", "osc", "9"],
+  ["extensions.osc9-progress", "\x1b]9;4;", "osc", "9"],
+  ["extensions.osc633-p", "\x1b]633;P;", "osc", "633"],
+  ["extensions.osc777-notify", "\x1b]777;", "osc", "777"],
   ["extensions.osc176-app-id", "\x1b]176;", "osc", "176"],
   ["extensions.osc440-audio", "\x1b]440;", "osc", "440"],
   ["extensions.osc555-flash", "\x1b]555\x07", "osc", "555"],

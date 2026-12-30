@@ -12245,7 +12245,7 @@ const TAP_SHOWS_NO_DIFFERENCE =
 const OSC_PASS_THROUGH_DECLARATIONS: Readonly<
   Record<string, string | { readonly backend: string; readonly reason: string }>
 > = {
-  // xterm.js's own log now decides what it names (XTERM_LOGGED); this table is for an adapter that reads no log, and for commands it takes itself.
+  // xterm.js's own log now decides what it names (XTERM_LOGGED); this table is for an adapter that reads no log.
   // NC-R3b: the generic parser tap cannot distinguish an implemented pointer feature.
   "extensions.osc22-pointer": {
     backend: "xterm",
@@ -12929,32 +12929,68 @@ function ghosttySpecialColourResult(ctx: LibProbeSource): ProbeCallbackResult | 
   }
 }
 
-/** What xterm.js names in its own log when it doesn't know it. The adapter takes OSC 7, 9, 633 and 777 itself, so the log never sees those. */
-const XTERM_LOGGED: Readonly<Record<string, { readonly feed: string; readonly codes: readonly UnhandledSequence[] }>> =
-  {
-    "editing.decsace": { feed: "\x1b[2*x", codes: [{ kind: "csi", code: "*2x" }] },
-    "modes.decsscls": { feed: "\x1b[9 p", codes: [{ kind: "csi", code: " 9p" }] },
-    "extensions.osc5-special-color": { feed: "\x1b]5;0;?\x07", codes: [{ kind: "osc", code: "5" }] },
-    "extensions.osc176-app-id": { feed: "\x1b]176;terminfo-test\x07", codes: [{ kind: "osc", code: "176" }] },
-    "extensions.osc440-audio": { feed: "\x1b]440;bell.wav\x07", codes: [{ kind: "osc", code: "440" }] },
-    "extensions.osc555-flash": { feed: "\x1b]555\x07", codes: [{ kind: "osc", code: "555" }] },
-    // Both ways to end it: BEL and ST.
-    "extensions.osc666-termprop": {
-      feed: "\x1b]666;test-prop=value\x07\x1b]666;test-prop=value\x1b\\",
-      codes: [
-        { kind: "osc", code: "666" },
-        { kind: "osc", code: "666" },
-      ],
-    },
-    "extensions.osc710-font-normal": { feed: "\x1b]710;monospace\x07", codes: [{ kind: "osc", code: "710" }] },
-    "extensions.osc3008-context": {
-      feed: OSC3008_REPORT_TARGET.feed + OSC3008_REPORT_TARGET.cleanup,
-      codes: [
-        { kind: "osc", code: "3008" },
-        { kind: "osc", code: "3008" },
-      ],
-    },
-  }
+const XTERM_APP_CAN = "The library names this command as unknown. An app can handle it itself."
+/** What xterm.js names in its own log when it doesn't know it. A note marks what our adapter takes itself unless started as shipped. */
+const XTERM_LOGGED: Readonly<
+  Record<
+    string,
+    {
+      readonly feed: string
+      readonly codes: readonly UnhandledSequence[]
+      readonly note?: string
+      readonly documentation?: string
+    }
+  >
+> = {
+  "editing.decsace": { feed: "\x1b[2*x", codes: [{ kind: "csi", code: "*2x" }] },
+  "modes.decsscls": { feed: "\x1b[9 p", codes: [{ kind: "csi", code: " 9p" }] },
+  "extensions.osc5-special-color": { feed: "\x1b]5;0;?\x07", codes: [{ kind: "osc", code: "5" }] },
+  "extensions.osc7-cwd": {
+    feed: "\x1b]7;file:///terminfo-test\x07",
+    codes: [{ kind: "osc", code: "7" }],
+    note: XTERM_APP_CAN,
+  },
+  "extensions.notifications": {
+    feed: "\x1b]9;terminfo-test\x07",
+    codes: [{ kind: "osc", code: "9" }],
+    note: XTERM_APP_CAN,
+  },
+  "extensions.osc9-progress": {
+    feed: "\x1b]9;4;1;50\x07",
+    codes: [{ kind: "osc", code: "9" }],
+    note: "The library names this command as unknown. The official progress add-on handles it.",
+    documentation: "https://github.com/xtermjs/xterm.js/tree/master/addons/addon-progress",
+  },
+  "extensions.osc633-p": {
+    feed: "\x1b]633;P;Cwd=/terminfo-test\x07",
+    codes: [{ kind: "osc", code: "633" }],
+    note: XTERM_APP_CAN,
+  },
+  "extensions.osc777-notify": {
+    feed: "\x1b]777;notify;terminfo;test\x07",
+    codes: [{ kind: "osc", code: "777" }],
+    note: XTERM_APP_CAN,
+  },
+  "extensions.osc176-app-id": { feed: "\x1b]176;terminfo-test\x07", codes: [{ kind: "osc", code: "176" }] },
+  "extensions.osc440-audio": { feed: "\x1b]440;bell.wav\x07", codes: [{ kind: "osc", code: "440" }] },
+  "extensions.osc555-flash": { feed: "\x1b]555\x07", codes: [{ kind: "osc", code: "555" }] },
+  // Both ways to end it: BEL and ST.
+  "extensions.osc666-termprop": {
+    feed: "\x1b]666;test-prop=value\x07\x1b]666;test-prop=value\x1b\\",
+    codes: [
+      { kind: "osc", code: "666" },
+      { kind: "osc", code: "666" },
+    ],
+  },
+  "extensions.osc710-font-normal": { feed: "\x1b]710;monospace\x07", codes: [{ kind: "osc", code: "710" }] },
+  "extensions.osc3008-context": {
+    feed: OSC3008_REPORT_TARGET.feed + OSC3008_REPORT_TARGET.cleanup,
+    codes: [
+      { kind: "osc", code: "3008" },
+      { kind: "osc", code: "3008" },
+    ],
+  },
+}
 
 /** No only when the log names the command and a made-up one, and is silent on a known one of the same form; otherwise open. */
 function xtermLoggedResult(
@@ -12965,8 +13001,13 @@ function xtermLoggedResult(
   const target = ctx.backendName === "xterm" && ctx.getUnhandledSequences ? XTERM_LOGGED[id] : undefined
   if (!target) return undefined
   const result = lib(ctx)
-  if (reportsDecidedOutcome(result)) return result
-  const state = { featureId: id, ...(result.response !== undefined && { body: result.response }) }
+  // What our adapter's own hook received says nothing about the library.
+  if (target.note === undefined && reportsDecidedOutcome(result)) return result
+  const state = {
+    featureId: id,
+    ...(target.documentation !== undefined && { documentation: target.documentation }),
+    ...(result.response !== undefined && { body: result.response }),
+  }
   const control =
     target.codes[0]?.kind === "osc"
       ? {

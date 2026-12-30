@@ -1053,9 +1053,11 @@ function madeUpBeside(backend: string, { kind, code }: UnhandledSequence) {
     if (/^[\d:;]+m$/.test(code)) return { feed: "\x1b[12345m", kind, code: "12345m", label: "SGR 12345" }
   }
   // Kitty and both Ghosttys leave the numbers out of what they name; the vt100 crate leaves out the space.
-  if (["kitty", "ghostty", "ghostty-native"].includes(backend)) {
-    return { feed: "\x1b[12345%p", kind, code: "%p", label: "CSI 12345 % p" }
+  const unnumbered = ["kitty", "ghostty", "ghostty-native"].includes(backend)
+  if (code.startsWith("#")) {
+    return { feed: "\x1b[12345#Z", kind, code: unnumbered ? "#Z" : "#12345Z", label: "CSI 12345 # Z" }
   }
+  if (unnumbered) return { feed: "\x1b[12345%p", kind, code: "%p", label: "CSI 12345 % p" }
   return {
     feed: "\x1b[12345 ~",
     kind,
@@ -1083,7 +1085,7 @@ function madeUpBeside(backend: string, { kind, code }: UnhandledSequence) {
  */
 export function unhandledSequenceVerdict(
   ctx: LibProbeSource,
-  target: { readonly feed: string; readonly cleanup?: string } & (
+  target: { readonly feed: string; readonly cleanup?: string; readonly note?: string } & (
     | { readonly code: UnhandledSequence; readonly codes?: never }
     | { readonly codes: readonly UnhandledSequence[]; readonly code?: never }
   ),
@@ -1159,7 +1161,7 @@ export function unhandledSequenceVerdict(
         false,
         `${label}: the library's own report carries this exact code, with both same-run controls qualified`,
         { evidence, unhandled: { control: controlFeed, target: target.code ?? target.codes, added, unknown } },
-        UNHANDLED_SEQUENCE_REASON,
+        target.note ?? UNHANDLED_SEQUENCE_REASON,
       ),
     )
   }
