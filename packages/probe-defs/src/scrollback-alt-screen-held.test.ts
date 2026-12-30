@@ -345,7 +345,8 @@ test("a missing cursor reply around 1049 decides nothing, and both resets are st
 test.each(["ordinary", "synchronized", "neither", "snap on output"])(
   "conhost checks for movement without output before attributing a snap to output (%s)",
   async (drift) => {
-    const { source, firstPage } = terminal("separate")
+    // "ignored" shows the bottom after the output: the view snapped back.
+    const { source, firstPage } = terminal("separate", drift === "snap on output" ? "ignored" : undefined)
     const { write, readViewportReference, readHeldViewport } = source
     let held = false
     let outputs = 0

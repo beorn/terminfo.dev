@@ -3523,8 +3523,7 @@ describe("private finite daemon startup", () => {
             TERMINFO_CAPTURE_DIRECTORY: retained ? join(home, "capture") : "",
             TERMINFO_DISPOSABLE_RECEIPT: arm !== "terminalApp" && arm !== "process" ? "hardware-receipt-fixture" : "",
             // #30723 rev 2: a hosted Darwin run installs keys-only input, so every fixture names a run with no helper.
-            TERMINFO_DARWIN_INPUT_HELPER: "",
-            // An empty value names a run with no helper, so an owned terminalApp arm never compiles one.
+            // Empty means none, so an owned terminalApp arm never compiles one.
             TERMINFO_DARWIN_INPUT_HELPER: "",
             // #30723 change 2b: the identity is what chooses the route, so a row either names one or none.
             TERMINFO_DARWIN_INPUT_SIGNING_IDENTITY: signing ? "0".repeat(40) : "",
