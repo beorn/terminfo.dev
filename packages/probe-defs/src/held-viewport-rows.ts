@@ -1,5 +1,5 @@
 import { notTestedResult } from "./helpers.ts"
-import { sourceRandomUUID } from "./source-clock.ts"
+import { sourceNow, sourceRandomUUID } from "./source-clock.ts"
 import type {
   HeldViewportCandidate,
   HeldViewportFrame,
@@ -35,7 +35,8 @@ export function isEditorOsc720ObserverGap(
 export const ALACRITTY_0_17_VIEWPORT_ROUTE =
   "hosted alacritty 0.17.0 default bindings (shift+Page_Up/Page_Down/Home/End), keys-only CGEvent"
 
-export const WINDOWS_CONHOST_VIEWPORT_ROUTE = "hosted conhost vertical scrollbar (WM_VSCROLL, owned console window)"
+export const WINDOWS_CONHOST_VIEWPORT_ROUTE =
+  "hosted conhost 10.0.26100.34029 vertical scrollbar (WM_VSCROLL, owned console window)"
 
 /** The Linux xterm 411/412 route: its launch declares the two steps xterm leaves unbound (34632). */
 export const XTERM_411_VIEWPORT_ROUTE =
@@ -618,6 +619,10 @@ export function heldViewportHoldOutput(ctx: TermProbeSource, reader: Reader): Pr
         // actual hold with no writes, queries or input in between, in both phases.
         let quiet: HeldViewportFrame | undefined
         if (reader.route === WINDOWS_CONHOST_VIEWPORT_ROUTE) {
+          // Allow at least the time the two control pictures took. The actual comparison
+          // below includes the output witness and refuses a slower pair of targets.
+          const controlMs = positive.candidate.held[1].capturedAt - positive.candidate.b0.capturedAt
+          await new Promise<void>((resolve) => setTimeout(resolve, Math.max(250, controlMs)))
           const check = await reader.reference(`${phase}: held with no output`)
           if (check.status !== "reference") return missing(`${phase}: quiet hold ${check.reason}: ${check.detail}`)
           quiet = check.frame
@@ -627,6 +632,7 @@ export function heldViewportHoldOutput(ctx: TermProbeSource, reader: Reader): Pr
           }
         }
 
+        const outputAt = quiet && sourceNow(ctx)
         fixture.output(output, synchronized)
         // DSR is an in-order parsed-output witness, before the reader's m0. No TTY I/O occurs inside m0/m1.
         const witness = await ctx.queryCursorPosition()
@@ -641,12 +647,29 @@ export function heldViewportHoldOutput(ctx: TermProbeSource, reader: Reader): Pr
           return missing(`${phase}: restored bottom differs from the observed output bottom`)
         }
 
+        let timing
+        if (quiet && outputAt !== undefined) {
+          const targets =
+            target.reading.status === "candidate"
+              ? target.reading.candidate.held
+              : target.reading.frames.filter((frame) => frame.recorded.role === "target")
+          const quietMs = quiet.capturedAt - before.frame.capturedAt
+          const last = targets[1]
+          if (!last || !(outputAt >= quiet.capturedAt && last.capturedAt >= outputAt)) {
+            return missing(`${phase}: missing or unordered output and held picture times`)
+          }
+          const outputMs = last.capturedAt - outputAt
+          if (outputMs > quietMs) {
+            return missing(`${phase}: quiet interval ${quietMs}ms was shorter than the output check ${outputMs}ms`)
+          }
+          timing = { quiet: quiet.ref, quietMs, outputMs }
+        }
         const state = {
           phase,
           witness,
           controlShift: positive.candidate.shift,
           before: before.frame.ref,
-          ...(quiet ? { quiet: quiet.ref, quietMs: quiet.capturedAt - before.frame.capturedAt } : {}),
+          ...timing,
           bottom: future.frame.ref,
           restored: restored.frame.ref,
         }
@@ -734,11 +757,13 @@ export function heldTotalLines(ctx: TermProbeSource, reader: Reader): Promise<Pr
       if (typeof full === "string") return todo(full, state)
       const growth = full.candidate.shift - 1
       if (growth >= GROWTH) {
+        const counted = reader.route === WINDOWS_CONHOST_VIEWPORT_ROUTE && (await endpoint(reader, top, page, qualify))
+        if (typeof counted === "string") return todo(counted, state)
         return decided(
           "supported",
           `top shows ${full.candidate.shift} lines: ${growth} retained beyond the empty-history line, observed`,
           `at least ${GROWTH} lines retained`,
-          [...empty.evidence, full],
+          [...empty.evidence, ...(counted ? counted.evidence : [full])],
           { growth, route: reader.route },
         )
       }
@@ -759,6 +784,8 @@ export function heldEraseScrollback(ctx: TermProbeSource, reader: Reader): Promi
   return heldRow(ctx, reader, "erase.screen.scrollback", async (fixture, bracket) => {
     const [emptyTop, emptyPage] = await emptyHistory(fixture, bracket)
     for (let index = 0; index < GROWTH; index++) fixture.displace("g")
+    const conhost = reader.route === WINDOWS_CONHOST_VIEWPORT_ROUTE
+    const controlTop = conhost && (await bracket("before ED3, top", "top"))
     const control = await bracket("before ED3, pageUp", "pageUp")
     fixture.eraseHistory()
     fixture.displace("q")
@@ -773,15 +800,21 @@ export function heldEraseScrollback(ctx: TermProbeSource, reader: Reader): Promi
       if (positive.candidate.shift < 2) {
         return todo("positive control: history held fewer than 2 lines before ED3", state)
       }
+      const both = controlTop && (await endpoint(reader, controlTop, control, qualify))
+      if (typeof both === "string") return todo(`positive control: ${both}`, state)
+      const controls = both ? both.evidence : [positive]
       const after = await qualify(top)
       if (typeof after === "string") return todo(after, state)
       if (after.candidate.shift > 1) {
+        // A failed conhost erase must still show every line from before ED3 on both routes.
+        const retained = conhost && (await endpoint(reader, { ...top, history: top.length - ctx.rows }, page, qualify))
+        if (typeof retained === "string") return todo(retained, state)
         // Pre-ED3 lines are seen above the bottom: that is content, and needs no endpoint.
         return decided(
           "unsupported",
           `after ED3, top still shows ${after.candidate.shift} lines, equal to the pre-ED3 history`,
           "ED3 erases the lines above the screen",
-          [...empty.evidence, positive, after],
+          [...empty.evidence, ...controls, ...(retained ? retained.evidence : [after])],
           { shift: after.candidate.shift, route: reader.route },
         )
       }
@@ -791,7 +824,7 @@ export function heldEraseScrollback(ctx: TermProbeSource, reader: Reader): Promi
         "supported",
         "after ED3 and one more line, both routes show exactly that one line of history",
         "ED3 erases the lines above the screen",
-        [...empty.evidence, positive, ...erased.evidence],
+        [...empty.evidence, ...controls, ...erased.evidence],
         { route: reader.route },
       )
     }

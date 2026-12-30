@@ -72,6 +72,7 @@ export interface Win32InputOs {
   keyScan(char: string): { vk: number; shiftState: number } | null
   scanCode(vk: number): number
   sendInput(events: readonly Win32InputEvent[]): number
+  scrollConsole?(hwnd: bigint, step: number): void
 }
 
 /** One UIA reading of the run's TermControl. */
@@ -799,9 +800,47 @@ const consolePointer = new Set([
   "modes.utf8-mouse-1005",
 ])
 
-export function conhostInputSelection(ids: readonly string[] | undefined): "keys" | "pointer" | undefined {
+const consoleScroll = new Set([
+  "erase.screen.scrollback",
+  "extensions.osc720-scroll-up",
+  "scrollback.accumulate",
+  "scrollback.alt-screen",
+  "scrollback.total-lines",
+  "scrollback.viewport-hold-output",
+])
+
+export function conhostInputSelection(ids: readonly string[] | undefined): "keys" | "pointer" | "scroll" | undefined {
+  if (ids?.length && ids.every((id) => consoleScroll.has(id))) return "scroll"
   if (!ids?.length || !ids.every((id) => consoleKeys.has(id) || consolePointer.has(id))) return undefined
   return ids.some((id) => consolePointer.has(id)) ? "pointer" : "keys"
+}
+
+/** Use the existing owned viewport step queue, with no injected key and no focus transfer. */
+export function consoleScrollInput(options: WindowsInputOptions & { consoleWindow: ConsoleInputWindow }) {
+  const { mechanism } = createWindowsInputMechanism(options)
+  const { os, consoleWindow } = options
+  const commands = new Map([
+    ["SB_PAGEUP", 2],
+    ["SB_PAGEDOWN", 3],
+    ["SB_TOP", 6],
+    ["SB_BOTTOM", 7],
+  ])
+  return {
+    async injectKey(name: string) {
+      const step = commands.get(name)
+      if (step === undefined || !os.scrollConsole) throw new Error(`Unknown console scroll action ${name}`)
+      await mechanism.focus()
+      consoleWindow.lost.signal.throwIfAborted()
+      try {
+        consoleWindow.assertOwned()
+        os.scrollConsole(consoleWindow.hwnd, step)
+      } catch (error) {
+        consoleWindow.lost.abort(error)
+        throw error
+      }
+      await mechanism.focus()
+    },
+  }
 }
 
 /**

@@ -3148,6 +3148,8 @@ describe("private finite daemon startup", () => {
       { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true, input: "detached" },
       { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true, input: "vt-off" },
       { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true, input: "clicks" },
+      { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true, input: "scroll" },
+      { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true, input: "other-build" },
       { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true, input: "vt-drift" },
       { arm: "terminalApp", app: "terminal-app", route: "absent", retained: false, pid: true },
       { arm: "darwinHosted", app: "iterm2", route: "absent", retained: false, pid: true },
@@ -3213,7 +3215,9 @@ describe("private finite daemon startup", () => {
       const vtDrift = process.env.FIXTURE_INPUT === "vt-drift"
       let driftPath
       const consoleClicks = process.env.FIXTURE_INPUT === "clicks"
-      const consoleKeys = covered || vtOff || vtDrift || consoleClicks
+      const consoleScroll = process.env.FIXTURE_INPUT === "scroll"
+      const otherBuild = process.env.FIXTURE_INPUT === "other-build"
+      const consoleKeys = covered || vtOff || vtDrift || consoleClicks || consoleScroll || otherBuild
       let modeReads = 0
       let stopConsole, stopDraft, stopPicture = false
       const routeOwnInput = process.env.FIXTURE_ROUTE_INPUT === "yes"
@@ -3274,6 +3278,7 @@ describe("private finite daemon startup", () => {
           // manufacture the serve-to-capture bridge that the regression asserts.
           ...(arm === "process" && { readTitle: options.readDarwinTitle }),
           ...(app === "conhost" && { consoleWindow: String(0x301cc), readTitle: options.windowsHosted.readConsoleCaption }),
+          ...(consoleScroll && { viewportKeys: { route: "scroll fixture", keys: { pageUp: "SB_PAGEUP" } } }),
           geometryAtGrant: { status: "measured", rows: 24, cols: 80 },
           readGeometry: async () => ({ status: "measured", rows: 24, cols: 80 }),
           ...(arm !== "terminalApp" && { hostedAppId: app }),
@@ -3367,7 +3372,15 @@ describe("private finite daemon startup", () => {
           },
         }))
         const windowsInput = await import("./packages/terminfo.dev/src/windows-input.ts")
+        mock.module("./packages/terminfo.dev/src/windows-user32.ts", () => ({ loadWin32InputOs: () => {
+          assert.ok(consoleScroll)
+          return {}
+        } }))
         mock.module("./packages/terminfo.dev/src/windows-input.ts", () => ({ ...windowsInput,
+          consoleScrollInput(options) {
+            assert.equal(options.consoleWindow.hwnd, 0x301ccn)
+            return { injectKey: async (step) => pressed.push(step) }
+          },
           installWindowsInput: async options => {
             assert.ok(consoleKeys, "input must be off by default")
             assert.equal(options.pid, 7991, "the owner of the captured window can differ from the app PID")
@@ -3421,6 +3434,10 @@ describe("private finite daemon startup", () => {
             assert.equal(await options.ownedTerminal.readTitle(), "console caption")
             assert.equal(options.input, covered || vtDrift || consoleClicks ? fixtureInput : undefined)
             assert.equal(modeReads, consoleKeys ? 1 : 0)
+            if (consoleScroll) {
+              await options.viewportScroll.press("pageUp")
+              assert.deepEqual(pressed, ["SB_PAGEUP"])
+            } else assert.equal(options.viewportScroll, undefined)
             if (vtDrift) {
               driftPath = probeDraftPath(options.captureRunId)
               const key = options.draft.results.find(row => row.featureId === "input.xtest-key")
@@ -3550,7 +3567,7 @@ describe("private finite daemon startup", () => {
                 : { flag: "--run", value: launchRunId } },
               tty: "/dev/ttys004", intendedVersion: "1.4.0"
             } })
-          : collectProbeRun({ ids: [consoleClicks || vtOff ? "input.xtest-click" : consoleKeys ? "input.xtest-key" : "device.xtversion"] })
+          : collectProbeRun({ ids: [consoleScroll || otherBuild ? "scrollback.total-lines" : consoleClicks || vtOff ? "input.xtest-click" : consoleKeys ? "input.xtest-key" : "device.xtversion"] })
       if (vtDrift) {
         await assert.rejects(collect(), /VT input changed/)
         assert.equal(modeReads, 2)
@@ -3641,7 +3658,15 @@ describe("private finite daemon startup", () => {
             FIXTURE_PLATFORM: platform ?? "",
             FIXTURE_OWNER_FAILS: ownerFails ? "yes" : "no",
             FIXTURE_INPUT: input ?? "",
-            TERMINFO_WINDOWS_INPUT: ["covered", "detached", "vt-off", "vt-drift", "clicks"].includes(input ?? "")
+            TERMINFO_WINDOWS_INPUT: [
+              "covered",
+              "detached",
+              "vt-off",
+              "vt-drift",
+              "clicks",
+              "scroll",
+              "other-build",
+            ].includes(input ?? "")
               ? "conhost"
               : "0",
             FIXTURE_ROUTE_INPUT: routeInput ?? "",
@@ -3664,7 +3689,8 @@ describe("private finite daemon startup", () => {
       expect(result.status, result.stderr).toBe(0)
       if (input === "covered" || input === "detached" || input === "vt-drift") return
       const windowsTextAbsent = !retained && arm === "windowsHosted" && app !== "alacritty"
-      expect(lines, result.stderr).toHaveLength(windowsTextAbsent || input === "vt-off" || input === "clicks" ? 1 : 0)
+      const consoleNotice = ["vt-off", "clicks", "scroll", "other-build"].includes(input ?? "")
+      expect(lines, result.stderr).toHaveLength(windowsTextAbsent || consoleNotice ? 1 : 0)
       // 33587: an owned Terminal.app run installs keyboard input too, so with a pid and no helper it
       // reaches the adapter and refuses there by name. A refused platform or owner stops the run first.
       if (retained && arm === "terminalApp" && pid && (route === "absent" || route === "text-cells")) {
@@ -3677,6 +3703,10 @@ describe("private finite daemon startup", () => {
       // adapter and refuses there by name; a run with no pid stops at capture first.
       if (arm === "windowsHosted" && input === "clicks") {
         expect(result.stderr).toContain("collector.inputInstall clicks proved: fixture")
+      } else if (arm === "windowsHosted" && input === "scroll") {
+        expect(result.stderr).toContain("collector.inputInstall installed: scroll fixture")
+      } else if (arm === "windowsHosted" && input === "other-build") {
+        expect(result.stderr).toContain("collector.inputInstall refused: scrolling needs the owned console on build")
       } else if (arm === "windowsHosted" && input === "vt-off") {
         expect(result.stderr).toContain("collector.inputInstall refused: VT input is off (mode 8)")
       } else if (arm === "windowsHosted") {
