@@ -40,10 +40,15 @@ const cell = (status: ContextCellFacts["status"], over: Partial<ContextCellFacts
 })
 const context = (key: string, cells: Record<string, ContextCellFacts | undefined>): ContextFacts => ({ key, cells })
 /** Every defining file is byte-equal: the join decides on version and entry hash alone. */
-const sameFile: DefinitionCheck = () => null
+const sameFile: DefinitionCheck = { differs: () => null, isAncestor: () => false }
 /** The defining file changed between REV_A and REV_B for every row. */
-const changedFile: DefinitionCheck = (featureId, left, right) =>
-  left === right ? null : `packages/probe-defs/src/${featureId.split(".")[0]}.ts differs between ${left} and ${right}`
+const changedFile: DefinitionCheck = {
+  differs: (featureId, left, right) =>
+    left === right
+      ? null
+      : `packages/probe-defs/src/${featureId.split(".")[0]}.ts differs between ${left} and ${right}`,
+  isAncestor: (ancestor, descendant) => ancestor === descendant || (ancestor === REV_A && descendant === REV_B),
+}
 
 describe("joinContextCells", () => {
   it("keeps one decided grade when every joined context agrees", () => {
@@ -231,6 +236,7 @@ describe("joinContextCells", () => {
   describe("a row left open takes a newer answer from a newer test (#34529)", () => {
     const row = "extensions.osc133-a"
     const NEWER = "2026-12-30T00:00:00.000Z"
+    const LATER = "2026-12-30T01:00:00.000Z"
     const answer = (over: Partial<ContextCellFacts> = {}) =>
       cell("unsupported", { entryHash: "entry-2", sourceRevision: REV_B, measuredAt: NEWER, runId: "today", ...over })
     const joinedWith = (own: ContextCellFacts, ...others: ContextCellFacts[]) =>
@@ -254,6 +260,14 @@ describe("joinContextCells", () => {
       expect(joinedWith(withdrawn, answer({ reopened: true })).cells[row]?.status).toBe("probe-todo")
     })
 
+    it("takes no answer from an older test, however late it ran, but does from another branch", () => {
+      const repaired = cell("probe-todo", { entryHash: "entry-2", sourceRevision: REV_B })
+      const old = answer({ entryHash: "entry-1", sourceRevision: REV_A })
+      expect(joinedWith(repaired, old).cells[row]?.status).toBe("probe-todo")
+      expect(joinedWith({ ...repaired, reopened: true }, old).cells[row]?.status).toBe("probe-todo")
+      expect(joinedWith(repaired, { ...old, sourceRevision: "c".repeat(40) }).cells[row]?.status).toBe("unsupported")
+    })
+
     it("never touches a row somebody answered", () => {
       const joined = joinedWith(cell("supported", { runId: "own" }), answer())
       expect(joined.cells[row]).toMatchObject({ status: "supported", from: [{ runId: "own" }] })
@@ -268,6 +282,8 @@ describe("joinContextCells", () => {
       ["a run that recorded no source revision", [answer({ sourceRevision: null })]],
       ["two newer answers that disagree", [answer(), answer({ status: "supported", runId: "too" })]],
       ["a newer run that decided nothing", [answer({ status: "probe-todo" })]],
+      ["an answer a still newer try failed on", [answer(), answer({ status: "probe-invalid", measuredAt: LATER })]],
+      ["an answer a still newer run saw withdrawn", [answer(), answer({ reopened: true, measuredAt: LATER })]],
     ])("stays open beside %s", (_name, others) => {
       expect(joinedWith(cell("probe-todo"), ...others).cells[row]).toMatchObject({ status: "probe-todo", from: [] })
     })

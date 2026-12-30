@@ -28,10 +28,11 @@
  * across contexts described next, and rule (b) below is the same "newer evidence against wins" idea across contexts.
  *
  * A GAP TAKES A NEWER ANSWER (#34529, @cpo/term 2026-12-30). A run started a little differently, with its log on or in
- * another outer terminal, is a context of its own, and its test is often newer than the primary's: 47 answers of one
- * day never reached a page. So where the joined cells leave a row open, a decided cell that failed only test 2 or 3
- * fills it when it is newer than every one of them. That is outcome 3 above, across contexts. A row somebody answered
- * is never touched, a conflict stays open, and two newer answers that disagree fill nothing.
+ * another outer terminal, is a context of its own, and its test is often newer than the primary's: about 40 answers of
+ * one day never reached a page. So where the joined cells leave a row open, the cells that failed only test 2 or 3 are
+ * asked too, when they are newer than every joined cell and their test is no older one. That is outcome 3 above, across
+ * contexts, and the rules below hold among them as well: a still newer failed try, a withdrawn answer or two answers
+ * that disagree fill nothing. A row somebody answered is never touched, and a conflict stays open.
  *
  * Inside a joined row: each context already holds its newest observation (the projection's rule, where
  * could-not-measure never replaces decided). Across contexts, one decided grade wins over the others'
@@ -187,7 +188,11 @@ export interface JoinedApp {
  * Why the code defining `featureId` (its file and the probe-defs modules it imports) is not byte-equal at the two
  * source revisions, or null when it is (source-history.ts `definitionDiffers`).
  */
-export type DefinitionCheck = (featureId: string, left: string, right: string) => string | null
+export interface DefinitionCheck {
+  differs(featureId: string, left: string, right: string): string | null
+  /** True when `ancestor` is `descendant` or came before it, so a test read there is no newer one. */
+  isAncestor(ancestor: string, descendant: string): boolean
+}
 
 const isDecided = (status: string): status is FeatureResultStatus => DECIDED.has(status)
 
@@ -225,7 +230,7 @@ function joinRefusal(
   if (anchor.sourceRevision === null || cell.sourceRevision === null) {
     return `source revision not recorded by ${anchor.sourceRevision === null ? anchor.runId : cell.runId}`
   }
-  return definition(featureId, anchor.sourceRevision, cell.sourceRevision)
+  return definition.differs(featureId, anchor.sourceRevision, cell.sourceRevision)
 }
 
 /** The primary's cell for `featureId`, the other contexts' cells that pass the join tests, and those refused. */
@@ -254,9 +259,9 @@ function joinedCells(
     }
   }
   const last = Math.max(...joined.map((cell) => Date.parse(cell.measuredAt)))
-  const newer = otherTest.filter(
-    (cell) => isDecided(cell.status) && !cell.reopened && Date.parse(cell.measuredAt) > last,
-  )
+  const olderTest = ({ sourceRevision }: NamedCell): boolean =>
+    joined.some((cell) => cell.sourceRevision !== null && definition.isAncestor(sourceRevision!, cell.sourceRevision))
+  const newer = otherTest.filter((cell) => Date.parse(cell.measuredAt) > last && !olderTest(cell))
   return { joined, newer, refused }
 }
 
