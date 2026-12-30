@@ -733,11 +733,12 @@ export function hostedViewportKeys(subject: {
     return { viewportKeys: { route: ALACRITTY_0_17_VIEWPORT_ROUTE, keys: ALACRITTY_0_17_VIEWPORT_KEYS } }
   }
   const { tabTty, isOwnerLive } = subject
-  const editor = subject.hostedAppId === "com.microsoft.VSCode" && subject.targetVersion === "1.151.0"
-    ? HOSTED_PAGE_ROUTES.vscode
-    : subject.hostedAppId === "cursor" && subject.targetVersion === "3.35.4"
-      ? HOSTED_PAGE_ROUTES.cursor
-      : undefined
+  const editor =
+    subject.hostedAppId === "com.microsoft.VSCode" && subject.targetVersion === "1.151.0"
+      ? HOSTED_PAGE_ROUTES.vscode
+      : subject.hostedAppId === "cursor" && subject.targetVersion === "3.35.4"
+        ? HOSTED_PAGE_ROUTES.cursor
+        : undefined
   if (editor || (subject.hostedAppId === "iterm2" && subject.targetVersion === "3.7.10")) {
     return {
       viewportKeys: {
@@ -776,13 +777,21 @@ export function hostedViewportKeys(subject: {
 export function viewportRouteApplies(route: string, id: string): boolean {
   if (!monitoredViewportKey(route) || id === "scrollback.viewport-hold-output") return true
   if (route === LINUX_KITTY_HOLD_ROUTE || route === LINUX_WEZTERM_HOLD_ROUTE) return false
-  return ["scrollback.accumulate", "scrollback.alt-screen", "scrollback.total-lines",
-    "extensions.osc720-scroll-up", "erase.screen.scrollback"].includes(id)
+  return [
+    "scrollback.accumulate",
+    "scrollback.alt-screen",
+    "scrollback.total-lines",
+    "extensions.osc720-scroll-up",
+    "erase.screen.scrollback",
+  ].includes(id)
 }
 
 /** A scroll binding must be consumed by the app. Listen before dispatch and collect
  * even split key sequences for the entire reply window without writing a query. */
-export function viewportKeyInput(route: string, input: Pick<InputFixture, "injectKey">): Pick<InputFixture, "injectKey"> {
+export function viewportKeyInput(
+  route: string,
+  input: Pick<InputFixture, "injectKey">,
+): Pick<InputFixture, "injectKey"> {
   if (!monitoredViewportKey(route)) return input
   return {
     async injectKey(key) {

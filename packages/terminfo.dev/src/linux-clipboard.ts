@@ -749,7 +749,7 @@ function zellijPane(panes: string): Record<string, unknown> {
 /** Use the very session and executable that the live terminal owner checked for the title and scrollback. */
 export async function readZellijPaneMarks(
   proof: LinuxMuxAttachmentProof,
-  owner: Pick<LinuxClipboardAdapter, "assertOwned">,
+  owner: Pick<ClipboardAdapter, "assertOwned">,
   featureId: string,
   write: (text: string) => void,
 ): Promise<AppSemanticReading> {
