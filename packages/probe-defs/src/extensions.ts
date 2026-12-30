@@ -2313,6 +2313,76 @@ async function colorSetupAppCapture(
   }
 }
 
+/** Two names: the alias most systems map, and a font every Mac and Windows installs that is no terminal's default. */
+const FONT_MESSAGE_NAMES = ["monospace", "Courier New"]
+const FONT_STAYED =
+  "Text drawn after OSC 710 with two installed fonts looks exactly as before. The same picture shows bold text differently."
+const FONT_CHANGED = "Text drawn after OSC 710 looks different. A made-up command with the same fonts changed nothing."
+
+/** The same text drawn before and after the font message. Bold text proves that the picture would show other letters. */
+async function fontMessageApp(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
+  const id = "extensions.osc710-font-normal"
+  const open = unmeasuredStateEffect("OSC 710 font selection")
+  // The font names are only known to be installed on a Mac and on Windows; around a multiplexer another program draws.
+  const fontsInstalled = ctx.inputMechanism === "CGEvent" || ctx.inputMechanism === "SendInput"
+  if (!fontsInstalled || ctx.insideMultiplexer) return open
+  if (!ctx.capture) raiseRefusedCapture(ctx, `${id}: the font change needs a picture`)
+  if (!ctx.capture || ctx.captureKind === "text-cells") return open
+  const at = "\x1b[0m\x1b[3;2H"
+  const text = "WiMgWiMg"
+  const spec = {
+    region: { top: 3, left: 2, bottom: 3, right: 9 },
+    sentinel: { row: 1, col: 1 },
+    cursorRow: 2,
+    seed: `${at}${text}`,
+    expected: `${at}\x1b[1m${text}\x1b[0m`,
+    timeoutMs: 5000,
+  }
+  const drawnAfter = (code: number) => {
+    const messages = FONT_MESSAGE_NAMES.map((name) => `\x1b]${code};${name}\x07`).join("")
+    return captureRegionCallbackResult(ctx, id, { ...spec, edit: `${messages}${spec.seed}` }, true)
+  }
+  const control = await drawnAfter(7110)
+  const quiet = regionDigests(control)
+  if (control?.observation?.outcome !== "unsupported" || quiet.seed === undefined || quiet.seed !== quiet.after) {
+    return notTestedResult("A made-up command, or the bold control, did not leave a picture this test can compare", {
+      control,
+    })
+  }
+  const target = await drawnAfter(710)
+  const drawn = regionDigests(target)
+  const frames = target?.observation?.frames
+  const screenshotRef = target?.observation?.screenshotRef
+  if (drawn.seed !== quiet.seed || drawn.after === undefined || !frames || !screenshotRef) {
+    return notTestedResult("The text before the font message did not look as in the control", { control, target })
+  }
+  const changed = drawn.after !== drawn.seed
+  if (changed) ctx.refuseLaterCaptures?.(`${id} changed the font and cannot put it back`)
+  const note = changed ? FONT_CHANGED : FONT_STAYED
+  const response = JSON.stringify({ fonts: FONT_MESSAGE_NAMES, control: quiet, drawn })
+  return {
+    pass: changed,
+    note,
+    response,
+    tests: [{ id: "font", status: changed ? "supported" : "unsupported", assertionRefs: [0] }],
+    assertions: [
+      {
+        assertionType: "screenshot",
+        kind: changed ? "positive" : "negative",
+        expected: "Text drawn after OSC 710 has other letters than the same text drawn before it",
+        observed: response,
+      },
+    ],
+    observation: {
+      outcome: changed ? "supported" : "unsupported",
+      assertionType: "screenshot",
+      screenshotRef,
+      frames,
+      note,
+    },
+  }
+}
+
 /** OSC112 keeps the cursor visible at its measured cell, as cursor.shape does. */
 async function cursorColorSetupAppCapture(
   ctx: TermProbeSource,
@@ -6557,6 +6627,49 @@ async function realKeyEventBeforeWrite(
   return undefined
 }
 
+const QUESTION_WAIT_MS = 1000
+
+/**
+ * Pictures of the empty screen around a clipboard query, for an app whose own answer to a silent read is written down
+ * nowhere. A question inside the window changes the picture; one in a window of its own makes the picture step refuse,
+ * because it finds two windows. The returned step says whether nothing appeared, with the frames.
+ */
+async function pictureBeforeQuestion(ctx: TermProbeSource, id: string) {
+  const read = collectorRegionRead(ctx)
+  if (!read || ctx.captureKind === "text-cells") return undefined
+  const region = { top: 3, left: 1, bottom: ctx.rows, right: ctx.cols }
+  const measured = await captureRegionGeometry(ctx, id, { region, sentinel: { row: 1, col: 1 }, cursorRow: 2 }, true)
+  if ("pass" in measured) return undefined
+  ctx.write("\x1b[2J\x1b[H")
+  beginCaptureLifecycle(ctx)
+  const picture = (role: "control" | "target", label: string) =>
+    read({
+      role,
+      label: `${id}: ${label}`,
+      region,
+      ...(measured.geometry && { pixelGeometry: measured.geometry }),
+    })
+  const pair = await captureStabilityPair(
+    id,
+    "screenshot",
+    () => picture("control", "before the clipboard query, first"),
+    () => picture("control", "before the clipboard query, second"),
+  )
+  if (pair.refusal) return undefined
+  return async () => {
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, QUESTION_WAIT_MS)
+    })
+    const after = await picture("target", "after the clipboard query")
+    return {
+      unchanged: after.regionDigest !== undefined && after.regionDigest === pair.second.regionDigest,
+      before: pair.second.regionDigest,
+      after: after.regionDigest,
+      frames: [pair.second.frame, after.frame],
+    }
+  }
+}
+
 async function liveClipboardProbe(
   ctx: TermProbeSource,
   kind: "write" | "read" | "roundtrip",
@@ -6767,10 +6880,19 @@ async function liveClipboardProbe(
         focusRefusal = `Owned terminal focus check failed before the OSC 52 read: ${error instanceof Error ? error.message : String(error)}`
       }
     }
-    const settled = await settledClipboardReply(
-      () => ctx.queryWithSentinelOutcome("\x1b]52;c;?\x07", osc52Reply),
-      settleOptions,
-    )
+    const watched = kind === "read" && !fixture.readDefault && !fixture.readProfile && ctx.inputMechanism === "CGEvent"
+    const pictureAfter = watched ? await pictureBeforeQuestion(ctx, "extensions.osc52-read") : undefined
+    let settled: Awaited<ReturnType<typeof settledClipboardReply>>
+    let pictures: Awaited<ReturnType<NonNullable<typeof pictureAfter>>> | undefined
+    try {
+      settled = await settledClipboardReply(
+        () => ctx.queryWithSentinelOutcome("\x1b]52;c;?\x07", osc52Reply),
+        settleOptions,
+      )
+      if (pictureAfter && settled.outcome.reason === "sentinel") pictures = await pictureAfter()
+    } finally {
+      if (pictureAfter) endCaptureLifecycle(ctx)
+    }
     const outcome = settled.outcome
     // @cto 2026-11-13 & #33200 (@cto 87076838): the control answered, and a DA1-fenced silence proves the terminal
     // processed the OSC 52 query without replying. A raw timeout without a DA1 fence cannot establish silence and
@@ -6844,6 +6966,25 @@ async function liveClipboardProbe(
               kind: "negative" as const,
               expected: "OSC 52 c returns the independently written payload",
               observed: `${readsAfterWrite ? "write=observed; " : ""}control=answered; osc52=none${profileNote ? ` (${profileNote})` : ""}`,
+            },
+          ],
+        }
+      }
+      if (posture === undefined && pictures?.unchanged) {
+        const note =
+          "The terminal answered the position question before and the identity question after, but not the clipboard query. It showed no question either: the window looked the same before and after."
+        const response = JSON.stringify({ raw: outcome.raw, before: pictures.before, after: pictures.after })
+        return {
+          pass: false,
+          response,
+          note,
+          observation: { outcome: "unsupported", assertionType: "query_reply", frames: pictures.frames, note },
+          assertions: [
+            {
+              assertionType: "query_reply" as const,
+              kind: "negative" as const,
+              expected: "OSC 52 c returns the independently written payload, or the terminal asks the person first",
+              observed: response,
             },
           ],
         }
@@ -11517,9 +11658,7 @@ const extensionDefinitions: ProbeDefinition[] = [
   ),
 
   // OSC 710 — rxvt-unicode set normal font
-  probe("extensions.osc710-font-normal", noSamePathControl("\x1b]710;monospace\x07"), () =>
-    Promise.resolve(unmeasuredStateEffect("OSC 710 font selection")),
-  ),
+  probe("extensions.osc710-font-normal", noSamePathControl("\x1b]710;monospace\x07"), fontMessageApp),
 
   // OSC 720 — rxvt-unicode scroll view up
   {
