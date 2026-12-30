@@ -2126,43 +2126,6 @@
     },
     {
       "kind": "lib",
-      "id": "ghostty-native",
-      "os": "linux",
-      "featureId": "input.kitty-click-events",
-      "graded": "unsupported",
-      "reason": "The library notes that the prompt wants clicks and leaves sending them to the app that uses it. Our test asked the library for the click",
-      "reopenedOn": "2026-12-30",
-      "ruling": "@cto 2026-12-30 06:59 PST (b265a4eb-87ad-444b-bf63-aa3b8e811902), issue 45888; requested by @cpo/term (f5ed18c3-ef74-465f-b645-d65cc2472d85)",
-      "evidence": "libghostty-vt 1.1.0 (58deb5fb9250): Terminal.zig 2828 stores click_events, Surface.zig 4435, the app's window, sends the click; the next test version says Untestable itself",
-      "exit": {
-        "kind": "remeasured",
-        "suiteIds": ["7d22c8ab616d", "d51e84f09228", "9da5eafbde2d", "46970fa54a38", "3273725818a8"]
-      },
-      "witnesses": [
-        {
-          "runId": "6f32afd6-f8fe-4b8e-864f-f66fd8be6371",
-          "assertionIndex": 189
-        },
-        {
-          "runId": "d033a9c6-7349-40ca-a4ed-7a4aeec4b52f",
-          "assertionIndex": 189
-        },
-        {
-          "runId": "db82c8bd-09da-4a61-b165-4b4cb4f7d40f",
-          "assertionIndex": 189
-        },
-        {
-          "runId": "ace52d95-6ba4-452f-903f-e03f69490800",
-          "assertionIndex": 212
-        },
-        {
-          "runId": "c6354ae1-0ac3-4198-949d-00a6529c32ba",
-          "assertionIndex": 189
-        }
-      ]
-    },
-    {
-      "kind": "lib",
       "id": "xtermjs",
       "os": "linux",
       "featureId": "device.decrqss",
@@ -2433,15 +2396,19 @@
       "reason": "The report names a line five rows away from the pointer, and we don’t know yet whether the app or our test is off",
       "reopenedOn": "2026-12-30",
       "ruling": "@cpo/term 2026-12-30 (22d9f1e3-60ab-4052-8a0c-2c9100f806cd), issue 34529; @dev/11 and @dev/37 leave the cell open after reading the record",
-      "evidence": "the click before it reports 48;16, the wheel at the same pointer place 48;21 (run 52807371863)",
+      "evidence": "the click before it reports 48;16, the wheel at the same pointer place 48;21 (run 52807371863); the same in run 52822861469",
       "exit": {
         "kind": "remeasured",
-        "suiteIds": ["2ce97085a45a"]
+        "suiteIds": ["2ce97085a45a", "f32695e2c37f"]
       },
       "witnesses": [
         {
           "runId": "dc0596148773e6074d1dc75c885a3256",
           "assertionIndex": 1
+        },
+        {
+          "runId": "95654ce903cb9bbced1ae30fe5943ca2",
+          "assertionIndex": 4
         }
       ]
     },
@@ -3088,6 +3055,27 @@
         {
           "runId": "d153d57f0240394ad6e6c3a6632fd0e9",
           "assertionIndex": 21
+        }
+      ]
+    },
+    {
+      "kind": "term",
+      "id": "conhost",
+      "os": "windows",
+      "featureId": "extensions.osc710-font-normal",
+      "graded": "unsupported",
+      "reason": "Our run doesn’t show that the font it asked for was installed; it gets tested again",
+      "reopenedOn": "2026-12-30",
+      "ruling": "@cpo/term 2026-12-30, issue 34529; raised by @dev/4, read by @dev/37 (4136fe75)",
+      "evidence": "run 52831897863: the text kept its look, but nothing in the record names Courier New as installed",
+      "exit": {
+        "kind": "remeasured",
+        "suiteIds": ["f8b29ce9f50e"]
+      },
+      "witnesses": [
+        {
+          "runId": "7e695e57315f336e70c06f54e72d4671",
+          "assertionIndex": 0
         }
       ]
     }

@@ -496,7 +496,6 @@ describe("loadReopenedCells", () => {
       "term/terminal-app/macos/cursor.reverse-wrap",
       "lib/kitty/linux/extensions.osc52-read",
       "lib/kitty/linux/extensions.osc52-clipboard",
-      "lib/ghostty-native/linux/input.kitty-click-events",
       "lib/xtermjs/linux/device.decrqss",
       "lib/wezterm/linux/reset.method",
       "term/com.microsoft.VSCode/macos/device.decrqss",
@@ -524,6 +523,7 @@ describe("loadReopenedCells", () => {
       "lib/libvterm/linux/extensions.osc52-clipboard",
       "mux/tmux/linux/modes.deccolm",
       "term/iterm2/macos/extensions.osc5522-clipboard",
+      "term/conhost/windows/extensions.osc710-font-normal",
     ])
     const criterion = rows.filter((row) => row.exit.kind === "criterion-text")
     expect(criterion).toHaveLength(2)
@@ -602,7 +602,6 @@ describe("loadReopenedCells", () => {
       "terminal-app/cursor.reverse-wrap",
       "kitty/extensions.osc52-read",
       "kitty/extensions.osc52-clipboard",
-      "ghostty-native/input.kitty-click-events",
       "xtermjs/device.decrqss",
       "wezterm/reset.method",
       "com.microsoft.VSCode/device.decrqss",
@@ -630,6 +629,7 @@ describe("loadReopenedCells", () => {
       "libvterm/extensions.osc52-clipboard",
       "tmux/modes.deccolm",
       "iterm2/extensions.osc5522-clipboard",
+      "conhost/extensions.osc710-font-normal",
     ])
     for (const row of rows) {
       expect(publicReopenedReason(row), cellLabel(row)).not.toMatch(/@|\b[0-9a-f]{7,}\b|#\d|\b\d{5}\b/)
