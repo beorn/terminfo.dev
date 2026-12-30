@@ -8,6 +8,22 @@ import { textProbes } from "./text.ts"
 import type { CaptureRequest, TermProbeSource } from "./types.ts"
 
 const term = textProbes.find(({ id }) => id === "text.wide.emoji-flags")!.term!
+/** Flags the terminal counts as four columns: [US, UA], each as drawn and after its second column was overwritten. */
+const fourColumns: Record<string, [string[], string[]]> = {
+  // As measured in run 52824498125: the A begins in the third column and reaches one pixel into the second ("/").
+  "two letters over four columns": [
+    ["U ", "  "],
+    ["U/", " /"],
+  ],
+  "two different drawings over four columns": [
+    ["12", "  "],
+    ["34", "  "],
+  ],
+  "nothing drawn over four columns": [
+    ["  ", "  "],
+    ["  ", "  "],
+  ],
+}
 async function measure(fault: string) {
   const writes: string[] = []
   let count = 0
@@ -16,7 +32,11 @@ async function measure(fault: string) {
     cols: 60,
     captureGeometry: { geometry: { cellWidth: 10, cellHeight: 20, textWidth: 600, textHeight: 400 } },
     write: (bytes: string) => writes.push(bytes),
-    queryCursorPosition: async () => ({ row: 2, col: count === 7 && fault === "width" ? 4 : 5 }),
+    // The two controls are asked after one and three pictures, the flags after five and seven.
+    queryCursorPosition: async () => ({
+      row: 2,
+      col: count === 7 && fault === "width" ? 4 : count >= 5 && fault in fourColumns ? 7 : 5,
+    }),
     capture: async ({ role, label, cells, controlCells }: CaptureRequest) => {
       expect(cells).toEqual({ top: 2, left: 3, bottom: 2, right: 3 })
       expect(controlCells).toEqual({ top: 2, left: 4, bottom: 2, right: 4 })
@@ -24,15 +44,16 @@ async function measure(fault: string) {
         "Empty pair": ["  "],
         "Two letters": ["AB", fault === "letters" ? "  " : "A "],
         "Wide character": ["LR", fault === "wide" ? "L " : "  "],
-        "US flag": fault === "split" ? ["US", "U "] : ["12", "  "],
+        "US flag": fourColumns[fault]?.[0] ?? (fault === "split" ? ["US", "U "] : ["12", "  "]),
         "UA flag":
-          fault === "split" || fault === "mixed"
+          fourColumns[fault]?.[1] ??
+          (fault === "split" || fault === "mixed"
             ? ["UA", "U "]
             : fault === "missing"
               ? ["12", "  "]
               : fault === "invisible"
                 ? ["  ", "  "]
-                : ["34", "  "],
+                : ["34", "  "]),
       }
       const name = label.split(",")[0] as keyof typeof pair
       const pixels = pair[name][label.includes(",") ? 1 : 0]!
@@ -65,11 +86,25 @@ test("two distinct, indivisible double-width drawings prove the flag, two separa
   expect(joined.observation?.frames).toHaveLength(9)
   expect((await measure("split")).observation?.outcome).toBe("unsupported")
 })
-test.each(["missing", "invisible", "mixed", "letters", "wide", "width", "moved", "no crop"])(
-  "leaves %s open",
-  async (fault) => {
-    const result = await measure(fault)
-    expect(result.notTested).toBeDefined()
-    expect(result.assertions).toBeUndefined()
-  },
-)
+// @failure A terminal that draws the two letters beside each other, each two columns wide, stayed open (#34529).
+test("two letters over four columns refute the flag", async () => {
+  const apart = await measure("two letters over four columns")
+  expect(apart.observation?.outcome).toBe("unsupported")
+  expect(apart.assertions).toMatchObject([{ kind: "negative" }])
+})
+test.each([
+  "missing",
+  "invisible",
+  "mixed",
+  "letters",
+  "wide",
+  "width",
+  "moved",
+  "no crop",
+  "two different drawings over four columns",
+  "nothing drawn over four columns",
+])("leaves %s open", async (fault) => {
+  const result = await measure(fault)
+  expect(result.notTested).toBeDefined()
+  expect(result.assertions).toBeUndefined()
+})
