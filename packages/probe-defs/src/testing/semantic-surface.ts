@@ -543,6 +543,7 @@ export function createSemanticSurface(options: SemanticSurfaceOptions = {}): Sem
   let alt47Screen = false
   let alt47Grid: SurfaceCell[][] = []
   let savedGrid: SurfaceCell[][] | null = null
+  let savedUnder47: SurfaceCell[][] | null = null
   let altGrid: SurfaceCell[][] = []
   let savedCursor: readonly [number, number] = [0, 0]
   let ansiSavedCursor: readonly [number, number] = [0, 0]
@@ -611,7 +612,9 @@ export function createSemanticSurface(options: SemanticSurfaceOptions = {}): Sem
     autoWrap = !mutations.has("decawm-noop")
     reverseWrap = false
     altScreen = false
+    alt47Screen = false
     savedGrid = null
+    savedUnder47 = null
     ansiSavedCursor = [0, 0]
     decSavedCursor = [0, 0]
     savedPrivateModes = new Map()
@@ -1285,16 +1288,17 @@ export function createSemanticSurface(options: SemanticSurfaceOptions = {}): Sem
       // 4b fixture: 47 keeps its own buffer, so text written under 1047 is not visible through it.
       if (entering && !alt47Screen) {
         if (alt47Grid.length === 0) alt47Grid = Array.from({ length: rows }, blankRow)
-        savedGrid = grid
+        // Its own slot: a program may enter 47 while 1047 still holds the primary screen.
+        savedUnder47 = grid
         grid = alt47Grid
         alt47Screen = true
         return
       }
       if (!entering && alt47Screen) {
         alt47Grid = grid
-        if (!savedGrid) throw new Error("semantic-surface: 47l with no saved grid")
-        grid = savedGrid
-        savedGrid = null
+        if (!savedUnder47) throw new Error("semantic-surface: 47l with no saved grid")
+        grid = savedUnder47
+        savedUnder47 = null
         alt47Screen = false
         return
       }
