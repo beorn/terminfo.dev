@@ -275,7 +275,7 @@ function focusFixture() {
   }
   options.os.openWindow = () => {
     steps.push("open")
-    return { hwnd: own, close: () => void steps.push("close") }
+    return { hwnd: own, show: () => void steps.push("show"), hide: () => void steps.push("hide") }
   }
   const input = consoleWindowInput({ ...options, consoleWindow: { ...options.consoleWindow, resized: () => {} } })
   return { focusRoundTrip: input.focusRoundTrip!, state, posted, lost, steps, windows }
@@ -294,25 +294,29 @@ test("the focus goes to a second window of this process and back, and nothing is
   })
   expect(during).toEqual(["0x315", 789n])
   expect(state.focus).toBe(123n)
-  expect(steps).toEqual(["open", "front 789", "front 123", "close"])
+  expect(steps).toEqual(["open", "show", "front 789", "front 123", "hide"])
   expect(posted).toEqual([])
   expect(lost.signal.aborted).toBe(false)
+  // Run 52844530956: a new window for each trip, and the blink test took the focus for unread.
+  steps.length = 0
+  expect(await focusRoundTrip()).toEqual(trip)
+  expect(steps).toEqual(["show", "front 789", "front 123", "hide"])
 })
 
-test("the console gets the focus back and the second window goes, also when the work fails", async () => {
+test("the console gets the focus back and the second window is hidden, also when the work fails", async () => {
   const { focusRoundTrip, state, lost, steps } = focusFixture()
   await expect(focusRoundTrip(() => Promise.reject(new Error("work failed")))).rejects.toThrow("work failed")
   expect(state.foreground).toBe(123n)
-  expect(steps.at(-1)).toBe("close")
+  expect(steps.at(-1)).toBe("hide")
   expect(lost.signal.aborted).toBe(false)
 })
 
-test("a second window that never comes to the front is an error, not a result, and it is closed", async () => {
+test("a second window that never comes to the front is an error, not a result, and it is hidden", async () => {
   const { focusRoundTrip, state, lost, steps, windows } = focusFixture()
   windows.refuses = 789n
   await expect(focusRoundTrip()).rejects.toThrow(/0x315\) did not take/)
   expect(state.foreground).toBe(123n)
-  expect(steps.at(-1)).toBe("close")
+  expect(steps.at(-1)).toBe("hide")
   expect(lost.signal.aborted).toBe(false)
 })
 
@@ -320,13 +324,13 @@ test("in front without the keyboard focus isn't away, and a console that doesn't
   const away = focusFixture()
   away.windows.unfocused = 789n
   await expect(away.focusRoundTrip()).rejects.toThrow(/0x315 is in front but never got the keyboard focus/)
-  expect(away.steps.at(-1)).toBe("close")
+  expect(away.steps.at(-1)).toBe("hide")
   expect(away.lost.signal.aborted).toBe(false)
 
   const back = focusFixture()
   back.windows.unfocused = 123n
   await expect(back.focusRoundTrip()).rejects.toThrow(/0x7b is in front but never got the keyboard focus/)
-  expect(back.steps.at(-1)).toBe("close")
+  expect(back.steps.at(-1)).toBe("hide")
   expect(back.lost.signal.aborted).toBe(true)
 }, 10_000)
 
@@ -336,7 +340,7 @@ test.each([
 ])("the focus isn't taken back when %s meanwhile, and the run ends", async (_case, change, message) => {
   const { focusRoundTrip, state, lost, steps } = focusFixture()
   await expect(focusRoundTrip(async () => void Object.assign(state, change))).rejects.toThrow(message)
-  expect(steps).toEqual(["open", "front 789", "close"])
+  expect(steps).toEqual(["open", "show", "front 789", "hide"])
   expect(lost.signal.aborted).toBe(true)
 })
 
