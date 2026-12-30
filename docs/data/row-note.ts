@@ -15,6 +15,13 @@ import {
 } from "./non-default-setting.ts"
 import { offByDefaultOf, profileNoteOf } from "./off-by-default.ts"
 
+/** Supported means one setting was answered; these refuse the one most programs ask for. Seen in each one's own run. */
+const REFUSES_THE_STYLE: Readonly<Record<string, string>> = {
+  vterm: "answers only the conformance level; refuses the text style",
+  wezterm: "answers the scroll region; refuses the text style",
+  tmux: "answers only the cursor shape; refuses the text style",
+}
+
 export interface NotedRun {
   readonly subject?: { readonly kind: string; readonly id?: string | null }
   readonly nonDefaultSetting?: RunNonDefaultSetting
@@ -39,6 +46,9 @@ export function supportNote(input: {
     nonDefaultSettingQualifier(run?.nonDefaultSetting, input.storedId ?? featureId) ??
     rowSettingQualifier(result) ??
     appSuppliesNote(run?.subject as Parameters<typeof appSuppliesNote>[0], featureId, status) ??
+    (featureId === "device.decrqss" && status === "supported"
+      ? REFUSES_THE_STYLE[run?.subject?.id ?? ""]
+      : undefined) ??
     outerDependentNote(run?.subject?.kind, featureId, status, run?.subject?.id) ??
     filledSupportNote(status, result?.supplement)
   )

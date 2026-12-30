@@ -24,6 +24,10 @@ export const NOT_SHOWN: Readonly<Record<string, readonly string[]>> = {
   ],
   rex: ["\n<p>Rex is tracked as its own terminal context when results are available.</p>"],
   screen: [" Where turning them on changes a result, the result says so and names the setting."],
+  // It has no character sets: its own rows for line drawing and G0/G1 are red.
+  vt100: [
+    " focused on the original DEC VT100’s monochrome screen, cursor movement, scroll regions, and character sets",
+  ],
   libvterm: [" These observations describe the pinned fork in the run receipt, not the current Neovim application."],
   "vt100-rust": [
     "\n<p>These results measure the parser library’s state and replies. They do not describe a standalone terminal application or its rendering.</p>",

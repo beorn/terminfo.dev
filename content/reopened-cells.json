@@ -2181,6 +2181,232 @@
           "assertionIndex": 189
         }
       ]
+    },
+    {
+      "kind": "lib",
+      "id": "xtermjs",
+      "os": "linux",
+      "featureId": "device.decrqss",
+      "graded": "supported",
+      "reason": "xterm.js always gives the same answer for the text style, also with bold on. Our test asked without setting a style first",
+      "reopenedOn": "2026-12-30",
+      "ruling": "@cto 2026-12-30 08:27 PST (ec4d8bf0-ef23-46e3-b093-e0852e0b1fe1), issue 34529; requested by @cpo/term (5f26eea7-ed15-4d0f-ad94-1186ea056666)",
+      "evidence": "xterm.js 6.0.0 InputHandler.ts 3430: \"FIXME: report real SGR settings instead of 0m\"; tried with bold, red and underline on",
+      "exit": {
+        "kind": "remeasured",
+        "suiteIds": [
+          "7d22c8ab616d",
+          "3273725818a8",
+          "9da5eafbde2d",
+          "d51e84f09228",
+          "d8263c417943",
+          "58c0d9b8f628",
+          "4b01b0117e18"
+        ]
+      },
+      "witnesses": [
+        {
+          "runId": "39b01d82-a1be-408c-bd71-cd2f8c47a25e",
+          "assertionIndex": 168
+        },
+        {
+          "runId": "c54192d4-3f9c-4b81-91ae-aa19196f8390",
+          "assertionIndex": 165
+        },
+        {
+          "runId": "027373de-e1b1-4e5b-b6e8-446efb943b1f",
+          "assertionIndex": 165
+        },
+        {
+          "runId": "0cf2ede2-dd41-4d6f-8f3a-c34c29e65ae0",
+          "assertionIndex": 177
+        },
+        {
+          "runId": "0238006e-0632-4415-b03e-e2761c035599",
+          "assertionIndex": 176
+        },
+        {
+          "runId": "3b98a09c-b8ff-4bfd-8ad6-ebe919a37306",
+          "assertionIndex": 174
+        },
+        {
+          "runId": "5224bdc2-4351-4663-9ad2-75444302848d",
+          "assertionIndex": 165
+        }
+      ]
+    },
+    {
+      "kind": "lib",
+      "id": "wezterm",
+      "os": "linux",
+      "featureId": "reset.method",
+      "graded": "supported",
+      "reason": "This library has no reset function of its own. Our own code sent the reset command, ESC c, in its place",
+      "reopenedOn": "2026-12-30",
+      "ruling": "@cto 2026-12-30 08:27 PST (ec4d8bf0-ef23-46e3-b093-e0852e0b1fe1), issue 34529; requested by @cpo/term (5f26eea7-ed15-4d0f-ad94-1186ea056666)",
+      "evidence": "tattoy-wezterm-term 0.1.0-fork.5 has no public reset; Termless packages/wezterm/native/src/lib.rs 710 sends ESC c",
+      "exit": {
+        "kind": "remeasured",
+        "suiteIds": ["7d22c8ab616d", "9da5eafbde2d", "d51e84f09228", "d8263c417943", "7c14a210ba78"]
+      },
+      "witnesses": [
+        {
+          "runId": "e7471e34-c444-4375-a455-d70a69109596",
+          "assertionIndex": 231
+        },
+        {
+          "runId": "1c695478-8857-4c98-bdb3-97fe2eadc556",
+          "assertionIndex": 229
+        },
+        {
+          "runId": "59405a2f-08b0-4132-a5dd-5650bb9d56d8",
+          "assertionIndex": 223
+        },
+        {
+          "runId": "5602b03f-535a-45f4-becf-91a0961cff52",
+          "assertionIndex": 223
+        },
+        {
+          "runId": "13d0ae95-3484-4ade-b9a0-045583a8941b",
+          "assertionIndex": 221
+        }
+      ]
+    },
+    {
+      "kind": "term",
+      "id": "com.microsoft.VSCode",
+      "os": "macos",
+      "featureId": "device.decrqss",
+      "graded": "supported",
+      "reason": "VS Code’s terminal, xterm.js, always gives the same answer for the text style, also with bold on. Our test asked without setting a style first",
+      "reopenedOn": "2026-12-30",
+      "ruling": "@cto 2026-12-30 08:40 PST (228d4cd8-aa7a-40b7-8edb-96766c5c0dd3), issue 34529; requested by @cpo/term (1b56a525-9ba9-46c6-8f36-edfe1de63af3)",
+      "evidence": "every stored run answers ESC P 1 $ r 0 m and names its engine: xterm.js(6.1.0-beta.304), xterm.js(6.1.0-beta.337); the same line stands in xterm.js 6.1.0-beta.337, InputHandler.ts 3531: \"FIXME: report real SGR settings instead of 0m\" (read by @dev/37, 33b56762)",
+      "exit": {
+        "kind": "remeasured",
+        "suiteIds": [
+          "eddeab8ab928",
+          "bcb324529aa8",
+          "c160394125b9",
+          "a09688a36b13",
+          "7f3b2fe429a6",
+          "33d157ab5e0a",
+          "463b6af7a56d",
+          "3671743a134f",
+          "3a29b67b1bda",
+          "1bd81aa71f47"
+        ]
+      },
+      "witnesses": [
+        {
+          "runId": "6452518ff27a1cdd03ef37a6fefbe560",
+          "assertionIndex": 167
+        },
+        {
+          "runId": "95b051e8fcc156aa9b4dd12e168c6a48",
+          "assertionIndex": 150
+        },
+        {
+          "runId": "a935213655e690277486921ef3587667",
+          "assertionIndex": 171
+        },
+        {
+          "runId": "b628803434bf6d32890e6a80baad6517",
+          "assertionIndex": 167
+        },
+        {
+          "runId": "cde4ac6b9c6463b5248a8dfa3d92bf22",
+          "assertionIndex": 177
+        },
+        {
+          "runId": "3764c54ddd3ae92834804526ce58f5f0",
+          "assertionIndex": 172
+        },
+        {
+          "runId": "37ae8909e2b411e452df0d8284c7ff96",
+          "assertionIndex": 173
+        },
+        {
+          "runId": "873938ddc8f45280b88bc09575072fb0",
+          "assertionIndex": 169
+        },
+        {
+          "runId": "fb4acb891b1a293eaa4a7d1524ed478a",
+          "assertionIndex": 169
+        },
+        {
+          "runId": "b77f37d555fcd7f8908d45efab184236",
+          "assertionIndex": 165
+        }
+      ]
+    },
+    {
+      "kind": "term",
+      "id": "cursor",
+      "os": "macos",
+      "featureId": "device.decrqss",
+      "graded": "supported",
+      "reason": "Cursor’s terminal, xterm.js, always gives the same answer for the text style, also with bold on. Our test asked without setting a style first",
+      "reopenedOn": "2026-12-30",
+      "ruling": "@cto 2026-12-30 08:40 PST (228d4cd8-aa7a-40b7-8edb-96766c5c0dd3), issue 34529; requested by @cpo/term (1b56a525-9ba9-46c6-8f36-edfe1de63af3)",
+      "evidence": "every stored run answers ESC P 1 $ r 0 m and names its engine: xterm.js(6.1.0-beta.304); the same line stands in xterm.js 6.1.0-beta.337, InputHandler.ts 3531: \"FIXME: report real SGR settings instead of 0m\" (read by @dev/37, 33b56762)",
+      "exit": {
+        "kind": "remeasured",
+        "suiteIds": [
+          "eddeab8ab928",
+          "bcb324529aa8",
+          "a09688a36b13",
+          "c160394125b9",
+          "7f3b2fe429a6",
+          "a175feeede81",
+          "3a29b67b1bda",
+          "3671743a134f",
+          "33d157ab5e0a",
+          "1bd81aa71f47"
+        ]
+      },
+      "witnesses": [
+        {
+          "runId": "0ca5f127986cb1dc3be2a39a2b6bd071",
+          "assertionIndex": 154
+        },
+        {
+          "runId": "3eec9fb1aea094fb34722fcdc4b10214",
+          "assertionIndex": 165
+        },
+        {
+          "runId": "5594a6515b0f10904faafb1ac92b27cf",
+          "assertionIndex": 166
+        },
+        {
+          "runId": "65a3cbefa2d45d88d5cf04cceb94eb06",
+          "assertionIndex": 170
+        },
+        {
+          "runId": "5242805df204600d327df8b1e32cc4bc",
+          "assertionIndex": 176
+        },
+        {
+          "runId": "f425423cd75cb6771fbb63779b54f063",
+          "assertionIndex": 171
+        },
+        {
+          "runId": "3137499a14aba27c806fad7e1df5bf63",
+          "assertionIndex": 167
+        },
+        {
+          "runId": "3f5bb794ee87d9e3c5c01423d8c870ed",
+          "assertionIndex": 167
+        },
+        {
+          "runId": "6fa1e44797bfbfe9855ce079ea7ff530",
+          "assertionIndex": 171
+        },
+        {
+          "runId": "c188fe92171e93e0a5ed380c83715321",
+          "assertionIndex": 165
+        }
+      ]
     }
   ]
 }

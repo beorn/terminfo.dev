@@ -1,9 +1,18 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, useId } from "vue"
 import type { PublicContextSummary, PublicRunMetadata } from "../../data/public-results"
-import { clearActivePopover, HOVER_CLOSE_GRACE_MS, HOVER_OPEN_DELAY_MS, registerActivePopover } from "./bar-layout"
+import {
+  cardPlacement,
+  cardPlaceStyle,
+  type CardPlace,
+  clearActivePopover,
+  HOVER_CLOSE_GRACE_MS,
+  HOVER_OPEN_DELAY_MS,
+  registerActivePopover,
+} from "./bar-layout"
 import type { MatrixCellValue } from "./matrix-cells"
 import ResultEvidenceCell from "./ResultEvidenceCell.vue"
+import { fetchAhead, traceOf } from "./trace-documents"
 
 export interface DelegatedMatrixTarget {
   readonly featureId: string
@@ -31,7 +40,6 @@ let activeTrigger: HTMLButtonElement | null = null
 let pendingTrigger: HTMLButtonElement | null = null
 let openTimer: ReturnType<typeof setTimeout> | undefined
 let hideTimer: ReturnType<typeof setTimeout> | undefined
-let resizeObserver: ResizeObserver | null = null
 let suppressFocusReopen = false
 
 const activeKey = computed(() => (active.value ? `${active.value.featureId}::${active.value.backendName}` : ""))
@@ -77,46 +85,41 @@ function containerBounds(trigger: HTMLButtonElement): { left: number; right: num
   return { left: 8, right: window.innerWidth - 8 }
 }
 
+let standing: CardPlace | undefined
+
 function positionPreview(): void {
   if (!active.value || !activeTrigger || !preview.value) return
   const box = activeTrigger.getBoundingClientRect()
-  const height = preview.value.getBoundingClientRect().height
   const bounds = containerBounds(activeTrigger)
   const width = Math.min(540, bounds.right - bounds.left)
   const left = Math.max(bounds.left, Math.min(box.left, bounds.right - width))
-  const below = box.bottom + 8
-  const above = box.top - height - 8
-  const preferred = below + height <= window.innerHeight - 8 ? below : above
-  const top = Math.max(8, Math.min(preferred, window.innerHeight - height - 8))
-  previewPosition.value = { ...previewPosition.value, left: `${left}px`, top: `${top}px`, width: `${width}px` }
+  standing = cardPlacement({
+    anchorTop: box.top,
+    anchorBottom: box.bottom,
+    beside: false,
+    height: preview.value.getBoundingClientRect().height,
+    viewportHeight: window.innerHeight,
+    standing,
+  })
+  previewPosition.value = { left: `${left}px`, width: `${width}px`, ...cardPlaceStyle(standing, window.innerHeight) }
 }
 
+function replacePreview(): void {
+  standing = undefined
+  repositionPreview()
+}
+
+/** Measured at its full height first, then placed. */
 function repositionPreview(): void {
   keepPreview()
   if (!active.value || !activeTrigger) return
   const bounds = containerBounds(activeTrigger)
+  const { left, top } = previewPosition.value
   previewPosition.value = {
-    ...previewPosition.value,
+    ...(left && top ? { left, top } : {}),
     width: `${Math.min(540, bounds.right - bounds.left)}px`,
   }
-  void nextTick(() => {
-    positionPreview()
-    attachResizeObserver()
-  })
-}
-
-function detachResizeObserver(): void {
-  resizeObserver?.disconnect()
-  resizeObserver = null
-}
-
-function attachResizeObserver(): void {
-  if (typeof ResizeObserver === "undefined" || !preview.value) return
-  if (resizeObserver) return
-  resizeObserver = new ResizeObserver(() => {
-    positionPreview()
-  })
-  resizeObserver.observe(preview.value)
+  void nextTick(positionPreview)
 }
 
 function onDocKeydown(event: KeyboardEvent): void {
@@ -141,11 +144,15 @@ function showForTrigger(trigger: HTMLButtonElement, pin: boolean): void {
   const featureId = trigger.dataset.mcF
   const backendName = trigger.dataset.mcB
   if (!featureId || !backendName || typeof window === "undefined") return
-  const resolved = props.resolveCell(featureId, backendName)
-  if (!resolved) return
-
   cancelOpenTimer()
   keepPreview()
+  if (active.value && activeTrigger === trigger) {
+    // It already stands: a click keeps it open, where it is.
+    if (pin) previewPinned.value = true
+    return
+  }
+  const resolved = props.resolveCell(featureId, backendName)
+  if (!resolved) return
 
   if (activeTrigger && activeTrigger !== trigger) {
     setTriggerExpanded(activeTrigger, false)
@@ -156,14 +163,12 @@ function showForTrigger(trigger: HTMLButtonElement, pin: boolean): void {
   setTriggerExpanded(trigger, true)
   if (pin) previewPinned.value = true
   active.value = { ...resolved, backendName }
-
-  const bounds = containerBounds(trigger)
-  previewPosition.value = { width: `${Math.min(540, bounds.right - bounds.left)}px` }
+  previewPosition.value = {}
   document.addEventListener("pointerdown", outsidePreview)
   document.addEventListener("keydown", onDocKeydown)
   document.addEventListener("terminfo:close-previews", hidePreview)
-  window.addEventListener("resize", repositionPreview)
-  repositionPreview()
+  window.addEventListener("resize", replacePreview)
+  replacePreview()
 }
 
 async function focusForTrigger(trigger: HTMLButtonElement): Promise<void> {
@@ -198,14 +203,13 @@ function closePreview(): void {
 function hidePreview(): void {
   cancelOpenTimer()
   keepPreview()
-  detachResizeObserver()
   if (typeof document !== "undefined") {
     document.removeEventListener("pointerdown", outsidePreview)
     document.removeEventListener("keydown", onDocKeydown)
     document.removeEventListener("terminfo:close-previews", hidePreview)
   }
   if (typeof window !== "undefined") {
-    window.removeEventListener("resize", repositionPreview)
+    window.removeEventListener("resize", replacePreview)
   }
   setTriggerExpanded(activeTrigger, false)
   activeTrigger = null
@@ -224,6 +228,8 @@ function onPointerOver(event: PointerEvent): void {
   if (pendingTrigger === trigger && openTimer !== undefined) return
   cancelOpenTimer()
   pendingTrigger = trigger
+  const { mcF: featureId, mcB: backendName } = trigger.dataset
+  if (featureId && backendName) fetchAhead(traceOf(props.resolveCell(featureId, backendName)?.version, featureId))
   openTimer = setTimeout(() => {
     openTimer = undefined
     pendingTrigger = null
@@ -315,6 +321,7 @@ onBeforeUnmount(() => {
           :version="active.version"
           :cell="active.cell"
           @close="closePreview"
+          @unfold="repositionPreview"
         />
       </div>
     </Teleport>
