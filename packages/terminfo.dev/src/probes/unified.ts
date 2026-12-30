@@ -78,6 +78,7 @@ import { createNotificationObserver, sendTerminalSideControl } from "../linux-no
 import { qualifyNotificationDefaults, qualifyOuterTerminalRecord } from "../notification-defaults.ts"
 import { createCallLog, readCallLog, withCallLog } from "viprobe"
 import { CAPTURE_BINDING_SUFFIX, captureBinding } from "@terminfo/probe-defs"
+import { qualifyMuxKeypad } from "../mux-keypad.ts"
 import {
   ownedTerminalVerifiedFor,
   viewportRouteApplies,
@@ -2162,6 +2163,15 @@ async function runProbeBatchInRun(
       }
       if (result === undefined) {
         throw new Error(`No replay or harness result produced for ${probe.id}`)
+      }
+      if (probe.id === "modes.application-keypad" && subject?.kind === "mux" && subject.os === "linux") {
+        result = qualifyMuxKeypad(
+          result,
+          subject,
+          ownsTerminal && muxProof?.platform === "linux" && muxProof.mux === subject.id
+            ? options.colourControl
+            : undefined,
+        )
       }
       result = withReplyFailureEvidence(probe.id, result, {
         producer: "TTY",

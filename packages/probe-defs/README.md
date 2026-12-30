@@ -312,6 +312,12 @@ Unsupported. An absent or unrecognized key leaves the measurement open. Where th
 library takes bytes and the app encodes keys, the row is Untestable unless the parser
 itself reports all three commands as unhandled with a passing control.
 
+For `modes.application-keypad` inside a Linux multiplexer, XTEST first delivers a plain
+`a` and an ordinary `+`. The numeric, application and restored numeric modes must then
+give `+`, `SS3 k` and `+`, each followed by the boundary key `a`. Three identical
+replies show a failed switch only when the same outer terminal and settings passed
+the three steps directly. Missing, mixed or extra bytes leave the row undecided.
+
 The default recorder leaves `FrameUnavailable` and coverage at PROBE TODO. Errors and
 diagnostics become PROBE INVALID. The callback can attach a validated explicit test to
 an inconclusive observation. A retained, fenced silence can decide Unsupported when a
