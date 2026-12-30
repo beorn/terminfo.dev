@@ -6,6 +6,7 @@
  * and exports the same `Probe[]` interface the CLI expects.
  */
 
+import { renameSync, writeFileSync } from "node:fs"
 import {
   ALL_PROBES as PROBE_DEFS,
   HOSTED_PAGE_ROUTES,
@@ -1701,6 +1702,16 @@ async function runProbeBatchInRun(
         ...(returnToBottom && { returnToBottom: () => withTTYOperation(returnToBottom, out, verify) }),
         ...(adoptHold && { adoptHold }),
         ...(clearHistory && { clearHistory: () => withTTYOperation(clearHistory, out, verify) }),
+      }
+    }
+    // The launcher names this file only in a container whose own portal reads it (scripts/linux-container-run.sh).
+    const colorSchemeFile = process.env.TERMINFO_COLOR_SCHEME_FILE
+    if (colorSchemeFile && verify && isDirectLinuxApp && probe.id === "modes.color-scheme-reporting") {
+      probeSource.switchColorScheme = async (scheme) => {
+        await verify()
+        // Replaced whole, so the portal never reads half a file.
+        writeFileSync(`${colorSchemeFile}.next`, `[org/gnome/desktop/interface]\ncolor-scheme='prefer-${scheme}'\n`)
+        renameSync(`${colorSchemeFile}.next`, colorSchemeFile)
       }
     }
     const notificationReceiptPath = process.env.TERMINFO_NOTIFICATION_FIXTURE_RECEIPT

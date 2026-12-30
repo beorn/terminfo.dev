@@ -225,6 +225,12 @@ Silence under mode 1003 decides Unsupported only after the same row has seen the
 move: with a button held, mode 1002 must report the movement. A click proves only the
 button. Without that movement the row stays open on every system.
 
+Mode 2031 is measured on its effect only in a Linux run that names the row: the launcher starts a desktop portal on the
+run's own bus, and the test switches light and dark four times, the first and the last with the mode off. Supported needs
+the right report at both switches with the mode on and none at the other two. Unsupported also needs the terminal's own
+answer to `CSI ? 996 n` to follow every switch; otherwise nothing shows that the terminal saw them. Kitty follows the
+desktop only with a dark and a light theme file, so its run has both and records `dark-and-light-theme-files`.
+
 A No for `extensions.font-ligatures` needs a font with ligatures. Alacritty names it in
 its launch arguments. On Linux xterm gets JetBrains Mono only in a run of that test alone.
 
