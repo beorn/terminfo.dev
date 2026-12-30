@@ -494,7 +494,11 @@ export function heldAltScreen(ctx: TermProbeSource, reader: Reader): Promise<Pro
 
 /** The qualified Linux output row reuses the same held reader and observed-model qualification. */
 export function heldViewportHoldOutput(ctx: TermProbeSource, reader: Reader): Promise<ProbeCallbackResult> {
-  if (reader.route !== LINUX_ALACRITTY_0_17_VIEWPORT_ROUTE && reader.route !== XTERM_411_VIEWPORT_ROUTE) {
+  if (
+    reader.route !== LINUX_ALACRITTY_0_17_VIEWPORT_ROUTE &&
+    reader.route !== XTERM_411_VIEWPORT_ROUTE &&
+    reader.route !== LINUX_GHOSTTY_1_4_VIEWPORT_ROUTE
+  ) {
     return Promise.resolve(
       todo(`viewport output hold has no qualified Linux route: ${reader.route}`, {
         route: reader.route,

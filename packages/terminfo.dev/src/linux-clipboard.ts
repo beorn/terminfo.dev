@@ -1486,11 +1486,14 @@ export async function createLinuxClipboardAdapter(
     }
     processExecutable(receipt.terminal.pid)
     assertLiveExecutable(receipt.terminal.pid, executable)
-    assertClipboardProfile(
-      app,
-      receipt.profile,
-      readFileSync(`/proc/${receipt.terminal.pid}/cmdline`, "utf8").split("\0").filter(Boolean),
-    )
+    const argv = readFileSync(`/proc/${receipt.terminal.pid}/cmdline`, "utf8").split("\0").filter(Boolean)
+    assertClipboardProfile(app, receipt.profile, argv)
+    if (
+      app === "ghostty" &&
+      receipt.config.split(" ").includes("--scrollbar=never") !== argv.includes("--scrollbar=never")
+    ) {
+      throw new Error("Ghostty scrollbar setting differs from the recorded launch")
+    }
     const owner = (await command("xdotool", ["getwindowpid", receipt.terminal.windowId], env)).trim()
     if (owner !== String(receipt.terminal.pid)) throw new Error("Clipboard window owner differs from receipt")
     if (
