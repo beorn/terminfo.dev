@@ -1942,9 +1942,9 @@ describe("card-explain #38777 — command under test, deciding values, library s
       },
     ])
     expect(card.replyFamily).toBeUndefined()
-    expect(card.expected).toEqual({ words: "The background has color 67 of the 256 colors" })
+    expect(card.expected).toEqual({ words: "The background has a color of its own, not the default or gray" })
     expect(card.expectedPicture).toMatchObject({ style: { background: "#5f87af" } })
-    expect(card.received?.words).toBe("The background has color 67 of the 256 colors")
+    expect(card.received?.words).toBe("The background has a color of its own, not the default or gray")
     expect(validateMeasuredCard(card, "alacritty-bg256", { featureId: "sgr.bg.256" })).toEqual([])
   })
 
@@ -2000,12 +2000,13 @@ describe("card-explain #38777 — command under test, deciding values, library s
 
   // #38818. A width probe is decided by a move, not a fixed cell: xterm 411 fails VS16 and the ZWJ grapheme sample.
   // Expected used to print the reply format ESC [ <row>;<col> R with "Expected cursor position".
+  // It's judged at the answer right after the character (1;3), not after the letter that follows it.
   it("#38818: a relative cursor check prints the place the deciding move leads to as Expected", () => {
     const XTERM = "probes-apps/xterm-411-linux-9905a004f5250013a413d73fb7e5011a.json"
     for (const featureId of ["text.wide.emoji-vs16", "unicode.grapheme-cursor"]) {
       const { card } = cardFor(XTERM, featureId)
       expect(card.expected).toEqual({
-        code: "ESC [ 1;4 R",
+        code: "ESC [ 1;3 R",
         words: "The emoji is two columns wide",
       })
       expect(JSON.stringify(card.expected)).not.toContain("<row>")
@@ -3232,7 +3233,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
       num: 16,
       code: "ESC H ×16",
       underTest: true,
-      words: "Go to each old tab stop and set it again",
+      words: "Set a tab stop every eight columns again",
     })
   })
 
@@ -3308,7 +3309,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
       underTest: true,
       words: "Set a tab stop here",
     })
-    expect(tab.steps[8]).toEqual({ num: 9, code: "ESC H ×9", words: "Go to each old tab stop and set it again" })
+    expect(tab.steps[8]).toEqual({ num: 9, code: "ESC H ×9", words: "Set a tab stop every eight columns again" })
     const reflow = cardFor(LIB, "extensions.reflow", "lib").card
     expect(reflow.steps.some((s) => /^[\r\n\t\x08]+$/.test(s.code))).toBe(false)
     expect(reflow.stepsNote).toBe("Line breaks and tabs between the steps aren’t listed.")
@@ -3789,7 +3790,10 @@ describe("card-explain #38777 — command under test, deciding values, library s
 
     it("a Supported card gets no strip when the stored read is only the harness's phrase", () => {
       const { card } = cardFor(ALACRITTY, "sgr.bg.256")
-      expect(card.received).toEqual({ ownSentence: true, words: "The background has color 67 of the 256 colors" })
+      expect(card.received).toEqual({
+        ownSentence: true,
+        words: "The background has a color of its own, not the default or gray",
+      })
     })
 
     it("library: neither side says what the parser stored, nor names a test's own words", () => {
@@ -4108,7 +4112,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
         "text.wide.emoji-flags",
         "lib",
       ).card
-      expect(dropped.expected?.words).toBe("The emoji is two columns wide")
+      expect(dropped.expected?.words).toBe("The flag is one character, two columns wide")
       expect(dropped.received).toMatchObject({ words: "The library drops even a plain emoji", droppedSample: true })
       expect(dropped.steps.some((one) => one.result !== undefined)).toBe(false)
       expect(dropped.verdict?.text).toBe("The library drops even a plain emoji.")
