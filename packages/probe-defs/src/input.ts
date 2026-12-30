@@ -10,6 +10,8 @@ import type {
 } from "./types.ts"
 import {
   HEADLESS_OBSERVABLE_REVIEW,
+  activeScreenRow,
+  headlessDecrpmArm,
   declaredUntestableResult,
   decrpmResult,
   noEffectRoute,
@@ -1303,6 +1305,60 @@ export async function allMotion1003(ctx: TermProbeSource): Promise<ProbeCallback
   }
 }
 
+const altScrollMode = headlessDecrpmArm(1007, "altScroll", { requireReadback: true })
+export function libraryAltScroll1007(ctx: LibProbeSource): ProbeCallbackResult {
+  const stored = altScrollMode(ctx)
+  if (reportsDecidedOutcome(stored) || !ctx.encodeMouse || !ctx.capabilities.extensions.has("mouse-encoding"))
+    return stored
+  const encode = ctx.encodeMouse.bind(ctx)
+  const wheel = () => {
+    const bytes = encode({ x: 4, y: 2, button: "wheelUp", action: "press" })
+    return bytes === null ? null : String.fromCharCode(...bytes)
+  }
+  const cell = () => ctx.getCell(activeScreenRow(ctx, 0), 0).char
+  const mouseOff = "\x1b[?1000l\x1b[?1006l"
+  ctx.feed("\x1b[HM")
+  const main = cell()
+  let trial
+  try {
+    ctx.feed(ALT_SCREEN_SET + ALT_SCROLL_RESET)
+    const entered = cell()
+    ctx.feed("\x1b[HA")
+    const alternate = cell()
+    ctx.feed("\x1b[?1000h\x1b[?1006h")
+    const control = wheel()
+    ctx.feed(mouseOff)
+    const reset = wheel()
+    ctx.feed(ALT_SCROLL_SET)
+    const set = wheel()
+    ctx.feed(ALT_SCROLL_RESET)
+    const again = wheel()
+    trial = { entered, alternate, control, reset, set, again }
+  } finally {
+    ctx.feed(mouseOff + ALT_SCROLL_RESET + ALT_SCREEN_RESET)
+  }
+  const restored = cell()
+  const observed = { main, ...trial, restored, mode: stored.response }
+  const { control, reset, set, again } = trial
+  if (control !== "\x1b[<64;5;3M") return notTestedResult("The wheel control did not report row 3, column 5", observed)
+  if (main !== "M" || trial.alternate !== "A" || restored !== "M") {
+    return notTestedResult("The alternate screen did not preserve the main screen marker", observed)
+  }
+  const expected = "The wheel sends up arrows only when mode 1007 is on in the alternate screen"
+  if (set && /^(?:\x1b\[A|\x1bOA)+$/.test(set)) {
+    if (!reset && !again) return parserStateResult(true, expected, observed, undefined, undefined, "input_bytes")
+    if (reset === set && again === set)
+      return parserStateResult(
+        false,
+        expected,
+        observed,
+        "The wheel sent the same arrows with mode 1007 off, on and off again",
+        undefined,
+        "input_bytes",
+      )
+  }
+  return notTestedResult("The wheel did not show a repeatable switch to up arrows", observed)
+}
 export async function altScroll1007(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
   const input = ctx.input
   const readInput = ctx.readInput

@@ -45,6 +45,7 @@ import {
 import {
   applicationKeypad,
   altScroll1007,
+  libraryAltScroll1007,
   allMotion1003,
   sgrMouse1006,
   mouseTracking1000,
@@ -3186,12 +3187,7 @@ const modeDefinitions: ProbeDefinition[] = [
 
   // ?1007 — alt-scroll: wheel-as-cursor-keys on alt-screen (decided-row move off DECRPM)
   {
-    ...probe(
-      "modes.alt-scroll-1007",
-      headlessDecrpmArm(1007, "altScroll", { requireReadback: true }),
-      altScroll1007,
-      "input_bytes",
-    ),
+    ...probe("modes.alt-scroll-1007", libraryAltScroll1007, altScroll1007, "input_bytes"),
     termNeedsDisposable: true,
   },
 

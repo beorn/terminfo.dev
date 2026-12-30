@@ -7,8 +7,44 @@
  */
 import { expect, test } from "vitest"
 import { altScroll1007 } from "./input.ts"
+import { ALL_PROBES } from "./index.ts"
+import { inertLibProbeSource } from "./testing/group-harness.ts"
 import type { TermProbeSource } from "./types.ts"
 
+function libraryWheel(bytes: (string | null)[], switches = true) {
+  const base = inertLibProbeSource()
+  const cells = [" ", " "]
+  let screen = 0
+  const result = ALL_PROBES.find((row) => row.id === "modes.alt-scroll-1007")!.lib!({
+    ...base,
+    backendName: "wezterm",
+    capabilities: { ...base.capabilities, extensions: new Set(["mouse-encoding"]) },
+    feed: (text) => {
+      if (switches && text.includes("\x1b[?1049h")) screen = 1
+      if (text.includes("\x1b[?1049l")) screen = 0
+      const marker = /\x1b\[H([MA])/.exec(text)?.[1]
+      if (marker) cells[screen] = marker
+    },
+    getCell: () => ({ ...base.getCell(0, 0), char: cells[screen]! }),
+    encodeMouse: (event) => {
+      expect(event).toEqual({ x: 4, y: 2, button: "wheelUp", action: "press" })
+      const next = bytes.shift()
+      return next ? new TextEncoder().encode(next) : null
+    },
+  })
+  expect(screen).toBe(0)
+  return result.observation?.outcome
+}
+test("a library must accept the wheel and switch screens before its arrow bytes count", () => {
+  const control = "\x1b[<64;5;3M"
+  const up = "\x1b[A".repeat(3)
+  expect(libraryWheel([control, null, up, null])).toBe("supported")
+  expect(libraryWheel([control, up, up, up])).toBe("unsupported")
+  expect(libraryWheel([null, up, up, up])).toBeUndefined()
+  expect(libraryWheel([control, up, up, up], false)).toBeUndefined()
+  expect(libraryWheel([control, null, null, null])).toBeUndefined()
+  expect(libraryWheel([control, null, up, up])).toBeUndefined()
+})
 const report = (button: number, at = "40;12") => `\x1b[<${button};${at}M`
 
 /** Replies arm by arm, in the probe's own order: the wheel with mouse modes, then 1007 off, on and off again. */
