@@ -178,7 +178,19 @@ test.each([
   ["wezterm", "0-unstable-2026-12-10", "shift+Page_Up", "shift+Page_Down"],
 ])("limits %s's Linux keys to the held-output test on the owned build", (appId, targetVersion, up, bottom) => {
   const runId = "e".repeat(32)
-  const subject = { appId, targetVersion, platform: "linux", runId, expectedLaunchRunId: runId, multiplexed: false }
+  const subject = {
+    appId,
+    targetVersion,
+    platform: "linux",
+    runId,
+    expectedLaunchRunId: runId,
+    multiplexed: false,
+    launchConfig: appId === "kitty" ? "kitty -o scrollbar=never bun collector" : undefined,
+  }
+  if (appId === "kitty") {
+    expect(linuxViewportKeys({ ...subject, launchConfig: "kitty bun collector" })).toBeUndefined()
+    expect(linuxViewportKeys({ ...subject, launchConfig: "kitty bun collector -o scrollbar=never" })).toBeUndefined()
+  }
   const viewport = linuxViewportKeys(subject)?.viewportKeys
   expect(viewport?.keys.pageUp).toBe(up)
   expect(viewport?.keys.bottom).toBe(bottom)
