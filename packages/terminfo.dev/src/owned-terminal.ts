@@ -2891,34 +2891,35 @@ export async function createOwnedTerminal(options: {
         },
       }),
       ...(muxAttachmentProof && { muxAttachmentProof }),
-      ...((binding.platform === "linux" || binding.platform === "darwin") &&
-        (() => {
-          // One child-environment read serves both rows (#38699, @cto ee6b7fd9); each call re-checks ownership.
-          const read = async <K extends keyof TerminalChildEnvironment>(key: K, name: string) => {
-            if (!verifiedTerminalOwners.has(owner)) {
-              return { status: "unavailable" as const, reason: `${name} child read has no live owned capture` }
-            }
-            // Reuses this owner's device check; geometry need not be measurable to bind the TTY.
-            await owner.readGeometry()
-            const tty =
-              binding.platform === "linux"
-                ? `tty_nr=${binding.controllingTtyNr};fd=${binding.selectedFd};rdev=${binding.outputRdev}`
-                : binding.controllingTty
-            return readTerminalChildEnvironment(
-              process.env,
-              expectedLaunchRunId,
-              process.pid,
-              tty,
-              muxAttachmentProof ? OSC7577_MUX_SENTINEL_TOKEN : undefined,
-            )[key]
+      ...(() => {
+        // One child-environment read serves both rows (#38699, @cto ee6b7fd9); each call re-checks ownership.
+        const read = async <K extends keyof TerminalChildEnvironment>(key: K, name: string) => {
+          if (!verifiedTerminalOwners.has(owner)) {
+            return { status: "unavailable" as const, reason: `${name} child read has no live owned capture` }
           }
-          return {
-            readTermFeatures: () =>
-              read("termFeatures", "TERM_FEATURES") as Promise<TerminalChildEnvironment["termFeatures"]>,
-            readProgramResumeToken: () =>
-              read("programResumeToken", "OSC7577_TOKEN") as Promise<TerminalChildEnvironment["programResumeToken"]>,
-          }
-        })()),
+          // Reuses this owner's device check; geometry need not be measurable to bind the TTY.
+          await owner.readGeometry()
+          const tty =
+            binding.platform === "linux"
+              ? `tty_nr=${binding.controllingTtyNr};fd=${binding.selectedFd};rdev=${binding.outputRdev}`
+              : binding.platform === "darwin"
+                ? binding.controllingTty
+                : `console=${binding.consoleIdentity}`
+          return readTerminalChildEnvironment(
+            process.env,
+            expectedLaunchRunId,
+            process.pid,
+            tty,
+            muxAttachmentProof ? OSC7577_MUX_SENTINEL_TOKEN : undefined,
+          )[key]
+        }
+        return {
+          readTermFeatures: () =>
+            read("termFeatures", "TERM_FEATURES") as Promise<TerminalChildEnvironment["termFeatures"]>,
+          readProgramResumeToken: () =>
+            read("programResumeToken", "OSC7577_TOKEN") as Promise<TerminalChildEnvironment["programResumeToken"]>,
+        }
+      })(),
       ...(nativeEditorId !== undefined && {
         async readAppSemanticState(
           featureId: string,

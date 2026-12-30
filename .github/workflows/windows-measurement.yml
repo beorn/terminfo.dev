@@ -416,6 +416,11 @@ jobs:
           exit \$exitCode
           PS1
 
+          # The app starts without these two variables, so what its child finds in them comes from the app. The marker
+          # proves that the child got its environment through this launch.
+          unset TERM_FEATURES OSC7577_TOKEN
+          TERMINFO_TERM_FEATURES_LAUNCH="$(node --experimental-strip-types "$APPARATUS/scripts/hosted-runner-receipt.ts" run-id "$OUT/job-start.json")"
+          export TERMINFO_TERM_FEATURES_LAUNCH
           case "$APP_ID" in
             windows-terminal)
               APP_ARGV=("$RUNNER_TEMP/windows-terminal/WindowsTerminal.exe" -d "$WIN_OUT" powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$WIN_COMMAND")

@@ -523,7 +523,7 @@ test.each([
       mkdirSync(dirname(binary), { recursive: true })
       writeFileSync(
         binary,
-        `#!/usr/bin/env node\nif (process.argv[2] === '--version') console.log('fixture 1.0'); else { require('node:fs').writeFileSync(process.env.INVOKED, JSON.stringify(process.argv.slice(1))); require('node:fs').writeFileSync(process.env.INVOKED + '.env', JSON.stringify({ marker: process.env.TERMINFO_TERM_FEATURES_LAUNCH ?? null, runId: process.env.TERMINFO_RUN_ID ?? null, termFeatures: process.env.TERM_FEATURES ?? null })) }\n`,
+        `#!/usr/bin/env node\nif (process.argv[2] === '--version') console.log('fixture 1.0'); else { require('node:fs').writeFileSync(process.env.INVOKED, JSON.stringify(process.argv.slice(1))); require('node:fs').writeFileSync(process.env.INVOKED + '.env', JSON.stringify({ marker: process.env.TERMINFO_TERM_FEATURES_LAUNCH ?? null, runId: process.env.TERMINFO_RUN_ID ?? null, termFeatures: process.env.TERM_FEATURES ?? null, token: process.env.OSC7577_TOKEN ?? null })) }\n`,
         { mode: 0o755 },
       )
     }
@@ -531,10 +531,12 @@ test.each([
     // receipt run-id read and the already-running check stubbed, so the launched binary must inherit the marker.
     const helper = os === "macos" ? /^term_features_launch_env\(\) \{\n[\s\S]*?\n\}\n/mu.exec(collect)?.[0] : ""
     if (os === "macos") expect(helper, "the launch step defines the marker helper").toBeDefined()
-    const stubs =
-      os === "macos"
-        ? `node() { if [ "$3" = run-id ]; then echo ${MARKER}; else command node "$@"; fi; }\npgrep() { return 1; }\n${helper}`
-        : ""
+    // On Windows the lines right before the launch prepare the environment for every app.
+    const prepare = /^unset TERM_FEATURES [\s\S]*?\nexport TERMINFO_TERM_FEATURES_LAUNCH\n/mu.exec(collect)?.[0]
+    if (os === "windows") expect(prepare, "the launch step prepares the marker").toBeDefined()
+    const stubs = `node() { if [ "$3" = run-id ]; then echo ${MARKER}; else command node "$@"; fi; }\n${
+      os === "macos" ? `pgrep() { return 1; }\n${helper}` : prepare
+    }`
     const result = spawnSync("/bin/bash", ["-e", "-c", `cygpath() { printf '%s' "$2"; };\n${stubs}${arm![1]}\nwait`], {
       encoding: "utf8",
       env: {
@@ -546,6 +548,7 @@ test.each([
         OUT: out,
         INVOKED: launched,
         TERM_FEATURES: "inherited-from-runner",
+        OSC7577_TOKEN: "inherited-from-runner",
         WIN_OUT: "C:\\run with spaces",
         WIN_COMMAND: "C:\\run with spaces\\serve.ps1",
         COMMAND_PATH: join(directory, "serve with spaces.command"),
@@ -555,14 +558,16 @@ test.each([
     const actual = JSON.parse(readFileSync(launched, "utf8"))
     expect(actual).toEqual(expect.arrayContaining([expect.any(String)]))
     expect(JSON.parse(readFileSync(join(out, "app-argv.json"), "utf8"))).toEqual(actual)
-    if (os === "macos" && app !== "alacritty") {
+    if (os === "windows" || app !== "alacritty") {
       expect(
         JSON.parse(readFileSync(`${launched}.env`, "utf8")),
-        "the app inherits this run's marker, TERM_FEATURES removed",
+        "the app inherits this run's marker, both variables removed",
       ).toEqual({
         marker: MARKER,
-        runId: MARKER,
+        // On Windows the collector's own script sets the run ID, from the receipt.
+        runId: os === "macos" ? MARKER : null,
         termFeatures: null,
+        token: null,
       })
     }
   } finally {
