@@ -24,6 +24,11 @@ describe("a result card stays where it opened (#34529)", () => {
     expect(cardPlaceStyle(opened, 900)).toEqual({ top: "183px", maxHeight: "400px", minHeight: "400px" })
   })
 
+  test("a badge outside a smaller window doesn't take its card with it", () => {
+    const opened = cardPlacement({ viewportHeight: 600, anchorTop: 652, anchorBottom: 680, beside: false, height: 400 })
+    expect(opened).toEqual({ top: 192, floor: 592 })
+  })
+
   test("with room on neither side it covers the badge rather than being cut", () => {
     expect(
       cardPlacement({ viewportHeight: 664, anchorTop: 330, anchorBottom: 358, beside: false, height: 478 }),

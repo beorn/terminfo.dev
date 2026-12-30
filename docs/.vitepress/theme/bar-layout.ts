@@ -93,7 +93,8 @@ export function cardPlacement(input: {
 }): CardPlace {
   const bottom = input.viewportHeight - 8
   const below = input.anchorBottom + 8
-  const above = input.anchorTop - 8
+  // A badge that a smaller window left outside doesn't take its card with it.
+  const above = Math.min(input.anchorTop - 8, bottom)
   if (!input.standing && !input.beside && below + input.height > bottom && above - input.height >= 8)
     return { top: above - input.height, floor: above }
   const floor = input.standing?.floor ?? bottom
