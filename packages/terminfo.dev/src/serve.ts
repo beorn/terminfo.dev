@@ -51,6 +51,7 @@ import {
   type ViewportScroll,
   LINUX_GHOSTTY_1_4_VIEWPORT_ROUTE,
   LINUX_KITTY_HOLD_ROUTE,
+  HOSTED_PAGE_ROUTES,
 } from "@terminfo/probe-defs"
 import { CLIPBOARD_READ_ALLOWED_KEY, clipboardConfigAgrees, parseXtermReadAllowedReply } from "./clipboard-config.ts"
 import { readThroughSentinel, SentinelPaintWiderThanCell } from "./sentinel-read.ts"
@@ -1567,6 +1568,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                   },
                   mark: currentTTYTraceMark,
                   timeoutMs: DEFAULT_TIMEOUT_MS,
+                  ...(rowSource.viewportScroll?.route === HOSTED_PAGE_ROUTES.cursor && { passingHintMs: 11_000 }),
                 })
             }
             /**
