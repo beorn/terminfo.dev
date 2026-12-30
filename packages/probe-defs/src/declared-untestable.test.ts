@@ -2084,6 +2084,19 @@ describe("kitty 0.51.1 adapter cohorts (0.15.1 and 0.15.2)", () => {
       adapterSources: Object.entries(ADAPTER_SOURCE_AUDITS[cohort]).map(([path, blobOid]) => ({ path, blobOid })),
     }) as unknown as LibProbeSource["runtimeIdentity"]
 
+  test("the release-aware bridge and its backend must belong to the same build", () => {
+    const build = identity("kitty0152")
+    const files = build!.adapterSources!
+    const bridge = files.find((source) => source.path === "packages/kitty/build/bridge.py")!
+    const backend = files.find((source) => source.path === "packages/kitty/src/backend.ts")!
+    backend.blobOid = "cb36837c16ae1be1d6ab0d01a8c2cb7afb2760a2"
+    bridge.blobOid = "fed68cdca68397d054faaac16f04eb9b3d80b93b"
+    expect(auditedKittyIdentity(build)).toBe(true)
+    bridge.blobOid = "e618273129ddf3ab94df514d661ff0832b7b7690"
+    expect(auditedKittyIdentity(build)).toBe(false)
+    backend.blobOid = "43e56f69e3f103a1860be89c11d9608b082906cf"
+    expect(auditedKittyIdentity(build)).toBe(true)
+  })
   test("accepts both released adapters and refuses an unknown diagnostics.ts", () => {
     expect(auditedKittyIdentity(identity("kitty0151"))).toBe(true)
     expect(auditedKittyIdentity(identity("kitty0152"))).toBe(true)
