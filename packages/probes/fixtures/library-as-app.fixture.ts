@@ -113,10 +113,17 @@ export function libraryAsApp(
       geometry: { cellWidth: CELL.width, cellHeight: CELL.height, textWidth: 640, textHeight: 384 },
       source: "measured by complete raster calibration",
     },
+    locale: () => "en_US.UTF-8",
     write: (text: string) => library.feed(text),
     queryCursorPosition: async () => {
       const { x, y } = library.getCursor()
       return { row: y + 1, col: x + 1 }
+    },
+    measureRenderedWidth: async (text: string) => {
+      library.feed(`\x1b[1;1H${text}`)
+      const { x } = library.getCursor()
+      library.feed("\x1b[1;1H\x1b[K")
+      return x
     },
     queryWithSentinelOutcome: async (sequence: string, pattern: RegExp) => ask(sequence, pattern),
     queryOutcome: async (sequence: string, pattern: RegExp) => ask(sequence, pattern),

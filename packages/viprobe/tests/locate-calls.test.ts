@@ -19,6 +19,7 @@ function terminal() {
     },
     cursor: async () => ({ row: 1, col: 1 }),
     text: () => written.filter((bytes) => !bytes.startsWith(ESC)).join(""),
+    width: async (sample: string) => sample.length,
     ask: async (question: string) => ({ reason: "reply", raw: `${question}!`, match: [`${question}!`] }),
     async matchResponse(_pattern: RegExp, send: (write: (bytes: string) => void) => void) {
       send((bytes) => written.push(bytes))
@@ -92,6 +93,19 @@ test("a string is named only when one call after the command returned it", async
     return context.text()
   })
   expect(single.locate(single.result, `${ESC}[K`)).toEqual({ sent: 2, read: 3 })
+})
+
+test("a number is named by the call that measured this sample, unless a later call gave the same one", async () => {
+  const { result, locate } = await replay(async (context) => ({
+    control: await context.width("AA"),
+    sample: await context.width("éa"),
+    again: await context.width("BB"),
+    last: await context.width("ab"),
+  }))
+  expect(result).toEqual({ control: 2, sample: 2, again: 2, last: 2 })
+  expect(locate(result.last, "ab")).toEqual({ sent: 3, read: 3 })
+  expect(locate(result.sample, "éa")).toBeUndefined()
+  expect(locate(3, "ab")).toBeUndefined()
 })
 
 test("a copy, an unknown command and a live session name nothing", async () => {

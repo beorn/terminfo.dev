@@ -15,7 +15,8 @@ that error does not make the session complete.
 
 A replay session also answers `locate(read, sent?)` with the log ids of two calls: the one
 that returned `read`, and the one that took `sent` as its first argument to cause it. An
-object is found by identity, never by its contents. The answer is `undefined` when the log
+object is found by identity, never by its contents, a string or a number only when one call
+after `sent` returned it. The answer is `undefined` when the log
 does not settle it.
 
 The persisted format is `viprobe.call-log`, version1, with canonical keys.

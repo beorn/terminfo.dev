@@ -1063,6 +1063,7 @@ export const textProbes: ProbeDefinition[] = [
               kind: pass ? "positive" : "negative",
               expected: "🎉 occupies two columns after ASCII calibration",
               observed: JSON.stringify({ ascii, width }),
+              [DECIDED_ON]: { sent: "\u{1f389}", read: width },
             },
           ],
         }
@@ -1138,6 +1139,7 @@ export const textProbes: ProbeDefinition[] = [
               kind: pass ? "positive" : "negative",
               expected: "中 occupies two columns after ASCII calibration",
               observed: JSON.stringify({ ascii, width }),
+              [DECIDED_ON]: { sent: "\u4e2d", read: width },
             },
           ],
         }
@@ -1451,6 +1453,7 @@ export const textProbes: ProbeDefinition[] = [
               kind: pass ? "positive" : "negative",
               expected: "e plus accent occupies one column after ASCII calibration",
               observed: JSON.stringify({ ascii, width }),
+              [DECIDED_ON]: { sent: "e\u0301", read: width },
             },
           ],
         }
@@ -1913,6 +1916,7 @@ export const textProbes: ProbeDefinition[] = [
                 kind: "negative" as const,
                 expected,
                 observed: response,
+                [DECIDED_ON]: { sent: "\u263A\uFE0F", read: width },
               },
             ],
           }
@@ -1930,6 +1934,7 @@ export const textProbes: ProbeDefinition[] = [
                 kind: "positive" as const,
                 expected: "VS16 sample occupies two columns after ASCII calibration and a one-column bare base",
                 observed: JSON.stringify({ ascii, base, selector, width }),
+                [DECIDED_ON]: { sent: "\u263A\uFE0F", read: width },
               },
             ],
           }
@@ -1988,6 +1993,7 @@ export const textProbes: ProbeDefinition[] = [
                 expected:
                   "VS16 sample occupies two columns while U+4E16 + U+FE0F adds no column, after ASCII calibration and a one-column bare base",
                 observed: response,
+                [DECIDED_ON]: { sent: "\u4E16\uFE0F", read: pair },
               },
             ],
           }
@@ -2062,6 +2068,7 @@ export const textProbes: ProbeDefinition[] = [
               kind: pass ? "positive" : "negative",
               expected: "ZWJ sample occupies two columns after ASCII calibration",
               observed: JSON.stringify({ ascii, width }),
+              [DECIDED_ON]: { sent: "\u{1F468}\u200D\u{1F469}\u200D\u{1F467}", read: width },
             },
           ],
         }
