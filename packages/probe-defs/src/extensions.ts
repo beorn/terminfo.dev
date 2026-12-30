@@ -12235,7 +12235,7 @@ const TAP_SHOWS_NO_DIFFERENCE =
 const OSC_PASS_THROUGH_DECLARATIONS: Readonly<
   Record<string, string | { readonly backend: string; readonly reason: string }>
 > = {
-  // NR-H: xterm.js 6.0.0's logger is not a report; retain the reviewed parser-hook wording.
+  // xterm.js's own log now decides what it names (XTERM_LOGGED); this table is for an adapter that reads no log, and for commands it takes itself.
   // NC-R3b: the generic parser tap cannot distinguish an implemented pointer feature.
   "extensions.osc22-pointer": {
     backend: "xterm",
@@ -12919,6 +12919,57 @@ function ghosttySpecialColourResult(ctx: LibProbeSource): ProbeCallbackResult | 
   }
 }
 
+/** What xterm.js names in its own log when it doesn't know it. The adapter takes OSC 7, 9, 633 and 777 itself, so the log never sees those. */
+const XTERM_LOGGED: Readonly<Record<string, { readonly feed: string; readonly codes: readonly UnhandledSequence[] }>> =
+  {
+    "editing.decsace": { feed: "\x1b[2*x", codes: [{ kind: "csi", code: "*2x" }] },
+    "modes.decsscls": { feed: "\x1b[9 p", codes: [{ kind: "csi", code: " 9p" }] },
+    "extensions.osc5-special-color": { feed: "\x1b]5;0;?\x07", codes: [{ kind: "osc", code: "5" }] },
+    "extensions.osc176-app-id": { feed: "\x1b]176;terminfo-test\x07", codes: [{ kind: "osc", code: "176" }] },
+    "extensions.osc440-audio": { feed: "\x1b]440;bell.wav\x07", codes: [{ kind: "osc", code: "440" }] },
+    "extensions.osc555-flash": { feed: "\x1b]555\x07", codes: [{ kind: "osc", code: "555" }] },
+    // Both ways to end it: BEL and ST.
+    "extensions.osc666-termprop": {
+      feed: "\x1b]666;test-prop=value\x07\x1b]666;test-prop=value\x1b\\",
+      codes: [
+        { kind: "osc", code: "666" },
+        { kind: "osc", code: "666" },
+      ],
+    },
+    "extensions.osc710-font-normal": { feed: "\x1b]710;monospace\x07", codes: [{ kind: "osc", code: "710" }] },
+    "extensions.osc3008-context": {
+      feed: OSC3008_REPORT_TARGET.feed + OSC3008_REPORT_TARGET.cleanup,
+      codes: [
+        { kind: "osc", code: "3008" },
+        { kind: "osc", code: "3008" },
+      ],
+    },
+  }
+
+/** No only when the log names the command and a made-up one, and is silent on a known one of the same form; otherwise open. */
+function xtermLoggedResult(
+  ctx: LibProbeSource,
+  lib: (ctx: LibProbeSource) => ProbeCallbackResult,
+  id: string,
+): ProbeCallbackResult | undefined {
+  const target = ctx.backendName === "xterm" && ctx.getUnhandledSequences ? XTERM_LOGGED[id] : undefined
+  if (!target) return undefined
+  const result = lib(ctx)
+  if (reportsDecidedOutcome(result)) return result
+  const state = { featureId: id, ...(result.response !== undefined && { body: result.response }) }
+  const control =
+    target.codes[0]?.kind === "osc"
+      ? {
+          feed: `\x1b]2;${UNHANDLED_OSC_CONTROL_TITLE}\x07`,
+          applied: () => ctx.getTitle() === UNHANDLED_OSC_CONTROL_TITLE,
+        }
+      : { feed: "\x1b[4 q", applied: () => ctx.getCursor().style === "underline", cleanup: "\x1b[0 q" }
+  return (
+    unhandledSequenceVerdict(ctx, target, control, state) ??
+    notTestedResult("The library's log did not name this command, or a command it knows did not work beside it", state)
+  )
+}
+
 /** Alacritty, WezTerm and Ghostty name a control sequence they refuse in their log. */
 function loggedCsiResult(
   ctx: LibProbeSource,
@@ -13010,6 +13061,8 @@ export function withD2LibraryObservation(definition: ProbeDefinition): ProbeDefi
         }
       : {}),
     lib(ctx) {
+      const xtermLogged = xtermLoggedResult(ctx, lib, definition.id)
+      if (xtermLogged) return xtermLogged
       const handoff = appJobHandoff(ctx, definition.id, lib)
       if (handoff) return handoff
       const kittyUnread = kittyUnreadReportResult(ctx, lib, definition.id)
@@ -13335,8 +13388,6 @@ export function withD2LibraryObservation(definition: ProbeDefinition): ProbeDefi
           ? { ...vt100Target, code: { kind: "csi" as const, code: "9p" } }
           : vt100Target
       const hostEffectReport = appJob && ["vt100", "vt220", "ghostty"].includes(ctx.backendName)
-      // xterm.js names a command it doesn't know in its own log.
-      const xtermLogged = ctx.backendName === "xterm" && definition.id === "extensions.osc5-special-color"
       const ghosttyCsiReport =
         ctx.backendName === "ghostty" &&
         (decsace || definition.id === "modes.decsscls") &&
@@ -13349,7 +13400,7 @@ export function withD2LibraryObservation(definition: ProbeDefinition): ProbeDefi
       const target =
         r1Report && libvtermTarget
           ? libvtermTarget
-          : hostEffectReport || xtermLogged
+          : hostEffectReport
             ? kittyTarget
             : ghosttyCsiReport && vt100Target
               ? {

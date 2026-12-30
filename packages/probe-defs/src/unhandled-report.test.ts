@@ -287,6 +287,50 @@ test.each(["alacritty", "kitty", "vt100", "vt220", "ghostty-native", "xterm"])(
     if (backendName === "kitty") expect(measure(true, true, "106").observation?.outcome).not.toBe("unsupported")
   },
 )
+test.each([
+  ["editing.decsace", "\x1b[2*x", "csi", "*2x"],
+  ["modes.decsscls", "\x1b[9 p", "csi", " 9p"],
+  ["extensions.osc176-app-id", "\x1b]176;", "osc", "176"],
+  ["extensions.osc440-audio", "\x1b]440;", "osc", "440"],
+  ["extensions.osc555-flash", "\x1b]555\x07", "osc", "555"],
+  ["extensions.osc666-termprop", "\x1b]666;", "osc", "666"],
+  ["extensions.osc710-font-normal", "\x1b]710;", "osc", "710"],
+  ["extensions.osc3008-context", "\x1b]3008;", "osc", "3008"],
+] as const)("xterm.js's log decides %s only beside a made-up and a known command", (id, start, kind, code) => {
+  const measure = ({ names = true, madeUp = true, known = true, st = true } = {}) => {
+    const log: UnhandledSequence[] = []
+    const base = reportingSource({ records: [], madeUp: false })
+    let title = ""
+    let style: "block" | "underline" = "block"
+    return ALL_PROBES.find((entry) => entry.id === id)!.lib!({
+      ...base,
+      backendName: "xterm",
+      getUnhandledSequences: () => [...log],
+      getTitle: () => title,
+      getCursor: () => ({ ...base.getCursor(), style }),
+      feed: (bytes) => {
+        for (const part of bytes.split(/(?=\x1b[\][])/)) {
+          if (part.startsWith("\x1b]2;") && known) title = part.slice(4).replace(/[\x07\x1b].*$/s, "")
+          if (part === "\x1b[4 q" && known) style = "underline"
+          if (part === "\x1b[0 q") style = "block"
+          if (part.startsWith(start) && names && (st || !part.endsWith("\x1b\\"))) log.push({ kind, code })
+          if (madeUp && part.startsWith("\x1b]1234567;")) log.push({ kind: "osc", code: "1234567" })
+          if (madeUp && part === "\x1b[12345 ~") log.push({ kind: "csi", code: " 12345~" })
+        }
+      },
+    })
+  }
+  const result = measure()
+  expect(result.observation?.outcome).toBe("unsupported")
+  expect(result.response).toContain("12345")
+  for (const missing of [{ names: false }, { madeUp: false }, { known: false }]) {
+    const open = measure(missing)
+    expect(open.observation?.outcome, JSON.stringify(missing)).toBeUndefined()
+    expect(isDeclaredUntestable(open), JSON.stringify(missing)).toBe(false)
+  }
+  if (code === "666") expect(measure({ st: false }).observation?.outcome).toBeUndefined()
+})
+
 test.each(["alacritty", "ghostty-native"])(
   "%s reports the exact OSC and a made-up one while the title control works",
   (backendName) => {
