@@ -1646,7 +1646,7 @@ export function createSemanticSurface(options: SemanticSurfaceOptions = {}): Sem
 
   const consumeDcs = (payload: string): void => {
     if (payload === "$qm") {
-      if (!mutations.has("decrqss-noop")) replies += attributes.bold ? "\x1bP1$r1m\x1b\\" : "\x1bP1$r0m\x1b\\"
+      if (!mutations.has("decrqss-noop")) replies += "\x1bP1$r0m\x1b\\"
       return
     }
     if (payload === "+q544e") {
