@@ -1533,6 +1533,12 @@ if [[ "${1:-}" == "--inside" ]]; then
       printf 'background #000000\nforeground #dddddd\n' > "$HOME/.config/kitty/dark-theme.auto.conf"
       printf 'background #ffffff\nforeground #000000\n' > "$HOME/.config/kitty/light-theme.auto.conf"
       cp "$HOME/.config/kitty/"*-theme.auto.conf /out/
+      # The run records both files as its setting, by the names that lie in that folder; the collector refuses the run
+      # when they are not the declared ones.
+      theme_files=$(cd "$HOME/.config/kitty" && printf '%s\n' *-theme.auto.conf | jq -Rrs 'split("\n") | map(select(. != "")) | join(" and ")')
+      TERMINFO_NON_DEFAULT_SETTING=$(jq -c --arg files "$theme_files" '. + {launchEvidence: "\(.setting) = \($files)"}' \
+        <<<"$TERMINFO_THEME_FILES_DECLARATION")
+      export TERMINFO_NON_DEFAULT_SETTING
       target_launch_args=("${target_launch_args[@]:2}")
       target_render_pin=dark-and-light-theme-files
     fi
@@ -2297,6 +2303,7 @@ rootless_env=()
 # #44175: the one declaration of a setting the launch turns on (empty when the target has none).
 non_default_setting_declaration=$(jq -c --arg id "$target_id" '.[$id] // empty' \
   "$vendor_root/packages/admin/src/non-default-settings.json")
+theme_files_declaration=$(jq -ce '.["kitty-theme-files"]' "$vendor_root/packages/admin/src/non-default-settings.json")
 container_id=$(docker create --user "$container_user" --network none --read-only \
   --cap-drop ALL "${container_cap_args[@]}" --security-opt no-new-privileges --pids-limit 128 --memory 2g --cpus 2 \
   --tmpfs "/tmp:rw,nosuid,nodev,mode=1777" \
@@ -2312,6 +2319,7 @@ container_id=$(docker create --user "$container_user" --network none --read-only
   --env "TERMINFO_DUMP_COMMANDS=${TERMINFO_DUMP_COMMANDS:-}" \
   --env "TERMINFO_TARGET_ID=$target_id" --env "TERMINFO_TARGET_PRESET=$preset" \
   --env "TERMINFO_NON_DEFAULT_SETTING_DECLARATION=$non_default_setting_declaration" \
+  --env "TERMINFO_THEME_FILES_DECLARATION=$theme_files_declaration" \
   --env "TERMINFO_TARGET_BINARY=$target_binary" --env "TERMINFO_TARGET_VERSION=$target_version" \
   --env "TERMINFO_TARGET_SOURCE_URL=$source_url" --env "TERMINFO_TARGET_SOURCE_SRI=$source_sri" \
   --env "TERMINFO_TARGET_SOURCE_ARCHIVE=$target_source_archive" \

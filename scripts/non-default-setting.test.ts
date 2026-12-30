@@ -6,9 +6,12 @@
  * @reach pure wording helper and the rowFacts describer over a selected context
  * @testonly none
  */
-import { readFileSync } from "node:fs"
+import { execFileSync } from "node:child_process"
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
+import { parseNonDefaultSetting } from "@terminfo/run-parser"
 import {
   filledSupportNote,
   hiddenScrollbarNote,
@@ -27,6 +30,40 @@ const setting = {
   features: ["extensions.kitty-keyboard", "input.csi-u"],
   launchEvidence: "return { enable_kitty_keyboard = true }\n",
 }
+
+/** Runs the launcher's own lines over a Kitty config folder that holds these files, and parses what it hands over. */
+function themeSetting(files: readonly string[]) {
+  const root = join(import.meta.dirname, "..")
+  const launcher = readFileSync(join(root, "scripts/linux-container-run.sh"), "utf8")
+  const lines = /^ *theme_files=[\s\S]*?export TERMINFO_NON_DEFAULT_SETTING$/m.exec(launcher)![0]
+  const declared = JSON.parse(readFileSync(join(root, "packages/admin/src/non-default-settings.json"), "utf8"))
+  const home = mkdtempSync(join(tmpdir(), "kitty-theme-files-"))
+  try {
+    mkdirSync(join(home, ".config/kitty"), { recursive: true })
+    for (const file of files) writeFileSync(join(home, ".config/kitty", file), "")
+    const handedOver = execFileSync("bash", ["-euc", `${lines}\nprintenv TERMINFO_NON_DEFAULT_SETTING`], {
+      encoding: "utf8",
+      env: {
+        PATH: process.env.PATH,
+        HOME: home,
+        TERMINFO_THEME_FILES_DECLARATION: JSON.stringify(declared["kitty-theme-files"]),
+      },
+    })
+    return parseNonDefaultSetting(JSON.parse(handedOver), "the run")
+  } finally {
+    rmSync(home, { recursive: true })
+  }
+}
+
+// @failure Kitty's mode 2031 reads as plain Supported, or a run claims two theme files its Kitty didn't have (#34529).
+it("Kitty's mode 2031 run names the two theme files that lay in its config folder", () => {
+  const both = ["dark-theme.auto.conf", "kitty.conf", "light-theme.auto.conf"]
+  expect(nonDefaultSettingQualifier(themeSetting(both), "modes.color-scheme-reporting")).toBe(
+    "only with theme files = dark-theme.auto.conf and light-theme.auto.conf",
+  )
+  expect(nonDefaultSettingQualifier(themeSetting(both), "sgr.bold")).toBeUndefined()
+  expect(() => themeSetting(["dark-theme.auto.conf"])).toThrow("does not apply")
+})
 
 describe("non-default setting wording", () => {
   it("qualifies a listed feature with the setting and its value", () => {
