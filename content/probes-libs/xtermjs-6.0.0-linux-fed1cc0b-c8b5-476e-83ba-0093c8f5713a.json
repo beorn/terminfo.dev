@@ -1,0 +1,2678 @@
+{
+  "schemaVersion": 4,
+  "source": {
+    "kind": "live"
+  },
+  "runId": "fed1cc0b-c8b5-476e-83ba-0093c8f5713a",
+  "suiteId": "da972428b9e9",
+  "probeHash": "da972428b9e9",
+  "sourceRevision": "ab9ae3fc24bf8344121bc5f6d550ec72862f5153",
+  "intendedSubject": {
+    "kind": "lib",
+    "id": "xtermjs",
+    "os": "linux"
+  },
+  "results": [
+    {
+      "featureId": "charsets.dec-line-drawing",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "charsets.dec-special",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "charsets.g0-g1-switching",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "charsets.utf8",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "cursor.ansi-restore",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "cursor.ansi-save",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "cursor.cpl",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "cursor.cud-past-bottom",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "cursor.cup-boundaries",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "cursor.cup-scroll-region",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "cursor.cuu-past-top",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "cursor.hide",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "cursor.horizontal-absolute",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "cursor.hpa",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "cursor.move.absolute",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "cursor.move.back",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "cursor.move.down",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "cursor.move.forward",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "cursor.move.home",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "cursor.move.up",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "cursor.next-line",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "cursor.position-report",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "cursor.reverse-wrap",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "cursor.save-restore",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "cursor.shape",
+      "attempt": {
+        "scope": "probe",
+        "startedAt": "2026-12-30T20:12:50.394Z"
+      },
+      "tests": [
+        {
+          "id": "criterion",
+          "status": "supported",
+          "attempt": {
+            "scope": "probe",
+            "startedAt": "2026-12-30T20:12:50.394Z"
+          },
+          "assertionRefs": [
+            0
+          ],
+          "rawReplyRef": "cursor.shape"
+        }
+      ],
+      "assertionType": "buffer_state",
+      "rawReplyRef": "cursor.shape",
+      "status": "supported"
+    },
+    {
+      "featureId": "cursor.vpa",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.decrpm",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.decrqss",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.dsr-996-color-scheme",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.env-colorterm",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.env-kitty",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.env-lc-terminal",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.env-no-color",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.env-term",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.env-term-program",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.env-vte-version",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.env-wezterm",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.env-wt-session",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.primary-da",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.secondary-da",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.status-report",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.term-features",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.tertiary-da",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.xtgettcap",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.xtgetxres",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.xtreportcolors",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.xtversion",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.xtwinops-14",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.xtwinops-16",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.xtwinops-18",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.xtwinops-20",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.xtwinops-21",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.xtwinops-22",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.xtwinops-23",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "editing.deccara",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "editing.deccra",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "editing.decdc",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "editing.decera",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "editing.decfra",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "editing.decic",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "editing.decrara",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "editing.decrqcra",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "editing.decsace",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "editing.decsera",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "editing.delete-chars",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "editing.delete-lines",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "editing.insert-chars",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "editing.insert-lines",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "editing.repeat-char",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "editing.sl",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "editing.sr",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "erase.character",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "erase.ed-scroll-region",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "erase.el-with-attrs",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "erase.line.all",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "erase.line.left",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "erase.line.right",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "erase.screen.above",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "erase.screen.all",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "erase.screen.below",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "erase.screen.scrollback",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "erase.selective",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.clipboard-paste",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.font-ligatures",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.iterm2-images",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.kitty-graphics",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.kitty-graphics.animation",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.kitty-graphics.display",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.kitty-graphics.transmit",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.kitty-graphics.unicode-placeholders",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.kitty-keyboard",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.kitty-keyboard.disambiguate",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.kitty-keyboard.report-all-keys",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.kitty-keyboard.report-alternate",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.kitty-keyboard.report-events",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.kitty-keyboard.report-text",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.notifications",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc-633-vscode",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc0-icon-title",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc1-icon",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc10-fg-color",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc104-reset-palette",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc11-bg-color",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc110-reset-fg",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc111-reset-bg",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc112-reset-cursor",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc113-reset-pointer-fg",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc114-reset-pointer-bg",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc117-reset-highlight-bg",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc119-reset-highlight-fg",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc12-cursor-color",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc133-a",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc133-b",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc133-c",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc133-d",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc133-p",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc1337-capabilities",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc1337-cellsize",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc17-highlight-bg",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc176-app-id",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc19-highlight-fg",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc2-title",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc21-kitty-color",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc22-pointer",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc30001-color-stack-push",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc3008-context",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc30101-color-stack-pop",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc4-palette",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc440-audio",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc5-special-color",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc52-clipboard",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc52-read",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc52-write",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc5522-clipboard",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc555-flash",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc633-a",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc633-b",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc633-c",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc633-d",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc633-e",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc633-p",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc66-text-sizing",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc666-termprop",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc7-cwd",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc701-locale",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc702-version",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc710-font-normal",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc720-scroll-up",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc7501-query",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc7501-silent",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc7577-silent",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc7577-token",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc776-cell-size",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc777-notify",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc7770-font-size",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc7777-font-window-size",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc8",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc88-silent",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc9-progress",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc99-kitty-notify",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.reflow",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.semantic-prompts",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.sixel",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.sixel-da1",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.sixel-geometry-report",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.truecolor",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "input.button-event-mouse",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "input.csi-u",
+      "attempt": {
+        "scope": "probe",
+        "startedAt": "2026-12-30T20:12:50.641Z"
+      },
+      "tests": [
+        {
+          "id": "declared-untestable",
+          "status": "untestable",
+          "attempt": {
+            "scope": "probe",
+            "startedAt": "2026-12-30T20:12:50.641Z"
+          },
+          "assertionRefs": [],
+          "rawReplyRef": "input.csi-u",
+          "reason": "The app encodes the keys. @xterm/headless 6.0.0 exports Terminal, whose input() takes already encoded bytes, and no public key-event encoder"
+        }
+      ],
+      "criterionBranch": "headless-observable-review",
+      "rawReplyRef": "input.csi-u",
+      "reason": "The app encodes the keys. @xterm/headless 6.0.0 exports Terminal, whose input() takes already encoded bytes, and no public key-event encoder",
+      "status": "untestable"
+    },
+    {
+      "featureId": "input.kitty-click-events",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "input.modify-other-keys",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "input.modify-other-keys-3",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "input.pixel-mouse",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "input.urxvt-mouse",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "input.x10-mouse",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "input.xtest-click",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "input.xtest-key",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "input.xtest-wheel",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.alt-screen.enter",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.alt-screen.exit",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.alt-scroll-1007",
+      "attempt": {
+        "scope": "probe",
+        "startedAt": "2026-12-30T20:12:50.515Z"
+      },
+      "tests": [
+        {
+          "id": "declared-untestable",
+          "status": "untestable",
+          "attempt": {
+            "scope": "probe",
+            "startedAt": "2026-12-30T20:12:50.515Z"
+          },
+          "assertionRefs": [],
+          "rawReplyRef": "modes.alt-scroll-1007",
+          "reason": "The headless xterm.js package sends mouse reports. With tracking off the app handles the wheel and would have to send arrow keys."
+        }
+      ],
+      "criterionBranch": "headless-observable-review",
+      "rawReplyRef": "modes.alt-scroll-1007",
+      "reason": "The headless xterm.js package sends mouse reports. With tracking off the app handles the wheel and would have to send arrow keys.",
+      "status": "untestable"
+    },
+    {
+      "featureId": "modes.altscreen-1047",
+      "attempt": {
+        "scope": "probe",
+        "startedAt": "2026-12-30T20:12:50.434Z"
+      },
+      "tests": [
+        {
+          "id": "criterion",
+          "status": "supported",
+          "attempt": {
+            "scope": "probe",
+            "startedAt": "2026-12-30T20:12:50.434Z"
+          },
+          "assertionRefs": [
+            1
+          ],
+          "rawReplyRef": "modes.altscreen-1047",
+          "reason": "After leaving 1047 the alternate screen is empty."
+        }
+      ],
+      "assertionType": "buffer_state",
+      "rawReplyRef": "modes.altscreen-1047",
+      "reason": "After leaving 1047 the alternate screen is empty.",
+      "status": "supported"
+    },
+    {
+      "featureId": "modes.altscreen-1048",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.altscreen-47",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.application-cursor",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.application-keypad",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.auto-wrap",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.bracketed-paste",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.color-scheme-reporting",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.deccolm",
+      "attempt": {
+        "scope": "probe",
+        "startedAt": "2026-12-30T20:12:50.583Z"
+      },
+      "tests": [
+        {
+          "id": "criterion",
+          "status": "unsupported",
+          "attempt": {
+            "scope": "probe",
+            "startedAt": "2026-12-30T20:12:50.583Z"
+          },
+          "assertionRefs": [
+            2
+          ],
+          "rawReplyRef": "modes.deccolm",
+          "reason": "Headless xterm.js leaves column switching off by default. Mode 3 kept 80 columns. A direct resize reached 132 and returned to 80."
+        }
+      ],
+      "assertionType": "buffer_state",
+      "rawReplyRef": "modes.deccolm",
+      "reason": "Headless xterm.js leaves column switching off by default. Mode 3 kept 80 columns. A direct resize reached 132 and returned to 80.",
+      "status": "unsupported"
+    },
+    {
+      "featureId": "modes.decsclm",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.decsscls",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.focus-tracking",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.insert-replace",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.left-right-margin",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.mouse-all",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.mouse-sgr",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.mouse-tracking",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.origin",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.reverse-video",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.synchronized-output",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.utf8-mouse-1005",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.xtpopcolors",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.xtpopsgr",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.xtpushcolors",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.xtpushsgr",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.xtrestore",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.xtsave",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "reset.decaln",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "reset.ris",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "reset.sgr",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "reset.soft",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "scrollback.accumulate",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "scrollback.alt-screen",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "scrollback.decstbm",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "scrollback.decstbm-reset",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "scrollback.reverse-index",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "scrollback.scroll-down",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "scrollback.scroll-up",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "scrollback.set-region",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "scrollback.total-lines",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "scrollback.viewport-hold-output",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.bg.256",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.bg.bright",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.bg.default",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.bg.standard",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.bg.truecolor",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.blink",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.bold",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.faint",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.fg.256",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.fg.bright",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.fg.default",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.fg.standard",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.fg.truecolor",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.hidden",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.inverse",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.italic",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.overline",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.reset",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.selective-reset.bold",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.selective-reset.inverse",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.selective-reset.italic",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.selective-reset.underline",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.strikethrough",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.underline-color-indexed",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.underline-color-reset",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.underline-color-rgb",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.underline.color",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.underline.curly",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.underline.dashed",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.underline.dotted",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.underline.double",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.underline.single",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "text.backspace",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "text.basic",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "text.cbt",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "text.cht",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "text.combining",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "text.cr",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "text.hts",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "text.index",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "text.newline",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "text.next-line",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "text.overwrite",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "text.reverse-index-scroll",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "text.tab",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "text.tbc",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "text.wide.cjk",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "text.wide.emoji",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "text.wide.emoji-flags",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "text.wide.emoji-vs16",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "text.wide.emoji-zwj",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "text.wrap",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "unicode.east-asian-ambiguous",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "unicode.grapheme-cursor",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "unicode.tab-stops",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "unicode.wrap-boundary",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    }
+  ],
+  "rawReplies": {
+    "collector.selection": "{\"ids\":[\"cursor.shape\",\"input.csi-u\",\"modes.alt-scroll-1007\",\"modes.altscreen-1047\",\"modes.deccolm\"]}",
+    "collector.selectionSource": "explicit",
+    "collector.cohortMissingIds": "[\"charsets.dec-line-drawing\",\"charsets.dec-special\",\"charsets.g0-g1-switching\",\"charsets.utf8\",\"cursor.ansi-restore\",\"cursor.ansi-save\",\"cursor.cpl\",\"cursor.cud-past-bottom\",\"cursor.cup-boundaries\",\"cursor.cup-scroll-region\",\"cursor.cuu-past-top\",\"cursor.hide\",\"cursor.horizontal-absolute\",\"cursor.hpa\",\"cursor.move.absolute\",\"cursor.move.back\",\"cursor.move.down\",\"cursor.move.forward\",\"cursor.move.home\",\"cursor.move.up\",\"cursor.next-line\",\"cursor.position-report\",\"cursor.reverse-wrap\",\"cursor.save-restore\",\"cursor.vpa\",\"device.decrpm\",\"device.decrqss\",\"device.dsr-996-color-scheme\",\"device.primary-da\",\"device.secondary-da\",\"device.status-report\",\"device.term-features\",\"device.tertiary-da\",\"device.xtgettcap\",\"device.xtgetxres\",\"device.xtreportcolors\",\"device.xtversion\",\"device.xtwinops-14\",\"device.xtwinops-16\",\"device.xtwinops-18\",\"device.xtwinops-20\",\"device.xtwinops-21\",\"device.xtwinops-22\",\"device.xtwinops-23\",\"editing.deccara\",\"editing.deccra\",\"editing.decdc\",\"editing.decera\",\"editing.decfra\",\"editing.decic\",\"editing.decrara\",\"editing.decrqcra\",\"editing.decsace\",\"editing.decsera\",\"editing.delete-chars\",\"editing.delete-lines\",\"editing.insert-chars\",\"editing.insert-lines\",\"editing.repeat-char\",\"editing.sl\",\"editing.sr\",\"erase.character\",\"erase.ed-scroll-region\",\"erase.el-with-attrs\",\"erase.line.all\",\"erase.line.left\",\"erase.line.right\",\"erase.screen.above\",\"erase.screen.all\",\"erase.screen.below\",\"erase.screen.scrollback\",\"erase.selective\",\"extensions.clipboard-paste\",\"extensions.font-ligatures\",\"extensions.iterm2-images\",\"extensions.kitty-graphics\",\"extensions.kitty-graphics.animation\",\"extensions.kitty-graphics.display\",\"extensions.kitty-graphics.transmit\",\"extensions.kitty-graphics.unicode-placeholders\",\"extensions.kitty-keyboard\",\"extensions.kitty-keyboard.disambiguate\",\"extensions.kitty-keyboard.report-all-keys\",\"extensions.kitty-keyboard.report-alternate\",\"extensions.kitty-keyboard.report-events\",\"extensions.kitty-keyboard.report-text\",\"extensions.notifications\",\"extensions.osc-633-vscode\",\"extensions.osc0-icon-title\",\"extensions.osc1-icon\",\"extensions.osc10-fg-color\",\"extensions.osc104-reset-palette\",\"extensions.osc11-bg-color\",\"extensions.osc110-reset-fg\",\"extensions.osc111-reset-bg\",\"extensions.osc112-reset-cursor\",\"extensions.osc113-reset-pointer-fg\",\"extensions.osc114-reset-pointer-bg\",\"extensions.osc117-reset-highlight-bg\",\"extensions.osc119-reset-highlight-fg\",\"extensions.osc12-cursor-color\",\"extensions.osc133-a\",\"extensions.osc133-b\",\"extensions.osc133-c\",\"extensions.osc133-d\",\"extensions.osc133-p\",\"extensions.osc1337-capabilities\",\"extensions.osc1337-cellsize\",\"extensions.osc17-highlight-bg\",\"extensions.osc176-app-id\",\"extensions.osc19-highlight-fg\",\"extensions.osc2-title\",\"extensions.osc21-kitty-color\",\"extensions.osc22-pointer\",\"extensions.osc30001-color-stack-push\",\"extensions.osc3008-context\",\"extensions.osc30101-color-stack-pop\",\"extensions.osc4-palette\",\"extensions.osc440-audio\",\"extensions.osc5-special-color\",\"extensions.osc52-clipboard\",\"extensions.osc52-read\",\"extensions.osc52-write\",\"extensions.osc5522-clipboard\",\"extensions.osc555-flash\",\"extensions.osc633-a\",\"extensions.osc633-b\",\"extensions.osc633-c\",\"extensions.osc633-d\",\"extensions.osc633-e\",\"extensions.osc633-p\",\"extensions.osc66-text-sizing\",\"extensions.osc666-termprop\",\"extensions.osc7-cwd\",\"extensions.osc701-locale\",\"extensions.osc702-version\",\"extensions.osc710-font-normal\",\"extensions.osc720-scroll-up\",\"extensions.osc7501-query\",\"extensions.osc7501-silent\",\"extensions.osc7577-silent\",\"extensions.osc7577-token\",\"extensions.osc776-cell-size\",\"extensions.osc777-notify\",\"extensions.osc7770-font-size\",\"extensions.osc7777-font-window-size\",\"extensions.osc8\",\"extensions.osc88-silent\",\"extensions.osc9-progress\",\"extensions.osc99-kitty-notify\",\"extensions.reflow\",\"extensions.semantic-prompts\",\"extensions.sixel\",\"extensions.sixel-da1\",\"extensions.sixel-geometry-report\",\"extensions.truecolor\",\"input.button-event-mouse\",\"input.kitty-click-events\",\"input.modify-other-keys\",\"input.modify-other-keys-3\",\"input.pixel-mouse\",\"input.urxvt-mouse\",\"input.x10-mouse\",\"input.xtest-click\",\"input.xtest-key\",\"input.xtest-wheel\",\"modes.alt-screen.enter\",\"modes.alt-screen.exit\",\"modes.altscreen-1048\",\"modes.altscreen-47\",\"modes.application-cursor\",\"modes.application-keypad\",\"modes.auto-wrap\",\"modes.bracketed-paste\",\"modes.color-scheme-reporting\",\"modes.decsclm\",\"modes.decsscls\",\"modes.focus-tracking\",\"modes.insert-replace\",\"modes.left-right-margin\",\"modes.mouse-all\",\"modes.mouse-sgr\",\"modes.mouse-tracking\",\"modes.origin\",\"modes.reverse-video\",\"modes.synchronized-output\",\"modes.utf8-mouse-1005\",\"modes.xtpopcolors\",\"modes.xtpopsgr\",\"modes.xtpushcolors\",\"modes.xtpushsgr\",\"modes.xtrestore\",\"modes.xtsave\",\"reset.decaln\",\"reset.ris\",\"reset.sgr\",\"reset.soft\",\"scrollback.accumulate\",\"scrollback.alt-screen\",\"scrollback.decstbm\",\"scrollback.decstbm-reset\",\"scrollback.reverse-index\",\"scrollback.scroll-down\",\"scrollback.scroll-up\",\"scrollback.set-region\",\"scrollback.total-lines\",\"scrollback.viewport-hold-output\",\"sgr.bg.256\",\"sgr.bg.bright\",\"sgr.bg.default\",\"sgr.bg.standard\",\"sgr.bg.truecolor\",\"sgr.blink\",\"sgr.bold\",\"sgr.faint\",\"sgr.fg.256\",\"sgr.fg.bright\",\"sgr.fg.default\",\"sgr.fg.standard\",\"sgr.fg.truecolor\",\"sgr.hidden\",\"sgr.inverse\",\"sgr.italic\",\"sgr.overline\",\"sgr.reset\",\"sgr.selective-reset.bold\",\"sgr.selective-reset.inverse\",\"sgr.selective-reset.italic\",\"sgr.selective-reset.underline\",\"sgr.strikethrough\",\"sgr.underline-color-indexed\",\"sgr.underline-color-reset\",\"sgr.underline-color-rgb\",\"sgr.underline.color\",\"sgr.underline.curly\",\"sgr.underline.dashed\",\"sgr.underline.dotted\",\"sgr.underline.double\",\"sgr.underline.single\",\"text.backspace\",\"text.basic\",\"text.cbt\",\"text.cht\",\"text.combining\",\"text.cr\",\"text.hts\",\"text.index\",\"text.newline\",\"text.next-line\",\"text.overwrite\",\"text.reverse-index-scroll\",\"text.tab\",\"text.tbc\",\"text.wide.cjk\",\"text.wide.emoji\",\"text.wide.emoji-flags\",\"text.wide.emoji-vs16\",\"text.wide.emoji-zwj\",\"text.wrap\",\"unicode.east-asian-ambiguous\",\"unicode.grapheme-cursor\",\"unicode.tab-stops\",\"unicode.wrap-boundary\"]",
+    "collector.runtime": "{\"v\":1,\"name\":\"bun\",\"version\":\"1.4.5\",\"revision\":\"a7733435cf40429e3b35c36072769df2052b80f1\",\"platform\":\"linux\",\"arch\":\"x64\"}",
+    "collector.collectionAttempt": "{\"ids\":[\"cursor.shape\",\"input.csi-u\",\"modes.alt-scroll-1007\",\"modes.altscreen-1047\",\"modes.deccolm\"],\"startedAt\":\"2026-12-30T20:12:50.291Z\",\"hostInputs\":{\"foreground-rgb\":\"not-supplied\",\"background-rgb\":\"not-supplied\",\"cursor-rgb\":\"not-supplied\",\"palette-entry-rgb\":\"not-supplied\",\"pixel-geometry\":\"{\\\"cellWidth\\\":10,\\\"cellHeight\\\":20}\",\"clipboard-read-permission\":\"not-supplied\",\"as-shipped\":\"yes\"},\"result\":\"completed\"}",
+    "collector.replyPath": "{\"backend\":\"xtermjs\",\"runtimeIdentity\":{\"kind\":\"js\",\"adapterVersion\":\"0.15.5\",\"termlessRevision\":\"867f0663cfdc3705be05cd3158d9e023e6407c42\",\"resolvedPath\":\"vendor/terminfo/node_modules/.bun/@xterm+headless@6.0.0/node_modules/@xterm/headless/lib-headless/xterm-headless.js\",\"integrity\":{\"kind\":\"registry\",\"lockIntegrity\":\"sha512-5Yj1QINYCyzrZtf8OFIHi47iQtI+0qYFPHmouEfG8dHNxbZ9Tb9YGSuLcsEwj9Z+OL75GJqPyJbyoFer80a2Hw==\"},\"runtimeFormat\":\"js\",\"engineVersion\":\"6.0.0\",\"adapterSources\":[{\"path\":\"packages/xtermjs/src/index.ts\",\"blobOid\":\"550e10110ec2baaf326d2958319b03ee8208feba\"},{\"path\":\"packages/xtermjs/src/backend.ts\",\"blobOid\":\"7e93aabda440843df0bce7175733f6d9c60b4e2f\"}]},\"decisions\":{\"cursor.shape\":{\"member\":true,\"reason\":\"same-run CPR path control answered\",\"runtimeIdentity\":{\"kind\":\"js\",\"adapterVersion\":\"0.15.5\",\"termlessRevision\":\"867f0663cfdc3705be05cd3158d9e023e6407c42\",\"resolvedPath\":\"vendor/terminfo/node_modules/.bun/@xterm+headless@6.0.0/node_modules/@xterm/headless/lib-headless/xterm-headless.js\",\"integrity\":{\"kind\":\"registry\",\"lockIntegrity\":\"sha512-5Yj1QINYCyzrZtf8OFIHi47iQtI+0qYFPHmouEfG8dHNxbZ9Tb9YGSuLcsEwj9Z+OL75GJqPyJbyoFer80a2Hw==\"},\"runtimeFormat\":\"js\",\"engineVersion\":\"6.0.0\",\"adapterSources\":[{\"path\":\"packages/xtermjs/src/index.ts\",\"blobOid\":\"550e10110ec2baaf326d2958319b03ee8208feba\"},{\"path\":\"packages/xtermjs/src/backend.ts\",\"blobOid\":\"7e93aabda440843df0bce7175733f6d9c60b4e2f\"}]}},\"modes.altscreen-1047\":{\"member\":true,\"reason\":\"same-run CPR path control answered\",\"runtimeIdentity\":{\"kind\":\"js\",\"adapterVersion\":\"0.15.5\",\"termlessRevision\":\"867f0663cfdc3705be05cd3158d9e023e6407c42\",\"resolvedPath\":\"vendor/terminfo/node_modules/.bun/@xterm+headless@6.0.0/node_modules/@xterm/headless/lib-headless/xterm-headless.js\",\"integrity\":{\"kind\":\"registry\",\"lockIntegrity\":\"sha512-5Yj1QINYCyzrZtf8OFIHi47iQtI+0qYFPHmouEfG8dHNxbZ9Tb9YGSuLcsEwj9Z+OL75GJqPyJbyoFer80a2Hw==\"},\"runtimeFormat\":\"js\",\"engineVersion\":\"6.0.0\",\"adapterSources\":[{\"path\":\"packages/xtermjs/src/index.ts\",\"blobOid\":\"550e10110ec2baaf326d2958319b03ee8208feba\"},{\"path\":\"packages/xtermjs/src/backend.ts\",\"blobOid\":\"7e93aabda440843df0bce7175733f6d9c60b4e2f\"}]}},\"modes.alt-scroll-1007\":{\"member\":true,\"reason\":\"same-run CPR path control answered\",\"runtimeIdentity\":{\"kind\":\"js\",\"adapterVersion\":\"0.15.5\",\"termlessRevision\":\"867f0663cfdc3705be05cd3158d9e023e6407c42\",\"resolvedPath\":\"vendor/terminfo/node_modules/.bun/@xterm+headless@6.0.0/node_modules/@xterm/headless/lib-headless/xterm-headless.js\",\"integrity\":{\"kind\":\"registry\",\"lockIntegrity\":\"sha512-5Yj1QINYCyzrZtf8OFIHi47iQtI+0qYFPHmouEfG8dHNxbZ9Tb9YGSuLcsEwj9Z+OL75GJqPyJbyoFer80a2Hw==\"},\"runtimeFormat\":\"js\",\"engineVersion\":\"6.0.0\",\"adapterSources\":[{\"path\":\"packages/xtermjs/src/index.ts\",\"blobOid\":\"550e10110ec2baaf326d2958319b03ee8208feba\"},{\"path\":\"packages/xtermjs/src/backend.ts\",\"blobOid\":\"7e93aabda440843df0bce7175733f6d9c60b4e2f\"}]}},\"modes.deccolm\":{\"member\":true,\"reason\":\"same-run CPR path control answered\",\"runtimeIdentity\":{\"kind\":\"js\",\"adapterVersion\":\"0.15.5\",\"termlessRevision\":\"867f0663cfdc3705be05cd3158d9e023e6407c42\",\"resolvedPath\":\"vendor/terminfo/node_modules/.bun/@xterm+headless@6.0.0/node_modules/@xterm/headless/lib-headless/xterm-headless.js\",\"integrity\":{\"kind\":\"registry\",\"lockIntegrity\":\"sha512-5Yj1QINYCyzrZtf8OFIHi47iQtI+0qYFPHmouEfG8dHNxbZ9Tb9YGSuLcsEwj9Z+OL75GJqPyJbyoFer80a2Hw==\"},\"runtimeFormat\":\"js\",\"engineVersion\":\"6.0.0\",\"adapterSources\":[{\"path\":\"packages/xtermjs/src/index.ts\",\"blobOid\":\"550e10110ec2baaf326d2958319b03ee8208feba\"},{\"path\":\"packages/xtermjs/src/backend.ts\",\"blobOid\":\"7e93aabda440843df0bce7175733f6d9c60b4e2f\"}]}},\"input.csi-u\":{\"member\":true,\"reason\":\"same-run CPR path control answered\",\"runtimeIdentity\":{\"kind\":\"js\",\"adapterVersion\":\"0.15.5\",\"termlessRevision\":\"867f0663cfdc3705be05cd3158d9e023e6407c42\",\"resolvedPath\":\"vendor/terminfo/node_modules/.bun/@xterm+headless@6.0.0/node_modules/@xterm/headless/lib-headless/xterm-headless.js\",\"integrity\":{\"kind\":\"registry\",\"lockIntegrity\":\"sha512-5Yj1QINYCyzrZtf8OFIHi47iQtI+0qYFPHmouEfG8dHNxbZ9Tb9YGSuLcsEwj9Z+OL75GJqPyJbyoFer80a2Hw==\"},\"runtimeFormat\":\"js\",\"engineVersion\":\"6.0.0\",\"adapterSources\":[{\"path\":\"packages/xtermjs/src/index.ts\",\"blobOid\":\"550e10110ec2baaf326d2958319b03ee8208feba\"},{\"path\":\"packages/xtermjs/src/backend.ts\",\"blobOid\":\"7e93aabda440843df0bce7175733f6d9c60b4e2f\"}]}}}}",
+    "cursor.shape.callLog": "{\"calls\":[{\"args\":[\"\\u001b[2 q\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":0,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661570417,\"settledPerformanceMs\":1320.289806,\"startedAtMs\":1798661570417,\"startedPerformanceMs\":1319.781619},\"value\":{\"kind\":\"undefined\"}},{\"args\":[],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":1,\"path\":\"context.getCursor\",\"timing\":{\"settledAtMs\":1798661570417,\"settledPerformanceMs\":1320.463476,\"startedAtMs\":1798661570417,\"startedPerformanceMs\":1320.307069},\"value\":{\"entries\":[[\"col\",0],[\"row\",0],[\"style\",\"block\"],[\"visible\",true],[\"x\",0],[\"y\",0]],\"kind\":\"object\"}},{\"args\":[\"\\u001b[6 q\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":2,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661570417,\"settledPerformanceMs\":1320.517609,\"startedAtMs\":1798661570417,\"startedPerformanceMs\":1320.478424},\"value\":{\"kind\":\"undefined\"}},{\"args\":[],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":3,\"path\":\"context.getCursor\",\"timing\":{\"settledAtMs\":1798661570417,\"settledPerformanceMs\":1320.6496,\"startedAtMs\":1798661570417,\"startedPerformanceMs\":1320.521697},\"value\":{\"entries\":[[\"col\",0],[\"row\",0],[\"style\",\"beam\"],[\"visible\",true],[\"x\",0],[\"y\",0]],\"kind\":\"object\"}},{\"args\":[\"\\u001b[4 q\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":4,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661570418,\"settledPerformanceMs\":1320.692181,\"startedAtMs\":1798661570417,\"startedPerformanceMs\":1320.655972},\"value\":{\"kind\":\"undefined\"}},{\"args\":[],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":5,\"path\":\"context.getCursor\",\"timing\":{\"settledAtMs\":1798661570418,\"settledPerformanceMs\":1320.715976,\"startedAtMs\":1798661570418,\"startedPerformanceMs\":1320.697581},\"value\":{\"entries\":[[\"col\",0],[\"row\",0],[\"style\",\"underline\"],[\"visible\",true],[\"x\",0],[\"y\",0]],\"kind\":\"object\"}},{\"args\":[\"\\u001b[0 q\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":6,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661570418,\"settledPerformanceMs\":1320.883875,\"startedAtMs\":1798661570418,\"startedPerformanceMs\":1320.858918},\"value\":{\"kind\":\"undefined\"}}],\"format\":\"viprobe.call-log\",\"root\":{\"entries\":[[\"backendName\",\"xterm\"],[\"capabilities\",{\"kind\":\"accessor\"}],[\"cols\",80],[\"encodeMouse\",{\"kind\":\"function\"}],[\"feed\",{\"kind\":\"function\"}],[\"feedCapture\",{\"kind\":\"function\"}],[\"getCell\",{\"kind\":\"function\"}],[\"getCellImageCount\",{\"kind\":\"undefined\"}],[\"getCellSemanticType\",{\"kind\":\"undefined\"}],[\"getClipboardState\",{\"kind\":\"undefined\"}],[\"getCursor\",{\"kind\":\"function\"}],[\"getCwd\",{\"kind\":\"function\"}],[\"getDefaultColors\",{\"kind\":\"undefined\"}],[\"getHyperlinkAt\",{\"kind\":\"function\"}],[\"getIconLabel\",{\"kind\":\"function\"}],[\"getMode\",{\"kind\":\"function\"}],[\"getMouseShape\",{\"kind\":\"undefined\"}],[\"getNotifications\",{\"kind\":\"function\"}],[\"getOsc777Payloads\",{\"kind\":\"function\"}],[\"getProgress\",{\"kind\":\"undefined\"}],[\"getReflowState\",{\"kind\":\"undefined\"}],[\"getScrollback\",{\"kind\":\"function\"}],[\"getSemanticMarks\",{\"kind\":\"undefined\"}],[\"getSixelImages\",{\"kind\":\"undefined\"}],[\"getText\",{\"kind\":\"function\"}],[\"getTitle\",{\"kind\":\"function\"}],[\"getToasts\",{\"kind\":\"undefined\"}],[\"getUnhandledSequences\",{\"kind\":\"undefined\"}],[\"kind\",\"live\"],[\"locale\",{\"kind\":\"function\"}],[\"nativeCellKeys\",{\"kind\":\"undefined\"}],[\"queryWithSentinelOutcome\",{\"kind\":\"function\"}],[\"randomUUID\",{\"kind\":\"function\"}],[\"reset\",{\"kind\":\"function\"}],[\"resize\",{\"kind\":\"function\"}],[\"runtimeIdentity\",{\"entries\":[[\"adapterSources\",{\"entries\":[],\"kind\":\"array\",\"values\":[{\"entries\":[[\"blobOid\",\"550e10110ec2baaf326d2958319b03ee8208feba\"],[\"path\",\"packages/xtermjs/src/index.ts\"]],\"kind\":\"object\"},{\"entries\":[[\"blobOid\",\"7e93aabda440843df0bce7175733f6d9c60b4e2f\"],[\"path\",\"packages/xtermjs/src/backend.ts\"]],\"kind\":\"object\"}]}],[\"adapterVersion\",\"0.15.5\"],[\"engineVersion\",\"6.0.0\"],[\"integrity\",{\"entries\":[[\"kind\",\"registry\"],[\"lockIntegrity\",\"sha512-5Yj1QINYCyzrZtf8OFIHi47iQtI+0qYFPHmouEfG8dHNxbZ9Tb9YGSuLcsEwj9Z+OL75GJqPyJbyoFer80a2Hw==\"]],\"kind\":\"object\"}],[\"kind\",\"js\"],[\"resolvedPath\",\"vendor/terminfo/node_modules/.bun/@xterm+headless@6.0.0/node_modules/@xterm/headless/lib-headless/xterm-headless.js\"],[\"runtimeFormat\",\"js\"],[\"termlessRevision\",\"867f0663cfdc3705be05cd3158d9e023e6407c42\"]],\"kind\":\"object\"}],[\"scrollViewport\",{\"kind\":\"function\"}]],\"kind\":\"object\"},\"version\":1}",
+    "cursor.shape": "{\"block\":\"block\",\"style\":\"beam\",\"underline\":\"underline\"}",
+    "collector.queryCaptures.cursor.shape": "{\"queries\":[],\"captures\":[]}",
+    "modes.altscreen-1047.callLog": "{\"calls\":[{\"args\":[],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":0,\"path\":\"context.getScrollback\",\"timing\":{\"settledAtMs\":1798661570469,\"settledPerformanceMs\":1372.42481,\"startedAtMs\":1798661570469,\"startedPerformanceMs\":1372.206715},\"value\":{\"entries\":[[\"alternateRows\",0],[\"screenLines\",24],[\"screenRows\",24],[\"totalLines\",24],[\"totalRows\",24],[\"viewportOffset\",0],[\"viewportTop\",0]],\"kind\":\"object\"}},{\"args\":[\"\\u001b[2J\\u001b[1;1HPRIMARY-A\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":1,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661570470,\"settledPerformanceMs\":1373.590156,\"startedAtMs\":1798661570469,\"startedPerformanceMs\":1372.464065},\"value\":{\"kind\":\"undefined\"}},{\"args\":[\"\\u001b[3;1HPRIMARY-B\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":2,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661570470,\"settledPerformanceMs\":1373.647044,\"startedAtMs\":1798661570470,\"startedPerformanceMs\":1373.601758},\"value\":{\"kind\":\"undefined\"}},{\"args\":[\"\\u001b[5;7H\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":3,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661570470,\"settledPerformanceMs\":1373.663746,\"startedAtMs\":1798661570470,\"startedPerformanceMs\":1373.650962},\"value\":{\"kind\":\"undefined\"}},{\"args\":[],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":4,\"path\":\"context.getCursor\",\"timing\":{\"settledAtMs\":1798661570471,\"settledPerformanceMs\":1373.73919,\"startedAtMs\":1798661570470,\"startedPerformanceMs\":1373.677202},\"value\":{\"entries\":[[\"col\",6],[\"row\",4],[\"style\",null],[\"visible\",true],[\"x\",6],[\"y\",4]],\"kind\":\"object\"}},{\"args\":[],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":5,\"path\":\"context.getScrollback\",\"timing\":{\"settledAtMs\":1798661570471,\"settledPerformanceMs\":1373.96033,\"startedAtMs\":1798661570471,\"startedPerformanceMs\":1373.914232},\"value\":{\"entries\":[[\"alternateRows\",0],[\"screenLines\",24],[\"screenRows\",24],[\"totalLines\",24],[\"totalRows\",24],[\"viewportOffset\",0],[\"viewportTop\",0]],\"kind\":\"object\"}},{\"args\":[0,0],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":6,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570471,\"settledPerformanceMs\":1374.252085,\"startedAtMs\":1798661570471,\"startedPerformanceMs\":1373.977212},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"P\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[0,1],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":7,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570471,\"settledPerformanceMs\":1374.349761,\"startedAtMs\":1798661570471,\"startedPerformanceMs\":1374.266422},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"R\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[0,2],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":8,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570471,\"settledPerformanceMs\":1374.391751,\"startedAtMs\":1798661570471,\"startedPerformanceMs\":1374.360261},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"I\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[0,3],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":9,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570471,\"settledPerformanceMs\":1374.416768,\"startedAtMs\":1798661570471,\"startedPerformanceMs\":1374.400066},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"M\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[0,4],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":10,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570471,\"settledPerformanceMs\":1374.447186,\"startedAtMs\":1798661570471,\"startedPerformanceMs\":1374.422759},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"A\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[0,5],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":11,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570471,\"settledPerformanceMs\":1374.48104,\"startedAtMs\":1798661570471,\"startedPerformanceMs\":1374.453227},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"R\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[0,6],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":12,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570471,\"settledPerformanceMs\":1374.506589,\"startedAtMs\":1798661570471,\"startedPerformanceMs\":1374.486821},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"Y\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[0,7],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":13,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570471,\"settledPerformanceMs\":1374.536416,\"startedAtMs\":1798661570471,\"startedPerformanceMs\":1374.513712},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"-\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[0,8],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":14,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570471,\"settledPerformanceMs\":1374.561844,\"startedAtMs\":1798661570471,\"startedPerformanceMs\":1374.543128},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"A\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":15,\"path\":\"context.getScrollback\",\"timing\":{\"settledAtMs\":1798661570471,\"settledPerformanceMs\":1374.586371,\"startedAtMs\":1798661570471,\"startedPerformanceMs\":1374.572705},\"value\":{\"entries\":[[\"alternateRows\",0],[\"screenLines\",24],[\"screenRows\",24],[\"totalLines\",24],[\"totalRows\",24],[\"viewportOffset\",0],[\"viewportTop\",0]],\"kind\":\"object\"}},{\"args\":[2,0],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":16,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570471,\"settledPerformanceMs\":1374.625365,\"startedAtMs\":1798661570471,\"startedPerformanceMs\":1374.592322},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"P\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[2,1],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":17,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570471,\"settledPerformanceMs\":1374.657295,\"startedAtMs\":1798661570471,\"startedPerformanceMs\":1374.632388},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"R\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[2,2],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":18,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570472,\"settledPerformanceMs\":1374.695688,\"startedAtMs\":1798661570471,\"startedPerformanceMs\":1374.664649},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"I\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[2,3],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":19,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570472,\"settledPerformanceMs\":1374.729393,\"startedAtMs\":1798661570472,\"startedPerformanceMs\":1374.702311},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"M\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[2,4],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":20,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570472,\"settledPerformanceMs\":1374.788846,\"startedAtMs\":1798661570472,\"startedPerformanceMs\":1374.734793},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"A\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[2,5],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":21,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570472,\"settledPerformanceMs\":1374.813202,\"startedAtMs\":1798661570472,\"startedPerformanceMs\":1374.79655},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"R\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[2,6],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":22,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570472,\"settledPerformanceMs\":1374.897773,\"startedAtMs\":1798661570472,\"startedPerformanceMs\":1374.818422},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"Y\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[2,7],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":23,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570472,\"settledPerformanceMs\":1374.943079,\"startedAtMs\":1798661570472,\"startedPerformanceMs\":1374.921829},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"-\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[2,8],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":24,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570472,\"settledPerformanceMs\":1374.964991,\"startedAtMs\":1798661570472,\"startedPerformanceMs\":1374.9491},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"B\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[\"\\u001b[?1047h\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":25,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661570472,\"settledPerformanceMs\":1375.489167,\"startedAtMs\":1798661570472,\"startedPerformanceMs\":1374.974599},\"value\":{\"kind\":\"undefined\"}},{\"args\":[],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":26,\"path\":\"context.getScrollback\",\"timing\":{\"settledAtMs\":1798661570472,\"settledPerformanceMs\":1375.564601,\"startedAtMs\":1798661570472,\"startedPerformanceMs\":1375.530596},\"value\":{\"entries\":[[\"alternateRows\",24],[\"screenLines\",24],[\"screenRows\",24],[\"totalLines\",24],[\"totalRows\",24],[\"viewportOffset\",0],[\"viewportTop\",0]],\"kind\":\"object\"}},{\"args\":[0,0],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":27,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570472,\"settledPerformanceMs\":1375.622912,\"startedAtMs\":1798661570472,\"startedPerformanceMs\":1375.575361},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[0,1],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":28,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570472,\"settledPerformanceMs\":1375.664611,\"startedAtMs\":1798661570472,\"startedPerformanceMs\":1375.640555},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[0,2],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":29,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570473,\"settledPerformanceMs\":1375.691502,\"startedAtMs\":1798661570472,\"startedPerformanceMs\":1375.671234},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[0,3],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":30,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570473,\"settledPerformanceMs\":1375.718774,\"startedAtMs\":1798661570473,\"startedPerformanceMs\":1375.699437},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[0,4],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":31,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570473,\"settledPerformanceMs\":1375.748891,\"startedAtMs\":1798661570473,\"startedPerformanceMs\":1375.728673},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[0,5],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":32,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570473,\"settledPerformanceMs\":1375.777365,\"startedAtMs\":1798661570473,\"startedPerformanceMs\":1375.755233},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[0,6],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":33,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570473,\"settledPerformanceMs\":1375.879349,\"startedAtMs\":1798661570473,\"startedPerformanceMs\":1375.783417},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[0,7],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":34,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570473,\"settledPerformanceMs\":1375.914837,\"startedAtMs\":1798661570473,\"startedPerformanceMs\":1375.889399},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[0,8],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":35,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570473,\"settledPerformanceMs\":1375.951366,\"startedAtMs\":1798661570473,\"startedPerformanceMs\":1375.92157},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":36,\"path\":\"context.getScrollback\",\"timing\":{\"settledAtMs\":1798661570473,\"settledPerformanceMs\":1375.971044,\"startedAtMs\":1798661570473,\"startedPerformanceMs\":1375.960574},\"value\":{\"entries\":[[\"alternateRows\",24],[\"screenLines\",24],[\"screenRows\",24],[\"totalLines\",24],[\"totalRows\",24],[\"viewportOffset\",0],[\"viewportTop\",0]],\"kind\":\"object\"}},{\"args\":[2,0],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":37,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570473,\"settledPerformanceMs\":1376.012022,\"startedAtMs\":1798661570473,\"startedPerformanceMs\":1375.976524},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[2,1],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":38,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570473,\"settledPerformanceMs\":1376.040766,\"startedAtMs\":1798661570473,\"startedPerformanceMs\":1376.018284},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[2,2],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":39,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570473,\"settledPerformanceMs\":1376.070914,\"startedAtMs\":1798661570473,\"startedPerformanceMs\":1376.052609},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[2,3],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":40,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570473,\"settledPerformanceMs\":1376.101903,\"startedAtMs\":1798661570473,\"startedPerformanceMs\":1376.077226},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[2,4],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":41,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570473,\"settledPerformanceMs\":1376.130427,\"startedAtMs\":1798661570473,\"startedPerformanceMs\":1376.108245},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[2,5],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":42,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570473,\"settledPerformanceMs\":1376.152679,\"startedAtMs\":1798661570473,\"startedPerformanceMs\":1376.136298},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[2,6],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":43,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570473,\"settledPerformanceMs\":1376.183598,\"startedAtMs\":1798661570473,\"startedPerformanceMs\":1376.160063},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[2,7],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":44,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570473,\"settledPerformanceMs\":1376.212583,\"startedAtMs\":1798661570473,\"startedPerformanceMs\":1376.189339},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[2,8],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":45,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570473,\"settledPerformanceMs\":1376.238933,\"startedAtMs\":1798661570473,\"startedPerformanceMs\":1376.221029},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":46,\"path\":\"context.getScrollback\",\"timing\":{\"settledAtMs\":1798661570473,\"settledPerformanceMs\":1376.314156,\"startedAtMs\":1798661570473,\"startedPerformanceMs\":1376.245786},\"value\":{\"entries\":[[\"alternateRows\",24],[\"screenLines\",24],[\"screenRows\",24],[\"totalLines\",24],[\"totalRows\",24],[\"viewportOffset\",0],[\"viewportTop\",0]],\"kind\":\"object\"}},{\"args\":[0,0],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":47,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570473,\"settledPerformanceMs\":1376.365494,\"startedAtMs\":1798661570473,\"startedPerformanceMs\":1376.320047},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[0,1],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":48,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570473,\"settledPerformanceMs\":1376.412944,\"startedAtMs\":1798661570473,\"startedPerformanceMs\":1376.387516},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[0,2],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":49,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570473,\"settledPerformanceMs\":1376.439324,\"startedAtMs\":1798661570473,\"startedPerformanceMs\":1376.419076},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[0,3],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":50,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570473,\"settledPerformanceMs\":1376.468319,\"startedAtMs\":1798661570473,\"startedPerformanceMs\":1376.448171},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[0,4],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":51,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570473,\"settledPerformanceMs\":1376.495972,\"startedAtMs\":1798661570473,\"startedPerformanceMs\":1376.47408},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[0,5],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":52,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570473,\"settledPerformanceMs\":1376.524677,\"startedAtMs\":1798661570473,\"startedPerformanceMs\":1376.501873},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[0,6],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":53,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570473,\"settledPerformanceMs\":1376.556517,\"startedAtMs\":1798661570473,\"startedPerformanceMs\":1376.531409},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[0,7],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":54,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570473,\"settledPerformanceMs\":1376.586414,\"startedAtMs\":1798661570473,\"startedPerformanceMs\":1376.562729},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[0,8],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":55,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570473,\"settledPerformanceMs\":1376.615449,\"startedAtMs\":1798661570473,\"startedPerformanceMs\":1376.59499},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":56,\"path\":\"context.getScrollback\",\"timing\":{\"settledAtMs\":1798661570473,\"settledPerformanceMs\":1376.633494,\"startedAtMs\":1798661570473,\"startedPerformanceMs\":1376.622944},\"value\":{\"entries\":[[\"alternateRows\",24],[\"screenLines\",24],[\"screenRows\",24],[\"totalLines\",24],[\"totalRows\",24],[\"viewportOffset\",0],[\"viewportTop\",0]],\"kind\":\"object\"}},{\"args\":[2,0],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":57,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570473,\"settledPerformanceMs\":1376.659443,\"startedAtMs\":1798661570473,\"startedPerformanceMs\":1376.640146},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[2,1],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":58,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570474,\"settledPerformanceMs\":1376.687827,\"startedAtMs\":1798661570473,\"startedPerformanceMs\":1376.665585},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[2,2],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":59,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570474,\"settledPerformanceMs\":1376.715049,\"startedAtMs\":1798661570474,\"startedPerformanceMs\":1376.695491},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[2,3],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":60,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570474,\"settledPerformanceMs\":1376.745957,\"startedAtMs\":1798661570474,\"startedPerformanceMs\":1376.724346},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[2,4],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":61,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570474,\"settledPerformanceMs\":1376.773951,\"startedAtMs\":1798661570474,\"startedPerformanceMs\":1376.752169},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[2,5],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":62,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570474,\"settledPerformanceMs\":1376.80519,\"startedAtMs\":1798661570474,\"startedPerformanceMs\":1376.782076},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[2,6],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":63,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570474,\"settledPerformanceMs\":1376.835297,\"startedAtMs\":1798661570474,\"startedPerformanceMs\":1376.81051},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[2,7],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":64,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570474,\"settledPerformanceMs\":1376.862178,\"startedAtMs\":1798661570474,\"startedPerformanceMs\":1376.841018},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[2,8],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":65,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570474,\"settledPerformanceMs\":1376.890953,\"startedAtMs\":1798661570474,\"startedPerformanceMs\":1376.869452},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[\"\\u001b[1;1HALT-MARK\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":66,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661570474,\"settledPerformanceMs\":1376.970514,\"startedAtMs\":1798661570474,\"startedPerformanceMs\":1376.905451},\"value\":{\"kind\":\"undefined\"}},{\"args\":[],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":67,\"path\":\"context.getScrollback\",\"timing\":{\"settledAtMs\":1798661570474,\"settledPerformanceMs\":1376.990553,\"startedAtMs\":1798661570474,\"startedPerformanceMs\":1376.974031},\"value\":{\"entries\":[[\"alternateRows\",24],[\"screenLines\",24],[\"screenRows\",24],[\"totalLines\",24],[\"totalRows\",24],[\"viewportOffset\",0],[\"viewportTop\",0]],\"kind\":\"object\"}},{\"args\":[0,0],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":68,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570474,\"settledPerformanceMs\":1377.04177,\"startedAtMs\":1798661570474,\"startedPerformanceMs\":1376.996484},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"A\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[0,1],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":69,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570474,\"settledPerformanceMs\":1377.07344,\"startedAtMs\":1798661570474,\"startedPerformanceMs\":1377.047811},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"L\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[0,2],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":70,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570474,\"settledPerformanceMs\":1377.144435,\"startedAtMs\":1798661570474,\"startedPerformanceMs\":1377.106082},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"T\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[0,3],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":71,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570474,\"settledPerformanceMs\":1377.23639,\"startedAtMs\":1798661570474,\"startedPerformanceMs\":1377.179271},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"-\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[0,4],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":72,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570474,\"settledPerformanceMs\":1377.272669,\"startedAtMs\":1798661570474,\"startedPerformanceMs\":1377.243293},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"M\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[0,5],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":73,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570474,\"settledPerformanceMs\":1377.333675,\"startedAtMs\":1798661570474,\"startedPerformanceMs\":1377.292326},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"A\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[0,6],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":74,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570474,\"settledPerformanceMs\":1377.398428,\"startedAtMs\":1798661570474,\"startedPerformanceMs\":1377.347662},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"R\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[0,7],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":75,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570474,\"settledPerformanceMs\":1377.445658,\"startedAtMs\":1798661570474,\"startedPerformanceMs\":1377.410501},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"K\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":76,\"path\":\"context.getScrollback\",\"timing\":{\"settledAtMs\":1798661570474,\"settledPerformanceMs\":1377.49426,\"startedAtMs\":1798661570474,\"startedPerformanceMs\":1377.458883},\"value\":{\"entries\":[[\"alternateRows\",24],[\"screenLines\",24],[\"screenRows\",24],[\"totalLines\",24],[\"totalRows\",24],[\"viewportOffset\",0],[\"viewportTop\",0]],\"kind\":\"object\"}},{\"args\":[\"\\u001b[?1047l\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":77,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661570475,\"settledPerformanceMs\":1377.834748,\"startedAtMs\":1798661570474,\"startedPerformanceMs\":1377.503899},\"value\":{\"kind\":\"undefined\"}},{\"args\":[],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":78,\"path\":\"context.getScrollback\",\"timing\":{\"settledAtMs\":1798661570475,\"settledPerformanceMs\":1377.861409,\"startedAtMs\":1798661570475,\"startedPerformanceMs\":1377.84113},\"value\":{\"entries\":[[\"alternateRows\",0],[\"screenLines\",24],[\"screenRows\",24],[\"totalLines\",24],[\"totalRows\",24],[\"viewportOffset\",0],[\"viewportTop\",0]],\"kind\":\"object\"}},{\"args\":[],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":79,\"path\":\"context.getScrollback\",\"timing\":{\"settledAtMs\":1798661570475,\"settledPerformanceMs\":1377.8937,\"startedAtMs\":1798661570475,\"startedPerformanceMs\":1377.867741},\"value\":{\"entries\":[[\"alternateRows\",0],[\"screenLines\",24],[\"screenRows\",24],[\"totalLines\",24],[\"totalRows\",24],[\"viewportOffset\",0],[\"viewportTop\",0]],\"kind\":\"object\"}},{\"args\":[0,0],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":80,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570475,\"settledPerformanceMs\":1377.963302,\"startedAtMs\":1798661570475,\"startedPerformanceMs\":1377.896746},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"P\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[0,1],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":81,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570475,\"settledPerformanceMs\":1377.996175,\"startedAtMs\":1798661570475,\"startedPerformanceMs\":1377.974915},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"R\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[0,2],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":82,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570475,\"settledPerformanceMs\":1378.020341,\"startedAtMs\":1798661570475,\"startedPerformanceMs\":1378.001926},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"I\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[0,3],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":83,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570475,\"settledPerformanceMs\":1378.038045,\"startedAtMs\":1798661570475,\"startedPerformanceMs\":1378.023697},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"M\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[0,4],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":84,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570475,\"settledPerformanceMs\":1378.059175,\"startedAtMs\":1798661570475,\"startedPerformanceMs\":1378.043114},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"A\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[0,5],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":85,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570475,\"settledPerformanceMs\":1378.077179,\"startedAtMs\":1798661570475,\"startedPerformanceMs\":1378.065898},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"R\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[0,6],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":86,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570475,\"settledPerformanceMs\":1378.094352,\"startedAtMs\":1798661570475,\"startedPerformanceMs\":1378.080686},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"Y\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[0,7],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":87,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570475,\"settledPerformanceMs\":1378.117355,\"startedAtMs\":1798661570475,\"startedPerformanceMs\":1378.097377},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"-\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[0,8],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":88,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570475,\"settledPerformanceMs\":1378.142072,\"startedAtMs\":1798661570475,\"startedPerformanceMs\":1378.122255},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"A\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":89,\"path\":\"context.getScrollback\",\"timing\":{\"settledAtMs\":1798661570475,\"settledPerformanceMs\":1378.1568,\"startedAtMs\":1798661570475,\"startedPerformanceMs\":1378.146681},\"value\":{\"entries\":[[\"alternateRows\",0],[\"screenLines\",24],[\"screenRows\",24],[\"totalLines\",24],[\"totalRows\",24],[\"viewportOffset\",0],[\"viewportTop\",0]],\"kind\":\"object\"}},{\"args\":[2,0],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":90,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570475,\"settledPerformanceMs\":1378.171969,\"startedAtMs\":1798661570475,\"startedPerformanceMs\":1378.159245},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"P\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[2,1],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":91,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570475,\"settledPerformanceMs\":1378.188481,\"startedAtMs\":1798661570475,\"startedPerformanceMs\":1378.174554},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"R\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[2,2],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":92,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570475,\"settledPerformanceMs\":1378.207086,\"startedAtMs\":1798661570475,\"startedPerformanceMs\":1378.191907},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"I\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[2,3],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":93,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570475,\"settledPerformanceMs\":1378.226753,\"startedAtMs\":1798661570475,\"startedPerformanceMs\":1378.210513},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"M\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[2,4],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":94,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570475,\"settledPerformanceMs\":1378.243756,\"startedAtMs\":1798661570475,\"startedPerformanceMs\":1378.230981},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"A\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[2,5],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":95,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570475,\"settledPerformanceMs\":1378.261339,\"startedAtMs\":1798661570475,\"startedPerformanceMs\":1378.2462},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"R\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[2,6],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":96,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570475,\"settledPerformanceMs\":1378.276598,\"startedAtMs\":1798661570475,\"startedPerformanceMs\":1378.263604},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"Y\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[2,7],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":97,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570475,\"settledPerformanceMs\":1378.292298,\"startedAtMs\":1798661570475,\"startedPerformanceMs\":1378.278652},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"-\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[2,8],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":98,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570475,\"settledPerformanceMs\":1378.309461,\"startedAtMs\":1798661570475,\"startedPerformanceMs\":1378.294683},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"B\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":99,\"path\":\"context.getScrollback\",\"timing\":{\"settledAtMs\":1798661570475,\"settledPerformanceMs\":1378.320993,\"startedAtMs\":1798661570475,\"startedPerformanceMs\":1378.312306},\"value\":{\"entries\":[[\"alternateRows\",0],[\"screenLines\",24],[\"screenRows\",24],[\"totalLines\",24],[\"totalRows\",24],[\"viewportOffset\",0],[\"viewportTop\",0]],\"kind\":\"object\"}},{\"args\":[0,0],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":100,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570475,\"settledPerformanceMs\":1378.335019,\"startedAtMs\":1798661570475,\"startedPerformanceMs\":1378.323267},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"P\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[0,1],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":101,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570475,\"settledPerformanceMs\":1378.500925,\"startedAtMs\":1798661570475,\"startedPerformanceMs\":1378.339267},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"R\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[0,2],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":102,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570475,\"settledPerformanceMs\":1378.531894,\"startedAtMs\":1798661570475,\"startedPerformanceMs\":1378.509511},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"I\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[0,3],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":103,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570475,\"settledPerformanceMs\":1378.554597,\"startedAtMs\":1798661570475,\"startedPerformanceMs\":1378.537254},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"M\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[0,4],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":104,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570475,\"settledPerformanceMs\":1378.579003,\"startedAtMs\":1798661570475,\"startedPerformanceMs\":1378.558865},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"A\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[0,5],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":105,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570475,\"settledPerformanceMs\":1378.608199,\"startedAtMs\":1798661570475,\"startedPerformanceMs\":1378.58259},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"R\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[0,6],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":106,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570475,\"settledPerformanceMs\":1378.622025,\"startedAtMs\":1798661570475,\"startedPerformanceMs\":1378.610714},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"Y\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[0,7],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":107,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570475,\"settledPerformanceMs\":1378.643205,\"startedAtMs\":1798661570475,\"startedPerformanceMs\":1378.624129},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"-\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":108,\"path\":\"context.getCursor\",\"timing\":{\"settledAtMs\":1798661570475,\"settledPerformanceMs\":1378.676589,\"startedAtMs\":1798661570475,\"startedPerformanceMs\":1378.648786},\"value\":{\"entries\":[[\"col\",8],[\"row\",0],[\"style\",null],[\"visible\",true],[\"x\",8],[\"y\",0]],\"kind\":\"object\"}},{\"args\":[\"\\u001b[?1047l\\u001b[0m\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":109,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661570476,\"settledPerformanceMs\":1379.016295,\"startedAtMs\":1798661570476,\"startedPerformanceMs\":1378.716054},\"value\":{\"kind\":\"undefined\"}}],\"format\":\"viprobe.call-log\",\"root\":{\"entries\":[[\"backendName\",\"xterm\"],[\"capabilities\",{\"kind\":\"accessor\"}],[\"cols\",80],[\"encodeMouse\",{\"kind\":\"function\"}],[\"feed\",{\"kind\":\"function\"}],[\"feedCapture\",{\"kind\":\"function\"}],[\"getCell\",{\"kind\":\"function\"}],[\"getCellImageCount\",{\"kind\":\"undefined\"}],[\"getCellSemanticType\",{\"kind\":\"undefined\"}],[\"getClipboardState\",{\"kind\":\"undefined\"}],[\"getCursor\",{\"kind\":\"function\"}],[\"getCwd\",{\"kind\":\"function\"}],[\"getDefaultColors\",{\"kind\":\"undefined\"}],[\"getHyperlinkAt\",{\"kind\":\"function\"}],[\"getIconLabel\",{\"kind\":\"function\"}],[\"getMode\",{\"kind\":\"function\"}],[\"getMouseShape\",{\"kind\":\"undefined\"}],[\"getNotifications\",{\"kind\":\"function\"}],[\"getOsc777Payloads\",{\"kind\":\"function\"}],[\"getProgress\",{\"kind\":\"undefined\"}],[\"getReflowState\",{\"kind\":\"undefined\"}],[\"getScrollback\",{\"kind\":\"function\"}],[\"getSemanticMarks\",{\"kind\":\"undefined\"}],[\"getSixelImages\",{\"kind\":\"undefined\"}],[\"getText\",{\"kind\":\"function\"}],[\"getTitle\",{\"kind\":\"function\"}],[\"getToasts\",{\"kind\":\"undefined\"}],[\"getUnhandledSequences\",{\"kind\":\"undefined\"}],[\"kind\",\"live\"],[\"locale\",{\"kind\":\"function\"}],[\"nativeCellKeys\",{\"kind\":\"undefined\"}],[\"queryWithSentinelOutcome\",{\"kind\":\"function\"}],[\"randomUUID\",{\"kind\":\"function\"}],[\"reset\",{\"kind\":\"function\"}],[\"resize\",{\"kind\":\"function\"}],[\"runtimeIdentity\",{\"entries\":[[\"adapterSources\",{\"entries\":[],\"kind\":\"array\",\"values\":[{\"entries\":[[\"blobOid\",\"550e10110ec2baaf326d2958319b03ee8208feba\"],[\"path\",\"packages/xtermjs/src/index.ts\"]],\"kind\":\"object\"},{\"entries\":[[\"blobOid\",\"7e93aabda440843df0bce7175733f6d9c60b4e2f\"],[\"path\",\"packages/xtermjs/src/backend.ts\"]],\"kind\":\"object\"}]}],[\"adapterVersion\",\"0.15.5\"],[\"engineVersion\",\"6.0.0\"],[\"integrity\",{\"entries\":[[\"kind\",\"registry\"],[\"lockIntegrity\",\"sha512-5Yj1QINYCyzrZtf8OFIHi47iQtI+0qYFPHmouEfG8dHNxbZ9Tb9YGSuLcsEwj9Z+OL75GJqPyJbyoFer80a2Hw==\"]],\"kind\":\"object\"}],[\"kind\",\"js\"],[\"resolvedPath\",\"vendor/terminfo/node_modules/.bun/@xterm+headless@6.0.0/node_modules/@xterm/headless/lib-headless/xterm-headless.js\"],[\"runtimeFormat\",\"js\"],[\"termlessRevision\",\"867f0663cfdc3705be05cd3158d9e023e6407c42\"]],\"kind\":\"object\"}],[\"scrollViewport\",{\"kind\":\"function\"}]],\"kind\":\"object\"},\"version\":1}",
+    "modes.altscreen-1047": "{\"seedA\":\"PRIMARY-A\",\"seedB\":\"PRIMARY-B\",\"mark\":\"ALT-MARK\",\"held\":24,\"remaining\":0,\"restoredA\":\"PRIMARY-A\",\"restoredB\":\"PRIMARY-B\",\"leaked\":false}",
+    "collector.queryCaptures.modes.altscreen-1047": "{\"queries\":[],\"captures\":[]}",
+    "modes.alt-scroll-1007.callLog": "{\"calls\":[{\"args\":[\"\\u001b[?1007h\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":0,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661570563,\"settledPerformanceMs\":1466.222243,\"startedAtMs\":1798661570563,\"startedPerformanceMs\":1466.079932},\"value\":{\"kind\":\"undefined\"}},{\"args\":[\"altScroll\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":1,\"path\":\"context.getMode\",\"timing\":{\"settledAtMs\":1798661570563,\"settledPerformanceMs\":1466.308587,\"startedAtMs\":1798661570563,\"startedPerformanceMs\":1466.230719},\"value\":null},{\"args\":[\"\\u001b[?1007$p\",{\"flags\":\"\",\"kind\":\"regexp\",\"value\":\"\\\\x1b\\\\[\\\\?1007;([0-4])\\\\$y\"}],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":2,\"path\":\"context.queryWithSentinelOutcome\",\"timing\":{\"settledAtMs\":1798661570565,\"settledPerformanceMs\":1468.284094,\"startedAtMs\":1798661570563,\"startedPerformanceMs\":1466.42038},\"value\":{\"entries\":[[\"match\",{\"entries\":[],\"kind\":\"array\",\"values\":[\"\\u001b[?1007;0$y\",\"0\"]}],[\"raw\",\"\\u001b[?1007;0$y\\u001b[?1;2c\"],[\"rawBase64\",\"G1s/MTAwNzswJHkbWz8xOzJj\"],[\"reason\",\"reply\"]],\"kind\":\"object\"}},{\"args\":[\"\\u001b[?1007l\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":3,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661570565,\"settledPerformanceMs\":1468.353035,\"startedAtMs\":1798661570565,\"startedPerformanceMs\":1468.322718},\"value\":{\"kind\":\"undefined\"}},{\"args\":[\"altScroll\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":4,\"path\":\"context.getMode\",\"timing\":{\"settledAtMs\":1798661570565,\"settledPerformanceMs\":1468.3607,\"startedAtMs\":1798661570565,\"startedPerformanceMs\":1468.355951},\"value\":null},{\"args\":[\"\\u001b[?1007$p\",{\"flags\":\"\",\"kind\":\"regexp\",\"value\":\"\\\\x1b\\\\[\\\\?1007;([0-4])\\\\$y\"}],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":5,\"path\":\"context.queryWithSentinelOutcome\",\"timing\":{\"settledAtMs\":1798661570567,\"settledPerformanceMs\":1469.863788,\"startedAtMs\":1798661570565,\"startedPerformanceMs\":1468.373104},\"value\":{\"entries\":[[\"match\",{\"entries\":[],\"kind\":\"array\",\"values\":[\"\\u001b[?1007;0$y\",\"0\"]}],[\"raw\",\"\\u001b[?1007;0$y\\u001b[?1;2c\"],[\"rawBase64\",\"G1s/MTAwNzswJHkbWz8xOzJj\"],[\"reason\",\"reply\"]],\"kind\":\"object\"}},{\"args\":[],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":6,\"path\":\"context.capabilities#get\",\"timing\":{\"settledAtMs\":1798661570567,\"settledPerformanceMs\":1470.113623,\"startedAtMs\":1798661570567,\"startedPerformanceMs\":1470.025987},\"value\":{\"entries\":[[\"extensions\",{\"kind\":\"set\",\"values\":[\"adapter-sources\",\"hyperlinks\",\"mouse-encoding\",\"osc-metadata\"]}],[\"kittyGraphics\",false],[\"kittyKeyboard\",false],[\"name\",\"xterm\"],[\"osc8Hyperlinks\",true],[\"reflow\",true],[\"semanticPrompts\",false],[\"sixel\",false],[\"truecolor\",true],[\"unicode\",\"15.1\"],[\"version\",\"6.0.0\"]],\"kind\":\"object\"}},{\"args\":[\"mouse-encoding\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":7,\"path\":\"context.capabilities#get#6.result.extensions.has\",\"timing\":{\"settledAtMs\":1798661570567,\"settledPerformanceMs\":1470.173577,\"startedAtMs\":1798661570567,\"startedPerformanceMs\":1470.167265},\"value\":true},{\"args\":[\"\\u001b[HM\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":8,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661570567,\"settledPerformanceMs\":1470.229494,\"startedAtMs\":1798661570567,\"startedPerformanceMs\":1470.179038},\"value\":{\"kind\":\"undefined\"}},{\"args\":[],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":9,\"path\":\"context.getScrollback\",\"timing\":{\"settledAtMs\":1798661570567,\"settledPerformanceMs\":1470.297393,\"startedAtMs\":1798661570567,\"startedPerformanceMs\":1470.254111},\"value\":{\"entries\":[[\"alternateRows\",0],[\"screenLines\",24],[\"screenRows\",24],[\"totalLines\",24],[\"totalRows\",24],[\"viewportOffset\",0],[\"viewportTop\",0]],\"kind\":\"object\"}},{\"args\":[0,0],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":10,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570567,\"settledPerformanceMs\":1470.367476,\"startedAtMs\":1798661570567,\"startedPerformanceMs\":1470.303855},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"M\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[\"\\u001b[?1049h\\u001b[?1007l\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":11,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661570567,\"settledPerformanceMs\":1470.514907,\"startedAtMs\":1798661570567,\"startedPerformanceMs\":1470.372997},\"value\":{\"kind\":\"undefined\"}},{\"args\":[],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":12,\"path\":\"context.getScrollback\",\"timing\":{\"settledAtMs\":1798661570567,\"settledPerformanceMs\":1470.539093,\"startedAtMs\":1798661570567,\"startedPerformanceMs\":1470.520267},\"value\":{\"entries\":[[\"alternateRows\",24],[\"screenLines\",24],[\"screenRows\",24],[\"totalLines\",24],[\"totalRows\",24],[\"viewportOffset\",0],[\"viewportTop\",0]],\"kind\":\"object\"}},{\"args\":[0,0],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":13,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570567,\"settledPerformanceMs\":1470.583297,\"startedAtMs\":1798661570567,\"startedPerformanceMs\":1470.542068},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[\"\\u001b[HA\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":14,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661570568,\"settledPerformanceMs\":1470.880321,\"startedAtMs\":1798661570567,\"startedPerformanceMs\":1470.586913},\"value\":{\"kind\":\"undefined\"}},{\"args\":[],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":15,\"path\":\"context.getScrollback\",\"timing\":{\"settledAtMs\":1798661570568,\"settledPerformanceMs\":1470.922432,\"startedAtMs\":1798661570568,\"startedPerformanceMs\":1470.887104},\"value\":{\"entries\":[[\"alternateRows\",24],[\"screenLines\",24],[\"screenRows\",24],[\"totalLines\",24],[\"totalRows\",24],[\"viewportOffset\",0],[\"viewportTop\",0]],\"kind\":\"object\"}},{\"args\":[0,0],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":16,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570568,\"settledPerformanceMs\":1470.956176,\"startedAtMs\":1798661570568,\"startedPerformanceMs\":1470.92713},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"A\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[\"\\u001b[?1000h\\u001b[?1006h\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":17,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661570568,\"settledPerformanceMs\":1471.392275,\"startedAtMs\":1798661570568,\"startedPerformanceMs\":1470.960143},\"value\":{\"kind\":\"undefined\"}},{\"args\":[{\"entries\":[[\"action\",\"press\"],[\"button\",\"wheelUp\"],[\"x\",4],[\"y\",2]],\"kind\":\"object\"}],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":18,\"path\":\"context.encodeMouse\",\"timing\":{\"settledAtMs\":1798661570569,\"settledPerformanceMs\":1471.953743,\"startedAtMs\":1798661570568,\"startedPerformanceMs\":1471.439825},\"value\":{\"kind\":\"bytes\",\"value\":\"G1s8NjQ7NTszTQ==\"}},{\"args\":[\"\\u001b[?1000l\\u001b[?1006l\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":19,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661570569,\"settledPerformanceMs\":1472.101213,\"startedAtMs\":1798661570569,\"startedPerformanceMs\":1472.07304},\"value\":{\"kind\":\"undefined\"}},{\"args\":[{\"entries\":[[\"action\",\"press\"],[\"button\",\"wheelUp\"],[\"x\",4],[\"y\",2]],\"kind\":\"object\"}],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":20,\"path\":\"context.encodeMouse\",\"timing\":{\"settledAtMs\":1798661570569,\"settledPerformanceMs\":1472.149325,\"startedAtMs\":1798661570569,\"startedPerformanceMs\":1472.103227},\"value\":null},{\"args\":[\"\\u001b[?1007h\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":21,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661570569,\"settledPerformanceMs\":1472.164694,\"startedAtMs\":1798661570569,\"startedPerformanceMs\":1472.153332},\"value\":{\"kind\":\"undefined\"}},{\"args\":[{\"entries\":[[\"action\",\"press\"],[\"button\",\"wheelUp\"],[\"x\",4],[\"y\",2]],\"kind\":\"object\"}],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":22,\"path\":\"context.encodeMouse\",\"timing\":{\"settledAtMs\":1798661570569,\"settledPerformanceMs\":1472.178751,\"startedAtMs\":1798661570569,\"startedPerformanceMs\":1472.166387},\"value\":null},{\"args\":[\"\\u001b[?1007l\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":23,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661570569,\"settledPerformanceMs\":1472.185974,\"startedAtMs\":1798661570569,\"startedPerformanceMs\":1472.180915},\"value\":{\"kind\":\"undefined\"}},{\"args\":[{\"entries\":[[\"action\",\"press\"],[\"button\",\"wheelUp\"],[\"x\",4],[\"y\",2]],\"kind\":\"object\"}],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":24,\"path\":\"context.encodeMouse\",\"timing\":{\"settledAtMs\":1798661570569,\"settledPerformanceMs\":1472.19425,\"startedAtMs\":1798661570569,\"startedPerformanceMs\":1472.186766},\"value\":null},{\"args\":[\"\\u001b[?1000l\\u001b[?1006l\\u001b[?1007l\\u001b[?1049l\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":25,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661570569,\"settledPerformanceMs\":1472.369193,\"startedAtMs\":1798661570569,\"startedPerformanceMs\":1472.202656},\"value\":{\"kind\":\"undefined\"}},{\"args\":[],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":26,\"path\":\"context.getScrollback\",\"timing\":{\"settledAtMs\":1798661570569,\"settledPerformanceMs\":1472.441781,\"startedAtMs\":1798661570569,\"startedPerformanceMs\":1472.376517},\"value\":{\"entries\":[[\"alternateRows\",0],[\"screenLines\",24],[\"screenRows\",24],[\"totalLines\",24],[\"totalRows\",24],[\"viewportOffset\",0],[\"viewportTop\",0]],\"kind\":\"object\"}},{\"args\":[0,0],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":27,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661570570,\"settledPerformanceMs\":1472.894562,\"startedAtMs\":1798661570569,\"startedPerformanceMs\":1472.445668},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"M\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",false],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",false],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}}],\"format\":\"viprobe.call-log\",\"root\":{\"entries\":[[\"backendName\",\"xterm\"],[\"capabilities\",{\"kind\":\"accessor\"}],[\"cols\",80],[\"encodeMouse\",{\"kind\":\"function\"}],[\"feed\",{\"kind\":\"function\"}],[\"feedCapture\",{\"kind\":\"function\"}],[\"getCell\",{\"kind\":\"function\"}],[\"getCellImageCount\",{\"kind\":\"undefined\"}],[\"getCellSemanticType\",{\"kind\":\"undefined\"}],[\"getClipboardState\",{\"kind\":\"undefined\"}],[\"getCursor\",{\"kind\":\"function\"}],[\"getCwd\",{\"kind\":\"function\"}],[\"getDefaultColors\",{\"kind\":\"undefined\"}],[\"getHyperlinkAt\",{\"kind\":\"function\"}],[\"getIconLabel\",{\"kind\":\"function\"}],[\"getMode\",{\"kind\":\"function\"}],[\"getMouseShape\",{\"kind\":\"undefined\"}],[\"getNotifications\",{\"kind\":\"function\"}],[\"getOsc777Payloads\",{\"kind\":\"function\"}],[\"getProgress\",{\"kind\":\"undefined\"}],[\"getReflowState\",{\"kind\":\"undefined\"}],[\"getScrollback\",{\"kind\":\"function\"}],[\"getSemanticMarks\",{\"kind\":\"undefined\"}],[\"getSixelImages\",{\"kind\":\"undefined\"}],[\"getText\",{\"kind\":\"function\"}],[\"getTitle\",{\"kind\":\"function\"}],[\"getToasts\",{\"kind\":\"undefined\"}],[\"getUnhandledSequences\",{\"kind\":\"undefined\"}],[\"kind\",\"live\"],[\"locale\",{\"kind\":\"function\"}],[\"nativeCellKeys\",{\"kind\":\"undefined\"}],[\"queryWithSentinelOutcome\",{\"kind\":\"function\"}],[\"randomUUID\",{\"kind\":\"function\"}],[\"reset\",{\"kind\":\"function\"}],[\"resize\",{\"kind\":\"function\"}],[\"runtimeIdentity\",{\"entries\":[[\"adapterSources\",{\"entries\":[],\"kind\":\"array\",\"values\":[{\"entries\":[[\"blobOid\",\"550e10110ec2baaf326d2958319b03ee8208feba\"],[\"path\",\"packages/xtermjs/src/index.ts\"]],\"kind\":\"object\"},{\"entries\":[[\"blobOid\",\"7e93aabda440843df0bce7175733f6d9c60b4e2f\"],[\"path\",\"packages/xtermjs/src/backend.ts\"]],\"kind\":\"object\"}]}],[\"adapterVersion\",\"0.15.5\"],[\"engineVersion\",\"6.0.0\"],[\"integrity\",{\"entries\":[[\"kind\",\"registry\"],[\"lockIntegrity\",\"sha512-5Yj1QINYCyzrZtf8OFIHi47iQtI+0qYFPHmouEfG8dHNxbZ9Tb9YGSuLcsEwj9Z+OL75GJqPyJbyoFer80a2Hw==\"]],\"kind\":\"object\"}],[\"kind\",\"js\"],[\"resolvedPath\",\"vendor/terminfo/node_modules/.bun/@xterm+headless@6.0.0/node_modules/@xterm/headless/lib-headless/xterm-headless.js\"],[\"runtimeFormat\",\"js\"],[\"termlessRevision\",\"867f0663cfdc3705be05cd3158d9e023e6407c42\"]],\"kind\":\"object\"}],[\"scrollViewport\",{\"kind\":\"function\"}]],\"kind\":\"object\"},\"version\":1}",
+    "modes.alt-scroll-1007": "{\"main\":\"M\",\"entered\":\"\",\"alternate\":\"A\",\"control\":\"\\u001b[<64;5;3M\",\"reset\":null,\"set\":null,\"again\":null,\"restored\":\"M\",\"mode\":\"{\\\"setReply\\\":\\\"\\\\u001b[?1007;0$y\\\\u001b[?1;2c\\\",\\\"resetReply\\\":\\\"\\\\u001b[?1007;0$y\\\\u001b[?1;2c\\\",\\\"setMode\\\":null,\\\"resetMode\\\":null}\"}",
+    "collector.queryCaptures.modes.alt-scroll-1007": "{\"queries\":[{\"sequence\":\"\\u001b[?1007$p\",\"reason\":\"reply\",\"matched\":true,\"empty\":false},{\"sequence\":\"\\u001b[?1007$p\",\"reason\":\"reply\",\"matched\":true,\"empty\":false}],\"captures\":[{\"query\":\"\\u001b[?1007$p\",\"response\":\"\\u001b[?1007;0$y\",\"error\":null},{\"query\":\"\\u001b[c\",\"response\":\"\\u001b[?1;2c\",\"error\":null},{\"query\":\"\\u001b[?1007$p\",\"response\":\"\\u001b[?1007;0$y\",\"error\":null},{\"query\":\"\\u001b[c\",\"response\":\"\\u001b[?1;2c\",\"error\":null}]}",
+    "modes.deccolm.callLog": "{\"calls\":[{\"args\":[\"\\u001b[?40l\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":0,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661570617,\"settledPerformanceMs\":1519.756719,\"startedAtMs\":1798661570616,\"startedPerformanceMs\":1519.639686},\"value\":{\"kind\":\"undefined\"}},{\"args\":[\"\\u001b[0m\\u001b[2J\\u001b[H\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":1,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661570617,\"settledPerformanceMs\":1520.390604,\"startedAtMs\":1798661570617,\"startedPerformanceMs\":1519.831551},\"value\":{\"kind\":\"undefined\"}},{\"args\":[\"XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":2,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661570619,\"settledPerformanceMs\":1521.681138,\"startedAtMs\":1798661570617,\"startedPerformanceMs\":1520.404971},\"value\":{\"kind\":\"undefined\"}},{\"args\":[],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":3,\"path\":\"context.getCursor\",\"timing\":{\"settledAtMs\":1798661570619,\"settledPerformanceMs\":1521.763184,\"startedAtMs\":1798661570619,\"startedPerformanceMs\":1521.693051},\"value\":{\"entries\":[[\"col\",53],[\"row\",1],[\"style\",null],[\"visible\",true],[\"x\",53],[\"y\",1]],\"kind\":\"object\"}},{\"args\":[\"\\u001b[18t\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":4,\"path\":\"context.feedCapture\",\"timing\":{\"settledAtMs\":1798661570620,\"settledPerformanceMs\":1523.446275,\"startedAtMs\":1798661570619,\"startedPerformanceMs\":1522.059979},\"value\":\"\"},{\"args\":[\"\\u001b[?3h\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":5,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661570620,\"settledPerformanceMs\":1523.59597,\"startedAtMs\":1798661570620,\"startedPerformanceMs\":1523.551645},\"value\":{\"kind\":\"undefined\"}},{\"args\":[\"\\u001b[0m\\u001b[2J\\u001b[H\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":6,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661570621,\"settledPerformanceMs\":1523.828091,\"startedAtMs\":1798661570620,\"startedPerformanceMs\":1523.60158},\"value\":{\"kind\":\"undefined\"}},{\"args\":[\"XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":7,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661570621,\"settledPerformanceMs\":1524.262617,\"startedAtMs\":1798661570621,\"startedPerformanceMs\":1523.840735},\"value\":{\"kind\":\"undefined\"}},{\"args\":[],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":8,\"path\":\"context.getCursor\",\"timing\":{\"settledAtMs\":1798661570621,\"settledPerformanceMs\":1524.329084,\"startedAtMs\":1798661570621,\"startedPerformanceMs\":1524.267948},\"value\":{\"entries\":[[\"col\",53],[\"row\",1],[\"style\",null],[\"visible\",true],[\"x\",53],[\"y\",1]],\"kind\":\"object\"}},{\"args\":[\"\\u001b[?3l\\u001b[?40h\\u001b[?3h\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":9,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661570622,\"settledPerformanceMs\":1524.730778,\"startedAtMs\":1798661570621,\"startedPerformanceMs\":1524.34307},\"value\":{\"kind\":\"undefined\"}},{\"args\":[\"\\u001b[0m\\u001b[2J\\u001b[H\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":10,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661570622,\"settledPerformanceMs\":1524.855174,\"startedAtMs\":1798661570622,\"startedPerformanceMs\":1524.739124},\"value\":{\"kind\":\"undefined\"}},{\"args\":[\"XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":11,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661570622,\"settledPerformanceMs\":1525.243533,\"startedAtMs\":1798661570622,\"startedPerformanceMs\":1524.859262},\"value\":{\"kind\":\"undefined\"}},{\"args\":[],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":12,\"path\":\"context.getCursor\",\"timing\":{\"settledAtMs\":1798661570622,\"settledPerformanceMs\":1525.291965,\"startedAtMs\":1798661570622,\"startedPerformanceMs\":1525.248322},\"value\":{\"entries\":[[\"col\",53],[\"row\",1],[\"style\",null],[\"visible\",true],[\"x\",53],[\"y\",1]],\"kind\":\"object\"}},{\"args\":[\"\\u001b[18t\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":13,\"path\":\"context.feedCapture\",\"timing\":{\"settledAtMs\":1798661570622,\"settledPerformanceMs\":1525.521261,\"startedAtMs\":1798661570622,\"startedPerformanceMs\":1525.303958},\"value\":\"\"},{\"args\":[\"\\u001b[?3l\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":14,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661570622,\"settledPerformanceMs\":1525.547,\"startedAtMs\":1798661570622,\"startedPerformanceMs\":1525.529276},\"value\":{\"kind\":\"undefined\"}},{\"args\":[\"\\u001b[0m\\u001b[2J\\u001b[H\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":15,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661570623,\"settledPerformanceMs\":1525.799109,\"startedAtMs\":1798661570622,\"startedPerformanceMs\":1525.549194},\"value\":{\"kind\":\"undefined\"}},{\"args\":[\"XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":16,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661570623,\"settledPerformanceMs\":1526.154044,\"startedAtMs\":1798661570623,\"startedPerformanceMs\":1525.804169},\"value\":{\"kind\":\"undefined\"}},{\"args\":[],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":17,\"path\":\"context.getCursor\",\"timing\":{\"settledAtMs\":1798661570623,\"settledPerformanceMs\":1526.187398,\"startedAtMs\":1798661570623,\"startedPerformanceMs\":1526.157801},\"value\":{\"entries\":[[\"col\",53],[\"row\",1],[\"style\",null],[\"visible\",true],[\"x\",53],[\"y\",1]],\"kind\":\"object\"}},{\"args\":[\"\\u001b[18t\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":18,\"path\":\"context.feedCapture\",\"timing\":{\"settledAtMs\":1798661570623,\"settledPerformanceMs\":1526.217285,\"startedAtMs\":1798661570623,\"startedPerformanceMs\":1526.196174},\"value\":\"\"},{\"args\":[\"\\u001b[?40l\\u001b[?3h\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":19,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661570624,\"settledPerformanceMs\":1527.144177,\"startedAtMs\":1798661570624,\"startedPerformanceMs\":1527.103941},\"value\":{\"kind\":\"undefined\"}},{\"args\":[\"\\u001b[0m\\u001b[2J\\u001b[H\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":20,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661570624,\"settledPerformanceMs\":1527.22959,\"startedAtMs\":1798661570624,\"startedPerformanceMs\":1527.149898},\"value\":{\"kind\":\"undefined\"}},{\"args\":[\"XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":21,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661570624,\"settledPerformanceMs\":1527.354367,\"startedAtMs\":1798661570624,\"startedPerformanceMs\":1527.252253},\"value\":{\"kind\":\"undefined\"}},{\"args\":[],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":22,\"path\":\"context.getCursor\",\"timing\":{\"settledAtMs\":1798661570624,\"settledPerformanceMs\":1527.390486,\"startedAtMs\":1798661570624,\"startedPerformanceMs\":1527.358835},\"value\":{\"entries\":[[\"col\",53],[\"row\",1],[\"style\",null],[\"visible\",true],[\"x\",53],[\"y\",1]],\"kind\":\"object\"}},{\"args\":[\"\\u001b[?3l\\u001b[?40h\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":23,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661570624,\"settledPerformanceMs\":1527.407378,\"startedAtMs\":1798661570624,\"startedPerformanceMs\":1527.397559},\"value\":{\"kind\":\"undefined\"}},{\"args\":[\"\\u001b[?3$p\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":24,\"path\":\"context.feedCapture\",\"timing\":{\"settledAtMs\":1798661570624,\"settledPerformanceMs\":1527.467542,\"startedAtMs\":1798661570624,\"startedPerformanceMs\":1527.412167},\"value\":\"\\u001b[?3;0$y\"},{\"args\":[],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":25,\"path\":\"context.getScrollback\",\"timing\":{\"settledAtMs\":1798661570625,\"settledPerformanceMs\":1528.093943,\"startedAtMs\":1798661570625,\"startedPerformanceMs\":1528.028779},\"value\":{\"entries\":[[\"alternateRows\",0],[\"screenLines\",24],[\"screenRows\",24],[\"totalLines\",24],[\"totalRows\",24],[\"viewportOffset\",0],[\"viewportTop\",0]],\"kind\":\"object\"}},{\"args\":[132,24],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":26,\"path\":\"context.resize\",\"timing\":{\"settledAtMs\":1798661570629,\"settledPerformanceMs\":1531.831912,\"startedAtMs\":1798661570625,\"startedPerformanceMs\":1528.109763},\"value\":{\"kind\":\"undefined\"}},{\"args\":[\"\\u001b[0m\\u001b[2J\\u001b[H\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":27,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661570630,\"settledPerformanceMs\":1532.932815,\"startedAtMs\":1798661570629,\"startedPerformanceMs\":1531.848604},\"value\":{\"kind\":\"undefined\"}},{\"args\":[\"XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":28,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661570630,\"settledPerformanceMs\":1533.006415,\"startedAtMs\":1798661570630,\"startedPerformanceMs\":1532.94554},\"value\":{\"kind\":\"undefined\"}},{\"args\":[],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":29,\"path\":\"context.getCursor\",\"timing\":{\"settledAtMs\":1798661570630,\"settledPerformanceMs\":1533.083572,\"startedAtMs\":1798661570630,\"startedPerformanceMs\":1533.009471},\"value\":{\"entries\":[[\"col\",1],[\"row\",1],[\"style\",null],[\"visible\",true],[\"x\",1],[\"y\",1]],\"kind\":\"object\"}},{\"args\":[80,24],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":30,\"path\":\"context.resize\",\"timing\":{\"settledAtMs\":1798661570631,\"settledPerformanceMs\":1533.730883,\"startedAtMs\":1798661570630,\"startedPerformanceMs\":1533.103029},\"value\":{\"kind\":\"undefined\"}},{\"args\":[\"\\u001b[0m\\u001b[2J\\u001b[H\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":31,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661570631,\"settledPerformanceMs\":1534.235693,\"startedAtMs\":1798661570631,\"startedPerformanceMs\":1533.737936},\"value\":{\"kind\":\"undefined\"}},{\"args\":[\"XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":32,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661570631,\"settledPerformanceMs\":1534.284225,\"startedAtMs\":1798661570631,\"startedPerformanceMs\":1534.243418},\"value\":{\"kind\":\"undefined\"}},{\"args\":[],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":33,\"path\":\"context.getCursor\",\"timing\":{\"settledAtMs\":1798661570631,\"settledPerformanceMs\":1534.36583,\"startedAtMs\":1798661570631,\"startedPerformanceMs\":1534.286109},\"value\":{\"entries\":[[\"col\",53],[\"row\",1],[\"style\",null],[\"visible\",true],[\"x\",53],[\"y\",1]],\"kind\":\"object\"}},{\"args\":[\"\\u001b[?3l\\u001b[?40h\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":34,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661570634,\"settledPerformanceMs\":1536.982136,\"startedAtMs\":1798661570631,\"startedPerformanceMs\":1534.41294},\"value\":{\"kind\":\"undefined\"}}],\"format\":\"viprobe.call-log\",\"root\":{\"entries\":[[\"backendName\",\"xterm\"],[\"capabilities\",{\"kind\":\"accessor\"}],[\"cols\",80],[\"encodeMouse\",{\"kind\":\"function\"}],[\"feed\",{\"kind\":\"function\"}],[\"feedCapture\",{\"kind\":\"function\"}],[\"getCell\",{\"kind\":\"function\"}],[\"getCellImageCount\",{\"kind\":\"undefined\"}],[\"getCellSemanticType\",{\"kind\":\"undefined\"}],[\"getClipboardState\",{\"kind\":\"undefined\"}],[\"getCursor\",{\"kind\":\"function\"}],[\"getCwd\",{\"kind\":\"function\"}],[\"getDefaultColors\",{\"kind\":\"undefined\"}],[\"getHyperlinkAt\",{\"kind\":\"function\"}],[\"getIconLabel\",{\"kind\":\"function\"}],[\"getMode\",{\"kind\":\"function\"}],[\"getMouseShape\",{\"kind\":\"undefined\"}],[\"getNotifications\",{\"kind\":\"function\"}],[\"getOsc777Payloads\",{\"kind\":\"function\"}],[\"getProgress\",{\"kind\":\"undefined\"}],[\"getReflowState\",{\"kind\":\"undefined\"}],[\"getScrollback\",{\"kind\":\"function\"}],[\"getSemanticMarks\",{\"kind\":\"undefined\"}],[\"getSixelImages\",{\"kind\":\"undefined\"}],[\"getText\",{\"kind\":\"function\"}],[\"getTitle\",{\"kind\":\"function\"}],[\"getToasts\",{\"kind\":\"undefined\"}],[\"getUnhandledSequences\",{\"kind\":\"undefined\"}],[\"kind\",\"live\"],[\"locale\",{\"kind\":\"function\"}],[\"nativeCellKeys\",{\"kind\":\"undefined\"}],[\"queryWithSentinelOutcome\",{\"kind\":\"function\"}],[\"randomUUID\",{\"kind\":\"function\"}],[\"reset\",{\"kind\":\"function\"}],[\"resize\",{\"kind\":\"function\"}],[\"runtimeIdentity\",{\"entries\":[[\"adapterSources\",{\"entries\":[],\"kind\":\"array\",\"values\":[{\"entries\":[[\"blobOid\",\"550e10110ec2baaf326d2958319b03ee8208feba\"],[\"path\",\"packages/xtermjs/src/index.ts\"]],\"kind\":\"object\"},{\"entries\":[[\"blobOid\",\"7e93aabda440843df0bce7175733f6d9c60b4e2f\"],[\"path\",\"packages/xtermjs/src/backend.ts\"]],\"kind\":\"object\"}]}],[\"adapterVersion\",\"0.15.5\"],[\"engineVersion\",\"6.0.0\"],[\"integrity\",{\"entries\":[[\"kind\",\"registry\"],[\"lockIntegrity\",\"sha512-5Yj1QINYCyzrZtf8OFIHi47iQtI+0qYFPHmouEfG8dHNxbZ9Tb9YGSuLcsEwj9Z+OL75GJqPyJbyoFer80a2Hw==\"]],\"kind\":\"object\"}],[\"kind\",\"js\"],[\"resolvedPath\",\"vendor/terminfo/node_modules/.bun/@xterm+headless@6.0.0/node_modules/@xterm/headless/lib-headless/xterm-headless.js\"],[\"runtimeFormat\",\"js\"],[\"termlessRevision\",\"867f0663cfdc3705be05cd3158d9e023e6407c42\"]],\"kind\":\"object\"}],[\"scrollViewport\",{\"kind\":\"function\"}]],\"kind\":\"object\"},\"version\":1}",
+    "modes.deccolm": "{\"initial\":{\"kind\":\"width\",\"width\":80,\"cursor\":{\"col\":53,\"row\":1,\"style\":null,\"visible\":true,\"x\":53,\"y\":1}},\"gateBefore\":{\"kind\":\"width\",\"width\":80,\"cursor\":{\"col\":53,\"row\":1,\"style\":null,\"visible\":true,\"x\":53,\"y\":1}},\"enabled\":{\"kind\":\"width\",\"width\":80,\"cursor\":{\"col\":53,\"row\":1,\"style\":null,\"visible\":true,\"x\":53,\"y\":1}},\"restored\":{\"kind\":\"width\",\"width\":80,\"cursor\":{\"col\":53,\"row\":1,\"style\":null,\"visible\":true,\"x\":53,\"y\":1}},\"gateAfter\":{\"kind\":\"width\",\"width\":80,\"cursor\":{\"col\":53,\"row\":1,\"style\":null,\"visible\":true,\"x\":53,\"y\":1}},\"decrpm\":0,\"reply18t\":{\"initial\":null,\"enabled\":null,\"restored\":null},\"resized\":{\"kind\":\"width\",\"width\":132,\"cursor\":{\"col\":1,\"row\":1,\"style\":null,\"visible\":true,\"x\":1,\"y\":1}},\"back\":{\"kind\":\"width\",\"width\":80,\"cursor\":{\"col\":53,\"row\":1,\"style\":null,\"visible\":true,\"x\":53,\"y\":1}}}",
+    "collector.queryCaptures.modes.deccolm": "{\"queries\":[],\"captures\":[{\"query\":\"\\u001b[18t\",\"response\":\"\",\"error\":null},{\"query\":\"\\u001b[18t\",\"response\":\"\",\"error\":null},{\"query\":\"\\u001b[18t\",\"response\":\"\",\"error\":null},{\"query\":\"\\u001b[?3$p\",\"response\":\"\\u001b[?3;0$y\",\"error\":null}]}",
+    "input.csi-u.callLog": "{\"calls\":[],\"format\":\"viprobe.call-log\",\"root\":{\"entries\":[[\"backendName\",\"xterm\"],[\"capabilities\",{\"kind\":\"accessor\"}],[\"cols\",80],[\"encodeMouse\",{\"kind\":\"function\"}],[\"feed\",{\"kind\":\"function\"}],[\"feedCapture\",{\"kind\":\"function\"}],[\"getCell\",{\"kind\":\"function\"}],[\"getCellImageCount\",{\"kind\":\"undefined\"}],[\"getCellSemanticType\",{\"kind\":\"undefined\"}],[\"getClipboardState\",{\"kind\":\"undefined\"}],[\"getCursor\",{\"kind\":\"function\"}],[\"getCwd\",{\"kind\":\"function\"}],[\"getDefaultColors\",{\"kind\":\"undefined\"}],[\"getHyperlinkAt\",{\"kind\":\"function\"}],[\"getIconLabel\",{\"kind\":\"function\"}],[\"getMode\",{\"kind\":\"function\"}],[\"getMouseShape\",{\"kind\":\"undefined\"}],[\"getNotifications\",{\"kind\":\"function\"}],[\"getOsc777Payloads\",{\"kind\":\"function\"}],[\"getProgress\",{\"kind\":\"undefined\"}],[\"getReflowState\",{\"kind\":\"undefined\"}],[\"getScrollback\",{\"kind\":\"function\"}],[\"getSemanticMarks\",{\"kind\":\"undefined\"}],[\"getSixelImages\",{\"kind\":\"undefined\"}],[\"getText\",{\"kind\":\"function\"}],[\"getTitle\",{\"kind\":\"function\"}],[\"getToasts\",{\"kind\":\"undefined\"}],[\"getUnhandledSequences\",{\"kind\":\"undefined\"}],[\"kind\",\"live\"],[\"locale\",{\"kind\":\"function\"}],[\"nativeCellKeys\",{\"kind\":\"undefined\"}],[\"queryWithSentinelOutcome\",{\"kind\":\"function\"}],[\"randomUUID\",{\"kind\":\"function\"}],[\"reset\",{\"kind\":\"function\"}],[\"resize\",{\"kind\":\"function\"}],[\"runtimeIdentity\",{\"entries\":[[\"adapterSources\",{\"entries\":[],\"kind\":\"array\",\"values\":[{\"entries\":[[\"blobOid\",\"550e10110ec2baaf326d2958319b03ee8208feba\"],[\"path\",\"packages/xtermjs/src/index.ts\"]],\"kind\":\"object\"},{\"entries\":[[\"blobOid\",\"7e93aabda440843df0bce7175733f6d9c60b4e2f\"],[\"path\",\"packages/xtermjs/src/backend.ts\"]],\"kind\":\"object\"}]}],[\"adapterVersion\",\"0.15.5\"],[\"engineVersion\",\"6.0.0\"],[\"integrity\",{\"entries\":[[\"kind\",\"registry\"],[\"lockIntegrity\",\"sha512-5Yj1QINYCyzrZtf8OFIHi47iQtI+0qYFPHmouEfG8dHNxbZ9Tb9YGSuLcsEwj9Z+OL75GJqPyJbyoFer80a2Hw==\"]],\"kind\":\"object\"}],[\"kind\",\"js\"],[\"resolvedPath\",\"vendor/terminfo/node_modules/.bun/@xterm+headless@6.0.0/node_modules/@xterm/headless/lib-headless/xterm-headless.js\"],[\"runtimeFormat\",\"js\"],[\"termlessRevision\",\"867f0663cfdc3705be05cd3158d9e023e6407c42\"]],\"kind\":\"object\"}],[\"scrollViewport\",{\"kind\":\"function\"}]],\"kind\":\"object\"},\"version\":1}",
+    "input.csi-u": "{\"keyEncoderAvailable\":false}",
+    "collector.queryCaptures.input.csi-u": "{\"queries\":[],\"captures\":[]}",
+    "collector.replyControl": "{\"answered\":true,\"captures\":[{\"query\":\"\\u001b[3;7H\\u001b[6n\",\"response\":\"\\u001b[3;7R\",\"error\":null}]}"
+  },
+  "assertions": [
+    {
+      "featureId": "cursor.shape",
+      "assertionType": "buffer_state",
+      "kind": "positive",
+      "expected": "DECSCUSR reports a beam cursor after CSI 6 SP q",
+      "observed": "{\"block\":\"block\",\"style\":\"beam\",\"underline\":\"underline\"}",
+      "rawReplyRef": "cursor.shape"
+    },
+    {
+      "featureId": "modes.altscreen-1047",
+      "assertionType": "buffer_state",
+      "kind": "positive",
+      "expected": "?1047 swaps and clears the visible alternate buffer",
+      "observed": "{\"seedA\":\"PRIMARY-A\",\"seedB\":\"PRIMARY-B\",\"mark\":\"ALT-MARK\",\"held\":24,\"remaining\":0,\"restoredA\":\"PRIMARY-A\",\"restoredB\":\"PRIMARY-B\",\"leaked\":false}",
+      "rawReplyRef": "modes.altscreen-1047"
+    },
+    {
+      "featureId": "modes.deccolm",
+      "assertionType": "buffer_state",
+      "kind": "negative",
+      "expected": "Mode 3 changes the column count with mode 40 enabled",
+      "observed": "{\"initial\":{\"kind\":\"width\",\"width\":80,\"cursor\":{\"col\":53,\"row\":1,\"style\":null,\"visible\":true,\"x\":53,\"y\":1}},\"gateBefore\":{\"kind\":\"width\",\"width\":80,\"cursor\":{\"col\":53,\"row\":1,\"style\":null,\"visible\":true,\"x\":53,\"y\":1}},\"enabled\":{\"kind\":\"width\",\"width\":80,\"cursor\":{\"col\":53,\"row\":1,\"style\":null,\"visible\":true,\"x\":53,\"y\":1}},\"restored\":{\"kind\":\"width\",\"width\":80,\"cursor\":{\"col\":53,\"row\":1,\"style\":null,\"visible\":true,\"x\":53,\"y\":1}},\"gateAfter\":{\"kind\":\"width\",\"width\":80,\"cursor\":{\"col\":53,\"row\":1,\"style\":null,\"visible\":true,\"x\":53,\"y\":1}},\"decrpm\":0,\"reply18t\":{\"initial\":null,\"enabled\":null,\"restored\":null},\"resized\":{\"kind\":\"width\",\"width\":132,\"cursor\":{\"col\":1,\"row\":1,\"style\":null,\"visible\":true,\"x\":1,\"y\":1}},\"back\":{\"kind\":\"width\",\"width\":80,\"cursor\":{\"col\":53,\"row\":1,\"style\":null,\"visible\":true,\"x\":53,\"y\":1}}}",
+      "rawReplyRef": "modes.deccolm"
+    }
+  ],
+  "screenshotRefs": [],
+  "runtimeIdentity": {
+    "kind": "js",
+    "adapterVersion": "0.15.5",
+    "termlessRevision": "867f0663cfdc3705be05cd3158d9e023e6407c42",
+    "resolvedPath": "vendor/terminfo/node_modules/.bun/@xterm+headless@6.0.0/node_modules/@xterm/headless/lib-headless/xterm-headless.js",
+    "integrity": {
+      "kind": "registry",
+      "lockIntegrity": "sha512-5Yj1QINYCyzrZtf8OFIHi47iQtI+0qYFPHmouEfG8dHNxbZ9Tb9YGSuLcsEwj9Z+OL75GJqPyJbyoFer80a2Hw=="
+    },
+    "runtimeFormat": "js",
+    "engineVersion": "6.0.0",
+    "adapterSources": [
+      {
+        "path": "packages/xtermjs/src/index.ts",
+        "blobOid": "550e10110ec2baaf326d2958319b03ee8208feba"
+      },
+      {
+        "path": "packages/xtermjs/src/backend.ts",
+        "blobOid": "7e93aabda440843df0bce7175733f6d9c60b4e2f"
+      }
+    ]
+  },
+  "subject": {
+    "kind": "lib",
+    "id": "xtermjs",
+    "version": "6.0.0",
+    "os": "linux",
+    "osVersion": "7.0.0-48-generic",
+    "outerTerminal": null,
+    "mux": null,
+    "config": "80x24 default Termless backend",
+    "permissions": null
+  },
+  "identity": "unverified",
+  "measuredAt": "2026-12-30T20:12:50.677Z",
+  "origin": {
+    "kind": "collector"
+  }
+}
