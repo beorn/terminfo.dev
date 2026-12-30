@@ -298,11 +298,25 @@ function isControlCode(code: number): boolean {
   return code < 0x20 || (code >= 0x7f && code <= 0x9f)
 }
 
+/** The three characters of an old mouse report: button, column, row. A left click's button is a space, so it's named. */
+const oldMouseReport = (report: string): string =>
+  `ESC [ M ${[...report]
+    .map((char) =>
+      char === " "
+        ? "SP"
+        : char.charCodeAt(0) >= 0x80 && char !== "\ufffd" // U+FFFD: a byte that isn't UTF-8
+          ? [...new TextEncoder().encode(char)].map((byte) => `0x${byte.toString(16).toUpperCase()}`).join(" ")
+          : char,
+    )
+    .join(" ")}`
+
 /**
  * Render control bytes visibly (`ESC [ 42 m`, `ESC P $ q m ESC \`, `BEL`, etc.) while keeping
  * ordinary words intact.
  */
 export function formatControlBytes(input: string): string {
+  const click = /^\x1b\[M([^\x1b]{3})$/u.exec(input)?.[1]
+  if (click) return oldMouseReport(click)
   // Normalize literal `\x1b` escapes from catalog prose before tokenizing control bytes.
   const normalized = input.replace(/\\x1b/gi, "\u001b")
   const tokens: string[] = []

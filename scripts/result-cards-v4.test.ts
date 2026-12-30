@@ -451,7 +451,7 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
       "ESC [ >1 u Turn on Kitty keyboard flags",
       "ESC [ >4;1 f Turn on the CSI u key format",
       "ESC [ >4;2 m Turn on modified key reports (level 2)",
-      " Key ctrl+i, injected by the OS",
+      " Key Ctrl+I, injected by the OS",
     ])
     const kitty = csiU(JSON.stringify({ command: "Kitty's", key: "ctrl+i", control: "a", report: "\x1b[105;5u" }))
     expect(kitty.received?.words).toBe("Ctrl+I sends its own code after Kitty’s command")
@@ -2193,7 +2193,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
         codeNote: "For example, from Kitty",
         words: "The click comes in urxvt’s format",
       },
-      received: { code: "ESC [ M M/", words: "The click comes in another format" },
+      received: { code: "ESC [ M SP M /", words: "The click comes in another format" },
     }
     const own = mouseClickNamesItsOwnClick(
       urxvt,
@@ -2221,12 +2221,12 @@ describe("card-explain #38777 — command under test, deciding values, library s
       notReported: true,
     })
     expect(silent.expected?.code).toBe("ESC [<0;5;3M")
-    // X10's form is the three bytes after CSI M, from the same click.
+    // X10's form is the three bytes after CSI M, from the same click. The button is a space, and it has to be seen.
     const x10 = mouseClickNamesItsOwnClick(
       {
         ...urxvt,
         expected: {
-          code: "ESC [ M ?+",
+          code: "ESC [ M SP ? +",
           codeNote: "For example, from Ghostty",
           words: "The click comes in the old X10 format",
         },
@@ -2234,7 +2234,10 @@ describe("card-explain #38777 — command under test, deciding values, library s
       "input.x10-mouse",
       JSON.stringify({ mode: "9", control: "\u001b[<0;45;15M", report: null }),
     )
-    expect(x10.expected?.code).toBe("ESC [ M M/")
+    expect(x10.expected?.code).toBe("ESC [ M SP M /")
+    expect(formatControlBytes("\x1b[M ?+")).toBe("ESC [ M SP ? +")
+    // The same two letters delete lines when anything else follows.
+    expect(formatControlBytes("\x1b[MAB")).toBe("ESC [ M AB")
     // No stored assertion, another feature, and a card whose Expected is not an example are left alone.
     expect(mouseClickNamesItsOwnClick(urxvt, "input.urxvt-mouse", undefined)).toBe(urxvt)
     expect(mouseClickNamesItsOwnClick(urxvt, "input.pixel-mouse", "{}")).toBe(urxvt)
@@ -3267,7 +3270,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
     // The position read after the text decides it, so the ✓ sits there.
     expect(combining.steps.find((step) => step.result === "pass")?.words).toBe("Ask where the cursor is")
     const GHOSTTY = "probes-apps/ghostty-1.3.1-linux-633c90aa4d9d9915dbfa8bbb0e1bc68e.json"
-    expect(cardFor(GHOSTTY, "input.xtest-key").card.steps.at(-1)?.words).toBe("Key ctrl+a, injected by the OS")
+    expect(cardFor(GHOSTTY, "input.xtest-key").card.steps.at(-1)?.words).toBe("Key Ctrl+A, injected by the OS")
     expect(cardFor(GHOSTTY, "input.xtest-wheel").card.steps.at(-1)?.words).toBe("Mouse wheel up, injected by the OS")
     expect(cardFor(GHOSTTY, "input.x10-mouse").card.steps.at(-1)?.words).toBe("Mouse click, injected by the OS")
     const scrollback = cardFor(
@@ -3604,7 +3607,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
         "probes-apps/ghostty-1.3.1-linux-633c90aa4d9d9915dbfa8bbb0e1bc68e.json",
         "input.xtest-key",
       )
-      expect(card.steps.at(-1)?.words).toBe("Key ctrl+a, injected by the OS")
+      expect(card.steps.at(-1)?.words).toBe("Key Ctrl+A, injected by the OS")
       expect(card.expected?.words).toBe("Ctrl+A sends the Ctrl+A code")
     })
 
@@ -4446,7 +4449,7 @@ describe("classifyUntestableCause #39485 — specific causes for every untestabl
       subjectKind: "lib",
       rawReason: "Untestable: the library keeps the mouse setting and has no mouse encoder; the app writes the report.",
       expectedCause: "lib-no-mouse-encoder",
-      expectedText: /^The library doesn’t turn clicks into codes; the app that uses it does\.$/,
+      expectedText: /^The library doesn’t turn clicks into codes; that’s left to the app that uses it\.$/,
     },
     {
       label: "library whose hook gets known and unknown commands alike",
@@ -4465,7 +4468,7 @@ describe("classifyUntestableCause #39485 — specific causes for every untestabl
         "vterm.js exports createVtermScreen and its Screen byte parser and state readers, and no key-event-to-byte encoder",
       expectedCause: "lib-no-key-encoder",
       expectedText:
-        /^The library has no function that turns keys into the codes of this mode; the app that uses it does that\.$/,
+        /^The library has no function that turns keys into the codes of this mode; that’s left to the app that uses it\.$/,
     },
     {
       label: "library without a paste encoder",
@@ -4474,7 +4477,16 @@ describe("classifyUntestableCause #39485 — specific causes for every untestabl
       rawReason:
         "alacritty_terminal 0.26.0 exports Term and public TermMode::BRACKETED_PASTE state, but no paste or bracketed-paste encoder; application paste wrapping is outside this library",
       expectedCause: "lib-no-paste-encoder",
-      expectedText: /^The library doesn’t turn pastes into codes; the app that uses it does\.$/,
+      expectedText: /^The library doesn’t turn pastes into codes; that’s left to the app that uses it\.$/,
+    },
+    {
+      label: "xterm.js headless: pastes marked only in a browser",
+      featureId: "extensions.clipboard-paste",
+      subjectKind: "lib",
+      rawReason:
+        "@xterm/headless 6.0.0 exports Terminal and public modes.bracketedPasteMode state; input() takes already encoded bytes and onData reports output; it has no paste or bracketed-paste encoder",
+      expectedCause: "lib-headless-package",
+      expectedText: /^The headless package leaves this to the app\. xterm\.js in a browser handles it by itself\.$/,
     },
     {
       label: "Kitty's key function without this mode",
@@ -4492,7 +4504,7 @@ describe("classifyUntestableCause #39485 — specific causes for every untestabl
       rawReason:
         "Untestable (no way): Kitty 0.51.1 handles DECKPAM/DECKPNM only in the GUI; its public Screen has no keypad-state reader, and encode_key_for_tty has no keypad input.",
       expectedCause: "lib-empty-keypad",
-      expectedText: /^The library does nothing with this command\. In the Kitty app, the window handles it\.$/,
+      expectedText: /^The library does nothing with this command\. Its source code leaves it to the app\.$/,
     },
     {
       label: "library that keeps marks A, B and C but not D",
@@ -4529,7 +4541,7 @@ describe("classifyUntestableCause #39485 — specific causes for every untestabl
       rawReason:
         "Untestable: @xterm/headless 6.0.0 has no clipboard and leaves both writing and reading it to the app.",
       expectedCause: "lib-no-clipboard-add-on",
-      expectedText: /^The library has no clipboard of its own; the app that uses it brings one\.$/,
+      expectedText: /^The library has no clipboard of its own; the app that uses it has to bring one\.$/,
     },
     {
       label: "xterm.js without a clipboard to write",
@@ -4538,7 +4550,7 @@ describe("classifyUntestableCause #39485 — specific causes for every untestabl
       rawReason:
         "Untestable: @xterm/headless 6.0.0 has no clipboard and leaves both writing and reading it to the app.",
       expectedCause: "lib-no-clipboard-add-on",
-      expectedText: /^The library has no clipboard of its own; the app that uses it brings one\.$/,
+      expectedText: /^The library has no clipboard of its own; the app that uses it has to bring one\.$/,
     },
     {
       label: "library whose text color starts unset",
@@ -4592,7 +4604,7 @@ describe("classifyUntestableCause #39485 — specific causes for every untestabl
       rawReason:
         "Untestable: Ghostty 1.3.1 libghostty-vt exposes encodeMouse, but @termless/ghostty-native does not wire a mouse-encoding reader yet.",
       expectedCause: "lib-no-mouse-encoder",
-      expectedText: /^The library doesn’t turn clicks into codes; the app that uses it does\.$/,
+      expectedText: /^The library doesn’t turn clicks into codes; that’s left to the app that uses it\.$/,
     },
     {
       label: "library font ligatures draws no glyphs",

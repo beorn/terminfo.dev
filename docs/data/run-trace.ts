@@ -1024,7 +1024,10 @@ export function classifyUntestableCause(featureId: string, subjectKind: string, 
       // #45888 (page review of Dec 27): one sentence said "keys, pastes or clicks" on all of them, also where the same
       // library had just sent a click or has a function for keys.
       if (featureId.includes("mouse") || featureId === "input.kitty-click-events") return "lib-no-mouse-encoder"
-      if (featureId === "extensions.clipboard-paste") return "lib-no-paste-encoder"
+      // The browser package puts the paste marks around the text by itself (6.0.0, src/browser/Clipboard.ts).
+      if (featureId === "extensions.clipboard-paste") {
+        return r.includes("@xterm/headless") ? "lib-headless-package" : "lib-no-paste-encoder"
+      }
       if (r.includes("deckpam/deckpnm only in the gui")) return "lib-empty-keypad"
       if (r.includes("encode_key_for_tty has no") || r.includes("keyencodeoptions")) return "lib-key-encoder-no-mode"
       return "lib-no-key-encoder"
