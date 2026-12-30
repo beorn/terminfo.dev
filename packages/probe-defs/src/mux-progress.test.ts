@@ -1,25 +1,7 @@
 import { expect, test } from "vitest"
 import { extensionsProbes, measureMuxOsc94Progress } from "./extensions.ts"
 import { NO_SAME_PATH_CONTROL } from "./helpers.ts"
-import { MUX_OUTER_ROWS, muxOuterRowGrade } from "./mux-outer-rows.ts"
 import type { TermProbeSource } from "./types.ts"
-
-test.each([
-  "extensions.osc701-locale",
-  "extensions.osc702-version",
-  "extensions.osc776-cell-size",
-  "extensions.osc7770-font-size",
-])("keeps %s open when default tmux has no forwarding control", (id) => {
-  const result = muxOuterRowGrade(MUX_OUTER_ROWS[id]!)({
-    status: "unavailable",
-    reason: "No forwarding control reached the outer terminal",
-    noForwardingControl: true,
-    titlesForwarded: false,
-  })
-  expect(result.tests).toContainEqual(
-    expect.objectContaining({ status: "probe-todo", reason: expect.stringContaining("printed control") }),
-  )
-})
 
 type Reading = { state: number; value: number | null } | null
 const STATE: Record<string, number> = { hidden: 0, normal: 1, error: 2, indeterminate: 3, paused: 4 }

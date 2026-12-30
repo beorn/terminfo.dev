@@ -5527,7 +5527,7 @@ const defaultClipboardCases: Array<{
   mismatched?: boolean
   unowned?: boolean
   attached?: boolean | "terminal-only" | "clipboard-only"
-  attachedMux?: "tmux" | "screen"
+  attachedMux?: "tmux" | "screen" | "zellij" | "herdr"
   refuseWrite?: boolean
   nullMode2004?: boolean
   pasteboard?: "darwin" | "windows"
@@ -5593,6 +5593,16 @@ const defaultClipboardCases: Array<{
     nullMode2004: true,
     eligible: true,
   },
+  // #34529: both were refused by name, although the launcher proves their attachment like the other two.
+  ...(["zellij", "herdr"] as const).flatMap((id) =>
+    ["extensions.clipboard-paste", "modes.bracketed-paste", "extensions.osc52-write"].map((featureId) => ({
+      name: `verified ${id} default ${featureId}`,
+      featureId,
+      subject: { kind: "mux" as const, id, os: "linux", outerTerminal: "kitty" },
+      attachedMux: id,
+      eligible: true,
+    })),
+  ),
   { name: "default OSC52 write", featureId: "extensions.osc52-write", eligible: true },
   {
     name: "default OSC52 write on other Linux app",

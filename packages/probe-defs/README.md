@@ -232,6 +232,12 @@ answer to `CSI ? 996 n` to follow every switch; otherwise nothing shows that the
 desktop only with a dark and a light theme file, so its run has both, records `dark-and-light-theme-files`, and names
 the files it found as its `nonDefaultSetting`.
 
+Whether a multiplexer passes a command on is read from the log of the Kitty around it (`mux-outer-rows.ts`). The test
+writes the command, then a text with a name used once, then a title of that name. A No needs the text in the log, one
+command passed on the same way (the title, or the text's link in Herdr), and no line that names the command. tmux
+without `set-titles` passes neither on, and its result says so. If the text or that command is missing, the row is not
+tested; a line that names the command leaves the row open.
+
 A No for `extensions.font-ligatures` needs a font with ligatures. Alacritty names it in
 its launch arguments. On Linux xterm gets JetBrains Mono only in a run of that test alone.
 

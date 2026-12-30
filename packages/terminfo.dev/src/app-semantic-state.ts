@@ -17,7 +17,9 @@ import { createHash, randomUUID } from "node:crypto"
 import { readCallLog } from "viprobe"
 import { ANSI_REGEX } from "@silvery/ansi"
 import {
+  MUX_OUTER_LOG_ROWS,
   MUX_OUTER_UNDERLINE_COLOUR_ROWS,
+  MUX_PRINTED_CONTROL_WRITE,
   MUX_TITLE_CONTROL_WRITE,
   settledTitle,
   sgrProbes,
@@ -190,6 +192,39 @@ export const declarations: readonly AppSemanticCapability[] = [
         featureId,
         outerCommands: true as const,
       })),
+  ),
+  // #34529: what each multiplexer passes on, read from Kitty's log. Herdr has no 9;4 here: it keeps the text of OSC 9
+  // to recognize an agent's state (src/pane/osc.rs), so a missing line wouldn't say that it ignores the command.
+  ...[
+    ...TMUX_LINUX_BUILDS.map(({ version }) => ({ id: "tmux", version, more: [] })),
+    { id: "screen", version: "5.0.3", more: [] },
+    {
+      id: "zellij",
+      version: "0.46.1",
+      more: [
+        "extensions.osc22-pointer",
+        "extensions.osc9-progress",
+        "sgr.hidden",
+        "sgr.overline",
+        "sgr.underline.double",
+      ],
+    },
+    {
+      id: "herdr",
+      version: "0.9.5",
+      more: [
+        "extensions.osc22-pointer",
+        "sgr.hidden",
+        "sgr.overline",
+        "sgr.underline.color",
+        "sgr.underline-color-indexed",
+        "sgr.underline-color-rgb",
+      ],
+    },
+  ].flatMap(({ id, version, more }) =>
+    [...Object.keys(MUX_OUTER_LOG_ROWS).filter((featureId) => featureId !== "extensions.osc9-progress"), ...more].map(
+      (featureId) => ({ kind: "mux", id, version, os: "linux", featureId, outerCommands: true as const }),
+    ),
   ),
   // 33630 (@cto 7cacdfb5): reverse video reads the outer record on Screen 5.0.3 only; tmux keeps its pixel branch.
   {
@@ -1391,12 +1426,15 @@ function muxSgrCommandPhases(text: string, nonce: string): OuterCommandScan<[str
         )
       }
     } else if (line.startsWith("draw ")) {
-      const value = line.slice(5)
+      // Zellij draws the rest of the line with it, so its text ends in blanks, and clearing the first cell draws the
+      // witness again with a blank in front (#34529, run c3745ce3).
+      const drawn = line.slice(5)
+      const value = drawn.trimEnd() || " "
       if (row === 1 && column === 1) {
         const full = /^([0-3])-([a-f0-9]{24})$/.exec(value)
         if (start === undefined && full?.[1] === "0" && full[2] === nonce) start = match.index
         if (start !== undefined) {
-          if (value === " " && witnesses === 1) cleared = true
+          if ((value === " " || value === ` -${nonce}`) && witnesses === 1) cleared = true
           const matches = full?.[1] === String(phase) && full[2] === nonce
           if (matches && witnesses === 0) {
             witnesses = 1
@@ -1412,7 +1450,7 @@ function muxSgrCommandPhases(text: string, nonce: string): OuterCommandScan<[str
           }
         }
       }
-      column = column === undefined ? undefined : column + Array.from(value).length
+      column = column === undefined ? undefined : column + Array.from(drawn).length
     } else if (start !== undefined) {
       unknown.push(line)
     }
@@ -1445,11 +1483,18 @@ type OuterCommandPlan = {
     targetSent: boolean
     /** A row whose grade needs more than target-sent (reverse video, #33630) reads these from the measured read. */
     findings?: Readonly<Record<string, boolean>>
+    /** What came through beside the printed text (#34529). */
+    passedOn?: "title" | "link" | "nothing"
   }
 }
 
 /** A per-probe phase matcher over the outer terminal's command record. */
-type OuterCommandMatcher = { label: string; artifact: string; plan(writes: readonly string[]): OuterCommandPlan }
+type OuterCommandMatcher = {
+  label: string
+  artifact: string
+  /** `passesNothing`: tmux without set-titles, which passes neither the title nor a link on. */
+  plan(writes: readonly string[], passesNothing: boolean): OuterCommandPlan
+}
 
 const sgrPaintMatcher: OuterCommandMatcher = {
   label: "SGR",
@@ -1502,30 +1547,22 @@ const sgrPaintMatcher: OuterCommandMatcher = {
   },
 }
 
-/**
- * The outer record was read and carried no forwarding-control line. That is the one read failure a config that
- * forwards no title explains, so the grade can tell it apart from a refused plan order, an unreadable call log or
- * an unqualified reader, which each keep their own reason (#32593, @dev/15 peer read).
- */
-class NoForwardingControl extends Error {}
+/** The log can't show a gap: it lacks the printed text, or any command that this multiplexer passed on beside it. */
+class NoPrintedControl extends Error {}
 
 /** The run names its outer terminal, and this reader is not made for that terminal or its version. */
 class NoOuterReader extends Error {}
 
 /**
- * One target line, then a forwarding control carrying the invocation's nonce that closes its window, as whole
- * record lines. The callback writes the target FIRST and the control second (@cto 33919 condition 3): a multiplexer
- * forwards a title when it next redraws, never at the instant the pane writes it, so everything it forwarded before
- * the control is already in the record when the control line arrives. A target line found before the control belongs
- * to this invocation; one found after it is a later write's and cannot make this arm's negative sound.
- * Lines are copied verbatim from the bare Kitty 0.49.2 --dump-commands capture
- * /hh/var/@dev16/32593/kitty-dump/record.txt (sha256 a432e932819c98bfd7f5b41e0f76358f145a07a80691cbaa4bb8cb8c9355b49c),
- * retained as fixtures/kitty-osc2-osc22-commands.txt; nothing here is read from terminal source.
+ * One target, then two controls that carry this invocation's name, as whole lines of the outer log (#34529): a printed
+ * text and the window title. The callback writes the target FIRST (@cto 33919 condition 3), so once the text is drawn
+ * everything passed on before it is in the log too. A No needs the text, plus one command passed on the same way: the
+ * title (Screen, Zellij, tmux with set-titles) or the text's link (Herdr). tmux as delivered passes neither, and the
+ * reading says so. A target line anywhere in the window means it was passed on, however late it came.
  */
 function controlTargetMatcher(spec: {
   label: string
-  control: { write: RegExp; line: (nonce: string) => string }
-  /** An exact record line (OSC 22) or a pattern for the rows whose qualified line is shape-dependent (`[1.000] …`). */
+  /** An exact log line (OSC 22), or a pattern for a line whose form depends on the version. */
   target: { write: string; line?: string; match?: RegExp }
   otherForm?: RegExp
   artifact?: string
@@ -1538,59 +1575,42 @@ function controlTargetMatcher(spec: {
     targetLine === undefined ? targetPattern?.test(line) === true : line === targetLine
   // The command word an exact target line names, or the row's own name when the line is shape-dependent.
   const targetName = targetLine === undefined ? spec.label : targetLine.slice(0, targetLine.lastIndexOf(" "))
+  const names = (writes: readonly string[], write: RegExp) => writes.flatMap((value) => write.exec(value)?.[1] ?? [])
   return {
     label: spec.label,
     artifact: spec.artifact ?? "mux-commands",
-    plan(writes) {
-      const controls = writes.flatMap((value) => spec.control.write.exec(value)?.[1] ?? [])
-      const nonce = controls[0]
-      if (controls.length !== 1 || nonce === undefined) {
-        throw new Error(`Outer ${spec.label} trace has ${controls.length} forwarding control writes; one is required`)
+    plan(writes, passesNothing) {
+      const [nonce, ...others] = names(writes, MUX_TITLE_CONTROL_WRITE)
+      const [printed, ...otherTexts] = names(writes, MUX_PRINTED_CONTROL_WRITE)
+      if (nonce === undefined || printed !== nonce || others.length + otherTexts.length > 0) {
+        throw new Error(`Outer ${spec.label} trace needs one printed text and one title of the same name`)
       }
-      const at = writes.findIndex((value) => spec.control.write.exec(value) !== null)
+      const at = writes.findIndex((value) => MUX_PRINTED_CONTROL_WRITE.test(value))
       if (!writes.slice(0, at).includes(spec.target.write)) {
-        throw new Error(`Outer ${spec.label} trace has no target write before its forwarding control`)
+        throw new Error(`Outer ${spec.label} trace has no target write before its printed text`)
       }
-      const controlLine = spec.control.line(nonce)
+      // Zellij puts its session's name in front of the title.
+      const title = new RegExp(`^set_title (?:\\S+ \\| )?${nonce}$`)
+      const link = new RegExp(`^set_active_hyperlink .*https://terminfo\\.dev/${nonce}$`)
       return {
         nonce,
         window: "deadline",
         scan(text) {
           const unknown: string[] = []
-          let control: number | undefined
-          let target: number | undefined
-          let targetAfterControl: number | undefined
+          const seen: { control?: number; title?: number; link?: number; target?: number } = {}
           for (const match of text.matchAll(/([^\n]*)\n/g)) {
             const line = match[1] ?? ""
-            // The control closes this invocation's phase but does not end the read: the window runs to the deadline so
-            // a target line that arrives only AFTER the control is visible, and can be refused as a negative rather
-            // than counted as "the multiplexer did not send" (@cto 33919 condition 3, 33920 condition 2).
-            if (line === controlLine && control === undefined) {
-              control = match.index
-              continue
-            }
-            if (isTargetLine(line)) {
-              if (control === undefined) {
-                if (target === undefined) target = match.index
-              } else if (targetAfterControl === undefined) {
-                targetAfterControl = match.index
-              }
-              continue
-            }
-            unknown.push(line)
+            if (line.startsWith("draw ") && line.slice(5).trim() === nonce) seen.control ??= match.index
+            else if (title.test(line)) seen.title ??= match.index
+            else if (link.test(line)) seen.link ??= match.index
+            else if (isTargetLine(line)) seen.target ??= match.index
+            else unknown.push(line)
           }
-          return {
-            commands: { control, target, targetAfterControl },
-            start: target ?? control,
-            unknown: named(unknown),
-          }
+          return { commands: seen, start: seen.target ?? seen.control, unknown: named(unknown) }
         },
         decide(scan) {
-          const seen = scan.commands as { control?: number; target?: number; targetAfterControl?: number }
-          if (seen.control === undefined) {
-            throw new NoForwardingControl(`Outer command record has no forwarding control line: ${controlLine}`)
-          }
-          // A target forwarded in another form (terminator, parameter, name) is not "did not send"
+          const seen = scan.commands as { control?: number; title?: number; link?: number; target?: number }
+          // A target passed on in another form (terminator, parameter, name) is not "did not send"
           // (@cto 18d11184). For an exact line the command word is its tokens before the value; a pattern row
           // names its own other form.
           const other =
@@ -1600,15 +1620,18 @@ function controlTargetMatcher(spec: {
           if (seen.target === undefined && other !== undefined) {
             throw new Error(`Outer command record has ${targetName} in another form than the target line: ${other}`)
           }
-          // A control that arrived before the target is not a negative (@cto 33919 condition 3, 33920 condition 2):
-          // whatever the multiplexer forwarded before it is already in the record, so a target line after the
-          // control is a later write's and shows nothing about this invocation.
-          if (seen.target === undefined && seen.targetAfterControl !== undefined) {
-            throw new Error(
-              `Outer command record carries ${targetLine ?? spec.label} only after its forwarding control; this invocation's target must precede it`,
+          const passedOn = seen.title !== undefined ? "title" : seen.link !== undefined ? "link" : "nothing"
+          if (seen.target === undefined && seen.control === undefined) {
+            throw new NoPrintedControl(
+              `The outer terminal's log doesn't show the text printed after ${spec.label}, so a missing ${spec.label} says nothing`,
             )
           }
-          return { target: targetLine ?? spec.label, targetSent: seen.target !== undefined }
+          if (seen.target === undefined && passedOn === "nothing" && !passesNothing) {
+            throw new NoPrintedControl(
+              `The outer terminal's log shows the text printed after ${spec.label}, but neither the title nor the link that this multiplexer passes on, so a missing ${spec.label} says nothing`,
+            )
+          }
+          return { target: targetLine ?? spec.label, targetSent: seen.target !== undefined, passedOn }
         },
       }
     },
@@ -1706,7 +1729,7 @@ const reverseVideoMatcher: OuterCommandMatcher = {
           lateSet: boolean
         }
         if (seen.a === undefined) {
-          throw new NoForwardingControl(`Outer command record has no forwarding control line: ${controlA}`)
+          throw new Error(`Outer command record has no forwarding control line: ${controlA}`)
         }
         if (seen.b === undefined) {
           throw new Error(`Outer command record has control A but not the restore control B: ${controlB}`)
@@ -1737,10 +1760,25 @@ const sgrGroupLine = (code: 58 | 59): RegExp =>
 const underlineColourMatcher = (row: MuxOuterRow, code: 58 | 59): OuterCommandMatcher =>
   controlTargetMatcher({
     label: row.label,
-    control: { write: MUX_TITLE_CONTROL_WRITE, line: (nonce) => `set_title ${nonce}` },
     target: { write: row.write, match: sgrGroupLine(code) },
     artifact: "mux-outer-row",
   })
+
+/**
+ * What bare Kitty 0.51.1 logs for each command. Any line that names the command counts as passed on, in whatever form,
+ * so a No never rests on a changed wording. 113 to 710: run 9b85b93a; 9;4 and 3008: run 0b7017ee (3008 by the parser of the same build, since the bare run never sends it).
+ */
+const kittyNames = (code: string): RegExp => new RegExp(`(?:Ignoring OSC|OSC escape code:) ${code}(?!\\d)`)
+const OUTER_LOG_LINES: Readonly<Record<string, RegExp>> = {
+  "extensions.osc9-progress": /^desktop_notify 9 /,
+  "extensions.osc113-reset-pointer-fg": kittyNames("113"),
+  "extensions.osc114-reset-pointer-bg": kittyNames("114"),
+  "extensions.osc176-app-id": kittyNames("176"),
+  "extensions.osc440-audio": kittyNames("440"),
+  "extensions.osc666-termprop": kittyNames("666"),
+  "extensions.osc710-font-normal": kittyNames("710"),
+  "extensions.osc3008-context": /^osc_context /,
+}
 
 const outerCommandMatchers: Readonly<Record<string, OuterCommandMatcher>> = {
   ...Object.fromEntries(sgrProbes.map(({ id }) => [id, sgrPaintMatcher])),
@@ -1750,14 +1788,22 @@ const outerCommandMatchers: Readonly<Record<string, OuterCommandMatcher>> = {
       underlineColourMatcher(row, id === "sgr.underline-color-reset" ? 59 : 58),
     ]),
   ),
+  ...Object.fromEntries(
+    Object.entries(MUX_OUTER_LOG_ROWS).map(([id, row]) => {
+      const match = OUTER_LOG_LINES[id]
+      if (!match) throw new Error(`No known log line for ${id}`)
+      return [
+        id,
+        controlTargetMatcher({ label: row.label, target: { write: row.write, match }, artifact: "mux-outer-row" }),
+      ]
+    }),
+  ),
   "extensions.osc22-pointer": controlTargetMatcher({
     label: "OSC 22",
-    control: { write: MUX_TITLE_CONTROL_WRITE, line: (nonce) => `set_title ${nonce}` },
     target: { write: "\x1b]22;pointer\x1b\\", line: "set_dynamic_color 22 pointer" },
   }),
   "extensions.kitty-graphics": controlTargetMatcher({
     label: "the Kitty graphics query",
-    control: { write: MUX_TITLE_CONTROL_WRITE, line: (nonce) => `set_title ${nonce}` },
     target: {
       write: "\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\",
       match: /^graphics_command \{.*"action": "q".*"format": 24,.*"id": 31,/,
@@ -1767,30 +1813,32 @@ const outerCommandMatchers: Readonly<Record<string, OuterCommandMatcher>> = {
   }),
   "extensions.osc701-locale": controlTargetMatcher({
     label: "OSC 701",
-    control: { write: MUX_TITLE_CONTROL_WRITE, line: (nonce) => `set_title ${nonce}` },
-    target: { write: "\x1b]701;?\x07", match: /^\[[0-9.]+\] Ignoring OSC 701, used by mintty for locale$/ },
+    target: {
+      write: "\x1b]701;?\x07",
+      match: /^\[[0-9.]+\] (?:\[PARSE ERROR\] )?Ignoring OSC 701, used by mintty for locale$/,
+    },
     otherForm: /OSC 701|escape code: 701/,
     artifact: "mux-outer-row",
   }),
   "extensions.osc702-version": controlTargetMatcher({
     label: "OSC 702",
-    control: { write: MUX_TITLE_CONTROL_WRITE, line: (nonce) => `set_title ${nonce}` },
-    target: { write: "\x1b]702;?\x07", match: /^\[[0-9.]+\] Unknown OSC escape code: 702;\?$/ },
+    target: { write: "\x1b]702;?\x07", match: /^\[[0-9.]+\] (?:\[PARSE ERROR\] )?Unknown OSC escape code: 702;\?$/ },
     otherForm: /escape code: 702(?!;\?$)|OSC 702/,
     artifact: "mux-outer-row",
   }),
   "extensions.osc776-cell-size": controlTargetMatcher({
     label: "OSC 776",
-    control: { write: MUX_TITLE_CONTROL_WRITE, line: (nonce) => `set_title ${nonce}` },
-    target: { write: "\x1b]776;?\x07", match: /^\[[0-9.]+\] Unknown OSC escape code: 776;\?$/ },
+    target: { write: "\x1b]776;?\x07", match: /^\[[0-9.]+\] (?:\[PARSE ERROR\] )?Unknown OSC escape code: 776;\?$/ },
     otherForm: /escape code: 776(?!;\?$)|OSC 776/,
     artifact: "mux-outer-row",
   }),
   "modes.reverse-video": reverseVideoMatcher,
   "extensions.osc7770-font-size": controlTargetMatcher({
     label: "OSC 7770",
-    control: { write: MUX_TITLE_CONTROL_WRITE, line: (nonce) => `set_title ${nonce}` },
-    target: { write: "\x1b]7770;?\x07", match: /^\[[0-9.]+\] Ignoring OSC 7770, used by mintty for font size$/ },
+    target: {
+      write: "\x1b]7770;?\x07",
+      match: /^\[[0-9.]+\] (?:\[PARSE ERROR\] )?Ignoring OSC 7770, used by mintty for font size$/,
+    },
     otherForm: /OSC 7770|escape code: 7770/,
     artifact: "mux-outer-row",
   }),
@@ -1811,6 +1859,8 @@ export function hasOuterCommandMatcher(featureId: string): boolean {
  */
 function muxForwardsTitle(mux: string | undefined, config: string | null | undefined): boolean | undefined {
   if (mux === undefined) return undefined
+  // Herdr writes its own host and workspace names into the title (src/config/model.rs:1225).
+  if (mux === "herdr") return false
   if (mux !== "tmux") return true
   if (config === null || config === undefined) return undefined
   const profile = MUX_PROFILE_CONFIG_FILES[config]
@@ -1909,7 +1959,7 @@ export function beginMuxSgrCommandRead(input: {
               writes.push(text)
             },
           })
-          const plan = matcher.plan(writes)
+          const plan = matcher.plan(writes, subject.id === "tmux" && titlesForwarded === false)
           detail.nonce = plan.nonce
           const reading = await log.read(
             offset,
@@ -1930,7 +1980,7 @@ export function beginMuxSgrCommandRead(input: {
             throw new Error(`Outer ${matcher.label} command read did not observe phase completion`)
           }
           detail.closedBy = reading.complete ? "match" : "deadline"
-          const { target, targetSent, findings } = plan.decide(parsed)
+          const { target, targetSent, findings, passedOn } = plan.decide(parsed)
           // Custody of the retained window (33630): the digest and size of the bytes this read kept. The row's
           // evidence stays the control and target lines; this only lets a reason name the trace it read.
           const retained = Buffer.from(reading.text)
@@ -1950,6 +2000,7 @@ export function beginMuxSgrCommandRead(input: {
             target,
             targetSent,
             ...(findings === undefined ? {} : { findings }),
+            ...(passedOn === undefined ? {} : { passedOn }),
             outer,
             trace,
             detail,
@@ -1959,7 +2010,7 @@ export function beginMuxSgrCommandRead(input: {
             status: "unavailable" as const,
             reason: error instanceof Error ? error.message : String(error),
             titlesForwarded,
-            noForwardingControl: error instanceof NoForwardingControl,
+            ...(error instanceof NoPrintedControl && { noPrintedControl: true }),
             detail,
           }
         }
@@ -1970,7 +2021,6 @@ export function beginMuxSgrCommandRead(input: {
       status: "unavailable" as const,
       reason: error instanceof Error ? error.message : String(error),
       titlesForwarded: muxForwardsTitle(input.subject.id, input.subject.config),
-      noForwardingControl: error instanceof NoForwardingControl,
       noReader: error instanceof NoOuterReader,
     }
   }
