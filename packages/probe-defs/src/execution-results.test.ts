@@ -879,7 +879,12 @@ it.each([
   ["changed reply", 4, "probe-todo"],
   ["jump", null, "unsupported"],
   ["jump at limit", 0, "unsupported"],
+  // An app that claims mode 4 needs a key that arrives after the pictures (@failure it stayed open forever, #34529).
+  ["jump, key arrives", 2, "unsupported"],
+  ["jump, key is lost", 2, "probe-todo"],
+  ["jump", 2, "probe-todo"],
   ["mixed", 0, "probe-todo"],
+  ["mixed", 2, "probe-todo"],
   ["stale", 0, "probe-todo"],
   ["stale control", 0, "probe-todo"],
   ["invalid", 0, "probe-todo"],
@@ -935,8 +940,17 @@ it.each([
       }
     },
   }
+  if (behavior !== "jump") {
+    let key = ""
+    source.input = { injectKey: async (text) => void (key = text), injectClick: async () => {} }
+    source.readInput = async (pattern, _timeoutMs, inject) => {
+      await inject?.()
+      return behavior === "jump, key is lost" ? null : pattern.exec(key)
+    }
+  }
   const callback = await modesProbes.find((item) => item.id === "modes.decsclm")!.term!(source as TermProbeSource)
   expect(callback.observation?.outcome ?? callback.tests?.[0]?.status).toBe(expected)
+  if (behavior === "jump, key arrives") expect(callback.note).toContain("the status answer names this command")
   if (behavior === "always smooth") expect(callback.note).toContain("trial 1, mode off")
   if (expected !== "probe-todo" && ps !== 4) expect(trials).toBe(3)
   if (expected === "unsupported" && ps === 4) expect(callback.observation?.assertionType).toBe("query_reply")

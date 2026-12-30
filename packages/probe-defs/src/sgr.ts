@@ -206,7 +206,10 @@ export function blinkSeriesDecision(input: {
  * fresh literal input and a changed handled repaint on row 2; the subject-aware finalizer keeps
  * mux negatives pending.
  */
-async function blinkCapture(ctx: TermProbeSource, fixture: SgrCaptureFixture): Promise<ProbeCallbackResult> {
+async function blinkCapture(
+  ctx: TermProbeSource,
+  fixture: SgrCaptureFixture,
+): Promise<ProbeCallbackResult & { effectSeen?: boolean }> {
   const capture = ctx.capture
   if (!capture) throw new Error("sgr.blink: SGR pixel capture requires a capture callback")
   const { sequence, sample, row, col } = fixture
@@ -570,9 +573,15 @@ async function blinkCapture(ctx: TermProbeSource, fixture: SgrCaptureFixture): P
       paintObserved,
     )
   }
+  // Our own text switched on and off again: the same reading sees a line of text come and go.
+  ctx.write(`\x1b[0m\x1b[2;${String(col)}H${" ".repeat(sample.length)}\x1b[2;1H`)
+  const paintGone = await shoot("control", "Third-region text cleared again", paintCells, undefined, textRows)
+  frames.push(paintGone)
+  const effectSeen = frameDigests(paintGone).cells === beforeDigest
   const note = `${String(witness.frames)} styled samples changed ${String(witness.transitions)} times across measured ${String(spanMs)} ms (${gapsWording}) with focus, row-local input age ${String(keyAgeMs)} ms and a post-sampling handled repaint; no blink in this window. A blink slower than the measured span, or faster than the measured gaps could show, remains outside this bound.`
   return {
     pass: false,
+    effectSeen,
     response: paintObserved,
     criterionBranch: "sgr-blink-flat",
     tests: [
@@ -1622,7 +1631,8 @@ const sgrProbeDefinitions: ProbeDefinition[] = [
       "Cell readback cannot distinguish unsupported faint styling from an unreported or collapsed attribute",
       attributePixelCapture("sgr.faint", faintPixels, [inverseReference]),
     ),
-    wallMs: 45_000,
+    // Two rounds of samples where the plain text is black; one took 21 s on xterm 414.
+    wallMs: 90_000,
   },
 
   {
