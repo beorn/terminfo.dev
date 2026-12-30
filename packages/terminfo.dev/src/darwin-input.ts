@@ -462,10 +462,11 @@ export function selectDarwinInputWindow(rows: unknown, appPid: number, expectedW
 
 /**
  * On GitHub's Mac, macOS sometimes asks "Allow iTerm to find devices on local networks?" (3 of 11 runs), always at
- * 382,118 to 642,352 of the screen. Nothing presses it, so in iTerm2 the pointer aims below it.
+ * 382,118 to 642,352 of the screen. The window's corner stands at 250,143, so the question covers 132 to 392 across
+ * and down to 209 in the window. Nothing presses it, so in iTerm2 every point, the proof's second one too, lies below.
  */
 const HOSTED_AIM: Readonly<Record<string, PointerAim>> = {
-  iterm2: { click: { x: 400, y: 400 }, release: { x: 450, y: 400 } },
+  iterm2: { click: { x: 400, y: 400 }, release: { x: 450, y: 400 }, far: { x: 141, y: 247 } },
 }
 
 /** The only keys an owned host may post before the self-test has proven delivery to the run's TTY. */

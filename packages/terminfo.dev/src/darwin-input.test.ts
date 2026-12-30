@@ -258,9 +258,11 @@ describe("clicks on a hosted Mac open only after this run proved one (#30723)", 
     )
     await mac.input.injectClick(1)
     await mac.input.injectDrag!(1)
-    // Point 400,300 of that window was 391,288 of the screen, so the question covers this part of the window.
+    expect(fact).toContain("a click at 141,247 aimed at cell 21,13 arrived in cell 21,13")
+    // The window's corner stood at 250,143 of the screen in the three runs the question stopped (52816228092,
+    // 52822861469, 52844030346); the question covered 382,118 to 642,352 of the screen.
     const points = mac.reached.flatMap((verb) => /^move:(\d+),(\d+)$/.exec(verb) ?? [])
-    const under = ([, x, y]: RegExpExecArray) => +x! > 391 && +x! < 651 && +y! > 130 && +y! < 364
+    const under = ([, x, y]: RegExpExecArray) => +x! >= 382 - 250 && +x! <= 642 - 250 && +y! <= 352 - 143
     expect(mac.reached.map((verb) => /^move:(\d+),(\d+)$/.exec(verb)).filter((move) => move && under(move))).toEqual([])
     expect(points.length).toBeGreaterThan(8)
   })

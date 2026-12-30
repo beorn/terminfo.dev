@@ -4,6 +4,8 @@ import type { InputFixture, TermProbeSource } from "@terminfo/probe-defs"
 export interface PointerAim {
   readonly click: { readonly x: number; readonly y: number }
   readonly release: { readonly x: number; readonly y: number }
+  /** The second point the proof clicks; without it, one in the opposite quarter of the text grid. */
+  readonly far?: { readonly x: number; readonly y: number }
 }
 
 export const DEFAULT_AIM: PointerAim = { click: { x: 400, y: 300 }, release: { x: 450, y: 300 } }
@@ -128,26 +130,27 @@ export type PointerTerminal = Required<Pick<TermProbeSource, "write" | "queryCur
 /** The point every test clicks and a second one far from it, each with the cell the measured grid puts there. */
 function proofPoints(grid: PointerGrid) {
   const { origin, cell, cols, rows, aim = DEFAULT_AIM } = grid
-  const { x, y } = aim.click
-  const column = Math.floor((x - origin.x) / cell.width) + 1
-  const row = Math.floor((y - origin.y) / cell.height) + 1
   const size = `the measured text grid of ${cols}x${rows} cells at ${origin.x},${origin.y}`
-  if (column < 1 || column > cols || row < 1 || row > rows) {
-    throw new Error(`the point the tests click, ${x},${y}, lies outside ${size}`)
+  const inGrid = ({ x, y }: { readonly x: number; readonly y: number }) => {
+    const column = Math.floor((x - origin.x) / cell.width) + 1
+    const row = Math.floor((y - origin.y) / cell.height) + 1
+    if (column < 1 || column > cols || row < 1 || row > rows) {
+      throw new Error(`the point the tests click, ${x},${y}, lies outside ${size}`)
+    }
+    return { x, y, column, row }
   }
   const farFrom = (at: number, count: number) => Math.ceil((at > count / 2 ? 0.25 : 0.75) * count)
-  const other = { column: farFrom(column, cols), row: farFrom(row, rows) }
-  if (Math.abs(other.column - column) < 4 || Math.abs(other.row - row) < 4) {
+  const click = inGrid(aim.click)
+  const far = inGrid(
+    aim.far ?? {
+      x: Math.floor(origin.x + (farFrom(click.column, cols) - 0.5) * cell.width),
+      y: Math.floor(origin.y + (farFrom(click.row, rows) - 0.5) * cell.height),
+    },
+  )
+  if (Math.abs(far.column - click.column) < 4 || Math.abs(far.row - click.row) < 4) {
     throw new Error(`${size} is too small for two points far enough apart`)
   }
-  return [
-    { x, y, column, row },
-    {
-      x: Math.floor(origin.x + (other.column - 0.5) * cell.width),
-      y: Math.floor(origin.y + (other.row - 0.5) * cell.height),
-      ...other,
-    },
-  ]
+  return [click, far]
 }
 
 type ProofPoint = ReturnType<typeof proofPoints>[number]

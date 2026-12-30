@@ -519,6 +519,11 @@ jobs:
             case "$RUN_SETTING" in
               iterm2-clear-history) SETTING_STORE="/usr/bin/defaults read com.googlecode.iterm2 | tr -d ';'" ;;
               cmux-*) SETTING_STORE='cat "$HOME/.config/ghostty/config"' ;;
+              iterm2-clear-asks) ;; # the app as delivered: nothing is written, so nothing is read back
+              *)
+                echo "Setting $RUN_SETTING has no way to switch it on here; launch refused" >&2
+                exit 1
+                ;;
             esac
           fi
           cat > "$COMMAND_PATH" <<SCRIPT
