@@ -60,7 +60,8 @@ export function evenWithSettingNote(
   setting: Parameters<typeof nonDefaultSettingQualifier>[0],
   featureId: string,
 ): string | undefined {
-  if (status !== "unsupported" || setting?.default !== "off" || !setting.features.includes(featureId)) return undefined
+  // Off or asking first, the setting was on: a red row that didn't say so would read as the app as delivered (#34529).
+  if (status !== "unsupported" || !setting?.features.includes(featureId)) return undefined
   return `even with ${setting.setting} = ${setting.value}`
 }
 
