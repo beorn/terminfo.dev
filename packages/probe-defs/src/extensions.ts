@@ -886,17 +886,25 @@ async function liveOsc5522ClipboardEffect(
 
 /**
  * The same effect in a library, whose clipboard is its own memory: two different texts, each written through OSC 5522 and
- * read back through OSC 5522 and OSC 52 (#34529). Undefined when the library doesn't answer the write at all.
+ * read back through OSC 5522 and OSC 52 (#34529). A library that names its clipboard_control asks a person before a read:
+ * there the text is looked up in the library's own clipboard. Undefined when the library doesn't answer the write at all.
  */
 function libraryOsc5522ClipboardEffect(ctx: LibProbeSource): ProbeCallbackResult | undefined {
   const query = ctx.queryWithSentinelOutcome
   if (!query) return undefined
   const texts = [`terminfo-osc5522-${sourceRandomUUID(ctx)}`, `terminfo-osc5522-${sourceRandomUUID(ctx)}`]
   if (texts[0] === texts[1]) return osc5522ProbeInvalid("the source returned the same identifier twice")
+  const readsAskAPerson = ctx.getClipboardState?.().control !== undefined
   for (const text of texts) {
+    const before = ctx.getClipboardState?.().writes.length ?? 0
     const written = decodeOsc5522WriteReply(query(osc5522WriteFrames(text), OSC5522_WRITE_REPLY_PATTERN).raw)
     if (written.kind === "incomplete" && text === texts[0]) return undefined
     if (written.kind !== "done") return osc5522WriteFailure(written)
+    if (readsAskAPerson) {
+      const stored = ctx.getClipboardState!().writes.slice(before)
+      if (stored.length === 1 && stored[0]?.selector === "c" && stored[0].text === text) continue
+      return osc5522ProbeTodo("the library answered the OSC 5522 write; its clipboard does not hold exactly that text")
+    }
     const read = decodeOsc5522ReadReply(query(osc5522ReadRequest(), OSC5522_READ_REPLY_PATTERN).raw)
     if (read.kind !== "ok" || read.text === undefined) {
       return osc5522ProbeTodo(`the OSC 5522 read gave no text back: ${read.error ?? read.reason ?? read.kind}`)
@@ -908,13 +916,15 @@ function libraryOsc5522ClipboardEffect(ctx: LibProbeSource): ProbeCallbackResult
     }
     if (plain !== text) return osc5522ProbeTodo(clipboardMismatchNote("OSC 52 read", plain))
   }
-  const expected = "OSC 5522 write is read back equal through OSC 52 and OSC 5522"
+  const expected = readsAskAPerson
+    ? "OSC 5522 write is answered and stands in the library's own clipboard"
+    : "OSC 5522 write is read back equal through OSC 52 and OSC 5522"
   return {
     pass: true,
     observation: {
       outcome: "supported",
       assertionType: "query_reply",
-      note: `${expected}; a second, different text is too`,
+      note: `${expected}; a second, different text ${readsAskAPerson ? "does" : "is"} too`,
     },
     assertions: texts.map((observed) => ({
       assertionType: "query_reply" as const,

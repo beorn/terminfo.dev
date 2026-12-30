@@ -194,6 +194,35 @@ test("a library is a Yes only when two texts come back through OSC 5522 and OSC 
   expect(read({ writeError: "ENOSYS" }).observation?.outcome).toBe("unsupported")
 })
 
+test("a library that asks a person before a read is a Yes from its own clipboard, and nothing is read", () => {
+  const read = (stored: (text: string) => string[]) => {
+    const { lib, reads } = harness()
+    const asked: string[] = []
+    const result = probe.lib!({
+      ...lib,
+      queryWithSentinelOutcome: (sequence, pattern) => {
+        asked.push(sequence)
+        return lib.queryWithSentinelOutcome!(sequence, pattern)
+      },
+      getClipboardState: () => ({
+        control: ["write-clipboard"],
+        writes: [UUID_A, UUID_B]
+          .map((uuid) => `terminfo-osc5522-${uuid}`)
+          .filter((text) => asked.some((sequence) => sequence.includes(btoa(text))))
+          .flatMap(stored)
+          .map((text) => ({ selector: "c", payload: btoa(text), text })),
+      }),
+    })
+    expect(asked.some((sequence) => sequence.includes("]52;") || sequence.includes("type=read"))).toBe(false)
+    expect(reads()).toEqual({ osc52Reads: 0, osc5522Reads: 0 })
+    return result.observation?.outcome
+  }
+  expect(read((text) => [text])).toBe("supported")
+  expect(read(() => [])).toBeUndefined()
+  expect(read(() => ["somebody else's text"])).toBeUndefined()
+  expect(read((text) => [text, text])).toBeUndefined()
+})
+
 test("without a clipboard fixture the probe still reports recognition only", async () => {
   const { ctx } = harness({ withFixture: false })
   const result = await probe.term!(ctx)
