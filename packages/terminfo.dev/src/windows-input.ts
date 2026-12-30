@@ -413,7 +413,9 @@ export function createWindowsInputMechanism(options: WindowsInputOptions): {
           `${hex(binding.topLevel)} of pid ${pid}`,
       )
     }
-    const focus = os.focusedWindow(foreground.tid)
+    // For the console, query the foreground input queue. The attached program named
+    // as the window owner may have no GUI queue. Both the PID and window must match.
+    const focus = os.focusedWindow(options.consoleWindow ? 0 : foreground.tid)
     if (!focus || focus.pid !== pid) {
       throw new WindowsInputRefused(
         focus
@@ -424,7 +426,8 @@ export function createWindowsInputMechanism(options: WindowsInputOptions): {
     const client = os.clientFrame(binding.topLevel)
     if (!client) throw new WindowsInputRefused(`the client area of ${hex(binding.topLevel)} cannot be read`)
     if (!reading) {
-      if (focus.hwnd !== binding.topLevel) throw new WindowsInputRefused("another window has console keyboard focus")
+      if (hwnd32(focus.hwnd) !== hwnd32(binding.topLevel))
+        throw new WindowsInputRefused("another window has console keyboard focus")
       return client
     }
     if (!contains(client, reading.frame)) {
@@ -507,7 +510,7 @@ export function createWindowsInputMechanism(options: WindowsInputOptions): {
   function checkWindowAt(point: { x: number; y: number }) {
     if (!options.consoleWindow) return
     checkedWindow(() => {
-      if (os.windowAt(point) !== binding.topLevel) {
+      if (hwnd32(os.windowAt(point)) !== hwnd32(binding.topLevel)) {
         throw new WindowsInputRefused(`another window covers the console at ${point.x},${point.y}`)
       }
     })

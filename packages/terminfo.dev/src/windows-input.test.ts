@@ -115,6 +115,17 @@ test("a captured console is checked again between pointer placement and click", 
   expect(posted).toHaveLength(3)
 })
 
+test("the foreground thread can report a sign-extended console handle", async () => {
+  const { options, posted, state } = consoleFixture()
+  options.consoleWindow.hwnd = state.foreground = 0x8000007bn
+  state.atPoint = 0xffffffff8000007bn
+  options.os.focusedWindow = (tid) => (tid === 0 ? { hwnd: state.atPoint, pid: options.pid } : null)
+  const { mechanism } = createWindowsInputMechanism(options)
+  await mechanism.moveTo(30, 40, { dragged: false, verifyPointer: true })
+  await mechanism.click(1)
+  expect(posted).toHaveLength(3)
+})
+
 test.each(["foreground", "focus", "ownership", "covered point"])("a console stops on lost %s", async (which) => {
   const { options, posted, state, lost } = consoleFixture()
   const { mechanism } = createWindowsInputMechanism(options)
