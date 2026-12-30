@@ -54,6 +54,7 @@ import { WEZTERM_LINUX_POINTER_IMAGE_VERSIONS, WEZTERM_LINUX_SYNC_OUTPUT_VERSION
 import { declaredAlacrittySyncOutputFlushMs } from "../alacritty-sync-output-reviewed.ts"
 
 import { SentinelFrameMoved } from "../sentinel-read.ts"
+import { readInstalledFont } from "../windows-fonts.ts"
 import {
   ANSWER_STILL_OWED,
   query,
@@ -1570,7 +1571,14 @@ async function runProbeBatchInRun(
       // named a thing the same artifact records as present. Say what the gate actually found instead.
       probeSource.clipboardFixtureRefusal = clipboardGateRefusal(clipboard, options.subject)
     }
-    if (options.subject?.os === "windows") probeSource.inputMechanism = "SendInput"
+    if (options.subject?.os === "windows") {
+      probeSource.inputMechanism = "SendInput"
+      probeSource.installedFont = async (family) => {
+        const reading = readInstalledFont(family)
+        batch.rawReplies["collector.installedFont"] = JSON.stringify({ family, ...reading })
+        return reading.installed
+      }
+    }
     if (options.subject?.os === "macos") probeSource.inputMechanism = "CGEvent"
     if (options.subject?.os === "linux") probeSource.inputMechanism = "XTEST"
     if (options.input) {
