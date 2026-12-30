@@ -87,7 +87,6 @@ export const NOT_TESTED: Readonly<Record<string, string>> = {
   "extensions.truecolor": "the background and the form with colons.",
   "input.button-event-mouse":
     "the effect in some libraries; there we only check that the library knows the mode, or that it goes on and off.",
-  "input.csi-u": "which of the two commands was needed; some terminals send this code only after xterm’s command.",
   "input.kitty-click-events": "<code>click_events=2</code>.",
   "input.urxvt-mouse":
     "columns and rows above 223, and the effect in some libraries; there we only check that the library knows the mode, or that it goes on and off.",

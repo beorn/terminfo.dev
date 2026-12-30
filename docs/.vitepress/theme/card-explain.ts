@@ -2308,7 +2308,7 @@ function untestableCauseExplanation(
     case "lib-prereq-setup-unhandled":
       return "The library doesn’t handle a command this test needs first."
     case "lib-no-child-env":
-      return "The app passes this to the programs it starts; the library starts none."
+      return "This is passed on to the programs that a terminal app starts; the library starts none."
     case "lib-no-window-pixels":
       return "A headless library has no window, so it has no pixel dimensions to report."
     case "lib-no-font-metrics":
@@ -2320,11 +2320,11 @@ function untestableCauseExplanation(
     case "lib-no-os-surface":
       return "A library has no window, so it can’t receive keys or clicks from the system."
     case "lib-no-mouse-encoder":
-      return "The library doesn’t turn clicks into codes; the app that uses it does."
+      return "The library doesn’t turn clicks into codes; that’s left to the app that uses it."
     case "lib-no-paste-encoder":
-      return "The library doesn’t turn pastes into codes; the app that uses it does."
+      return "The library doesn’t turn pastes into codes; that’s left to the app that uses it."
     case "lib-no-key-encoder":
-      return "The library has no function that turns keys into the codes of this mode; the app that uses it does that."
+      return "The library has no function that turns keys into the codes of this mode; that’s left to the app that uses it."
     case "lib-key-encoder-no-mode":
       return "The library can turn keys into codes, but its function for that has no option for this mode."
     case "lib-marks-no-end":
@@ -2332,13 +2332,12 @@ function untestableCauseExplanation(
         ? "The library keeps the marks for prompt, command and output, but not the end of a command (D) or its text (E)."
         : "The library keeps the marks for prompt, command and output, but not the end of a command (D)."
     case "lib-no-clipboard-add-on":
-      return "The library has no clipboard of its own; the app that uses it brings one."
     case "lib-no-clipboard":
-      return "The library has no clipboard of its own; the app that uses it brings one."
+      return "The library has no clipboard of its own; the app that uses it has to bring one."
     case "lib-no-sign":
       return "The library doesn’t say whether it knows this command. An app can catch the command and handle it itself."
     case "lib-empty-keypad":
-      return "The library does nothing with this command. In the Kitty app, the window handles it."
+      return "The library does nothing with this command. Its source code leaves it to the app."
     case "lib-no-default-color":
       return "The library has no theme colors until the app that uses it sets them."
     case "lib-no-viewport":
@@ -2354,7 +2353,7 @@ function untestableCauseExplanation(
     case "lib-no-history":
       return "The library keeps no lines that scroll off the top; it hands them to the app that uses it."
     case "lib-no-title-stack":
-      return "The library doesn’t remember earlier titles; the app that uses it does."
+      return "The library doesn’t remember earlier titles; that’s left to the app that uses it."
     case "lib-delegated-to-app":
       return "The library hands this command to the app that uses it, so there’s no result of its own to check."
     case "lib-wasm-omits-reply":
@@ -6428,7 +6427,7 @@ const PASSING_REPLIES: Readonly<Record<string, readonly [code: string, from: str
   "input.kitty-click-events": ["ESC [<0;31;11M", "Kitty"],
   "input.pixel-mouse": ["ESC [<0;397;300M", "Kitty"],
   "input.urxvt-mouse": ["ESC [ 32;31;13 M", "Kitty"],
-  "input.x10-mouse": ["ESC [ M ?+", "Ghostty"],
+  "input.x10-mouse": ["ESC [ M SP ? +", "Ghostty"],
   "input.xtest-click": ["ESC [<0;31;13M", "Kitty"],
   "input.xtest-wheel": ["ESC [<64;31;13M", "Kitty"],
   "modes.mouse-all": ["ESC [<35;30;11M", "Kitty"],
@@ -8259,18 +8258,6 @@ function placeIsRight(
   return undefined
 }
 
-/** One old mouse report's bytes. The page holds a byte that isn't UTF-8 as U+FFFD. */
-const mouseBytes = (report: string): string =>
-  `ESC [ M ${[...report]
-    .map((char) =>
-      char === " "
-        ? "SP"
-        : char.charCodeAt(0) >= 0x80 && char !== "\ufffd"
-          ? [...new TextEncoder().encode(char)].map((byte) => `0x${byte.toString(16).toUpperCase()}`).join(" ")
-          : char,
-    )
-    .join(" ")}`
-
 /** The click read while mode 1005 is on: the test's last click comes with the mode off, as a comparison. */
 function utf8ClickShowsItsBytes(model: CardModel, featureId: string, events: readonly TraceEvent[]): CardModel {
   if (featureId !== "modes.utf8-mouse-1005" || !model.received?.code?.startsWith("ESC [ M")) return model
@@ -8278,7 +8265,7 @@ function utf8ClickShowsItsBytes(model: CardModel, featureId: string, events: rea
   const click = events.find((event, i) => i > on && on >= 0 && event.match?.[0]?.startsWith("\x1b[M"))?.match?.[0]
   const report = click === undefined ? undefined : /^\x1b\[M([^\x1b]{3})/u.exec(click)?.[1]
   if (report === undefined) return model
-  const code = mouseBytes(report)
+  const code = formatControlBytes(`\x1b[M${report}`)
   const column = report.charCodeAt(1) - 32
   const codeNote = report.includes("\ufffd")
     ? "The column isn’t valid UTF-8"
