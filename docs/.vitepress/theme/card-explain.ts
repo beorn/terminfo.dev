@@ -9411,7 +9411,7 @@ export function runSentence(
   const who = side === "lib" ? "The library" : side === "mux" ? "The multiplexer" : "The terminal"
   const { code, fullCode, codeNote, differs, ...plain } = model.expected ?? { words: "" }
   const kept = { ...(code ? { code } : {}), ...(fullCode ? { fullCode } : {}), ...(codeNote ? { codeNote } : {}) }
-  const { value, ...seen } = model.received
+  const { value, codeMuted, ...seen } = model.received
   const own = tone === "ok" ? row.yes : typeof row.no === "function" ? row.no(seen.words) : row.no
   const said = (own ?? seen.words).replace("{who}", who)
   return {
@@ -9431,7 +9431,8 @@ export function runSentence(
     received: {
       ...seen,
       ...(value !== undefined && row.value !== false ? { value } : {}),
-      ...(row.receivedCode ? { code: row.receivedCode } : {}),
+      // A row that names the bytes that came replaces "nothing" (Zellij's keypad, #34529).
+      ...(row.receivedCode ? { code: row.receivedCode } : codeMuted ? { codeMuted } : {}),
       words: said,
     },
     verdict: { tone, text: `${said}.` },
