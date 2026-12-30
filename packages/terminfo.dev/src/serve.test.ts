@@ -3147,6 +3147,9 @@ describe("private finite daemon startup", () => {
       { arm: "windowsHosted", app: "alacritty", route: "pixels", retained: true, pid: false },
       { arm: "windowsHosted", app: "windows-terminal", route: "pixels", retained: true, pid: true },
       { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true },
+      { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true, input: "traced" },
+      { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true, input: "traced-silent" },
+      { arm: "windowsHosted", app: "alacritty", route: "pixels", retained: true, pid: true, input: "traced" },
       { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true, input: "covered" },
       { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true, input: "detached" },
       { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true, input: "vt-off" },
@@ -3236,6 +3239,20 @@ describe("private finite daemon startup", () => {
       else process.env.TERMINFO_ANIMATION_EFFECTS_FOUND = String(!still)
       const animationEffects = { ...(!stuck && { found: !still }), measured: !stuck, caretBlinkMs }
       const vtDrift = process.env.FIXTURE_INPUT === "vt-drift"
+      // A command nothing can read back: the console's own trace is looked at, and no other app's.
+      const traced = process.env.FIXTURE_INPUT.startsWith("traced")
+      const traceSilent = process.env.FIXTURE_INPUT === "traced-silent"
+      const traceLooks = []
+      if (traced) {
+        const trace = await import("./packages/terminfo.dev/src/windows-console-trace.ts")
+        mock.module("./packages/terminfo.dev/src/windows-console-trace.ts", () => ({ ...trace,
+          lookAtConsoleTrace: async ({ send, readTitle, ...look }) => {
+            traceLooks.push(look)
+            await send("traced-output")
+            return { note: "fixture", title: await readTitle() }
+          },
+        }))
+      }
       let driftPath
       const consoleClicks = process.env.FIXTURE_INPUT === "clicks"
       const consoleScroll = process.env.FIXTURE_INPUT === "scroll"
@@ -3352,6 +3369,10 @@ describe("private finite daemon startup", () => {
         withRawMode: async callback => callback(), drainStdin: async () => { drains++ },
         queryOutcome: async () => ({ reason: "reply", match: ["\\x1b[1;1R", "1", "1"], raw: "\\x1b[1;1R", rawBase64: "" }),
         queryWithSentinelOutcome: async (sequence, pattern) => {
+          if (sequence.startsWith("traced-output")) {
+            const raw = traceSilent ? "" : "\\x1b[1;1R"
+            return { raw, rawBase64: Buffer.from(raw).toString("base64"), match: pattern.exec(raw), reason: raw ? "match" : "timeout" }
+          }
           const raw = sequence === "\\x1b[18t" ? "\\x1b[8;24;80t"
             : sequence === "\\x1b[16t" ? "\\x1b[6;17;8t"
             : sequence === "\\x1b[14t" ? "\\x1b[4;408;640t"
@@ -3658,7 +3679,7 @@ describe("private finite daemon startup", () => {
                 : { flag: "--run", value: launchRunId } },
               tty: "/dev/ttys004", intendedVersion: "1.4.0"
             } })
-          : collectProbeRun({ ids: refusedNames ?? [consoleClipboard ? "extensions.clipboard-paste" : consoleScroll || otherBuild ? "scrollback.total-lines" : consoleClicks || vtOff ? "input.xtest-click" : blink ? "sgr.blink" : consoleKeys ? "input.xtest-key" : "device.xtversion"] })
+          : collectProbeRun({ ids: traced ? ["extensions.osc133-a", "device.xtversion"] : refusedNames ?? [consoleClipboard ? "extensions.clipboard-paste" : consoleScroll || otherBuild ? "scrollback.total-lines" : consoleClicks || vtOff ? "input.xtest-click" : blink ? "sgr.blink" : consoleKeys ? "input.xtest-key" : "device.xtversion"] })
       if (vtDrift) {
         await assert.rejects(collect(), /VT input changed/)
         assert.equal(modeReads, 2)
@@ -3707,6 +3728,16 @@ describe("private finite daemon startup", () => {
         assert.match(run.rawReplies["collector.inputInstall"], /VT input is off/)
       }
       if (blink) assert.deepEqual(JSON.parse(run.rawReplies["collector.consoleInputMode"]), { start: 520, end: 520, animationEffects })
+      if (traced && app === "conhost") {
+        assert.equal(traceLooks.length, 1)
+        assert.deepEqual(traceLooks[0].ids, ["extensions.osc133-a"])
+        assert.equal(traceLooks[0].nonce, run.runId)
+        assert.ok(traceLooks[0].file.endsWith("/capture/" + run.runId + ".console-trace"))
+        assert.equal(JSON.parse(run.rawReplies["collector.consoleTrace"]).note, traceSilent ? "Error: the console did not answer after the traced commands" : "fixture")
+      } else {
+        assert.deepEqual(traceLooks, [])
+        assert.equal(run.rawReplies["collector.consoleTrace"], undefined)
+      }
       if (arm === "process") await assert.rejects(nativeTitle(), /no installed capture owner/)
       if (app === "terminal-app" && retained && arm !== "process") {
         assert.match(run.rawReplies["collector.windowDisposal"], arm === "darwinHosted" ? /pending the hosted workflow's/ : /pending launcher/)

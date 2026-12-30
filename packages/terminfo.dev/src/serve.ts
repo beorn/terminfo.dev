@@ -2557,6 +2557,26 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
               // row is handed an adapter that can only throw: every probe takes its own no-capture branch,
               // names the refusal in its row, and the suite completes (28785). Only a timeout aborts.
               if (preflightPixelCapture) await preflightPixelCapture()
+              const { lookAtConsoleTrace, TRACED_COMMANDS } = await import("./windows-console-trace.ts")
+              const traced = selectedIds.filter((id) => Object.hasOwn(TRACED_COMMANDS, id))
+              // Only the hosted receipt names this app id, so no machine that stays is ever traced.
+              if (options.ids && traced.length > 0 && ownedTerminal?.hostedAppId === "conhost") {
+                const { readTitle } = ownedTerminal
+                // The look decides no result, so what goes wrong in it is recorded and the tests still run.
+                const look = await lookAtConsoleTrace({
+                  file: probeDraftPath(captureRunId).replace(/\.draft\.json$/, ".console-trace"),
+                  nonce: captureRunId,
+                  ids: traced,
+                  readTitle: async () => readTitle?.(),
+                  // The console answers in order, so a reply says that it has read everything before the question.
+                  send: async (output) => {
+                    const reply = await queryWithSentinelOutcome(`${output}\x1b[6n`, /\x1b\[\d+;\d+R/, 2000)
+                    if (!reply.match) throw new Error("the console did not answer after the traced commands")
+                  },
+                }).catch((error: unknown) => ({ note: String(error) }))
+                draft.rawReplies["collector.consoleTrace"] = JSON.stringify(look)
+                checkpoint()
+              }
               const sessionBus = terminal.os === "linux" ? readSessionBus() : undefined
               const fontVersion =
                 declarationVersion ?? declaredAppVersion(measuredTerminal.version, process.env.TERMINFO_TARGET_VERSION)
