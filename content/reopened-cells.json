@@ -2181,6 +2181,96 @@
           "assertionIndex": 189
         }
       ]
+    },
+    {
+      "kind": "lib",
+      "id": "xtermjs",
+      "os": "linux",
+      "featureId": "device.decrqss",
+      "graded": "supported",
+      "reason": "xterm.js always gives the same answer for the text style, also with bold on. Our test asked without setting a style first",
+      "reopenedOn": "2026-12-30",
+      "ruling": "@cto 2026-12-30 08:27 PST (ec4d8bf0-ef23-46e3-b093-e0852e0b1fe1), issue 34529; requested by @cpo/term (5f26eea7-ed15-4d0f-ad94-1186ea056666)",
+      "evidence": "xterm.js 6.0.0 InputHandler.ts 3430: \"FIXME: report real SGR settings instead of 0m\"; tried with bold, red and underline on",
+      "exit": {
+        "kind": "remeasured",
+        "suiteIds": [
+          "7d22c8ab616d",
+          "3273725818a8",
+          "9da5eafbde2d",
+          "d51e84f09228",
+          "d8263c417943",
+          "58c0d9b8f628",
+          "4b01b0117e18"
+        ]
+      },
+      "witnesses": [
+        {
+          "runId": "39b01d82-a1be-408c-bd71-cd2f8c47a25e",
+          "assertionIndex": 168
+        },
+        {
+          "runId": "c54192d4-3f9c-4b81-91ae-aa19196f8390",
+          "assertionIndex": 165
+        },
+        {
+          "runId": "027373de-e1b1-4e5b-b6e8-446efb943b1f",
+          "assertionIndex": 165
+        },
+        {
+          "runId": "0cf2ede2-dd41-4d6f-8f3a-c34c29e65ae0",
+          "assertionIndex": 177
+        },
+        {
+          "runId": "0238006e-0632-4415-b03e-e2761c035599",
+          "assertionIndex": 176
+        },
+        {
+          "runId": "3b98a09c-b8ff-4bfd-8ad6-ebe919a37306",
+          "assertionIndex": 174
+        },
+        {
+          "runId": "5224bdc2-4351-4663-9ad2-75444302848d",
+          "assertionIndex": 165
+        }
+      ]
+    },
+    {
+      "kind": "lib",
+      "id": "wezterm",
+      "os": "linux",
+      "featureId": "reset.method",
+      "graded": "supported",
+      "reason": "This library has no reset function of its own. Our own code sent the reset command, ESC c, in its place",
+      "reopenedOn": "2026-12-30",
+      "ruling": "@cto 2026-12-30 08:27 PST (ec4d8bf0-ef23-46e3-b093-e0852e0b1fe1), issue 34529; requested by @cpo/term (5f26eea7-ed15-4d0f-ad94-1186ea056666)",
+      "evidence": "tattoy-wezterm-term 0.1.0-fork.5 has no public reset; Termless packages/wezterm/native/src/lib.rs 710 sends ESC c",
+      "exit": {
+        "kind": "remeasured",
+        "suiteIds": ["7d22c8ab616d", "9da5eafbde2d", "d51e84f09228", "d8263c417943", "7c14a210ba78"]
+      },
+      "witnesses": [
+        {
+          "runId": "e7471e34-c444-4375-a455-d70a69109596",
+          "assertionIndex": 231
+        },
+        {
+          "runId": "1c695478-8857-4c98-bdb3-97fe2eadc556",
+          "assertionIndex": 229
+        },
+        {
+          "runId": "59405a2f-08b0-4132-a5dd-5650bb9d56d8",
+          "assertionIndex": 223
+        },
+        {
+          "runId": "5602b03f-535a-45f4-becf-91a0961cff52",
+          "assertionIndex": 223
+        },
+        {
+          "runId": "13d0ae95-3484-4ade-b9a0-045583a8941b",
+          "assertionIndex": 221
+        }
+      ]
     }
   ]
 }

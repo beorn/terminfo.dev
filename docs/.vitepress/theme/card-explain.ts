@@ -6466,6 +6466,10 @@ const OPEN_REPLY = /…|<[a-z0-9]+>|row;col|\d\|\d/
  */
 function showRealReply(model: CardModel, input: BuildCardInput): CardModel {
   const { expected, received } = model
+  // The test asks for one setting after the other; the refusals before the answer are not what we expected (#34529).
+  const named = (received?.fullCode ?? received?.code ?? "").match(/ESC P ?1 ?\$ ?r .*? ESC \\/g)?.at(-1)
+  if (input.featureId === "device.decrqss" && input.status === "supported" && !expected?.code && received && named)
+    return { ...model, received: { words: received.words, code: named } }
   const open = expected?.fullCode ?? expected?.code ?? ""
   const eitherKey = input.featureId === "modes.alt-scroll-1007" && input.assertionType === "input_bytes"
   if (!expected || (!OPEN_REPLY.test(open) && !eitherKey)) return model
