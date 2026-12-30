@@ -532,6 +532,13 @@ const ADAPTER_SOURCE_SUCCESSORS: readonly AdapterUpdates[] = [
       "packages/wezterm/native/src/lib.rs": "266a071740cf68ee46a6a3070fbcb7389fb908fd",
     },
   },
+  // Termless 5382c87d: Kitty's own window code answers OSC 7501.
+  {
+    kitty0152: {
+      "packages/kitty/src/backend.ts": "43e56f69e3f103a1860be89c11d9608b082906cf",
+      "packages/kitty/build/bridge.py": "acb2676d90dad3116aa986c688761616f8354bed",
+    },
+  },
 ]
 
 export function auditedAdapterSources(
