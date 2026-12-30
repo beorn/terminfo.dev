@@ -8,6 +8,7 @@
 
 import {
   ALL_PROBES as PROBE_DEFS,
+  HOSTED_PAGE_ROUTES,
   resolveProbeIds,
   recordExecutedProbe,
   colourSiblingSeparation,
@@ -1120,6 +1121,10 @@ async function runProbeBatchInRun(
   // Any answered position question clears the streak: that answer is what "the view came back" looks like in the trace.
   let unansweredWheelDownPresses = 0
   let wheelDownStall: string | undefined
+  // Cursor must prove its own binding with the accumulation row's single
+  // Page Up, numbered reference and return before any other viewport test.
+  const cursorKeys =
+    (options.ownedTerminal?.viewportKeys?.route ?? options.viewportScroll?.route) === HOSTED_PAGE_ROUTES.cursor
   for (const probe of selected) {
     // 34753: a closed client stops the batch here, before another row touches the terminal. The
     // AbortError travels to collectProbeRun's cancelled path, which records the draft loudly.
@@ -1129,7 +1134,25 @@ async function runProbeBatchInRun(
     // page was read after the press that brought the view back — so the finalizer below turns that grade into "No
     // result yet" with this count in its reason.
     let wheelDownUnansweredHere = 0
-    const stopReason = sizeLeftBehind ?? wheelDownStall
+    let stopReason = sizeLeftBehind ?? wheelDownStall
+    if (
+      !stopReason &&
+      cursorKeys &&
+      probe.id !== "scrollback.accumulate" &&
+      viewportRouteApplies(HOSTED_PAGE_ROUTES.cursor, probe.id)
+    ) {
+      const control = batch.results.find((row) => row.featureId === "scrollback.accumulate")
+      const witnessed = batch.assertions.some(
+        (assertion) =>
+          assertion.featureId === "scrollback.accumulate" &&
+          assertion.kind === "positive" &&
+          assertion.assertionType === "screenshot" &&
+          assertion.observed.includes(JSON.stringify(HOSTED_PAGE_ROUTES.cursor)),
+      )
+      if (control?.status !== "supported" || !witnessed) {
+        stopReason = `Cursor Page Up did not prove a scroll and return first. ${control?.reason ?? "No accumulation control was run."}`
+      }
+    }
     if (stopReason) {
       const pending = batch.results.find((result) => result.featureId === probe.id)
       if (!pending) throw new Error(`Native size stop ${probe.id} is outside initialized catalogue`)

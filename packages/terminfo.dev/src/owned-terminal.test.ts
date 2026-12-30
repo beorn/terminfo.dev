@@ -13,6 +13,7 @@ import {
 } from "@terminfo/probe-defs"
 import {
   createOwnedTerminal,
+  hostedViewportKeys,
   gatedPrivateWrite,
   linuxViewportKeys,
   viewportKeyInput,
@@ -189,6 +190,46 @@ test.each([
   expect(linuxViewportKeys({ ...subject, multiplexed: true })).toBeUndefined()
   expect(linuxViewportKeys({ ...subject, runId: "another" })).toBeUndefined()
   expect(linuxViewportKeys({ ...subject, targetVersion: targetVersion + "-other" })).toBeUndefined()
+})
+
+test.each([
+  ["cursor", "3.35.4", "cmd+Home", "cmd+End"],
+  ["com.microsoft.VSCode", "1.151.0", "cmd+Home", "cmd+End"],
+  ["iterm2", "3.7.10", "Home", "End"],
+])("uses %s's own hosted viewport keys only on its measured build", (hostedAppId, targetVersion, top, bottom) => {
+  const runId = "e".repeat(32)
+  const subject = {
+    hostedAppId,
+    targetVersion,
+    platform: "darwin",
+    runId,
+    expectedLaunchRunId: runId,
+    multiplexed: false,
+  }
+  const viewport = hostedViewportKeys(subject)!.viewportKeys
+  expect(viewport.keys).toEqual({ pageUp: "Page_Up", pageDown: "Page_Down", top, bottom })
+  expect(viewport.route).toContain(targetVersion)
+  for (const id of [
+    "scrollback.accumulate",
+    "scrollback.total-lines",
+    "scrollback.alt-screen",
+    "scrollback.viewport-hold-output",
+    "erase.screen.scrollback",
+    "extensions.osc720-scroll-up",
+  ]) {
+    expect(viewportRouteApplies(viewport.route, id)).toBe(true)
+  }
+  expect(viewportRouteApplies(viewport.route, "sgr.bold")).toBe(false)
+  const fixture = { injectKey: async () => {} }
+  expect(viewportKeyInput(viewport.route, fixture)).not.toBe(fixture)
+  for (const change of [
+    { platform: "linux" },
+    { multiplexed: true },
+    { runId: "other" },
+    { targetVersion: targetVersion + ".1" },
+  ]) {
+    expect(hostedViewportKeys({ ...subject, ...change })).toBeUndefined()
+  }
 })
 
 test("a viewport shortcut delivered to the inner program is drained and rejected", async () => {

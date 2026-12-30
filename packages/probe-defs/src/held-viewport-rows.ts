@@ -39,6 +39,20 @@ export const ALACRITTY_0_17_VIEWPORT_ROUTE =
 export const XTERM_411_VIEWPORT_ROUTE =
   "xterm container launch viewport keys (XTerm*VT100.Translations #override Shift<Key>Home/End)"
 
+export const HOSTED_PAGE_ROUTES = {
+  vscode: "hosted VS Code 1.151.0 Page_Up/Page_Down and cmd+Home/End, keys-only CGEvent",
+  cursor: "hosted Cursor 3.35.4 Page_Up/Page_Down and cmd+Home/End, keys-only CGEvent",
+  iterm2: "hosted iTerm2 3.7.10 Page_Up/Page_Down/Home/End, keys-only CGEvent",
+} as const
+
+export function monitoredViewportKey(route: string): boolean {
+  return (
+    route === LINUX_KITTY_HOLD_ROUTE ||
+    route === LINUX_WEZTERM_HOLD_ROUTE ||
+    Object.values(HOSTED_PAGE_ROUTES).some((candidate) => candidate === route)
+  )
+}
+
 /** Linux Alacritty 0.17.0's own default bindings, pressed through the container's XTEST adapter (34278). */
 export const LINUX_ALACRITTY_0_17_VIEWPORT_ROUTE =
   "linux alacritty 0.17.0 default bindings (shift+Page_Up/Page_Down/Home/End), XTEST"
@@ -66,6 +80,7 @@ export const LINUX_WEZTERM_HOLD_ROUTE = "linux wezterm 0-unstable-2026-12-10 Shi
  * name merely resembles these, stays TODO.
  */
 const ENDPOINT_BOUND_ROUTES: ReadonlySet<string> = new Set([
+  ...Object.values(HOSTED_PAGE_ROUTES),
   ALACRITTY_0_17_VIEWPORT_ROUTE,
   XTERM_411_VIEWPORT_ROUTE,
   LINUX_ALACRITTY_0_17_VIEWPORT_ROUTE,
@@ -279,11 +294,7 @@ async function heldRow(
     // Listening for a leaked key is itself a TTY operation. Complete it before
     // the two raw crops and bind the hold to this reader's original bottom.
     const read: ReadHeldViewport = async (hold, name, bottom) => {
-      if (
-        hold === "already-held" ||
-        (reader.route !== LINUX_KITTY_HOLD_ROUTE && reader.route !== LINUX_WEZTERM_HOLD_ROUTE)
-      )
-        return reader.read(hold, name, bottom)
+      if (hold === "already-held" || !monitoredViewportKey(reader.route)) return reader.read(hold, name, bottom)
       const route = ctx.viewportScroll
       if (!route?.returnToBottom || !route.adoptHold) {
         return {
@@ -537,8 +548,7 @@ export function heldViewportHoldOutput(ctx: TermProbeSource, reader: Reader): Pr
     reader.route !== LINUX_ALACRITTY_0_17_VIEWPORT_ROUTE &&
     reader.route !== XTERM_411_VIEWPORT_ROUTE &&
     reader.route !== LINUX_GHOSTTY_1_4_VIEWPORT_ROUTE &&
-    reader.route !== LINUX_KITTY_HOLD_ROUTE &&
-    reader.route !== LINUX_WEZTERM_HOLD_ROUTE
+    !monitoredViewportKey(reader.route)
   ) {
     return Promise.resolve(
       todo(`viewport output hold has no qualified Linux route: ${reader.route}`, {
