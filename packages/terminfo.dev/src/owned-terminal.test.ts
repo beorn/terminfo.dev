@@ -410,64 +410,76 @@ test("Linux Ghostty needs its own 1.4.0 launch with the overlay scrollbar hidden
   )
 })
 
-test("a hosted Mac run refuses the receipt of another launch", async () => {
-  const identity = {
-    machineIdSha256: "1a".repeat(32),
-    productUuidSha256: "2b".repeat(32),
-    bootIdSha256: "3c".repeat(32),
-  }
-  const receipt = {
-    schemaVersion: 1,
-    kind: "github-hosted-runner",
-    runId: "b".repeat(32),
-    collectedAt: "2026-12-30T19:57:09Z",
-    job: {
-      repository: "beorn/terminfo.dev",
-      workflow: "macos-measurement",
-      workflowRef: "beorn/terminfo.dev/.github/workflows/macos-measurement.yml@refs/heads/main",
-      githubRunId: "52827137470",
-      githubRunAttempt: "1",
-      job: "measure-macos",
-      jobId: "163527284986",
-    },
-    runner: {
-      environment: "github-hosted",
-      name: "GitHub Actions 1",
-      os: "macOS",
-      arch: "ARM64",
-      imageOS: "macos26",
-      imageVersion: "20261215.0569.1",
-      trackingId: "github_df9c885b-be27-441b-804c-a80836280279",
-    },
-    vm: { identityAtJobStart: identity, identityAtCollection: identity },
-    appLaunch: {
-      bundlePath: "/Applications/iTerm.app",
-      cfBundleShortVersionString: "3.7.10",
-      cfBundleVersion: "3.7.10",
-      executablePath: "/Applications/iTerm.app/Contents/MacOS/iTerm2",
-      executableSha256: "4a".repeat(32),
-      sourceArtifact: { path: "/Users/runner/work/_temp/iterm2.zip", sha256: "5b".repeat(32) },
-    },
-  }
-  const directory = mkdtempSync(join(tmpdir(), "terminfo-hosted-receipt-"))
-  const platform = vi.spyOn(process, "platform", "get").mockReturnValue("darwin")
-  try {
-    const receiptPath = join(directory, "host-measured.json")
-    writeFileSync(receiptPath, JSON.stringify(receipt))
-    const run = "c".repeat(32)
-    await expect(
-      createOwnedTerminal({
+test.each([
+  ["iTerm2", "/Applications/iTerm.app/Contents/MacOS/iTerm2", true, "refused"],
+  ["Cursor without its launch marker", "/Applications/Grok Build.app/Contents/MacOS/Cursor", false, "refused"],
+  ["Cursor", "/Applications/Grok Build.app/Contents/MacOS/Cursor", true, "taken"],
+  ["VS Code", "/Applications/Visual Studio Code.app/Contents/MacOS/Code", true, "taken"],
+] as const)(
+  "a hosted Mac run whose launch has another id than the receipt: %s",
+  async (_app, path, marked, outcome) => {
+    const identity = {
+      machineIdSha256: "1a".repeat(32),
+      productUuidSha256: "2b".repeat(32),
+      bootIdSha256: "3c".repeat(32),
+    }
+    const receipt = {
+      schemaVersion: 1,
+      kind: "github-hosted-runner",
+      runId: "b".repeat(32),
+      collectedAt: "2026-12-30T19:57:09Z",
+      job: {
+        repository: "beorn/terminfo.dev",
+        workflow: "macos-measurement",
+        workflowRef: "beorn/terminfo.dev/.github/workflows/macos-measurement.yml@refs/heads/main",
+        githubRunId: "52827137470",
+        githubRunAttempt: "1",
+        job: "measure-macos",
+        jobId: "163527284986",
+      },
+      runner: {
+        environment: "github-hosted",
+        name: "GitHub Actions 1",
+        os: "macOS",
+        arch: "ARM64",
+        imageOS: "macos26",
+        imageVersion: "20261215.0569.1",
+        trackingId: "github_df9c885b-be27-441b-804c-a80836280279",
+      },
+      vm: { identityAtJobStart: identity, identityAtCollection: identity },
+      appLaunch: {
+        bundlePath: path.slice(0, path.indexOf("/Contents")),
+        cfBundleShortVersionString: "3.7.10",
+        cfBundleVersion: "3.7.10",
+        executablePath: path,
+        executableSha256: "4a".repeat(32),
+        sourceArtifact: { path: "/Users/runner/work/_temp/iterm2.zip", sha256: "5b".repeat(32) },
+      },
+    }
+    const directory = mkdtempSync(join(tmpdir(), "terminfo-hosted-receipt-"))
+    const platform = vi.spyOn(process, "platform", "get").mockReturnValue("darwin")
+    try {
+      const receiptPath = join(directory, "host-measured.json")
+      writeFileSync(receiptPath, JSON.stringify(receipt))
+      const run = "c".repeat(32)
+      if (marked) vi.stubEnv("TERMINFO_TERM_FEATURES_LAUNCH", run)
+      const attempt = createOwnedTerminal({
         captureRunId: run,
         out: process.stdout,
         expectedLaunchRunId: run,
         darwinHosted: { receiptPath },
-      }),
-    ).rejects.toThrow(`Hosted Darwin receipt run id ${receipt.runId} differs from this launch ${run}`)
-  } finally {
-    platform.mockRestore()
-    rmSync(directory, { recursive: true, force: true })
-  }
-})
+      })
+      const refusal = `Hosted Darwin receipt run id ${receipt.runId} differs from this launch ${run}`
+      // A taken receipt still ends this call: the test's own output is no terminal.
+      if (outcome === "refused") await expect(attempt).rejects.toThrow(refusal)
+      else await expect(attempt).rejects.not.toThrow(refusal)
+    } finally {
+      vi.unstubAllEnvs()
+      platform.mockRestore()
+      rmSync(directory, { recursive: true, force: true })
+    }
+  },
+)
 
 test("a hosted Mac app counts only when its full path is the receipt's", () => {
   const code = "/Applications/Visual Studio Code.app/Contents/MacOS/Code"

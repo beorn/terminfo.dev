@@ -9,6 +9,7 @@
  * @testonly none
  */
 import { describe, expect, test } from "vitest"
+import { ADAPTER_SOURCE_AUDITS } from "./helpers.ts"
 import { ALL_PROBES, isDeclaredUntestable } from "./index.ts"
 import { inertLibProbeSource } from "./testing/group-harness.ts"
 import type { HeadlessRuntimeIdentity, LibProbeSource, UnhandledSequence } from "./types.ts"
@@ -74,6 +75,18 @@ const identities = {
     ...run1249,
     loadedBinary: { ...run1249.loadedBinary, sha256: otherBinary },
     provenance: { ...run1249.provenance, sha256: otherBinary },
+  },
+  // Two builds of upstream's 0.51.1 archive differ only in their library paths (8fc6912d and 829be5c7).
+  "kitty 0.51.1 with other binary bytes than its first run": {
+    ...run1249,
+    engineVersion: "0.51.1",
+    loadedBinary: { ...run1249.loadedBinary, sha256: otherBinary },
+    provenance: {
+      ...run1249.provenance,
+      sha256: otherBinary,
+      sourceCommit: "1dadc7931b7ccfa1b05d2fbe044e1c094e766862",
+    },
+    adapterSources: Object.entries(ADAPTER_SOURCE_AUDITS.kitty0152).map(([path, blobOid]) => ({ path, blobOid })),
   },
 } as const
 const refused = {

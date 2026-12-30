@@ -21,6 +21,7 @@ import {
   renderedWidthFailure,
   graphemeModeQualifier,
   measureUnderGraphemeMode,
+  triedUnderGraphemeMode,
   columnsWord,
   type GraphemeAttempt,
 } from "./helpers.ts"
@@ -1804,7 +1805,7 @@ export const textProbes: ProbeDefinition[] = [
           oneCell: true,
           unicodeVersionSwitch: true,
         }),
-      async (ctx) => {
+      triedUnderGraphemeMode(async (ctx) => {
         const refusal = tooSmall(ctx, 1, 3)
         if (refusal) return refusal
         const decoding = await utf8DecodingRefusal(ctx, "text.wide.emoji-vs16")
@@ -2056,7 +2057,7 @@ export const textProbes: ProbeDefinition[] = [
             },
           ],
         }
-      },
+      }),
     ),
     termNeedsGeometry: true,
   },
@@ -2065,7 +2066,7 @@ export const textProbes: ProbeDefinition[] = [
     ...probe(
       "text.wide.emoji-zwj",
       (ctx) => emojiWidthResult(ctx, { sample: "\u{1F468}\u200D\u{1F469}\u200D\u{1F467}", maxColumns: 6 }),
-      async (ctx) => {
+      triedUnderGraphemeMode(async (ctx) => {
         const refusal = tooSmall(ctx, 1, 4)
         if (refusal) return refusal
         const decoding = await utf8DecodingRefusal(ctx, "text.wide.emoji-zwj")
@@ -2113,7 +2114,7 @@ export const textProbes: ProbeDefinition[] = [
             },
           ],
         }
-      },
+      }),
     ),
     termNeedsGeometry: true,
   },

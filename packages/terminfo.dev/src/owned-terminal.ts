@@ -2095,10 +2095,14 @@ export async function createOwnedTerminal(options: {
     if (!executablePath) {
       throw new Error("Hosted Darwin github-hosted-runner receipt names no appLaunch executable")
     }
-    if (receipt.runId !== expectedLaunchRunId) {
+    hostedApp = hostedDarwinAppFromExecutablePath(executablePath)
+    // The editors' launcher gives each launch an id of its own, with the launch marker beside it.
+    const editorLaunch =
+      (hostedApp.id === "cursor" || hostedApp.id === "com.microsoft.VSCode") &&
+      process.env.TERMINFO_TERM_FEATURES_LAUNCH === expectedLaunchRunId
+    if (receipt.runId !== expectedLaunchRunId && !editorLaunch) {
       throw new Error(`Hosted Darwin receipt run id ${receipt.runId} differs from this launch ${expectedLaunchRunId}`)
     }
-    hostedApp = hostedDarwinAppFromExecutablePath(executablePath)
     hostedAppExecutablePath = executablePath
     binding = darwinHostedOutput(out)
     const ancestry = readProcessAncestry(process.pid, undefined, true)

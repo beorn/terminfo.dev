@@ -13,7 +13,7 @@ import {
 import { OSC720_SCROLL_UP, heldOsc720, heldViewportReader } from "./held-viewport-rows.ts"
 import { warpPromptMarkAppResult, type WarpMarkKind } from "./warp-prompt-marks.ts"
 import { createHash } from "node:crypto"
-import { frameDigests } from "./types.ts"
+import { frameDigests, OTHER_WINDOW_OPENED } from "./types.ts"
 import { withAppSemanticObservation } from "./app-semantic-state.ts"
 import { programResumeProbes } from "./program-resume.ts"
 import { programStatusProbes } from "./program-status.ts"
@@ -103,6 +103,7 @@ import {
   type StackReading,
   heldViewportReadTodo,
   NO_INPUT_ROUTE,
+  keyMissesWindow,
 } from "./helpers.ts"
 import { XTERM_NO_CLIPBOARD } from "./library-app-rows.ts"
 import { measureAlternateReflow } from "./modes.ts"
@@ -6739,8 +6740,8 @@ const QUESTION_WAIT_MS = 1000
 
 /**
  * Pictures of the empty screen around a clipboard query, for an app whose own answer to a silent read is written down
- * nowhere. A question inside the window changes the picture; one in a window of its own makes the picture step refuse,
- * because it finds two windows. The returned step says whether nothing appeared, with the frames.
+ * nowhere. A question inside the window changes the picture; one in a window of its own makes the picture step refuse.
+ * The returned step says whether nothing appeared, with the frames, or which window did.
  */
 async function pictureBeforeQuestion(ctx: TermProbeSource, id: string) {
   const read = collectorRegionRead(ctx)
@@ -6755,6 +6756,7 @@ async function pictureBeforeQuestion(ctx: TermProbeSource, id: string) {
       role,
       label: `${id}: ${label}`,
       region,
+      noOtherWindow: true,
       ...(measured.geometry && { pixelGeometry: measured.geometry }),
     })
   const pair = await captureStabilityPair(
@@ -6768,7 +6770,13 @@ async function pictureBeforeQuestion(ctx: TermProbeSource, id: string) {
     await new Promise<void>((resolve) => {
       setTimeout(resolve, QUESTION_WAIT_MS)
     })
-    const after = await picture("target", "after the clipboard query")
+    let after: Awaited<ReturnType<typeof picture>>
+    try {
+      after = await picture("target", "after the clipboard query")
+    } catch (error) {
+      if (error instanceof Error && error.message.startsWith(OTHER_WINDOW_OPENED)) return { opened: error.message }
+      throw error
+    }
     return {
       unchanged: after.regionDigest !== undefined && after.regionDigest === pair.second.regionDigest,
       before: pair.second.regionDigest,
@@ -7080,6 +7088,15 @@ async function liveClipboardProbe(
               observed: `${readsAfterWrite ? "write=observed; " : ""}control=answered; osc52=none${profileNote ? ` (${profileNote})` : ""}`,
             },
           ],
+        }
+      }
+      if (pictures?.opened !== undefined) {
+        const reason = `${pictures.opened}. If that is its question, a person decides; nothing here pressed anything.`
+        return {
+          pass: false,
+          response: outcome.raw,
+          note: reason,
+          tests: [{ id: "criterion", status: "probe-todo", reason }],
         }
       }
       if (posture === undefined && pictures?.unchanged) {
@@ -9116,6 +9133,12 @@ const extensionDefinitions: ProbeDefinition[] = [
             "Independent SGR reference in the row's own image colour, same rectangle",
           )
           const virtualMessage = virtualPlacement.match?.[2]
+          const refused = virtualPlacement.reason === "reply" && virtualMessage !== undefined && virtualMessage !== "OK"
+          const unfocused = refused
+            ? "no key was needed after the refusal"
+            : ctx.mux || ctx.insideMultiplexer
+              ? "a multiplexer stands between the test and the window"
+              : ((await keyMissesWindow(ctx)) ?? null)
           const captureDecision = decideKittyPlaceholders({
             withImage: [withImageFirst.regionDigest, withImageSecond.regionDigest],
             withoutImage: withoutImage.regionDigest,
@@ -9130,16 +9153,15 @@ const extensionDefinitions: ProbeDefinition[] = [
               cellsWithImage === undefined || cellsWithoutImage === undefined
                 ? null
                 : [cellsWithImage, cellsWithoutImage],
-            refusal:
-              virtualPlacement.reason === "reply" && virtualMessage && virtualMessage !== "OK"
-                ? virtualMessage
-                : undefined,
+            refusal: refused ? virtualMessage : undefined,
+            unfocused,
           })
           const note = `${captureDecision.note}; observed replies: virtual placement: ${virtualPlacement.reason}, raw ${JSON.stringify(virtualPlacement.raw)}`
           const assertionType =
-            captureDecision.outcome === "unsupported" ? ("query_reply" as const) : ("screenshot" as const)
+            captureDecision.outcome === "unsupported" && refused ? ("query_reply" as const) : ("screenshot" as const)
           const observed = JSON.stringify({
             id,
+            unfocused,
             region: KITTY_REGION,
             guardRegion: KITTY_GUARD_REGION,
             placeholderId,
@@ -9187,7 +9209,7 @@ const extensionDefinitions: ProbeDefinition[] = [
                       assertionType,
                       kind: captureDecision.outcome === "supported" ? ("positive" as const) : ("negative" as const),
                       expected:
-                        "The placeholder rectangle differs from the same characters with the image deleted, is pixel-identical to an ordinary placement of the same opaque image over the same cells, and the identical layout guard beside it did not move; the ordinary placement matches an independent SGR-painted reference that differs from blank. A negative requires an exact virtual-placement refusal and equal with/without-image pixels",
+                        "The placeholder rectangle differs from the same characters with the image deleted, is pixel-identical to an ordinary placement of the same opaque image over the same cells, and the identical layout guard beside it did not move; the ordinary placement matches an independent SGR-painted reference that differs from blank. A negative requires equal with/without-image pixels, and an exact virtual-placement refusal or a key that reached the window after the pictures",
                       observed,
                       note: `decided by ${captureDecision.decidedBy}`,
                     },
