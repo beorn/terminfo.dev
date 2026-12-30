@@ -109,6 +109,7 @@ import {
 } from "./darwin-input.ts"
 import {
   createOwnedTerminal,
+  viewportKeyInput,
   parseProcessOwnerAssertion,
   parseTerminalAppOwner,
   RETIRED_OWNED_APP_REFUSAL,
@@ -2064,7 +2065,9 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
         if (viewportKeys) {
           viewportScroll = viewportScrollRoute(
             viewportKeys,
-            input === undefined ? { refusal: "the Linux input adapter was not installed for this run" } : { input },
+            input === undefined
+              ? { refusal: "the Linux input adapter was not installed for this run" }
+              : { input: viewportKeyInput(viewportKeys.route, input) },
           )
         }
       } else if (kind === "terminalApp") {

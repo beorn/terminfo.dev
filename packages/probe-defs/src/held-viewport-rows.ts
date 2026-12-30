@@ -55,6 +55,11 @@ export const GHOSTTY_1_4_VIEWPORT_ROUTE =
 export const LINUX_GHOSTTY_1_4_VIEWPORT_ROUTE =
   "linux ghostty 1.4.0 default bindings (shift+Page_Up/Page_Down/Home/End), XTEST"
 
+// These two routes take one page up and verify the return by its pixels. Neither
+// qualifies an endpoint for the line-count or history-clearing probes.
+export const LINUX_KITTY_HOLD_ROUTE = "linux kitty 0.51.1 Ctrl+Shift+PageUp and Ctrl+Shift+End, XTEST"
+export const LINUX_WEZTERM_HOLD_ROUTE = "linux wezterm 0-unstable-2026-12-10 Shift+PageUp and Shift+PageDown, XTEST"
+
 /**
  * The routes whose endpoint behaviour is bound, by exact identity (@cto 1154; the two Linux routes @cto a6ed9b08,
  * 34278; the two Ghostty routes @cto f584ccea, #37249). An endpoint claim on any other route, including one whose
@@ -497,7 +502,9 @@ export function heldViewportHoldOutput(ctx: TermProbeSource, reader: Reader): Pr
   if (
     reader.route !== LINUX_ALACRITTY_0_17_VIEWPORT_ROUTE &&
     reader.route !== XTERM_411_VIEWPORT_ROUTE &&
-    reader.route !== LINUX_GHOSTTY_1_4_VIEWPORT_ROUTE
+    reader.route !== LINUX_GHOSTTY_1_4_VIEWPORT_ROUTE &&
+    reader.route !== LINUX_KITTY_HOLD_ROUTE &&
+    reader.route !== LINUX_WEZTERM_HOLD_ROUTE
   ) {
     return Promise.resolve(
       todo(`viewport output hold has no qualified Linux route: ${reader.route}`, {
@@ -545,7 +552,11 @@ export function heldViewportHoldOutput(ctx: TermProbeSource, reader: Reader): Pr
 
         // Qualification paints a reference: rebuild the exact seed before the actual trigger.
         fixture.rebuild(seed)
-        await route.press("pageUp")
+        try {
+          await route.press("pageUp")
+        } catch (cause) {
+          return missing(`${phase}: Page Up failed: ${cause instanceof Error ? cause.message : String(cause)}`)
+        }
         const before = await reader.reference(`${phase}: actual held view before output`)
         if (before.status !== "reference") {
           return missing(`${phase}: pre-output hold ${before.reason}: ${before.detail}`)

@@ -9,11 +9,14 @@ import {
   ALACRITTY_0_17_VIEWPORT_ROUTE,
   LINUX_ALACRITTY_0_17_VIEWPORT_ROUTE,
   LINUX_GHOSTTY_1_4_VIEWPORT_ROUTE,
+  LINUX_WEZTERM_HOLD_ROUTE,
 } from "@terminfo/probe-defs"
 import {
   createOwnedTerminal,
   gatedPrivateWrite,
   linuxViewportKeys,
+  viewportKeyInput,
+  viewportRouteApplies,
   parseProcessOwnerAssertion,
   parseTerminalAppOwner,
 } from "./owned-terminal.ts"
@@ -168,6 +171,39 @@ test("the process owner claim accepts Rex as Rex Server's session plus Rex.app's
       "Invalid process owner assertion",
     )
   }
+})
+
+test.each([
+  ["kitty", "0.51.1", "ctrl+shift+Page_Up", "ctrl+shift+End"],
+  ["wezterm", "0-unstable-2026-12-10", "shift+Page_Up", "shift+Page_Down"],
+])("limits %s's Linux keys to the held-output test on the owned build", (appId, targetVersion, up, bottom) => {
+  const runId = "e".repeat(32)
+  const subject = { appId, targetVersion, platform: "linux", runId, expectedLaunchRunId: runId, multiplexed: false }
+  const viewport = linuxViewportKeys(subject)?.viewportKeys
+  expect(viewport?.keys.pageUp).toBe(up)
+  expect(viewport?.keys.bottom).toBe(bottom)
+  expect(viewportRouteApplies(viewport!.route, "scrollback.viewport-hold-output")).toBe(true)
+  for (const id of ["scrollback.accumulate", "erase.screen.scrollback", "extensions.osc720-scroll-up"]) {
+    expect(viewportRouteApplies(viewport!.route, id)).toBe(false)
+  }
+  expect(linuxViewportKeys({ ...subject, multiplexed: true })).toBeUndefined()
+  expect(linuxViewportKeys({ ...subject, runId: "another" })).toBeUndefined()
+  expect(linuxViewportKeys({ ...subject, targetVersion: targetVersion + "-other" })).toBeUndefined()
+})
+
+test("a viewport shortcut delivered to the inner program is drained and rejected", async () => {
+  const before = process.stdin.listenerCount("data")
+  const keys = viewportKeyInput(LINUX_WEZTERM_HOLD_ROUTE, {
+    async injectKey(key) {
+      if (key === "shift+Page_Up") {
+        process.stdin.emit("data", Buffer.from("\x1b["))
+        setTimeout(() => process.stdin.emit("data", Buffer.from("5;2~")), 5)
+      }
+    },
+  })
+  await expect(keys.injectKey("shift+Page_Up")).rejects.toThrow(/6 bytes/)
+  await expect(keys.injectKey("shift+Page_Down")).resolves.toBeUndefined()
+  expect(process.stdin.listenerCount("data")).toBe(before)
 })
 
 // @failure The Linux viewport route is claimed for any xterm run, or for an unreviewed build, or while a multiplexer
