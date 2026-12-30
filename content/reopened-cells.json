@@ -3044,6 +3044,52 @@
           "assertionIndex": 244
         }
       ]
+    },
+    {
+      "kind": "term",
+      "id": "iterm2",
+      "os": "macos",
+      "featureId": "extensions.osc5522-clipboard",
+      "graded": "unsupported",
+      "reason": "iTerm2 only told us that this mode is always off, and it says so for every mode it doesn’t know. We didn’t try to copy anything; it gets tested again",
+      "reopenedOn": "2026-12-30",
+      "ruling": "@cto 2026-12-30 (fad1ba94), issue 34529; found by @dev/53 (79677abf)",
+      "evidence": "the only ground was the answer 'permanently reset' (DECRPM 4)",
+      "exit": {
+        "kind": "remeasured",
+        "suiteIds": [
+          "352fbdbf4221",
+          "5260356400bb",
+          "5767b76d3aeb",
+          "60f6b7e1fa06",
+          "6675bf7ac873",
+          "7c7b609d47fa",
+          "8533e1c9630b",
+          "8c4bbc38ab81",
+          "9b0f2f201b11",
+          "b16dfe7de564",
+          "bcb324529aa8",
+          "c160394125b9",
+          "c3d8b241efc7",
+          "d01c157a0e69",
+          "e6f1956d69b6",
+          "eddeab8ab928"
+        ]
+      },
+      "witnesses": [
+        {
+          "runId": "823c87e6c97fc60ea4fa2e547d244189",
+          "assertionIndex": 18
+        },
+        {
+          "runId": "ba314701f23289dcd29363ebb71e5566",
+          "assertionIndex": 18
+        },
+        {
+          "runId": "d153d57f0240394ad6e6c3a6632fd0e9",
+          "assertionIndex": 21
+        }
+      ]
     }
   ],
   "unmeasured": [
