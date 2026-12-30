@@ -72,6 +72,41 @@ export function popoverVerticalPlacement(input: {
   return { top, flipped, maxHeight: viewH - 12 - top }
 }
 
+/** Where a result card stands, in viewport px: its top, and the line it may grow down to. */
+export interface CardPlace {
+  readonly top: number
+  readonly floor: number
+}
+
+/**
+ * Places a result card beside, under or over its badge (operator, 41150; #34529). It is placed once, when it opens, and
+ * again only when the reader unfolds something in it or resizes the window: what arrives later goes below what already
+ * stands, down to the floor, and scrolls inside from there.
+ */
+export function cardPlacement(input: {
+  readonly anchorTop: number
+  readonly anchorBottom: number
+  readonly beside: boolean
+  readonly height: number
+  readonly viewportHeight: number
+  readonly standing?: CardPlace
+}): CardPlace {
+  const bottom = input.viewportHeight - 8
+  const below = input.anchorBottom + 8
+  const above = input.anchorTop - 8
+  if (!input.standing && !input.beside && below + input.height > bottom && above - input.height >= 8)
+    return { top: above - input.height, floor: above }
+  const floor = input.standing?.floor ?? bottom
+  const preferred = input.standing?.top ?? (input.beside ? input.anchorTop : below)
+  return { top: Math.max(8, Math.min(preferred, floor - input.height)), floor }
+}
+
+/** A card over its badge keeps its height: one that arrives shorter would leave a gap between the two. */
+export function cardPlaceStyle(place: CardPlace, viewportHeight: number): Record<string, string> {
+  const room = `${place.floor - place.top}px`
+  return { top: `${place.top}px`, maxHeight: room, ...(place.floor < viewportHeight - 8 ? { minHeight: room } : {}) }
+}
+
 export type DetailPaneSide = "right" | "left" | "below"
 
 /**
@@ -97,7 +132,8 @@ export function detailPaneSide(input: {
  * Vertical placement of the cascading result pane, in px from the hover card's top (#37631, #38757). The pane opens
  * beside the hovered row and moves up only as far as its whole frame needs to fit the viewport; it is never taller
  * than the viewport less its margins, so a longer card scrolls inside it instead of painting past its frame. The seam arrow
- * keeps pointing at the row's centre. `paneHeight` is the pane's rendered height (0 before it renders).
+ * keeps pointing at the row's centre. `paneHeight` is the pane's rendered height (0 before it renders). With
+ * `standingTop` the pane stays where it stands, and what arrives later scrolls inside it.
  */
 export function detailPanePlacement(input: {
   readonly popTop: number
@@ -106,16 +142,20 @@ export function detailPanePlacement(input: {
   readonly rowHeight: number
   readonly paneHeight: number
   readonly viewportHeight: number
+  readonly standingTop?: number
   readonly margin?: number
 }): { top: number; notchTop: number; maxHeight: number } {
   const margin = input.margin ?? 12
-  const maxHeight = input.viewportHeight - 2 * margin
-  const height = Math.min(input.paneHeight || maxHeight, maxHeight)
+  const whole = input.viewportHeight - 2 * margin
+  const height = Math.min(input.paneHeight || whole, whole)
   const rowOffset = input.rowTop - input.popTop
   const besideRow = Math.max(0, Math.min(rowOffset - 10, Math.max(0, input.popHeight - 160)))
-  const top = Math.round(
-    Math.max(margin - input.popTop, Math.min(besideRow, input.viewportHeight - margin - height - input.popTop)),
-  )
+  const top =
+    input.standingTop ??
+    Math.round(
+      Math.max(margin - input.popTop, Math.min(besideRow, input.viewportHeight - margin - height - input.popTop)),
+    )
+  const maxHeight = Math.min(whole, input.viewportHeight - margin - input.popTop - top)
   const notchTop = Math.round(Math.max(16, Math.min(rowOffset + input.rowHeight / 2 - top, height - 16)))
   return { top, notchTop, maxHeight }
 }

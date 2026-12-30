@@ -507,7 +507,7 @@
 }
 /* Room for the card that is still on its way, so what stands below it has no need to move. */
 .rc-waiting {
-  min-height: 280px;
+  min-height: 400px;
 }
 .result-evidence__preview--card {
   display: block;

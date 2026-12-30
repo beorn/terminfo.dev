@@ -48,7 +48,15 @@ import {
   whoLineParts,
 } from "./card-explain"
 import { proveRedCard } from "./card-proof"
-import { clearActivePopover, HOVER_CLOSE_GRACE_MS, HOVER_OPEN_DELAY_MS, registerActivePopover } from "./bar-layout"
+import {
+  cardPlacement,
+  cardPlaceStyle,
+  type CardPlace,
+  clearActivePopover,
+  HOVER_CLOSE_GRACE_MS,
+  HOVER_OPEN_DELAY_MS,
+  registerActivePopover,
+} from "./bar-layout"
 import { isMeasuredSoon } from "./row-facts"
 import { screenBackground, type ScreenBackground } from "./screen-background"
 import { fitCodeLayout, type CodeNeed, type CodeSize, type CodeFit } from "./code-fit"
@@ -956,12 +964,11 @@ function containerBounds(): { left: number; right: number } {
   return { left: 8, right: window.innerWidth - 8 }
 }
 
-let placedTop: number | undefined
+let standing: CardPlace | undefined
 
 function positionPreview(): void {
   if (!previewVisible.value || !trigger.value || !preview.value) return
   const box = trigger.value.getBoundingClientRect()
-  const height = preview.value.getBoundingClientRect().height
   const bounds = containerBounds()
   const width = Math.min(PREVIEW_WIDTH, bounds.right - bounds.left)
   // Beside the badge where it fits, so the badges above and below stay in reach; under or over it otherwise.
@@ -972,36 +979,30 @@ function positionPreview(): void {
         ? box.left - 8 - width
         : undefined
   const left = beside ?? Math.max(bounds.left, Math.min(box.left, bounds.right - width))
-  const below = box.bottom + 8
-  const above = box.top - height - 8
-  const isAbove = beside === undefined && below + height > window.innerHeight - 8
-  const preferred = beside !== undefined ? box.top : isAbove ? above : below
-  // Once it stands it stays: only a card that no longer fits the window moves up.
-  const top = Math.max(8, Math.min(placedTop ?? preferred, window.innerHeight - height - 8))
-  // Above its badge it also keeps its height: a card that arrives shorter would leave a gap between the two.
-  if (placedTop === undefined && isAbove) previewPosition.value = { ...previewPosition.value, minHeight: `${height}px` }
-  placedTop = top
-  previewPosition.value = { ...previewPosition.value, left: `${left}px`, top: `${top}px`, width: `${width}px` }
+  standing = cardPlacement({
+    anchorTop: box.top,
+    anchorBottom: box.bottom,
+    beside: beside !== undefined,
+    height: preview.value.getBoundingClientRect().height,
+    viewportHeight: window.innerHeight,
+    standing,
+  })
+  previewPosition.value = { left: `${left}px`, width: `${width}px`, ...cardPlaceStyle(standing, window.innerHeight) }
 }
 
-watch(preview, (box, _old, onCleanup) => {
-  if (!box || typeof ResizeObserver === "undefined") return
-  const observer = new ResizeObserver(() => positionPreview())
-  observer.observe(box)
-  onCleanup(() => observer.disconnect())
-})
-
 function replacePreview(): void {
-  placedTop = undefined
+  standing = undefined
   repositionPreview()
 }
 
+/** Measured at its full height first, then placed. */
 function repositionPreview(): void {
   keepPreview()
   if (!previewVisible.value || !trigger.value) return
   const bounds = containerBounds()
+  const { left, top } = previewPosition.value
   previewPosition.value = {
-    ...previewPosition.value,
+    ...(left && top ? { left, top } : {}),
     width: `${Math.min(PREVIEW_WIDTH, bounds.right - bounds.left)}px`,
   }
   void nextTick(positionPreview)
@@ -1024,14 +1025,12 @@ function showPreview(pin = false): void {
   registerActivePopover(hidePreview)
   if (pin) previewPinned.value = true
   previewVisible.value = true
-  placedTop = undefined
-  const bounds = containerBounds()
-  previewPosition.value = { width: `${Math.min(PREVIEW_WIDTH, bounds.right - bounds.left)}px` }
+  previewPosition.value = {}
   document.addEventListener("pointerdown", outsidePreview)
   document.addEventListener("keydown", onDocKeydown)
   document.addEventListener("terminfo:close-previews", hidePreview)
   window.addEventListener("resize", replacePreview)
-  repositionPreview()
+  replacePreview()
 }
 
 function previewFocusables(): HTMLElement[] {

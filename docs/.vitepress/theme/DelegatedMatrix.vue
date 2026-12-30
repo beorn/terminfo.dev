@@ -1,7 +1,15 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, useId } from "vue"
 import type { PublicContextSummary, PublicRunMetadata } from "../../data/public-results"
-import { clearActivePopover, HOVER_CLOSE_GRACE_MS, HOVER_OPEN_DELAY_MS, registerActivePopover } from "./bar-layout"
+import {
+  cardPlacement,
+  cardPlaceStyle,
+  type CardPlace,
+  clearActivePopover,
+  HOVER_CLOSE_GRACE_MS,
+  HOVER_OPEN_DELAY_MS,
+  registerActivePopover,
+} from "./bar-layout"
 import type { MatrixCellValue } from "./matrix-cells"
 import ResultEvidenceCell from "./ResultEvidenceCell.vue"
 import { fetchAhead, traceOf } from "./trace-documents"
@@ -32,7 +40,6 @@ let activeTrigger: HTMLButtonElement | null = null
 let pendingTrigger: HTMLButtonElement | null = null
 let openTimer: ReturnType<typeof setTimeout> | undefined
 let hideTimer: ReturnType<typeof setTimeout> | undefined
-let resizeObserver: ResizeObserver | null = null
 let suppressFocusReopen = false
 
 const activeKey = computed(() => (active.value ? `${active.value.featureId}::${active.value.backendName}` : ""))
@@ -78,58 +85,41 @@ function containerBounds(trigger: HTMLButtonElement): { left: number; right: num
   return { left: 8, right: window.innerWidth - 8 }
 }
 
-let placedTop: number | undefined
+let standing: CardPlace | undefined
 
 function positionPreview(): void {
   if (!active.value || !activeTrigger || !preview.value) return
   const box = activeTrigger.getBoundingClientRect()
-  const height = preview.value.getBoundingClientRect().height
   const bounds = containerBounds(activeTrigger)
   const width = Math.min(540, bounds.right - bounds.left)
   const left = Math.max(bounds.left, Math.min(box.left, bounds.right - width))
-  const below = box.bottom + 8
-  const above = box.top - height - 8
-  const isAbove = below + height > window.innerHeight - 8
-  const preferred = isAbove ? above : below
-  // Once it stands it stays: only a card that no longer fits the window moves up.
-  const top = Math.max(8, Math.min(placedTop ?? preferred, window.innerHeight - height - 8))
-  // Above its badge it also keeps its height: a card that arrives shorter would leave a gap between the two.
-  if (placedTop === undefined && isAbove) previewPosition.value = { ...previewPosition.value, minHeight: `${height}px` }
-  placedTop = top
-  previewPosition.value = { ...previewPosition.value, left: `${left}px`, top: `${top}px`, width: `${width}px` }
+  standing = cardPlacement({
+    anchorTop: box.top,
+    anchorBottom: box.bottom,
+    beside: false,
+    height: preview.value.getBoundingClientRect().height,
+    viewportHeight: window.innerHeight,
+    standing,
+  })
+  previewPosition.value = { left: `${left}px`, width: `${width}px`, ...cardPlaceStyle(standing, window.innerHeight) }
 }
 
 function replacePreview(): void {
-  placedTop = undefined
+  standing = undefined
   repositionPreview()
 }
 
+/** Measured at its full height first, then placed. */
 function repositionPreview(): void {
   keepPreview()
   if (!active.value || !activeTrigger) return
   const bounds = containerBounds(activeTrigger)
+  const { left, top } = previewPosition.value
   previewPosition.value = {
-    ...previewPosition.value,
+    ...(left && top ? { left, top } : {}),
     width: `${Math.min(540, bounds.right - bounds.left)}px`,
   }
-  void nextTick(() => {
-    positionPreview()
-    attachResizeObserver()
-  })
-}
-
-function detachResizeObserver(): void {
-  resizeObserver?.disconnect()
-  resizeObserver = null
-}
-
-function attachResizeObserver(): void {
-  if (typeof ResizeObserver === "undefined" || !preview.value) return
-  if (resizeObserver) return
-  resizeObserver = new ResizeObserver(() => {
-    positionPreview()
-  })
-  resizeObserver.observe(preview.value)
+  void nextTick(positionPreview)
 }
 
 function onDocKeydown(event: KeyboardEvent): void {
@@ -169,15 +159,12 @@ function showForTrigger(trigger: HTMLButtonElement, pin: boolean): void {
   setTriggerExpanded(trigger, true)
   if (pin) previewPinned.value = true
   active.value = { ...resolved, backendName }
-  placedTop = undefined
-
-  const bounds = containerBounds(trigger)
-  previewPosition.value = { width: `${Math.min(540, bounds.right - bounds.left)}px` }
+  previewPosition.value = {}
   document.addEventListener("pointerdown", outsidePreview)
   document.addEventListener("keydown", onDocKeydown)
   document.addEventListener("terminfo:close-previews", hidePreview)
   window.addEventListener("resize", replacePreview)
-  repositionPreview()
+  replacePreview()
 }
 
 async function focusForTrigger(trigger: HTMLButtonElement): Promise<void> {
@@ -212,7 +199,6 @@ function closePreview(): void {
 function hidePreview(): void {
   cancelOpenTimer()
   keepPreview()
-  detachResizeObserver()
   if (typeof document !== "undefined") {
     document.removeEventListener("pointerdown", outsidePreview)
     document.removeEventListener("keydown", onDocKeydown)
