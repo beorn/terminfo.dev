@@ -13,6 +13,11 @@ Run the selected body against `session.context`, await it and call `finish()`.
 Changed, missing, extra or unfinished calls produce `IncompleteReplay`; catching
 that error does not make the session complete.
 
+A replay session also answers `locate(read, sent?)` with the log ids of two calls: the one
+that returned `read`, and the one that took `sent` as its first argument to cause it. An
+object is found by identity, never by its contents. The answer is `undefined` when the log
+does not settle it.
+
 The persisted format is `viprobe.call-log`, version1, with canonical keys.
 Private spike A/B artifacts are rejected. The package has no storage API or mutable log fields.
 This foundation remains part of an unfinished consumer unit; it is not an independent delivery.

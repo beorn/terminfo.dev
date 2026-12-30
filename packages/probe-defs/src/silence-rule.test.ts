@@ -8,6 +8,7 @@
  * @testonly none
  */
 import { describe, expect, test } from "vitest"
+import { DECIDED_ON } from "./deciding-calls.ts"
 import { isFencedSilence, recordExecutedProbe, sentinelNegativeResult } from "./helpers.ts"
 import { ALL_PROBES } from "./index.ts"
 import type { Observation, ProbeAssertion, ProbeCallbackResult, SilenceDeclaration, TermProbeSource } from "./types.ts"
@@ -17,8 +18,10 @@ const attempt = { scope: "probe", startedAt: "2026-11-10T22:00:00.000Z" } as con
 const DA1 = "\x1b[?62;22c"
 const NOTE = "DA1 answered at +3ms; no reply through the 250 ms window"
 
+const SENTINEL = { atMs: 3, graceMs: 250 }
+
 function fenced(): ProbeCallbackResult {
-  const result = sentinelNegativeResult(DA1, { atMs: 3, graceMs: 250 }, "Complete OSC 702 version reply")
+  const result = sentinelNegativeResult(DA1, SENTINEL, "Complete OSC 702 version reply")
   if (!result) throw new Error("sentinelNegativeResult did not mark a DA1-only read as a fenced silence")
   return result
 }
@@ -46,7 +49,13 @@ describe("a fenced silence is marked by the helper and graded once, by the row's
     })
     expect(isFencedSilence(result.observation)).toBe(true)
     expect(result.assertions).toEqual([
-      { assertionType: "query_reply", kind: "negative", expected: "Complete OSC 702 version reply", observed: NOTE },
+      {
+        assertionType: "query_reply",
+        kind: "negative",
+        expected: "Complete OSC 702 version reply",
+        observed: NOTE,
+        [DECIDED_ON]: { read: SENTINEL },
+      },
     ])
   })
 

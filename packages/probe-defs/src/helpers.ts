@@ -31,6 +31,7 @@ import type {
 import { evidenceRuntimeIdentity } from "./runtime-identity.ts"
 import { raiseRefusedCapture } from "./refused-capture.ts"
 import { CALIBRATION_SOLID_PAINT } from "./calibrated-capture-geometry.ts"
+import { DECIDED_ON, decidedOn } from "./deciding-calls.ts"
 import { sourceNow } from "./source-clock.ts"
 
 /** Translate a screen row into the absolute buffer retained by the library source. */
@@ -1010,7 +1011,12 @@ export function unhandledSequenceVerdict(
   const label = codes
     .map((code) => `${code.kind === "osc" ? "OSC" : /^[\d:;]+m$/.test(code.code) ? "SGR" : "CSI"} ${code.code}`)
     .join(", ")
-  const graded = (added: readonly UnhandledSequence[], controlFeed: string): ProbeCallbackResult | undefined => {
+  const graded = (
+    report: readonly UnhandledSequence[],
+    baseline: readonly UnhandledSequence[],
+    controlFeed: string,
+  ): ProbeCallbackResult | undefined => {
+    const added = report.slice(baseline.length)
     const matches =
       target.code !== undefined
         ? added.length > 0 && added.every((actual) => actual.kind === first.kind && actual.code === first.code)
@@ -1020,11 +1026,14 @@ export function unhandledSequenceVerdict(
             return actual !== undefined && actual.kind === code.kind && actual.code === code.code
           })
     if (!matches) return undefined
-    return parserStateResult(
-      false,
-      `${label}: the library's own report carries this exact code, with both same-run controls qualified`,
-      { evidence, unhandled: { control: controlFeed, target: target.code ?? target.codes, added } },
-      UNHANDLED_SEQUENCE_REASON,
+    return decidedOn(
+      { sent: target.feed, read: report },
+      parserStateResult(
+        false,
+        `${label}: the library's own report carries this exact code, with both same-run controls qualified`,
+        { evidence, unhandled: { control: controlFeed, target: target.code ?? target.codes, added } },
+        UNHANDLED_SEQUENCE_REASON,
+      ),
     )
   }
   if (preFed !== undefined) {
@@ -1042,7 +1051,7 @@ export function unhandledSequenceVerdict(
     feedCleanup(control.cleanup)
     if (reportFailed) return reportFailedResult()
     if (afterControl.length !== targetRead.length || !controlApplied) return undefined
-    return graded(targetRead.slice(preFed.length), control.feed)
+    return graded(targetRead, preFed, control.feed)
   }
   const before = readReport()
   if (reportFailed) return reportFailedResult()
@@ -1089,7 +1098,7 @@ export function unhandledSequenceVerdict(
     }
   })()
   if (reportFailed) return reportFailedResult()
-  return graded(afterTarget.slice(qualifying.baseline.length), qualifying.feed)
+  return graded(afterTarget, qualifying.baseline, qualifying.feed)
 }
 
 /**
@@ -2114,6 +2123,7 @@ export function sgrProbe(
       const targetInput = sequence + "X"
       ctx.feed(targetInput)
       const cell = ctx.getCell(0, 0)
+      const fromCell = (result: ProbeCallbackResult) => decidedOn({ sent: targetInput, read: cell }, result)
       if (cell.char === "X") {
         const noObservable = noObservableWhen?.(cell)
         if (noObservable) {
@@ -2138,7 +2148,7 @@ export function sgrProbe(
         const state = { ...cell, control, input: { target: targetInput, control: controlInput } }
         // A positive effect witnesses its own reader. A negative needs the same-run control,
         // and a nullable attribute is missing readback even when the control works (#32318).
-        if (measured) return parserStateResult(true, `${id}: attribute applied to the rendered X cell`, state)
+        if (measured) return fromCell(parserStateResult(true, `${id}: attribute applied to the rendered X cell`, state))
         if (check(cell) === null) {
           const field = id === "sgr.faint" ? "dim" : id.slice("sgr.".length)
           const prerequisite =
@@ -2219,11 +2229,13 @@ export function sgrProbe(
               styleControl.char === "D" &&
               styleControl.underline === false
             ) {
-              return parserStateResult(
-                false,
-                `${id}: the colon form left X plain with a qualified single underline control`,
-                styleState,
-                `${ctx.backendName}: ordinary SGR 4 sets the public underline flag; this colon form leaves it off and the cell has no style field`,
+              return fromCell(
+                parserStateResult(
+                  false,
+                  `${id}: the colon form left X plain with a qualified single underline control`,
+                  styleState,
+                  `${ctx.backendName}: ordinary SGR 4 sets the public underline flag; this colon form leaves it off and the cell has no style field`,
+                ),
               )
             }
             return notTestedResult(
@@ -2233,28 +2245,34 @@ export function sgrProbe(
               styleState,
             )
           }
-          return parserStateResult(
-            false,
-            `${id}: attribute applied to the rendered X cell with qualified single and ${style} underline style readers`,
-            styleState,
+          return fromCell(
+            parserStateResult(
+              false,
+              `${id}: attribute applied to the rendered X cell with qualified single and ${style} underline style readers`,
+              styleState,
+            ),
           )
         }
-        return parserStateResult(
-          false,
-          `${id}: attribute applied to the rendered X cell with a qualified bold reader`,
-          state,
+        return fromCell(
+          parserStateResult(
+            false,
+            `${id}: attribute applied to the rendered X cell with a qualified bold reader`,
+            state,
+          ),
         )
       }
-      return parserStateResult(
-        measured ? true : null,
-        `${id}: attribute applied to the rendered X cell`,
-        cell,
-        cell.char !== "X"
-          ? "No rendered X cell to evaluate"
-          : measured || sourceReviewReason !== undefined
-            ? undefined
-            : "Cell readback cannot distinguish unsupported styling from unreported attributes or collapsed styles, so it cannot decide a negative",
-        cell.char === "X" && !measured ? sourceReviewReason : undefined,
+      return fromCell(
+        parserStateResult(
+          measured ? true : null,
+          `${id}: attribute applied to the rendered X cell`,
+          cell,
+          cell.char !== "X"
+            ? "No rendered X cell to evaluate"
+            : measured || sourceReviewReason !== undefined
+              ? undefined
+              : "Cell readback cannot distinguish unsupported styling from unreported attributes or collapsed styles, so it cannot decide a negative",
+          cell.char === "X" && !measured ? sourceReviewReason : undefined,
+        ),
       )
     },
     async term(ctx) {
@@ -2405,10 +2423,13 @@ export function cursorProbe(
       }
       ctx.feed(move)
       const final = ctx.getCursor()
-      return parserStateResult(
-        final.x === expected.col && final.y === expected.row,
-        `cursor row=${expected.row}, col=${expected.col} (0-based) after ${JSON.stringify(move)}`,
-        { origin, setup: setupPosition, final },
+      return decidedOn(
+        { sent: move, read: final },
+        parserStateResult(
+          final.x === expected.col && final.y === expected.row,
+          `cursor row=${expected.row}, col=${expected.col} (0-based) after ${JSON.stringify(move)}`,
+          { origin, setup: setupPosition, final },
+        ),
       )
     },
     async term(ctx) {
@@ -2490,6 +2511,7 @@ export function cursorProbe(
             kind: pass ? "positive" : "negative",
             expected: `cursor row=${expected.row + 1}, col=${expected.col + 1} after ${JSON.stringify(move)}`,
             observed: response,
+            [DECIDED_ON]: { sent: move, read: final },
           },
         ],
       }
@@ -3416,9 +3438,11 @@ export function headlessDecrpmArm(
   return (ctx) => {
     // Retain the existing reader's same-path DA1 control where the collector has proved delivery.
     // Transport responsiveness does not replace this criterion's own DECRPM reply.
-    const capture = () =>
-      ctx.queryWithSentinelOutcome?.(`\x1b[?${modeNum}$p`, decrpmReplyPattern(modeNum)).raw ??
+    const ask = () =>
+      ctx.queryWithSentinelOutcome?.(`\x1b[?${modeNum}$p`, decrpmReplyPattern(modeNum)) ??
       ctx.feedCapture(`\x1b[?${modeNum}$p`)
+    const text = (answer: ReturnType<typeof ask>) => (typeof answer === "string" ? answer : answer.raw)
+    const capture = () => text(ask())
     if (args[2]?.requireReadback === true && modeName !== undefined) {
       // The strict overload requires a mode key; the name is display-only, never an engine selector.
       const key = modeName
@@ -3591,7 +3615,8 @@ export function headlessDecrpmArm(
     // query they do not have, and the order no longer changes the reading. Reading first still keeps the
     // context independent of how any engine treats an unknown query.
     const mode = modeName === undefined ? undefined : ctx.getMode(modeName)
-    const reply = capture()
+    const answer = ask()
+    const reply = text(answer)
     const state = modeName === undefined ? { reply } : { reply, mode }
     ctx.feed(`\x1b[?${modeNum}l`)
     const ps = decrpmPs(decrpmReplyPattern(modeNum).exec(reply)?.[1])
@@ -3603,7 +3628,7 @@ export function headlessDecrpmArm(
         "Open: our test received no usable reply to the mode query (DECRPM), and this run has no qualified control for that reply, so it cannot tell whether the mode works.",
       )
     }
-    return { ...decrpmResult(ps, modeNum), response: JSON.stringify(state) }
+    return decidedOn({ read: answer }, { ...decrpmResult(ps, modeNum), response: JSON.stringify(state) })
   }
 }
 
@@ -4372,7 +4397,8 @@ export function sentinelNegativeResult(
       ? "no reply at control; no grace wait"
       : `no reply through the ${String(sentinel.graceMs)} ms window`
   const observed = `${cpr ? "CPR brackets" : "DA1"} answered at +${String(sentinel.atMs)}ms; ${silence}`
-  return fencedSilenceResult(raw, observed, expected, observed)
+  // The query that got no answer sent itself: the sentinel's own reading is its one call.
+  return decidedOn({ read: sentinel }, fencedSilenceResult(raw, observed, expected, observed))
 }
 
 /**

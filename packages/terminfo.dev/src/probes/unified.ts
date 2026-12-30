@@ -19,6 +19,8 @@ import {
   finalizeVisualResult,
   fontLigatureMuxCoverage,
   withReplyFailureEvidence,
+  storedAssertion,
+  withDecidingCalls,
   declaredUntestableResult,
   isEditorOsc720ObserverGap,
   type ProbeResult,
@@ -2108,7 +2110,9 @@ async function runProbeBatchInRun(
         })
         const replayedValue = await callback(replaySession.context)
         replaySession.finish()
-        result = JSON.parse(JSON.stringify(replayedValue)) as ProbeCallbackResult
+        result = JSON.parse(
+          JSON.stringify(withDecidingCalls(replayedValue, replaySession.locate)),
+        ) as ProbeCallbackResult
       }
       if (result === undefined) {
         throw new Error(`No replay or harness result produced for ${probe.id}`)
@@ -2336,18 +2340,18 @@ async function runProbeBatchInRun(
             : {}),
           ...(rawReplyRef ? { rawReplyRef } : {}),
         })
-        for (const { witness, ...assertion } of result.assertions ?? []) {
-          batch.assertions.push({
-            featureId: probe.id,
-            ...assertion,
-            // A resized row is re-labelled resized-capture, so a branch's witness no longer stands for it (#33054).
-            ...(resized
-              ? { note: `${assertion.note ? `${assertion.note}; ` : ""}Geometry resized during probe` }
-              : witness === undefined
-                ? {}
-                : { witness }),
-            ...(rawReplyRef ? { rawReplyRef } : {}),
-          })
+        for (const { witness, decidingCalls, ...assertion } of result.assertions ?? []) {
+          batch.assertions.push(
+            storedAssertion(
+              probe.id,
+              // A resized row is re-labelled resized-capture, so neither a branch's witness (#33054) nor the calls that
+              // decided it (#48558) stand for it any longer.
+              resized
+                ? { ...assertion, note: `${assertion.note ? `${assertion.note}; ` : ""}Geometry resized during probe` }
+                : { ...assertion, ...(witness && { witness }), ...(decidingCalls && { decidingCalls }) },
+              rawReplyRef,
+            ),
+          )
         }
       } else if (
         result.tests?.length &&

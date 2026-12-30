@@ -42,6 +42,7 @@ import type {
 import { RESET_FAMILY_CAPTURE } from "./reset-family-capture.ts"
 import { sgrProbes } from "./sgr.ts"
 import { resetProbes } from "./reset.ts"
+import { DECIDED_ON } from "./deciding-calls.ts"
 import { initializeRunDraft, recordExecutedProbe, withReplyFailureEvidence } from "./helpers.ts"
 import { decodeCollectorDraft } from "../../run-parser/src/index.ts"
 import { readThroughSentinel } from "../../terminfo.dev/src/sentinel-read.ts"
@@ -205,6 +206,17 @@ function ownedWindow(options: {
 async function decide(fake: Fake, overrides: Partial<RegionReadback> = {}): Promise<MeasuredProbeCallbackResult> {
   const result = await captureRegionReadbackDecision(fake.ctx, "editing.delete-chars", spec(overrides), fake.read)
   if (!result?.observation) throw new Error("expected a decided result carrying an observation")
+  // #48558: a check hands over the very picture it was decided on and the exact text painted for it. Where a terminal
+  // painted nothing for a colour, that is the expected frame: the tested colour stands in its text, not in the edit's.
+  const [label, command] =
+    result.criterionBranch === "colour-no-attribute-witness"
+      ? [/: expected frame$/, overrides.expected ?? EXPECTED]
+      : [/: post-sequence target$/, overrides.edit ?? EDIT]
+  for (const { [DECIDED_ON]: compared } of result.assertions ?? []) {
+    expect(result.observation.frames?.find((frame) => frame === compared?.read)?.label).toMatch(label)
+    expect(fake.writes).toContain(compared?.sent)
+    expect(compared?.sent).toContain(command)
+  }
   return result as MeasuredProbeCallbackResult
 }
 
@@ -234,6 +246,20 @@ test("a terminal that leaves the edit in place is unsupported only because the w
   const result = await decide(fake)
   expect(result.observation.outcome).toBe("unsupported")
   expect(result.assertions?.[0]?.kind).toBe("negative")
+})
+
+test("a terminal that paints nothing for the tested colour is unsupported on the frame that holds the colour", async () => {
+  const fake = ownedWindow({
+    repaintAfterPolls: 1,
+    regionDigest: (writes) => (/expected|plain/.test(writes.join("")) ? "plain" : "seed"),
+    cropFor: () => ({ x: 0, y: 0, width: 64, height: 16 }),
+  })
+  const result = await decide(fake, {
+    noAttribute: "\x1b[1;1Hplain",
+    noAttributeNegative: { sequence: "58;2;255;0;128" },
+  })
+  expect(result.criterionBranch).toBe("colour-no-attribute-witness")
+  expect(result.assertions).toHaveLength(1)
 })
 
 test("a stale window is inconclusive by name, never unsupported: kitty answers the cursor report and never repaints", async () => {

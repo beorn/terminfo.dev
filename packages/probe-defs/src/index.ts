@@ -114,6 +114,9 @@ export type {
   AppSourceArtifact,
   DerivedSourceTreeArtifact,
   ProbeAssertion,
+  CallbackAssertion,
+  DecidedOn,
+  DecidingCalls,
   ProbeWitness,
   ColourSiblingSeparationWitness,
   ColourNoAttributeWitness,
@@ -129,6 +132,7 @@ export type {
   DarwinMuxAttachmentProof,
   RunProvenance,
 } from "./types.ts"
+export { callLogKey, DECIDED_ON, decidingCallsProblem, storedAssertion, withDecidingCalls } from "./deciding-calls.ts"
 export {
   SOURCE_NEGATIVE_REVIEW,
   SEMANTIC_PROMPT_SOURCE_REVIEW,

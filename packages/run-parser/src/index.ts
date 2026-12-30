@@ -49,6 +49,7 @@ import {
   type TextQualificationShape,
   type TextSnapshotDiagnostic,
   type TextCellsObservationFrame,
+  decidingCallsProblem,
 } from "@terminfo/probe-defs"
 import { parseObservation, parseObservationFrames, validateCurrentAssertions } from "./observations.ts"
 
@@ -1954,6 +1955,17 @@ export function parseRun(
   if (bothLists.length > 0) fail(path, `text snapshot ${bothLists[0]} is also listed as a screenshotRef`)
   const textQualification = parseTextQualification(raw.textQualification, path, textSnapshotRefs)
   const assertions = raw.assertions as ReadAssertion[]
+  const callIdsByLog = new Map<string, ReadonlySet<number>>()
+  const callIds = (key: string): ReadonlySet<number> | undefined => {
+    const log = (raw.rawReplies as Record<string, string>)[key]
+    if (log === undefined) return undefined
+    const known = callIdsByLog.get(key)
+    if (known) return known
+    const { calls } = parseJsonStrict(`${path}: ${key}`, log) as { calls: { id: number }[] }
+    const ids = new Set(calls.map(({ id }) => id))
+    callIdsByLog.set(key, ids)
+    return ids
+  }
   for (const assertion of assertions) {
     if (!object(assertion) || !catalog.has(assertion.featureId) || !["positive", "negative"].includes(assertion.kind)) {
       fail(path, "invalid assertion")
@@ -1971,7 +1983,18 @@ export function parseRun(
     if (schemaVersion === 4) {
       rejectUnknownFields(
         assertion,
-        ["featureId", "kind", "assertionType", "rawReplyRef", "expected", "observed", "action", "note", "witness"],
+        [
+          "featureId",
+          "kind",
+          "assertionType",
+          "rawReplyRef",
+          "expected",
+          "observed",
+          "action",
+          "note",
+          "witness",
+          "decidingCalls",
+        ],
         path,
         "assertion",
       )
@@ -1980,6 +2003,8 @@ export function parseRun(
     if (assertion.rawReplyRef && !Object.hasOwn(raw.rawReplies, assertion.rawReplyRef)) {
       fail(path, `missing assertion raw reply ${assertion.rawReplyRef}`)
     }
+    const problem = decidingCallsProblem(assertion, callIds)
+    if (problem !== undefined) fail(path, `${assertion.featureId}: the deciding calls ${problem}`)
   }
   if (["observations", "notTested", "ungradedDiagnostics"].some((key) => Object.hasOwn(raw, key))) {
     fail(path, "current run cannot carry displaced live dispositions")
