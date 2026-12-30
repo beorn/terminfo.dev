@@ -4480,6 +4480,15 @@ describe("classifyUntestableCause #39485 — specific causes for every untestabl
       expectedText: /^The library doesn’t turn pastes into codes; that’s left to the app that uses it\.$/,
     },
     {
+      label: "xterm.js headless: pastes marked only in a browser",
+      featureId: "extensions.clipboard-paste",
+      subjectKind: "lib",
+      rawReason:
+        "@xterm/headless 6.0.0 exports Terminal and public modes.bracketedPasteMode state; input() takes already encoded bytes and onData reports output; it has no paste or bracketed-paste encoder",
+      expectedCause: "lib-headless-package",
+      expectedText: /^The headless package leaves this to the app\. xterm\.js in a browser handles it by itself\.$/,
+    },
+    {
       label: "Kitty's key function without this mode",
       featureId: "input.modify-other-keys",
       subjectKind: "lib",
