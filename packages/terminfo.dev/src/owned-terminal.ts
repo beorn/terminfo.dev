@@ -506,6 +506,8 @@ export interface OwnedTerminal {
   readonly viewportKeys?: {
     readonly route: string
     readonly keys: Readonly<Record<ViewportStep, string>>
+    /** The key of the program's own command that empties the history, where CSI 3 J leaves it alone. */
+    readonly clearHistory?: string
     /**
      * Present when the route performs its steps itself instead of pressing keys: hosted Ghostty 1.4.0's
      * AppleScript `perform action` on the owned TTY's terminal (#37249). serve.ts then installs no key input.
@@ -747,6 +749,8 @@ export function hostedViewportKeys(subject: {
           top: "cmd+Home",
           bottom: "cmd+End",
         },
+        // Edit > Clear Scrollback Buffer.
+        ...(!editor && { clearHistory: "cmd+shift+k" }),
       },
     }
   }

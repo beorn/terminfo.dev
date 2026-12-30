@@ -96,13 +96,28 @@ export function cropRows(
   }
   const rows: string[] = []
   const stride = decoded.width * 4
+  // A window picture is clear outside a rounded corner. The columns a corner touches are left out of every row, so the
+  // last row of one picture can equal a middle row of another.
+  const alpha = (column: number, y: number) => decoded.rgba[y * stride + (rectangle.x + column) * 4 + 3]
+  // Compared with the middle: a Windows picture has no alpha at all.
+  const solid = alpha(rectangle.width >> 1, rectangle.y + (rectangle.height >> 1))
+  const clear = (column: number) => {
+    for (let y = rectangle.y; y < rectangle.y + rectangle.height; y++) {
+      if (alpha(column, y) !== solid) return true
+    }
+    return false
+  }
+  let left = 0
+  let right = rectangle.width
+  while (left < right && clear(left)) left++
+  while (right > left && clear(right - 1)) right--
   for (let row = 0; row < geometry.rows; row++) {
     const hash = createHash("sha256")
     let uniform = true
-    const first = (rectangle.y + row * geometry.cell.height) * stride + rectangle.x * 4
+    const first = (rectangle.y + row * geometry.cell.height) * stride + (rectangle.x + left) * 4
     for (let line = 0; line < geometry.cell.height; line++) {
-      const top = (rectangle.y + row * geometry.cell.height + line) * stride + rectangle.x * 4
-      const band = decoded.rgba.subarray(top, top + rectangle.width * 4)
+      const top = (rectangle.y + row * geometry.cell.height + line) * stride + (rectangle.x + left) * 4
+      const band = decoded.rgba.subarray(top, top + (right - left) * 4)
       for (let at = 0; uniform && at < band.length; at++) uniform = band[at] === decoded.rgba[first + (at % 4)]
       hash.update(band)
     }

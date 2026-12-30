@@ -776,6 +776,11 @@ export interface ViewportScroll {
    * Throws by name when asked from a row abandoned at its wall. Present wherever `returnToBottom` is.
    */
   adoptHold?(): void
+  /**
+   * Empty the history with the program's own command. Present where CSI 3 J leaves it alone: iTerm2 keeps its history
+   * until the person allows that. Posted like a step, so the caller looks at the view afterwards.
+   */
+  clearHistory?(): Promise<void>
 }
 
 /** Why a held-viewport read returned no candidate (34645). Each names the first check that failed. */
