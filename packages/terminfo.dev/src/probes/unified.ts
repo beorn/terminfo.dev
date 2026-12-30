@@ -1712,33 +1712,34 @@ async function runProbeBatchInRun(
           options.subject?.kind === "mux"
             ? qualifyOuterTerminalRecord({ record: options.colourControl?.outer, probeId: probe.id })
             : undefined
-        let terminalSideControl: { nonce: string; id: number; latencyMs: number } | undefined
-        let terminalSideControlRefusal: string | undefined
         // The control goes to the bus named in the TERMINAL's own environment, in memory, not to the
         // collector's: an explicit address overrides the environment's, so using ours would prove only that
         // the recorder's bus accepts us (peer review, @dev/8 14:30Z).
-        const terminalAddress = measured?.environment?.DBUS_SESSION_BUS_ADDRESS
-        if (measured?.environment !== undefined && terminalAddress !== undefined && terminalAddress !== "") {
+        const environment = measured?.environment
+        const terminalAddress = environment?.DBUS_SESSION_BUS_ADDRESS
+        const sendControl = async () => {
+          if (!environment || !terminalAddress) return { refusal: terminalBus.reason }
           try {
-            terminalSideControl = await sendTerminalSideControl({
+            return await sendTerminalSideControl({
               address: terminalAddress,
               recordPath: observer.receipt.recordPath,
-              environment: measured.environment,
+              environment,
               deadlineMs: 1000,
             })
           } catch (controlError) {
-            terminalSideControlRefusal = (controlError as Error).message
+            return { refusal: (controlError as Error).message }
           }
-        } else {
-          terminalSideControlRefusal = terminalBus.reason
         }
+        const opening = await sendControl()
         const result = await work({
           control: observer.control,
           recordPath: observer.receipt.recordPath,
           deadlineMs: 1000,
           terminalBus,
-          ...(terminalSideControl === undefined ? {} : { terminalSideControl }),
-          ...(terminalSideControlRefusal === undefined ? {} : { terminalSideControlRefusal }),
+          ...("refusal" in opening
+            ? { terminalSideControlRefusal: opening.refusal }
+            : { terminalSideControl: opening }),
+          closingControl: sendControl,
           ...(outerReading?.record === undefined ? {} : { outerTerminalRecord: outerReading.record }),
           ...(outerReading?.refusal === undefined ? {} : { outerTerminalRecordRefusal: outerReading.refusal }),
           profile: notificationDefaults,

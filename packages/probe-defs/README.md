@@ -292,6 +292,11 @@ open. With no answer nothing is pressed, and the result stays at PROBE TODO with
 the multiplexer itself has read the switch. Focus changes, window resizes and the viewport
 route get no question.
 
+A desktop notification can come late, and a record that has stopped is as empty as one that got nothing. So the
+notification rows ask the cursor position right after the command and count their second from the answer. After the
+wait one more control notification must reach the record. Without the answer or without that control the result stays
+at PROBE TODO, and an earlier result stands.
+
 On GitHub's rented Mac a run refuses every click, move and wheel until it has proved one. Once its text grid is
 measured, it clicks at two points far apart with mouse reports on, and each must come back as a press and a release
 in the cell it was aimed at, at most one cell off. Then, with mouse reports off, the same click and a key must bring

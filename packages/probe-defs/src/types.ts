@@ -1775,6 +1775,13 @@ export interface NotificationFixture {
   readonly terminalSideControl?: { readonly nonce: string; readonly id: number; readonly latencyMs: number }
   /** Why the terminal-side control is absent, when the run tried and failed: named, never silent. */
   readonly terminalSideControlRefusal?: string
+  /**
+   * Sends the same control once more, after the wait for the target. A recorder that stopped after its first controls
+   * writes nothing down either, so an empty record counts only when this one still arrives (#34529).
+   */
+  closingControl(): Promise<
+    { readonly nonce: string; readonly id: number; readonly latencyMs: number } | { readonly refusal: string }
+  >
   readonly profile: { readonly state: "default" | "non-default" | "unknown"; readonly reason: string }
   /**
    * The hosting terminal's own measurement of this row, named, when it reads supported (#33333 condition 3).

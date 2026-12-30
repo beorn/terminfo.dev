@@ -6438,6 +6438,14 @@ function clipboardQueryResult(
   }
 }
 
+export const NOTIFICATION_UNREAD =
+  "The terminal didn't answer the position question sent after the notification command, so nothing shows that it had read the command"
+
+/**
+ * One notification command, read back from the desktop service of this run. Silence is a No only when the terminal had
+ * read the command and the record still worked afterwards: a position question goes out behind the command and the
+ * wait starts at its answer, and one more control notification must arrive after the wait (#34529).
+ */
 async function liveNotificationProbe(ctx: TermProbeSource, selector: "9" | "99" | "777"): Promise<ProbeCallbackResult> {
   if (!ctx.withNotificationObserver) {
     const note = `No owned desktop notification observer for OSC ${selector}`
@@ -6458,6 +6466,10 @@ async function liveNotificationProbe(ctx: TermProbeSource, selector: "9" | "99" 
   let ownedWindowId: string | undefined
   let helperWindowId: string | undefined
   let focusError: string | undefined
+  let position: Awaited<ReturnType<TermProbeSource["queryCursorPosition"]>> = null
+  let closing: Awaited<ReturnType<NotificationFixtureArg["closingControl"]>> = {
+    refusal: "No control notification was sent after the wait",
+  }
   let observed: ReturnType<NotificationFixtureArg["readSince"]> = {
     entries: [],
     problems: [],
@@ -6483,6 +6495,7 @@ async function liveNotificationProbe(ctx: TermProbeSource, selector: "9" | "99" 
       focusedBefore = await readFocus?.()
       ctx.write(sequence)
       wrote = true
+      position = await ctx.queryCursorPosition()
       focusedAfter = await readFocus?.()
       const deadline = sourceNow(ctx) + deadlineMs
       for (;;) {
@@ -6493,6 +6506,8 @@ async function liveNotificationProbe(ctx: TermProbeSource, selector: "9" | "99" 
           setTimeout(resolve, Math.min(25, remaining))
         })
       }
+      closing = await fixture.closingControl()
+      observed = fixture.readSince(cursor)
     }
     if (ctx.input?.focusRoundTrip) {
       try {
@@ -6540,9 +6555,11 @@ async function liveNotificationProbe(ctx: TermProbeSource, selector: "9" | "99" 
       : []),
     ...observed.problems,
   ]
+  // Silence that shows nothing about the terminal: it hadn't read the command, or the record no longer worked.
+  const gap = position === null ? NOTIFICATION_UNREAD : "refusal" in closing ? closing.refusal : undefined
   // A parse loss makes notification rows Open even if another recorded call happens to match.
   const supported = matches.length > 0 && observed.problems.length === 0
-  const unsupported = matches.length === 0 && missing.length === 0
+  const unsupported = matches.length === 0 && missing.length === 0 && gap === undefined
   const outcome = supported ? "supported" : unsupported ? "unsupported" : "inconclusive"
   const response = JSON.stringify({
     selector,
@@ -6553,6 +6570,8 @@ async function liveNotificationProbe(ctx: TermProbeSource, selector: "9" | "99" 
     busInTerminalEnvironment: fixture.terminalBus,
     controlRecorded: fixture.control,
     terminalSideControl: fixture.terminalSideControl,
+    positionAnswer: position,
+    closingControl: closing,
     defaultProfile: fixture.profile,
     noNonceCallByDeadline: matches.length === 0,
     unfocusedAtWrite: {
@@ -6571,8 +6590,12 @@ async function liveNotificationProbe(ctx: TermProbeSource, selector: "9" | "99" 
   const note = supported
     ? `OSC ${selector} delivered the run nonce to the owned desktop service`
     : unsupported
-      ? `OSC ${selector} sent no nonce Notify within ${deadlineMs}ms on the qualified default, unfocused run`
+      ? `OSC ${selector} sent no nonce Notify within ${deadlineMs}ms after ${ctx.insideMultiplexer ? "the multiplexer" : "the terminal"} had read it, on the qualified default, unfocused run`
       : `OSC ${selector} delivery remains open: ${missing.join("; ")}`
+  // Not tested rather than invalid: this attempt says nothing against an earlier result of the same terminal.
+  if (!supported && gap !== undefined) {
+    return { pass: false, response, note: gap, tests: [{ id: "criterion", status: "probe-todo", reason: gap }] }
+  }
   if (
     !supported &&
     matches.length === 0 &&
