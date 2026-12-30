@@ -16,6 +16,7 @@ import {
   offByDefaultProblems,
   profileNoteOf,
 } from "../docs/data/off-by-default.ts"
+import { ALTSCREEN_TRUECOLOR_ON } from "../docs/data/context-supplements.ts"
 import { resultNote } from "../docs/data/row-note.ts"
 import { describeMatrixCell } from "../docs/.vitepress/theme/matrix-cells.ts"
 
@@ -213,8 +214,8 @@ describe("a red result names the setting its program ships off (#45920 item 5)",
   })
 
   it("carries the sentence the documentation prints, and the day it was read, for every entry", () => {
-    expect(OFF_BY_DEFAULT.length).toBe(84)
-    expect(new Set(OFF_BY_DEFAULT.map((one) => one.page)).size).toBe(17)
+    expect(OFF_BY_DEFAULT.length).toBe(78)
+    expect(new Set(OFF_BY_DEFAULT.map((one) => one.page)).size).toBe(16)
     for (const entry of OFF_BY_DEFAULT) {
       expect(entry.quote.trim().length, `${entry.page} ${entry.feature}`).toBeGreaterThan(0)
       expect(entry.url, `${entry.page} ${entry.feature}`).toMatch(/^https:\/\//u)
@@ -317,17 +318,10 @@ describe("a red result names the setting its program ships off (#45920 item 5)",
     expect([...pages].filter((page) => !named.has(page.replace(/^app-/, "")))).toEqual([])
   })
 
-  it("names GNU Screen's two settings, read in the documentation that 5.0.3 itself ships", () => {
-    const screen = OFF_BY_DEFAULT.filter((one) => one.page === "screen")
-    expect(screen.map((one) => one.feature)).toEqual([
-      "modes.alt-screen.enter",
-      "modes.altscreen-47",
-      "modes.altscreen-1047",
-      "scrollback.alt-screen",
-      "sgr.fg.truecolor",
-      "sgr.bg.truecolor",
-    ])
-    expect(new Set(screen.flatMap((one) => one.versions.map((v) => v.version)))).toEqual(new Set(["5.0.3"]))
+  it("leaves GNU Screen's rows to our own run with its two settings on", () => {
+    expect(ALTSCREEN_TRUECOLOR_ON.config).toHaveProperty("screen")
+    const answered = new Set<string>(ALTSCREEN_TRUECOLOR_ON.featureIds)
+    expect(OFF_BY_DEFAULT.filter((one) => one.page === "screen" && answered.has(one.feature))).toEqual([])
   })
 })
 
