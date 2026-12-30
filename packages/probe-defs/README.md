@@ -118,7 +118,8 @@ a result holds it.
 Name the reading that can turn the verdict around by itself:
 
 - A reading that can only void the test is a control. Don't name it.
-- A grid is many calls, and its last one stands for it.
+- A grid is many calls, and its last one stands for it. Of several steps, `tested: true` marks the one that
+  writes the command; without it the row names no calls.
 - A verdict that needs several separate answers names none. `decidedOn(undefined, result)`
   takes off what a shared grader handed over for one of them.
 - Where any of several readings can say no, name the first one that did.

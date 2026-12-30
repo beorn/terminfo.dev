@@ -52,9 +52,9 @@ test.each([
   expect(decidingCalls!.read - decidingCalls!.sent).toBe(row.later)
 })
 
-test("a grid test with several steps names nothing, because no step says it is the command", async () => {
-  const batch = await collectBatch(async () => createXtermBackend(), "xtermjs", [definition("charsets.dec-special")])
-  expect(batch.assertions).toMatchObject([{ kind: "positive", rawReplyRef: "charsets.dec-special" }])
+test("a grid test that writes two tested commands names nothing, because neither decides alone", async () => {
+  const batch = await collectBatch(async () => createXtermBackend(), "xtermjs", [definition("charsets.utf8")])
+  expect(batch.assertions).toMatchObject([{ kind: "positive", rawReplyRef: "charsets.utf8" }])
   expect(batch.assertions[0]).not.toHaveProperty("decidingCalls")
 })
 

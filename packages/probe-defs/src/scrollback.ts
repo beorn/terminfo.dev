@@ -376,7 +376,7 @@ export const scrollbackReadbackRows: readonly RegionReadbackRow[] = [
     region: { top: 1, left: 1 },
     seed: "\x1b[1;1HA\x1b[2;1HB\x1b[3;1HC\x1b[4;1HD\x1b[5;1HE\x1b[2;4r",
     before: [["A"], ["B"], ["C"], ["D"], ["E"]],
-    steps: [{ write: "\x1b[2;1H" }, { write: "\x1b[S" }, { write: "\x1b[r" }],
+    steps: [{ write: "\x1b[2;1H" }, { write: "\x1b[S", tested: true }, { write: "\x1b[r" }],
     after: [["A"], ["C"], ["D"], [""], ["E"]],
     controls: [
       { row: 0, col: 0, char: "A" },
@@ -396,7 +396,7 @@ export const scrollbackReadbackRows: readonly RegionReadbackRow[] = [
     region: { top: 1, left: 1 },
     seed: "\x1b[1;1HA\x1b[2;1HB\x1b[3;1HC",
     before: [["A"], ["B"], ["C"]],
-    steps: [{ write: "\x1b[H" }, { write: "\x1bM" }],
+    steps: [{ write: "\x1b[H" }, { write: "\x1bM", tested: true }],
     after: [[""], ["A"], ["B"]],
     controls: [],
     cursorRow: 6,
@@ -417,7 +417,7 @@ export const scrollbackReadbackRows: readonly RegionReadbackRow[] = [
       ["L", "I", "N", "E", "3"],
       ["", "", "", "", ""],
     ],
-    steps: [{ write: "\x1b[H" }, { write: "\x1b[T" }],
+    steps: [{ write: "\x1b[H" }, { write: "\x1b[T", tested: true }],
     after: [
       ["", "", "", "", ""],
       ["L", "I", "N", "E", "1"],
@@ -438,7 +438,7 @@ export const scrollbackReadbackRows: readonly RegionReadbackRow[] = [
     region: { top: 1, left: 1 },
     seed: "\x1b[1;1HFIXED\x1b[4;1HS\x1b[5;1HA\x1b[6;1HB\x1b[7;1HC",
     before: [["F"], [""], [""], ["S"], ["A"], ["B"], ["C"]],
-    steps: [{ write: "\x1b[5;10r" }, { write: "\x1b[10;1H" }, { write: "\n" }, { write: "\x1b[r" }],
+    steps: [{ write: "\x1b[5;10r", tested: true }, { write: "\x1b[10;1H" }, { write: "\n" }, { write: "\x1b[r" }],
     after: [["F"], [""], [""], ["S"], ["B"], ["C"], [""]],
     controls: [
       { row: 0, col: 0, char: "F" },
@@ -458,7 +458,7 @@ export const scrollbackReadbackRows: readonly RegionReadbackRow[] = [
     region: { top: 1, left: 1 },
     seed: "\x1b[1;1HFIXED\x1b[2;1HS\x1b[3;1HA\x1b[4;1HB\x1b[5;1HC",
     before: [["F"], ["S"], ["A"], ["B"], ["C"]],
-    steps: [{ write: "\x1b[3;6r" }, { write: "\x1b[6;1H" }, { write: "\n" }, { write: "\x1b[r" }],
+    steps: [{ write: "\x1b[3;6r", tested: true }, { write: "\x1b[6;1H" }, { write: "\n" }, { write: "\x1b[r" }],
     after: [["F"], ["S"], ["B"], ["C"], [""]],
     controls: [
       { row: 0, col: 0, char: "F" },
@@ -488,7 +488,7 @@ export const scrollbackReadbackRows: readonly RegionReadbackRow[] = [
           note: "the inner RI moved the cursor instead of scrolling rows 4-6: the 4;6 region is not in force, so the reset cannot be read.",
         },
       },
-      { write: "\x1b[r" },
+      { write: "\x1b[r", tested: true },
       { write: "\x1b[1;1H\x1bM" },
     ],
     after: [[""], ["A"], [""], ["B"], [""], ["C"]],

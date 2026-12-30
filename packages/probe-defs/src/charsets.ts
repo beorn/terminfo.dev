@@ -26,7 +26,7 @@ export const charsetReadbackRows: readonly RegionReadbackRow[] = [
       { write: "\x1b[1;2H", cursor: { x: 1, y: 0, note: "Target CUP did not reach DEC graphics cell" } },
       // DEC Special Graphics q paints U+2500 into the middle cell. The flanks are the seed's own
       // ASCII qs and the sequence never writes them, so they are real controls.
-      { write: "\x1b(0q\x1b(B" },
+      { write: "\x1b(0q\x1b(B", tested: true },
     ],
     after: [["q", "\u2500", "q"]],
     controls: [
@@ -74,7 +74,7 @@ export const charsetReadbackRows: readonly RegionReadbackRow[] = [
     steps: [
       { write: "\x1b[1;2H", cursor: { x: 1, y: 0, note: "Target CUP did not reach G0/G1 switching cells" } },
       // G0 l, SO-selected G1 DEC l -> U+250C, then SI-selected G0 ASCII l.
-      { write: "\x1b(B\x1b)0l\x0el\x0fl" },
+      { write: "\x1b(B\x1b)0l\x0el\x0fl", tested: true },
     ],
     after: [["A", "l", "\u250c", "l", "Z"]],
     controls: [
@@ -95,7 +95,7 @@ export const charsetReadbackRows: readonly RegionReadbackRow[] = [
     before: [["j", "k", "l", "m", "q", "x", "j"]],
     steps: [
       { write: "\x1b[1;1H", cursor: { x: 0, y: 0, note: "Target CUP did not reach line-drawing start cell" } },
-      { write: "\x1b(0jklmqx\x1b(B" },
+      { write: "\x1b(0jklmqx\x1b(B", tested: true },
     ],
     after: [["\u2518", "\u2510", "\u250c", "\u2514", "\u2500", "\u2502", "j"]],
     controls: [{ row: 0, col: 6, char: "j" }],
