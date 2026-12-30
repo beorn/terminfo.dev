@@ -433,7 +433,7 @@ test.each([
       query: async () => ["", "36", String(cols)],
       queryWithSentinel: async () => null,
       input: {
-        injectClick: async (_button: number, at: { x: number; y: number }) => {
+        injectClick: async (_button: number, at = { x: 400, y: 300 }) => {
           if (at.x >= 1012) throw new Error(`the point ${at.x} is off the screen`)
           if (sideBar && at.x >= 1000) return
           const x = Math.floor((at.x - (sideBar && !shown ? 8 : 240)) / 8) + 1

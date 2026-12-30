@@ -249,6 +249,22 @@ describe("clicks on a hosted Mac open only after this run proved one (#30723)", 
     expect(mac.reached).not.toContain("press")
   })
 
+  it("aims below macOS's question about local networks in iTerm2, with every click, drag and proof", async () => {
+    const mac = await hosted({ appName: "iterm2", drag: "whole" })
+    const fact = await mac.prove()
+    expect(fact).toContain("a click at 400,400 aimed at cell 58,22 arrived in cell 58,22")
+    expect(fact).toContain(
+      "drags proved: a press at 400,400 aimed at cell 58,22 arrived in cell 58,22; its release at 450,400",
+    )
+    await mac.input.injectClick(1)
+    await mac.input.injectDrag!(1)
+    // Point 400,300 of that window was 391,288 of the screen, so the question covers this part of the window.
+    const points = mac.reached.flatMap((verb) => /^move:(\d+),(\d+)$/.exec(verb) ?? [])
+    const under = ([, x, y]: RegExpExecArray) => +x! > 391 && +x! < 651 && +y! > 130 && +y! < 364
+    expect(mac.reached.map((verb) => /^move:(\d+),(\d+)$/.exec(verb)).filter((move) => move && under(move))).toEqual([])
+    expect(points.length).toBeGreaterThan(8)
+  })
+
   it.each([
     ["lands two rows below its target", { drawnAt: { x: 1, y: -6 } }, /aimed at cell 58,16 arrived in cell 58,19/u],
     ["never arrives", { deaf: true }, /came back as nothing/u],

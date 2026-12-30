@@ -1243,14 +1243,14 @@ export async function utf8Mouse1005(ctx: TermProbeSource): Promise<ProbeCallback
             // than only their motion arm, so the encoding must be re-asserted WITH normal tracking
             // or every later click is silently unreported (#32915 AC4, all three probe images).
             ctx.write("\x1b[?1000h\x1b[?1006h")
-            const sgrClick = (position: { x: number; y: number }) =>
+            const sgrClick = (position?: { x: number; y: number }) =>
               injected(/^\x1b\[<0;\d+;\d+M\x1b\[<0;\d+;\d+m$/, 2000, () => input.injectClick(1, position))
             // A click injected right after a resize can be dropped before the App applies the
             // mode write, and a loaded host can answer past the first read window. Retry the
             // SAME control click a bounded number of times and keep every read as evidence, so a
             // dropped click reads as harness noise instead of a terminal that cannot report it.
             const sgrPair = /^\x1b\[<0;(\d+);(\d+)M\x1b\[<0;\1;\2m$/
-            const sgrClickControl = async (position: { x: number; y: number }) => {
+            const sgrClickControl = async (position?: { x: number; y: number }) => {
               const attempts: string[] = []
               for (let attempt = 1; attempt <= 3; attempt++) {
                 const read = await sgrClick(position)
@@ -1265,8 +1265,7 @@ export async function utf8Mouse1005(ctx: TermProbeSource): Promise<ProbeCallback
               }
               return { read: { text: "", bytes: [] as number[] }, matched: null, attempts }
             }
-            const near = { x: 400, y: 300 }
-            const ordinary = await sgrClickControl(near)
+            const ordinary = await sgrClickControl()
             observed.ordinaryControl = ordinary.read
             observed.ordinaryAttempts = ordinary.attempts
             const ordinaryX = Number(ordinary.matched?.[1])
@@ -1285,7 +1284,7 @@ export async function utf8Mouse1005(ctx: TermProbeSource): Promise<ProbeCallback
               y: 120,
             }
             observed.far = far
-            const click = (at = far) =>
+            const click = (at?: { x: number; y: number }) =>
               injected(/^[\s\S]*a$/, 1000, async () => {
                 await input.injectClick(1, at)
                 await input.injectKey("a")
@@ -1304,9 +1303,9 @@ export async function utf8Mouse1005(ctx: TermProbeSource): Promise<ProbeCallback
               )
             }
             ctx.write("\x1b[?1006l\x1b[?1005h")
-            const enabled = await click()
+            const enabled = await click(far)
             ctx.write("\x1b[?1005l")
-            const reset = await click()
+            const reset = await click(far)
             const same = (actual: number[], expected: number[]) =>
               actual.length === expected.length && actual.every((byte, i) => byte === expected[i])
             const encoded = (utf8: boolean, [col, row] = [x, y]) => {
@@ -1317,9 +1316,9 @@ export async function utf8Mouse1005(ctx: TermProbeSource): Promise<ProbeCallback
             }
             // The classic Windows console sends the old form only up to column 95 and is silent past it. A click at the
             // ordinary spot then has to show that clicks are still reported, in the old form.
-            const resetNear = same(reset.bytes, [97]) ? await click(near) : undefined
+            const resetNear = same(reset.bytes, [97]) ? await click() : undefined
             ctx.write("\x1b[?1000l")
-            const trackingReset = await click()
+            const trackingReset = await click(far)
             Object.assign(observed, { enabled, reset, ...(resetNear && { resetNear }), trackingReset })
             const oldFormStopsBefore =
               resetNear !== undefined && same(resetNear.bytes, encoded(false, [ordinaryX, ordinaryY]))
@@ -1502,7 +1501,7 @@ export async function allMotion1003(ctx: TermProbeSource): Promise<ProbeCallback
         for (const x of points) await injectMove(x, y)
       })
     }
-    const readDrag = async (): Promise<{ reports?: string; error?: string }> => {
+    const readDrag = async (): Promise<{ reports?: string | undefined; error?: string }> => {
       const { injectDrag } = input
       if (!injectDrag) return { error: "this run cannot move the pointer with a button held" }
       ctx.write("\x1b[?1002h")
