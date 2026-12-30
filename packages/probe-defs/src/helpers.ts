@@ -2718,6 +2718,9 @@ async function syncOutputRenderedHold(ctx: TermProbeSource, snapshot: DecrpmPs |
     )
   }
   if (typeof restored === "string") return open(`synchronized-output restoration unproven: ${restored}`, response)
+  if (snapshot === 4 && measured.kind === "held") {
+    return open("The picture shows a hold but the terminal reports mode 2026 permanently reset", response)
+  }
   if (earlyPaintMs.length > 0) {
     if (
       earlyPaintMs.length !== 3 ||
@@ -3259,6 +3262,9 @@ async function scrollCadence(ctx: TermProbeSource, snapshot: DecrpmPs | null): P
       }
     }
     const smooth = motion.every(Boolean)
+    if (smooth && (snapshot === 4 || afterSet === 4)) {
+      return open("The pictures show smooth scrolling but the terminal reports mode 4 permanently reset")
+    }
     if (!smooth && (motion.some(Boolean) || [snapshot, afterSet].some((ps) => ps === 1 || ps === 2 || ps === 3))) {
       return open("The pictures or mode reports disagree about smooth scrolling")
     }
@@ -3349,6 +3355,14 @@ export function decrpmModeProbe(
     async term(ctx) {
       if (!verifySet) return decrpmResult(await queryDecrpm(ctx, modeNum), modeNum)
       const snapshot = await queryDecrpm(ctx, modeNum)
+      // A permanently reset reply denies the ability to enable the mode. Where there are
+      // pictures, check them too so that a contradiction can never become a verdict.
+      if (snapshot === 4 && (modeNum === 4 || modeNum === 2026)) {
+        const pictures = ctx.capture && ctx.captureKind !== "text-cells" && ctx.captureGeometry?.sentinel
+        if (!pictures || ctx.mux || ctx.insideMultiplexer || (modeNum === 2026 && !ctx.syncOutputRenderedHold)) {
+          return { ...decrpmResult(snapshot, modeNum), response: JSON.stringify({ snapshot }) }
+        }
+      }
       if (modeNum === 4) return scrollCadence(ctx, snapshot)
       if (modeNum === 2026) {
         if (snapshot === 2 && ctx.syncOutputFlushMs !== undefined) {

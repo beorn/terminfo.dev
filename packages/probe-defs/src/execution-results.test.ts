@@ -718,7 +718,6 @@ it.each([
   ["modes.color-scheme-reporting", 2031, 1],
   ["modes.decsclm", 4, 0],
   ["modes.decsclm", 4, 1],
-  ["modes.decsclm", 4, 4],
   ["reset.soft", 1, null],
   ["reset.soft", 1, 0],
 ] as const)("retains initial mode evidence for %s with Ps %s/%s", async (id, mode, ps) => {
@@ -784,8 +783,25 @@ it.each([
   expect(stored).not.toHaveProperty("replyFailureTestIds")
 })
 
+it.each(["modes.decsclm", "modes.synchronized-output"])(
+  "%s accepts a permanently reset reply without pictures, including in a multiplexer",
+  async (id) => {
+    const mode = id === "modes.decsclm" ? 4 : 2026
+    for (const insideMultiplexer of [false, true]) {
+      const callback = await modesProbes.find((item) => item.id === id)!.term!({
+        insideMultiplexer,
+        queryWithSentinel: async (_sent: string, pattern: RegExp) => pattern.exec(`\x1b[?${mode};4$y`),
+      } as unknown as TermProbeSource)
+      expect(callback.observation).toMatchObject({ outcome: "unsupported", assertionType: "query_reply" })
+      expect(callback.note).toContain("permanently reset")
+      expect(record(callback, id).status).toBe("unsupported")
+    }
+  },
+)
+
 it.each([
   ["smooth", 2, "supported"],
+  ["smooth", 4, "probe-todo"],
   ["jump", 2, "probe-todo"],
   ["jump", 0, "unsupported"],
   ["jump", 4, "unsupported"],
@@ -826,7 +842,8 @@ it.each([
     capture: async ({ role, label }) => {
       clock += behavior === "late third" && trials === 3 ? 251 : behavior === "jump at limit" ? 250 : 100
       const step =
-        behavior === "always smooth" || (smooth && (behavior === "smooth" || (behavior === "mixed" && trials === 2)))
+        (behavior === "always smooth" && label.endsWith(": scroll")) ||
+        (smooth && (behavior === "smooth" || (behavior === "mixed" && trials === 2)))
           ? Math.min(3, remaining)
           : remaining
       row -= step
@@ -845,6 +862,7 @@ it.each([
   }
   const callback = await modesProbes.find((item) => item.id === "modes.decsclm")!.term!(source as TermProbeSource)
   expect(callback.observation?.outcome ?? callback.tests?.[0]?.status).toBe(expected)
+  if (behavior === "always smooth") expect(callback.note).toContain("trial 1, mode off")
   if (expected !== "probe-todo") expect(trials).toBe(3)
   expect(smooth).toBe(false)
 })

@@ -9840,6 +9840,14 @@ describe("34961: the rendered hold runs on the collector's own probe source", ()
     },
   )
 
+  it("keeps a visible hold open when the terminal reports mode 2026 permanently reset", async () => {
+    const { source } = holdSource({ cellWidth: 10, cellHeight: 22, textWidth: 800, textHeight: 528 }, 4)
+    const result = await definition().term!(source)
+    expect(result.observation).toBeUndefined()
+    expect(result.tests?.[0]?.status).toBe("probe-todo")
+    expect(result.note).toContain("permanently reset")
+  })
+
   it("leaves early paint open when the terminal reports mode 2026 available with a flush timeout", async () => {
     const { source } = holdSource({ cellWidth: 10, cellHeight: 22, textWidth: 800, textHeight: 528 }, 2)
     source.syncOutputFlushMs = 10_000

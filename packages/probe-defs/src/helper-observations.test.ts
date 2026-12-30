@@ -1385,7 +1385,7 @@ test("cursor movement binds measured positions and parser state, never a missing
 // @failure The mode reply substitutes for a rendered hold or release.
 // @level l0
 // @consumer The synchronized-output App callback without an owned paint route.
-test.each([0, 1, 2, 3, 4, null] as const)("synchronized-output only records initial state %s", async (snapshot) => {
+test.each([0, 1, 2, 3, null] as const)("synchronized-output only records initial state %s", async (snapshot) => {
   const probe = modesProbes.find((entry) => entry.id === "modes.synchronized-output")
   if (!probe?.term) throw new Error("Missing synchronized-output App callback")
   const events: string[] = []
