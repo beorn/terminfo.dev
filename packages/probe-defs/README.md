@@ -202,6 +202,9 @@ A key pressed after the pictures arrived, so the window had the focus. Without e
 the result stays open. For synchronized output the effect is the same half-drawn text
 without the mode, and both pictures must be taken within 100 ms, because an App may
 stop holding by itself.
+`extensions.kitty-graphics.unicode-placeholders` follows the same two conditions when an
+App neither draws the image nor refuses it: the same image, placed the ordinary way, was
+drawn.
 Two equal runs and the App's own documentation are checked before such a No is placed.
 
 Silence under mode 1003 decides Unsupported only after the same row has seen the pointer
