@@ -8927,6 +8927,8 @@ it("a callback that outlives its wall cannot write while the next probe runs and
     slow.wallMs = 80
     slow.term = async (source) => {
       source.write("\x1b[c")
+      source.write("\x1b[?1049h\x1b[?1000;1006h\x1b[?25l")
+      source.write("\x1b[?1006l\x1b[?7h")
       order.push("slow:before-hang")
       await afterTheWall
       order.push("slow:late-write")
@@ -8936,8 +8938,10 @@ it("a callback that outlives its wall cannot write while the next probe runs and
     next.termWrites = "query"
     delete next.termNeedsDisposable
     next.wallMs = 20_000
+    let beforeNext: string[] = []
     next.term = async (source) => {
       order.push("next:started")
+      beforeNext = [...ttyWrites]
       source.write("\x1b[5n")
       return { pass: false, tests: [{ id: "criterion", status: "probe-todo", reason: "next ran after the wall" }] }
     }
@@ -8947,6 +8951,7 @@ it("a callback that outlives its wall cannot write while the next probe runs and
       out: { write: (text: string) => ttyWrites.push(text) } as unknown as NodeJS.WriteStream,
       ownedTerminal: geometryOwner(measured(30, 100)),
     })
+    expect.soft(beforeNext).toContain("\x1b[?1049l\x1b[?1000l\x1b[?25h")
     const row = batch.results.find((result) => result.featureId === slow.id)!
     const nextRow = batch.results.find((result) => result.featureId === next.id)!
     expect.soft(nextRow.status).toBe("probe-todo")

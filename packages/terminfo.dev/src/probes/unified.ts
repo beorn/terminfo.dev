@@ -458,6 +458,23 @@ export function rowTimingOf(wallMs: number, capturedAt: readonly number[]): RowT
   return { wallMs, captures: rest.length + 1, medianGapMs, lastAtMs: Math.round((rest.at(-1) ?? first) - first) }
 }
 
+/**
+ * What undoes the DEC private modes a stopped row left changed: its own last writes can't reach the terminal any more.
+ * A row cut off inside the alternate screen made the next one read "no reflow" there. Autowrap (7) and the cursor (25)
+ * are on at rest, every other mode is off.
+ */
+function modesToRest(writes: readonly string[]): string {
+  const last = new Map<string, string>()
+  for (const [, modes, end] of writes.join("").matchAll(/\x1b\[\?([\d;]+)([hl])/g)) {
+    for (const mode of modes!.split(";")) last.set(mode, end!)
+  }
+  const rest = (mode: string) => (mode === "7" || mode === "25" ? "h" : "l")
+  return [...last]
+    .filter(([mode, end]) => end !== rest(mode))
+    .map(([mode]) => `\x1b[?${mode}${rest(mode)}`)
+    .join("")
+}
+
 export function wallExceededReasonOf({ wallMs, captures, medianGapMs, lastAtMs }: RowTiming): string {
   const bare = `Probe exceeded ${wallMs}ms`
   if (captures === 0) return bare
@@ -2104,6 +2121,8 @@ async function runProbeBatchInRun(
             sourceSession?.abandon()
             releaseTTYQueue()
           }
+          const rest = modesToRest(events.flatMap((event) => (event.kind === "write" ? [event.sequence] : [])))
+          if (rest) out.write(rest)
           // 34645 (@cto e1cfff79 items 2-3): a step the abandoned row dispatched may still land, and the route
           // now refuses that row's later steps, so the wall owns the way back to the bottom. It settles every
           // dispatched step first. It runs after the trace is abandoned and the queue released, so neither
