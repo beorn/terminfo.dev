@@ -7,6 +7,7 @@ export {
   LINUX_ALACRITTY_0_17_VIEWPORT_ROUTE,
   LINUX_GHOSTTY_1_4_VIEWPORT_ROUTE,
   XTERM_411_VIEWPORT_ROUTE,
+  WINDOWS_CONHOST_VIEWPORT_ROUTE,
   isEditorOsc720ObserverGap,
 } from "./held-viewport-rows.ts"
 export {

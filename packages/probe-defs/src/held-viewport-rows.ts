@@ -35,6 +35,8 @@ export function isEditorOsc720ObserverGap(
 export const ALACRITTY_0_17_VIEWPORT_ROUTE =
   "hosted alacritty 0.17.0 default bindings (shift+Page_Up/Page_Down/Home/End), keys-only CGEvent"
 
+export const WINDOWS_CONHOST_VIEWPORT_ROUTE = "hosted conhost vertical scrollbar (WM_VSCROLL, owned console window)"
+
 /** The Linux xterm 411/412 route: its launch declares the two steps xterm leaves unbound (34632). */
 export const XTERM_411_VIEWPORT_ROUTE =
   "xterm container launch viewport keys (XTerm*VT100.Translations #override Shift<Key>Home/End)"
@@ -62,6 +64,7 @@ export const LINUX_GHOSTTY_1_4_VIEWPORT_ROUTE =
  */
 const ENDPOINT_BOUND_ROUTES: ReadonlySet<string> = new Set([
   ALACRITTY_0_17_VIEWPORT_ROUTE,
+  WINDOWS_CONHOST_VIEWPORT_ROUTE,
   XTERM_411_VIEWPORT_ROUTE,
   LINUX_ALACRITTY_0_17_VIEWPORT_ROUTE,
   GHOSTTY_1_4_VIEWPORT_ROUTE,
@@ -492,15 +495,16 @@ export function heldAltScreen(ctx: TermProbeSource, reader: Reader): Promise<Pro
   })
 }
 
-/** The qualified Linux output row reuses the same held reader and observed-model qualification. */
+/** The output row reuses the same held reader and observed-model qualification. */
 export function heldViewportHoldOutput(ctx: TermProbeSource, reader: Reader): Promise<ProbeCallbackResult> {
   if (
+    reader.route !== WINDOWS_CONHOST_VIEWPORT_ROUTE &&
     reader.route !== LINUX_ALACRITTY_0_17_VIEWPORT_ROUTE &&
     reader.route !== XTERM_411_VIEWPORT_ROUTE &&
     reader.route !== LINUX_GHOSTTY_1_4_VIEWPORT_ROUTE
   ) {
     return Promise.resolve(
-      todo(`viewport output hold has no qualified Linux route: ${reader.route}`, {
+      todo(`viewport output hold has no qualified route: ${reader.route}`, {
         route: reader.route,
       }),
     )
@@ -555,6 +559,19 @@ export function heldViewportHoldOutput(ctx: TermProbeSource, reader: Reader): Pr
           return missing(`${phase}: the actual pre-output hold did not reproduce its positive control`)
         }
 
+        // Conhost can return to the bottom on its own. Take another picture of the
+        // actual hold with no writes, queries or input in between, in both phases.
+        let quiet: HeldViewportFrame | undefined
+        if (reader.route === WINDOWS_CONHOST_VIEWPORT_ROUTE) {
+          const check = await reader.reference(`${phase}: held with no output`)
+          if (check.status !== "reference") return missing(`${phase}: quiet hold ${check.reason}: ${check.detail}`)
+          quiet = check.frame
+          remember(quiet)
+          if (!(quiet.capturedAt > before.frame.capturedAt) || !sameView(quiet, before.frame)) {
+            return missing(`${phase}: two distinct pictures did not confirm a still view without output`)
+          }
+        }
+
         fixture.output(output, synchronized)
         // DSR is an in-order parsed-output witness, before the reader's m0. No TTY I/O occurs inside m0/m1.
         const witness = await ctx.queryCursorPosition()
@@ -574,6 +591,7 @@ export function heldViewportHoldOutput(ctx: TermProbeSource, reader: Reader): Pr
           witness,
           controlShift: positive.candidate.shift,
           before: before.frame.ref,
+          ...(quiet ? { quiet: quiet.ref, quietMs: quiet.capturedAt - before.frame.capturedAt } : {}),
           bottom: future.frame.ref,
           restored: restored.frame.ref,
         }
