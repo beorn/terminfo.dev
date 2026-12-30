@@ -38,6 +38,7 @@ import type {
   CapturePixelGeometry,
   CaptureRectangle,
   CaptureRenderingAxes,
+  CaptureRequest,
   CaptureScreenMode,
   PixelObservationFrame,
   ColourNoAttributeWitness,
@@ -91,6 +92,7 @@ export type RegionRead = (request: {
   /** The screen mode the probe's own write left set for this read (#34932, @cto 34932-reverse-seam-ruling-2325 item 4). */
   /** Read this frame under the mode calibration witnessed (#34932, #37701). */
   screenMode?: CaptureScreenMode
+  noOtherWindow?: CaptureRequest["noOtherWindow"]
 }) => Promise<RegionCapture>
 
 /**
@@ -102,7 +104,7 @@ export function collectorRegionRead(ctx: TermProbeSource): RegionRead | null {
   // A text arm hands the region readback its own cells adapter; every other arm reads pixels.
   const capture = ctx.cells ?? ctx.capture
   if (!capture) return null
-  return async ({ role, label, region, pixelGeometry, avoid, restoreAfterPaint, screenMode }) => {
+  return async ({ role, label, region, pixelGeometry, avoid, restoreAfterPaint, screenMode, noOtherWindow }) => {
     // A cells read has no paint to select, so asking it for a screen mode is a caller bug, never ignored.
     if (screenMode !== undefined && ctx.cells) {
       throw new Error(`${label}: a text-cells read cannot select the ${screenMode} screen mode`)
@@ -115,6 +117,7 @@ export function collectorRegionRead(ctx: TermProbeSource): RegionRead | null {
       ...(avoid ? { avoid } : {}),
       ...(restoreAfterPaint !== undefined ? { restoreAfterPaint } : {}),
       ...(screenMode !== undefined ? { screenMode } : {}),
+      ...(noOtherWindow && { noOtherWindow }),
     })
     // ONE accessor for both kinds: a pixel frame hands over its raw-pixel digests, a
     // text frame its cell digests. The comparison below never names a field, so it is one path.

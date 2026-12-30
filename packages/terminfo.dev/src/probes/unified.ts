@@ -203,6 +203,8 @@ export type ProbeCapture = (checkpoint: {
   duringSettle?: CaptureRequest["duringSettle"]
   /** This read's own wait before the frame (#39364, @cto 08997476); only on a `captureDuringSettle` route. */
   settleMs?: CaptureRequest["settleMs"]
+  /** Refuse when the program has opened another window since the start. */
+  noOtherWindow?: CaptureRequest["noOtherWindow"]
   /** The cell-aligned region to digest; the collector maps it to window pixels itself. */
   cells?: CaptureCells
   /** A second cell-aligned region digested from the same captured image, beside `cells`. */
