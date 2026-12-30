@@ -217,20 +217,44 @@ export async function proveMove(
   input: Pick<InputFixture, "injectKey" | "injectMove">,
   terminal: PointerTerminal,
   grid: PointerGrid,
+  host?: "conhost",
 ): Promise<string> {
   const { injectMove } = input
-  const target = proofPoints(grid)[1]!
+  const points = proofPoints(grid)
+  const far = points[1]!
   if (!injectMove) throw new Error("this route has no move")
-  try {
-    terminal.write("\x1b[?1003h\x1b[?1006h")
-    await applied(terminal)
+  const move = async (target: ProofPoint) => {
     const { raw } = await terminal.readInjected(/a$/, 2000, async () => {
       await injectMove(target.x, target.y)
       await input.injectKey("a")
     })
-    const report = /^(?:\x1b\[<35;\d+;\d+M)*\x1b\[<35;(\d+);(\d+)Ma$/.exec(raw)
-    if (!report) throw new Error(`a move to ${target.x},${target.y} and the key a came back as ${JSON.stringify(raw)}`)
-    return landed("a move", target, report[1]!, report[2]!)
+    return raw
+  }
+  try {
+    terminal.write("\x1b[?1003h\x1b[?1006h")
+    await applied(terminal)
+    // Conhost 10.0.26100.34029 reported 35;90;8m for a buttonless move (52813720456).
+    // Require code 35 at both points and silence on the same move with tracking off.
+    const motion =
+      host === "conhost"
+        ? /^(?:\x1b\[<35;\d+;\d+[Mm])*\x1b\[<35;(\d+);(\d+)[Mm]a$/
+        : /^(?:\x1b\[<35;\d+;\d+M)*\x1b\[<35;(\d+);(\d+)Ma$/
+    const seen: string[] = []
+    for (const target of host === "conhost" ? [far, points[0]!] : [far]) {
+      const raw = await move(target)
+      const report = motion.exec(raw)
+      if (!report)
+        throw new Error(`a move to ${target.x},${target.y} and the key a came back as ${JSON.stringify(raw)}`)
+      seen.push(landed("a move", target, report[1]!, report[2]!))
+    }
+    if (host === "conhost") {
+      terminal.write("\x1b[?1003l")
+      await applied(terminal)
+      const quiet = await move(far)
+      if (quiet !== "a") throw new Error(`a move with tracking off and the key a came back as ${JSON.stringify(quiet)}`)
+      seen.push("with movement reports off, the same move and the key a brought the key alone")
+    }
+    return seen.join("; ")
   } finally {
     terminal.write("\x1b[?1006l\x1b[?1003l")
   }
