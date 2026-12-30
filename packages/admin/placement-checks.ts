@@ -238,14 +238,16 @@ export interface PlacementBatch {
   refused: { source: string; error: Error }[]
 }
 
+/** A refusal with its run in front, once: most checks name the run themselves. */
+export function refusalLine({ source, error }: PlacementBatch["refused"][number]): string {
+  return error.message.startsWith(source) ? error.message : `${source}: ${error.message}`
+}
+
 function refuseAll(sources: readonly string[], refused: PlacementBatch["refused"]): never {
   const [first] = refused
   if (sources.length === 1 && first) throw first.error
-  const reasons = refused.map(({ source, error }) =>
-    error.message.startsWith(source) ? error.message : `${source}: ${error.message}`,
-  )
   throw new Error(
-    `${refused.length} of ${sources.length} runs refused; nothing was written.\n\n${reasons.join("\n\n")}\n\n` +
+    `${refused.length} of ${sources.length} runs refused; nothing was written.\n\n${refused.map(refusalLine).join("\n\n")}\n\n` +
       "To place the others: --skip-refused. To accept downgrades here: --accept-downgrades <run>=<count> for each run.",
     { cause: first?.error },
   )

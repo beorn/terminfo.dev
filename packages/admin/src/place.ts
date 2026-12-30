@@ -1,6 +1,12 @@
 /** `terminfo place`: place retained runs that collection kept, with an exact-count downgrade override (#37245). */
 import { resolve } from "node:path"
-import { assertAuthoringBranch, placeCheckedRuns, stagePlacement, type AcceptDowngrades } from "../placement-checks.ts"
+import {
+  assertAuthoringBranch,
+  placeCheckedRuns,
+  refusalLine,
+  stagePlacement,
+  type AcceptDowngrades,
+} from "../placement-checks.ts"
 import { getTrustedSuiteReceipt } from "../../terminfo.dev/src/serve.ts"
 
 const REPO_ROOT = resolve(import.meta.dirname, "../../..")
@@ -50,7 +56,7 @@ export async function handlePlace(
       console.log(`  ${report.flips.length} decided value(s) change (listed in the commit message, not refused)`)
     }
   }
-  for (const { source, error } of refused) console.error(`  REFUSED, not placed: ${source}: ${error.message}`)
+  for (const one of refused) console.error(`  REFUSED, not placed: ${refusalLine(one)}`)
   const { command, staged } = stagePlacement(REPO_ROOT, ...placements)
   console.log(`  Staged ${staged} path(s); commit with: ${command}  (no pathspec)`)
 }
