@@ -35,7 +35,7 @@ import type { ITermPromptRead, ITermPromptSession } from "./iterm2-protocol.ts"
 import { retain as retainCaptureArtifact } from "./capture-core.ts"
 import { WEZTERM_LINUX_SEMANTIC_BUILDS } from "./wezterm-linux-reviewed.ts"
 
-// Reviewed declarations match the exact App/mux version.
+// A row matches one exact App/mux version. Its `reason` decides a place only with `reviewed`.
 // This is also the collector-side home for the owned semantic reader's App selection.
 const promptFeatures = [
   "extensions.osc133-a",
@@ -62,6 +62,8 @@ type AppSemanticCapability = {
   os: string
   featureId: string
   reason?: string
+  /** The review behind `reason`: its date and the exact build it examined. Reading the source alone is none. */
+  reviewed?: { on: string; build: string }
   pending?: string
   requiresMissingSessionBus?: true
   outerCommands?: true
@@ -117,7 +119,7 @@ export const XTERM_LINUX_BUILDS = [
   },
 ] as const
 
-const declarations: readonly AppSemanticCapability[] = [
+export const declarations: readonly AppSemanticCapability[] = [
   // CTO316a2912: this Mac apparatus cannot observe these rows; no capability verdict.
   ...[
     ...promptFeatures,
@@ -1214,16 +1216,24 @@ export function readSessionBus(env: NodeJS.ProcessEnv = process.env) {
   return { observedAt: new Date().toISOString(), address, socket }
 }
 
+/**
+ * A prepared reason decides a place only with its review. Without one a test that ends with no result, cut off or
+ * without a reader, stays open with its own reason (#34529).
+ */
+const decides = (row: AppSemanticCapability): row is AppSemanticCapability & { reason: string } =>
+  row.reason !== undefined && row.reviewed !== undefined
+
 /** Only audited exact subjects select a declaration; another version has no answer. */
 export function appSemanticDeclarations(
   subject: Pick<ProbeSubject, "kind" | "id" | "version" | "os">,
   sessionBus?: ReturnType<typeof readSessionBus>,
+  rows: readonly AppSemanticCapability[] = declarations,
 ): Readonly<Record<string, string>> {
   return Object.fromEntries(
-    declarations
+    rows
       .filter(
         (row): row is AppSemanticCapability & { reason: string } =>
-          row.reason !== undefined &&
+          decides(row) &&
           row.kind === subject.kind &&
           row.id === subject.id &&
           row.version === subject.version &&
@@ -1248,7 +1258,7 @@ export function declarationDrift(
   subject: Pick<ProbeSubject, "kind" | "id" | "version" | "os">,
 ): { measured: string; reviewed: string[] } | undefined {
   const sameApp = declarations.filter(
-    (row) => row.reason !== undefined && row.kind === subject.kind && row.id === subject.id && row.os === subject.os,
+    (row) => decides(row) && row.kind === subject.kind && row.id === subject.id && row.os === subject.os,
   )
   if (subject.version === undefined || sameApp.some((row) => row.version === subject.version)) return undefined
   const reviewed = [...new Set(sameApp.map((row) => row.version))].sort()
