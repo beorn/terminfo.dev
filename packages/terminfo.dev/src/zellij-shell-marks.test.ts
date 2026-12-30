@@ -1,6 +1,6 @@
 import { expect, test } from "vitest"
 import { gradeAppSemanticState } from "../../probe-defs/src/app-semantic-state.ts"
-import { readZellijMarks } from "./zellij-shell-marks.ts"
+import { readPaneMarks } from "./pane-shell-marks.ts"
 
 // @failure An old command, a title fence alone or the outer window decides a shell mark.
 // @level l1
@@ -57,7 +57,7 @@ function terminal(ignore = "", loseHistory = false) {
 }
 
 async function measure(id: string, model = terminal()) {
-  const reading = await readZellijMarks({ ...model, featureId: "extensions." + id, runId: "run" })
+  const reading = await readPaneMarks({ ...model, mux: "zellij", featureId: "extensions." + id, runId: "run" })
   expect(model.title()).toBe("Pane #1")
   return gradeAppSemanticState(reading)
 }
@@ -149,4 +149,58 @@ test("a remote starting folder prevents any pane write", async () => {
   const model = folderPane("", true, false)
   expect((await measure("osc633-p", model)).observation).toBeUndefined()
   expect(model.writes).toEqual([])
+})
+
+// @failure A process cwd, an old title or a partial read could be mistaken for the pane's own folder.
+// @level l1
+// @consumer The two directory probes on an owned Herdr pane.
+function herdrFolder(ignore = "") {
+  const model = folderPane(ignore)
+  return {
+    ...model,
+    mux: "herdr" as const,
+    runId: "trial",
+    async pane() {
+      const p = await model.pane()
+      return { id: "p1", title: p.title, pane_cwd: p.command_state.cwd.path }
+    },
+  }
+}
+
+test.each([
+  ["extensions.osc7-cwd", "", "supported"],
+  ["extensions.osc633-p", "", "supported"],
+  ["extensions.osc633-p", "633", "unsupported"],
+])("Herdr %s with %s ignored gives %s from its pane folder", async (featureId, ignore, expected) => {
+  const model = herdrFolder(ignore)
+  const result = await readPaneMarks({ ...model, featureId })
+  expect(gradeAppSemanticState(result).observation?.outcome).toBe(expected)
+  expect(JSON.stringify([model.writes, result])).not.toContain("/private/example")
+  expect(await model.pane()).toEqual({ id: "p1", title: "Pane #1", pane_cwd: "/private/example" })
+})
+
+test("without a working OSC 7 control Herdr cannot give a negative", async () => {
+  const model = herdrFolder("7")
+  const result = await readPaneMarks({ ...model, featureId: "extensions.osc633-p" })
+  expect(gradeAppSemanticState(result).observation).toBeUndefined()
+  expect(model.writes.some((bytes) => bytes.includes("633;P"))).toBe(false)
+})
+
+test("an unsettled Herdr folder following a title fence stays open", async () => {
+  const model = herdrFolder("633")
+  let late = false
+  const result = await readPaneMarks({
+    ...model,
+    featureId: "extensions.osc633-p",
+    async pane() {
+      const snapshot = await model.pane()
+      if (model.writes.at(-1)?.includes("633;P") && snapshot.title !== "Pane #1") {
+        if (late) return { ...snapshot, pane_cwd: "/etc" }
+        late = true
+      }
+      return snapshot
+    },
+  })
+  expect(late).toBe(true)
+  expect(gradeAppSemanticState(result).observation).toBeUndefined()
 })

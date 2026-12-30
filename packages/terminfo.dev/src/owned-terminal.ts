@@ -58,7 +58,7 @@ import {
   clipboardReadDefault,
   createLinuxClipboardAdapter,
   isClipboardApp,
-  readZellijPaneMarks,
+  readOwnedPaneMarks,
   type ClipboardAdapter,
 } from "./linux-clipboard.ts"
 import { readLinuxKittyScrollback } from "./linux-kitty-text.ts"
@@ -3122,17 +3122,19 @@ export async function createOwnedTerminal(options: {
             linux &&
             clipboard &&
             muxAttachmentProof?.platform === "linux" &&
-            muxAttachmentProof.mux === "zellij" &&
-            (ITERM_PROMPT_FEATURES.has(featureId) || featureId === "extensions.osc7-cwd")
+            ((muxAttachmentProof.mux === "zellij" &&
+              (ITERM_PROMPT_FEATURES.has(featureId) || featureId === "extensions.osc7-cwd")) ||
+              (muxAttachmentProof.mux === "herdr" &&
+                (featureId === "extensions.osc7-cwd" || featureId === "extensions.osc633-p")))
           ) {
             await owner.readGeometry()
-            return readZellijPaneMarks(
+            return readOwnedPaneMarks(
               muxAttachmentProof,
               clipboard,
               featureId,
               write,
               gatedPrivateWrite(async () => {
-                if (!verifiedTerminalOwners.has(owner)) throw new Error("Zellij ownership is no longer live")
+                if (!verifiedTerminalOwners.has(owner)) throw new Error("Pane ownership is no longer live")
                 await clipboard.assertOwned()
               }, out),
             )
