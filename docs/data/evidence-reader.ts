@@ -279,6 +279,8 @@ function readEscapeToken(normalized: string, index: number): { token: string; le
       return { token: parts.join(" "), length: 2 + full.length }
     }
   }
+  // A key in application mode is one report of three bytes: ESC O A, ESC O k.
+  if (next === "O" && /^[A-Za-z]/.test(rest)) return { token: `ESC O ${rest[0]}`, length: 3 }
   if (next === "P") {
     const dcs = /^([0-9;]*)(\$[qr])([ -~]+?)(?=\u001b\\|$)/.exec(rest)
     if (dcs) {

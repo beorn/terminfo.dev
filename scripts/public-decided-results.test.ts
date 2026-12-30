@@ -313,6 +313,30 @@ describe("publicResults publishes decided results only (Q4)", () => {
     }
   })
 
+  it("doesn't call a result untested when the join of two runs left it open (#34529)", () => {
+    const grade = (name: string, status: string) => ({ context: name, status })
+    const twice = [grade("term:kitty", "supported"), grade("term:kitty/2", "unsupported")]
+    const app = {
+      contexts: ["term:kitty", "term:kitty/2"],
+      counts: context.counts,
+      cells: {
+        "capability.0": { status: "probe-conflict", from: twice, refused: [] },
+        "capability.1": { status: "probe-todo", from: [], refused: [] },
+        // This run's own try was unclear, and two others disagree.
+        "capability.5": { status: "probe-conflict", from: twice, refused: [] },
+        "capability.6": { status: "probe-todo", from: [], refused: [] },
+      },
+    }
+    const { selected } = publicResults(projection, subjects, new Map([["kitty", app]]) as never).selectedByBackend
+      .kitty!
+    const said = (id: string) => blankResultSentence(selected, id)
+    expect(said("capability.0")).toBe("Two of our runs disagree, so there's no result yet.")
+    expect(said("capability.1")).toBe("Tested, but we can't confirm the result yet.")
+    expect(said("capability.5")).toBe("Two of our runs disagree, so there's no result yet.")
+    expect(said("capability.6")).toBe("Not tested yet on this system.")
+    expect(JSON.stringify(selected)).not.toMatch(UNDECIDED)
+  })
+
   // #45920 A2 (@cpo/term, 25 Dec): the unclear class names the day and one plain sentence for its reason's group, never
   // the stored text; every other class keeps its class sentence, and a payload without the detail (an older build) too.
   it("names the day and a plain sentence on an unclear cell, and nothing else on the other classes", () => {

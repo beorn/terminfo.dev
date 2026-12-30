@@ -22,6 +22,12 @@ const REFUSES_THE_STYLE: Readonly<Record<string, string>> = {
   tmux: "answers only the cursor shape; refuses the text style",
 }
 
+/** Supported, but not quite as a reader expects, seen in the run itself: a brighter color (#45872), another last letter. */
+const LOOKS_DIFFERENT: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  "sgr.bold": { conhost: "bold is drawn brighter, not thicker" },
+  "modes.mouse-all": { conhost: "moves without a button end in a small m, like a release" },
+}
+
 export interface NotedRun {
   readonly subject?: { readonly kind: string; readonly id?: string | null }
   readonly nonDefaultSetting?: RunNonDefaultSetting
@@ -49,6 +55,7 @@ export function supportNote(input: {
     (featureId === "device.decrqss" && status === "supported"
       ? REFUSES_THE_STYLE[run?.subject?.id ?? ""]
       : undefined) ??
+    (status === "supported" ? LOOKS_DIFFERENT[featureId]?.[run?.subject?.id ?? ""] : undefined) ??
     outerDependentNote(run?.subject?.kind, featureId, status, run?.subject?.id) ??
     filledSupportNote(status, result?.supplement)
   )

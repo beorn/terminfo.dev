@@ -21,6 +21,15 @@ export function nonDefaultSettingQualifier(
 }
 
 /**
+ * Some runs start the app without its scrollbar, because the bar fades in and out and no two pictures were the same.
+ * Then every card about the lines above the screen says so (#34529). It reads the run's own start command.
+ */
+export function hiddenScrollbarNote(config: string | null | undefined, featureId: string): string | undefined {
+  const aboutHistory = /^(?:scrollback\.|erase\.screen\.scrollback$|extensions\.osc720-)/.test(featureId)
+  return aboutHistory && /\bscrollbar[= ]never\b/.test(config ?? "") ? "Measured with the scrollbar hidden." : undefined
+}
+
+/**
  * A red row measured with the setting switched on: "even with enable_kitty_keyboard = true". WezTerm's keyboard flags 8
  * and 16 stood plain red beside flags 1, 2 and 4, which name the setting, as if ours had been off (#45888). "Even with"
  * keeps it from sounding as if the setting helped.
