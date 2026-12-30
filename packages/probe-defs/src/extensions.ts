@@ -9594,6 +9594,9 @@ const extensionDefinitions: ProbeDefinition[] = [
         const growRow2 = "G2-Z"
         const growSoft = growRow1 + growRow2
         if (resetHistory) observed.growSeedHistory = await resetHistory()
+        // iTerm2 keeps its history through CSI 3 J until the person allows it, and fills the row a rejoined line frees
+        // with the last line of it. A blank line up there makes that row blank, not the text of an earlier row.
+        else ctx.write(`\x1b[0m\x1b[2J\x1b[H${"\r\n".repeat(initial.rows)}`)
         ctx.write(`\x1b[?7h\x1b[0m\x1b[2J\x1b[3J\x1b[H${growSoft}\r\nHARD-a\r\nHARD-b\r\n`)
         const growSeedCpr = await ctx.queryCursorPosition()
         observed.growSeedCpr = growSeedCpr
@@ -9636,15 +9639,12 @@ const extensionDefinitions: ProbeDefinition[] = [
           return todoResult("No cursor-position reply after painting main-grow ref reflowed")
         }
         const growReflowed = await grab("control", "main-grow ref reflowed", growCells)
-        // A mux that keeps the last hard row anchored inserts one blank row above the rejoined line.
-        let growReflowedAnchored: ObservationFrame | undefined
-        if (mux) {
-          ctx.write(`\x1b[?7h\x1b[0m\x1b[2J\x1b[3J\x1b[H\r\n${growSoft}\r\nHARD-a\r\nHARD-b\r\n`)
-          if (!(await ctx.queryCursorPosition())) {
-            return todoResult("No cursor-position reply after painting main-grow ref reflowed one row lower")
-          }
-          growReflowedAnchored = await grab("control", "main-grow ref reflowed one row lower", growCells)
+        // A mux or an app that keeps the last hard row anchored shows one blank row above the rejoined line.
+        ctx.write(`\x1b[?7h\x1b[0m\x1b[2J\x1b[3J\x1b[H\r\n${growSoft}\r\nHARD-a\r\nHARD-b\r\n`)
+        if (!(await ctx.queryCursorPosition())) {
+          return todoResult("No cursor-position reply after painting main-grow ref reflowed one row lower")
         }
+        const growReflowedAnchored = await grab("control", "main-grow ref reflowed one row lower", growCells)
         ctx.write(`\x1b[?7h\x1b[0m\x1b[2J\x1b[3J\x1b[H${growRow1}\r\n${growRow2}\r\nHARD-a\r\nHARD-b\r\n`)
         if (!(await ctx.queryCursorPosition())) {
           return todoResult("No cursor-position reply after painting main-grow ref preserved")
@@ -9657,7 +9657,7 @@ const extensionDefinitions: ProbeDefinition[] = [
         const growClipped = await grab("control", "main-grow ref clipped", growCells)
         const growRefs = {
           reflowed: growReflowed,
-          ...(growReflowedAnchored && { "reflowed one row lower": growReflowedAnchored }),
+          "reflowed one row lower": growReflowedAnchored,
           preserved: growPreserved,
           clipped: growClipped,
         }

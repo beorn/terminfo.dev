@@ -522,7 +522,7 @@ it("applies the audited Alacritty declaration to the real OSC 710 coverage resul
     ids: [id],
     subject,
     appDeclarations: declarations,
-    ownedTerminal: geometryOwner(noGeometry),
+    ownedTerminal: geometryOwner(measured(30, 100)),
   })
   expect(declared.results.find((result) => result.featureId === id)).toMatchObject({
     status: "untestable",
@@ -532,7 +532,7 @@ it("applies the audited Alacritty declaration to the real OSC 710 coverage resul
     ids: [id],
     subject,
     appDeclarations: {},
-    ownedTerminal: geometryOwner(noGeometry),
+    ownedTerminal: geometryOwner(measured(30, 100)),
   })
   expect(undeclared.results.find((result) => result.featureId === id)).toMatchObject({ status: "probe-todo" })
 })
