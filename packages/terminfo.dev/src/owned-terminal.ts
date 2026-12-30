@@ -58,7 +58,7 @@ import {
   clipboardReadDefault,
   createLinuxClipboardAdapter,
   isClipboardApp,
-  type LinuxClipboardAdapter,
+  type ClipboardAdapter,
 } from "./linux-clipboard.ts"
 import { readLinuxKittyScrollback } from "./linux-kitty-text.ts"
 import { ownedHistoryReceipt, ttyName } from "./owned-history-receipt.ts"
@@ -449,7 +449,7 @@ export interface OwnedTerminal {
   readonly captureChromeBand?: CaptureChromeBand
   /** The hosted app's declared wait after launch, before the first probe (37225). Absent: no wait. */
   readonly launchSettle?: LaunchSettle
-  readonly clipboard?: LinuxClipboardAdapter | Awaited<ReturnType<typeof createDarwinClipboardAdapter>>
+  readonly clipboard?: ClipboardAdapter | Awaited<ReturnType<typeof createDarwinClipboardAdapter>>
   /** One verified attachment carrier for both platforms; clipboard is only a Linux adapter. */
   readonly muxAttachmentProof?: MuxAttachmentProof
   /**

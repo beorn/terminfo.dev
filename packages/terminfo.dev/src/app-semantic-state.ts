@@ -28,7 +28,7 @@ import {
   type TermProbeSource,
 } from "@terminfo/probe-defs"
 import { kittyAncestor, type LiveExecutable } from "./linux-capture.ts"
-import type { LinuxClipboardAdapter } from "./linux-clipboard.ts"
+import type { ClipboardAdapter } from "./linux-clipboard.ts"
 import { MUX_PROFILE_CONFIG_FILES } from "./disposable-receipt.ts"
 import { readWindowsWezTermRows } from "./windows-wezterm-text.ts"
 import type { ITermPromptRead, ITermPromptSession } from "./iterm2-protocol.ts"
@@ -3685,8 +3685,8 @@ export async function readAppSemanticState(
     write: (text: string) => void
     runId: string
     mux?: "tmux" | "screen" | "herdr" | "zellij"
-    readTitle?: LinuxClipboardAdapter["readTitle"]
-    withIconNameFixture?: LinuxClipboardAdapter["withIconNameFixture"]
+    readTitle?: ClipboardAdapter["readTitle"]
+    withIconNameFixture?: ClipboardAdapter["withIconNameFixture"]
     /** Private port supplied only by the verified owner; the checkpoint fences the same pane writes. */
     readCwd?: (checkpoint?: {
       row: number
