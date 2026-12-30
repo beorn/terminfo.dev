@@ -1147,7 +1147,7 @@ describe("WezTerm D2 audited interface absence", () => {
         feed: (sequence) => {
           if (sequence.startsWith("\x1b]2;")) title = sequence.replace(/^\x1b]2;/, "").replace(/\x07$/, "")
           const code = /^\x1b\](\d+)(?:;|\x07)/.exec(sequence)?.[1]
-          if (code !== undefined && named.includes(code)) entries.push({ kind: "osc", code })
+          if (code !== undefined && [...named, "1234567"].includes(code)) entries.push({ kind: "osc", code })
         },
       })
     }

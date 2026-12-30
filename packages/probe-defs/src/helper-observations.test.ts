@@ -1506,6 +1506,7 @@ test("withUnhandledSgrReport emits only the decisive unhandled-sequence reason o
       if (data === "\x1b[0m") bold = false
       else if (data.includes("\x1b[1m")) bold = true
       if (data.includes("\x1b[58:5:196m")) unhandled.push({ kind: "csi", code: "58:5:196m" })
+      if (data === "\x1b[12345 ~") unhandled.push({ kind: "csi", code: " 12345~" })
     },
     getCell: () => ({ ...baseCell, bold }),
     getCursor: () => ({ x: 0, y: 0, visible: true, style: "block" }),

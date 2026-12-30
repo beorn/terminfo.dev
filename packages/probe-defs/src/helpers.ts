@@ -539,6 +539,14 @@ const ADAPTER_SOURCE_SUCCESSORS: readonly AdapterUpdates[] = [
       "packages/kitty/build/bridge.py": "acb2676d90dad3116aa986c688761616f8354bed",
     },
   },
+  // Termless d4705535: these report every command their library names only in its own log. Their other readers are unchanged.
+  {
+    ghosttyR0151: { "packages/ghostty/src/backend.ts": "7429bec98f58972ad747a2f1d18dea309aa39da0" },
+    xtermjsR0151: { "packages/xtermjs/src/backend.ts": "35e249ffddd8460aa55aeb64d2ab31663e3ecdcb" },
+    ghosttyNativeVt110R0151: {
+      "packages/ghostty-native/src/backend.ts": "71e015ec9c433ac7ddf9e52f87083d55e6e3e00e",
+    },
+  },
 ]
 
 export function auditedAdapterSources(
@@ -1040,6 +1048,30 @@ export function reportsDecidedOutcome(result: ProbeCallbackResult): boolean {
 }
 
 /**
+ * The made-up command a library's own report must name too, in the form it reports the measured one: a report that names
+ * only commands from a list says nothing about support. None of these libraries reports a DCS or an ESC command.
+ */
+function madeUpBeside(backend: string, { kind, code }: UnhandledSequence) {
+  if (kind === "osc") return { feed: "\x1b]1234567;control\x07", kind, code: "1234567", label: "OSC 1234567" }
+  if (kind === "apc") return { feed: "\x1b_Zcontrol\x1b\\", kind, code: "Z", label: "APC Z" }
+  // These three name a mode and an SGR number each by a branch of its own.
+  if (["vt100", "vt100-rust", "vt220"].includes(backend)) {
+    if (/^\?\d+[hl]$/.test(code)) return { feed: "\x1b[?12345h", kind, code: "?12345h", label: "CSI ? 12345 h" }
+    if (/^[\d:;]+m$/.test(code)) return { feed: "\x1b[12345m", kind, code: "12345m", label: "SGR 12345" }
+  }
+  // Kitty and both Ghosttys leave the numbers out of what they name; the vt100 crate leaves out the space.
+  if (["kitty", "ghostty", "ghostty-native"].includes(backend)) {
+    return { feed: "\x1b[12345%p", kind, code: "%p", label: "CSI 12345 % p" }
+  }
+  return {
+    feed: "\x1b[12345 ~",
+    kind,
+    code: backend === "vt100-rust" ? "12345~" : " 12345~",
+    label: "CSI 12345 SP ~",
+  }
+}
+
+/**
  * Case 1 consumer (@cto 2026-11-05 07:25 appendix): a library's own unhandled report decides a STATE cell
  * Unsupported only when the same run proves both controls on the same reader — a handled sequence adds no
  * entry and its own reader shows it applied, then the target adds one or more entries all carrying its
@@ -1114,31 +1146,19 @@ export function unhandledSequenceVerdict(
             return actual !== undefined && actual.kind === code.kind && actual.code === code.code
           })
     if (!matches) return undefined
-    let unknown: UnhandledSequence | undefined
-    // A made-up command beside it: the same report must name that one too. Alacritty and WezTerm write both to a log.
-    const madeUp =
-      first.kind === "osc" &&
-      (first.code === "5" || ["alacritty", "ghostty-native", "vt100-rust"].includes(ctx.backendName ?? ""))
-        ? { feed: "\x1b]1234567;control\x07", kind: "osc", code: "1234567", label: "OSC 1234567" }
-        : first.kind === "csi" && (ctx.backendName === "alacritty" || ctx.backendName === "wezterm")
-          ? { feed: "\x1b[12345 ~", kind: "csi", code: " 12345~", label: "CSI 12345 SP ~" }
-          : ctx.backendName === "vt100-rust" && first.code === "9p"
-            ? { feed: "\x1b[12345 ~", kind: "csi", code: "12345~", label: "CSI 12345 SP ~" }
-            : undefined
-    if (madeUp) {
-      const beforeUnknown = readReport().length
-      if (reportFailed) return reportFailedResult()
-      ctx.feed(madeUp.feed)
-      const afterUnknown = readReport()
-      if (reportFailed) return reportFailedResult()
-      unknown = afterUnknown[beforeUnknown]
-      if (afterUnknown.length !== beforeUnknown + 1 || unknown?.kind !== madeUp.kind || unknown.code !== madeUp.code) {
-        return notTestedResult(`The same parser did not report the made-up ${madeUp.label}`, {
-          ...evidence,
-          added,
-          afterUnknown,
-        })
-      }
+    const madeUp = madeUpBeside(ctx.backendName, first)
+    const beforeUnknown = readReport().length
+    if (reportFailed) return reportFailedResult()
+    ctx.feed(madeUp.feed)
+    const afterUnknown = readReport()
+    if (reportFailed) return reportFailedResult()
+    const unknown = afterUnknown[beforeUnknown]
+    if (afterUnknown.length !== beforeUnknown + 1 || unknown?.kind !== madeUp.kind || unknown.code !== madeUp.code) {
+      return notTestedResult(`The same parser did not report the made-up ${madeUp.label}`, {
+        ...evidence,
+        added,
+        afterUnknown,
+      })
     }
     return decidedOn(
       { sent: target.feed, read: report },
@@ -3657,7 +3677,8 @@ async function colorSchemeSwitch(
       {
         assertionType: "query_reply",
         kind: reported ? "positive" : "negative",
-        expected: "CSI ? 997 ; 2 n after the switch to light and CSI ? 997 ; 1 n after the switch to dark, only with the mode on",
+        expected:
+          "CSI ? 997 ; 2 n after the switch to light and CSI ? 997 ; 1 n after the switch to dark, only with the mode on",
         observed: response,
       },
     ],

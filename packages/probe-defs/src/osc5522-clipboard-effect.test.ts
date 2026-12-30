@@ -8,7 +8,7 @@
 import { expect, test } from "vitest"
 import { ALL_PROBES } from "./index.ts"
 import { decodeOsc5522Base64, encodeOsc5522Base64, scanOsc5522 } from "./osc5522.ts"
-import type { TermProbeSource, TerminalQueryOutcome } from "./types.ts"
+import type { LibProbeSource, TermProbeSource, TerminalQueryOutcome } from "./types.ts"
 
 const probe = ALL_PROBES.find((entry) => entry.id === "extensions.osc5522-clipboard")
 if (!probe?.term) throw new Error("missing extensions.osc5522-clipboard term arm")
@@ -147,7 +147,17 @@ function harness(options: FakeOptions = {}) {
         }),
   } as unknown as TermProbeSource
 
-  return { ctx, writes, uuids: () => [UUID_A, UUID_B], reads: () => ({ osc52Reads, osc5522Reads }) }
+  /** The same clipboard in a library: every question is answered at once. */
+  const lib = {
+    ...ctx,
+    queryWithSentinelOutcome: (sequence: string, pattern: RegExp) => {
+      if (sequence === "\x1b[?5522$p") return outcome(`\x1b[?5522;${options.ps ?? "2"}$y`, pattern)
+      if (sequence !== "\x1b]52;c;?\x07") return outcome(respond(sequence), pattern)
+      return outcome(`\x1b]52;c;${encodeOsc5522Base64(options.osc52Override ?? clipboard)}\x07`, pattern)
+    },
+  } as unknown as LibProbeSource
+
+  return { ctx, lib, writes, uuids: () => [UUID_A, UUID_B], reads: () => ({ osc52Reads, osc5522Reads }) }
 }
 
 const allow = {
@@ -162,6 +172,26 @@ test("a text written through OSC 5522 is read back equal through OSC 52 and OSC 
   const observed = (result.assertions ?? []).map((assertion) => assertion.observed)
   expect(observed).toEqual([`terminfo-osc52-${UUID_A}`, `terminfo-osc52-${UUID_B}`])
   for (const nonce of observed) expect(writes.some((write) => write.includes(btoa(nonce)))).toBe(true)
+})
+
+test("a library is a Yes only when two texts come back through OSC 5522 and OSC 52", () => {
+  const read = (options?: FakeOptions) => probe.lib!(harness(options).lib)
+  const yes = read()
+  expect(yes.observation).toMatchObject({ outcome: "supported", assertionType: "query_reply" })
+  expect(yes.assertions?.map((one) => one.observed)).toEqual([
+    `terminfo-osc5522-${UUID_A}`,
+    `terminfo-osc5522-${UUID_B}`,
+  ])
+  for (const broken of [
+    { osc52Override: "somebody else's text" },
+    { readError: "EPERM" },
+    { writeError: "EIO" },
+    { uuids: [UUID_A] },
+    { deaf: true as const },
+  ])
+    expect(read(broken).observation?.outcome, JSON.stringify(broken)).toBeUndefined()
+  expect(read({ osc52Override: "somebody else's text" }).note).not.toContain("somebody else")
+  expect(read({ writeError: "ENOSYS" }).observation?.outcome).toBe("unsupported")
 })
 
 test("without a clipboard fixture the probe still reports recognition only", async () => {

@@ -308,7 +308,9 @@ export function hasAuditedOscInterfaceAbsence(
               identity.loadedBinary.sha256 === "a73336ab6b1180ba6052f2a50c8c9455f729e0d7c3af37a9b1b1251f667162d9" ||
               identity.loadedBinary.sha256 === "3950a57f66c12a82283111b9ed780c5b61d62e49ce7c1e44b0018e30ed85466e" ||
               // The key action reaches the encoder. The parser and OSC callback are unchanged.
-              identity.loadedBinary.sha256 === "84733298acf68f765352d55cc7a47cefbd2605bac520b21943c936ae45cea82f") &&
+              identity.loadedBinary.sha256 === "84733298acf68f765352d55cc7a47cefbd2605bac520b21943c936ae45cea82f" ||
+              // Termless d4705535 reads the library's log and counts what it hands over. The library itself is unchanged.
+              identity.loadedBinary.sha256 === "bed0bcbc0a4a1df53a97f3ebcd458b2180f344808762968f60b2acfa6da98c63") &&
               auditedAdapterSources(identity, "ghosttyNativeVt110R0151")))))
     )
   }
@@ -880,6 +882,47 @@ async function liveOsc5522ClipboardEffect(
       ],
     }
   })
+}
+
+/**
+ * The same effect in a library, whose clipboard is its own memory: two different texts, each written through OSC 5522 and
+ * read back through OSC 5522 and OSC 52 (#34529). Undefined when the library doesn't answer the write at all.
+ */
+function libraryOsc5522ClipboardEffect(ctx: LibProbeSource): ProbeCallbackResult | undefined {
+  const query = ctx.queryWithSentinelOutcome
+  if (!query) return undefined
+  const texts = [`terminfo-osc5522-${sourceRandomUUID(ctx)}`, `terminfo-osc5522-${sourceRandomUUID(ctx)}`]
+  if (texts[0] === texts[1]) return osc5522ProbeInvalid("the source returned the same identifier twice")
+  for (const text of texts) {
+    const written = decodeOsc5522WriteReply(query(osc5522WriteFrames(text), OSC5522_WRITE_REPLY_PATTERN).raw)
+    if (written.kind === "incomplete" && text === texts[0]) return undefined
+    if (written.kind !== "done") return osc5522WriteFailure(written)
+    const read = decodeOsc5522ReadReply(query(osc5522ReadRequest(), OSC5522_READ_REPLY_PATTERN).raw)
+    if (read.kind !== "ok" || read.text === undefined) {
+      return osc5522ProbeTodo(`the OSC 5522 read gave no text back: ${read.error ?? read.reason ?? read.kind}`)
+    }
+    if (read.text !== text) return osc5522ProbeTodo(clipboardMismatchNote("OSC 5522 read", read.text))
+    const plain = decodedOsc52Reply(query("\x1b]52;c;?\x07", osc52Reply))
+    if (plain === undefined) {
+      return osc5522ProbeTodo("the text came back through OSC 5522; OSC 52 gave no second look")
+    }
+    if (plain !== text) return osc5522ProbeTodo(clipboardMismatchNote("OSC 52 read", plain))
+  }
+  const expected = "OSC 5522 write is read back equal through OSC 52 and OSC 5522"
+  return {
+    pass: true,
+    observation: {
+      outcome: "supported",
+      assertionType: "query_reply",
+      note: `${expected}; a second, different text is too`,
+    },
+    assertions: texts.map((observed) => ({
+      assertionType: "query_reply" as const,
+      kind: "positive" as const,
+      expected,
+      observed,
+    })),
+  }
 }
 
 /**
@@ -11364,7 +11407,9 @@ const extensionDefinitions: ProbeDefinition[] = [
             }
             return osc5522AfterSiblings("library", reply, controls, allSilent)
           }
-          return { ...osc5522DetectionResult(reply), response: reply.raw }
+          const ps = replyFrame(reply) === null ? null : decrpmPs(readSentinelReply(reply.raw, pattern).match?.[1])
+          const effect = ps === 1 || ps === 2 || ps === 3 ? libraryOsc5522ClipboardEffect(ctx) : undefined
+          return { ...(effect ?? osc5522DetectionResult(reply)), response: reply.raw }
         }
         const raw = ctx.feedCapture("\x1b[?5522$p")
         return { ...decidedOn({ read: raw }, osc5522ReplyResult(raw, true)), response: raw }
@@ -12333,15 +12378,7 @@ function appJobHandoff(
     control,
     state,
   )
-  const madeUp =
-    reported &&
-    unhandledSequenceVerdict(
-      ctx,
-      { feed: "\x1b]9999;terminfo-handoff-control\x07", code: { kind: "osc", code: "9999" } },
-      control,
-      state,
-    )
-  if (!reported || !madeUp) {
+  if (!reported) {
     return notTestedResult(
       "Generic OSC report: the command, made-up OSC and handled title controls did not qualify in this run",
       state,
@@ -12841,18 +12878,63 @@ function alacrittyPointerResult(ctx: LibProbeSource): ProbeCallbackResult | unde
   }
 }
 
-/** Alacritty and WezTerm name a control sequence they refuse in their log, in vt100 (Rust)'s notation. */
+/** Ghostty hands OSC 5 to the program's own handler; the handler it comes with drops it. OSC 4 beside it answers. */
+function ghosttySpecialColourResult(ctx: LibProbeSource): ProbeCallbackResult | undefined {
+  if (ctx.backendName !== "ghostty-native" || !ctx.getEngineEvents || !ctx.getUnhandledSequences) return undefined
+  const special = () => ctx.getEngineEvents!().find(({ name }) => name === "color_operation.special")?.count ?? 0
+  const unknown = () => ctx.getUnhandledSequences!().length
+  const sequence = "\x1b]5;0;rgb:12/34/56\x07\x1b]5;0;?\x07"
+  try {
+    const before = { special: special(), unknown: unknown() }
+    const palette = ctx.feedCapture("\x1b]4;0;?\x07")
+    const known = { special: special(), unknown: unknown() }
+    const reply = ctx.feedCapture(sequence)
+    const after = { special: special(), unknown: unknown() }
+    const madeUpReply = ctx.feedCapture("\x1b]1234567;control\x07")
+    const madeUp = ctx.getUnhandledSequences().slice(after.unknown)
+    if (
+      !/\x1b\]4;0;rgb:/.test(palette) ||
+      known.special !== before.special ||
+      known.unknown !== before.unknown ||
+      reply !== "" ||
+      after.special !== known.special + 2 ||
+      after.unknown !== known.unknown ||
+      madeUpReply !== "" ||
+      madeUp.length !== 1 ||
+      madeUp[0]?.code !== "1234567"
+    ) {
+      return undefined
+    }
+    return decidedOn(
+      { sent: sequence, read: after },
+      parserStateResult(
+        false,
+        "OSC 5 sets and answers a special colour",
+        { sequence, before, palette, known, reply, after, madeUp },
+        "The library reads this command and does nothing with it. A program with its own handler gets the command.",
+      ),
+    )
+  } catch (error) {
+    return notTestedResult(UNHANDLED_REPORT_THROWS, { error: error instanceof Error ? error.message : String(error) })
+  }
+}
+
+/** Alacritty, WezTerm and Ghostty name a control sequence they refuse in their log. */
 function loggedCsiResult(
   ctx: LibProbeSource,
   lib: (ctx: LibProbeSource) => ProbeCallbackResult,
   id: string,
 ): ProbeCallbackResult | undefined {
-  if (!["alacritty", "wezterm"].includes(ctx.backendName) || !WEZTERM_015_LOG_ROWS.has(id)) return undefined
-  // Before the row's own body: that sends other commands these two refuse as well.
+  const ghosttyScrollSpeed = ctx.backendName === "ghostty-native" && id === "modes.decsscls"
+  if (!ghosttyScrollSpeed && (!["alacritty", "wezterm"].includes(ctx.backendName) || !WEZTERM_015_LOG_ROWS.has(id))) {
+    return undefined
+  }
+  // Before the row's own body: that sends other commands these refuse as well.
   const cursor = ctx.getCursor()
   const report = unhandledSequenceVerdict(
     ctx,
-    VT100_RUST_D2_NEGATIVES[id]!,
+    // Ghostty's log leaves the numbers out.
+    ghosttyScrollSpeed ? { feed: "\x1b[9 p", code: { kind: "csi", code: " p" } } : VT100_RUST_D2_NEGATIVES[id]!,
     {
       feed: "\x1b[0m\x1b[1mC",
       applied: () => ctx.getCell(cursor.y, cursor.x).bold === true,
@@ -13083,7 +13165,9 @@ export function withD2LibraryObservation(definition: ProbeDefinition): ProbeDefi
           ? alacrittyIconTitleResult(ctx)
           : definition.id === "extensions.osc22-pointer"
             ? alacrittyPointerResult(ctx)
-            : loggedCsiResult(ctx, lib, definition.id)
+            : definition.id === "extensions.osc5-special-color"
+              ? ghosttySpecialColourResult(ctx)
+              : loggedCsiResult(ctx, lib, definition.id)
       if (measured) return measured
       const alacrittyDeclared = declaredD2InterfaceAbsence(
         ctx,
@@ -13251,6 +13335,8 @@ export function withD2LibraryObservation(definition: ProbeDefinition): ProbeDefi
           ? { ...vt100Target, code: { kind: "csi" as const, code: "9p" } }
           : vt100Target
       const hostEffectReport = appJob && ["vt100", "vt220", "ghostty"].includes(ctx.backendName)
+      // xterm.js names a command it doesn't know in its own log.
+      const xtermLogged = ctx.backendName === "xterm" && definition.id === "extensions.osc5-special-color"
       const ghosttyCsiReport =
         ctx.backendName === "ghostty" &&
         (decsace || definition.id === "modes.decsscls") &&
@@ -13263,7 +13349,7 @@ export function withD2LibraryObservation(definition: ProbeDefinition): ProbeDefi
       const target =
         r1Report && libvtermTarget
           ? libvtermTarget
-          : hostEffectReport
+          : hostEffectReport || xtermLogged
             ? kittyTarget
             : ghosttyCsiReport && vt100Target
               ? {

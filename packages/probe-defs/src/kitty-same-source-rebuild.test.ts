@@ -121,6 +121,8 @@ function kittyLibrary(runtimeIdentity: HeadlessRuntimeIdentity, code: UnhandledS
       if (text.includes("\x1b[0m")) bold = false
       if (text.includes("\x1b[1m")) bold = true
       if (pattern.test(text)) report.push(code)
+      if (text.startsWith("\x1b]1234567;")) report.push({ kind: "osc", code: "1234567" })
+      if (text === "\x1b[12345%p") report.push({ kind: "csi", code: "%p" })
     },
   }
 }
