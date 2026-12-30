@@ -191,7 +191,7 @@ const recordsOsc = (code: string) => ({
   match: new RegExp(`\\x1b\\]${code}(?=;|\\x07|\\x1b)`),
   code: { kind: "osc" as const, code },
 })
-test.each(["alacritty", "kitty", "vt100", "vt220"])(
+test.each(["alacritty", "kitty", "vt100", "vt220", "ghostty-native"])(
   "OSC 5 needs a current rejection and two controls on %s",
   (backendName) => {
     const probe = ALL_PROBES.find((entry) => entry.id === "extensions.osc5-special-color")!.lib!
@@ -235,41 +235,50 @@ test.each(["alacritty", "kitty", "vt100", "vt220"])(
     if (backendName === "kitty") expect(measure(true, true, "106").observation?.outcome).not.toBe("unsupported")
   },
 )
-test("Alacritty reports the exact OSC and a made-up one while the title control works", () => {
-  const source = (codes: string[], titleApplies = true) => ({
-    ...reportingSource({ records: codes.map(recordsOsc), titleApplies }),
-    backendName: "alacritty",
-  })
-  const read = (ctx: LibProbeSource) =>
-    unhandledSequenceVerdict(
-      ctx,
-      { feed: "\x1b]633;A\x07", code: recordsOsc("633").code },
-      { feed: "\x1b]2;control\x07", applied: () => ctx.getTitle() === "control" },
-      {},
-    )
-  const both = ["633", "1234567"]
-  const result = read(source(both))
-  expect(result?.observation?.outcome).toBe("unsupported")
-  expect(result?.response).toContain("1234567")
-  expect(read(source(["633"]))?.observation?.outcome).toBeUndefined()
-  expect(read(source(["1234567"]))).toBeUndefined()
-  expect(read(source(both, false))).toBeUndefined()
-})
+test.each(["alacritty", "ghostty-native"])(
+  "%s reports the exact OSC and a made-up one while the title control works",
+  (backendName) => {
+    const source = (codes: string[], titleApplies = true) => ({
+      ...reportingSource({ records: codes.map(recordsOsc), titleApplies }),
+      backendName,
+    })
+    const read = (ctx: LibProbeSource) =>
+      unhandledSequenceVerdict(
+        ctx,
+        { feed: "\x1b]633;A\x07", code: recordsOsc("633").code },
+        { feed: "\x1b]2;control\x07", applied: () => ctx.getTitle() === "control" },
+        {},
+      )
+    const both = ["633", "1234567"]
+    const result = read(source(both))
+    expect(result?.observation?.outcome).toBe("unsupported")
+    expect(result?.response).toContain("1234567")
+    expect(read(source(["633"]))?.observation?.outcome).toBeUndefined()
+    expect(read(source(["1234567"]))).toBeUndefined()
+    expect(read(source(both, false))).toBeUndefined()
+  },
+)
 
 test.each([
-  ["extensions.osc1-icon", "1"],
-  ["extensions.osc9-progress", "9"],
-  ["extensions.osc133-a", "133"],
-  ["extensions.osc633-p", "633"],
-  ["extensions.osc3008-context", "3008"],
-  ["extensions.osc777-notify", "777"],
-  ["input.kitty-click-events", "133"],
-])("Alacritty reports each code once, including %s", (id, target) => {
+  ["alacritty", "extensions.osc1-icon", "1"],
+  ["alacritty", "extensions.osc9-progress", "9"],
+  ["alacritty", "extensions.osc133-a", "133"],
+  ["alacritty", "extensions.osc633-p", "633"],
+  ["alacritty", "extensions.osc3008-context", "3008"],
+  ["alacritty", "extensions.osc777-notify", "777"],
+  ["alacritty", "input.kitty-click-events", "133"],
+  ["ghostty-native", "extensions.osc176-app-id", "176"],
+  ["ghostty-native", "extensions.osc3008-context", "3008"],
+  ["ghostty-native", "extensions.osc440-audio", "440"],
+  ["ghostty-native", "extensions.osc555-flash", "555"],
+  ["ghostty-native", "extensions.osc666-termprop", "666"],
+  ["ghostty-native", "extensions.osc710-font-normal", "710"],
+])("%s reports each code once, including %s", (backendName, id, target) => {
   const source = reportingSource({ records: [recordsOsc(target), recordsOsc("1234567")] })
   const writes: string[] = []
   const ctx = {
     ...source,
-    backendName: "alacritty",
+    backendName,
     feed(text: string) {
       writes.push(text)
       source.feed(text)

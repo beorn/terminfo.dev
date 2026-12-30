@@ -3868,10 +3868,11 @@ function promptMarkResult(
   return unhandledOscReportResult(ctx, sequence, promptMarkBody(ctx, sequence, noObservable, sourceReview), before)
 }
 
-// Alacritty logs each unknown OSC code once. WezTerm and kitty rebuild the report from the whole log.
+// Alacritty and native Ghostty record each unknown OSC code once. WezTerm and kitty rebuild the report from the whole log.
 // Take the baseline before the probe itself can send the target.
 function reportBeforeTarget(ctx: LibProbeSource) {
-  if (!["alacritty", "wezterm", "kitty"].includes(ctx.backendName) || !ctx.getUnhandledSequences) return undefined
+  if (!["alacritty", "ghostty-native", "wezterm", "kitty"].includes(ctx.backendName) || !ctx.getUnhandledSequences)
+    return undefined
   try {
     return ctx.getUnhandledSequences()
   } catch (error) {
@@ -12431,9 +12432,9 @@ export function withD2LibraryObservation(definition: ProbeDefinition): ProbeDefi
       const alacrittyUnread = alacrittyUnreadReportResult(ctx, lib, definition.id)
       if (alacrittyUnread) return alacrittyUnread
       if (
-        ctx.backendName === "alacritty" &&
         ctx.getUnhandledSequences &&
-        ALACRITTY_015_REPORTABLE_ROWS.has(definition.id)
+        ((ctx.backendName === "alacritty" && ALACRITTY_015_REPORTABLE_ROWS.has(definition.id)) ||
+          (ctx.backendName === "ghostty-native" && appJob && kittyTarget?.code.kind === "osc"))
       ) {
         // Reuse the command and cleanup from the other libraries' parser reports.
         const target = kittyTarget ?? decTarget ?? vt100Target
