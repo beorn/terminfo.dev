@@ -23,7 +23,7 @@ import {
   type XtermReadAllowedReadback,
 } from "./clipboard-config.ts"
 import { readScreenScrollback, resetScreenScrollback } from "./linux-screen-text.ts"
-import { readZellijMarks } from "./zellij-shell-marks.ts"
+import { readPaneMarks } from "./pane-shell-marks.ts"
 import { mappedLibX11, readSelectionTaker, selectionOwnerIo, type SelectionTakerRead } from "./linux-selection-owner.ts"
 import { WEZTERM_LINUX_CLIPBOARD_READ_DEFAULTS } from "./wezterm-linux-reviewed.ts"
 
@@ -747,27 +747,52 @@ function zellijPane(panes: string): Record<string, unknown> {
 }
 
 /** Use the very session and executable that the live terminal owner checked for the title and scrollback. */
-export async function readZellijPaneMarks(
+export async function readOwnedPaneMarks(
   proof: LinuxMuxAttachmentProof,
   owner: Pick<ClipboardAdapter, "assertOwned">,
   featureId: string,
   write: (text: string) => void,
   privateWrite: (text: string) => Promise<void>,
 ): Promise<AppSemanticReading> {
-  if (proof.mux !== "zellij") throw new Error("Zellij mark reader lost its owned session")
-  const env = { ...process.env, ZELLIJ_SOCKET_DIR: dirname(dirname(proof.socketPath)) }
+  const mux = proof.mux
+  if (mux !== "zellij" && mux !== "herdr") throw new Error("Mark reader lost its owned session")
+  const env = mux === "zellij" ? { ...process.env, ZELLIJ_SOCKET_DIR: dirname(dirname(proof.socketPath)) } : process.env
   const action = async (...args: string[]) => {
     await owner.assertOwned()
     const result = await command(
       proof.executable.path,
-      ["--session", proof.session, "action", ...args],
+      ["--session", proof.session, mux === "zellij" ? "action" : "pane", ...args],
       env,
       16 * 1024 * 1024,
     )
     await owner.assertOwned()
     return result
   }
-  return readZellijMarks({
+  if (mux === "herdr") {
+    let id: string | undefined
+    return readPaneMarks({
+      mux,
+      featureId,
+      write,
+      privateWrite,
+      runId: proof.launchRunId,
+      async pane() {
+        const pane = herdrPane(await action("list"))
+        if (typeof pane.pane_id !== "string" || !pane.pane_id) throw new Error("Owned herdr pane has no id")
+        id ??= pane.pane_id
+        return { id: pane.pane_id, title: paneTitle(pane.terminal_title ?? ""), pane_cwd: pane.cwd }
+      },
+      async history() {
+        if (!id) throw new Error("No owned herdr pane to read")
+        const read = JSON.parse(await action("read", id, "--source", "visible", "--format", "text"))?.result?.read
+        if (read?.pane_id !== id || typeof read.text !== "string" || read.truncated !== false)
+          throw new Error("Herdr did not return the whole visible text of its owned pane")
+        return read.text
+      },
+    })
+  }
+  return readPaneMarks({
+    mux,
     featureId,
     write,
     privateWrite,
