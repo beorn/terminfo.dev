@@ -2386,7 +2386,7 @@ export function sgrProbe(
         const refusal = sgrCaptureTooSmall(ctx, "SGR fixture")
         if (refusal) return refusal
       }
-      const captureResult = async () => {
+      const captureResult = async (): ReturnType<SgrCapture> => {
         if (!ctx.capture) return null
         const sample = "AaBb 0123456789 - terminal text"
         try {
