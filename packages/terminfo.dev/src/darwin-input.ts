@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process"
+import { execFileSync, spawn } from "node:child_process"
 import { createHash, randomUUID } from "node:crypto"
 import {
   chmodSync,
@@ -28,6 +28,7 @@ import {
   type OwnedFrame,
   type PointerGrid,
   type PointerTerminal,
+  proveDrag,
   proveMove,
   provePointer,
 } from "./input-fixture.ts"
@@ -383,7 +384,7 @@ export interface DarwinInputOptions {
    */
   readonly pointer?: (prove: (terminal: PointerTerminal, grid: PointerGrid) => Promise<string>) => void
   /** Test seam: the platform operations, in place of the built helper. */
-  readonly mechanism?: InputMechanism
+  readonly mechanism?: DarwinInputMechanism
   /**
    * The helper's `access` line (Accessibility, event posting and event listening, read separately);
    * production runs the built helper. Recorded on install and named in a delivery refusal, so a
@@ -492,11 +493,28 @@ const KEYS_ONLY = "this hosted install posts keys only (34313)"
 /** A pointer post found another window on top. Nothing was posted, and the run stops there (@cto 3acd596a). */
 export const POINTER_OVER_OTHER_WINDOW = "another window lies over the run's own window at the pointer"
 
+/** The run's window could not be given its old size back, so what follows would be measured in another one. */
+export const WINDOW_SIZE_LOST = "the run's own window did not get its old size back"
+
+interface WindowSize {
+  readonly width: number
+  readonly height: number
+}
+
+/** What the built helper can do beyond a key, a click and a move, each in one call (@cto 1fefd874). */
+export interface DarwinInputMechanism extends InputMechanism {
+  /** Sets the run's own window's size; a terminal snaps to whole cells, so `after` is what it settled on. */
+  resize?(width: number, height: number): Promise<{ before: WindowSize; after: WindowSize }>
+  /** Brings a window of the helper's own to the front until `back`; `front` reads who is really in front. */
+  away?(): Promise<{ readonly helper: string; front(): Promise<string>; back(): Promise<void> }>
+}
+
 /**
  * The keys-only limit over any mechanism (34313): a hosted app's window is proved only for keys, so a
  * pointer verb never reaches the mechanism, and keys keep the owned-host pre-delivery restriction.
  * `pointerRefusal` returns undefined once this run has proved a click (`provePointer`); clicks and the wheel
- * then pass, and a move once `proveMove` holds too. A drag stays refused: it is a press and a release in two posts that nothing holds together.
+ * then pass; a move and a drag each wait for their own proof (`proveMove`, `proveDrag`). A press and a release in
+ * two posts stay refused, because nothing holds them together: a drag is the mechanism's one post or none.
  */
 export function keysOnlyMechanism(
   mechanism: InputMechanism,
@@ -518,6 +536,7 @@ export function keysOnlyMechanism(
     }
   }
   const drag = (verb: string) => refused(verb, pointerRefusal() ?? "a drag needs its press and release in one post")
+  const whole = mechanism.drag?.bind(mechanism)
   return {
     focus: () => mechanism.focus(),
     // Only pointer placement reads the frame, so the refusal lands before any window read.
@@ -528,6 +547,7 @@ export function keysOnlyMechanism(
     press: () => drag("a button press"),
     release: () => drag("a button release"),
     key: (keys) => owned.key(keys),
+    ...(whole && { drag: (from, to) => pointer("a drag", () => whole(from, to)) }),
   }
 }
 
@@ -543,7 +563,7 @@ function helperMechanism(
   target: { windowId?: number; windowTty?: string; tabTty?: string; observe: () => boolean },
   log?: (line: string) => void,
   observed?: (fact: string) => void,
-): InputMechanism {
+): DarwinInputMechanism {
   const run = async (...args: string[]): Promise<string> => {
     const printed = (await command(helperPath, args)).toString().trim()
     if (printed && args[0] !== "windows") log?.(printed)
@@ -618,6 +638,83 @@ function helperMechanism(
       )
       if (observe) observed?.(helperObservation(printed, appPid, keys))
     },
+    async drag(from, to) {
+      const points = [from.x, from.y, to.x, to.y].map(String)
+      await run("mouse", "drag", String(appPid), String(targetWindow("a drag")), ...points)
+    },
+    async resize(width, height) {
+      const windowId = targetWindow("a new window size")
+      return JSON.parse(await run("resize", String(appPid), String(windowId), String(width), String(height)))
+    },
+    away: () => holdFocusAway(helperPath, [String(appPid), String(targetWindow("a focus change"))], log),
+  }
+}
+
+/** The helper's `away` call: it answers each line with the window in front, and gives the front back when stdin ends. */
+async function holdFocusAway(
+  helperPath: string,
+  target: readonly string[],
+  log?: (line: string) => void,
+): ReturnType<NonNullable<DarwinInputMechanism["away"]>> {
+  const child = spawn(helperPath, ["away", ...target], { stdio: ["pipe", "pipe", "pipe"], timeout: 30_000 })
+  const lines: string[] = []
+  const waiting: ((line: string | undefined) => void)[] = []
+  let partial = ""
+  let refused = ""
+  let ended = false
+  child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
+    const parts = (partial + chunk).split("\n")
+    partial = parts.pop() ?? ""
+    for (const line of parts) {
+      log?.(line)
+      const next = waiting.shift()
+      if (next) next(line)
+      else lines.push(line)
+    }
+  })
+  child.stderr.setEncoding("utf8").on("data", (chunk: string) => (refused += chunk))
+  // A write after the helper ended says less than the helper's own refusal, which the next read throws.
+  child.stdin.on("error", () => {})
+  const closed = new Promise<void>((resolve) => {
+    const end = () => {
+      ended = true
+      for (const next of waiting.splice(0)) next(undefined)
+      resolve()
+    }
+    child.on("error", (error) => {
+      refused += error.message
+      end()
+    })
+    child.on("close", end)
+  })
+  const line = () =>
+    lines.length > 0 || ended
+      ? Promise.resolve(lines.shift())
+      : new Promise<string | undefined>((resolve) => waiting.push(resolve))
+  const read = async () => {
+    const said = await line()
+    const match = /^front=(\d+) helper=([1-9]\d*)$/.exec(said ?? "")
+    if (!match) {
+      child.stdin.end()
+      throw new Error(`the focus helper said ${JSON.stringify(said ?? refused.trim())} instead of who is in front`)
+    }
+    return { front: match[1]!, helper: match[2]! }
+  }
+  const { helper } = await read()
+  return {
+    helper,
+    async front() {
+      child.stdin.write("\n")
+      return (await read()).front
+    },
+    async back() {
+      child.stdin.end()
+      await closed
+      const said = lines.pop() ?? ""
+      if (!said.startsWith("back frontmost=true")) {
+        throw new Error(`the run's own window did not get the front back: ${refused.trim() || JSON.stringify(said)}`)
+      }
+    },
   }
 }
 
@@ -686,7 +783,7 @@ export async function createDarwinInput(options: DarwinInputOptions): Promise<In
   let proven = false
   const observations: string[] = []
   const observation = () => observations.map((fact) => `; ${fact}`).join("")
-  let mechanism = options.mechanism
+  let mechanism: DarwinInputMechanism | undefined = options.mechanism
   if (!mechanism) {
     if (!options.helperPath) {
       throw new Error(
@@ -773,18 +870,21 @@ export async function createDarwinInput(options: DarwinInputOptions): Promise<In
           " (a rebuilt host must re-create it)"
         : ""),
   )
-  // A click has its own control in every test, a move has none, so it needs a proof of its own.
-  let moveRefusal: string | undefined = "this run has not proved a move yet"
-  const openMoves = async (...proving: Parameters<typeof proveMove>): Promise<string> => {
+  // A click has its own control in every test, a move and a drag have none, so each needs a proof of its own.
+  const unproved: { move?: string; drag?: string } = {
+    move: "this run has not proved a move yet",
+    drag: "this run has not proved a drag yet",
+  }
+  const open = async (verb: "move" | "drag", prove: Promise<string>): Promise<string> => {
     try {
-      const seen = await proveMove(...proving)
-      moveRefusal = undefined
-      return `moves proved: ${seen}`
+      const seen = await prove
+      delete unproved[verb]
+      return `${verb}s proved: ${seen}`
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error)
       if (reason.includes(POINTER_OVER_OTHER_WINDOW)) throw error
-      moveRefusal = `this run could not prove a move: ${reason}`
-      return `moves refused: ${reason}`
+      unproved[verb] = `this run could not prove a ${verb}: ${reason}`
+      return `${verb}s refused: ${reason}`
     }
   }
   options.pointer?.(async (terminal, grid) => {
@@ -799,7 +899,11 @@ export async function createDarwinInput(options: DarwinInputOptions): Promise<In
     try {
       const seen = await provePointer(proving, terminal, grid)
       pointerRefusal = undefined
-      return `clicks proved: ${seen}; ${await openMoves(proving, terminal, grid)}`
+      const moves = await open("move", proveMove(proving, terminal, grid))
+      const drags = unlimited.drag
+        ? await open("drag", proveDrag(proving, terminal, grid))
+        : "drags refused: this mechanism has no drag in one post"
+      return `clicks proved: ${seen}; ${moves}; ${drags}`
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error)
       pointerRefusal = `this run could not prove a click: ${reason}`
@@ -807,14 +911,62 @@ export async function createDarwinInput(options: DarwinInputOptions): Promise<In
       return `clicks refused: ${reason}`
     }
   })
-  const { injectMove } = input
-  if (!options.pointer || !injectMove) return input
+  const { injectMove, injectDrag } = input
+  if (!options.pointer || !injectMove || !injectDrag) return input
+  const proved = (verb: "move" | "drag", post: () => Promise<void>): Promise<void> =>
+    unproved[verb] === undefined
+      ? post()
+      : Promise.reject(new Error(`macOS ${verb} refused: ${POINTER_NOT_QUALIFIED}; ${unproved[verb]}`))
   return {
     ...input,
-    injectMove: (x, y) =>
-      moveRefusal === undefined
-        ? injectMove(x, y)
-        : Promise.reject(new Error(`macOS pointer movement refused: ${POINTER_NOT_QUALIFIED}; ${moveRefusal}`)),
+    injectMove: (x, y) => proved("move", () => injectMove(x, y)),
+    injectDrag: (button) => proved("drag", () => injectDrag(button)),
+    ...windowSteps(unlimited, String(options.windowId)),
+  }
+}
+
+/** The window size and the focus round trip of a hosted Mac, each checked by what the window server says. */
+function windowSteps(
+  mechanism: DarwinInputMechanism,
+  ownedWindowId: string,
+): Pick<InputFixture, "focusRoundTrip" | "resizeWindow"> {
+  const resize = mechanism.resize?.bind(mechanism)
+  const away = mechanism.away?.bind(mechanism)
+  let original: WindowSize | undefined
+  const same = (left: WindowSize, right: WindowSize) =>
+    Math.abs(left.width - right.width) <= 1 && Math.abs(left.height - right.height) <= 1
+  return {
+    ...(resize && {
+      async resizeWindow(width, height) {
+        const start = original ?? (await mechanism.geometry())
+        const goingBack = original !== undefined && width === original.width && height === original.height
+        try {
+          const { before, after } = await resize(width, height)
+          if (goingBack && !same(after, start)) throw new Error(`it is ${after.width}x${after.height}`)
+          original = goingBack ? undefined : (original ?? before)
+          return { ...before }
+        } catch (error) {
+          const reason = error instanceof Error ? error.message : String(error)
+          if (!goingBack && same(await mechanism.geometry(), start)) throw error
+          throw new Error(`${WINDOW_SIZE_LOST} (${start.width}x${start.height}): ${reason}`)
+        }
+      },
+    }),
+    ...(away && {
+      async focusRoundTrip(work) {
+        await mechanism.focus()
+        const trip = await away()
+        let front: string
+        try {
+          front = await trip.front()
+          if (front !== trip.helper) throw new Error(`window ${front} is in front, not the helper's ${trip.helper}`)
+          await work?.(() => trip.front())
+        } finally {
+          await trip.back()
+        }
+        return { ownedWindowId, helperWindowId: trip.helper, focusedWindowIds: [ownedWindowId, front, ownedWindowId] }
+      },
+    }),
   }
 }
 

@@ -255,3 +255,87 @@ test.each([
       )
   },
 )
+
+const roundTrip = {
+  ownedWindowId: "1",
+  helperWindowId: "2",
+  focusedWindowIds: ["1", "2", "1"] as [string, string, string],
+}
+
+test.each([
+  ["three round trips with their keys and no report", {}, "unsupported"],
+  ["a report for each switch", { reports: "\x1b[O\x1b[I" }, "supported"],
+  ["only half of the report", { reports: "\x1b[O" }, "not decided"],
+  ["a key lost behind each switch", { keyLost: true }, "not decided"],
+  ["a multiplexer around it", { insideMultiplexer: true }, "not decided"],
+] as const)(
+  "focus tracking after %s",
+  async (_name, faults: { reports?: string; keyLost?: true; insideMultiplexer?: true }, expected) => {
+    const focus = ALL_PROBES.find((probe) => probe.id === "modes.focus-tracking")?.term
+    if (!focus) throw new Error("modes.focus-tracking has no term arm")
+    let on = false
+    let away = false
+    let arrived = ""
+    const result = await focus({
+      kind: "live",
+      ...(faults.insideMultiplexer && { insideMultiplexer: true }),
+      write: (sequence) => {
+        if (sequence.includes("?1004")) on = sequence.endsWith("h")
+      },
+      queryWithSentinel: async () => null,
+      input: {
+        injectClick: async () => {},
+        injectKey: async (key) => {
+          if (!(faults.keyLost && on && away)) arrived += key
+        },
+        focusRoundTrip: async () => {
+          away = true
+          if (on) arrived += faults.reports ?? ""
+          return roundTrip
+        },
+      },
+      readInjected: async (_pattern, _timeout, inject) => {
+        arrived = ""
+        await inject()
+        return { match: null, reason: arrived ? "reply" : "timeout", raw: arrived, rawBase64: btoa(arrived) }
+      },
+    } as TermProbeSource)
+    const outcome = result.observation?.outcome
+    if (expected === "not decided") expect(["supported", "unsupported"]).not.toContain(outcome)
+    else expect(outcome).toBe(expected)
+  },
+)
+
+test.each([
+  ["moves on and is reported", "\x1b[<32;10;5M", "supported"],
+  ["only its release arrives, from another cell", "\x1b[<0;10;5m", "unsupported"],
+  ["only a release from the cell of the press arrives", "\x1b[<0;3;5m", "not decided"],
+] as const)("a drag that %s", async (_name, report, expected) => {
+  const drag = ALL_PROBES.find((probe) => probe.id === "input.button-event-mouse")?.term
+  if (!drag) throw new Error("input.button-event-mouse has no term arm")
+  let arrived = ""
+  const result = await drag({
+    kind: "live",
+    write: () => {},
+    queryWithSentinel: async () => null,
+    input: {
+      injectClick: async () => {
+        arrived = "\x1b[<0;3;5M\x1b[<0;3;5m"
+      },
+      injectKey: async () => {
+        arrived += "a"
+      },
+      injectDrag: async () => {
+        arrived = report
+      },
+    },
+    readInput: async (pattern, _timeout, inject) => {
+      await inject?.()
+      const match = pattern.exec(arrived)
+      return match ? [...match] : null
+    },
+  } as TermProbeSource)
+  const outcome = result.observation?.outcome
+  if (expected === "not decided") expect(["supported", "unsupported"]).not.toContain(outcome)
+  else expect(outcome).toBe(expected)
+})

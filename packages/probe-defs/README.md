@@ -251,7 +251,14 @@ measured, it clicks at two points far apart with mouse reports on, and each must
 in the cell it was aimed at, at most one cell off. Then, with mouse reports off, the same click and a key must bring
 the key alone. Without that proof the click tests stay PROBE TODO with the reason. A move gets a proof of its own
 afterwards: with every movement reported, one move must come back from the cell it was aimed at, or moves alone stay
-refused. A window lying over the run's own stops the run. Drags stay refused.
+refused. A drag is one post of press, steps and release and needs its proof too: the held movement must be reported, and
+press and release in the two cells it was aimed at. A window lying over the run's own stops the run.
+
+Two more steps there count only once the helper has shown that they happened. A new window size is what the program
+in the terminal then reads as its own size, and a run whose window does not get its old size back ends there. Window
+switching brings a small window of the helper's own to the front and gives the front back; both changes are read from
+the window server. `modes.focus-tracking` is Unsupported only when three such round trips, each followed by a key that
+arrived, brought no report; inside a multiplexer that silence decides nothing. A step without its proof is PROBE TODO.
 
 A flags reply shows only that a terminal stored a Kitty keyboard setting. The six Kitty
 keyboard rows and `input.csi-u` therefore decide by a key. `keyUnderKittyFlags` presses a

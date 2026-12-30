@@ -900,6 +900,12 @@ export async function focusTracking1004(ctx: TermProbeSource): Promise<ProbeCall
   if (reset === "a" && enableTime && roundTrip === "\x1b[O\x1b[I") {
     return interactionResult("focus-tracking:roundtrip", expected, observed)
   }
+  // Three round trips, each seen in the window that was really in front, the key after each arrived, and no report.
+  const silent = enabledAttempts.every((arm) => arm.focus && arm.reports === "" && arm.key === "a")
+  // Inside a multiplexer the outer terminal may be the silent one, so silence there decides nothing.
+  if (silent && enableTimeRaw === "a" && reset === "a" && !ctx.insideMultiplexer) {
+    return unsupportedInteraction("focus-tracking:roundtrip", expected, observed)
+  }
   return invalidInteraction(
     "Focus roundtrip lacked a complete isolated report/key pair within three attempts, had malformed enable-time input, or reported focus during the reset window",
     observed,
@@ -1518,6 +1524,10 @@ async function buttonEventMouse(ctx: TermProbeSource): Promise<ProbeCallbackResu
         "OS XTEST drag report under 1002 as SGR motion (Pb+32) before the release after 1000+1006 delivery control"
       if (report.endsWith("M") && isButtonEventMotion(report)) {
         return interactionResult("button-event-mouse:1", expected, observed)
+      }
+      const [from, to] = [sgrMouseCoords(control), sgrMouseCoords(report)]
+      if (!from || !to || (from.x === to.x && from.y === to.y)) {
+        return notTestedResult("The release came from the cell of the press, so the drag never moved", observed)
       }
       return unsupportedInteraction("button-event-mouse:1", expected, observed)
     } finally {

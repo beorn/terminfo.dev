@@ -7,6 +7,7 @@
  * @reach fs-read vendor/terminfo.dev/content/probes-apps/iterm2-3.6.11-macos-baafb08bace3486d4f97bacbae912412.json
  * @reach fs-read vendor/terminfo.dev/content/suites/8533e1c9630b.json
  */
+import { POINTER_OVER_OTHER_WINDOW, WINDOW_SIZE_LOST } from "../darwin-input.ts"
 import { WindowsInputNotInserted } from "../windows-input.ts"
 import { createHash, randomUUID } from "node:crypto"
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
@@ -139,19 +140,26 @@ it("declares the OSC 8 no-way sentence for the measured VS Code and Warp version
   // carries no program-set URL — the old "no member names a hyperlink" was contradicted by the file it cited.
   expect(vscode["extensions.osc8"]).toContain("TerminalLinkProvider")
   expect(vscode["extensions.osc8"]).not.toContain("no member of the file's terminal surface names a hyperlink")
-  const warp = appSemanticDeclarations({ kind: "term", id: "warp", version: "v0.2026.12.09.08.19.stable_01", os: "macos" })
-  expect(warp["extensions.osc8"]).toMatch(/Warp v0\.2026\.12\.09\.08\.19\.stable_01 on macOS has no read of a cell or its link/)
+  const warp = appSemanticDeclarations({
+    kind: "term",
+    id: "warp",
+    version: "v0.2026.12.09.08.19.stable_01",
+    os: "macos",
+  })
+  expect(warp["extensions.osc8"]).toMatch(
+    /Warp v0\.2026\.12\.09\.08\.19\.stable_01 on macOS has no read of a cell or its link/,
+  )
   expect(warp["extensions.osc8"]).toContain("warpctrl")
   // #44175 7 correction (@dev/25): Warp's client repo is open (AGPL), so "closed source, internals unprobed" was
   // false; the row now says what was read and what was not, and cites the spec's default-disabled flag.
   expect(warp["extensions.osc8"]).not.toContain("closed source")
   expect(warp["extensions.osc8"]).toContain("disabled by default on the Stable, Preview, OSS and Integration channels")
-  expect(appSemanticDeclarations({ kind: "term", id: "com.microsoft.VSCode", version: "1.152.0", os: "macos" })).not.toHaveProperty(
-    "extensions.osc8",
-  )
-  expect(appSemanticDeclarations({ kind: "term", id: "warp", version: "v0.2026.12.10.08.19.stable_01", os: "macos" })).not.toHaveProperty(
-    "extensions.osc8",
-  )
+  expect(
+    appSemanticDeclarations({ kind: "term", id: "com.microsoft.VSCode", version: "1.152.0", os: "macos" }),
+  ).not.toHaveProperty("extensions.osc8")
+  expect(
+    appSemanticDeclarations({ kind: "term", id: "warp", version: "v0.2026.12.10.08.19.stable_01", os: "macos" }),
+  ).not.toHaveProperty("extensions.osc8")
 })
 
 // Requirement (34753 condition 3, 34941): the run's signal reaches a callback that is already ACTIVE, so
@@ -600,8 +608,12 @@ it.each([
     version: "1.4.0",
     os,
     ids: [
-      "extensions.osc133-a", "extensions.osc133-b", "extensions.osc133-c",
-      "extensions.osc133-d", "extensions.osc133-p", "extensions.semantic-prompts",
+      "extensions.osc133-a",
+      "extensions.osc133-b",
+      "extensions.osc133-c",
+      "extensions.osc133-d",
+      "extensions.osc133-p",
+      "extensions.semantic-prompts",
     ],
   })),
 ])("does not declare $app $version on $os Untestable for reachable semantic effects", ({ app, version, os, ids }) => {
@@ -1326,7 +1338,12 @@ it("refuses a structural terminal owner even with the same claimed capture ID", 
 
 it("allows query-only DECRPM and refuses callbacks requiring disposable ownership", async () => {
   const writes: string[] = []
-  const ownedRows = ["modes.color-scheme-reporting", "cursor.move.absolute", "device.xtwinops-20", "extensions.osc99-kitty-notify"]
+  const ownedRows = [
+    "modes.color-scheme-reporting",
+    "cursor.move.absolute",
+    "device.xtwinops-20",
+    "extensions.osc99-kitty-notify",
+  ]
   process.stdout.write = ((text: string) => {
     writes.push(text)
     if (text === "\x1b[?7$p\x1b[c") process.stdin.emit("data", Buffer.from("\x1b[?7;2$y"))
@@ -1523,21 +1540,27 @@ it.each([
   }
 })
 
-it.each(["Cursor", "Code"])("leaves hosted macOS editor scrollback To do without a viewport reader for %s", async (executable) => {
-  verifiedBatchFixture()
-  const hosted = terminalOwnership.hostedDarwinAppFromExecutablePath(`/fixture/${executable}`)
-  const ids = ["scrollback.accumulate", "scrollback.total-lines", "erase.screen.scrollback"]
-  const batch = await runProbeBatch({
-    ids,
-    subject: { kind: "term", id: hosted.id, os: "macos" },
-    ownedTerminal: { ...geometryOwner(measured(24, 80)), ...hosted },
-  })
-  const rows = batch.results.filter(({ featureId }) => ids.includes(featureId))
-  expect(rows).toHaveLength(ids.length)
-  for (const row of rows) {
-    expect(row, row.featureId).toMatchObject({ status: "probe-todo", reason: expect.stringContaining("Page Up or wheel") })
-  }
-})
+it.each(["Cursor", "Code"])(
+  "leaves hosted macOS editor scrollback To do without a viewport reader for %s",
+  async (executable) => {
+    verifiedBatchFixture()
+    const hosted = terminalOwnership.hostedDarwinAppFromExecutablePath(`/fixture/${executable}`)
+    const ids = ["scrollback.accumulate", "scrollback.total-lines", "erase.screen.scrollback"]
+    const batch = await runProbeBatch({
+      ids,
+      subject: { kind: "term", id: hosted.id, os: "macos" },
+      ownedTerminal: { ...geometryOwner(measured(24, 80)), ...hosted },
+    })
+    const rows = batch.results.filter(({ featureId }) => ids.includes(featureId))
+    expect(rows).toHaveLength(ids.length)
+    for (const row of rows) {
+      expect(row, row.featureId).toMatchObject({
+        status: "probe-todo",
+        reason: expect.stringContaining("Page Up or wheel"),
+      })
+    }
+  },
+)
 
 // @failure serve.ts builds hosted alacritty's viewport route, but the batch handoff drops it, so the four history
 //   rows report the app's "no pane read" declaration instead of our missing held-frame reader (34313).
@@ -1935,71 +1958,76 @@ describe("the position question before a press", () => {
   it.each([
     ["supported", true],
     ["unsupported", false],
-  ] as const)("a row that pressed an unanswered wheel-down ends No result yet, not the %s its own test gives", async (outcome, pass) => {
-    verifiedBatchFixture()
-    const presses: number[] = []
-    const terminalBytes: string[] = []
-    const runLog: string[] = []
-    const stderrBytes: string[] = []
-    const definition = ALL_PROBES.find((probe) => probe.id === "device.primary-da")!
-    const original = definition.term
-    const stderrWrite = process.stderr.write
-    process.stdout.write = ((chunk: string | Uint8Array) => {
-      terminalBytes.push(Buffer.from(chunk).toString("utf8"))
-      return true
-    }) as typeof process.stdout.write
-    process.stderr.write = ((chunk: string | Uint8Array) => {
-      stderrBytes.push(Buffer.from(chunk).toString("utf8"))
-      return true
-    }) as typeof process.stderr.write
-    try {
-      definition.term = async (ctx) => {
-        await ctx.input!.injectClick(5)
-        return {
-          pass,
-          response: '{"measured":"' + outcome + '"}',
-          note: "the pictures say it",
-          observation: { outcome, assertionType: "query_reply" as const, note: "the pictures say it" },
-          assertions: [
-            {
-              assertionType: "query_reply" as const,
-              kind: pass ? ("positive" as const) : ("negative" as const),
-              expected: "the picture after the press",
-              observed: "the picture after the press",
-            },
-          ],
+  ] as const)(
+    "a row that pressed an unanswered wheel-down ends No result yet, not the %s its own test gives",
+    async (outcome, pass) => {
+      verifiedBatchFixture()
+      const presses: number[] = []
+      const terminalBytes: string[] = []
+      const runLog: string[] = []
+      const stderrBytes: string[] = []
+      const definition = ALL_PROBES.find((probe) => probe.id === "device.primary-da")!
+      const original = definition.term
+      const stderrWrite = process.stderr.write
+      process.stdout.write = ((chunk: string | Uint8Array) => {
+        terminalBytes.push(Buffer.from(chunk).toString("utf8"))
+        return true
+      }) as typeof process.stdout.write
+      process.stderr.write = ((chunk: string | Uint8Array) => {
+        stderrBytes.push(Buffer.from(chunk).toString("utf8"))
+        return true
+      }) as typeof process.stderr.write
+      try {
+        definition.term = async (ctx) => {
+          await ctx.input!.injectClick(5)
+          return {
+            pass,
+            response: '{"measured":"' + outcome + '"}',
+            note: "the pictures say it",
+            observation: { outcome, assertionType: "query_reply" as const, note: "the pictures say it" },
+            assertions: [
+              {
+                assertionType: "query_reply" as const,
+                kind: pass ? ("positive" as const) : ("negative" as const),
+                expected: "the picture after the press",
+                observed: "the picture after the press",
+              },
+            ],
+          }
         }
-      }
-      const batch = await runProbeBatch({
-        ids: [definition.id],
-        // #44175 12: the message goes where this run keeps it, and the pane never sees it (@cpo/term, Zellij).
-        runMessage: (line) => {
-          runLog.push(line)
-        },
-        ownedTerminal: geometryOwner(noGeometry),
-        input: {
-          injectClick: async (button: number) => {
-            presses.push(button)
+        const batch = await runProbeBatch({
+          ids: [definition.id],
+          // #44175 12: the message goes where this run keeps it, and the pane never sees it (@cpo/term, Zellij).
+          runMessage: (line) => {
+            runLog.push(line)
           },
-          injectKey: async () => {},
-        },
-      })
-      const row = batch.results.find((result) => result.featureId === definition.id)
-      expect(presses, "the press went out, because it is the only way back from a held view").toEqual([5])
-      expect(row).toMatchObject({
-        status: "probe-todo",
-        reason: expect.stringContaining("with no answer to the position question, so this row has no result yet"),
-      })
-      expect(runLog.join(""), "the run log names the press and its count").toContain(
-        "#44175 12: " + definition.id + " presses wheel-down without an answer to the position question",
-      )
-      expect(terminalBytes.join(""), "not one byte of that line lands on the page we measure").not.toContain("#44175 12")
-      expect(stderrBytes.join(""), "and not on stderr, which a multiplexer shows in that same pane").toBe("")
-    } finally {
-      definition.term = original
-      process.stderr.write = stderrWrite
-    }
-  })
+          ownedTerminal: geometryOwner(noGeometry),
+          input: {
+            injectClick: async (button: number) => {
+              presses.push(button)
+            },
+            injectKey: async () => {},
+          },
+        })
+        const row = batch.results.find((result) => result.featureId === definition.id)
+        expect(presses, "the press went out, because it is the only way back from a held view").toEqual([5])
+        expect(row).toMatchObject({
+          status: "probe-todo",
+          reason: expect.stringContaining("with no answer to the position question, so this row has no result yet"),
+        })
+        expect(runLog.join(""), "the run log names the press and its count").toContain(
+          "#44175 12: " + definition.id + " presses wheel-down without an answer to the position question",
+        )
+        expect(terminalBytes.join(""), "not one byte of that line lands on the page we measure").not.toContain(
+          "#44175 12",
+        )
+        expect(stderrBytes.join(""), "and not on stderr, which a multiplexer shows in that same pane").toBe("")
+      } finally {
+        definition.term = original
+        process.stderr.write = stderrWrite
+      }
+    },
+  )
 
   it.each([
     ["supported", true],
@@ -4995,6 +5023,34 @@ it("does not use a headless-only marker to grade an app callback exception", asy
   }
 })
 
+// A covered window, or one left in another size, would be measured by every row that follows (@cto 3acd596a, 1fefd874).
+it.each([POINTER_OVER_OTHER_WINDOW, WINDOW_SIZE_LOST])(
+  "ends the batch instead of grading the row: %s",
+  async (state) => {
+    verifiedBatchFixture()
+    const probes = ALL_PROBES.filter((probe) => probe.term && !probe.termNeedsGeometry).slice(0, 2)
+    const originals = probes.map((probe) => ({ probe, term: probe.term }))
+    const after = vi.fn(
+      async () => ({ pass: true, observation: { outcome: "supported", assertionType: "query_reply" } }) as const,
+    )
+    try {
+      probes[0]!.term = async () => {
+        throw new Error(`macOS input: ${state}: window 9`)
+      }
+      probes[1]!.term = after
+      const run = runProbeBatch({
+        ids: probes.map((probe) => probe.id),
+        subject: { kind: "term", id: "iterm2", os: "macos" },
+        ownedTerminal: geometryOwner(measured(24, 80)),
+      })
+      await expect(run).rejects.toThrow(state)
+      expect(after).not.toHaveBeenCalled()
+    } finally {
+      for (const { probe, term } of originals) probe.term = term
+    }
+  },
+)
+
 // A live fixture must bind its independent X11 events to the same feature trace, after pixel checkpoints.
 it.each(["start", "read", "write"])(
   "keeps a transient clipboard %s custody refusal and stops the batch",
@@ -5543,7 +5599,9 @@ it.each(defaultClipboardCases)("keeps clipboard fixture routing scoped to $name"
   )
   // #44175 8: both paste tests read xterm's own route, shift+Insert over the PRIMARY selection.
   const isXtermPaste =
-    ["extensions.clipboard-paste", "modes.bracketed-paste"].includes(scenario.featureId ?? "extensions.clipboard-paste") &&
+    ["extensions.clipboard-paste", "modes.bracketed-paste"].includes(
+      scenario.featureId ?? "extensions.clipboard-paste",
+    ) &&
     subject.kind === "term" &&
     subject.id === "xterm" &&
     subject.os === "linux"
@@ -8133,299 +8191,306 @@ it.each([
   ["modes.left-right-margin", 2, /column 6/],
   ["modes.insert-replace", 2, /XABCD/],
   ["cursor.shape", 2, /cursor cell/i],
-] as const)("retains actual %s capture through its criterion and the canonical reader", async (id, count, expected, samePalette = false) => {
-  verifiedBatchFixture()
-  vi.useFakeTimers()
-  const ownManifest = {
-    ...manifest,
-    schemaVersion: 4 as const,
-    catalogIds: [id],
-    probes: { term: [id], lib: [], mux: [] },
-  } satisfies ProbeSuiteManifest
-  const draft = initializeRunDraft({
-    runId: `native-visual-${id}`,
-    sourceRevision,
-    source: { kind: "live" },
-    manifest: ownManifest,
-    intendedSubject: { kind: "term", id: "kitty", version: "0.49.1" },
-  })
-  draft.subject = {
-    kind: "term",
-    id: "kitty",
-    version: "0.49.1",
-    os: "linux",
-    osVersion: null,
-    outerTerminal: null,
-    mux: null,
-    config: null,
-    permissions: "fixture capture",
-  }
-  draft.identity = "verified"
-  draft.measuredAt = "2026-10-29T15:00:00.000Z"
-  draft.origin = { kind: "collector" }
-  let captures = 0
-  let witness = "blank"
-  const pixelGeometry = { cellWidth: 8, cellHeight: 16, textWidth: 640, textHeight: 384 }
-  const digest = (value: string) => `sha256:${createHash("sha256").update(value).digest("hex")}`
-  const makeCapture =
-    (unchangingPixels = false) =>
-    async ({
-      role,
-      label,
-      cells,
-    }: {
-      role: "control" | "target"
-      label: string
-      cells?: { top: number; left: number; bottom: number; right: number }
-    }) => {
-      const capturedAt = ++captures
-      const lowerLabel = label.toLowerCase()
-      // Constructed fixture planes prove that the collector maps each requested crop to pixels
-      // and carries the witness through the new reader. The distinct third target stays unknown
-      // to the comparison; it is never evidence of terminal qualification.
-      const phase =
-        id === "cursor.shape"
-          ? lowerLabel.includes("stability") || lowerLabel.includes("made-up")
-            ? "stable"
-            : lowerLabel.replace(/ again$/, "")
-          : unchangingPixels
-            ? "unchanged"
-            : lowerLabel.includes("stability")
-              ? "stable"
-              : lowerLabel.includes("paint witness") || lowerLabel.includes("baseline")
-                ? witness
-                : lowerLabel.includes("pre-edit seed")
-                  ? "seed"
-                  : lowerLabel.includes("post-sequence target")
-                    ? id === "modes.alt-screen.exit"
-                      ? "expected"
-                      : "third"
-                    : lowerLabel.includes("expected frame")
-                      ? "expected"
-                      : lowerLabel.includes("ignored-attribute")
-                        ? (samePalette ? "expected" : "ignored")
-                        : lowerLabel.includes("setup reference")
-                          ? "seed"
-                          : "fixture"
-      const regionRectangle = cells
-        ? {
-            x: (cells.left - 1) * pixelGeometry.cellWidth,
-            y: (cells.top - 1) * pixelGeometry.cellHeight,
-            width: (cells.right - cells.left + 1) * pixelGeometry.cellWidth,
-            height: (cells.bottom - cells.top + 1) * pixelGeometry.cellHeight,
-          }
-        : undefined
-      return {
-        frame: {
-          role,
-          label,
-          capturedAt,
-          ref: `sha256:${createHash("sha256").update(`fixture frame ${capturedAt}`).digest("hex")}`,
-          ...(cells && regionRectangle
-            ? {
-                pixelsDigest: digest(`whole:${phase}`),
-                regionDigest: digest(`crop:${cells.top},${cells.left},${cells.bottom},${cells.right}:${phase}`),
-                regionRectangle,
-              }
-            : {}),
-        },
-        trace: {},
-      }
-    }
-  let cursorReply = "\x1b[2;3R"
-  process.stdout.write = ((chunk: string | Uint8Array) => {
-    const bytes = typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8")
-    if (bytes.includes("\x1b[2;3H")) cursorReply = "\x1b[2;3R"
-    else if (bytes.includes("\x1b[3;2H")) cursorReply = "\x1b[3;2R"
-    else if (id === "modes.alt-screen.exit" && bytes === "\x1b[?1049l") cursorReply = "\x1b[2;3R"
-    if ((id === "cursor.shape" || id === "modes.alt-screen.exit") && bytes === "\x1b[6n") {
-      process.stdin.emit("data", Buffer.from(cursorReply))
-    }
-    if (/^\x1b\[\d+;\d+H.$/.test(bytes)) witness = bytes.slice(-1)
-    return true
-  }) as typeof process.stdout.write
-  try {
-    const pending = runProbeBatch({
-      ids: [id],
-      draft,
-      ownedTerminal: geometryOwner(measured(24, 80)),
-      prepareCapture: async ({ source }) => {
-        source.captureGeometry = { geometry: pixelGeometry, source: "measured by complete raster calibration" }
-      },
-      capture: makeCapture(),
-      ...(id === "cursor.shape" && {
-        input: {
-          injectKey: async () => {
-            process.stdin.emit("data", Buffer.from("a"))
-          },
-          injectClick: async () => {},
-        },
-      }),
+] as const)(
+  "retains actual %s capture through its criterion and the canonical reader",
+  async (id, count, expected, samePalette = false) => {
+    verifiedBatchFixture()
+    vi.useFakeTimers()
+    const ownManifest = {
+      ...manifest,
+      schemaVersion: 4 as const,
+      catalogIds: [id],
+      probes: { term: [id], lib: [], mux: [] },
+    } satisfies ProbeSuiteManifest
+    const draft = initializeRunDraft({
+      runId: `native-visual-${id}`,
+      sourceRevision,
+      source: { kind: "live" },
+      manifest: ownManifest,
+      intendedSubject: { kind: "term", id: "kitty", version: "0.49.1" },
     })
-    const [batch] = await Promise.all([pending, vi.runAllTimersAsync()])
-    expect(batch.ungradedDiagnostics).toEqual({})
-    const result = batch.results.find((entry) => entry.featureId === id)!
-    if (id === "modes.alt-screen.exit" || id === "cursor.shape") {
-      // A real successful alternate-marker control cites the initial stability pair in its response.
-      // Those cleared-canvas digests differ from every later primary/alternate/witness capture.
-      if (id === "cursor.shape") {
-        expect(result).toMatchObject({
-          status: "supported",
-          criterionBranch: "cursor-shape-same-run",
-          assertionType: "screenshot",
-        })
-        expect(result.tests).toMatchObject([
-          { id: "capture", status: "supported" },
-          { id: "review", status: "supported" },
-        ])
-        expect(result.frames).toHaveLength(7)
-      } else {
-        expect(result.tests).toMatchObject([
-          { id: "primary-marker-restored", status: "supported", assertionRefs: [0] },
-          { id: "alternate-marker-control", status: "supported", assertionRefs: [1] },
-          { id: "saved-cursor-restored", status: "supported", assertionRefs: [2] },
-        ])
-      }
-      expect(batch.assertions).toHaveLength(id === "cursor.shape" ? 2 : 3)
-      Object.assign(draft.rawReplies, batch.rawReplies)
-      draft.results = batch.results
-      draft.assertions = batch.assertions
-      draft.screenshotRefs = batch.screenshotRefs
-      const read = parseRun(
-        "native-visual-stability-fixture.json",
-        JSON.stringify(draft),
-        [id],
-        new Map([[probeHash, ownManifest]]),
-      )
-      expect(read.results?.[0]).toMatchObject({
-        status: "supported",
-        frames: result.frames,
-      })
-      if (id !== "cursor.shape") {
-        expect(read.results?.[0]?.frames?.filter((frame) => frame.label.includes("capture stability"))).toHaveLength(2)
-      }
-      expect(read.assertions).toHaveLength(id === "cursor.shape" ? 2 : 3)
-      return
+    draft.subject = {
+      kind: "term",
+      id: "kitty",
+      version: "0.49.1",
+      os: "linux",
+      osVersion: null,
+      outerTerminal: null,
+      mux: null,
+      config: null,
+      permissions: "fixture capture",
     }
-    if (batch.assertions.length === 0) {
-      expect(result).toMatchObject({ status: "probe-todo" })
-      if (samePalette) expect(result.tests[0]?.reason).toContain("palette references painted the same colour")
-      expect(result.frames!.length).toBeGreaterThanOrEqual(8)
-      expect(
-        result.frames!.every((frame) => Boolean(frame.regionDigest && frame.pixelsDigest && frame.regionRectangle)),
-      ).toBe(true)
-      Object.assign(draft.rawReplies, batch.rawReplies)
-      draft.results = batch.results
-      draft.assertions = batch.assertions
-      draft.screenshotRefs = batch.screenshotRefs
-      if (!result.tests.some((check) => check.id === "review")) {
-        expect(
-          result.tests.every(
-            (check) => check.status === "probe-todo" && check.reason?.includes("a third distinct frame"),
-          ),
-        ).toBe(true)
-        const decoded = decodeCollectorDraft(
-          "native-visual-collector-fixture.json",
-          JSON.stringify({ ...asRun(batch), screenshotRefs: batch.screenshotRefs }),
-          manifest,
-          sourceRevision,
-        ).run
-        expect(decoded.results.find((result) => result.featureId === id)?.frames).toEqual(result.frames)
+    draft.identity = "verified"
+    draft.measuredAt = "2026-10-29T15:00:00.000Z"
+    draft.origin = { kind: "collector" }
+    let captures = 0
+    let witness = "blank"
+    const pixelGeometry = { cellWidth: 8, cellHeight: 16, textWidth: 640, textHeight: 384 }
+    const digest = (value: string) => `sha256:${createHash("sha256").update(value).digest("hex")}`
+    const makeCapture =
+      (unchangingPixels = false) =>
+      async ({
+        role,
+        label,
+        cells,
+      }: {
+        role: "control" | "target"
+        label: string
+        cells?: { top: number; left: number; bottom: number; right: number }
+      }) => {
+        const capturedAt = ++captures
+        const lowerLabel = label.toLowerCase()
+        // Constructed fixture planes prove that the collector maps each requested crop to pixels
+        // and carries the witness through the new reader. The distinct third target stays unknown
+        // to the comparison; it is never evidence of terminal qualification.
+        const phase =
+          id === "cursor.shape"
+            ? lowerLabel.includes("stability") || lowerLabel.includes("made-up")
+              ? "stable"
+              : lowerLabel.replace(/ again$/, "")
+            : unchangingPixels
+              ? "unchanged"
+              : lowerLabel.includes("stability")
+                ? "stable"
+                : lowerLabel.includes("paint witness") || lowerLabel.includes("baseline")
+                  ? witness
+                  : lowerLabel.includes("pre-edit seed")
+                    ? "seed"
+                    : lowerLabel.includes("post-sequence target")
+                      ? id === "modes.alt-screen.exit"
+                        ? "expected"
+                        : "third"
+                      : lowerLabel.includes("expected frame")
+                        ? "expected"
+                        : lowerLabel.includes("ignored-attribute")
+                          ? samePalette
+                            ? "expected"
+                            : "ignored"
+                          : lowerLabel.includes("setup reference")
+                            ? "seed"
+                            : "fixture"
+        const regionRectangle = cells
+          ? {
+              x: (cells.left - 1) * pixelGeometry.cellWidth,
+              y: (cells.top - 1) * pixelGeometry.cellHeight,
+              width: (cells.right - cells.left + 1) * pixelGeometry.cellWidth,
+              height: (cells.bottom - cells.top + 1) * pixelGeometry.cellHeight,
+            }
+          : undefined
+        return {
+          frame: {
+            role,
+            label,
+            capturedAt,
+            ref: `sha256:${createHash("sha256").update(`fixture frame ${capturedAt}`).digest("hex")}`,
+            ...(cells && regionRectangle
+              ? {
+                  pixelsDigest: digest(`whole:${phase}`),
+                  regionDigest: digest(`crop:${cells.top},${cells.left},${cells.bottom},${cells.right}:${phase}`),
+                  regionRectangle,
+                }
+              : {}),
+          },
+          trace: {},
+        }
+      }
+    let cursorReply = "\x1b[2;3R"
+    process.stdout.write = ((chunk: string | Uint8Array) => {
+      const bytes = typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8")
+      if (bytes.includes("\x1b[2;3H")) cursorReply = "\x1b[2;3R"
+      else if (bytes.includes("\x1b[3;2H")) cursorReply = "\x1b[3;2R"
+      else if (id === "modes.alt-screen.exit" && bytes === "\x1b[?1049l") cursorReply = "\x1b[2;3R"
+      if ((id === "cursor.shape" || id === "modes.alt-screen.exit") && bytes === "\x1b[6n") {
+        process.stdin.emit("data", Buffer.from(cursorReply))
+      }
+      if (/^\x1b\[\d+;\d+H.$/.test(bytes)) witness = bytes.slice(-1)
+      return true
+    }) as typeof process.stdout.write
+    try {
+      const pending = runProbeBatch({
+        ids: [id],
+        draft,
+        ownedTerminal: geometryOwner(measured(24, 80)),
+        prepareCapture: async ({ source }) => {
+          source.captureGeometry = { geometry: pixelGeometry, source: "measured by complete raster calibration" }
+        },
+        capture: makeCapture(),
+        ...(id === "cursor.shape" && {
+          input: {
+            injectKey: async () => {
+              process.stdin.emit("data", Buffer.from("a"))
+            },
+            injectClick: async () => {},
+          },
+        }),
+      })
+      const [batch] = await Promise.all([pending, vi.runAllTimersAsync()])
+      expect(batch.ungradedDiagnostics).toEqual({})
+      const result = batch.results.find((entry) => entry.featureId === id)!
+      if (id === "modes.alt-screen.exit" || id === "cursor.shape") {
+        // A real successful alternate-marker control cites the initial stability pair in its response.
+        // Those cleared-canvas digests differ from every later primary/alternate/witness capture.
+        if (id === "cursor.shape") {
+          expect(result).toMatchObject({
+            status: "supported",
+            criterionBranch: "cursor-shape-same-run",
+            assertionType: "screenshot",
+          })
+          expect(result.tests).toMatchObject([
+            { id: "capture", status: "supported" },
+            { id: "review", status: "supported" },
+          ])
+          expect(result.frames).toHaveLength(7)
+        } else {
+          expect(result.tests).toMatchObject([
+            { id: "primary-marker-restored", status: "supported", assertionRefs: [0] },
+            { id: "alternate-marker-control", status: "supported", assertionRefs: [1] },
+            { id: "saved-cursor-restored", status: "supported", assertionRefs: [2] },
+          ])
+        }
+        expect(batch.assertions).toHaveLength(id === "cursor.shape" ? 2 : 3)
+        Object.assign(draft.rawReplies, batch.rawReplies)
+        draft.results = batch.results
+        draft.assertions = batch.assertions
+        draft.screenshotRefs = batch.screenshotRefs
+        const read = parseRun(
+          "native-visual-stability-fixture.json",
+          JSON.stringify(draft),
+          [id],
+          new Map([[probeHash, ownManifest]]),
+        )
+        expect(read.results?.[0]).toMatchObject({
+          status: "supported",
+          frames: result.frames,
+        })
+        if (id !== "cursor.shape") {
+          expect(read.results?.[0]?.frames?.filter((frame) => frame.label.includes("capture stability"))).toHaveLength(
+            2,
+          )
+        }
+        expect(read.assertions).toHaveLength(id === "cursor.shape" ? 2 : 3)
         return
       }
+      if (batch.assertions.length === 0) {
+        expect(result).toMatchObject({ status: "probe-todo" })
+        if (samePalette) expect(result.tests[0]?.reason).toContain("palette references painted the same colour")
+        expect(result.frames!.length).toBeGreaterThanOrEqual(8)
+        expect(
+          result.frames!.every((frame) => Boolean(frame.regionDigest && frame.pixelsDigest && frame.regionRectangle)),
+        ).toBe(true)
+        Object.assign(draft.rawReplies, batch.rawReplies)
+        draft.results = batch.results
+        draft.assertions = batch.assertions
+        draft.screenshotRefs = batch.screenshotRefs
+        if (!result.tests.some((check) => check.id === "review")) {
+          expect(
+            result.tests.every(
+              (check) => check.status === "probe-todo" && check.reason?.includes("a third distinct frame"),
+            ),
+          ).toBe(true)
+          const decoded = decodeCollectorDraft(
+            "native-visual-collector-fixture.json",
+            JSON.stringify({ ...asRun(batch), screenshotRefs: batch.screenshotRefs }),
+            manifest,
+            sourceRevision,
+          ).run
+          expect(decoded.results.find((result) => result.featureId === id)?.frames).toEqual(result.frames)
+          return
+        }
+        const read = parseRun(
+          "native-visual-fixture.json",
+          JSON.stringify(draft),
+          [id],
+          new Map([[probeHash, ownManifest]]),
+        )
+        expect(read.results?.[0]).toMatchObject({ status: "probe-todo", frames: result.frames })
+        expect(read.assertions).toEqual([])
+        if (id === "modes.insert-replace") {
+          const noFreshDraft = initializeRunDraft({
+            runId: `native-visual-no-freshness-${id}`,
+            sourceRevision,
+            source: { kind: "live" },
+            manifest: ownManifest,
+            intendedSubject: { kind: "term", id: "kitty", version: "0.49.1" },
+          })
+          noFreshDraft.subject = structuredClone(draft.subject)
+          noFreshDraft.identity = "verified"
+          noFreshDraft.measuredAt = "2026-10-29T15:02:00.000Z"
+          noFreshDraft.origin = { kind: "collector" }
+          const unchangedPending = runProbeBatch({
+            ids: [id],
+            draft: noFreshDraft,
+            ownedTerminal: geometryOwner(measured(24, 80)),
+            prepareCapture: async ({ source }) => {
+              source.captureGeometry = { geometry: pixelGeometry, source: "measured by complete raster calibration" }
+            },
+            capture: makeCapture(true),
+          })
+          const [unchanged] = await Promise.all([unchangedPending, vi.runAllTimersAsync()])
+          expect(unchanged.ungradedDiagnostics).toEqual({})
+          const noFreshDecoded = decodeCollectorDraft(
+            "native-visual-no-freshness.json",
+            JSON.stringify(asRun(unchanged, ownManifest)),
+            ownManifest,
+            sourceRevision,
+          ).run
+          expect(unchanged.observations).toEqual([])
+          expect(noFreshDecoded.results.find((entry) => entry.featureId === id)).toEqual(
+            unchanged.results.find((entry) => entry.featureId === id),
+          )
+          expect(unchanged.results.find((entry) => entry.featureId === id)).toMatchObject({
+            status: "probe-todo",
+            tests: [
+              expect.objectContaining({
+                id: "review",
+                status: "probe-todo",
+                reason: expect.stringContaining("no freshness witness"),
+              }),
+            ],
+          })
+        }
+        return
+      }
+      expect(result).toMatchObject({
+        status: "probe-todo",
+        criterionBranch: "visual-review",
+        tests: [
+          { id: "capture", status: "supported", assertionRefs: [0] },
+          { id: "review", status: "probe-todo", attempt: { scope: "none" } },
+        ],
+      })
+      expect(result.frames).toHaveLength(count)
+      expect(batch.observations[0]).toMatchObject({ outcome: "inconclusive", assertionType: "screenshot" })
+      expect(batch.assertions).toHaveLength(1)
+      expect(batch.assertions[0]).toMatchObject({
+        featureId: id,
+        assertionType: "screenshot",
+        expected: expect.stringMatching(expected),
+      })
+      const retained = JSON.parse(batch.assertions[0]!.observed)
+      expect(retained).toEqual(
+        count === 3
+          ? { control: result.frames![0], alternate: result.frames![1], restored: result.frames![2] }
+          : { control: result.frames![0], target: result.frames![1] },
+      )
+      Object.assign(draft.rawReplies, batch.rawReplies)
+      draft.assertions = batch.assertions
+      draft.screenshotRefs = batch.screenshotRefs
+      const before = structuredClone(result.frames)
+      draft.results = batch.results
       const read = parseRun(
         "native-visual-fixture.json",
         JSON.stringify(draft),
         [id],
         new Map([[probeHash, ownManifest]]),
       )
-      expect(read.results?.[0]).toMatchObject({ status: "probe-todo", frames: result.frames })
-      expect(read.assertions).toEqual([])
-      if (id === "modes.insert-replace") {
-        const noFreshDraft = initializeRunDraft({
-          runId: `native-visual-no-freshness-${id}`,
-          sourceRevision,
-          source: { kind: "live" },
-          manifest: ownManifest,
-          intendedSubject: { kind: "term", id: "kitty", version: "0.49.1" },
-        })
-        noFreshDraft.subject = structuredClone(draft.subject)
-        noFreshDraft.identity = "verified"
-        noFreshDraft.measuredAt = "2026-10-29T15:02:00.000Z"
-        noFreshDraft.origin = { kind: "collector" }
-        const unchangedPending = runProbeBatch({
-          ids: [id],
-          draft: noFreshDraft,
-          ownedTerminal: geometryOwner(measured(24, 80)),
-          prepareCapture: async ({ source }) => {
-            source.captureGeometry = { geometry: pixelGeometry, source: "measured by complete raster calibration" }
-          },
-          capture: makeCapture(true),
-        })
-        const [unchanged] = await Promise.all([unchangedPending, vi.runAllTimersAsync()])
-        expect(unchanged.ungradedDiagnostics).toEqual({})
-        const noFreshDecoded = decodeCollectorDraft(
-          "native-visual-no-freshness.json",
-          JSON.stringify(asRun(unchanged, ownManifest)),
-          ownManifest,
-          sourceRevision,
-        ).run
-        expect(unchanged.observations).toEqual([])
-        expect(noFreshDecoded.results.find((entry) => entry.featureId === id)).toEqual(
-          unchanged.results.find((entry) => entry.featureId === id),
-        )
-        expect(unchanged.results.find((entry) => entry.featureId === id)).toMatchObject({
-          status: "probe-todo",
-          tests: [
-            expect.objectContaining({
-              id: "review",
-              status: "probe-todo",
-              reason: expect.stringContaining("no freshness witness"),
-            }),
-          ],
-        })
-      }
-      return
+      expect(read.results?.[0]).toMatchObject({ status: "probe-todo", frames: before })
+      expect(read.assertions[0]?.expected).toMatch(expected)
+    } finally {
+      vi.useRealTimers()
     }
-    expect(result).toMatchObject({
-      status: "probe-todo",
-      criterionBranch: "visual-review",
-      tests: [
-        { id: "capture", status: "supported", assertionRefs: [0] },
-        { id: "review", status: "probe-todo", attempt: { scope: "none" } },
-      ],
-    })
-    expect(result.frames).toHaveLength(count)
-    expect(batch.observations[0]).toMatchObject({ outcome: "inconclusive", assertionType: "screenshot" })
-    expect(batch.assertions).toHaveLength(1)
-    expect(batch.assertions[0]).toMatchObject({
-      featureId: id,
-      assertionType: "screenshot",
-      expected: expect.stringMatching(expected),
-    })
-    const retained = JSON.parse(batch.assertions[0]!.observed)
-    expect(retained).toEqual(
-      count === 3
-        ? { control: result.frames![0], alternate: result.frames![1], restored: result.frames![2] }
-        : { control: result.frames![0], target: result.frames![1] },
-    )
-    Object.assign(draft.rawReplies, batch.rawReplies)
-    draft.assertions = batch.assertions
-    draft.screenshotRefs = batch.screenshotRefs
-    const before = structuredClone(result.frames)
-    draft.results = batch.results
-    const read = parseRun(
-      "native-visual-fixture.json",
-      JSON.stringify(draft),
-      [id],
-      new Map([[probeHash, ownManifest]]),
-    )
-    expect(read.results?.[0]).toMatchObject({ status: "probe-todo", frames: before })
-    expect(read.assertions[0]?.expected).toMatch(expected)
-  } finally {
-    vi.useRealTimers()
-  }
-})
+  },
+)
 
 // @failure D160: a multiplexer subject runs the font-ligature pixel arm, or a native subject is diverted into coverage.
 // @level l1
@@ -9675,7 +9740,10 @@ describe("34961: the rendered hold runs on the collector's own probe source", ()
   const box = { box: { x: 790, y: 0, width: 10, height: 20 }, pixels: 200 }
 
   /** The real source (no declared geometry), with its terminal I/O replaced by a WezTerm-shaped hold. */
-  function holdSource(raster: { cellWidth: number; cellHeight: number; textWidth: number; textHeight: number }, snapshot = 2) {
+  function holdSource(
+    raster: { cellWidth: number; cellHeight: number; textWidth: number; textHeight: number },
+    snapshot = 2,
+  ) {
     const source = createTermProbeSource({
       probe: definition(),
       utf8Decoding: async () => {
@@ -10004,7 +10072,11 @@ describe("#30932 AC3 + #30933: runProbeBatch derives domain status strictly from
 
 describe("OSC 8 app link read", () => {
   const uri = "https://example.com/osc8-proof"
-  const line = (style: ITermLineContents["style"]): ITermLineContents => ({ text: "ALINKZ", code_points_per_cell: [{ repeats: 6 }], style })
+  const line = (style: ITermLineContents["style"]): ITermLineContents => ({
+    text: "ALINKZ",
+    code_points_per_cell: [{ repeats: 6 }],
+    style,
+  })
   const arm = ALL_PROBES.find((probe) => probe.id === "extensions.osc8")?.term
   if (!arm) throw new Error("extensions.osc8 has no term arm")
   const source = (links?: (string | null)[]) =>
@@ -10018,10 +10090,16 @@ describe("OSC 8 app link read", () => {
     }) as unknown as TermProbeSource
 
   it("maps a style run's URL over its repeats and refuses a read that misses the grid", () => {
-    expect(mapITermBufferLinks([line([{ repeats: 1 }, { repeats: 4, url: { url: uri } }, { repeats: 1 }])], 6, 1)).toEqual([[null, uri, uri, uri, uri, null]])
+    expect(
+      mapITermBufferLinks([line([{ repeats: 1 }, { repeats: 4, url: { url: uri } }, { repeats: 1 }])], 6, 1),
+    ).toEqual([[null, uri, uri, uri, uri, null]])
     expect(mapITermBufferLinks([line([{ repeats: 6 }])], 6, 1)).toEqual([[null, null, null, null, null, null]])
-    expect(mapITermBufferLinks([line([{ repeats: 5 }])], 6, 1)).toBe("iTerm2 row 1 style coverage is 5 cells, but its cell map has 6")
-    expect(mapITermBufferLinks([line([{ repeats: 6 }])], 6, 2)).toBe("iTerm2 returned 1 rows where the measured screen has 2")
+    expect(mapITermBufferLinks([line([{ repeats: 5 }])], 6, 1)).toBe(
+      "iTerm2 row 1 style coverage is 5 cells, but its cell map has 6",
+    )
+    expect(mapITermBufferLinks([line([{ repeats: 6 }])], 6, 2)).toBe(
+      "iTerm2 returned 1 rows where the measured screen has 2",
+    )
   })
 
   it("an app store's exact link table decides the row", async () => {

@@ -207,12 +207,19 @@ func describe(_ rect: CGRect) -> String {
 /// last raised in front — a witness window launched after the owned one stays key, and every post
 /// then refuses (runs a3880434, 68aea634). The caller proves the raise with requireKeyWindow.
 func raiseOwnedWindow(_ pid: pid_t, _ target: Int) {
+    let window = ownedElement(pid, target)
+    AXUIElementSetAttributeValue(window, kAXMainAttribute as CFString, kCFBooleanTrue)
+    AXUIElementPerformAction(window, kAXRaiseAction as CFString)
+}
+
+/// The run's own window in the accessibility layer, found by its frame.
+func ownedElement(_ pid: pid_t, _ target: Int) -> AXUIElement {
     let targetFrame = requireOwnedWindow(pid, target).frame
     let application = AXUIElementCreateApplication(pid)
     var raw: CFTypeRef?
     guard AXUIElementCopyAttributeValue(application, kAXWindowsAttribute as CFString, &raw) == .success,
           let windows = raw as? [AXUIElement] else {
-        fail("the accessibility layer named no windows for pid \(pid), so the run's own window \(target) cannot be raised")
+        fail("the accessibility layer named no windows for pid \(pid), so the run's own window \(target) cannot be raised or resized")
     }
     for window in windows {
         var positionRaw: CFTypeRef?
@@ -223,12 +230,9 @@ func raiseOwnedWindow(_ pid: pid_t, _ target: Int) {
         var point = CGPoint.zero
         var extent = CGSize.zero
         guard AXValueGetValue(position, .cgPoint, &point), AXValueGetValue(size, .cgSize, &extent) else { continue }
-        if !sameWindow(CGRect(origin: point, size: extent), targetFrame) { continue }
-        AXUIElementSetAttributeValue(window, kAXMainAttribute as CFString, kCFBooleanTrue)
-        AXUIElementPerformAction(window, kAXRaiseAction as CFString)
-        return
+        if sameWindow(CGRect(origin: point, size: extent), targetFrame) { return window }
     }
-    fail("no accessibility window of pid \(pid) matches the run's own window \(target) at \(describe(targetFrame)), so it cannot be raised")
+    fail("no accessibility window of pid \(pid) matches the run's own window \(target) at \(describe(targetFrame)), so it cannot be raised or resized")
 }
 
 /// Same window, by geometry: one point of slack absorbs rounding between the two APIs, and a
@@ -374,14 +378,74 @@ func receiverControl(returnTo pid: pid_t) -> [String: Any] {
     return ["tap": observer.result, "received": view.down && view.up]
 }
 
-func postMouse(_ type: CGEventType, at point: CGPoint) {
+func mouseEvent(_ type: CGEventType, at point: CGPoint) -> CGEvent {
     guard let source = CGEventSource(stateID: .hidSystemState) else {
         fail("the WindowServer returned no HID event source")
     }
     guard let event = CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: point, mouseButton: .left) else {
         fail("CGEventCreateMouseEvent returned nil")
     }
-    event.post(tap: .cghidEventTap)
+    return event
+}
+
+func postMouse(_ type: CGEventType, at point: CGPoint) {
+    mouseEvent(type, at: point).post(tap: .cghidEventTap)
+}
+
+/// A whole drag in one call: press, five steps, release. Every event exists before the press, and nothing between the
+/// press and the release can refuse, so no press is left without its release (@cto 1fefd874).
+func postDrag(along path: [CGPoint]) {
+    guard let start = path.first, let end = path.last else { fail("a drag needs its points") }
+    var events = [mouseEvent(.leftMouseDown, at: start)]
+    for point in path.dropFirst() { events.append(mouseEvent(.leftMouseDragged, at: point)) }
+    events.append(mouseEvent(.leftMouseUp, at: end))
+    for event in events {
+        event.post(tap: .cghidEventTap)
+        Thread.sleep(forTimeInterval: 0.03)
+    }
+}
+
+/// Take the front away from the run's window with a small window of this helper's own, and give it back when stdin
+/// ends (@cto 1fefd874). Each line read from stdin is answered with the window that is really in front. The caller's
+/// death ends stdin too, so the window never outlives the run.
+@MainActor
+func holdAway(from pid: pid_t, _ target: Int) {
+    let application = NSApplication.shared
+    application.setActivationPolicy(.accessory)
+    application.finishLaunching()
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 160, height: 80), styleMask: [.titled],
+        backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.title = "terminfo focus control"
+    window.makeKeyAndOrderFront(nil)
+    application.activate(ignoringOtherApps: true)
+    @MainActor func isAway() -> Bool { application.isActive && window.isKeyWindow && frontmostPid() != pid }
+    @MainActor func pump() {
+        CFRunLoopRunInMode(.defaultMode, 0.02, true)
+        if let event = application.nextEvent(matching: .any, until: .distantPast, inMode: .default, dequeue: true) {
+            application.sendEvent(event)
+        }
+    }
+    @MainActor func say() {
+        let front = isAway() ? window.windowNumber : (windowRows(frontmostPid()).first?["id"] ?? 0)
+        out("front=\(front) helper=\(window.windowNumber)")
+        fflush(nil)
+    }
+    let settled = ProcessInfo.processInfo.systemUptime + 2
+    while !isAway() && ProcessInfo.processInfo.systemUptime < settled { pump() }
+    say()
+    let deadline = ProcessInfo.processInfo.systemUptime + 20
+    _ = fcntl(STDIN_FILENO, F_SETFL, O_NONBLOCK)
+    var bytes = [UInt8](repeating: 0, count: 64)
+    while ProcessInfo.processInfo.systemUptime < deadline {
+        pump()
+        let count = read(STDIN_FILENO, &bytes, bytes.count)
+        if count == 0 { break }
+        if count < 0 { continue }
+        for byte in bytes.prefix(count) where byte == 10 { say() }
+    }
+    window.close()
+    activate(pid)
 }
 
 func postWheel(_ notches: Int32, at point: CGPoint) {
@@ -915,9 +979,49 @@ case "key":
         out("input-observer=\(serialize(receipt))")
     }
     out("posted=key route=pid \(proof)\(tab) code=\(posted.keyCode) unicode=\(posted.unicode.count)")
+case "resize":
+    guard arguments.count == 6, let width = Double(arguments[4]), let height = Double(arguments[5]),
+          width.isFinite, height.isFinite, width >= 1, height >= 1 else {
+        fail("usage: darwin-input-helper resize <pid> <window-id> <width> <height>")
+    }
+    requireTrust()
+    let pid = processId(arguments[2])
+    let target = windowId(arguments[3], "resize")
+    holdInputLock()
+    let before = requireOwnedWindow(pid, target).frame
+    let element = ownedElement(pid, target)
+    var wanted = CGSize(width: width, height: height)
+    guard let size = AXValueCreate(.cgSize, &wanted) else { fail("AXValueCreate returned nil for a window size") }
+    let changed = AXUIElementSetAttributeValue(element, kAXSizeAttribute as CFString, size)
+    if changed != .success {
+        fail("the run's own window \(target) refused the size \(width)x\(height) (AXError \(changed.rawValue))")
+    }
+    // A terminal snaps to whole cells, so the size it settles on is the answer, not the one asked for.
+    var after = requireOwnedWindow(pid, target).frame
+    var unchanged = 0
+    for _ in 0..<20 where unchanged < 3 {
+        Thread.sleep(forTimeInterval: 0.1)
+        let next = requireOwnedWindow(pid, target).frame
+        unchanged = next == after ? unchanged + 1 : 0
+        after = next
+    }
+    if unchanged < 3 { fail("the run's own window \(target) kept changing its size for two seconds") }
+    out(serialize(["before": ["width": before.width, "height": before.height],
+                   "after": ["width": after.width, "height": after.height]]))
+case "away":
+    guard arguments.count == 4 else { fail("usage: darwin-input-helper away <pid> <window-id>") }
+    requireTrust()
+    let pid = processId(arguments[2])
+    let target = windowId(arguments[3], "away")
+    holdInputLock()
+    _ = requireKeyWindow(pid, target)
+    MainActor.assumeIsolated { holdAway(from: pid, target) }
+    raiseOwnedWindow(pid, target)
+    RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+    out("back \(requireKeyWindow(pid, target))")
 case "mouse":
     guard arguments.count >= 6 else {
-        fail("usage: darwin-input-helper mouse <move|press|release|click> <pid> <window-id> ...")
+        fail("usage: darwin-input-helper mouse <move|press|release|click|drag> <pid> <window-id> ...")
     }
     requireTrust()
     let operation = arguments[2]
@@ -945,6 +1049,31 @@ case "mouse":
         postMouse(dragged ? .leftMouseDragged : .mouseMoved, at: point)
         Thread.sleep(forTimeInterval: postSettleSeconds)
         out("posted=\(dragged ? "dragged" : "move") \(owned.proof) point=\(x),\(y)")
+    case "drag":
+        let numbers = arguments.dropFirst(5).compactMap { Double($0) }
+        guard arguments.count == 9, numbers.count == 4, numbers.allSatisfy({ $0.isFinite }) else {
+            fail("usage: darwin-input-helper mouse drag <pid> <window-id> <from-x> <from-y> <to-x> <to-y>")
+        }
+        let owned = requireOwnedWindow(pid, target)
+        var path: [CGPoint] = []
+        for step in 0...5 {
+            let part = Double(step) / 5
+            path.append(CGPoint(
+                x: owned.frame.minX + numbers[0] + (numbers[2] - numbers[0]) * part,
+                y: owned.frame.minY + numbers[1] + (numbers[3] - numbers[1]) * part))
+        }
+        for point in path {
+            guard insideWindow(point, owned.frame) else {
+                fail("a drag through \(point.x),\(point.y) leaves the run's own window \(target) at " +
+                    "\(describe(owned.frame)); refusing the drag")
+            }
+            requireTopmost(point, pid, target, "drag")
+        }
+        _ = requireKeyWindow(pid, target)
+        postDrag(along: path)
+        Thread.sleep(forTimeInterval: postSettleSeconds)
+        // Read after the release: a window that lost the front on the way makes this drag no evidence.
+        out("posted=drag \(owned.proof) \(requireKeyWindow(pid, target))")
     case "press", "release", "click":
         guard arguments.count == 6 else {
             fail("usage: darwin-input-helper mouse \(operation) <pid> <window-id> <button>")
