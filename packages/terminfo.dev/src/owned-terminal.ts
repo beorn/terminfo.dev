@@ -123,6 +123,7 @@ import {
   type TerminalTextApp,
   type TerminalTextRead,
 } from "./darwin-terminal-text.ts"
+import { windowsClipboard, type OwnedConsole } from "./windows-clipboard.ts"
 import { readConsoleGeometry } from "./windows-console-geometry.ts"
 import { readITermCells, readITermLinks, withITermPromptSession, type ITermLinkRead } from "./iterm2-protocol.ts"
 import { GHOSTTY_1_4_VIEWPORT_ACTIONS, ghosttyOwnedCwd, ghosttyViewportInput } from "./ghostty-applescript.ts"
@@ -1902,7 +1903,12 @@ export async function createOwnedTerminal(options: {
   /** Retain this outer collector's identity before the launcher attaches a mux. */
   darwinPreflight?: boolean
   darwinHosted?: { receiptPath: string }
-  windowsHosted?: { receiptPath: string; readConsoleCaption?: TermProbeSource["readTitle"] }
+  windowsHosted?: {
+    receiptPath: string
+    readConsoleCaption?: TermProbeSource["readTitle"]
+    /** Present only in a run of the classic console's clipboard tests. It answers once the window has proven keys. */
+    ownedConsole?: () => OwnedConsole
+  }
   /** The collector's already-owned window capture, called before native semantic fixture restoration. */
   appSemanticCapture?: (featureId: string, phase: string) => Promise<unknown>
   /** The collector's one installed Darwin capture owner, bound after this terminal is constructed. */
@@ -2198,6 +2204,8 @@ export async function createOwnedTerminal(options: {
             ? Promise.resolve()
             : Promise.reject(new Error("Darwin pasteboard read left Darwin")),
       })
+    } else if (hostedWindowsApp?.id === "conhost" && windowsHosted?.ownedConsole) {
+      clipboard = windowsClipboard(windowsHosted.ownedConsole)
     }
     if (!clipboard && binding.platform === "darwin" && terminalApp) {
       // @cto 1c7e19df and @dev/3's REVISE: condition 4 is about the machine's SHARED pasteboard, so
@@ -2873,34 +2881,35 @@ export async function createOwnedTerminal(options: {
         },
       }),
       ...(muxAttachmentProof && { muxAttachmentProof }),
-      ...((binding.platform === "linux" || binding.platform === "darwin") &&
-        (() => {
-          // One child-environment read serves both rows (#38699, @cto ee6b7fd9); each call re-checks ownership.
-          const read = async <K extends keyof TerminalChildEnvironment>(key: K, name: string) => {
-            if (!verifiedTerminalOwners.has(owner)) {
-              return { status: "unavailable" as const, reason: `${name} child read has no live owned capture` }
-            }
-            // Reuses this owner's device check; geometry need not be measurable to bind the TTY.
-            await owner.readGeometry()
-            const tty =
-              binding.platform === "linux"
-                ? `tty_nr=${binding.controllingTtyNr};fd=${binding.selectedFd};rdev=${binding.outputRdev}`
-                : binding.controllingTty
-            return readTerminalChildEnvironment(
-              process.env,
-              expectedLaunchRunId,
-              process.pid,
-              tty,
-              muxAttachmentProof ? OSC7577_MUX_SENTINEL_TOKEN : undefined,
-            )[key]
+      ...(() => {
+        // One child-environment read serves both rows (#38699, @cto ee6b7fd9); each call re-checks ownership.
+        const read = async <K extends keyof TerminalChildEnvironment>(key: K, name: string) => {
+          if (!verifiedTerminalOwners.has(owner)) {
+            return { status: "unavailable" as const, reason: `${name} child read has no live owned capture` }
           }
-          return {
-            readTermFeatures: () =>
-              read("termFeatures", "TERM_FEATURES") as Promise<TerminalChildEnvironment["termFeatures"]>,
-            readProgramResumeToken: () =>
-              read("programResumeToken", "OSC7577_TOKEN") as Promise<TerminalChildEnvironment["programResumeToken"]>,
-          }
-        })()),
+          // Reuses this owner's device check; geometry need not be measurable to bind the TTY.
+          await owner.readGeometry()
+          const tty =
+            binding.platform === "linux"
+              ? `tty_nr=${binding.controllingTtyNr};fd=${binding.selectedFd};rdev=${binding.outputRdev}`
+              : binding.platform === "darwin"
+                ? binding.controllingTty
+                : `console=${binding.consoleIdentity}`
+          return readTerminalChildEnvironment(
+            process.env,
+            expectedLaunchRunId,
+            process.pid,
+            tty,
+            muxAttachmentProof ? OSC7577_MUX_SENTINEL_TOKEN : undefined,
+          )[key]
+        }
+        return {
+          readTermFeatures: () =>
+            read("termFeatures", "TERM_FEATURES") as Promise<TerminalChildEnvironment["termFeatures"]>,
+          readProgramResumeToken: () =>
+            read("programResumeToken", "OSC7577_TOKEN") as Promise<TerminalChildEnvironment["programResumeToken"]>,
+        }
+      })(),
       ...(nativeEditorId !== undefined && {
         async readAppSemanticState(
           featureId: string,
