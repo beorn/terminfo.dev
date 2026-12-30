@@ -1017,7 +1017,7 @@ describe("vt100-rust controlled reports at the ALL_PROBES consumer", () => {
           match: new RegExp(feed.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")),
           code: { kind, code: one },
         })),
-        ...(kind === "osc" && code === "5" ? [recordsOsc("1234567")] : []),
+        ...(kind === "osc" ? [recordsOsc("1234567")] : []),
       ],
     }),
     backendName: "vt100-rust",
@@ -1118,6 +1118,18 @@ describe("vt100-rust controlled reports at the ALL_PROBES consumer", () => {
       expect(result.observation?.outcome).not.toBe("unsupported")
       expect(JSON.stringify(result)).not.toContain(REASON)
     }
+  })
+
+  test("a reported OSC is a No only beside a made-up one the same report names", () => {
+    const read = (...codes: string[]) =>
+      definition("extensions.osc7501-query").lib!({
+        ...source("", "osc", "7501"),
+        ...reportingSource({ records: codes.map(recordsOsc) }),
+        backendName: "vt100-rust",
+        runtimeIdentity: identity,
+      }).observation?.outcome
+    expect(read("7501", "1234567")).toBe("unsupported")
+    expect(read("7501")).not.toBe("unsupported")
   })
 
   test("vt100 0.18.1 reports the scroll speed without its space, like a made-up command beside it", () => {

@@ -1118,7 +1118,7 @@ export function unhandledSequenceVerdict(
     // A made-up command beside it: the same report must name that one too. Alacritty and WezTerm write both to a log.
     const madeUp =
       first.kind === "osc" &&
-      (ctx.backendName === "alacritty" || ctx.backendName === "ghostty-native" || first.code === "5")
+      (first.code === "5" || ["alacritty", "ghostty-native", "vt100-rust"].includes(ctx.backendName ?? ""))
         ? { feed: "\x1b]1234567;control\x07", kind: "osc", code: "1234567", label: "OSC 1234567" }
         : first.kind === "csi" && (ctx.backendName === "alacritty" || ctx.backendName === "wezterm")
           ? { feed: "\x1b[12345 ~", kind: "csi", code: " 12345~", label: "CSI 12345 SP ~" }
