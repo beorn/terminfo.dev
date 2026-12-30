@@ -5317,7 +5317,7 @@ const defaultClipboardCases: Array<{
   targetless?: boolean
   mismatched?: boolean
   unowned?: boolean
-  attached?: boolean
+  attached?: boolean | "terminal-only" | "clipboard-only"
   attachedMux?: "tmux" | "screen"
   refuseWrite?: boolean
   nullMode2004?: boolean
@@ -5640,6 +5640,22 @@ const defaultClipboardCases: Array<{
     eligible: false,
   },
   {
+    name: "Windows pasteboard when only the terminal reports a multiplexer",
+    subject: { kind: "term", id: "conhost", os: "windows" },
+    pasteboard: "windows",
+    menuPaste: true,
+    attached: "terminal-only",
+    eligible: false,
+  },
+  {
+    name: "Windows pasteboard when only the clipboard reports a multiplexer",
+    subject: { kind: "term", id: "conhost", os: "windows" },
+    pasteboard: "windows",
+    menuPaste: true,
+    attached: "clipboard-only",
+    eligible: false,
+  },
+  {
     name: "Windows pasteboard on a different Windows app even when the app field matches",
     subject: { kind: "term", id: "windows-terminal", os: "windows" },
     pasteboard: "windows",
@@ -5819,7 +5835,7 @@ it.each(defaultClipboardCases)("keeps clipboard fixture routing scoped to $name"
     dispose: async () => {},
     withClipboardFixture,
     ...(!scenario.noPrimary && { withPrimaryFixture }),
-    ...(muxAttachmentProof && { muxAttachmentProof }),
+    ...(muxAttachmentProof && scenario.attached !== "terminal-only" && { muxAttachmentProof }),
   }
   const featureId = scenario.featureId ?? "extensions.clipboard-paste"
   const isOsc52 = featureId.startsWith("extensions.osc52-")
@@ -5833,7 +5849,11 @@ it.each(defaultClipboardCases)("keeps clipboard fixture routing scoped to $name"
     ids: [featureId],
     subject,
     captureRunId: "a".repeat(32),
-    ownedTerminal: { ...geometryOwner(measured(24, 80)), clipboard, ...(muxAttachmentProof && { muxAttachmentProof }) },
+    ownedTerminal: {
+      ...geometryOwner(measured(24, 80)),
+      clipboard,
+      ...(muxAttachmentProof && scenario.attached !== "clipboard-only" && { muxAttachmentProof }),
+    },
     input: { injectKey, injectClick: async () => {} },
     ...(appDeclarations && { appDeclarations }),
   })
