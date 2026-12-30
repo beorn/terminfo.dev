@@ -279,13 +279,18 @@ export async function writeConsoleCellsRaw(text: string, kernel?: Kernel32): Pro
 
 /** Open this process's CONOUT$ and read the visible window off it. */
 export async function readWindowsConsoleGeometry(kernel?: Kernel32): Promise<ConsoleGeometry> {
+  const { left, top, right, bottom } = await readWindowsConsoleRect(kernel)
+  return { cols: right - left + 1, rows: bottom - top + 1 }
+}
+
+export async function readWindowsConsoleRect(kernel?: Kernel32): Promise<ConsoleWindowRect> {
   return withConsoleOutputHandle((handle, { symbols, ptr }) => {
     const info = Buffer.alloc(CSBI_BYTES)
     if (symbols.GetConsoleScreenBufferInfo(handle as never, ptr(info) as never) === 0) {
       const code = symbols.GetLastError()
       throw new Error(`GetConsoleScreenBufferInfo failed with error ${String(code)}`)
     }
-    return decodeConsoleScreenBufferInfo(info)
+    return decodeConsoleWindowRect(info)
   }, kernel)
 }
 

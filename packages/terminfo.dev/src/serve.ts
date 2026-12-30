@@ -123,7 +123,7 @@ import {
 } from "./owned-terminal.ts"
 import { cmuxHistoryEvidence } from "./cmux-history-record.ts"
 import type { ConsoleCellRead } from "./windows-console-cells.ts"
-import { conhostInputSelection, installWindowsInput, WINDOWS_INPUT_ENV } from "./windows-input.ts"
+import { conhostInputSelection, consoleScrollInput, installWindowsInput, WINDOWS_INPUT_ENV } from "./windows-input.ts"
 import type { TerminalTextRead } from "./darwin-terminal-text.ts"
 import { holdLaunchSettle, stampMsAfterLaunchSettle } from "./launch-settle.ts"
 import {
@@ -1545,6 +1545,12 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                 createHeldViewportReader({
                   featureId: rowId,
                   route: () => rowSource.viewportScroll,
+                  ...(consoleSelection === "scroll" && {
+                    readConsoleWindow: async () => {
+                      const { readWindowsConsoleRect } = await import("./windows-console-ffi.ts")
+                      return readWindowsConsoleRect()
+                    },
+                  }),
                   geometry: () => {
                     if (!textOrigin) return undefined
                     const { cellWidth, cellHeight, textWidth, textHeight } = textOrigin.pixelGeometry
@@ -1964,6 +1970,19 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
       const pid = consoleWindow?.ownerPid ?? terminal.appPid
       if (!pid) return record("refused: the verified Windows window has no owner PID", true)
       try {
+        if (consoleSelection === "scroll") {
+          if (!consoleWindow || !consoleStop || !terminal.viewportKeys) {
+            return record("refused: scrolling needs the owned console on build 10.0.26100.34029", true)
+          }
+          const { loadWin32InputOs } = await import("./windows-user32.ts")
+          const scroll = consoleScrollInput({
+            pid,
+            consoleWindow: { ...consoleWindow, lost: consoleStop },
+            os: loadWin32InputOs(),
+          })
+          viewportScroll = viewportScrollRoute(terminal.viewportKeys, { input: scroll })
+          return record(`installed: ${viewportScroll.route}`, false)
+        }
         return await installWindowsInput({
           pid,
           ...(consoleWindow && consoleStop && { consoleWindow: { ...consoleWindow, lost: consoleStop } }),
@@ -2376,6 +2395,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
           if (!(start & vt)) {
             input = undefined
             proveClicks = undefined
+            if (consoleSelection === "scroll") viewportScroll = undefined
             inputInstallFact = `refused: VT input is off (mode ${start}). ${inputInstallFact ?? ""}`.trim()
             process.stderr.write(`collector.inputInstall ${inputInstallFact}\n`)
           }

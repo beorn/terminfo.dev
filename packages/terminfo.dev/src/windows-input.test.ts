@@ -9,6 +9,7 @@ import { readConsoleInputMode } from "./windows-console-ffi.ts"
 import { INVALID_HANDLE_VALUE, kernel32Declaration, type Kernel32 } from "./windows-kernel32.ts"
 import {
   conhostInputSelection,
+  consoleScrollInput,
   createWindowsInputMechanism,
   installWindowsInput,
   type Win32InputOs,
@@ -23,6 +24,9 @@ test("only an explicit selection of supported console actions can install input"
   expect(conhostInputSelection(["input.xtest-key", "input.future"])).toBeUndefined()
   expect(conhostInputSelection(["input.button-event-mouse"])).toBeUndefined()
   expect(conhostInputSelection(["modes.focus-tracking"])).toBeUndefined()
+  expect(conhostInputSelection(["scrollback.total-lines", "input.xtest-key"])).toBeUndefined()
+  expect(conhostInputSelection(["scrollback.future"])).toBeUndefined()
+  expect(conhostInputSelection(["erase.screen.scrollback", "scrollback.total-lines"])).toBe("scroll")
   expect(conhostInputSelection(["input.xtest-key", "modes.application-keypad"])).toBe("keys")
   expect(conhostInputSelection(["input.xtest-key", "modes.mouse-all"])).toBe("pointer")
 })
@@ -56,6 +60,53 @@ test("read the mode of stdin without opening, changing or closing a handle", () 
   expect(read).toThrow(/GetStdHandle.*6/)
   kernel.symbols.GetStdHandle = () => 0n
   expect(read).toThrow(/stdin/)
+})
+
+test("scroll steps target the same owned window and never post keys", async () => {
+  const { options, posted, state, lost } = consoleFixture()
+  const scrolls: [bigint, number][] = []
+  options.os.scrollConsole = (hwnd, step) => {
+    scrolls.push([hwnd, step])
+  }
+  const scroll = consoleScrollInput(options)
+  for (const name of ["SB_TOP", "SB_PAGEUP", "SB_PAGEDOWN", "SB_BOTTOM"]) await scroll.injectKey(name)
+  await expect(scroll.injectKey("a")).rejects.toThrow(/Unknown/)
+  state.foreground = 456n
+  await expect(scroll.injectKey("SB_TOP")).rejects.toThrow()
+  expect(lost.signal.aborted).toBe(true)
+  state.foreground = 123n
+  await expect(scroll.injectKey("SB_BOTTOM")).rejects.toThrow()
+  expect(scrolls).toEqual([
+    [123n, 6],
+    [123n, 2],
+    [123n, 3],
+    [123n, 7],
+  ])
+  expect(posted).toEqual([])
+})
+
+test("a timed-out scrollbar command stops any later action on that window", async () => {
+  const { options, lost } = consoleFixture()
+  let calls = 0
+  options.os.scrollConsole = () => {
+    calls++
+    throw new Error("WM_VSCROLL timed out")
+  }
+  const scroll = consoleScrollInput(options)
+  await expect(scroll.injectKey("SB_TOP")).rejects.toThrow(/timed out/)
+  expect(lost.signal.aborted).toBe(true)
+  await expect(scroll.injectKey("SB_BOTTOM")).rejects.toThrow(/timed out/)
+  expect(calls).toBe(1)
+})
+
+test("stop if the console changes during a scrollbar post", async () => {
+  const { options, state, lost } = consoleFixture()
+  options.os.scrollConsole = () => {
+    state.stillOwned = false
+  }
+  const scroll = consoleScrollInput(options)
+  await expect(scroll.injectKey("SB_PAGEUP")).rejects.toThrow(/console changed/)
+  expect(lost.signal.aborted).toBe(true)
 })
 
 function consoleFixture() {

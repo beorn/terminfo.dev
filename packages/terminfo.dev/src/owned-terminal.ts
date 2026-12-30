@@ -79,6 +79,7 @@ import {
 import { assertWriteAllowed, readInjectedOutcome, wasCollectorOpenedControllingTTY } from "./tty.ts"
 import {
   ALACRITTY_0_17_VIEWPORT_ROUTE,
+  WINDOWS_CONHOST_VIEWPORT_ROUTE,
   GHOSTTY_1_4_VIEWPORT_ROUTE,
   HOSTED_PAGE_ROUTES,
   monitoredViewportKey,
@@ -721,14 +722,22 @@ export function hostedViewportKeys(subject: {
   readonly tabTty?: string
   readonly isOwnerLive?: () => boolean
 }): { viewportKeys: NonNullable<OwnedTerminal["viewportKeys"]> } | undefined {
-  if (
-    subject.platform !== "darwin" ||
-    !subject.expectedLaunchRunId ||
-    subject.runId !== subject.expectedLaunchRunId ||
-    subject.multiplexed
-  ) {
+  if (!subject.expectedLaunchRunId || subject.runId !== subject.expectedLaunchRunId || subject.multiplexed) {
     return undefined
   }
+  if (
+    subject.platform === "windows" &&
+    subject.hostedAppId === "conhost" &&
+    subject.targetVersion === "10.0.26100.34029"
+  ) {
+    return {
+      viewportKeys: {
+        route: WINDOWS_CONHOST_VIEWPORT_ROUTE,
+        keys: { pageUp: "SB_PAGEUP", pageDown: "SB_PAGEDOWN", top: "SB_TOP", bottom: "SB_BOTTOM" },
+      },
+    }
+  }
+  if (subject.platform !== "darwin") return undefined
   if (subject.hostedAppId === "alacritty" && subject.targetVersion === "0.17.0") {
     return { viewportKeys: { route: ALACRITTY_0_17_VIEWPORT_ROUTE, keys: ALACRITTY_0_17_VIEWPORT_KEYS } }
   }
@@ -1938,6 +1947,7 @@ export async function createOwnedTerminal(options: {
   /** The receipt's own executable path, kept for the per-read ancestry re-check (8c084f05). */
   let hostedAppExecutablePath: string | undefined
   let hostedWindowsApp: HostedWindowsApp | undefined
+  let windowsProductVersion: string | undefined
   let windowsWezTermExecutable: string | undefined
   let hostedAncestor: AncestryRow | undefined
   let processOwnerPid: number | undefined
@@ -2112,6 +2122,7 @@ export async function createOwnedTerminal(options: {
       throw new Error("Hosted Windows github-hosted-runner receipt names no win32 appLaunch")
     }
     hostedWindowsApp = hostedWindowsAppFromExecutablePath(appLaunch.executablePath)
+    windowsProductVersion = appLaunch.productVersion
     if (hostedWindowsApp.id === "wezterm") {
       windowsWezTermExecutable = win32.join(win32.dirname(appLaunch.executablePath), "wezterm.exe")
     }
@@ -2804,9 +2815,9 @@ export async function createOwnedTerminal(options: {
       // 34313: chosen here, from the qualified subject, BEFORE any input install, so a failed install keeps the
       // route (and its named TODO) instead of leaving the rows on the declaration above.
       ...hostedViewportKeys({
-        hostedAppId: hostedApp?.id,
+        hostedAppId,
         platform: binding.platform,
-        targetVersion: process.env.TERMINFO_TARGET_VERSION,
+        targetVersion: binding.platform === "windows" ? windowsProductVersion : process.env.TERMINFO_TARGET_VERSION,
         runId: process.env.TERMINFO_RUN_ID,
         expectedLaunchRunId,
         multiplexed: muxAttachmentProof !== undefined,

@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto"
+import { WINDOWS_CONHOST_VIEWPORT_ROUTE } from "@terminfo/probe-defs"
 import type {
   CaptureRectangle,
   HeldViewportBracket,
@@ -13,6 +14,7 @@ import type {
 } from "@terminfo/probe-defs"
 import type { CapturedFrame } from "./capture-core.ts"
 import type { TTYTraceMark } from "./tty.ts"
+import type { ConsoleWindowRect } from "./windows-console-ffi.ts"
 
 /** The settled grid one row's reads crop at: calibration's origin and cell, and the owned window. */
 export interface HeldViewportGeometry {
@@ -41,6 +43,8 @@ export interface HeldViewportReaderOptions {
   readonly mark: () => TTYTraceMark | undefined
   readonly timeoutMs: number
   readonly now?: () => number
+  /** Conhost only. Its own buffer must agree with each of the independently recorded pictures. */
+  readonly readConsoleWindow?: () => Promise<ConsoleWindowRect>
 }
 
 interface Cropped {
@@ -48,6 +52,7 @@ interface Cropped {
   /** One digest per text row of the crop, top first. */
   readonly rows: readonly string[]
   readonly geometry: string
+  readonly consoleTop?: number
 }
 
 class Stop extends Error {
@@ -156,8 +161,39 @@ export function createHeldViewportReader(options: HeldViewportReaderOptions): {
     deadline: number,
   ): Promise<Cropped> => {
     let raw: RecordedRawFrame
+    let consoleTop: number | undefined
     try {
-      raw = await options.captureRaw(label, deadline, role)
+      if (!options.readConsoleWindow && options.route()?.route === WINDOWS_CONHOST_VIEWPORT_ROUTE) {
+        throw new Error("no buffer reading for the console scrollbar")
+      }
+      const before = options.readConsoleWindow && (await options.readConsoleWindow())
+      if (before) {
+        if (
+          before.left !== 0 ||
+          before.top < 0 ||
+          before.right + 1 !== geometry.cols ||
+          before.bottom - before.top + 1 !== geometry.rows
+        ) {
+          throw new Error(`console window ${JSON.stringify(before)} does not fit the calibrated grid`)
+        }
+        consoleTop = before.top
+      }
+      raw = await options.captureRaw(
+        before ? `${label} (console rows ${before.top}-${before.bottom})` : label,
+        deadline,
+        role,
+      )
+      if (before) {
+        const after = await options.readConsoleWindow!()
+        if (
+          before.left !== after.left ||
+          before.right !== after.right ||
+          before.top !== after.top ||
+          before.bottom !== after.bottom
+        ) {
+          throw new Error(`console window moved during ${label}`)
+        }
+      }
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : String(cause)
       throw new Stop(/identity or bounds changed/.test(message) ? "geometry-changed" : "capture-failed", message)
@@ -170,7 +206,7 @@ export function createHeldViewportReader(options: HeldViewportReaderOptions): {
       regionRectangle: cut.rectangle,
       recorded: raw.recorded,
     }
-    return { frame, rows: cut.rows, geometry: JSON.stringify(geometry) }
+    return { frame, rows: cut.rows, geometry: JSON.stringify(geometry), consoleTop }
   }
   /**
    * The grid as it stands, with no key and no TTY write, recorded as a reference this row's reads can bind to:
@@ -312,12 +348,25 @@ export function createHeldViewportReader(options: HeldViewportReaderOptions): {
         restored = "restore-failed"
         throw new Stop("route-rejected", cause instanceof Error ? cause.message : String(cause))
       }
-      if (typeof shift === "string") throw new Stop("no-unique-shift", shift)
+      // Two unchanged targets can decide a negative on OSC 720 and held output.
+      // On conhost those also need a verified bottom after the hold.
+      if (typeof shift === "string" && !options.readConsoleWindow) throw new Stop("no-unique-shift", shift)
       const b1 = await crop("bottom reference after the hold", geometry)
       references.set(b1.frame.ref, b1)
       if (b1.frame.regionDigest !== b0.frame.regionDigest) {
         throw new Stop("reference-mismatch", "the bottom did not come back to the reference taken before the hold")
       }
+      if (b0.consoleTop !== undefined) {
+        // Every window had the same calibrated height, so the two edges move together.
+        const expected = b0.consoleTop - (typeof shift === "number" ? shift : 0)
+        if (first.consoleTop !== expected || second.consoleTop !== expected || b1.consoleTop !== b0.consoleTop) {
+          throw new Stop(
+            "reference-mismatch",
+            `console tops ${b0.consoleTop},${first.consoleTop},${second.consoleTop},${b1.consoleTop} disagree with shift ${shift}`,
+          )
+        }
+      }
+      if (typeof shift === "string") throw new Stop("no-unique-shift", shift)
       const candidate: HeldViewportCandidate = {
         kind: "held-viewport-candidate",
         featureId: options.featureId,
