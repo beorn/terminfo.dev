@@ -1738,7 +1738,7 @@
     "tags": ["unicode"],
     "group": "wide",
     "body": "The family 👨‍👩‍👧 is three emoji joined by zero-width joiners. If the font has no picture for the family, a terminal may still show three.",
-    "probe": "We write a family emoji made of several joined emoji. In a library it must fill one cell two columns wide, and in an app the cursor must move two columns. That is Supported, and any other width or nothing drawn once the ASCII control reads correctly is Unsupported; if that control cannot be read, there is no result. In an app we do not check that a single picture is drawn.",
+    "probe": "We write a family emoji made of several joined emoji. In a library it must fill one cell two columns wide, and in an app the cursor must move two columns. That is Supported, and any other width or nothing drawn once the ASCII control reads correctly is Unsupported; if that control cannot be read, there is no result. In an app we do not check that a single picture is drawn. If the emoji misses as delivered, we turn on mode 2027 where the terminal knows it and try once more; a Yes then says after CSI ? 2027 h.",
     "baseline": "unicode",
     "url": "https://unicode.org/reports/tr51/#ZWJ_Sequences"
   },
@@ -1758,7 +1758,7 @@
     "tags": ["unicode"],
     "group": "wide",
     "body": "Some characters have a plain and an emoji form. U+FE0F after the character asks for the emoji, two columns wide. After a character that is already wide, such as 世, it adds no column.",
-    "probe": "Write U+263A alone, which must take one column, then U+263A + U+FE0F, and verify the pair occupies 2 columns in emoji presentation. If the bare base is already 2 columns wide, the selector shows nothing and the result is not decided.",
+    "probe": "Write U+263A alone, which must take one column, then U+263A + U+FE0F, and verify the pair occupies 2 columns in emoji presentation. If the bare base is already 2 columns wide, the selector shows nothing and the result is not decided. If the emoji misses as delivered, we turn on mode 2027 where the terminal knows it and try once more; a Yes then says after CSI ? 2027 h.",
     "baseline": "unicode",
     "url": "https://unicode.org/reports/tr51/#Presentation_Style"
   },
@@ -1786,7 +1786,7 @@
     "tags": ["unicode"],
     "baseline": "unicode",
     "body": "The family 👨‍👩‍👧 is three emoji joined by zero-width joiners.",
-    "probe": "Write the family emoji ZWJ sample and measure its two-cell display width; do not infer CUF/CUB behavior.",
+    "probe": "Write the family emoji ZWJ sample and measure its two-cell display width; do not infer CUF/CUB behavior. If the emoji misses as delivered, we turn on mode 2027 where the terminal knows it and try once more; a Yes then says after CSI ? 2027 h.",
     "url": "https://unicode.org/reports/tr29/#Grapheme_Cluster_Boundaries"
   },
   "unicode.wrap-boundary": {
