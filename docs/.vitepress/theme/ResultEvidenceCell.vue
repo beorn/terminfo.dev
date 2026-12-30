@@ -18,7 +18,12 @@ import {
   type StepSource,
 } from "../../data/step-table"
 import { contextLine } from "./context-label"
-import { evenWithSettingNote, secondProfileSentence, testedWithSentence } from "../../data/non-default-setting"
+import {
+  evenWithSettingNote,
+  hiddenScrollbarNote,
+  secondProfileSentence,
+  testedWithSentence,
+} from "../../data/non-default-setting"
 import { APP_ONLY, DIFFERS_BY_CONTEXT, type AppCellStatus } from "../../data/app-cells"
 import { evidenceStatus, HOST_GAP_WORDS, NO_RESULT_STATUS, plainExpectedSentence } from "./evidence-status"
 import { blankResultSentence } from "../../data/result-categories.ts"
@@ -283,7 +288,8 @@ const testedWith = computed(() =>
     ? undefined
     : (testedWithSentence(effectiveStatus.value, currentResult.value?.supplement) ??
       settingThatWasOn.value ??
-      conditionNote.value),
+      conditionNote.value ??
+      hiddenScrollbarNote(sourceRun.value?.subject.config, sourceFeatureId.value ?? props.featureId)),
 )
 
 // #45070 (@cto d54497f6): a cell carried over a typed host refusal names the older measurement and the refusal.

@@ -83,7 +83,7 @@ export const NOT_TESTED: Readonly<Record<string, string>> = {
   "extensions.osc99-kitty-notify":
     "buttons, icons and urgency. When the terminal answers that it knows OSC 99, we don't check that a notification appears.",
   "extensions.semantic-prompts": "the mark <code>B</code>; it has its own page.",
-  "extensions.reflow": "mode 2028; we only resize the window.",
+  "extensions.reflow": "an app’s scroll history, and mode 2028; we only resize the window.",
   "extensions.truecolor": "the background and the form with colons.",
   "input.button-event-mouse":
     "the effect in some libraries; there we only check that the library knows the mode, or that it goes on and off.",
