@@ -208,6 +208,9 @@ describe("reopened cells (33164)", () => {
     expect(() => project([first], [silenceRow({ witnesses: [{ runId: "first", assertionIndex: 1 }] })])).toThrow(
       /cites first assertion 1, which is for sgr\.blink/,
     )
+    expect(() => project([first], [silenceRow({ graded: "untestable", witnesses: [{ runId: "first" }] })])).toThrow(
+      /cites first for untestable, but that run says unsupported/,
+    )
   })
 })
 
@@ -387,8 +390,33 @@ describe("loadReopenedCells", () => {
   it("the committed file holds the 2 remaining multiplexer rows and 75 remeasured rows, all current (#34674 retired six tmux rows whose exit was met)", async () => {
     const content = join(import.meta.dirname, "..", "content")
     const { loadFeatures } = await import("@terminfo/catalog")
-    const rows = loadReopenedCells(content, loadFeatures(content))
+    const all = loadReopenedCells(content, loadFeatures(content))
+    const byRun = (row: ReopenedCell) => row.witnesses.every(({ assertionIndex }) => assertionIndex === undefined)
+    const [rows, unmeasured] = [all.filter((row) => !byRun(row)), all.filter(byRun)]
     expect(rows).toHaveLength(77)
+    // #34529 (2026-12-30): 174 Untestable results nobody had tested, answered by notes from the programs' source.
+    expect(new Set(unmeasured.map((row) => `${row.graded}/${row.exit.kind}`))).toEqual(
+      new Set(["untestable/remeasured"]),
+    )
+    const perProgram: Record<string, number> = {}
+    for (const { id, os } of unmeasured) perProgram[`${id}/${os}`] = (perProgram[`${id}/${os}`] ?? 0) + 1
+    expect(perProgram).toEqual({
+      "alacritty/linux": 19,
+      "alacritty/macos": 20,
+      "cmux/macos": 13,
+      "com.microsoft.VSCode/macos": 1,
+      "cursor/macos": 1,
+      "ghostty/linux": 20,
+      "ghostty/macos": 13,
+      "kitty/linux": 8,
+      "terminal-app/macos": 9,
+      "warp/macos": 1,
+      "wezterm/linux": 6,
+      "wezterm/macos": 12,
+      "xterm/linux": 21,
+      "screen/linux": 24,
+      "tmux/linux": 6,
+    })
     // The set, not only the count: a wrong swap keeps the row count, one kind, one os and one reason, so the count
     // alone would stay green while the file names different cells (@dev/11 carve-out on the 34674 GO).
     expect(rows.map((row) => `${row.kind}/${row.id}/${row.os}/${row.featureId}`)).toEqual([
