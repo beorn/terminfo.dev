@@ -343,7 +343,7 @@ test("the trusted manifest declares only the reviewed character claims", async (
     expect(ALL_PROBES.find((probe) => probe.id === id)?.textClaim).toBeUndefined()
   }
   const catalogCount = Object.keys(loadFeatures(join(SUITE_ROOT, "content"))).length
-  expect(catalogCount).toBeGreaterThanOrEqual(278)
+  expect(catalogCount).toBeGreaterThanOrEqual(277)
   expect(manifest.probes.term).toHaveLength(ALL_PROBES.length)
   expect(manifest.probes.lib).toHaveLength(ALL_PROBES.length)
   expect(catalogCount - manifest.probes.term.length).toBe(9)

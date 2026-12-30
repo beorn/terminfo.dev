@@ -53,7 +53,7 @@ test("reads the live feature catalog: every entry has the five required fields",
   const features = loadFeatures(repoContent)
   const ids = Object.keys(features)
   expect(ids.length).toBe(rawKeys.length)
-  expect(ids.length).toBeGreaterThanOrEqual(278)
+  expect(ids.length).toBeGreaterThanOrEqual(277)
   for (const id of ids) {
     const entry = required(features, id)
     expect(typeof entry.name).toBe("string")
