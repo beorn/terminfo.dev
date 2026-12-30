@@ -360,17 +360,23 @@ describe("app-job handoffs", () => {
 
   test.each(subjects.slice(0, 2))("%s declares only its tap paths at exact engine identity", (backend, identity) => {
     const ids = [...hosts, ...(backend === "xterm" ? metadata : ["extensions.osc777-notify"])]
+    // With a log, xterm.js decides the hosts itself (unhandled-report.test.ts).
+    const log = backend === "xterm" ? { getUnhandledSequences: undefined } : {}
     for (const id of ids) {
       const lib = ALL_PROBES.find((probe) => probe.id === id)!.lib!
       expect(
-        fold(id, lib({ ...reporting(backend), runtimeIdentity: source(backend, identity).runtimeIdentity })),
+        fold(id, lib({ ...reporting(backend), ...log, runtimeIdentity: source(backend, identity).runtimeIdentity })),
         id,
       ).toMatchObject({
         status: "untestable",
         reason: tapReason,
       })
       for (const changed of [undefined, { ...identity, engineVersion: "unreviewed" }]) {
-        const result = lib({ ...reporting(backend), runtimeIdentity: source(backend, changed).runtimeIdentity })
+        const result = lib({
+          ...reporting(backend),
+          ...log,
+          runtimeIdentity: source(backend, changed).runtimeIdentity,
+        })
         expect(isDeclaredUntestable(result), id).toBe(false)
         expect(result.observation?.outcome, id).not.toBe("supported")
       }
@@ -1147,7 +1153,7 @@ describe("WezTerm D2 audited interface absence", () => {
         feed: (sequence) => {
           if (sequence.startsWith("\x1b]2;")) title = sequence.replace(/^\x1b]2;/, "").replace(/\x07$/, "")
           const code = /^\x1b\](\d+)(?:;|\x07)/.exec(sequence)?.[1]
-          if (code !== undefined && named.includes(code)) entries.push({ kind: "osc", code })
+          if (code !== undefined && [...named, "1234567"].includes(code)) entries.push({ kind: "osc", code })
         },
       })
     }

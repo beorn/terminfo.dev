@@ -39,6 +39,7 @@ test("a target fed by the row's own body is graded from the report read before i
       if (text.startsWith("\x1b]633;") && !report.some((entry) => entry.kind === "osc" && entry.code === "633")) {
         report.push({ kind: "osc", code: "633" })
       }
+      if (text.startsWith("\x1b]1234567;")) report.push({ kind: "osc", code: "1234567" })
     },
   }
   const target = { feed: "\x1b]633;A\x07", code: { kind: "osc" as const, code: "633" } }
@@ -152,13 +153,15 @@ const sgr = (id: string) => sgrProbes.find((entry) => entry.id === id)!
 /**
  * A library whose `feed` drives the two things the ruling's controls read: OSC 2 sets the title
  * reader, SGR 1 bolds the cell, and every sequence `records` matches is appended to the report in
- * the order it arrived. `records` is array order, so a control entry can be placed either way.
+ * the order it arrived. `records` is array order, so a control entry can be placed either way. Like the real ones it
+ * names a made-up command as well, unless `madeUp` is false.
  */
 function reportingSource(spec: {
   records?: readonly { readonly match: RegExp; readonly code: UnhandledSequence }[]
   titleApplies?: boolean
   boldApplies?: boolean
   modeApplies?: boolean
+  madeUp?: boolean
 }): LibProbeSource {
   const report: UnhandledSequence[] = []
   let title = ""
@@ -171,7 +174,7 @@ function reportingSource(spec: {
     getTitle: () => title,
     getMode: (name) => (name === "autoWrap" ? autoWrap : base.getMode(name)),
     getCell: () => ({ ...base.getCell(0, 0), bold }),
-    feed: (text) => {
+    feed(text) {
       if (spec.modeApplies !== false) {
         if (text === "\x1b[?7l") autoWrap = false
         if (text === "\x1b[?7h") autoWrap = true
@@ -182,16 +185,68 @@ function reportingSource(spec: {
       }
       if (text.includes("\x1b[0m")) bold = false
       if (text.includes("\x1b[1m") && spec.boldApplies !== false) bold = true
-      for (const entry of spec.records ?? []) if (entry.match.test(text)) report.push(entry.code)
+      const named = (spec.records ?? []).filter((entry) => entry.match.test(text))
+      report.push(...named.map((entry) => entry.code))
+      const madeUp =
+        spec.madeUp === false || named.length > 0
+          ? undefined
+          : Object.entries(MADE_UP).find(([sent]) => text.includes(sent))?.[1]
+      const unnumbered = ["kitty", "ghostty", "ghostty-native"].includes(this.backendName)
+      const code = madeUp?.code === "#12345Z" && unnumbered ? "#Z" : madeUp?.code
+      if (madeUp) report.push({ ...madeUp, code: this.backendName === "vt100-rust" ? code!.trim() : code! })
     },
   }
 }
+
+const MADE_UP: Readonly<Record<string, UnhandledSequence>> = {
+  "\x1b]1234567;control\x07": { kind: "osc", code: "1234567" },
+  "\x1b_Zcontrol\x1b\\": { kind: "apc", code: "Z" },
+  "\x1b[?12345h": { kind: "csi", code: "?12345h" },
+  "\x1b[12345m": { kind: "csi", code: "12345m" },
+  "\x1b[12345%p": { kind: "csi", code: "%p" },
+  "\x1b[12345 ~": { kind: "csi", code: " 12345~" },
+  "\x1b[12345#Z": { kind: "csi", code: "#12345Z" },
+}
+
+test.each([
+  ["osc", "633", "\x1b]633;A\x07"],
+  ["apc", "G", "\x1b_Ga=t\x1b\\"],
+  ["csi", "?2026h", "\x1b[?2026h"],
+  ["csi", "5m", "\x1b[5m"],
+  ["csi", " 9p", "\x1b[9 p"],
+  ["csi", "#P", "\x1b[#P"],
+] as const)("a reported %s %s is a No only when the same report names a made-up one", (kind, code, feed) => {
+  const read = (madeUp: boolean, backendName: string) => {
+    const source = reportingSource({
+      records: [{ match: { test: (text: string) => text === feed } as RegExp, code: { kind, code } }],
+      madeUp,
+    })
+    const control = { feed: "\x1b]2;control\x07", applied: () => source.getTitle() === "control" }
+    return unhandledSequenceVerdict({ ...source, backendName }, { feed, code: { kind, code } }, control, {})
+  }
+  for (const backendName of [
+    "alacritty",
+    "ghostty",
+    "ghostty-native",
+    "kitty",
+    "libvterm",
+    "vt100",
+    "vt100-rust",
+    "vt220",
+    "wezterm",
+    "xterm",
+  ]) {
+    expect(read(true, backendName)?.observation?.outcome, backendName).toBe("unsupported")
+    expect(read(false, backendName)?.observation?.outcome, backendName).toBeUndefined()
+    expect(read(false, backendName)?.notTested, backendName).toBeDefined()
+  }
+})
 
 const recordsOsc = (code: string) => ({
   match: new RegExp(`\\x1b\\]${code}(?=;|\\x07|\\x1b)`),
   code: { kind: "osc" as const, code },
 })
-test.each(["alacritty", "kitty", "vt100", "vt220", "ghostty-native"])(
+test.each(["alacritty", "kitty", "vt100", "vt220", "ghostty-native", "xterm"])(
   "OSC 5 needs a current rejection and two controls on %s",
   (backendName) => {
     const probe = ALL_PROBES.find((entry) => entry.id === "extensions.osc5-special-color")!.lib!
@@ -207,13 +262,14 @@ test.each(["alacritty", "kitty", "vt100", "vt220", "ghostty-native"])(
         ],
         titleApplies: !dec && working,
         boldApplies: working,
+        madeUp: unknown,
       })
       return probe({
         ...reader,
         backendName,
         getUnhandledSequences: () => {
           const log = reader.getUnhandledSequences!()
-          return dec ? log : [...new Map(log.map((entry) => [entry.code, entry])).values()]
+          return dec || backendName === "xterm" ? log : [...new Map(log.map((entry) => [entry.code, entry])).values()]
         },
         queryWithSentinelOutcome: (text) => {
           reader.feed(text)
@@ -235,11 +291,94 @@ test.each(["alacritty", "kitty", "vt100", "vt220", "ghostty-native"])(
     if (backendName === "kitty") expect(measure(true, true, "106").observation?.outcome).not.toBe("unsupported")
   },
 )
+test.each([
+  ["editing.decsace", "\x1b[2*x", "csi", "*2x"],
+  ["modes.decsscls", "\x1b[9 p", "csi", " 9p"],
+  ["extensions.osc7-cwd", "\x1b]7;", "osc", "7"],
+  ["extensions.notifications", "\x1b]9;", "osc", "9"],
+  ["extensions.osc9-progress", "\x1b]9;4;", "osc", "9"],
+  ["extensions.osc633-p", "\x1b]633;P;", "osc", "633"],
+  ["extensions.osc777-notify", "\x1b]777;", "osc", "777"],
+  ["extensions.osc176-app-id", "\x1b]176;", "osc", "176"],
+  ["extensions.osc440-audio", "\x1b]440;", "osc", "440"],
+  ["extensions.osc555-flash", "\x1b]555\x07", "osc", "555"],
+  ["extensions.osc666-termprop", "\x1b]666;", "osc", "666"],
+  ["extensions.osc710-font-normal", "\x1b]710;", "osc", "710"],
+  ["extensions.osc3008-context", "\x1b]3008;", "osc", "3008"],
+] as const)("xterm.js's log decides %s only beside a made-up and a known command", (id, start, kind, code) => {
+  const measure = ({ names = true, madeUp = true, known = true, st = true } = {}) => {
+    const log: UnhandledSequence[] = []
+    const base = reportingSource({ records: [], madeUp: false })
+    let title = ""
+    let style: "block" | "underline" = "block"
+    return ALL_PROBES.find((entry) => entry.id === id)!.lib!({
+      ...base,
+      backendName: "xterm",
+      getUnhandledSequences: () => [...log],
+      getTitle: () => title,
+      getCursor: () => ({ ...base.getCursor(), style }),
+      feed: (bytes) => {
+        for (const part of bytes.split(/(?=\x1b[\][])/)) {
+          if (part.startsWith("\x1b]2;") && known) title = part.slice(4).replace(/[\x07\x1b].*$/s, "")
+          if (part === "\x1b[4 q" && known) style = "underline"
+          if (part === "\x1b[0 q") style = "block"
+          if (part.startsWith(start) && names && (st || !part.endsWith("\x1b\\"))) log.push({ kind, code })
+          if (madeUp && part.startsWith("\x1b]1234567;")) log.push({ kind: "osc", code: "1234567" })
+          if (madeUp && part === "\x1b[12345 ~") log.push({ kind: "csi", code: " 12345~" })
+        }
+      },
+    })
+  }
+  const result = measure()
+  expect(result.observation?.outcome).toBe("unsupported")
+  expect(result.response).toContain("12345")
+  for (const missing of [{ names: false }, { madeUp: false }, { known: false }]) {
+    const open = measure(missing)
+    expect(open.observation?.outcome, JSON.stringify(missing)).toBeUndefined()
+    expect(isDeclaredUntestable(open), JSON.stringify(missing)).toBe(false)
+  }
+  if (code === "666") expect(measure({ st: false }).observation?.outcome).toBeUndefined()
+})
+
+test.each([
+  ["editing.decsace", "2*x", "*2x"],
+  ["modes.decsscls", "9 p", " p"],
+])("ghostty-web's own report decides %s with any adapter that has one", (id, sequence, code) => {
+  const measure = (madeUp: boolean, boldApplies: boolean) =>
+    ALL_PROBES.find((entry) => entry.id === id)!.lib!({
+      ...reportingSource({ records: [{ ...recordsCsi(sequence), code: { kind: "csi", code } }], madeUp, boldApplies }),
+      backendName: "ghostty",
+      runtimeIdentity: {
+        kind: "js",
+        runtimeFormat: "wasm",
+        adapterVersion: "0.15.3",
+        termlessRevision: "d4705535c89decaec86a7c2c8f30f46d3e794c5e",
+        engineVersion: "0.4.0",
+        resolvedPath: "ghostty-web/dist/ghostty-web.js",
+        loadedBinary: {
+          path: "vendor/termless/vendor/ghostty-web/ghostty-vt.wasm",
+          sha256: "aaf8ce18ad92e98b1233d85b5f71043aceccf3abbc75dea07e1c704cd3ae690a",
+        },
+        integrity: {
+          kind: "source",
+          repository: "git@github.com:beorn/termless.git",
+          revision: "d4705535c89decaec86a7c2c8f30f46d3e794c5e",
+          treeOid: "5b2708cb4ee7b99b0a80c8970ec13c7ac673cbe4",
+          sharedTreeOid: null,
+          cleanTree: true,
+        },
+      },
+    })
+  expect(measure(true, true).observation?.outcome).toBe("unsupported")
+  expect(measure(false, true).observation?.outcome).not.toBe("unsupported")
+  expect(measure(true, false).observation?.outcome).not.toBe("unsupported")
+})
+
 test.each(["alacritty", "ghostty-native"])(
   "%s reports the exact OSC and a made-up one while the title control works",
   (backendName) => {
     const source = (codes: string[], titleApplies = true) => ({
-      ...reportingSource({ records: codes.map(recordsOsc), titleApplies }),
+      ...reportingSource({ records: codes.map(recordsOsc), titleApplies, madeUp: false }),
       backendName,
     })
     const read = (ctx: LibProbeSource) =>
@@ -310,7 +449,7 @@ test.each(
     const known: Record<string, string> = { [code]: sent, " 12345~": "12345 ~", "1;2;2;3;7$r": "1;2;2;3;7$r" }
     const records = codes.map((name) => ({ ...recordsCsi(known[name]!), code: { kind: "csi" as const, code: name } }))
     return ALL_PROBES.find((entry) => entry.id === id)!.lib!({
-      ...reportingSource({ records, boldApplies }),
+      ...reportingSource({ records, boldApplies, madeUp: false }),
       backendName,
     }).observation?.outcome
   }
@@ -323,7 +462,7 @@ test.each(
 
 test("Alacritty's icon title is a No when it sets the title and does not know OSC 1", () => {
   const read = (codes: string[], titleApplies = true) => {
-    const source = reportingSource({ records: codes.map(recordsOsc), titleApplies })
+    const source = reportingSource({ records: codes.map(recordsOsc), titleApplies, madeUp: false })
     return ALL_PROBES.find((entry) => entry.id === "extensions.osc0-icon-title")!.lib!({
       ...source,
       backendName: "alacritty",
@@ -342,7 +481,8 @@ test("Alacritty's pointer shape is a No when the app hears nothing of it but hea
   const read = ({ pointer = false, mouse = true, madeUp = true, unknown = false } = {}) => {
     const events: string[] = []
     const source = reportingSource({
-      records: [...(madeUp ? [recordsOsc("1234567")] : []), ...(unknown ? [recordsOsc("22")] : [])],
+      records: unknown ? [recordsOsc("22")] : [],
+      madeUp,
     })
     return ALL_PROBES.find((entry) => entry.id === "extensions.osc22-pointer")!.lib!({
       ...source,
@@ -363,6 +503,48 @@ test("Alacritty's pointer shape is a No when the app hears nothing of it but hea
     expect(read(other).note, JSON.stringify(other)).not.toBe(result.note)
   }
   expect(read({ unknown: true }).note).not.toBe(result.note)
+})
+
+test("Ghostty's OSC 5 is a No when the library hands it over and nothing comes of it, while OSC 4 answers", () => {
+  const read = ({ palette = true, handed = true, answers = false, madeUp = true, unknown = false } = {}) => {
+    const source = reportingSource({ records: unknown ? [recordsOsc("5")] : [], madeUp })
+    let special = 0
+    return ALL_PROBES.find((entry) => entry.id === "extensions.osc5-special-color")!.lib!({
+      ...source,
+      backendName: "ghostty-native",
+      getEngineEvents: () => [{ name: "color_operation.special", count: special }],
+      feedCapture(text: string) {
+        source.feed(text)
+        if (handed) special += text.split("\x1b]5;").length - 1
+        if (text.includes("\x1b]4;0;?")) return palette ? "\x1b]4;0;rgb:1d1d/1f1f/2121\x07" : ""
+        return answers && text.includes("\x1b]5;0;?") ? "\x1b]5;0;rgb:1212/3434/5656\x07" : ""
+      },
+    })
+  }
+  const result = read()
+  expect(result.observation?.outcome).toBe("unsupported")
+  expect(result.note).toContain("A program with its own handler gets the command.")
+  for (const other of [
+    { palette: false },
+    { handed: false },
+    { answers: true },
+    { madeUp: false },
+    { unknown: true },
+  ]) {
+    expect(read(other).note, JSON.stringify(other)).not.toBe(result.note)
+  }
+})
+
+test("Ghostty's scroll speed is a No when its log names it and a made-up command, without their numbers", () => {
+  const read = (records: Parameters<typeof reportingSource>[0]["records"], madeUp = true) =>
+    ALL_PROBES.find((entry) => entry.id === "modes.decsscls")!.lib!({
+      ...reportingSource({ records, madeUp }),
+      backendName: "ghostty-native",
+    }).observation?.outcome
+  const speed = { ...recordsCsi("9 p"), code: { kind: "csi" as const, code: " p" } }
+  expect(read([speed])).toBe("unsupported")
+  expect(read([speed], false)).not.toBe("unsupported")
+  expect(read([])).not.toBe("unsupported")
 })
 
 // #33157: the retained native callback normalizes an empty RGB colourspace to zero.
@@ -759,6 +941,7 @@ describe("the SGR arm moves only the named cells, with SGR 1 as its control", ()
     const read = (...codes: string[]) => {
       const source = reportingSource({
         records: codes.map((code) => ({ ...recordsCsi(code.trim().replace("~", " ~")), code: { kind: "csi", code } })),
+        madeUp: false,
       })
       const once = () => [...new Map(source.getUnhandledSequences!().map((row) => [row.code, row])).values()]
       return sgr("sgr.blink").lib!({ ...source, backendName: "alacritty", getUnhandledSequences: once }).observation
@@ -1124,7 +1307,7 @@ describe("vt100-rust controlled reports at the ALL_PROBES consumer", () => {
     const read = (...codes: string[]) =>
       definition("extensions.osc7501-query").lib!({
         ...source("", "osc", "7501"),
-        ...reportingSource({ records: codes.map(recordsOsc) }),
+        ...reportingSource({ records: codes.map(recordsOsc), madeUp: false }),
         backendName: "vt100-rust",
         runtimeIdentity: identity,
       }).observation?.outcome
@@ -1136,7 +1319,10 @@ describe("vt100-rust controlled reports at the ALL_PROBES consumer", () => {
     const read = (...lost: [match: RegExp, code: string][]) =>
       definition("modes.decsscls").lib!({
         ...source("\x1b[9 p", "csi", "9p"),
-        ...reportingSource({ records: lost.map(([match, code]) => ({ match, code: { kind: "csi", code } })) }),
+        ...reportingSource({
+          records: lost.map(([match, code]) => ({ match, code: { kind: "csi", code } })),
+          madeUp: false,
+        }),
         backendName: "vt100-rust",
         runtimeIdentity: {
           ...identity,

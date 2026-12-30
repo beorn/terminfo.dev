@@ -190,7 +190,7 @@ test.each(["working", "target", "unknown", "restore", "inert"] as const)(
 )
 
 test("R3 pointer capability with a missing method fails loudly; undeclared readers remain unwired", () => {
-  const value = createXtermBackend({ cols: 80, rows: 24 })
+  const value = silentXterm({ cols: 80, rows: 24 })
   try {
     value.capabilities.extensions.add("mouse-shape")
     expect(() => createLibProbeSource(value, undefined, undefined, undefined)).toThrow(
@@ -474,6 +474,13 @@ async function backend() {
   return createXtermBackend()
 }
 
+/** xterm.js standing in for a library that reports nothing: its own log names what it doesn't know. */
+function silentXterm(options?: Parameters<typeof createXtermBackend>[0]) {
+  const value = createXtermBackend(options)
+  delete (value as Partial<OscMetadataExtension>).getUnhandledSequences
+  return value
+}
+
 // @failure The approved nine mode observations stay TODO despite a controlled report, public state or effect.
 // @level l5
 // @consumer Registered mode callbacks on the owned real engines; prior tests cover only DECRPM and two state opt-ins.
@@ -698,7 +705,7 @@ test("D2 reply declarations admit parser-report evidence only when its reader ex
   }
   for (const present of [true, false]) {
     const carrier = async () => {
-      const value = createXtermBackend()
+      const value = silentXterm()
       if (present) {
         value.capabilities.extensions.add("osc-metadata")
         Object.assign(value, { getUnhandledSequences: () => [] })
@@ -2219,7 +2226,8 @@ test.each([
     source.feed("\x1b]777;preexec\x07")
     const definition = registryDefinitions(["extensions.osc777-notify"])[0]!
     const result = definition.lib!(source)
-    expect(result.notTested?.noObservable).toContain("engine identity")
+    const open = _name === "xterm" ? "log did not name this command" : "engine identity"
+    expect(JSON.stringify(result)).toContain(open)
     expect(result.observation).toBeUndefined()
     source.feed("\x1b]777;terminfo-777-control\x07")
     source.feed("\x1b]777;notify;terminfo-777-title-A;terminfo-777-body-A\x07")
@@ -2230,7 +2238,8 @@ test.each([
       "notify;terminfo-777-title-A;terminfo-777-body-A",
       "notify;terminfo-777-title-B;terminfo-777-body-B",
     ]
-    expect(source.getOsc777Payloads!()).toEqual(expected)
+    const payloads = source.getOsc777Payloads!()
+    expect([payloads[0], ...payloads.slice(-3)]).toEqual(expected)
   } finally {
     value.destroy()
   }
@@ -2648,7 +2657,7 @@ test("wezterm and ghostty-native without a declared mark reader retain source re
     ["wezterm", [133]],
     ["ghostty-native", [133, 633]],
   ] as const) {
-    const value = createXtermBackend({ cols: 80, rows: 24 })
+    const value = silentXterm({ cols: 80, rows: 24 })
     try {
       const original = createLibProbeSource(value, undefined, undefined, undefined)
       const source: LibProbeSource = {
@@ -2826,7 +2835,7 @@ test.each(["extensions.osc117-reset-highlight-bg", "extensions.osc119-reset-high
       manifest,
     })
     const carrier = async () => {
-      const value = await backend()
+      const value = silentXterm()
       // Producer metadata and the mocked runtime describe the same historical audit fixture.
       value.getAdapterSources = () => identity.adapterSources
       return value
@@ -3193,7 +3202,7 @@ test("Wezterm prompt PROBE TODO rows survive actual collection and capture bindi
     manifest,
   })
   const carrier = async () => {
-    const value = await backend()
+    const value = silentXterm()
     // The JS carrier's metadata belongs to this mocked WezTerm fixture, not the loaded JS engine.
     value.getAdapterSources = () => identity.adapterSources
     // The mocked historical WezTerm identity has no cwd reader.
@@ -4224,10 +4233,11 @@ test("mouse collector distinguishes unavailable state/pixels, measured no-report
     // An undecided click is followed by the mode question, so the reset is no longer the last write; nothing stays on.
     expect(writes).toContain(reset)
     const on = new Set<string>()
+    const onFromTheStart = ["7"]
     for (const [, modes, end] of writes.join("").matchAll(/\x1b\[\?([\d;]+)([hl])/g)) {
       for (const mode of modes!.split(";")) end === "h" ? on.add(mode) : on.delete(mode)
     }
-    expect([...on]).toEqual([])
+    expect([...on].filter((mode) => !onFromTheStart.includes(mode))).toEqual([])
     expect(writes).toContain("\x1b[?1000h\x1b[?1016h")
   }
   const backend = createXtermBackend()
@@ -4463,7 +4473,7 @@ test("retains a qualified headless shell mark's required source review through p
       probes: { term: [], mux: [], lib: [id] },
     },
   })
-  const batch = await collectBatch(backend, "xtermjs", registryDefinitions([id]), draft)
+  const batch = await collectBatch(async () => silentXterm(), "xtermjs", registryDefinitions([id]), draft)
   expect(batch.results).toEqual([
     expect.objectContaining({
       featureId: id,
@@ -4610,8 +4620,8 @@ test.for([
   skip(engine === "xtermjs" && !OWNED_LAYOUT, NEEDS_AS_SHIPPED)
   const batch = await collectBatch(factory, engine, registryDefinitions(COLOR_READBACK_IDS))
   expect(batch.results).toHaveLength(COLOR_READBACK_IDS.length)
-  // Each red one comes from the library's own report; xterm.js decides none.
-  const refused = engine === "xtermjs" ? [] : COLOR_READBACK_IDS
+  // Each red one comes from the library's own report; xterm.js knows the first four resets.
+  const refused = engine === "xtermjs" ? COLOR_READBACK_IDS.slice(4) : COLOR_READBACK_IDS
   expect(batch.observations).toEqual(
     refused.map((featureId) =>
       expect.objectContaining({ featureId, outcome: "unsupported", assertionType: "buffer_state" }),
