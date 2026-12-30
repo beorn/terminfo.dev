@@ -48,85 +48,103 @@ test("history says who owns it: libvterm hands rows to the host, vterm keeps its
   expect(reflowHistoryWords("re-wrapped")).toBe("re-wrapped")
 })
 
+const STAYS_BROKEN = "wrapped when narrowed and stayed broken when widened in both trials"
+const CUT_OFF = "rejoined when widened but was cut off when narrowed in both trials"
 test.each([
-  ["joins", "supported"],
-  ["stays broken", "unsupported"],
-  ["different second round", "probe-todo"],
-  ["ambiguous", "probe-todo"],
-  ["moving", "probe-todo"],
-  ["restore fails", "probe-invalid"],
-  ["multiplexer", "probe-invalid"],
-])("a single narrow/wide split on WezTerm needs the same line twice (%s)", async (mode, status) => {
-  let cols = 80
-  let cursor = 1
-  let restore = false
-  let live = false
-  let seeds = 0
-  let clock = 0
-  const source = {
-    backendName: "wezterm",
-    insideMultiplexer: mode === "multiplexer",
-    cols,
-    rows: 24,
-    captureGeometry: { geometry: { cellWidth: 10, cellHeight: 20, textWidth: 800, textHeight: 480 } },
-    now: () => (clock += 100),
-    input: {
-      resizeWindow: async (width: number) => {
-        cols = restore && mode === "restore fails" ? 52 : width / 10
-        return { width: 800, height: 480 }
+  ["wezterm", 80, "joins", "supported", "rejoined when widened in both trials"],
+  ["wezterm", 80, "stays broken", "unsupported", STAYS_BROKEN],
+  ["wezterm", 80, "different second round", "probe-todo", "disagreed"],
+  ["wezterm", 80, "ambiguous", "probe-todo", ""],
+  ["wezterm", 80, "moving", "probe-todo", ""],
+  ["wezterm", 80, "restore fails", "probe-invalid", ""],
+  ["wezterm", 80, "multiplexer", "probe-invalid", ""],
+  ["conhost", 120, "joins", "supported", "rejoined when widened in both trials"],
+  ["conhost", 120, "stays broken", "unsupported", STAYS_BROKEN],
+  ["conhost", 120, "different second round", "probe-todo", "disagreed"],
+  ["conhost", 120, "cut off", "unsupported", CUT_OFF],
+  ["conhost", 120, "cut off once", "probe-todo", "did not stay cut off again when narrowed"],
+  ["conhost", 120, "cut off, joins once", "probe-todo", "did not rejoin again when widened"],
+  ["conhost", 120, "cut off, bad narrow seed", "probe-todo", "narrow line did not match"],
+])(
+  "a single narrow/wide split needs the same line twice (%s at %i, %s)",
+  async (backend, wideCols, mode, status, says) => {
+    const cutOff = mode.startsWith("cut off")
+    const narrowCols = Math.floor((wideCols * 2) / 3)
+    let cols = wideCols
+    let cursor = 1
+    let restore = false
+    let live = false
+    let seeds = 0
+    let clock = 0
+    const source = {
+      backendName: backend,
+      insideMultiplexer: mode === "multiplexer",
+      cols,
+      rows: 24,
+      captureGeometry: { geometry: { cellWidth: 10, cellHeight: 20, textWidth: wideCols * 10, textHeight: 480 } },
+      now: () => (clock += 100),
+      input: {
+        resizeWindow: async (width: number) => {
+          cols = restore && mode === "restore fails" ? 52 : width / 10
+          return { width: wideCols * 10, height: 480 }
+        },
       },
-    },
-    queryWithSentinelOutcome: async () => ({ match: ["", "24", String(cols)] }),
-    queryCursorPosition: async () => ({ row: cursor, col: 1 }),
-    write(text: string) {
-      restore = text.includes("\x1b[?25h")
-      if (!restore) expect(live).toBe(false)
-      cursor = cols === 80 ? 4 : 5
-      if (text.includes("\x1b[6;1H")) {
-        expect(cols).toBe(80)
-        expect(text).toContain("G1-alpha".padEnd(53, "x") + "G2-Z\r\nHARD-a")
-        live = true
-        cursor = 6
-        seeds++
+      queryWithSentinelOutcome: async () => ({ match: ["", "24", String(cols)] }),
+      queryCursorPosition: async () => ({ row: cursor, col: 1 }),
+      write(text: string) {
+        restore = text.includes("\x1b[?25h")
+        if (!restore) expect(live).toBe(false)
+        cursor = cols === wideCols ? 4 : 5
+        if (text.includes("\x1b[6;1H")) {
+          expect(text).toContain("G1-alpha".padEnd(narrowCols, "x") + "G2-Z\r\nHARD-a")
+          cursor = 6
+          if (cols === wideCols) seeds++
+          else expect(mode, "only a line that was cut off is printed again while narrow").toMatch(/^cut off/)
+          live = !cutOff || cols !== wideCols
+        }
+      },
+      capture: async ({ label }: { label: string }) => {
+        const grow = cols === wideCols
+        let layout = grow === cutOff ? "reflowed" : grow ? "preserved" : "clipped"
+        if (mode === "cut off once" && label.startsWith("same line 2 shrink")) layout = "reflowed"
+        if (mode === "cut off, joins once" && label.startsWith("same line 2 grow")) layout = "preserved"
+        if (label.includes(" ref ")) layout = label.split(" ref ")[1]!
+        if (label.includes("wide seed")) layout = "reflowed"
+        if (label.includes("narrow seed")) layout = mode === "cut off, bad narrow seed" ? "clipped" : "reflowed"
+        if (
+          label.includes("same line") &&
+          grow &&
+          (mode === "joins" || mode === "ambiguous" || (mode === "different second round" && seeds === 2))
+        )
+          layout = "reflowed"
+        if (label === "same line 2 grow after") {
+          if (mode === "moving") layout = "reflowed"
+        }
+        if (mode === "ambiguous" && label === "main-grow ref clipped") layout = "reflowed"
+        if (label.includes("same line") && label.endsWith("grow after")) live = false
+        return { label, ref: label, regionDigest: cols + layout }
+      },
+    } as unknown as TermProbeSource
+    vi.useFakeTimers()
+    try {
+      const pending = extensionsProbes.find((probe) => probe.id === "extensions.reflow")!.term!(source)
+      await vi.runAllTimersAsync()
+      const result = await pending
+      expect(result.tests?.[0]?.status).toBe(status)
+      expect(result.tests?.[0]?.reason).toContain(says)
+      expect(restore).toBe(true)
+      if (mode === "multiplexer") expect(seeds).toBe(0)
+      if (result.observation) {
+        expect(seeds).toBe(2)
+        const evidence = JSON.parse(result.assertions![0]!.observed)
+        expect(evidence.sameLineRounds).toHaveLength(2)
+        expect(evidence.afterRestore.matched).toBe(true)
       }
-    },
-    capture: async ({ label }: { label: string }) => {
-      const grow = cols === 80
-      let layout = grow ? "preserved" : "reflowed"
-      if (label.includes(" ref ")) layout = label.split(" ref ")[1]!
-      if (label.includes("wide seed")) layout = "reflowed"
-      if (
-        label.includes("same line") &&
-        grow &&
-        (mode === "joins" || mode === "ambiguous" || (mode === "different second round" && seeds === 2))
-      )
-        layout = "reflowed"
-      if (label === "same line 2 grow after") {
-        if (mode === "moving") layout = "reflowed"
-      }
-      if (mode === "ambiguous" && label === "main-grow ref clipped") layout = "reflowed"
-      if (label.includes("same line") && label.endsWith("grow after")) live = false
-      return { label, ref: label, regionDigest: cols + layout }
-    },
-  } as unknown as TermProbeSource
-  vi.useFakeTimers()
-  try {
-    const pending = extensionsProbes.find((probe) => probe.id === "extensions.reflow")!.term!(source)
-    await vi.runAllTimersAsync()
-    const result = await pending
-    expect(result.tests?.[0]?.status).toBe(status)
-    expect(restore).toBe(true)
-    if (mode === "multiplexer") expect(seeds).toBe(0)
-    if (result.observation) {
-      expect(seeds).toBe(2)
-      const evidence = JSON.parse(result.assertions![0]!.observed)
-      expect(evidence.sameLineRounds).toHaveLength(2)
-      expect(evidence.afterRestore.matched).toBe(true)
+    } finally {
+      vi.useRealTimers()
     }
-  } finally {
-    vi.useRealTimers()
-  }
-})
+  },
+)
 
 test("iTerm2 fills the row a rejoined line frees from its history, which CSI 3 J leaves alone", async () => {
   // Mac run 52829199341: above the rejoined line stood "WiMgWiMg", the text of the row measured before.

@@ -100,6 +100,7 @@ import {
   unhandledSequenceVerdict,
   UNHANDLED_OSC_CONTROL_TITLE,
   UNHANDLED_REPORT_THROWS,
+  reportBeforeTarget,
   type StackReading,
   heldViewportReadTodo,
   NO_INPUT_ROUTE,
@@ -426,7 +427,9 @@ export function hasAuditedOscInterfaceAbsence(
           // The 0.15.1 adapter's addon; the rows were measured on these bytes.
           (identity.loadedBinary.sha256 === "3a6dbf2b24a552af65596a351104a2b0b5ab39d71bc8eb0586817cf38dbef995" ||
             // Termless 3dcc6dce, with asShipped (#48916).
-            identity.loadedBinary.sha256 === "476f881e715618c4680261d57eedd0778685d3563a6cbb2af97201bd6a076cd5")))
+            identity.loadedBinary.sha256 === "476f881e715618c4680261d57eedd0778685d3563a6cbb2af97201bd6a076cd5" ||
+            // Termless 7c45fcd1 names refused control sequences too, and lists the events the library sends.
+            identity.loadedBinary.sha256 === "df7757bdec8aaabdb83de607624cb56dfc6108e2238a3bf258c9c791f7151ca1")))
     )
   }
   if (
@@ -2826,9 +2829,15 @@ function osc94ProgressResult(readings: Osc94Readings, controlsPassed: boolean): 
  * no progress bar in the attached terminal — the picture of the outer window said nothing about the pane's own state.
  */
 export async function measureMuxOsc94Progress(
-  write: (text: string) => void,
-  readProgress: () => Promise<Osc94Reading>,
+  ctx: Pick<TermProbeSource, "write" | "queryCursorPosition">,
+  readField: () => Promise<Osc94Reading>,
 ): Promise<ProbeCallbackResult> {
+  // The field is read from outside the pane. Only a reply from the pane says it has handled what was written before.
+  let answeredEachTime = true
+  const readProgress = async () => {
+    if (!(await ctx.queryCursorPosition())) answeredEachTime = false
+    return readField()
+  }
   const before = await readProgress()
   // Both controls must change this reader, including when the incoming value is already 37.
   const firstValue = before?.state === 1 && before.value === 37 ? 73 : 37
@@ -2837,7 +2846,7 @@ export async function measureMuxOsc94Progress(
   const feed = (state: number, value: number | null = null) => {
     const sequence = `\x1b]9;4;${state}${value === null ? "" : `;${value}`}\x07`
     writes.push(sequence)
-    write(sequence)
+    ctx.write(sequence)
   }
   let control: Osc94Reading = null
   let secondControl: Osc94Reading = null
@@ -2880,10 +2889,10 @@ export async function measureMuxOsc94Progress(
     }
   }
   if (failed) throw primaryError
-  return osc94ProgressResult(
-    { before, control, secondControl, indeterminate, cleared, restored, writes },
-    controlsPassed,
-  )
+  const readings = { before, control, secondControl, indeterminate, cleared, restored, writes }
+  if (!answeredEachTime)
+    return notTestedResult("a cursor-position reply before each reading of the pane's progress", readings)
+  return osc94ProgressResult(readings, controlsPassed)
 }
 
 /** Original whole-window recipes: qualify capture sensitivity before progress/flash no-change. */
@@ -4061,18 +4070,6 @@ function promptMarkResult(
   return unhandledOscReportResult(ctx, sequence, promptMarkBody(ctx, sequence, noObservable, sourceReview), before)
 }
 
-// Alacritty and native Ghostty record each unknown OSC code once. WezTerm and kitty rebuild the report from the whole log.
-// Take the baseline before the probe itself can send the target.
-function reportBeforeTarget(ctx: LibProbeSource) {
-  if (!["alacritty", "ghostty-native", "wezterm", "kitty"].includes(ctx.backendName) || !ctx.getUnhandledSequences)
-    return undefined
-  try {
-    return ctx.getUnhandledSequences()
-  } catch (error) {
-    return { error: error instanceof Error ? error.message : String(error) }
-  }
-}
-
 /**
  * C154 app arm (§3.1/§3.2) — the callback's CPR JSON is recorded only when a measured home / target /
  * control sequence read from the real terminal qualifies it; a provider answering one constant position
@@ -4540,10 +4537,11 @@ async function colorStackTermProbe(
     const popped = answer
     const pushFixture = await fixture([colors.a, colors.b], colors.c)
     if ("pass" in pushFixture) return pushFixture
-    return decidedOn(
-      operation === "push" ? { sent: colorPush, read: answer } : { sent: colorPop, read: popped },
-      colorStackResult(operation, before, colors, popFixture, pushFixture),
-    )
+    const deciding = operation === "push" ? { sent: colorPush, read: answer } : { sent: colorPop, read: popped }
+    const result = colorStackResult(operation, before, colors, popFixture, pushFixture)
+    // #44175 row 3: a saved colour that returns in a passed-on reply was put back by the terminal around.
+    const passedOn = result.pass && passedOnReply(ctx, deciding.read)
+    return passedOn || decidedOn(deciding, result)
   } finally {
     try {
       if (pushed) ctx.write(colorPop)
@@ -6970,6 +6968,8 @@ async function liveClipboardProbe(
       const outcome = settled.outcome
       answer = outcome
       if (osc52Frame(outcome)) {
+        const passedOn = passedOnReply(ctx, outcome)
+        if (passedOn) return passedOn
         const result = clipboardQueryResult(outcome, nonce, settled)
         if (result.observation && muxContextNote) {
           result.observation = {
@@ -7046,6 +7046,9 @@ async function liveClipboardProbe(
     }
     const outcome = settled.outcome
     answer = outcome
+    // Zellij and herdr have no path of their own above, so the rule for a reply they hand on stands here as well.
+    const passedOn = passedOnReply(ctx, outcome)
+    if (passedOn) return passedOn
     // @cto 2026-11-13 & #33200 (@cto 87076838): the control answered, and a DA1-fenced silence proves the terminal
     // processed the OSC 52 query without replying. A raw timeout without a DA1 fence cannot establish silence and
     // stays probe-todo. What a fenced silence MEANS depends on the configuration the run measured (@dev/16 peer 18:43:
@@ -8756,8 +8759,10 @@ const extensionDefinitions: ProbeDefinition[] = [
           const raw = ctx.feedCapture(GRAPHICS_QUERY)
           return graphicsQueryOutcomeResult(rawQueryOutcome(raw, GRAPHICS_QUERY_REPLY.exec(raw)))
         },
-        async (ctx) =>
-          graphicsQueryOutcomeResult(await ctx.queryWithSentinelOutcome(GRAPHICS_QUERY, GRAPHICS_QUERY_REPLY)),
+        async (ctx) => {
+          const reply = await ctx.queryWithSentinelOutcome(GRAPHICS_QUERY, GRAPHICS_QUERY_REPLY)
+          return passedOnReply(ctx, reply) ?? graphicsQueryOutcomeResult(reply)
+        },
         "query_reply",
       ),
     ),
@@ -9817,9 +9822,9 @@ const extensionDefinitions: ProbeDefinition[] = [
           clipped: growClipped,
         }
 
-        // A split on direct WezTerm needs a second test of one uninterrupted line.
+        // When only one direction rewraps, one line is taken through both, twice.
         // Use identical text in both sets of reference pictures so it can reuse them.
-        const sameLine = !mux && !ctx.insideMultiplexer && ctx.backendName === "wezterm" && wideCols === 80
+        const sameLine = !mux && !ctx.insideMultiplexer
         const shrinkRow1 = sameLine ? growRow1 : "S1-alpha".padEnd(narrowCols, "y")
         const shrinkRow2 = sameLine ? growRow2 : "S2-Z"
         const shrinkSoft = shrinkRow1 + shrinkRow2
@@ -9952,12 +9957,11 @@ const extensionDefinitions: ProbeDefinition[] = [
         }
         // The first pair alone cannot decide a split. A line first drawn on the
         // narrow grid may behave differently from one the window itself wrapped.
-        let verdict = reflowScreenVerdict(
-          growOutcome === "reflowed" || growOutcome === "reflowed one row lower",
-          shrinkOutcome === "reflowed" || shrinkOutcome === "reflowed-history",
-        )
+        const rewrapped = (outcome: string) => outcome.startsWith("reflowed")
+        const wraps = rewrapped(shrinkOutcome)
+        let verdict = reflowScreenVerdict(rewrapped(growOutcome), wraps)
         let pairedReason: string | undefined
-        if (sameLine && verdict === "invalid" && shrinkOutcome === "reflowed" && growOutcome === "preserved") {
+        if (sameLine && verdict === "invalid") {
           const window = original
           const rounds: object[] = []
           observed.sameLineRounds = rounds
@@ -9980,35 +9984,53 @@ const extensionDefinitions: ProbeDefinition[] = [
             const [outcome, reference] = matches[0]!
             return { cols, outcome, target: target.ref, still: still.ref, reference: reference.ref, digest }
           }
-          if (!(await resize(wideCols))) return todoResult("The original 80 columns could not be verified")
-          let first: string | undefined
+          // The blank lines keep an earlier row in the history from filling a row that a rejoined line frees.
+          const seedLine = async (label: string, cells: typeof growCells, same: ObservationFrame) => {
+            ctx.write(
+              `\x1b[?7h\x1b[0m\x1b[2J\x1b[H${"\r\n".repeat(initial.rows)}\x1b[2J\x1b[3J\x1b[H${growSoft}\r\nHARD-a\r\nHARD-b\r\n\x1b[6;1H`,
+            )
+            const cursor = await ctx.queryCursorPosition()
+            const seed = await grab("control", label, cells)
+            const matched = frameDigests(seed).cells === frameDigests(same).cells
+            return { cursor, seed: seed.ref, below: cursor?.row === 6 && cursor.col === 1, matched }
+          }
+          let first: boolean | undefined
           for (const n of [1, 2]) {
             const label = `same line ${n}`
-            ctx.write(`\x1b[?7h\x1b[0m\x1b[2J\x1b[3J\x1b[H${growSoft}\r\nHARD-a\r\nHARD-b\r\n\x1b[6;1H`)
-            const cursor = await ctx.queryCursorPosition()
-            if (cursor?.row !== 6 || cursor.col !== 1) return todoResult("Cursor did not stay below the test line")
-            const seed = await grab("control", label + " wide seed", growCells)
-            const seedDigest = frameDigests(seed).cells
+            if (!(await resize(wideCols))) return todoResult("The original width could not be verified")
+            const { below, matched, ...seed } = await seedLine(label + " wide seed", growCells, growReflowed)
+            if (!below) return todoResult("Cursor did not stay below the test line")
             if (
-              seedDigest !== frameDigests(growReflowed).cells ||
-              seedDigest === frameDigests(growPreserved).cells ||
-              seedDigest === frameDigests(growClipped).cells
+              !matched ||
+              [growPreserved, growClipped].some((ref) => frameDigests(ref).cells === frameDigests(growReflowed).cells)
             ) {
-              return todoResult("The 80-column line did not match its unbroken reference")
+              return todoResult("The wide line did not match its unbroken reference")
             }
             const narrow = await readLayout(label + " shrink", narrowCols, shrinkRefs)
-            if (narrow?.outcome !== "reflowed") return todoResult("The same line did not show a stable, unique wrap")
+            if (!narrow || rewrapped(narrow.outcome) !== wraps) {
+              return todoResult(`The same line did not ${wraps ? "wrap" : "stay cut off"} again when narrowed`)
+            }
+            // A line that was cut off has nothing to rejoin, so this half starts from one the app wrapped itself.
+            const narrowSeed = wraps ? undefined : await seedLine(label + " narrow seed", shrinkCells, shrinkReflowed)
+            if (narrowSeed && !(narrowSeed.below && narrowSeed.matched)) {
+              return todoResult("The narrow line did not match its wrapped reference")
+            }
             const wide = await readLayout(label + " grow", wideCols, growRefs)
-            if (!wide || !["reflowed", "preserved"].includes(wide.outcome)) {
+            if (!wide || wide.outcome === "clipped") {
               return todoResult("The widened line did not give one stable joined or split picture")
             }
-            rounds.push({ n, cursor, seed: seed.ref, narrow, wide })
-            if (first && first !== wide.outcome) return todoResult("The two widenings of the same line disagreed")
-            first = wide.outcome
+            rounds.push({ n, ...seed, narrow, ...(narrowSeed && { narrowSeed: narrowSeed.seed }), wide })
+            const joins = rewrapped(wide.outcome)
+            if (!wraps && !joins) return todoResult("The same line did not rejoin again when widened")
+            if (first !== undefined && first !== joins) {
+              return todoResult("The two widenings of the same line disagreed")
+            }
+            first = joins
           }
-          verdict = first === "reflowed" ? "supported" : "unsupported"
-          pairedReason =
-            verdict === "supported"
+          verdict = wraps && first ? "supported" : "unsupported"
+          pairedReason = !wraps
+            ? "The line rejoined when widened but was cut off when narrowed in both trials. History was not measured."
+            : first
               ? "The same line wrapped when narrowed and rejoined when widened in both trials. History was not measured."
               : "The same line wrapped when narrowed and stayed broken when widened in both trials. History was not measured."
         }
@@ -11177,7 +11199,7 @@ const extensionDefinitions: ProbeDefinition[] = [
       // terminal apps keep the pixel capture.
       (ctx) =>
         ctx.readMuxProgress
-          ? measureMuxOsc94Progress((text) => ctx.write(text), ctx.readMuxProgress)
+          ? measureMuxOsc94Progress(ctx, ctx.readMuxProgress)
           : wholeWindowOscAppCapture(ctx, "progress"),
       null,
     ),
@@ -11723,8 +11745,10 @@ const extensionDefinitions: ProbeDefinition[] = [
       probe(
         "extensions.osc21-kitty-color",
         kittyForegroundSetAndAsk,
-        async (ctx) =>
-          kittyForegroundOutcomeResult(await ctx.queryWithSentinelOutcome(OSC21_FOREGROUND_QUERY, OSC21_REPLY)),
+        async (ctx) => {
+          const reply = await ctx.queryWithSentinelOutcome(OSC21_FOREGROUND_QUERY, OSC21_REPLY)
+          return passedOnReply(ctx, reply) ?? kittyForegroundOutcomeResult(reply)
+        },
         "query_reply",
       ),
     ),
@@ -11889,6 +11913,8 @@ const extensionDefinitions: ProbeDefinition[] = [
         },
         async (ctx) => {
           const reply = await ctx.queryWithSentinelOutcome(SIXEL_GEOMETRY_QUERY, SIXEL_GEOMETRY_REPLY, 1000)
+          const passedOn = passedOnReply(ctx, reply)
+          if (passedOn) return passedOn
           const frame = replyFrame(reply)
           const da1 =
             frame && SIXEL_GEOMETRY_REFUSED.test(frame)
@@ -12599,7 +12625,9 @@ function auditedWezTerm0150Addon(identity: LibProbeSource["runtimeIdentity"]): b
       // Termless 3dcc6dce, with asShipped (#48916).
       identity.loadedBinary.sha256 === "f0680b0dcb8e6f7f61776789614b483c5f8ad1863bf2dab34fddd9b2681b76e6" ||
       // The additional key-up call writes through the same encoder and leaves OSC reports alone.
-      identity.loadedBinary.sha256 === "ca78767e86d590418e69d3d70225b4be6f350335723d820423662561a8e03cc2") &&
+      identity.loadedBinary.sha256 === "ca78767e86d590418e69d3d70225b4be6f350335723d820423662561a8e03cc2" ||
+      // Termless 7c45fcd1 names refused control sequences and OSC 5 too.
+      identity.loadedBinary.sha256 === "7c527114d33169aab46db936af80bc8495d1c35c9b279bee1dfc87da3f0c3658") &&
     auditedAdapterSources(identity, "wezterm0150")
   )
 }
@@ -12700,6 +12728,90 @@ const LIBVTERM_R1_NEGATIVES: Readonly<Record<string, { readonly feed: string; re
     feed: imageTransferRequest(1, "extensions.kitty-graphics.transmit"),
     code: { kind: "apc", code: "G" },
   },
+}
+
+/** The library sets the title from OSC 0 and, in the same run, reports the icon name's own command as unknown. */
+function alacrittyIconTitleResult(ctx: LibProbeSource): ProbeCallbackResult | undefined {
+  if (ctx.backendName !== "alacritty" || !ctx.getUnhandledSequences || ctx.getIconLabel) return undefined
+  const before = ctx.getTitle()
+  const sequence = `\x1b]0;${OSC0_PAYLOAD}\x07`
+  ctx.feed(sequence)
+  const title = ctx.getTitle()
+  if (before === OSC0_PAYLOAD || title !== OSC0_PAYLOAD) return undefined
+  const osc1 = `\x1b]1;${OSC0_PAYLOAD}\x07`
+  const icon = unhandledOscReportResult(ctx, osc1, notTestedResult(NO_SAME_PATH_CONTROL, { osc1 }))
+  if (icon.observation?.outcome !== "unsupported") return undefined
+  return decidedOn(
+    { sent: sequence, read: { title, unknown: "OSC 1" } },
+    parserStateResult(
+      false,
+      "OSC 0 sets the icon name and the window title",
+      { sequence, title, iconName: icon.response },
+      "The library sets the title from this command and reports the icon name's own command (OSC 1) as unknown.",
+    ),
+  )
+}
+
+/** The library takes OSC 22 and tells its app nothing, while switching mouse reporting on does send an event. */
+function alacrittyPointerResult(ctx: LibProbeSource): ProbeCallbackResult | undefined {
+  if (ctx.backendName !== "alacritty" || !ctx.getEngineEvents || !ctx.getUnhandledSequences) return undefined
+  const read = () => ({ events: ctx.getEngineEvents!(), unknown: ctx.getUnhandledSequences!() })
+  const count = (events: ReturnType<typeof read>["events"], name?: string) =>
+    events.reduce((sum, event) => sum + (name === undefined || event.name === name ? event.count : 0), 0)
+  const sequence = "\x1b]22;pointer\x07"
+  try {
+    const before = read()
+    ctx.feed(sequence)
+    const after = read()
+    ctx.feed("\x1b[?1000h")
+    const mouse = read()
+    ctx.feed("\x1b[?1000l\x1b]1234567;control\x07")
+    const madeUp = read().unknown.slice(mouse.unknown.length)
+    if (
+      count(after.events) !== count(before.events) ||
+      after.unknown.length !== before.unknown.length ||
+      count(mouse.events, "MouseCursorDirty") !== count(after.events, "MouseCursorDirty") + 1 ||
+      madeUp.length !== 1 ||
+      madeUp[0]?.code !== "1234567"
+    ) {
+      return undefined
+    }
+    return decidedOn(
+      { sent: sequence, read: after.events },
+      parserStateResult(
+        false,
+        "OSC 22 gives the app a pointer shape",
+        { sequence, before, after, mouseReporting: mouse, madeUp },
+        "The library reads this command but passes nothing on to the app.",
+      ),
+    )
+  } catch (error) {
+    return notTestedResult(UNHANDLED_REPORT_THROWS, { error: error instanceof Error ? error.message : String(error) })
+  }
+}
+
+/** Alacritty and WezTerm name a control sequence they refuse in their log, in vt100 (Rust)'s notation. */
+function loggedCsiResult(
+  ctx: LibProbeSource,
+  lib: (ctx: LibProbeSource) => ProbeCallbackResult,
+  id: string,
+): ProbeCallbackResult | undefined {
+  if (!["alacritty", "wezterm"].includes(ctx.backendName) || !WEZTERM_015_LOG_ROWS.has(id)) return undefined
+  // Before the row's own body: that sends other commands these two refuse as well.
+  const cursor = ctx.getCursor()
+  const report = unhandledSequenceVerdict(
+    ctx,
+    VT100_RUST_D2_NEGATIVES[id]!,
+    {
+      feed: "\x1b[0m\x1b[1mC",
+      applied: () => ctx.getCell(cursor.y, cursor.x).bold === true,
+      cleanup: "\x1b[0m",
+    },
+    { featureId: id },
+  )
+  if (report?.observation?.outcome !== "unsupported") return undefined
+  const result = lib(ctx)
+  return reportsDecidedOutcome(result) ? result : report
 }
 
 /** One registry consumer; other subjects and decided results retain their existing path. */
@@ -12915,6 +13027,13 @@ export function withD2LibraryObservation(definition: ProbeDefinition): ProbeDefi
           }
         }
       }
+      const measured =
+        definition.id === "extensions.osc0-icon-title"
+          ? alacrittyIconTitleResult(ctx)
+          : definition.id === "extensions.osc22-pointer"
+            ? alacrittyPointerResult(ctx)
+            : loggedCsiResult(ctx, lib, definition.id)
+      if (measured) return measured
       const alacrittyDeclared = declaredD2InterfaceAbsence(
         ctx,
         lib,
@@ -13074,9 +13193,12 @@ export function withD2LibraryObservation(definition: ProbeDefinition): ProbeDefi
       if (vt100Audited && vt100Reason) {
         return declaredUntestableResult(vt100Reason, { backend: ctx.backendName, runtimeIdentity: ctx.runtimeIdentity })
       }
-      // The 0.18.1 callback drops the space from an unhandled CSI 9 SP p.
-      const vt100Report =
-        vt100Audited && (!vt100Rust0181 || definition.id !== "modes.decsscls") ? vt100Target : undefined
+      // The 0.18.1 callback drops the space from an unhandled CSI 9 SP p; a made-up command beside it loses its own.
+      const vt100Report = !vt100Audited
+        ? undefined
+        : vt100Rust0181 && definition.id === "modes.decsscls" && vt100Target
+          ? { ...vt100Target, code: { kind: "csi" as const, code: "9p" } }
+          : vt100Target
       const hostEffectReport = appJob && ["vt100", "vt220", "ghostty"].includes(ctx.backendName)
       const ghosttyCsiReport =
         ctx.backendName === "ghostty" &&

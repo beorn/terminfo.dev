@@ -1527,6 +1527,8 @@ export interface LibProbeSource {
   /** Sequences this library reported as passed through without acting on them, in order; absent means no report on
    * this adapter, which stays missing evidence rather than a negative (@cto 2026-11-05 07:25 appendix, Case 1). */
   getUnhandledSequences?(): readonly UnhandledSequence[]
+  /** Every event the library sent to its app since the start, by the library's own name; absent means no reader. */
+  getEngineEvents?(): readonly { readonly name: string; readonly count: number }[]
   /** Copied entries selected by semantic-marks (starts) or semantic-command-end (raw completion); absent means no reader. */
   getSemanticMarks?(): readonly (
     | {

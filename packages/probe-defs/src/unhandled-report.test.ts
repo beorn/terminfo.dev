@@ -176,7 +176,7 @@ function reportingSource(spec: {
         if (text === "\x1b[?7l") autoWrap = false
         if (text === "\x1b[?7h") autoWrap = true
       }
-      const titleSet = /\x1b\]2;([^\x07]*)\x07/.exec(text)
+      const titleSet = /\x1b\][02];([^\x07]*)\x07/.exec(text)
       if (titleSet) {
         if (spec.titleApplies !== false) title = titleSet[1] ?? ""
       }
@@ -297,6 +297,72 @@ test.each([
 const recordsCsi = (code: string) => ({
   match: new RegExp(`\\x1b\\[${code.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`),
   code: { kind: "csi" as const, code },
+})
+
+// Alacritty and WezTerm name a refused control sequence in their log (#34529).
+test.each(
+  ["alacritty", "wezterm"].flatMap((name) => [
+    [name, "editing.decsace", "2*x", "*2x"],
+    [name, "modes.decsscls", "9 p", " 9p"],
+  ]),
+)("%s decides %s only beside a made-up command and a working bold", (backendName, id, sent, code) => {
+  const read = (codes: string[], boldApplies = true) => {
+    const known: Record<string, string> = { [code]: sent, " 12345~": "12345 ~", "1;2;2;3;7$r": "1;2;2;3;7$r" }
+    const records = codes.map((name) => ({ ...recordsCsi(known[name]!), code: { kind: "csi" as const, code: name } }))
+    return ALL_PROBES.find((entry) => entry.id === id)!.lib!({
+      ...reportingSource({ records, boldApplies }),
+      backendName,
+    }).observation?.outcome
+  }
+  // The body of DECSACE's own test also sends a rectangle command these two refuse.
+  expect(read([code, " 12345~", "1;2;2;3;7$r"])).toBe("unsupported")
+  expect(read([code])).not.toBe("unsupported")
+  expect(read([" 12345~"])).not.toBe("unsupported")
+  expect(read([code, " 12345~"], false)).not.toBe("unsupported")
+})
+
+test("Alacritty's icon title is a No when it sets the title and does not know OSC 1", () => {
+  const read = (codes: string[], titleApplies = true) => {
+    const source = reportingSource({ records: codes.map(recordsOsc), titleApplies })
+    return ALL_PROBES.find((entry) => entry.id === "extensions.osc0-icon-title")!.lib!({
+      ...source,
+      backendName: "alacritty",
+      getIconLabel: undefined,
+    })
+  }
+  const result = read(["1", "1234567"])
+  expect(result.observation?.outcome).toBe("unsupported")
+  expect(result.note).toContain("reports the icon name's own command (OSC 1) as unknown")
+  expect(read(["1"]).observation?.outcome).not.toBe("unsupported")
+  expect(read(["1234567"]).observation?.outcome).not.toBe("unsupported")
+  expect(read(["1", "1234567"], false).observation?.outcome).not.toBe("unsupported")
+})
+
+test("Alacritty's pointer shape is a No when the app hears nothing of it but hears of mouse reporting", () => {
+  const read = ({ pointer = false, mouse = true, madeUp = true, unknown = false } = {}) => {
+    const events: string[] = []
+    const source = reportingSource({
+      records: [...(madeUp ? [recordsOsc("1234567")] : []), ...(unknown ? [recordsOsc("22")] : [])],
+    })
+    return ALL_PROBES.find((entry) => entry.id === "extensions.osc22-pointer")!.lib!({
+      ...source,
+      backendName: "alacritty",
+      getEngineEvents: () =>
+        [...new Set(events)].map((name) => ({ name, count: events.filter((e) => e === name).length })),
+      feed(text: string) {
+        source.feed(text)
+        if (pointer && text.startsWith("\x1b]22;")) events.push("AnEventWeDoNotKnow")
+        if (mouse && text.includes("\x1b[?1000h")) events.push("MouseCursorDirty")
+      },
+    })
+  }
+  const result = read()
+  expect(result.observation?.outcome).toBe("unsupported")
+  expect(result.note).toBe("The library reads this command but passes nothing on to the app.")
+  for (const other of [{ pointer: true }, { mouse: false }, { madeUp: false }]) {
+    expect(read(other).note, JSON.stringify(other)).not.toBe(result.note)
+  }
+  expect(read({ unknown: true }).note).not.toBe(result.note)
 })
 
 // #33157: the retained native callback normalizes an empty RGB colourspace to zero.
@@ -689,6 +755,20 @@ describe("the SGR arm moves only the named cells, with SGR 1 as its control", ()
     expect(JSON.stringify(result)).toContain(REASON)
   })
 
+  test("Alacritty names blink once, in the row's own body, beside a made-up command", () => {
+    const read = (...codes: string[]) => {
+      const source = reportingSource({
+        records: codes.map((code) => ({ ...recordsCsi(code.trim().replace("~", " ~")), code: { kind: "csi", code } })),
+      })
+      const once = () => [...new Map(source.getUnhandledSequences!().map((row) => [row.code, row])).values()]
+      return sgr("sgr.blink").lib!({ ...source, backendName: "alacritty", getUnhandledSequences: once }).observation
+        ?.outcome
+    }
+    expect(read("5m", " 12345~")).toBe("unsupported")
+    expect(read("5m")).not.toBe("unsupported")
+    expect(read(" 12345~")).not.toBe("unsupported")
+  })
+
   test("a report that also records SGR 1 leaves the cell undecided", () => {
     const source = reportingSource({ records: [recordsCsi("5m"), recordsCsi("1m")] })
     const result = sgr("sgr.blink").lib!(source)
@@ -1037,6 +1117,35 @@ describe("vt100-rust controlled reports at the ALL_PROBES consumer", () => {
       expect(result.observation?.outcome).not.toBe("unsupported")
       expect(JSON.stringify(result)).not.toContain(REASON)
     }
+  })
+
+  test("vt100 0.18.1 reports the scroll speed without its space, like a made-up command beside it", () => {
+    const read = (...lost: [match: RegExp, code: string][]) =>
+      definition("modes.decsscls").lib!({
+        ...source("\x1b[9 p", "csi", "9p"),
+        ...reportingSource({ records: lost.map(([match, code]) => ({ match, code: { kind: "csi", code } })) }),
+        backendName: "vt100-rust",
+        runtimeIdentity: {
+          ...identity,
+          engineVersion: "0.18.1",
+          loadedBinary: {
+            ...identity.loadedBinary,
+            sha256: "b17c063866c4bb91ad7be9e97843dcfa2e8db5d822b7cf1b1508a5c9e89fca8f",
+          },
+          provenance: {
+            ...identity.provenance,
+            lockSha256: "456265508405c99fa14696707aca4e48b7dc2162c86300058a969b967c61713d",
+          },
+          adapterSources: identity.adapterSources!.map((file) =>
+            file.path.endsWith("backend.ts") ? { ...file, blobOid: "3c2e50ae43f2621d80d400a53486dcb7bec4418f" } : file,
+          ),
+        },
+      }).observation?.outcome
+    const speed: [RegExp, string] = [/\x1b\[9 p/, "9p"]
+    expect(read(speed, [/\x1b\[12345 ~/, "12345~"])).toBe("unsupported")
+    expect(read(speed), "nothing shows that the report loses a space").not.toBe("unsupported")
+    expect(read(speed, [/\x1b\[12345 ~/, " 12345~"]), "this report keeps it").not.toBe("unsupported")
+    expect(read([/\x1b\[12345 ~/, "12345~"])).not.toBe("unsupported")
   })
 
   test("a decided reply survives the report and reader-owned OSC cells stay outside declarations", () => {

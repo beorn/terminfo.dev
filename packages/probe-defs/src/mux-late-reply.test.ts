@@ -2,10 +2,11 @@
  * @failure A multiplexer that hands a question on to the terminal around it read Supported for that terminal's
  *   answer: GNU Screen 5.0.3 for OSC 11 and Zellij 0.46.0 for OSC 99 (#44175 row 3). Both replies came after the
  *   multiplexer's own answer to the end marker. A colour reset test would read Supported the same way inside a
- *   multiplexer that hands the question, the set and the reset all on (@dev/36's review of row 3).
+ *   multiplexer that hands the question, the set and the reset all on (@dev/36's review of row 3). The Kitty graphics
+ *   question, OSC 21, the Sixel size and the colour stack took such a reply as well (@dev/37, 6d84153a point 4).
  * @level l1
- * @consumer the app arms of the OSC colour questions, the plain OSC questions, OSC 99 and the colour reset tests, which
- *   a multiplexer run uses
+ * @consumer the app arms of the OSC colour questions, the plain OSC questions, OSC 99, the colour reset tests, the
+ *   graphics question, OSC 21, the Sixel size and the colour stack, which a multiplexer run uses
  * @testonly none
  */
 import { expect, test } from "vitest"
@@ -26,11 +27,17 @@ type Terminal = {
   cursorColourOnceSet?: true
   /** A colour that was set stays after its reset, as inside GNU Screen, which hands the set on and not the reset. */
   dropsReset?: true
+  /** Saving and restoring the colours does nothing: the multiplexer hands on the colours and not the stack. */
+  dropsStack?: true
 }
 
 // What each question is answered with: the two stored replies of row 3, and one reply per other kind of question.
 // A colour question is answered with the colour set last, until its reset.
 const REPLIES: Record<string, string> = {
+  "\x1b]10;?\x07": "\x1b]10;rgb:ffff/ffff/ffff\x1b\\",
+  "\x1b]21;foreground=?\x1b\\": "\x1b]21;foreground=rgb:ff/ff/ff\x1b\\",
+  "\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\": "\x1b_Gi=31;OK\x1b\\",
+  "\x1b[?2;1;0S": "\x1b[?2;0;1000;1000S",
   "\x1b]11;?\x07": "\x1b]11;rgb:0000/0000/0000\x1b\\",
   "\x1b]12;?\x07": "\x1b]12;rgb:ffff/ffff/ffff\x1b\\",
   "\x1b]17;?\x07": "\x1b]17;rgb:1111/2222/3333\x1b\\",
@@ -42,6 +49,7 @@ const REPLIES: Record<string, string> = {
 function terminal(kind: Terminal) {
   // The colour set last, by the number of its OSC: "11" for the background, whose reset is OSC 111.
   const set = new Map<string, string>()
+  const saved: (string | undefined)[] = []
   const source = {
     ...(kind.insideMultiplexer && { insideMultiplexer: true }),
     randomUUID: () => ID,
@@ -50,6 +58,9 @@ function terminal(kind: Terminal) {
       if (colour) set.set(colour[1]!, colour[2]!)
       const reset = /^\x1b\]1(\d\d)\x07$/.exec(bytes)
       if (reset && !kind.dropsReset) set.delete(reset[1]!)
+      if (kind.dropsStack) return
+      if (bytes === "\x1b]30001\x1b\\") saved.push(set.get("10"))
+      if (bytes === "\x1b]30101\x1b\\" && saved.length > 0) set.set("10", saved.pop()!)
     },
     queryWithSentinelOutcome: async (question: string, pattern: RegExp): Promise<TerminalQueryOutcome> => {
       const code = /^\x1b\](\d+);\?\x07$/.exec(question)?.[1]
@@ -83,6 +94,9 @@ const QUESTIONS = [
   "extensions.osc12-cursor-color",
   "extensions.osc5-special-color",
   "extensions.osc99-kitty-notify",
+  "extensions.osc21-kitty-color",
+  "extensions.kitty-graphics",
+  "extensions.sixel-geometry-report",
 ]
 
 test.each(QUESTIONS)("%s: a reply after the multiplexer's own marker answer decides nothing", async (id) => {
@@ -124,15 +138,21 @@ test("an empty capability list from the terminal around a multiplexer is no resu
   expect((await run(id, { late: true })).observation).toMatchObject({ outcome: "unsupported" })
 })
 
-const RESETS = ["extensions.osc111-reset-bg", "extensions.osc117-reset-highlight-bg"]
+// Each puts a colour back, so its Yes rests on the last reply.
+const PUTS_BACK = [
+  "extensions.osc111-reset-bg",
+  "extensions.osc117-reset-highlight-bg",
+  "extensions.osc30001-color-stack-push",
+  "extensions.osc30101-color-stack-pop",
+]
 
-test.each(RESETS)("%s: a starting colour that returns in a passed-on reply decides nothing", async (id) => {
+test.each(PUTS_BACK)("%s: an earlier colour that returns in a passed-on reply decides nothing", async (id) => {
   const result = await run(id, { insideMultiplexer: true, late: true })
   expect(result).toMatchObject({ pass: false, notTested: { noObservable: PASSED_ON } })
   expect(result.observation).toBeUndefined()
 })
 
-test.each(RESETS)("%s: in the multiplexer's own reply, or outside a multiplexer, it stays Supported", async (id) => {
+test.each(PUTS_BACK)("%s: in the multiplexer's own reply, or outside one, it stays Supported", async (id) => {
   for (const kind of [{ insideMultiplexer: true }, { late: true }] as const) {
     const result = await run(id, kind)
     expect(result.observation).toMatchObject({ outcome: "supported" })
@@ -140,8 +160,8 @@ test.each(RESETS)("%s: in the multiplexer's own reply, or outside a multiplexer,
   }
 })
 
-test.each(RESETS)("%s: a reset the multiplexer does not hand on stays Unsupported", async (id) => {
-  const result = await run(id, { insideMultiplexer: true, late: true, dropsReset: true })
+test.each(PUTS_BACK)("%s: a sequence the multiplexer does not hand on stays Unsupported", async (id) => {
+  const result = await run(id, { insideMultiplexer: true, late: true, dropsReset: true, dropsStack: true })
   expect(result.observation).toMatchObject({ outcome: "unsupported" })
   expect(result.notTested).toBeUndefined()
 })

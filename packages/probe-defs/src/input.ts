@@ -542,7 +542,8 @@ export interface KittyKeyCheck {
 const ANYTHING_THEN_ENTER = /^[\s\S]*[\r\n]$/
 
 /**
- * By pushed flags. Flags 1 is the same test for the protocol, its "disambiguate" setting and input.csi-u.
+ * By pushed flags. Flags 1 here is input.csi-u's own key; the protocol and its "disambiguate" setting press Escape
+ * (DISAMBIGUATE_CHECK).
  *
  * A changed form is every right way to send the key, not one terminal's way (@dev/36 0514864a). The protocol's
  * modifier field defaults to 1, "no modifiers", so a terminal may write it out: Alacritty sends CSI 97;1;97u where
@@ -588,14 +589,31 @@ export const KITTY_KEY_CHECKS = {
 const CSI_KEY_REPORT = /^\x1b\[[\d:;]*[u~]$/
 
 /**
- * Presses the check's key under its flags and reads how it arrives. Plain a comes first, before the push, as the
- * control on the same path: under flags 9 and 25 it is the key that changes. Changed form: Supported. Old form:
- * Unsupported. Nothing after the push: no result. Undefined: this run has no key route.
+ * Ghostty sends CSI 105;5u for Ctrl+I without any setting, so flags 1 is shown with Escape (@dev/37 8a0a3447). In an app
+ * the read ends on Enter: the old form is the first byte of the changed one, so a quiet moment could cut it in two.
+ */
+const DISAMBIGUATE_CHECK: KittyKeyCheck = {
+  flags: 1,
+  key: "Escape",
+  changedForm: "CSI 27u or CSI 27;1u",
+  changed: /^\x1b\[27(?:;1)?u$/,
+  old: /^\x1b$/,
+  thenEnter: true,
+}
+const APP_KEY_SAME_WITHOUT_SETTING =
+  "The app sends this key the same way without the setting, so the key does not show what the setting does"
+
+/**
+ * Presses the check's key before its flags and under them, and reads how it arrives. Plain a comes first as the control
+ * on the same path; under flags 9 and 25 it is the key that changes, so it is the reading before the push too. Changed
+ * form only after the push: Supported. Changed form both times: no result. Old form after the push: Unsupported.
+ * Nothing after the push: no result. Undefined: this run has no key route.
  */
 export async function keyUnderKittyFlags(
   ctx: TermProbeSource,
-  check: KittyKeyCheck,
+  asked: KittyKeyCheck,
 ): Promise<ProbeCallbackResult | undefined> {
+  const check = asked.flags === 1 ? DISAMBIGUATE_CHECK : asked
   const input = ctx.input
   const readInput = ctx.readInput
   if (!input || !readInput) return undefined
@@ -608,10 +626,8 @@ export async function keyUnderKittyFlags(
   const until = check.thenEnter
     ? ANYTHING_THEN_ENTER
     : new RegExp(`${check.changed.source}|${check.old.source}|${CSI_KEY_REPORT.source}`)
-  const setting = `\x1b[>${check.flags}u`
-  ctx.write(setting)
-  try {
-    const key = await pressedKey(
+  const press = () =>
+    pressedKey(
       ctx,
       until,
       async () => {
@@ -620,6 +636,21 @@ export async function keyUnderKittyFlags(
       },
       check.thenEnter ? 2 : 1,
     )
+  const whole = (read: string) => (check.thenEnter ? read.slice(0, -1) : read)
+  /** The key without the setting; null when two presses brought nothing. */
+  const pressBefore = async (): Promise<string | null> => {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const { report, other } = await press()
+      if (report !== undefined) return whole(report)
+      if (other) return other
+    }
+    return null
+  }
+  const before = check.key === "a" ? control : await pressBefore()
+  const setting = `\x1b[>${check.flags}u`
+  ctx.write(setting)
+  try {
+    const key = await press()
     const { report: read, other } = key
     if (read === undefined) {
       const missing = other
@@ -631,17 +662,23 @@ export async function keyUnderKittyFlags(
           flags: check.flags,
           key: check.key,
           control,
+          before,
           report: null,
           ...(other && { other }),
         }),
       }
     }
-    const report = check.thenEnter ? read.slice(0, -1) : read
-    const observed = { flags: check.flags, key: check.key, control, report }
+    const report = whole(read)
+    const observed = { flags: check.flags, key: check.key, control, before, report }
     const action = `kitty-keys:${check.flags}:${check.key}`
     const expected = `OS ${inputMechanism(ctx)} ${check.key} arrives as ${check.changedForm} after CSI > ${check.flags} u and a plain-a delivery control`
     const decided = after(setting, key.read)
-    if (check.changed.test(report)) return interactionResult(action, expected, observed, decided)
+    if (check.changed.test(report)) {
+      if (before !== null && check.changed.test(before)) {
+        return { ...methodUnavailable(APP_KEY_SAME_WITHOUT_SETTING), response: JSON.stringify(observed) }
+      }
+      return interactionResult(action, expected, observed, decided)
+    }
     if (check.old.test(report)) return unsupportedInteraction(action, expected, observed, decided)
     return invalidInteraction(
       `${check.key} arrived as ${JSON.stringify(report)}, which is neither its old form nor its changed form, ${check.changedForm}`,
@@ -657,8 +694,9 @@ export async function keyUnderKittyFlags(
  * (CSI > 4 ; 1 f, XTFMTKEYS) with modifyOtherKeys 2 (CSI > 4 ; 2 m),
  * https://invisible-island.net/xterm/ctlseqs/ctlseqs.html. Kitty's flags push is asked first; a key that does not
  * arrive ends the row with no result rather than asking xterm's commands under Kitty's flags, and a form other than
- * CSI u goes on to the xterm pair and a second Ctrl+I. The result names the command that brought the answer, and a
- * terminal that still sends ESC [ 27 ; 5 ; 105 ~ is Unsupported.
+ * CSI u goes on to the xterm pair and another Ctrl+I. The result names the command that brought the answer, and a
+ * terminal that still sends ESC [ 27 ; 5 ; 105 ~ is Unsupported. Ctrl+I is pressed before any command too: a terminal
+ * that sends CSI u already, as Ghostty does, is Supported and no command is named.
  */
 async function csiUByFlagsOrXterm(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
   const input = ctx.input
@@ -679,6 +717,16 @@ async function csiUByFlagsOrXterm(ctx: TermProbeSource): Promise<ProbeCallbackRe
   const kittyCommand = `Kitty's command CSI > ${check.flags} u`
   const xtermCommand = "xterm's commands CSI > 4 ; 1 f and CSI > 4 ; 2 m"
   const setting = "\x1b[>" + check.flags + "u"
+  const unasked = await press()
+  const before = unasked.report ?? (unasked.other || null)
+  if (before !== null && check.changed.test(before)) {
+    return interactionResult(
+      action,
+      expected("no command, only a plain-a delivery control"),
+      { command: null, key: check.key, control, report: before },
+      unasked.read ? { read: unasked.read } : undefined,
+    )
+  }
   ctx.write(setting)
   let sentXterm = false
   try {
@@ -691,6 +739,7 @@ async function csiUByFlagsOrXterm(ctx: TermProbeSource): Promise<ProbeCallbackRe
         command: null,
         key: check.key,
         control,
+        before,
         report: null,
         ...(kitty.other && { other: kitty.other }),
       }
@@ -700,7 +749,7 @@ async function csiUByFlagsOrXterm(ctx: TermProbeSource): Promise<ProbeCallbackRe
       return interactionResult(
         action,
         expected(`${kittyCommand} and a plain-a delivery control`),
-        { command: "Kitty's", key: check.key, control, report: kitty.report },
+        { command: "Kitty's", key: check.key, control, before, report: kitty.report },
         after(setting, kitty.read),
       )
     }
@@ -712,6 +761,7 @@ async function csiUByFlagsOrXterm(ctx: TermProbeSource): Promise<ProbeCallbackRe
       command: xterm.report !== undefined && check.changed.test(xterm.report) ? "xterm's" : null,
       key: check.key,
       control,
+      before,
       report: xterm.report ?? null,
       kittyReport: kitty.report ?? null,
     }
@@ -748,11 +798,15 @@ async function csiUByFlagsOrXterm(ctx: TermProbeSource): Promise<ProbeCallbackRe
   }
 }
 
+const KEY_SAME_WITHOUT_SETTING =
+  "The library sends this key the same way without the setting, so the key does not show what the setting does."
+
 export function libraryKeyUnderFlags(
   ctx: LibProbeSource,
-  check: KittyKeyCheck,
+  asked: KittyKeyCheck,
   stored?: ProbeCallbackResult,
 ): ProbeCallbackResult {
+  const check = stored && asked.flags === 1 ? { ...DISAMBIGUATE_CHECK, key: "escape" } : asked
   const encode = ctx.encodeKey
   const flags = stored ? { flags: check.flags, flagsReply: stored.response } : undefined
   if (stored && ctx.backendName === "ghostty") {
@@ -777,7 +831,10 @@ export function libraryKeyUnderFlags(
       ? { key: "i", ctrl: true }
       : check.key === "ctrl+shift+d"
         ? { key: "D", ctrl: true, shift: true }
-        : { key: "a" }
+        : check.key === "escape"
+          ? { key: "Escape" }
+          : { key: "a" }
+  const release = () => (check.flags === 3 ? send({ ...event, action: "release" }) : undefined)
   const action = stored ? "kitty-keyboard:" + check.key : "csi-u:ctrl+i"
   const expected = stored
     ? check.key + " sends " + check.changedForm + " under flags " + check.flags
@@ -786,21 +843,24 @@ export function libraryKeyUnderFlags(
     const report = send(event)
     if (check.changed.test(report)) return interactionResult(action, expected, { ...key, command: null, report })
   }
+  const before = stored && send(event) + (release() ?? "")
   let sentXterm = false
   ctx.feed("\x1b[>" + check.flags + "u")
   try {
     const kitty = send(event)
     if (!kitty) return notTestedResult(KEY_AFTER_SETTING_MISSING, { ...key, report: kitty })
     if (stored) {
-      const release = check.flags === 3 ? send({ ...event, action: "release" }) : undefined
-      const report = kitty + (release ?? "")
-      const observed = { ...key, press: kitty, release, report }
+      const released = release()
+      const report = kitty + (released ?? "")
+      const observed = { ...key, before, press: kitty, release: released, report }
       // A press that already includes the release cannot attest a separate key-up call.
       if (
         check.changed.test(report) &&
-        (release === undefined || (CSI_KEY_REPORT.test(kitty) && CSI_KEY_REPORT.test(release)))
+        (released === undefined || (CSI_KEY_REPORT.test(kitty) && CSI_KEY_REPORT.test(released)))
       ) {
-        return interactionResult(action, expected, observed)
+        return report === before
+          ? notTestedResult(KEY_SAME_WITHOUT_SETTING, observed)
+          : interactionResult(action, expected, observed)
       }
       if (check.old.test(report)) return unsupportedInteraction(action, expected, observed)
       return notTestedResult("The library returned an unrecognized key report", observed)
@@ -1190,7 +1250,8 @@ export async function utf8Mouse1005(ctx: TermProbeSource): Promise<ProbeCallback
               }
               return { read: { text: "", bytes: [] as number[] }, matched: null, attempts }
             }
-            const ordinary = await sgrClickControl({ x: 400, y: 300 })
+            const near = { x: 400, y: 300 }
+            const ordinary = await sgrClickControl(near)
             observed.ordinaryControl = ordinary.read
             observed.ordinaryAttempts = ordinary.attempts
             const ordinaryX = Number(ordinary.matched?.[1])
@@ -1209,9 +1270,9 @@ export async function utf8Mouse1005(ctx: TermProbeSource): Promise<ProbeCallback
               y: 120,
             }
             observed.far = far
-            const click = () =>
+            const click = (at = far) =>
               injected(/^[\s\S]*a$/, 1000, async () => {
-                await input.injectClick(1, far)
+                await input.injectClick(1, at)
                 await input.injectKey("a")
               })
             const sensitive = await sgrClickControl(far)
@@ -1231,17 +1292,22 @@ export async function utf8Mouse1005(ctx: TermProbeSource): Promise<ProbeCallback
             const enabled = await click()
             ctx.write("\x1b[?1005l")
             const reset = await click()
-            ctx.write("\x1b[?1000l")
-            const trackingReset = await click()
-            Object.assign(observed, { enabled, reset, trackingReset })
-            const encoded = (utf8: boolean) => {
-              const coords = utf8
-                ? [...new TextEncoder().encode(String.fromCharCode(x + 32, y + 32))]
-                : [x + 32, y + 32]
-              return [27, 91, 77, 32, ...coords, 27, 91, 77, 35, ...coords, 97]
-            }
             const same = (actual: number[], expected: number[]) =>
               actual.length === expected.length && actual.every((byte, i) => byte === expected[i])
+            const encoded = (utf8: boolean, [col, row] = [x, y]) => {
+              const coords = utf8
+                ? [...new TextEncoder().encode(String.fromCharCode(col + 32, row + 32))]
+                : [col + 32, row + 32]
+              return [27, 91, 77, 32, ...coords, 27, 91, 77, 35, ...coords, 97]
+            }
+            // The classic Windows console sends the old form only up to column 95 and is silent past it. A click at the
+            // ordinary spot then has to show that clicks are still reported, in the old form.
+            const resetNear = same(reset.bytes, [97]) ? await click(near) : undefined
+            ctx.write("\x1b[?1000l")
+            const trackingReset = await click()
+            Object.assign(observed, { enabled, reset, ...(resetNear && { resetNear }), trackingReset })
+            const oldFormStopsBefore =
+              resetNear !== undefined && same(resetNear.bytes, encoded(false, [ordinaryX, ordinaryY]))
             const expected =
               "same-position UTF8 bytes only with 1005 set, legacy bytes with it reset, and a key without tracking"
             // A terminal that reports this very click in SGR form and says nothing under 1005 or with it off (Warp).
@@ -1249,7 +1315,7 @@ export async function utf8Mouse1005(ctx: TermProbeSource): Promise<ProbeCallback
             if (silent && !ctx.insideMultiplexer) {
               return unsupportedInteraction("utf8-mouse-1005", expected, observed)
             }
-            if (!same(trackingReset.bytes, [97]) || !same(reset.bytes, encoded(false))) {
+            if (!same(trackingReset.bytes, [97]) || !(oldFormStopsBefore || same(reset.bytes, encoded(false)))) {
               return invalidInteraction("UTF8 mouse reset coordinate/key or tracking-reset control failed", observed)
             }
             if (same(enabled.bytes, encoded(true))) return interactionResult("utf8-mouse-1005", expected, observed)

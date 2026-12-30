@@ -87,6 +87,12 @@ export const LIBRARY_APP_ROWS: Readonly<Record<string, readonly AppRows[]>> = {
       ids: ["modes.alt-screen.exit"],
       stands: "yes",
     },
+    {
+      reason:
+        "Untestable (no setup): libvterm ships with its alternate screen off, and this mode turns the wheel into arrow keys only there.",
+      ids: ["modes.alt-scroll-1007"],
+      stands: "yes or no",
+    },
   ],
   kitty: [
     {
