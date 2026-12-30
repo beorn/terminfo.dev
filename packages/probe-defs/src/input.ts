@@ -156,19 +156,36 @@ function xtestCoverage(kind?: string, mechanism = "XTEST"): ProbeCallbackResult 
 }
 
 /**
+ * Modes a terminal calls "always off" and keeps off in its own source. The answer alone is no proof: iTerm2 3.7.10 gives
+ * it for pixel mouse mode, which it can do (VT100Terminal.m switches it under `case 1016`, answers under `case 10016`).
+ * iTerm2: VT100Terminal.m 3.7.10, case 9 does nothing. xterm.js 6.0.0 InputHandler.ts: 1005 and 1015, removed in #2507.
+ */
+const OFF_IN_SOURCE: Readonly<Record<string, readonly number[]>> = {
+  iterm2: [9],
+  "com.microsoft.VSCode": [1005, 1015],
+  cursor: [1005, 1015],
+}
+
+/**
  * #39371: a skipped-probe DEC mode queries DECRPM before falling back to a missing-route TODO.
  * Recognition (Ps 1/2/3) grades a recognized PROBE TODO (RECOGNIZED_NOT_TESTED_PREFIX, #44175);
- * Ps 4 grades Unsupported for pure DEC modes (never for DECKPAM mode 66, where ESC=/ESC> may still work);
+ * Ps 4 grades Unsupported only where OFF_IN_SOURCE has it (#45888, @cto b265a4eb);
  * Ps 0 or no reply keeps the named missing-route PROBE TODO (@cto 1870a1b3).
  */
 async function skippedDecModeFallback(
   ctx: TermProbeSource,
   modeNum: number,
   missingEffect: string,
-  options: { xtestKind?: string; allowPs4Unsupported?: boolean } = {},
+  options: { xtestKind?: string } = {},
 ): Promise<ProbeCallbackResult> {
   const decrpm = await queryDecrpm(ctx, modeNum)
-  if (options.allowPs4Unsupported !== false && decrpm === 4) return decrpmResult(decrpm, modeNum)
+  if (decrpm === 4) {
+    return OFF_IN_SOURCE[ctx.backendName ?? ""]?.includes(modeNum)
+      ? decrpmResult(decrpm, modeNum)
+      : notTestedResult(
+          `The terminal says mode ${String(modeNum)} is always off, and nothing tried it: ${missingEffect}`,
+        )
+  }
   if (decrpm === 1 || decrpm === 2 || decrpm === 3) {
     return noEffectRoute(decrpm, modeNum, missingEffect)
   }
@@ -780,9 +797,7 @@ export async function applicationKeypad(ctx: TermProbeSource): Promise<ProbeCall
   const input = ctx.input
   const readInput = ctx.readInput
   if (!input || !readInput) {
-    return skippedDecModeFallback(ctx, 66, "application keypad effect needs owned key injection and input readback", {
-      allowPs4Unsupported: false,
-    })
+    return skippedDecModeFallback(ctx, 66, "application keypad effect needs owned key injection and input readback")
   }
   const control = await deliveryControl(
     () => input.injectKey("a"),
@@ -1922,6 +1937,17 @@ function kittyClickEventsLib(ctx: LibProbeSource): ProbeCallbackResult {
         storedClickEvents: false,
       },
     )
+  }
+  if (ctx.backendName === "ghostty-native") {
+    // Its mouse encoder reads the mouse modes only, so its silence says nothing about click_events (#45888). Read in
+    // Ghostty's source: Terminal.zig stores the option, Surface.zig, the app's window, sends the click.
+    if (hasAuditedOscInterfaceAbsence(ctx, "ghostty-native-d2")) {
+      return declaredUntestableResult(
+        "Untestable: Ghostty's library stores click_events, but only Surface acts on a click, and Surface is the app.",
+        { backend: ctx.backendName, storedClickEvents: true },
+      )
+    }
+    return notTestedResult(NO_SAME_PATH_CONTROL, { storedClickEvents: true })
   }
   if (ctx.backendName === "vterm") {
     return notTestedResult(NO_SAME_PATH_CONTROL, { storedClickEvents: false })

@@ -11954,8 +11954,6 @@ const GHOSTTY_NATIVE_D2_DECLARATIONS: Readonly<Record<string, string>> = {
   "extensions.osc114-reset-pointer-bg":
     "Ghostty 1.3.1 parses OSC 114 and does nothing with it. It keeps no pointer colour.",
   "modes.decsscls": "Ghostty 1.3.1 has no handler for this sequence and no scroll-speed state.",
-  "input.kitty-click-events":
-    "Untestable: Ghostty 1.3.1 core stores click_events, but only Surface acts on a click, and Surface is the app.",
 }
 
 // #44173 requalifies these rows for the standalone VT 1.1.0 engine and its exact bridge.

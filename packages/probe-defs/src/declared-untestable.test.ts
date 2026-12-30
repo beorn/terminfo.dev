@@ -677,26 +677,28 @@ describe("H-4 exact host-effect declarations", () => {
     ).toBe(prior)
   })
 
+  const ghosttyVt110Sha256 = "e8cd0370aafd9141a5feccae4f592461f3292899c473eed8b6a87ea3084ecffc"
+  const ghosttyVt110Identity: HeadlessRuntimeIdentity = {
+    ...ghosttyIdentity,
+    engineVersion: "1.1.0",
+    adapterVersion: "0.14.0",
+    loadedBinary: { ...ghosttyIdentity.loadedBinary, sha256: ghosttyVt110Sha256 },
+    provenance: {
+      ...ghosttyIdentity.provenance,
+      sha256: ghosttyVt110Sha256,
+      sourceCommit: "58deb5fb92503433c9da25047f9e7932b0ef1a2c",
+      lockSha256: "76d929387472fd90df87c87b452c5fba49b09e8248acb0c4afb4c75e5849d204",
+    },
+    adapterSources: [
+      ghosttyIdentity.adapterSources[0]!,
+      { path: "packages/ghostty-native/src/backend.ts", blobOid: "3cf300e48453e1c9b501b5778fda2f25a31846d2" },
+    ],
+  }
+
   test.each(["extensions.osc-633-vscode", "extensions.osc633-e"])(
     "native Ghostty VT 1.1.0 %s stays To do on the unknown-sequence report",
     (id) => {
-      const sha256 = "e8cd0370aafd9141a5feccae4f592461f3292899c473eed8b6a87ea3084ecffc"
-      const runtimeIdentity: HeadlessRuntimeIdentity = {
-        ...ghosttyIdentity,
-        engineVersion: "1.1.0",
-        adapterVersion: "0.14.0",
-        loadedBinary: { ...ghosttyIdentity.loadedBinary, sha256 },
-        provenance: {
-          ...ghosttyIdentity.provenance,
-          sha256,
-          sourceCommit: "58deb5fb92503433c9da25047f9e7932b0ef1a2c",
-          lockSha256: "76d929387472fd90df87c87b452c5fba49b09e8248acb0c4afb4c75e5849d204",
-        },
-        adapterSources: [
-          ghosttyIdentity.adapterSources[0]!,
-          { path: "packages/ghostty-native/src/backend.ts", blobOid: "3cf300e48453e1c9b501b5778fda2f25a31846d2" },
-        ],
-      }
+      const runtimeIdentity = ghosttyVt110Identity
       const definition = ALL_PROBES.find((entry) => entry.id === id)!
       const source = { ...library("ghostty-native"), runtimeIdentity }
       const prior = { pass: false, response: "retained OSC evidence" }
@@ -714,6 +716,25 @@ describe("H-4 exact host-effect declarations", () => {
       })
     },
   )
+
+  test("native Ghostty VT 1.1.0 leaves a click in a prompt to its app, as 1.3.1 does (#45888)", () => {
+    const definition = ALL_PROBES.find((entry) => entry.id === "input.kitty-click-events")!
+    // The library's own encoder reports the control click and, with the mouse modes off, nothing.
+    let tracking = false
+    const result = definition.lib!({
+      ...library("ghostty-native"),
+      runtimeIdentity: ghosttyVt110Identity,
+      feed: (bytes: string) => {
+        for (const [, on] of bytes.matchAll(/\x1b\[\?1000([hl])/g)) tracking = on === "h"
+      },
+      capabilities: { ...library("ghostty-native").capabilities, extensions: new Set(["mouse-encoding"]) },
+      encodeMouse: () => (tracking ? new TextEncoder().encode("\x1b[<0;5;3M") : null),
+    } as LibProbeSource)
+    expect(fold("input.kitty-click-events", result)).toMatchObject({
+      status: "untestable",
+      reason: expect.stringContaining("only Surface acts on a click"),
+    })
+  })
 
   const kittyIdentity = {
     kind: "native",

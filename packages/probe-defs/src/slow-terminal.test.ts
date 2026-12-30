@@ -1,5 +1,6 @@
 /**
- * @failure A slow machine reads "no": a click report that comes after a quiet second is graded Unsupported, and Up
+ * @failure "Always off" alone reads "no", though iTerm2 3.7.10 answers that for a mode it can do (#45888).
+ *   A slow machine reads "no": a click report that comes after a quiet second is graded Unsupported, and Up
  *   stuck in application form reads as a result (#44175 row 4). A key or click that overtakes the switch written
  *   before it is prevented in one place, the collector (unified.test.ts, "the position question before a press").
  * @level l1
@@ -12,6 +13,12 @@ import { modesProbes } from "./modes.ts"
 import type { ProbeCallbackResult, TermProbeSource } from "./types.ts"
 
 type Terminal = {
+  /** Answers "always off" (4) whenever it is asked about a mode. */
+  saysAlwaysOff?: true
+  /** The run's own name for the terminal. */
+  name?: string
+  /** No way to click here, as on a Mac without the key route. */
+  noInput?: true
   /** Reports a click in X10 form while mode 9 is on. */
   x10?: true
   /** Reports a click inside a prompt marked click_events=1. */
@@ -58,22 +65,26 @@ function terminal(kind: Terminal) {
         else modes.delete(mode!)
       }
     },
-    queryWithSentinel: async () => null,
-    input: {
-      injectClick: async () => {
-        arrived += click()
+    queryWithSentinel: async (query: string, pattern: RegExp) =>
+      kind.saysAlwaysOff ? pattern.exec(query.replace("$p", ";4$y")) : null,
+    ...(kind.name !== undefined && { backendName: kind.name }),
+    ...(!kind.noInput && {
+      input: {
+        injectClick: async () => {
+          arrived += click()
+        },
+        injectKey: async (key: string) => {
+          const bytes = key === "Up" ? up() : key
+          if (kind.keyDelayMs === undefined) arrived += bytes
+          else {
+            arrivalAt = Math.max(arrivalAt, Date.now()) + kind.keyDelayMs
+            setTimeout(() => {
+              arrived += bytes
+            }, arrivalAt - Date.now())
+          }
+        },
       },
-      injectKey: async (key: string) => {
-        const bytes = key === "Up" ? up() : key
-        if (kind.keyDelayMs === undefined) arrived += bytes
-        else {
-          arrivalAt = Math.max(arrivalAt, Date.now()) + kind.keyDelayMs
-          setTimeout(() => {
-            arrived += bytes
-          }, arrivalAt - Date.now())
-        }
-      },
-    },
+    }),
     readInput: async (pattern: RegExp, ms = 1000, act?: () => Promise<void>) => {
       const closing = reads++
       arrived = ""
@@ -111,6 +122,26 @@ test.each([
   ["modes.application-cursor", {}, "unsupported"],
 ] as const)("%s on a prompt terminal %j reads %s", async (id, kind, expected) => {
   expect(outcome(await run(id, kind))).toBe(expected)
+})
+
+// The answer decides nothing where a click can (@cto b265a4eb).
+test("a terminal that says always off and reports the click is supported", async () => {
+  expect(outcome(await run("input.x10-mouse", { x10: true, saysAlwaysOff: true }))).toBe("supported")
+})
+
+test("without a click, always off is no result, except where the terminal's own source keeps the mode off", async () => {
+  const off = { saysAlwaysOff: true, noInput: true } as const
+  const pixel = await run("input.pixel-mouse", { ...off, name: "iterm2" })
+  expect(outcome(pixel)).toBeUndefined()
+  expect(pixel.notTested?.noObservable).toContain("The terminal says mode 1016 is always off, and nothing tried it")
+  for (const [name, id] of [
+    ["iterm2", "input.x10-mouse"],
+    ["com.microsoft.VSCode", "input.urxvt-mouse"],
+    ["cursor", "input.urxvt-mouse"],
+    ["com.microsoft.VSCode", "modes.utf8-mouse-1005"],
+    ["cursor", "modes.utf8-mouse-1005"],
+  ] as const)
+    expect(outcome(await run(id, { ...off, name })), `${name} ${id}`).toBe("unsupported")
 })
 
 test.each([
