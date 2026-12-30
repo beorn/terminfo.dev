@@ -11947,6 +11947,7 @@ const VT100_RUST_D2_NEGATIVES: Readonly<Record<string, Parameters<typeof unhandl
   "extensions.osc5-special-color": { feed: "\u001b]5;0;?\u0007", code: { kind: "osc", code: "5" } },
   "extensions.osc701-locale": { feed: "\u001b]701;?\u0007", code: { kind: "osc", code: "701" } },
   "extensions.osc702-version": { feed: "\u001b]702;?\u0007", code: { kind: "osc", code: "702" } },
+  "extensions.osc7501-query": { feed: "\u001b]7501;?\u001b\\", code: { kind: "osc", code: "7501" } },
   "extensions.osc776-cell-size": { feed: "\u001b]776;?\u0007", code: { kind: "osc", code: "776" } },
   "extensions.osc7770-font-size": { feed: "\u001b]7770;?\u0007", code: { kind: "osc", code: "7770" } },
   "extensions.osc7777-font-window-size": { feed: "\u001b]7777;?\u0007", code: { kind: "osc", code: "7777" } },
