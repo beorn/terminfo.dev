@@ -2942,6 +2942,395 @@
         "extensions.osc666-termprop": "da63b17eade49b908e36e622c21ea372",
         "extensions.osc710-font-normal": "da63b17eade49b908e36e622c21ea372"
       }
+    },
+    {
+      "kind": "term",
+      "id": "alacritty",
+      "os": "linux",
+      "reopenedOn": "2026-12-30",
+      "reason": "Our test couldn’t see this, so it decided nothing. A better test is still to come",
+      "ruling": "@cpo/term 2026-12-30, issue 34529; @cto 2026-12-30 (4d32d421): source alone gives no result",
+      "evidence": "untestable-no-reader.tsv by @dev/37: the test had no way to see the effect",
+      "suiteIds": [
+        "352fbdbf4221",
+        "3a29b67b1bda",
+        "6722b2437108",
+        "91038808c439",
+        "9da7e364260f",
+        "ab6246c539ac",
+        "b44483c4b149",
+        "b9579e53d31b",
+        "bd8cfc7bcfc3",
+        "cd5f6ddca739",
+        "d1dfc188ec70",
+        "dc89a6f3cc59",
+        "def9e878f4e7",
+        "fb8ee8683af8"
+      ],
+      "features": {
+        "editing.decsace": "aab171986f72f0b734a9763552827bd2",
+        "extensions.osc0-icon-title": "62324a801858d32e73b525cb55f0f079",
+        "extensions.osc555-flash": "c2049b254fd896cfe77287b24d4b1046",
+        "extensions.osc9-progress": "adb37c28a743c9dc2638cb712fff889c"
+      }
+    },
+    {
+      "kind": "term",
+      "id": "alacritty",
+      "os": "macos",
+      "reopenedOn": "2026-12-30",
+      "reason": "Our test couldn’t see this, so it decided nothing. A better test is still to come",
+      "ruling": "@cpo/term 2026-12-30, issue 34529; @cto 2026-12-30 (4d32d421): source alone gives no result",
+      "evidence": "untestable-no-reader.tsv by @dev/37: the test had no way to see the effect",
+      "suiteIds": [
+        "2d098a3aad6f",
+        "352fbdbf4221",
+        "3a29b67b1bda",
+        "67b2828ffcd7",
+        "7f3b2fe429a6",
+        "8a13490295be",
+        "acc2e2819744",
+        "b16dfe7de564",
+        "c160394125b9",
+        "d51e84f09228"
+      ],
+      "features": {
+        "editing.decsace": "865d0dc134e3aad68ebe93c2e3562f5f",
+        "extensions.osc555-flash": "25809562de630b7bcc855420470d2107",
+        "extensions.osc9-progress": "215ec14c345af72378dce1e8f0f43c26"
+      }
+    },
+    {
+      "kind": "term",
+      "id": "cmux",
+      "os": "macos",
+      "reopenedOn": "2026-12-30",
+      "reason": "Our test couldn’t see this, so it decided nothing. A better test is still to come",
+      "ruling": "@cpo/term 2026-12-30, issue 34529; @cto 2026-12-30 (4d32d421): source alone gives no result",
+      "evidence": "untestable-no-reader.tsv by @dev/37: the test had no way to see the effect",
+      "suiteIds": [
+        "1bd81aa71f47",
+        "33d157ab5e0a",
+        "3671743a134f",
+        "67b2828ffcd7",
+        "7c7b609d47fa",
+        "7f3b2fe429a6",
+        "a09688a36b13",
+        "bcb324529aa8",
+        "c160394125b9",
+        "d9b35a933cc1",
+        "ea084c114b9e",
+        "eddeab8ab928"
+      ],
+      "features": {
+        "editing.decsace": "000e67d5b1bdd52b347145776fa17c93",
+        "extensions.osc555-flash": "fbb32c273a4d8d7f24856e65145ad05f",
+        "extensions.osc9-progress": "7c24aa3b67b921371aa7daa39e447b33"
+      }
+    },
+    {
+      "kind": "term",
+      "id": "com.microsoft.VSCode",
+      "os": "macos",
+      "reopenedOn": "2026-12-30",
+      "reason": "Our test couldn’t see this, so it decided nothing. A better test is still to come",
+      "ruling": "@cpo/term 2026-12-30, issue 34529; @cto 2026-12-30 (4d32d421): source alone gives no result",
+      "evidence": "untestable-no-reader.tsv by @dev/37: the test had no way to see the effect",
+      "suiteIds": [
+        "1bd81aa71f47",
+        "33d157ab5e0a",
+        "3671743a134f",
+        "3a29b67b1bda",
+        "463b6af7a56d",
+        "7f3b2fe429a6",
+        "a09688a36b13",
+        "bcb324529aa8",
+        "c160394125b9",
+        "eddeab8ab928"
+      ],
+      "features": {
+        "editing.decsace": "b77f37d555fcd7f8908d45efab184236",
+        "erase.screen.scrollback": "873938ddc8f45280b88bc09575072fb0",
+        "extensions.osc555-flash": "fb4acb891b1a293eaa4a7d1524ed478a",
+        "extensions.osc9-progress": "873938ddc8f45280b88bc09575072fb0",
+        "modes.altscreen-1047": "b77f37d555fcd7f8908d45efab184236",
+        "scrollback.accumulate": "873938ddc8f45280b88bc09575072fb0",
+        "scrollback.total-lines": "873938ddc8f45280b88bc09575072fb0"
+      }
+    },
+    {
+      "kind": "term",
+      "id": "cursor",
+      "os": "macos",
+      "reopenedOn": "2026-12-30",
+      "reason": "Our test couldn’t see this, so it decided nothing. A better test is still to come",
+      "ruling": "@cpo/term 2026-12-30, issue 34529; @cto 2026-12-30 (4d32d421): source alone gives no result",
+      "evidence": "untestable-no-reader.tsv by @dev/37: the test had no way to see the effect",
+      "suiteIds": [
+        "1bd81aa71f47",
+        "33d157ab5e0a",
+        "3671743a134f",
+        "3a29b67b1bda",
+        "7f3b2fe429a6",
+        "a09688a36b13",
+        "a175feeede81",
+        "bcb324529aa8",
+        "c160394125b9",
+        "eddeab8ab928"
+      ],
+      "features": {
+        "editing.decsace": "c188fe92171e93e0a5ed380c83715321",
+        "modes.altscreen-1047": "c188fe92171e93e0a5ed380c83715321"
+      }
+    },
+    {
+      "kind": "term",
+      "id": "ghostty",
+      "os": "linux",
+      "reopenedOn": "2026-12-30",
+      "reason": "Our test couldn’t see this, so it decided nothing. A better test is still to come",
+      "ruling": "@cpo/term 2026-12-30, issue 34529; @cto 2026-12-30 (4d32d421): source alone gives no result",
+      "evidence": "untestable-no-reader.tsv by @dev/37: the test had no way to see the effect",
+      "suiteIds": [
+        "194fb28a0abb",
+        "352fbdbf4221",
+        "3a29b67b1bda",
+        "42147b5e8364",
+        "6722b2437108",
+        "7c7b609d47fa",
+        "91038808c439",
+        "bd8cfc7bcfc3",
+        "d1dfc188ec70",
+        "def9e878f4e7"
+      ],
+      "features": {
+        "editing.decsace": "b6aa860f840da45048184c0babbe3ed1"
+      }
+    },
+    {
+      "kind": "term",
+      "id": "ghostty",
+      "os": "macos",
+      "reopenedOn": "2026-12-30",
+      "reason": "Our test couldn’t see this, so it decided nothing. A better test is still to come",
+      "ruling": "@cpo/term 2026-12-30, issue 34529; @cto 2026-12-30 (4d32d421): source alone gives no result",
+      "evidence": "untestable-no-reader.tsv by @dev/37: the test had no way to see the effect",
+      "suiteIds": [
+        "0eafcaca0d95",
+        "3671743a134f",
+        "3d98a5a26ea9",
+        "7c7b609d47fa",
+        "a09688a36b13",
+        "b16dfe7de564",
+        "b9579e53d31b",
+        "bcb324529aa8",
+        "c160394125b9",
+        "d9b35a933cc1",
+        "eddeab8ab928"
+      ],
+      "features": {
+        "editing.decsace": "be3d95af513303208389c2bafb80b08e",
+        "extensions.osc555-flash": "270afc18509cae0c91339bf510371c15"
+      }
+    },
+    {
+      "kind": "term",
+      "id": "terminal-app",
+      "os": "macos",
+      "reopenedOn": "2026-12-30",
+      "reason": "Our test couldn’t see this, so it decided nothing. A better test is still to come",
+      "ruling": "@cpo/term 2026-12-30, issue 34529; @cto 2026-12-30 (4d32d421): source alone gives no result",
+      "evidence": "untestable-no-reader.tsv by @dev/37: the test had no way to see the effect",
+      "suiteIds": [
+        "0168eec17a38",
+        "1021c71f792b",
+        "3f5e2fa94e42",
+        "55d50ae2e670",
+        "65232d793f3a",
+        "70d47ba873e9",
+        "8c4bbc38ab81",
+        "9881294e8e54",
+        "9babaec7ba10",
+        "a09688a36b13",
+        "bc67e61508a8",
+        "c160394125b9",
+        "c3d8b241efc7",
+        "d69ed33311ba",
+        "deaf0025c623",
+        "e6f1956d69b6",
+        "f0fca74e00c1"
+      ],
+      "features": {
+        "extensions.osc5522-clipboard": "ea72141b63b5161d367bd7f3bc75a833",
+        "extensions.osc555-flash": "6c7b23d2a721712056e28a8d935ab52a",
+        "extensions.osc9-progress": "3bb71bd6abfacceadaee2bffe0ce9cd6"
+      }
+    },
+    {
+      "kind": "term",
+      "id": "warp",
+      "os": "macos",
+      "reopenedOn": "2026-12-30",
+      "reason": "Our test couldn’t see this, so it decided nothing. A better test is still to come",
+      "ruling": "@cpo/term 2026-12-30, issue 34529; @cto 2026-12-30 (4d32d421): source alone gives no result",
+      "evidence": "untestable-no-reader.tsv by @dev/37: the test had no way to see the effect",
+      "suiteIds": [
+        "1bd81aa71f47",
+        "33d157ab5e0a",
+        "3671743a134f",
+        "3a29b67b1bda",
+        "7f3b2fe429a6",
+        "a9fe4087ad83",
+        "b16dfe7de564",
+        "b3c324ab83ed",
+        "c160394125b9",
+        "eddeab8ab928"
+      ],
+      "features": {
+        "editing.decsace": "af5975fa997f2c1fffcfcc2bd6d6d60f",
+        "extensions.osc9-progress": "a2f6206ce2f9c514fa4a98e2c6289aa0"
+      }
+    },
+    {
+      "kind": "term",
+      "id": "wezterm",
+      "os": "linux",
+      "reopenedOn": "2026-12-30",
+      "reason": "Our test couldn’t see this, so it decided nothing. A better test is still to come",
+      "ruling": "@cpo/term 2026-12-30, issue 34529; @cto 2026-12-30 (4d32d421): source alone gives no result",
+      "evidence": "untestable-no-reader.tsv by @dev/37: the test had no way to see the effect",
+      "suiteIds": ["3a29b67b1bda", "463b6af7a56d", "50b3dd9ef450", "6722b2437108", "6e9b6e1cd76b", "885d8056854f"],
+      "features": {
+        "editing.decsace": "30f926e989e85cde2fdc922b0f277480",
+        "extensions.osc0-icon-title": "3821f12fae1e73ab32d0f1d5f666966d"
+      }
+    },
+    {
+      "kind": "term",
+      "id": "wezterm",
+      "os": "macos",
+      "reopenedOn": "2026-12-30",
+      "reason": "Our test couldn’t see this, so it decided nothing. A better test is still to come",
+      "ruling": "@cpo/term 2026-12-30, issue 34529; @cto 2026-12-30 (4d32d421): source alone gives no result",
+      "evidence": "untestable-no-reader.tsv by @dev/37: the test had no way to see the effect",
+      "suiteIds": [
+        "042076b293ed",
+        "1bd81aa71f47",
+        "3a29b67b1bda",
+        "463b6af7a56d",
+        "67b2828ffcd7",
+        "7f3b2fe429a6",
+        "a09688a36b13",
+        "a9fe4087ad83",
+        "acc2e2819744",
+        "b16dfe7de564",
+        "bcb324529aa8",
+        "eddeab8ab928"
+      ],
+      "features": {
+        "editing.decsace": "2f593e92429b3203529aa31bcb6c3a89",
+        "extensions.osc9-progress": "9bbd68b1a96630c7fd0c9ae4c15c9e89"
+      }
+    },
+    {
+      "kind": "term",
+      "id": "xterm",
+      "os": "linux",
+      "reopenedOn": "2026-12-30",
+      "reason": "Our test couldn’t see this, so it decided nothing. A better test is still to come",
+      "ruling": "@cpo/term 2026-12-30, issue 34529; @cto 2026-12-30 (4d32d421): source alone gives no result",
+      "evidence": "untestable-no-reader.tsv by @dev/37: the test had no way to see the effect",
+      "suiteIds": ["2ca71652b194", "3a29b67b1bda", "6722b2437108", "6e9b6e1cd76b", "b9579e53d31b"],
+      "features": {
+        "extensions.osc9-progress": "feffe463d1d130621d7aca79756f9d86"
+      }
+    },
+    {
+      "kind": "mux",
+      "id": "herdr",
+      "os": "linux",
+      "reopenedOn": "2026-12-30",
+      "reason": "Our test couldn’t see this, so it decided nothing. A better test is still to come",
+      "ruling": "@cpo/term 2026-12-30, issue 34529; @cto 2026-12-30 (4d32d421): source alone gives no result",
+      "evidence": "untestable-no-reader.tsv by @dev/37: the test had no way to see the effect",
+      "suiteIds": ["3a29b67b1bda", "a3c3a1eced22", "dc89a6f3cc59"],
+      "features": {
+        "editing.decsace": "ece328b12e1b64459e1b25644af77209",
+        "extensions.osc9-progress": "37c955b39528d17e6d32fd3994e9b9a4"
+      }
+    },
+    {
+      "kind": "mux",
+      "id": "screen",
+      "os": "linux",
+      "reopenedOn": "2026-12-30",
+      "reason": "Our test couldn’t see this, so it decided nothing. A better test is still to come",
+      "ruling": "@cpo/term 2026-12-30, issue 34529; @cto 2026-12-30 (4d32d421): source alone gives no result",
+      "evidence": "untestable-no-reader.tsv by @dev/37: the test had no way to see the effect",
+      "suiteIds": [
+        "3a29b67b1bda",
+        "49a4149e52e5",
+        "4e638502250e",
+        "6722b2437108",
+        "6a9e860f470b",
+        "806304368dbb",
+        "acba8b0a6005",
+        "d1dfc188ec70",
+        "dc89a6f3cc59",
+        "fee064ef68a5"
+      ],
+      "features": {
+        "editing.decsace": "64ab7114f68c560f9eb702cf1c4e8808",
+        "extensions.osc5522-clipboard": "64ab7114f68c560f9eb702cf1c4e8808",
+        "extensions.osc555-flash": "d8d79b06152b6ae1c0f24d620d21c187",
+        "extensions.osc9-progress": "7c44eb0cdfdfa7841b3990d972e91a7e",
+        "modes.synchronized-output": "64ab7114f68c560f9eb702cf1c4e8808"
+      }
+    },
+    {
+      "kind": "mux",
+      "id": "tmux",
+      "os": "linux",
+      "reopenedOn": "2026-12-30",
+      "reason": "Our test couldn’t see this, so it decided nothing. A better test is still to come",
+      "ruling": "@cpo/term 2026-12-30, issue 34529; @cto 2026-12-30 (4d32d421): source alone gives no result",
+      "evidence": "untestable-no-reader.tsv by @dev/37: the test had no way to see the effect",
+      "suiteIds": [
+        "194fb28a0abb",
+        "2ca71652b194",
+        "3a29b67b1bda",
+        "806304368dbb",
+        "91038808c439",
+        "a09688a36b13",
+        "a99918053d08",
+        "b9579e53d31b",
+        "dc89a6f3cc59",
+        "e499a03edda0"
+      ],
+      "features": {
+        "editing.decsace": "da63b17eade49b908e36e622c21ea372",
+        "extensions.kitty-graphics": "b3139cd1115870a96f978d22310a0ab6",
+        "extensions.osc555-flash": "5b03a0c8b2e4dacda639a5d4d5de918c",
+        "extensions.osc701-locale": "08757da8748d40c2ffdd33992f95dfed",
+        "extensions.osc702-version": "08757da8748d40c2ffdd33992f95dfed",
+        "extensions.osc7770-font-size": "08757da8748d40c2ffdd33992f95dfed",
+        "extensions.osc9-progress": "08757da8748d40c2ffdd33992f95dfed",
+        "modes.altscreen-1047": "b3139cd1115870a96f978d22310a0ab6"
+      }
+    },
+    {
+      "kind": "mux",
+      "id": "zellij",
+      "os": "linux",
+      "reopenedOn": "2026-12-30",
+      "reason": "Our test couldn’t see this, so it decided nothing. A better test is still to come",
+      "ruling": "@cpo/term 2026-12-30, issue 34529; @cto 2026-12-30 (4d32d421): source alone gives no result",
+      "evidence": "untestable-no-reader.tsv by @dev/37: the test had no way to see the effect",
+      "suiteIds": ["3a29b67b1bda", "c95f3b5b465f", "dc89a6f3cc59"],
+      "features": {
+        "editing.decsace": "584e70581492cf02c2cfbce8e1aa8d24",
+        "extensions.osc9-progress": "c06a0d82f15358abe677f2e3a5f1a233"
+      }
     }
   ]
 }

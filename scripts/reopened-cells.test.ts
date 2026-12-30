@@ -394,28 +394,30 @@ describe("loadReopenedCells", () => {
     const byRun = (row: ReopenedCell) => row.witnesses.every(({ assertionIndex }) => assertionIndex === undefined)
     const [rows, unmeasured] = [all.filter((row) => !byRun(row)), all.filter(byRun)]
     expect(rows).toHaveLength(77)
-    // #34529 (2026-12-30): 174 Untestable results nobody had tested, answered by notes from the programs' source.
+    // #34529 (2026-12-30): 223 Untestable results no test decided: notes from the programs' source, or a test that couldn't see the effect.
     expect(new Set(unmeasured.map((row) => `${row.graded}/${row.exit.kind}`))).toEqual(
       new Set(["untestable/remeasured"]),
     )
     const perProgram: Record<string, number> = {}
     for (const { id, os } of unmeasured) perProgram[`${id}/${os}`] = (perProgram[`${id}/${os}`] ?? 0) + 1
     expect(perProgram).toEqual({
-      "alacritty/linux": 19,
-      "alacritty/macos": 20,
-      "cmux/macos": 13,
-      "com.microsoft.VSCode/macos": 1,
-      "cursor/macos": 1,
-      "ghostty/linux": 20,
-      "ghostty/macos": 13,
+      "alacritty/linux": 23,
+      "alacritty/macos": 23,
+      "cmux/macos": 16,
+      "com.microsoft.VSCode/macos": 8,
+      "cursor/macos": 3,
+      "ghostty/linux": 21,
+      "ghostty/macos": 15,
       "kitty/linux": 8,
-      "terminal-app/macos": 9,
-      "warp/macos": 1,
-      "wezterm/linux": 6,
-      "wezterm/macos": 12,
-      "xterm/linux": 21,
-      "screen/linux": 24,
-      "tmux/linux": 6,
+      "terminal-app/macos": 12,
+      "warp/macos": 3,
+      "wezterm/linux": 8,
+      "wezterm/macos": 14,
+      "xterm/linux": 22,
+      "screen/linux": 29,
+      "tmux/linux": 14,
+      "herdr/linux": 2,
+      "zellij/linux": 2,
     })
     // The set, not only the count: a wrong swap keeps the row count, one kind, one os and one reason, so the count
     // alone would stay green while the file names different cells (@dev/11 carve-out on the 34674 GO).

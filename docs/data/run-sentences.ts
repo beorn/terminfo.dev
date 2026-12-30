@@ -871,6 +871,17 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
   },
   {
     test: "modes.application-keypad",
+    kind: "mux",
+    check: /^KP_Add followed by a yields \+a, SS3 k then a, \+a in numeric/,
+    when: /always sends application codes/,
+    on: "no",
+    expected: "The + key of the number pad sends its keypad code only while the mode is on",
+    expectedCode: "ESC O k",
+    no: "The + key always sends its keypad code. A program can’t switch that off",
+    receivedCode: "ESC O k",
+  },
+  {
+    test: "modes.application-keypad",
     check: /KP_5 report/,
     on: "no",
     expected: "The 5 key of the number pad sends its keypad code",
