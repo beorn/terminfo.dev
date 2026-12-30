@@ -2645,6 +2645,26 @@ test("only the console's clipboard run empties the clipboard, once, right after 
   expect(runs("windows-terminal", true)).toBe(false)
 })
 
+test("only the console's blink run switches the animation effects on, before the console opens", () => {
+  const workflow = parse(readFileSync(join(root, ".github/workflows/windows-measurement.yml"), "utf8"))
+  const steps = workflow.jobs["measure-windows"].steps as { id?: string; if?: string; run?: string }[]
+  const switching = steps.filter((step) => step.run?.includes("0x1043"))
+  expect(switching).toHaveLength(1)
+  expect(steps.indexOf(switching[0]!)).toBeLessThan(steps.findIndex((step) => step.id === "collect"))
+  expect(switching[0]!.run).toMatch(/^'@$/mu)
+  expect(switching[0]!.run).toContain("TERMINFO_ANIMATION_EFFECTS_FOUND=$(")
+  const runs = (id: string, conhost_input: boolean, probe_ids: string) =>
+    runInNewContext(switching[0]!.if!, {
+      matrix: { id },
+      inputs: { conhost_input, probe_ids },
+      contains: (text: string, part: string) => text.includes(part),
+    })
+  expect(runs("conhost", true, '["modes.focus-tracking","sgr.blink"]')).toBe(true)
+  expect(runs("conhost", true, '["modes.focus-tracking"]')).toBe(false)
+  expect(runs("conhost", false, '["sgr.blink"]')).toBe(false)
+  expect(runs("windows-terminal", true, '["sgr.blink"]')).toBe(false)
+})
+
 test("WezTerm's zip is checked and hashed, but not handed over with every run", () => {
   const workflow = parse(readFileSync(join(root, ".github/workflows/windows-measurement.yml"), "utf8"))
   const steps = workflow.jobs["measure-windows"].steps as { id?: string; run?: string }[]

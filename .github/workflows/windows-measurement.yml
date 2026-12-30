@@ -113,6 +113,21 @@ jobs:
           }
           if ([Win32.Clipboard]::CountClipboardFormats() -ne 0) { throw 'The clipboard is not empty after it was emptied' }
 
+      # The classic console reads this switch when its window is created, and keeps blinking text still while it is off.
+      - name: Switch on Windows' animation effects before the console's blink test
+        if: matrix.id == 'conhost' && inputs.conhost_input && contains(inputs.probe_ids, '"sgr.blink"')
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Add-Type -Namespace Win32 -Name Animation -MemberDefinition @'
+          [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW")] public static extern bool Read(uint action, uint size, out bool on, uint notify);
+          [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW")] public static extern bool Write(uint action, uint size, IntPtr on, uint notify);
+          '@
+          $found = $false
+          if (-not [Win32.Animation]::Read(0x1042, 0, [ref]$found, 0)) { throw 'The animation effects could not be read' }
+          if (-not $found -and -not [Win32.Animation]::Write(0x1043, 0, [IntPtr]1, 2)) { throw 'The animation effects could not be switched on' }
+          "TERMINFO_ANIMATION_EFFECTS_FOUND=$($found.ToString().ToLower())" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
       - name: Configure git to preserve LF line endings
         run: git config --global core.autocrlf false
 
