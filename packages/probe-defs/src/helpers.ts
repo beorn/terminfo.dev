@@ -506,6 +506,8 @@ const ADAPTER_SOURCE_SUCCESSORS: readonly AdapterUpdates[] = [
   },
   // Reads DECSCUSR from xterm.js private modes. The host callbacks and OSC readers are unchanged.
   { xtermjsR0151: { "packages/xtermjs/src/backend.ts": "c2207b6d8c15aceb3355fc5e7e732e394aaee878" } },
+  // xterm.js reports its public alternate buffer length alongside the active row count.
+  { xtermjsR0151: { "packages/xtermjs/src/backend.ts": "7e93aabda440843df0bce7175733f6d9c60b4e2f" } },
 ]
 
 export function auditedAdapterSources(
