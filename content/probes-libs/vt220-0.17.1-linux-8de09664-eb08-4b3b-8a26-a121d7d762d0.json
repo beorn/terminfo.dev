@@ -1,0 +1,2632 @@
+{
+  "schemaVersion": 4,
+  "source": {
+    "kind": "live"
+  },
+  "runId": "8de09664-eb08-4b3b-8a26-a121d7d762d0",
+  "suiteId": "da972428b9e9",
+  "probeHash": "da972428b9e9",
+  "sourceRevision": "ab9ae3fc24bf8344121bc5f6d550ec72862f5153",
+  "intendedSubject": {
+    "kind": "lib",
+    "id": "vt220",
+    "os": "linux"
+  },
+  "results": [
+    {
+      "featureId": "charsets.dec-line-drawing",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "charsets.dec-special",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "charsets.g0-g1-switching",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "charsets.utf8",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "cursor.ansi-restore",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "cursor.ansi-save",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "cursor.cpl",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "cursor.cud-past-bottom",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "cursor.cup-boundaries",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "cursor.cup-scroll-region",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "cursor.cuu-past-top",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "cursor.hide",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "cursor.horizontal-absolute",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "cursor.hpa",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "cursor.move.absolute",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "cursor.move.back",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "cursor.move.down",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "cursor.move.forward",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "cursor.move.home",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "cursor.move.up",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "cursor.next-line",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "cursor.position-report",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "cursor.reverse-wrap",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "cursor.save-restore",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "cursor.shape",
+      "attempt": {
+        "scope": "probe",
+        "startedAt": "2026-12-30T20:12:39.271Z"
+      },
+      "tests": [
+        {
+          "id": "declared-untestable",
+          "status": "untestable",
+          "attempt": {
+            "scope": "probe",
+            "startedAt": "2026-12-30T20:12:39.271Z"
+          },
+          "assertionRefs": [],
+          "rawReplyRef": "cursor.shape",
+          "reason": "vt220.js reports cursor position and visibility. The app draws the cursor and chooses its shape."
+        }
+      ],
+      "criterionBranch": "headless-observable-review",
+      "rawReplyRef": "cursor.shape",
+      "reason": "vt220.js reports cursor position and visibility. The app draws the cursor and chooses its shape.",
+      "status": "untestable"
+    },
+    {
+      "featureId": "cursor.vpa",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.decrpm",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.decrqss",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.dsr-996-color-scheme",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.env-colorterm",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.env-kitty",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.env-lc-terminal",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.env-no-color",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.env-term",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.env-term-program",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.env-vte-version",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.env-wezterm",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.env-wt-session",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.primary-da",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.secondary-da",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.status-report",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.term-features",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.tertiary-da",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.xtgettcap",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.xtgetxres",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.xtreportcolors",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.xtversion",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.xtwinops-14",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.xtwinops-16",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.xtwinops-18",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.xtwinops-20",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.xtwinops-21",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.xtwinops-22",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.xtwinops-23",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "editing.deccara",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "editing.deccra",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "editing.decdc",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "editing.decera",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "editing.decfra",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "editing.decic",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "editing.decrara",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "editing.decrqcra",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "editing.decsace",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "editing.decsera",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "editing.delete-chars",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "editing.delete-lines",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "editing.insert-chars",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "editing.insert-lines",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "editing.repeat-char",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "editing.sl",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "editing.sr",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "erase.character",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "erase.ed-scroll-region",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "erase.el-with-attrs",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "erase.line.all",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "erase.line.left",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "erase.line.right",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "erase.screen.above",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "erase.screen.all",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "erase.screen.below",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "erase.screen.scrollback",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "erase.selective",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.clipboard-paste",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.font-ligatures",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.iterm2-images",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.kitty-graphics",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.kitty-graphics.animation",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.kitty-graphics.display",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.kitty-graphics.transmit",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.kitty-graphics.unicode-placeholders",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.kitty-keyboard",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.kitty-keyboard.disambiguate",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.kitty-keyboard.report-all-keys",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.kitty-keyboard.report-alternate",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.kitty-keyboard.report-events",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.kitty-keyboard.report-text",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.notifications",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc-633-vscode",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc0-icon-title",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc1-icon",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc10-fg-color",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc104-reset-palette",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc11-bg-color",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc110-reset-fg",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc111-reset-bg",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc112-reset-cursor",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc113-reset-pointer-fg",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc114-reset-pointer-bg",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc117-reset-highlight-bg",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc119-reset-highlight-fg",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc12-cursor-color",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc133-a",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc133-b",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc133-c",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc133-d",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc133-p",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc1337-capabilities",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc1337-cellsize",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc17-highlight-bg",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc176-app-id",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc19-highlight-fg",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc2-title",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc21-kitty-color",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc22-pointer",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc30001-color-stack-push",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc3008-context",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc30101-color-stack-pop",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc4-palette",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc440-audio",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc5-special-color",
+      "attempt": {
+        "scope": "probe",
+        "startedAt": "2026-12-30T20:12:38.902Z"
+      },
+      "tests": [
+        {
+          "id": "criterion",
+          "status": "unsupported",
+          "attempt": {
+            "scope": "probe",
+            "startedAt": "2026-12-30T20:12:38.902Z"
+          },
+          "assertionRefs": [
+            0
+          ],
+          "rawReplyRef": "extensions.osc5-special-color",
+          "reason": "library reported this sequence as unhandled"
+        }
+      ],
+      "assertionType": "buffer_state",
+      "rawReplyRef": "extensions.osc5-special-color",
+      "reason": "library reported this sequence as unhandled",
+      "status": "unsupported"
+    },
+    {
+      "featureId": "extensions.osc52-clipboard",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc52-read",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc52-write",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc5522-clipboard",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc555-flash",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc633-a",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc633-b",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc633-c",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc633-d",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc633-e",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc633-p",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc66-text-sizing",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc666-termprop",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc7-cwd",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc701-locale",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc702-version",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc710-font-normal",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc720-scroll-up",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc7501-query",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc7501-silent",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc7577-silent",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc7577-token",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc776-cell-size",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc777-notify",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc7770-font-size",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc7777-font-window-size",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc8",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc88-silent",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc9-progress",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc99-kitty-notify",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.reflow",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.semantic-prompts",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.sixel",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.sixel-da1",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.sixel-geometry-report",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.truecolor",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "input.button-event-mouse",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "input.csi-u",
+      "attempt": {
+        "scope": "probe",
+        "startedAt": "2026-12-30T20:12:39.376Z"
+      },
+      "tests": [
+        {
+          "id": "declared-untestable",
+          "status": "untestable",
+          "attempt": {
+            "scope": "probe",
+            "startedAt": "2026-12-30T20:12:39.376Z"
+          },
+          "assertionRefs": [],
+          "rawReplyRef": "input.csi-u",
+          "reason": "The app encodes the keys. vt220.js exports createVt220Screen and its Screen byte parser and state readers, and no key-event-to-byte encoder"
+        }
+      ],
+      "criterionBranch": "headless-observable-review",
+      "rawReplyRef": "input.csi-u",
+      "reason": "The app encodes the keys. vt220.js exports createVt220Screen and its Screen byte parser and state readers, and no key-event-to-byte encoder",
+      "status": "untestable"
+    },
+    {
+      "featureId": "input.kitty-click-events",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "input.modify-other-keys",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "input.modify-other-keys-3",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "input.pixel-mouse",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "input.urxvt-mouse",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "input.x10-mouse",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "input.xtest-click",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "input.xtest-key",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "input.xtest-wheel",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.alt-screen.enter",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.alt-screen.exit",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.alt-scroll-1007",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.altscreen-1047",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.altscreen-1048",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.altscreen-47",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.application-cursor",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.application-keypad",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.auto-wrap",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.bracketed-paste",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.color-scheme-reporting",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.deccolm",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.decsclm",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.decsscls",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.focus-tracking",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.insert-replace",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.left-right-margin",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.mouse-all",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.mouse-sgr",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.mouse-tracking",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.origin",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.reverse-video",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.synchronized-output",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.utf8-mouse-1005",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.xtpopcolors",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.xtpopsgr",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.xtpushcolors",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.xtpushsgr",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.xtrestore",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.xtsave",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "reset.decaln",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "reset.ris",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "reset.sgr",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "reset.soft",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "scrollback.accumulate",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "scrollback.alt-screen",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "scrollback.decstbm",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "scrollback.decstbm-reset",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "scrollback.reverse-index",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "scrollback.scroll-down",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "scrollback.scroll-up",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "scrollback.set-region",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "scrollback.total-lines",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "scrollback.viewport-hold-output",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.bg.256",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.bg.bright",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.bg.default",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.bg.standard",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.bg.truecolor",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.blink",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.bold",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.faint",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.fg.256",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.fg.bright",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.fg.default",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.fg.standard",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.fg.truecolor",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.hidden",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.inverse",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.italic",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.overline",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.reset",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.selective-reset.bold",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.selective-reset.inverse",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.selective-reset.italic",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.selective-reset.underline",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.strikethrough",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.underline-color-indexed",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.underline-color-reset",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.underline-color-rgb",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.underline.color",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.underline.curly",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.underline.dashed",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.underline.dotted",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.underline.double",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.underline.single",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "text.backspace",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "text.basic",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "text.cbt",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "text.cht",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "text.combining",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "text.cr",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "text.hts",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "text.index",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "text.newline",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "text.next-line",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "text.overwrite",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "text.reverse-index-scroll",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "text.tab",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "text.tbc",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "text.wide.cjk",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "text.wide.emoji",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "text.wide.emoji-flags",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "text.wide.emoji-vs16",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "text.wide.emoji-zwj",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "text.wrap",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "unicode.east-asian-ambiguous",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "unicode.grapheme-cursor",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "unicode.tab-stops",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "unicode.wrap-boundary",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    }
+  ],
+  "rawReplies": {
+    "collector.selection": "{\"ids\":[\"cursor.shape\",\"extensions.osc5-special-color\",\"input.csi-u\"]}",
+    "collector.selectionSource": "explicit",
+    "collector.cohortMissingIds": "[\"charsets.dec-line-drawing\",\"charsets.dec-special\",\"charsets.g0-g1-switching\",\"charsets.utf8\",\"cursor.ansi-restore\",\"cursor.ansi-save\",\"cursor.cpl\",\"cursor.cud-past-bottom\",\"cursor.cup-boundaries\",\"cursor.cup-scroll-region\",\"cursor.cuu-past-top\",\"cursor.hide\",\"cursor.horizontal-absolute\",\"cursor.hpa\",\"cursor.move.absolute\",\"cursor.move.back\",\"cursor.move.down\",\"cursor.move.forward\",\"cursor.move.home\",\"cursor.move.up\",\"cursor.next-line\",\"cursor.position-report\",\"cursor.reverse-wrap\",\"cursor.save-restore\",\"cursor.vpa\",\"device.decrpm\",\"device.decrqss\",\"device.dsr-996-color-scheme\",\"device.primary-da\",\"device.secondary-da\",\"device.status-report\",\"device.term-features\",\"device.tertiary-da\",\"device.xtgettcap\",\"device.xtgetxres\",\"device.xtreportcolors\",\"device.xtversion\",\"device.xtwinops-14\",\"device.xtwinops-16\",\"device.xtwinops-18\",\"device.xtwinops-20\",\"device.xtwinops-21\",\"device.xtwinops-22\",\"device.xtwinops-23\",\"editing.deccara\",\"editing.deccra\",\"editing.decdc\",\"editing.decera\",\"editing.decfra\",\"editing.decic\",\"editing.decrara\",\"editing.decrqcra\",\"editing.decsace\",\"editing.decsera\",\"editing.delete-chars\",\"editing.delete-lines\",\"editing.insert-chars\",\"editing.insert-lines\",\"editing.repeat-char\",\"editing.sl\",\"editing.sr\",\"erase.character\",\"erase.ed-scroll-region\",\"erase.el-with-attrs\",\"erase.line.all\",\"erase.line.left\",\"erase.line.right\",\"erase.screen.above\",\"erase.screen.all\",\"erase.screen.below\",\"erase.screen.scrollback\",\"erase.selective\",\"extensions.clipboard-paste\",\"extensions.font-ligatures\",\"extensions.iterm2-images\",\"extensions.kitty-graphics\",\"extensions.kitty-graphics.animation\",\"extensions.kitty-graphics.display\",\"extensions.kitty-graphics.transmit\",\"extensions.kitty-graphics.unicode-placeholders\",\"extensions.kitty-keyboard\",\"extensions.kitty-keyboard.disambiguate\",\"extensions.kitty-keyboard.report-all-keys\",\"extensions.kitty-keyboard.report-alternate\",\"extensions.kitty-keyboard.report-events\",\"extensions.kitty-keyboard.report-text\",\"extensions.notifications\",\"extensions.osc-633-vscode\",\"extensions.osc0-icon-title\",\"extensions.osc1-icon\",\"extensions.osc10-fg-color\",\"extensions.osc104-reset-palette\",\"extensions.osc11-bg-color\",\"extensions.osc110-reset-fg\",\"extensions.osc111-reset-bg\",\"extensions.osc112-reset-cursor\",\"extensions.osc113-reset-pointer-fg\",\"extensions.osc114-reset-pointer-bg\",\"extensions.osc117-reset-highlight-bg\",\"extensions.osc119-reset-highlight-fg\",\"extensions.osc12-cursor-color\",\"extensions.osc133-a\",\"extensions.osc133-b\",\"extensions.osc133-c\",\"extensions.osc133-d\",\"extensions.osc133-p\",\"extensions.osc1337-capabilities\",\"extensions.osc1337-cellsize\",\"extensions.osc17-highlight-bg\",\"extensions.osc176-app-id\",\"extensions.osc19-highlight-fg\",\"extensions.osc2-title\",\"extensions.osc21-kitty-color\",\"extensions.osc22-pointer\",\"extensions.osc30001-color-stack-push\",\"extensions.osc3008-context\",\"extensions.osc30101-color-stack-pop\",\"extensions.osc4-palette\",\"extensions.osc440-audio\",\"extensions.osc52-clipboard\",\"extensions.osc52-read\",\"extensions.osc52-write\",\"extensions.osc5522-clipboard\",\"extensions.osc555-flash\",\"extensions.osc633-a\",\"extensions.osc633-b\",\"extensions.osc633-c\",\"extensions.osc633-d\",\"extensions.osc633-e\",\"extensions.osc633-p\",\"extensions.osc66-text-sizing\",\"extensions.osc666-termprop\",\"extensions.osc7-cwd\",\"extensions.osc701-locale\",\"extensions.osc702-version\",\"extensions.osc710-font-normal\",\"extensions.osc720-scroll-up\",\"extensions.osc7501-query\",\"extensions.osc7501-silent\",\"extensions.osc7577-silent\",\"extensions.osc7577-token\",\"extensions.osc776-cell-size\",\"extensions.osc777-notify\",\"extensions.osc7770-font-size\",\"extensions.osc7777-font-window-size\",\"extensions.osc8\",\"extensions.osc88-silent\",\"extensions.osc9-progress\",\"extensions.osc99-kitty-notify\",\"extensions.reflow\",\"extensions.semantic-prompts\",\"extensions.sixel\",\"extensions.sixel-da1\",\"extensions.sixel-geometry-report\",\"extensions.truecolor\",\"input.button-event-mouse\",\"input.kitty-click-events\",\"input.modify-other-keys\",\"input.modify-other-keys-3\",\"input.pixel-mouse\",\"input.urxvt-mouse\",\"input.x10-mouse\",\"input.xtest-click\",\"input.xtest-key\",\"input.xtest-wheel\",\"modes.alt-screen.enter\",\"modes.alt-screen.exit\",\"modes.alt-scroll-1007\",\"modes.altscreen-1047\",\"modes.altscreen-1048\",\"modes.altscreen-47\",\"modes.application-cursor\",\"modes.application-keypad\",\"modes.auto-wrap\",\"modes.bracketed-paste\",\"modes.color-scheme-reporting\",\"modes.deccolm\",\"modes.decsclm\",\"modes.decsscls\",\"modes.focus-tracking\",\"modes.insert-replace\",\"modes.left-right-margin\",\"modes.mouse-all\",\"modes.mouse-sgr\",\"modes.mouse-tracking\",\"modes.origin\",\"modes.reverse-video\",\"modes.synchronized-output\",\"modes.utf8-mouse-1005\",\"modes.xtpopcolors\",\"modes.xtpopsgr\",\"modes.xtpushcolors\",\"modes.xtpushsgr\",\"modes.xtrestore\",\"modes.xtsave\",\"reset.decaln\",\"reset.ris\",\"reset.sgr\",\"reset.soft\",\"scrollback.accumulate\",\"scrollback.alt-screen\",\"scrollback.decstbm\",\"scrollback.decstbm-reset\",\"scrollback.reverse-index\",\"scrollback.scroll-down\",\"scrollback.scroll-up\",\"scrollback.set-region\",\"scrollback.total-lines\",\"scrollback.viewport-hold-output\",\"sgr.bg.256\",\"sgr.bg.bright\",\"sgr.bg.default\",\"sgr.bg.standard\",\"sgr.bg.truecolor\",\"sgr.blink\",\"sgr.bold\",\"sgr.faint\",\"sgr.fg.256\",\"sgr.fg.bright\",\"sgr.fg.default\",\"sgr.fg.standard\",\"sgr.fg.truecolor\",\"sgr.hidden\",\"sgr.inverse\",\"sgr.italic\",\"sgr.overline\",\"sgr.reset\",\"sgr.selective-reset.bold\",\"sgr.selective-reset.inverse\",\"sgr.selective-reset.italic\",\"sgr.selective-reset.underline\",\"sgr.strikethrough\",\"sgr.underline-color-indexed\",\"sgr.underline-color-reset\",\"sgr.underline-color-rgb\",\"sgr.underline.color\",\"sgr.underline.curly\",\"sgr.underline.dashed\",\"sgr.underline.dotted\",\"sgr.underline.double\",\"sgr.underline.single\",\"text.backspace\",\"text.basic\",\"text.cbt\",\"text.cht\",\"text.combining\",\"text.cr\",\"text.hts\",\"text.index\",\"text.newline\",\"text.next-line\",\"text.overwrite\",\"text.reverse-index-scroll\",\"text.tab\",\"text.tbc\",\"text.wide.cjk\",\"text.wide.emoji\",\"text.wide.emoji-flags\",\"text.wide.emoji-vs16\",\"text.wide.emoji-zwj\",\"text.wrap\",\"unicode.east-asian-ambiguous\",\"unicode.grapheme-cursor\",\"unicode.tab-stops\",\"unicode.wrap-boundary\"]",
+    "collector.runtime": "{\"v\":1,\"name\":\"bun\",\"version\":\"1.4.5\",\"revision\":\"a7733435cf40429e3b35c36072769df2052b80f1\",\"platform\":\"linux\",\"arch\":\"x64\"}",
+    "collector.collectionAttempt": "{\"ids\":[\"cursor.shape\",\"extensions.osc5-special-color\",\"input.csi-u\"],\"startedAt\":\"2026-12-30T20:12:38.797Z\",\"hostInputs\":{\"foreground-rgb\":\"not-supplied\",\"background-rgb\":\"not-supplied\",\"cursor-rgb\":\"not-supplied\",\"palette-entry-rgb\":\"not-supplied\",\"pixel-geometry\":\"{\\\"cellWidth\\\":10,\\\"cellHeight\\\":20}\",\"clipboard-read-permission\":\"not-supplied\",\"as-shipped\":\"yes\"},\"result\":\"completed\"}",
+    "collector.replyPath": "{\"backend\":\"vt220\",\"runtimeIdentity\":{\"kind\":\"js\",\"adapterVersion\":\"0.15.5\",\"termlessRevision\":\"867f0663cfdc3705be05cd3158d9e023e6407c42\",\"resolvedPath\":\"vendor/vterm/packages/vt220/src/index.ts\",\"integrity\":{\"kind\":\"source\",\"repository\":\"git@github.com:beorn/vterm.git\",\"revision\":\"b0d5072f49e0cebf80ef05e2f40699d957540686\",\"treeOid\":\"7195720d6b2adca146a8f8b735c56031f2de1ff1\",\"sharedTreeOid\":\"946dd90f916da9221c00ba3428d9e34dacb16725\",\"cleanTree\":true},\"runtimeFormat\":\"js\",\"engineVersion\":\"0.17.1\",\"adapterSources\":[{\"path\":\"packages/vt220/src/index.ts\",\"blobOid\":\"601dd26eb7e753a5396ebdf72f1ef8ee2cc4355f\"},{\"path\":\"packages/vt220/src/backend.ts\",\"blobOid\":\"b4f2b13acef8a0fca56481a43009b50931372b67\"}]},\"decisions\":{\"extensions.osc5-special-color\":{\"member\":true,\"reason\":\"same-run CPR path control answered\",\"runtimeIdentity\":{\"kind\":\"js\",\"adapterVersion\":\"0.15.5\",\"termlessRevision\":\"867f0663cfdc3705be05cd3158d9e023e6407c42\",\"resolvedPath\":\"vendor/vterm/packages/vt220/src/index.ts\",\"integrity\":{\"kind\":\"source\",\"repository\":\"git@github.com:beorn/vterm.git\",\"revision\":\"b0d5072f49e0cebf80ef05e2f40699d957540686\",\"treeOid\":\"7195720d6b2adca146a8f8b735c56031f2de1ff1\",\"sharedTreeOid\":\"946dd90f916da9221c00ba3428d9e34dacb16725\",\"cleanTree\":true},\"runtimeFormat\":\"js\",\"engineVersion\":\"0.17.1\",\"adapterSources\":[{\"path\":\"packages/vt220/src/index.ts\",\"blobOid\":\"601dd26eb7e753a5396ebdf72f1ef8ee2cc4355f\"},{\"path\":\"packages/vt220/src/backend.ts\",\"blobOid\":\"b4f2b13acef8a0fca56481a43009b50931372b67\"}]}},\"cursor.shape\":{\"member\":true,\"reason\":\"same-run CPR path control answered\",\"runtimeIdentity\":{\"kind\":\"js\",\"adapterVersion\":\"0.15.5\",\"termlessRevision\":\"867f0663cfdc3705be05cd3158d9e023e6407c42\",\"resolvedPath\":\"vendor/vterm/packages/vt220/src/index.ts\",\"integrity\":{\"kind\":\"source\",\"repository\":\"git@github.com:beorn/vterm.git\",\"revision\":\"b0d5072f49e0cebf80ef05e2f40699d957540686\",\"treeOid\":\"7195720d6b2adca146a8f8b735c56031f2de1ff1\",\"sharedTreeOid\":\"946dd90f916da9221c00ba3428d9e34dacb16725\",\"cleanTree\":true},\"runtimeFormat\":\"js\",\"engineVersion\":\"0.17.1\",\"adapterSources\":[{\"path\":\"packages/vt220/src/index.ts\",\"blobOid\":\"601dd26eb7e753a5396ebdf72f1ef8ee2cc4355f\"},{\"path\":\"packages/vt220/src/backend.ts\",\"blobOid\":\"b4f2b13acef8a0fca56481a43009b50931372b67\"}]}},\"input.csi-u\":{\"member\":true,\"reason\":\"same-run CPR path control answered\",\"runtimeIdentity\":{\"kind\":\"js\",\"adapterVersion\":\"0.15.5\",\"termlessRevision\":\"867f0663cfdc3705be05cd3158d9e023e6407c42\",\"resolvedPath\":\"vendor/vterm/packages/vt220/src/index.ts\",\"integrity\":{\"kind\":\"source\",\"repository\":\"git@github.com:beorn/vterm.git\",\"revision\":\"b0d5072f49e0cebf80ef05e2f40699d957540686\",\"treeOid\":\"7195720d6b2adca146a8f8b735c56031f2de1ff1\",\"sharedTreeOid\":\"946dd90f916da9221c00ba3428d9e34dacb16725\",\"cleanTree\":true},\"runtimeFormat\":\"js\",\"engineVersion\":\"0.17.1\",\"adapterSources\":[{\"path\":\"packages/vt220/src/index.ts\",\"blobOid\":\"601dd26eb7e753a5396ebdf72f1ef8ee2cc4355f\"},{\"path\":\"packages/vt220/src/backend.ts\",\"blobOid\":\"b4f2b13acef8a0fca56481a43009b50931372b67\"}]}}}}",
+    "extensions.osc5-special-color.callLog": "{\"calls\":[{\"args\":[\"\\u001b]5;0;?\\u0007\",{\"flags\":\"i\",\"kind\":\"regexp\",\"value\":\"\\\\x1b\\\\]5;0;rgb:[0-9a-f]{1,4}\\\\/[0-9a-f]{1,4}\\\\/[0-9a-f]{1,4}(?:\\\\x07|\\\\x1b\\\\\\\\)\"}],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":0,\"path\":\"context.queryWithSentinelOutcome\",\"timing\":{\"settledAtMs\":1798661558984,\"settledPerformanceMs\":1792.946139,\"startedAtMs\":1798661558982,\"startedPerformanceMs\":1791.853521},\"value\":{\"entries\":[[\"match\",null],[\"raw\",\"\\u001b[?62;1;2;6;7;8;9c\"],[\"rawBase64\",\"G1s/NjI7MTsyOzY7Nzs4Ozlj\"],[\"reason\",\"sentinel\"],[\"sentinel\",{\"entries\":[[\"atMs\",0],[\"graceMs\",250]],\"kind\":\"object\"}]],\"kind\":\"object\"}},{\"args\":[],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":1,\"path\":\"context.getUnhandledSequences\",\"timing\":{\"settledAtMs\":1798661558985,\"settledPerformanceMs\":1794.382821,\"startedAtMs\":1798661558985,\"startedPerformanceMs\":1794.266379},\"value\":{\"entries\":[],\"kind\":\"array\",\"values\":[{\"entries\":[[\"code\",\"5\"],[\"kind\",\"osc\"]],\"kind\":\"object\"}]}},{\"args\":[\"\\u001b]2;terminfo-unhandled-report-control\\u0007\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":2,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661558985,\"settledPerformanceMs\":1794.481919,\"startedAtMs\":1798661558985,\"startedPerformanceMs\":1794.41404},\"value\":{\"kind\":\"undefined\"}},{\"args\":[],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":3,\"path\":\"context.getUnhandledSequences\",\"timing\":{\"settledAtMs\":1798661558985,\"settledPerformanceMs\":1794.531854,\"startedAtMs\":1798661558985,\"startedPerformanceMs\":1794.484274},\"value\":{\"entries\":[],\"kind\":\"array\",\"values\":[{\"entries\":[[\"code\",\"5\"],[\"kind\",\"osc\"]],\"kind\":\"object\"},{\"entries\":[[\"code\",\"2\"],[\"kind\",\"osc\"]],\"kind\":\"object\"}]}},{\"args\":[],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":4,\"path\":\"context.getTitle\",\"timing\":{\"settledAtMs\":1798661558986,\"settledPerformanceMs\":1794.924891,\"startedAtMs\":1798661558986,\"startedPerformanceMs\":1794.889795},\"value\":\"\"},{\"args\":[],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":5,\"path\":\"context.getCursor\",\"timing\":{\"settledAtMs\":1798661558986,\"settledPerformanceMs\":1795.052945,\"startedAtMs\":1798661558986,\"startedPerformanceMs\":1795.001718},\"value\":{\"entries\":[[\"col\",0],[\"row\",0],[\"style\",null],[\"visible\",true],[\"x\",0],[\"y\",0]],\"kind\":\"object\"}},{\"args\":[],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":6,\"path\":\"context.getUnhandledSequences\",\"timing\":{\"settledAtMs\":1798661558986,\"settledPerformanceMs\":1795.079556,\"startedAtMs\":1798661558986,\"startedPerformanceMs\":1795.063685},\"value\":{\"entries\":[],\"kind\":\"array\",\"values\":[{\"entries\":[[\"code\",\"5\"],[\"kind\",\"osc\"]],\"kind\":\"object\"},{\"entries\":[[\"code\",\"2\"],[\"kind\",\"osc\"]],\"kind\":\"object\"}]}},{\"args\":[\"\\u001b[0m\\u001b[1mC\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":7,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661558986,\"settledPerformanceMs\":1795.408491,\"startedAtMs\":1798661558986,\"startedPerformanceMs\":1795.17102},\"value\":{\"kind\":\"undefined\"}},{\"args\":[],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":8,\"path\":\"context.getUnhandledSequences\",\"timing\":{\"settledAtMs\":1798661558986,\"settledPerformanceMs\":1795.436745,\"startedAtMs\":1798661558986,\"startedPerformanceMs\":1795.411557},\"value\":{\"entries\":[],\"kind\":\"array\",\"values\":[{\"entries\":[[\"code\",\"5\"],[\"kind\",\"osc\"]],\"kind\":\"object\"},{\"entries\":[[\"code\",\"2\"],[\"kind\",\"osc\"]],\"kind\":\"object\"}]}},{\"args\":[0,0],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":9,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661558987,\"settledPerformanceMs\":1796.391611,\"startedAtMs\":1798661558986,\"startedPerformanceMs\":1795.462283},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",true],[\"char\",\"C\"],[\"continuation\",false],[\"dim\",null],[\"fg\",null],[\"hidden\",false],[\"inverse\",false],[\"italic\",null],[\"overline\",null],[\"strikethrough\",null],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[\"\\u001b[0m\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":10,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661558987,\"settledPerformanceMs\":1796.460402,\"startedAtMs\":1798661558987,\"startedPerformanceMs\":1796.428511},\"value\":{\"kind\":\"undefined\"}},{\"args\":[\"\\u001b]5;0;?\\u0007\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":11,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661558987,\"settledPerformanceMs\":1796.744191,\"startedAtMs\":1798661558987,\"startedPerformanceMs\":1796.7224},\"value\":{\"kind\":\"undefined\"}},{\"args\":[],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":12,\"path\":\"context.getUnhandledSequences\",\"timing\":{\"settledAtMs\":1798661558987,\"settledPerformanceMs\":1796.772966,\"startedAtMs\":1798661558987,\"startedPerformanceMs\":1796.746315},\"value\":{\"entries\":[],\"kind\":\"array\",\"values\":[{\"entries\":[[\"code\",\"5\"],[\"kind\",\"osc\"]],\"kind\":\"object\"},{\"entries\":[[\"code\",\"2\"],[\"kind\",\"osc\"]],\"kind\":\"object\"},{\"entries\":[[\"code\",\"5\"],[\"kind\",\"osc\"]],\"kind\":\"object\"}]}},{\"args\":[],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":13,\"path\":\"context.getUnhandledSequences\",\"timing\":{\"settledAtMs\":1798661558988,\"settledPerformanceMs\":1796.994958,\"startedAtMs\":1798661558988,\"startedPerformanceMs\":1796.934112},\"value\":{\"entries\":[],\"kind\":\"array\",\"values\":[{\"entries\":[[\"code\",\"5\"],[\"kind\",\"osc\"]],\"kind\":\"object\"},{\"entries\":[[\"code\",\"2\"],[\"kind\",\"osc\"]],\"kind\":\"object\"},{\"entries\":[[\"code\",\"5\"],[\"kind\",\"osc\"]],\"kind\":\"object\"}]}},{\"args\":[\"\\u001b]1234567;control\\u0007\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":14,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661558988,\"settledPerformanceMs\":1797.035545,\"startedAtMs\":1798661558988,\"startedPerformanceMs\":1797.015337},\"value\":{\"kind\":\"undefined\"}},{\"args\":[],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":15,\"path\":\"context.getUnhandledSequences\",\"timing\":{\"settledAtMs\":1798661558988,\"settledPerformanceMs\":1797.057216,\"startedAtMs\":1798661558988,\"startedPerformanceMs\":1797.03824},\"value\":{\"entries\":[],\"kind\":\"array\",\"values\":[{\"entries\":[[\"code\",\"5\"],[\"kind\",\"osc\"]],\"kind\":\"object\"},{\"entries\":[[\"code\",\"2\"],[\"kind\",\"osc\"]],\"kind\":\"object\"},{\"entries\":[[\"code\",\"5\"],[\"kind\",\"osc\"]],\"kind\":\"object\"},{\"entries\":[[\"code\",\"1234567\"],[\"kind\",\"osc\"]],\"kind\":\"object\"}]}}],\"format\":\"viprobe.call-log\",\"root\":{\"entries\":[[\"backendName\",\"vt220\"],[\"capabilities\",{\"kind\":\"accessor\"}],[\"cols\",80],[\"encodePaste\",{\"kind\":\"function\"}],[\"feed\",{\"kind\":\"function\"}],[\"feedCapture\",{\"kind\":\"function\"}],[\"getCell\",{\"kind\":\"function\"}],[\"getCellImageCount\",{\"kind\":\"undefined\"}],[\"getCellSemanticType\",{\"kind\":\"undefined\"}],[\"getClipboardState\",{\"kind\":\"undefined\"}],[\"getCursor\",{\"kind\":\"function\"}],[\"getCwd\",{\"kind\":\"undefined\"}],[\"getDefaultColors\",{\"kind\":\"undefined\"}],[\"getHyperlinkAt\",{\"kind\":\"undefined\"}],[\"getIconLabel\",{\"kind\":\"undefined\"}],[\"getMode\",{\"kind\":\"function\"}],[\"getMouseShape\",{\"kind\":\"undefined\"}],[\"getNotifications\",{\"kind\":\"undefined\"}],[\"getOsc777Payloads\",{\"kind\":\"undefined\"}],[\"getProgress\",{\"kind\":\"undefined\"}],[\"getReflowState\",{\"kind\":\"undefined\"}],[\"getScrollback\",{\"kind\":\"function\"}],[\"getSemanticMarks\",{\"kind\":\"undefined\"}],[\"getSixelImages\",{\"kind\":\"undefined\"}],[\"getText\",{\"kind\":\"function\"}],[\"getTitle\",{\"kind\":\"function\"}],[\"getToasts\",{\"kind\":\"undefined\"}],[\"getUnhandledSequences\",{\"kind\":\"function\"}],[\"kind\",\"live\"],[\"locale\",{\"kind\":\"function\"}],[\"nativeCellKeys\",{\"kind\":\"function\"}],[\"queryWithSentinelOutcome\",{\"kind\":\"function\"}],[\"randomUUID\",{\"kind\":\"function\"}],[\"reset\",{\"kind\":\"function\"}],[\"resize\",{\"kind\":\"function\"}],[\"runtimeIdentity\",{\"entries\":[[\"adapterSources\",{\"entries\":[],\"kind\":\"array\",\"values\":[{\"entries\":[[\"blobOid\",\"601dd26eb7e753a5396ebdf72f1ef8ee2cc4355f\"],[\"path\",\"packages/vt220/src/index.ts\"]],\"kind\":\"object\"},{\"entries\":[[\"blobOid\",\"b4f2b13acef8a0fca56481a43009b50931372b67\"],[\"path\",\"packages/vt220/src/backend.ts\"]],\"kind\":\"object\"}]}],[\"adapterVersion\",\"0.15.5\"],[\"engineVersion\",\"0.17.1\"],[\"integrity\",{\"entries\":[[\"cleanTree\",true],[\"kind\",\"source\"],[\"repository\",\"git@github.com:beorn/vterm.git\"],[\"revision\",\"b0d5072f49e0cebf80ef05e2f40699d957540686\"],[\"sharedTreeOid\",\"946dd90f916da9221c00ba3428d9e34dacb16725\"],[\"treeOid\",\"7195720d6b2adca146a8f8b735c56031f2de1ff1\"]],\"kind\":\"object\"}],[\"kind\",\"js\"],[\"resolvedPath\",\"vendor/vterm/packages/vt220/src/index.ts\"],[\"runtimeFormat\",\"js\"],[\"termlessRevision\",\"867f0663cfdc3705be05cd3158d9e023e6407c42\"]],\"kind\":\"object\"}],[\"scrollViewport\",{\"kind\":\"function\"}]],\"kind\":\"object\"},\"version\":1}",
+    "extensions.osc5-special-color": "{\"evidence\":{\"sequence\":\"\\u001b]5;0;?\\u0007\",\"body\":\"{\\\"raw\\\":\\\"\\\\u001b[?62;1;2;6;7;8;9c\\\"}\"},\"unhandled\":{\"control\":\"\\u001b[0m\\u001b[1mC\",\"target\":{\"kind\":\"osc\",\"code\":\"5\"},\"added\":[{\"code\":\"5\",\"kind\":\"osc\"}],\"unknown\":{\"code\":\"1234567\",\"kind\":\"osc\"}}}",
+    "collector.queryCaptures.extensions.osc5-special-color": "{\"queries\":[{\"sequence\":\"\\u001b]5;0;?\\u0007\",\"reason\":\"sentinel\",\"matched\":false,\"empty\":true}],\"captures\":[{\"query\":\"\\u001b]5;0;?\\u0007\",\"response\":\"\",\"error\":null},{\"query\":\"\\u001b[c\",\"response\":\"\\u001b[?62;1;2;6;7;8;9c\",\"error\":null}]}",
+    "cursor.shape.callLog": "{\"calls\":[{\"args\":[\"\\u001b[2 q\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":0,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661559353,\"settledPerformanceMs\":2162.563865,\"startedAtMs\":1798661559353,\"startedPerformanceMs\":2162.423709},\"value\":{\"kind\":\"undefined\"}},{\"args\":[],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":1,\"path\":\"context.getCursor\",\"timing\":{\"settledAtMs\":1798661559353,\"settledPerformanceMs\":2162.64029,\"startedAtMs\":1798661559353,\"startedPerformanceMs\":2162.591478},\"value\":{\"entries\":[[\"col\",0],[\"row\",0],[\"style\",null],[\"visible\",true],[\"x\",0],[\"y\",0]],\"kind\":\"object\"}},{\"args\":[\"\\u001b[6 q\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":2,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661559353,\"settledPerformanceMs\":2162.676209,\"startedAtMs\":1798661559353,\"startedPerformanceMs\":2162.657032},\"value\":{\"kind\":\"undefined\"}},{\"args\":[],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":3,\"path\":\"context.getCursor\",\"timing\":{\"settledAtMs\":1798661559353,\"settledPerformanceMs\":2162.694564,\"startedAtMs\":1798661559353,\"startedPerformanceMs\":2162.684565},\"value\":{\"entries\":[[\"col\",0],[\"row\",0],[\"style\",null],[\"visible\",true],[\"x\",0],[\"y\",0]],\"kind\":\"object\"}},{\"args\":[\"\\u001b[4 q\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":4,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661559353,\"settledPerformanceMs\":2162.711386,\"startedAtMs\":1798661559353,\"startedPerformanceMs\":2162.699493},\"value\":{\"kind\":\"undefined\"}},{\"args\":[],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":5,\"path\":\"context.getCursor\",\"timing\":{\"settledAtMs\":1798661559353,\"settledPerformanceMs\":2162.726745,\"startedAtMs\":1798661559353,\"startedPerformanceMs\":2162.71382},\"value\":{\"entries\":[[\"col\",0],[\"row\",0],[\"style\",null],[\"visible\",true],[\"x\",0],[\"y\",0]],\"kind\":\"object\"}},{\"args\":[\"\\u001b[0 q\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":6,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661559354,\"settledPerformanceMs\":2162.967914,\"startedAtMs\":1798661559354,\"startedPerformanceMs\":2162.955921},\"value\":{\"kind\":\"undefined\"}}],\"format\":\"viprobe.call-log\",\"root\":{\"entries\":[[\"backendName\",\"vt220\"],[\"capabilities\",{\"kind\":\"accessor\"}],[\"cols\",80],[\"encodePaste\",{\"kind\":\"function\"}],[\"feed\",{\"kind\":\"function\"}],[\"feedCapture\",{\"kind\":\"function\"}],[\"getCell\",{\"kind\":\"function\"}],[\"getCellImageCount\",{\"kind\":\"undefined\"}],[\"getCellSemanticType\",{\"kind\":\"undefined\"}],[\"getClipboardState\",{\"kind\":\"undefined\"}],[\"getCursor\",{\"kind\":\"function\"}],[\"getCwd\",{\"kind\":\"undefined\"}],[\"getDefaultColors\",{\"kind\":\"undefined\"}],[\"getHyperlinkAt\",{\"kind\":\"undefined\"}],[\"getIconLabel\",{\"kind\":\"undefined\"}],[\"getMode\",{\"kind\":\"function\"}],[\"getMouseShape\",{\"kind\":\"undefined\"}],[\"getNotifications\",{\"kind\":\"undefined\"}],[\"getOsc777Payloads\",{\"kind\":\"undefined\"}],[\"getProgress\",{\"kind\":\"undefined\"}],[\"getReflowState\",{\"kind\":\"undefined\"}],[\"getScrollback\",{\"kind\":\"function\"}],[\"getSemanticMarks\",{\"kind\":\"undefined\"}],[\"getSixelImages\",{\"kind\":\"undefined\"}],[\"getText\",{\"kind\":\"function\"}],[\"getTitle\",{\"kind\":\"function\"}],[\"getToasts\",{\"kind\":\"undefined\"}],[\"getUnhandledSequences\",{\"kind\":\"function\"}],[\"kind\",\"live\"],[\"locale\",{\"kind\":\"function\"}],[\"nativeCellKeys\",{\"kind\":\"function\"}],[\"queryWithSentinelOutcome\",{\"kind\":\"function\"}],[\"randomUUID\",{\"kind\":\"function\"}],[\"reset\",{\"kind\":\"function\"}],[\"resize\",{\"kind\":\"function\"}],[\"runtimeIdentity\",{\"entries\":[[\"adapterSources\",{\"entries\":[],\"kind\":\"array\",\"values\":[{\"entries\":[[\"blobOid\",\"601dd26eb7e753a5396ebdf72f1ef8ee2cc4355f\"],[\"path\",\"packages/vt220/src/index.ts\"]],\"kind\":\"object\"},{\"entries\":[[\"blobOid\",\"b4f2b13acef8a0fca56481a43009b50931372b67\"],[\"path\",\"packages/vt220/src/backend.ts\"]],\"kind\":\"object\"}]}],[\"adapterVersion\",\"0.15.5\"],[\"engineVersion\",\"0.17.1\"],[\"integrity\",{\"entries\":[[\"cleanTree\",true],[\"kind\",\"source\"],[\"repository\",\"git@github.com:beorn/vterm.git\"],[\"revision\",\"b0d5072f49e0cebf80ef05e2f40699d957540686\"],[\"sharedTreeOid\",\"946dd90f916da9221c00ba3428d9e34dacb16725\"],[\"treeOid\",\"7195720d6b2adca146a8f8b735c56031f2de1ff1\"]],\"kind\":\"object\"}],[\"kind\",\"js\"],[\"resolvedPath\",\"vendor/vterm/packages/vt220/src/index.ts\"],[\"runtimeFormat\",\"js\"],[\"termlessRevision\",\"867f0663cfdc3705be05cd3158d9e023e6407c42\"]],\"kind\":\"object\"}],[\"scrollViewport\",{\"kind\":\"function\"}]],\"kind\":\"object\"},\"version\":1}",
+    "cursor.shape": "{\"block\":null,\"style\":null,\"underline\":null}",
+    "collector.queryCaptures.cursor.shape": "{\"queries\":[],\"captures\":[]}",
+    "input.csi-u.callLog": "{\"calls\":[],\"format\":\"viprobe.call-log\",\"root\":{\"entries\":[[\"backendName\",\"vt220\"],[\"capabilities\",{\"kind\":\"accessor\"}],[\"cols\",80],[\"encodePaste\",{\"kind\":\"function\"}],[\"feed\",{\"kind\":\"function\"}],[\"feedCapture\",{\"kind\":\"function\"}],[\"getCell\",{\"kind\":\"function\"}],[\"getCellImageCount\",{\"kind\":\"undefined\"}],[\"getCellSemanticType\",{\"kind\":\"undefined\"}],[\"getClipboardState\",{\"kind\":\"undefined\"}],[\"getCursor\",{\"kind\":\"function\"}],[\"getCwd\",{\"kind\":\"undefined\"}],[\"getDefaultColors\",{\"kind\":\"undefined\"}],[\"getHyperlinkAt\",{\"kind\":\"undefined\"}],[\"getIconLabel\",{\"kind\":\"undefined\"}],[\"getMode\",{\"kind\":\"function\"}],[\"getMouseShape\",{\"kind\":\"undefined\"}],[\"getNotifications\",{\"kind\":\"undefined\"}],[\"getOsc777Payloads\",{\"kind\":\"undefined\"}],[\"getProgress\",{\"kind\":\"undefined\"}],[\"getReflowState\",{\"kind\":\"undefined\"}],[\"getScrollback\",{\"kind\":\"function\"}],[\"getSemanticMarks\",{\"kind\":\"undefined\"}],[\"getSixelImages\",{\"kind\":\"undefined\"}],[\"getText\",{\"kind\":\"function\"}],[\"getTitle\",{\"kind\":\"function\"}],[\"getToasts\",{\"kind\":\"undefined\"}],[\"getUnhandledSequences\",{\"kind\":\"function\"}],[\"kind\",\"live\"],[\"locale\",{\"kind\":\"function\"}],[\"nativeCellKeys\",{\"kind\":\"function\"}],[\"queryWithSentinelOutcome\",{\"kind\":\"function\"}],[\"randomUUID\",{\"kind\":\"function\"}],[\"reset\",{\"kind\":\"function\"}],[\"resize\",{\"kind\":\"function\"}],[\"runtimeIdentity\",{\"entries\":[[\"adapterSources\",{\"entries\":[],\"kind\":\"array\",\"values\":[{\"entries\":[[\"blobOid\",\"601dd26eb7e753a5396ebdf72f1ef8ee2cc4355f\"],[\"path\",\"packages/vt220/src/index.ts\"]],\"kind\":\"object\"},{\"entries\":[[\"blobOid\",\"b4f2b13acef8a0fca56481a43009b50931372b67\"],[\"path\",\"packages/vt220/src/backend.ts\"]],\"kind\":\"object\"}]}],[\"adapterVersion\",\"0.15.5\"],[\"engineVersion\",\"0.17.1\"],[\"integrity\",{\"entries\":[[\"cleanTree\",true],[\"kind\",\"source\"],[\"repository\",\"git@github.com:beorn/vterm.git\"],[\"revision\",\"b0d5072f49e0cebf80ef05e2f40699d957540686\"],[\"sharedTreeOid\",\"946dd90f916da9221c00ba3428d9e34dacb16725\"],[\"treeOid\",\"7195720d6b2adca146a8f8b735c56031f2de1ff1\"]],\"kind\":\"object\"}],[\"kind\",\"js\"],[\"resolvedPath\",\"vendor/vterm/packages/vt220/src/index.ts\"],[\"runtimeFormat\",\"js\"],[\"termlessRevision\",\"867f0663cfdc3705be05cd3158d9e023e6407c42\"]],\"kind\":\"object\"}],[\"scrollViewport\",{\"kind\":\"function\"}]],\"kind\":\"object\"},\"version\":1}",
+    "input.csi-u": "{\"keyEncoderAvailable\":false}",
+    "collector.queryCaptures.input.csi-u": "{\"queries\":[],\"captures\":[]}",
+    "collector.replyControl": "{\"answered\":true,\"captures\":[{\"query\":\"\\u001b[3;7H\\u001b[6n\",\"response\":\"\\u001b[3;7R\",\"error\":null}]}"
+  },
+  "assertions": [
+    {
+      "featureId": "extensions.osc5-special-color",
+      "assertionType": "buffer_state",
+      "kind": "negative",
+      "expected": "OSC 5: the library's own report carries this exact code, with both same-run controls qualified",
+      "observed": "{\"evidence\":{\"sequence\":\"\\u001b]5;0;?\\u0007\",\"body\":\"{\\\"raw\\\":\\\"\\\\u001b[?62;1;2;6;7;8;9c\\\"}\"},\"unhandled\":{\"control\":\"\\u001b[0m\\u001b[1mC\",\"target\":{\"kind\":\"osc\",\"code\":\"5\"},\"added\":[{\"code\":\"5\",\"kind\":\"osc\"}],\"unknown\":{\"code\":\"1234567\",\"kind\":\"osc\"}}}",
+      "rawReplyRef": "extensions.osc5-special-color",
+      "decidingCalls": {
+        "sent": 11,
+        "read": 12
+      }
+    }
+  ],
+  "screenshotRefs": [],
+  "runtimeIdentity": {
+    "kind": "js",
+    "adapterVersion": "0.15.5",
+    "termlessRevision": "867f0663cfdc3705be05cd3158d9e023e6407c42",
+    "resolvedPath": "vendor/vterm/packages/vt220/src/index.ts",
+    "integrity": {
+      "kind": "source",
+      "repository": "git@github.com:beorn/vterm.git",
+      "revision": "b0d5072f49e0cebf80ef05e2f40699d957540686",
+      "treeOid": "7195720d6b2adca146a8f8b735c56031f2de1ff1",
+      "sharedTreeOid": "946dd90f916da9221c00ba3428d9e34dacb16725",
+      "cleanTree": true
+    },
+    "runtimeFormat": "js",
+    "engineVersion": "0.17.1",
+    "adapterSources": [
+      {
+        "path": "packages/vt220/src/index.ts",
+        "blobOid": "601dd26eb7e753a5396ebdf72f1ef8ee2cc4355f"
+      },
+      {
+        "path": "packages/vt220/src/backend.ts",
+        "blobOid": "b4f2b13acef8a0fca56481a43009b50931372b67"
+      }
+    ]
+  },
+  "subject": {
+    "kind": "lib",
+    "id": "vt220",
+    "version": "0.17.1",
+    "os": "linux",
+    "osVersion": "7.0.0-48-generic",
+    "outerTerminal": null,
+    "mux": null,
+    "config": "80x24 default Termless backend",
+    "permissions": null
+  },
+  "identity": "unverified",
+  "measuredAt": "2026-12-30T20:12:39.457Z",
+  "origin": {
+    "kind": "collector"
+  }
+}
