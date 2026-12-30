@@ -12,7 +12,6 @@ import {
   parserStateResult,
   noHostHistoryResult,
   notTestedResult,
-  libvtermHistoryReview,
   heldViewportReadTodo,
 } from "./helpers.ts"
 
@@ -566,8 +565,6 @@ export function createEraseProbes(
       ...probe(
         "erase.screen.scrollback",
         (ctx) => {
-          const review = libvtermHistoryReview(ctx)
-          if (review) return review
           const expected = "ED3 removes measured scrollback while keeping screen geometry"
           const initial = ctx.getScrollback()
           const rows = initial.screenLines

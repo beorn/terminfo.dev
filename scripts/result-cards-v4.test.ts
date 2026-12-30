@@ -4547,8 +4547,8 @@ describe("classifyUntestableCause #39485 — specific causes for every untestabl
       label: "xterm.js without a clipboard to write",
       featureId: "extensions.osc52-write",
       subjectKind: "lib",
-      rawReason:
-        "Untestable: @xterm/headless 6.0.0 has no clipboard and leaves both writing and reading it to the app.",
+      // The newer sentence names no version (library-text-versions.test.ts); stored results keep the older one above.
+      rawReason: "Untestable: @xterm/headless has no clipboard and leaves both writing and reading it to the app.",
       expectedCause: "lib-no-clipboard-add-on",
       expectedText: /^The library has no clipboard of its own; the app that uses it has to bring one\.$/,
     },

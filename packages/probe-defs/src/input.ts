@@ -212,22 +212,21 @@ const NO_LIBRARY_KEY_ENCODER: Readonly<Record<string, string>> = {
     "vt220.js exports createVt220Screen and its Screen byte parser and state readers, and no key-event-to-byte encoder",
   vterm:
     "vterm.js exports createVtermScreen and its Screen byte parser and state readers, and no key-event-to-byte encoder",
-  xterm:
-    "@xterm/headless 6.0.0 exports Terminal, whose input() takes already encoded bytes, and no public key-event encoder",
+  xterm: "@xterm/headless exports Terminal, whose input() takes already encoded bytes, and no public key-event encoder",
   alacritty:
-    "alacritty_terminal 0.26.0 exposes terminal state and byte-oriented PTY notification, and no public key-event encoder",
+    "alacritty_terminal exposes terminal state and byte-oriented PTY notification, and no public key-event encoder",
   "vt100-rust":
-    "the vt100 crate 0.16.2 exposes Parser and Screen state and mode serialization, and no public key-event encoder",
+    "The vt100 crate exposes Parser and Screen state and mode serialization, and no public key-event encoder",
   "ghostty/input.modify-other-keys":
-    "ghostty-web 0.4.0 public KeyEncoder exposes a modifyOtherKeys state-2 option but no public route from GhosttyTerminal's parsed modifyOtherKeys state to that option",
+    "ghostty-web's public KeyEncoder exposes a modifyOtherKeys state-2 option but no public route from GhosttyTerminal's parsed modifyOtherKeys state to that option",
   "ghostty/input.modify-other-keys-3":
-    "ghostty-web 0.4.0 public KeyEncoder exposes only a state-2 option, with no modifyOtherKeys level-3 selector",
+    "ghostty-web's public KeyEncoder exposes only a state-2 option, with no modifyOtherKeys level-3 selector",
   "ghostty-native/input.modify-other-keys-3":
-    "Ghostty 1.3.1 (332b2aef) public input.KeyEncodeOptions carries only modify_other_keys_state_2: bool, and fromTerminal copies it from the terminal's flags. No public field or route selects modifyOtherKeys level 3",
+    "Ghostty's public input.KeyEncodeOptions carries only modify_other_keys_state_2: bool, and fromTerminal copies it from the terminal's flags. No public field or route selects modifyOtherKeys level 3",
   "kitty/input.modify-other-keys":
-    "Kitty 0.49.2 (b2cb8712) public kitty.fast_data_types Screen exposes cursor_key_mode and current_key_encoding_flags(); encode_key_for_tty has no modifyOtherKeys state or level selector",
+    "Kitty's public kitty.fast_data_types Screen exposes cursor_key_mode and current_key_encoding_flags(); encode_key_for_tty has no modifyOtherKeys state or level selector",
   "kitty/input.modify-other-keys-3":
-    "Kitty 0.49.2 (b2cb8712) public kitty.fast_data_types Screen exposes cursor_key_mode and current_key_encoding_flags(); encode_key_for_tty has no modifyOtherKeys state or level selector",
+    "Kitty's public kitty.fast_data_types Screen exposes cursor_key_mode and current_key_encoding_flags(); encode_key_for_tty has no modifyOtherKeys state or level selector",
 }
 
 /** The headless arm of an XTEST criterion: the same coverage, with the required review selected. */
@@ -2244,7 +2243,7 @@ function kittyClickEventsLib(ctx: LibProbeSource): ProbeCallbackResult {
   if (ctx.backendName === "kitty") {
     if (hasAuditedOscInterfaceAbsence(ctx, "host-effect-h4")) {
       return declaredUntestableResult(
-        "Untestable: Kitty 0.49.2 keeps click_events in its C screen state and handles the click in Window, which a library run does not have.",
+        "Untestable: Kitty keeps click_events in its C screen state and handles the click in Window, which a library run does not have.",
         { backend: ctx.backendName, storedClickEvents: false },
       )
     }

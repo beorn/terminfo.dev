@@ -19,12 +19,12 @@ type AppRows = {
 
 /** Said by the write too (extensions.ts appJobHandoff). */
 export const XTERM_NO_CLIPBOARD =
-  "Untestable: @xterm/headless 6.0.0 has no clipboard and leaves both writing and reading it to the app."
+  "Untestable: @xterm/headless has no clipboard and leaves both writing and reading it to the app."
 
 export const LIBRARY_APP_ROWS: Readonly<Record<string, readonly AppRows[]>> = {
   xterm: [
     {
-      reason: "Untestable (headless package): @xterm/headless 6.0.0 raises a color event and answers nothing itself.",
+      reason: "Untestable (headless package): @xterm/headless raises a color event and answers nothing itself.",
       ids: [
         "extensions.osc4-palette",
         "extensions.osc10-fg-color",
@@ -39,7 +39,7 @@ export const LIBRARY_APP_ROWS: Readonly<Record<string, readonly AppRows[]>> = {
     },
     {
       reason:
-        "Untestable (headless package, once the app allows it): @xterm/headless 6.0.0 only raises an event for this size.",
+        "Untestable (headless package, once the app allows it): @xterm/headless only raises an event for this size.",
       ids: ["device.xtwinops-14", "device.xtwinops-16"],
       stands: "yes",
     },

@@ -4489,50 +4489,6 @@ export const SOURCE_ONLY_NEGATIVE_REVIEW_BRANCHES: ReadonlySet<string> = new Set
   REPLY_PATH_AUDIT_REVIEW,
 ])
 
-/**
- * Historical libvterm profiles without a retained-history reader, keyed as in ADAPTER_SOURCE_AUDITS.
- * Reader-bearing builds use the measured history criterion, rather than inheriting this absence review.
- * Each key names the review's own source citation (31386/32220).
- */
-const LIBVTERM_HISTORY_ARTIFACTS = {
-  libvterm3b7c0232: {
-    engineVersion: "0.3.3",
-    adapterVersion: "0.10.2",
-    wasmSha256: "3b7c02322357c00adb8addea05240d1d348d901cf6d6300c10401eb62b945fe0",
-  },
-  libvterm: {
-    engineVersion: "0.3.3",
-    adapterVersion: "0.10.2",
-    wasmSha256: "3d67045bb43c5e4081c70dc58088af8f735416c20df2d7843d765e5aad8ef62a",
-  },
-  libvterm712298af: {
-    engineVersion: "0.3.3",
-    adapterVersion: "0.10.2",
-    wasmSha256: "712298aff45c7c53a22dc028b13cb58dae1e984199b520bbbc0475ae64d83159",
-  },
-} as const satisfies Partial<
-  Record<keyof typeof ADAPTER_SOURCE_AUDITS, { engineVersion: string; adapterVersion: string; wasmSha256: string }>
->
-
-/** Exact source/API audit; an embedding application's history is a different subject. */
-export function libvtermHistoryReview(ctx: LibProbeSource): ProbeCallbackResult | undefined {
-  const identity = evidenceRuntimeIdentity(ctx.runtimeIdentity)
-  if (!identity || identity.kind !== "js" || identity.runtimeFormat !== "wasm") return undefined
-  const cohort = (["libvterm3b7c0232", "libvterm712298af", "libvterm"] as const).find((key) =>
-    auditedAdapterSources(ctx.runtimeIdentity, key),
-  )
-  if (cohort === undefined) return undefined
-  const artifact = LIBVTERM_HISTORY_ARTIFACTS[cohort]
-  if (identity.engineVersion !== artifact.engineVersion || identity.adapterVersion !== artifact.adapterVersion) {
-    return undefined
-  }
-  // No source review decides this cell any more (#32246): the adapter offers no history reader, so it stays PROBE TODO.
-  return notTestedResult(`libvterm v${artifact.engineVersion} adapter exposes no retained scrollback history count`, {
-    engineVersion: identity.engineVersion,
-    adapterVersion: identity.adapterVersion,
-  })
-}
-
 /** The collector's test row for a capture that reached an engine callback its adapter does not reproduce. */
 export const HARNESS_INCOMPLETE_TEST = "harness"
 

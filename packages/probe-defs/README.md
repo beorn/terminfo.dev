@@ -254,6 +254,8 @@ tell**, **app**, **no setup** or **no observer**. A library that reports a comma
 as it does the made-up one in the same run, is Unsupported, not Untestable. A step blocked by an Unsupported prerequisite in
 the same run names that prerequisite and its recorded result under **no setup**. A plain
 inconclusive observation stays unmeasured.
+A reason that goes by the library's name alone names no version: the run carries the measured one, and the next
+version's card would repeat the old number ([`library-text-versions.test.ts`](src/library-text-versions.test.ts)).
 
 A reason prepared for one App version in
 [`app-semantic-state.ts`](../terminfo.dev/src/app-semantic-state.ts) decides only when its entry

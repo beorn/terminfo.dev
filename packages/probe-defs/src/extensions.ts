@@ -7147,11 +7147,11 @@ function escapeRegex(value: string): string {
 /** Reviewed public library absences; a provided encoder always takes precedence. */
 const NO_LIBRARY_PASTE_ENCODER: Readonly<Record<string, string>> = {
   alacritty:
-    "alacritty_terminal 0.26.0 exports Term and public TermMode::BRACKETED_PASTE state, but no paste or bracketed-paste encoder; application paste wrapping is outside this library",
+    "alacritty_terminal exports Term and public TermMode::BRACKETED_PASTE state, but no paste or bracketed-paste encoder; application paste wrapping is outside this library",
   "vt100-rust":
-    "vt100 0.16.2 exports Parser and Screen with public Screen::bracketed_paste() state and input-mode serialization, but no paste or bracketed-paste encoder",
+    "The vt100 crate exports Parser and Screen with public Screen::bracketed_paste() state and input-mode serialization, but no paste or bracketed-paste encoder",
   xterm:
-    "@xterm/headless 6.0.0 exports Terminal and public modes.bracketedPasteMode state; input() takes already encoded bytes and onData reports output; it has no paste or bracketed-paste encoder",
+    "@xterm/headless exports Terminal and public modes.bracketedPasteMode state; input() takes already encoded bytes and onData reports output; it has no paste or bracketed-paste encoder",
   ghostty:
     "Untestable: ghostty-web 0.4.0 exports no paste encoder. Its exports are the terminal and render-state calls only.",
 }
@@ -12125,7 +12125,7 @@ function appJobHandoff(
       "host-effect-h4",
       undefined,
       () =>
-        "Kitty 0.49.2 hands the OSC 3008 text to the app; our bridge does not keep it and exposes no context effect to read.",
+        "Kitty hands the OSC 3008 text to the app; our bridge does not keep it and exposes no context effect to read.",
       { genericReportIsObservable: false },
     )
   }
