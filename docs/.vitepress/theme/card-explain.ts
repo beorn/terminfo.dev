@@ -2274,7 +2274,7 @@ function untestableCauseExplanation(
     case "no-dbus-session":
       return "The test machine had no notification service, so nothing could arrive."
     case "mux-no-forwarding":
-      return "With default settings, the multiplexer doesn’t pass our command to the terminal around it."
+      return "Our test couldn’t see whether the multiplexer passes our command to the terminal around it."
     case "mux-no-icon":
       return "The multiplexer keeps no icon label apart from the window title, so there’s nothing to read."
     case "renderer-ligatures-only":
