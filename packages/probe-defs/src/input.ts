@@ -1388,6 +1388,16 @@ export async function allMotion1003(ctx: TermProbeSource): Promise<ProbeCallback
         for (const x of points) await injectMove(x, y)
       })
     }
+    const readDrag = async (): Promise<{ reports?: string; error?: string }> => {
+      const { injectDrag } = input
+      if (!injectDrag) return { error: "this run cannot move the pointer with a button held" }
+      ctx.write("\x1b[?1002h")
+      try {
+        return { reports: await read(() => injectDrag(1)) }
+      } catch (error) {
+        return { error: String(error) }
+      }
+    }
     const reset = await readMotion(false)
     const set = await readMotion(true)
     const resetAgain = await readMotion(false)
@@ -1411,9 +1421,18 @@ export async function allMotion1003(ctx: TermProbeSource): Promise<ProbeCallback
     }
     const expected =
       "buttonless movement reports only with 1003 set, after a measured 1000 click and with plain-a delivery in every arm"
-    return reports.length
-      ? interactionResult("all-motion-1003", expected, observed)
-      : unsupportedInteraction("all-motion-1003", expected, observed)
+    if (reports.length) return interactionResult("all-motion-1003", expected, observed)
+    // Silence is a No only when this row has seen the pointer move: a click proves the button, not the movement.
+    // Mode 1002 reports movement while a button is held (#34529, one rule on every system).
+    const drag = await readDrag()
+    const withDrag = { ...observed, drag }
+    if (!drag.reports?.match(new RegExp(SGR_MOUSE.source, "g"))?.some(isButtonEventMotion)) {
+      return {
+        ...methodUnavailable("No movement was reported with 1003 set, and none with a button held under 1002 either"),
+        response: JSON.stringify(withDrag),
+      }
+    }
+    return unsupportedInteraction("all-motion-1003", `${expected}; a drag under 1002 reports movement`, withDrag)
   } finally {
     ctx.write("\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l")
   }

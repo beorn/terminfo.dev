@@ -201,6 +201,10 @@ our own text switched on and off, or a single underline. A key pressed after the
 pictures arrived, so the window had the focus. Without either, the result stays open.
 Two equal runs and the App's own documentation are checked before such a No is placed.
 
+Silence under mode 1003 decides Unsupported only after the same row has seen the pointer
+move: with a button held, mode 1002 must report the movement. A click proves only the
+button. Without that movement the row stays open on every system.
+
 SGR 2 on black text can look unchanged because black cannot get darker. `sgr.faint`
 then takes its samples again in light text on black and decides by those.
 
