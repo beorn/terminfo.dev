@@ -54,7 +54,7 @@ import {
   runSentence,
   osc66NamesItsAnsweredRead,
   altScrollNamesItsFailure,
-  wheelThatSentNothing,
+  wheelSaysWhatItSent,
   osc1IconNamesItsFailure,
   osc0IconTitleNamesItsFailure,
   decsaceNamesItsFailure,
@@ -3097,7 +3097,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
     // The reads of tmux 3.8a's stored run: the wheel with mouse reports on, then with the mode off, on and off again.
     const reads = (...answers: string[]) =>
       answers.map((answer) => ({ kind: "query" as const, sequence: "", match: [answer] })) as never
-    const silent = wheelThatSentNothing(box, "modes.alt-scroll-1007", reads("\u001b[<64;31;12Ma", "a", "a", "a"))
+    const silent = wheelSaysWhatItSent(box, "modes.alt-scroll-1007", reads("\u001b[<64;31;12Ma", "a", "a", "a"))
     expect(silent.received).toEqual({
       words: "The wheel sends nothing, with mode 1007 on or off",
       codeMuted: "nothing",
@@ -3105,12 +3105,16 @@ describe("card-explain #38777 — command under test, deciding values, library s
     })
     expect(silent.readouts[0]).toEqual(expect.objectContaining({ text: "Nothing arrived", code: "" }))
     expect(silent.closing).toBe("The wheel sends nothing, with mode 1007 on or off.")
-    // WezTerm's stored run: arrows each time. And a run whose wheel never arrived proves nothing.
+    // WezTerm's and Warp's stored runs: arrows each time.
     const arrows = "\u001b[A\u001b[A\u001b[Aa"
     const wheel = "\u001b[<64;40;12Ma"
-    expect(wheelThatSentNothing(box, "modes.alt-scroll-1007", reads(wheel, arrows, arrows, arrows))).toBe(box)
-    expect(wheelThatSentNothing(box, "modes.alt-scroll-1007", reads("a", "a", "a", "a"))).toBe(box)
-    expect(wheelThatSentNothing(box, "text.wrap", reads(wheel, "a", "a", "a"))).toBe(box)
+    const always = wheelSaysWhatItSent(box, "modes.alt-scroll-1007", reads(wheel, arrows, arrows, arrows))
+    expect(always.closing).toBe("The wheel sends arrow keys, with mode 1007 on or off.")
+    expect(always.received).toMatchObject({ words: "The wheel sends arrow keys, with mode 1007 on or off" })
+    // Mixed answers keep their own words, and a run whose wheel never arrived proves nothing.
+    expect(wheelSaysWhatItSent(box, "modes.alt-scroll-1007", reads(wheel, "a", arrows, arrows))).toBe(box)
+    expect(wheelSaysWhatItSent(box, "modes.alt-scroll-1007", reads("a", "a", "a", "a"))).toBe(box)
+    expect(wheelSaysWhatItSent(box, "text.wrap", reads(wheel, "a", "a", "a"))).toBe(box)
   })
 
   it("#34529: a key in application mode is written as one report, on both sides of a card", () => {

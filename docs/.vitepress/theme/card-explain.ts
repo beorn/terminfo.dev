@@ -7374,9 +7374,10 @@ export function decsaceNamesItsFailure(
 /**
  * The wheel test turns the wheel once with mouse reports on, to show that it arrives, and then with mode 1007 off, on
  * and off again. When only the plain key after the turn came back with the mode on, the wheel sent nothing: the card
- * says that, not the report from the comparison (tmux 3.8a, #34529).
+ * says that, not the report from the comparison (tmux 3.8a, #34529). Arrow keys each time: the fault is that they come
+ * with the mode off too, not which arrow code came (Warp, WezTerm).
  */
-export function wheelThatSentNothing(
+export function wheelSaysWhatItSent(
   model: CardModel,
   featureId: string | undefined,
   events: readonly TraceEvent[] | undefined,
@@ -7384,7 +7385,17 @@ export function wheelThatSentNothing(
   if (featureId !== "modes.alt-scroll-1007" || model.verdict?.tone !== "no" || !model.received || !events) return model
   const [arrives, ...turns] = events.filter((event) => event.kind === "query" && event.sequence === "")
   if (!arrives?.match?.[0]?.startsWith("\x1b[<64;")) return model
-  if (turns.length !== 3 || turns.some((turn) => turn.match?.[0] !== "a")) return model
+  if (turns.length !== 3) return model
+  if (turns.every((turn) => /^\x1b[[O]A/.test(turn.match?.[0] ?? ""))) {
+    const words = "The wheel sends arrow keys, with mode 1007 on or off"
+    return {
+      ...model,
+      received: { ...model.received, words },
+      verdict: { tone: "no", text: `${words}.` },
+      closing: `${words}.`,
+    }
+  }
+  if (turns.some((turn) => turn.match?.[0] !== "a")) return model
   const words = "The wheel sends nothing, with mode 1007 on or off"
   return {
     ...model,
@@ -9555,7 +9566,7 @@ export function buildCardModel(input: BuildCardInput): CardModel {
     (m) => reverseWrapNamesItsFailure(m, input.featureId, input.exchange?.assertions?.[0]?.observed),
     (m) => decsaceNamesItsFailure(m, input.featureId, input.exchange?.assertions?.[0]?.observed),
     (m) => altScrollNamesItsFailure(m, input.featureId, input.exchange?.assertions?.[0]?.observed),
-    (m) => wheelThatSentNothing(m, input.featureId, input.exchange?.events),
+    (m) => wheelSaysWhatItSent(m, input.featureId, input.exchange?.events),
     (m) =>
       osc1IconNamesItsFailure(
         m,
