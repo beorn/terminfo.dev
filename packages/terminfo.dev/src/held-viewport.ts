@@ -14,7 +14,7 @@ import type {
 } from "@terminfo/probe-defs"
 import type { CapturedFrame } from "./capture-core.ts"
 import type { TTYTraceMark } from "./tty.ts"
-import type { ConsoleWindowRect } from "./windows-console-ffi.ts"
+import type { ConsolePosition } from "./windows-console-ffi.ts"
 
 /** The settled grid one row's reads crop at: calibration's origin and cell, and the owned window. */
 export interface HeldViewportGeometry {
@@ -44,7 +44,7 @@ export interface HeldViewportReaderOptions {
   readonly timeoutMs: number
   readonly now?: () => number
   /** Conhost only. Its own buffer must agree with each of the independently recorded pictures. */
-  readonly readConsoleWindow?: () => Promise<ConsoleWindowRect>
+  readonly readConsoleWindow?: () => Promise<ConsolePosition>
 }
 
 interface Cropped {
@@ -179,7 +179,7 @@ export function createHeldViewportReader(options: HeldViewportReaderOptions): {
         consoleTop = before.top
       }
       raw = await options.captureRaw(
-        before ? `${label} (console rows ${before.top}-${before.bottom})` : label,
+        before ? `${label} (console rows ${before.top}-${before.bottom} of ${before.bufferRows})` : label,
         deadline,
         role,
       )

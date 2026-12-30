@@ -12,7 +12,12 @@ import { WindowsInputNotInserted } from "../windows-input.ts"
 import { createHash, randomUUID } from "node:crypto"
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import * as nodeFs from "node:fs"
-import { appSemanticDeclarations, readSessionBus, readWezTermCwd } from "../app-semantic-state.ts"
+import {
+  appSemanticDeclarations,
+  declarations as preparedEntries,
+  readSessionBus,
+  readWezTermCwd,
+} from "../app-semantic-state.ts"
 import { detectOS } from "../detect.ts"
 import { tmpdir } from "node:os"
 import { basename, join } from "node:path"
@@ -51,7 +56,7 @@ import { DECIDED_ON } from "../../../probe-defs/src/deciding-calls.ts"
 import { parseRun, parseSuiteManifest, decodeCollectorDraft } from "@terminfo/run-parser"
 import * as terminalOwnership from "../owned-terminal.ts"
 import { verifyTerminalIdentity } from "../identity-guard.ts"
-import { measureUtf8Decoding, withTTYOperation, writeTTY } from "../tty.ts"
+import { ANSWER_STILL_OWED, measureUtf8Decoding, withTTYOperation, writeTTY } from "../tty.ts"
 import {
   captureAdapterEligible,
   createTermProbeSource,
@@ -149,6 +154,79 @@ it("leaves constant mux keypad reports open without a matched outer control", as
   }
 })
 
+/** Every prepared entry as if it had been reviewed: its routing and wording stay covered while no real one has (#34529). */
+const reviewedEntries = preparedEntries.map((entry) => ({
+  ...entry,
+  reviewed: { on: "2026-12-30", build: entry.version },
+}))
+
+// @failure A reason prepared from source alone turns a test that was cut off, or has no reader, into Untestable (#34529).
+// The cases below hand the recorder a ready map; none asks whether the entry behind it was ever reviewed.
+// @level l1
+// @consumer appSemanticDeclarations -> runProbeBatch canonical recorder.
+it.each([
+  { end: "was cut off at its time limit", reviewed: false, reason: "Probe exceeded 80ms" },
+  { end: "has no reader", reviewed: false, reason: "No semantic reader for this App" },
+  { end: "was cut off at its time limit", reviewed: true, reason: undefined },
+  { end: "has no reader", reviewed: true, reason: undefined },
+])(
+  "a test that $end takes a prepared reason only from a reviewed entry (reviewed: $reviewed)",
+  async ({ end, reviewed, reason }) => {
+    verifiedBatchFixture()
+    const id = "extensions.osc7-cwd"
+    const subject = { kind: "term" as const, id: "xterm", version: "414", os: "linux" as const }
+    const { reviewed: _review, ...prepared } = preparedEntries.find(
+      (entry) => entry.id === subject.id && entry.version === subject.version && entry.featureId === id,
+    )!
+    const entry = reviewed ? { ...prepared, reviewed: { on: "2026-12-30", build: "xterm 414" } } : prepared
+    const probe = ALL_PROBES.find((candidate) => candidate.id === id)!
+    const original = {
+      term: probe.term,
+      termWrites: probe.termWrites,
+      termNeedsDisposable: probe.termNeedsDisposable,
+      wallMs: probe.wallMs,
+    }
+    let release!: () => void
+    const held = new Promise<void>((resolve) => (release = resolve))
+    try {
+      probe.termWrites = "query"
+      probe.termNeedsDisposable = undefined
+      probe.wallMs = 80
+      probe.term = async () => {
+        if (end === "was cut off at its time limit") await held
+        return notTestedResult("No semantic reader for this App", { source: "fixture" })
+      }
+      const batch = await runProbeBatch({
+        ids: [id],
+        subject,
+        appDeclarations: appSemanticDeclarations(subject, undefined, [entry]),
+        ownedTerminal: geometryOwner(measured(30, 100)),
+      })
+      expect(batch.results.find((row) => row.featureId === id)).toMatchObject(
+        reviewed ? { status: "untestable", reason: prepared.reason } : { status: "probe-todo", reason },
+      )
+    } finally {
+      release()
+      Object.assign(probe, original)
+    }
+  },
+)
+
+// @failure The list the collector uses hands over an entry that names no review.
+it("hands the collector no prepared reason without a review", () => {
+  const absent = {
+    observedAt: new Date().toISOString(),
+    address: "absent" as const,
+    socket: { path: "/fixture/bus", outcome: "absent" as const, code: "ENOENT" },
+  }
+  const unreviewed = preparedEntries.filter((entry) => entry.reason !== undefined && entry.reviewed === undefined)
+  expect(unreviewed.length).toBeGreaterThan(0)
+  for (const { kind, id, version, os, featureId } of unreviewed) {
+    const subject = { kind: kind as "term" | "mux", id, version, os }
+    expect(appSemanticDeclarations(subject, absent), `${id} ${version} ${os}`).not.toHaveProperty([featureId])
+  }
+})
+
 // @failure An owned pointer route missing from this run reads as a decided App property.
 it.each([
   ["wezterm", "20240203-110809-5046fc22"],
@@ -161,7 +239,11 @@ it.each([
   try {
     definition.termWrites = "query"
     definition.term = async () => notTestedResult("No owned pointer delivery", { input: false })
-    const declarations = appSemanticDeclarations({ kind: "term", id: app, version: reviewedVersion, os: "macos" })
+    const declarations = appSemanticDeclarations(
+      { kind: "term", id: app, version: reviewedVersion, os: "macos" },
+      undefined,
+      reviewedEntries,
+    )
     const batch = await runProbeBatch({ ids: [id], appDeclarations: declarations })
     expect(batch.results.find((result) => result.featureId === id)).toMatchObject({
       status: "probe-todo",
@@ -175,26 +257,26 @@ it.each([
 
 // #44175 row 7 (@cpo/term round2): the OSC 8 no-way sentence names the version the page measures, and no other.
 it("declares the OSC 8 no-way sentence for the measured VS Code and Warp versions", () => {
-  const vscode = appSemanticDeclarations({ kind: "term", id: "com.microsoft.VSCode", version: "1.151.0", os: "macos" })
+  const select = (subject: Parameters<typeof appSemanticDeclarations>[0]) =>
+    appSemanticDeclarations(subject, undefined, reviewedEntries)
+  const vscode = select({ kind: "term", id: "com.microsoft.VSCode", version: "1.151.0", os: "macos" })
   expect(vscode["extensions.osc8"]).toMatch(/VS Code 1\.151\.0 on macOS offers no read of a cell's link/)
   expect(vscode["extensions.osc8"]).toContain("--remote-debugging-port")
   // #44175 7 correction (@dev/25): the file DOES declare a link surface, so the sentence names it and says why it
   // carries no program-set URL — the old "no member names a hyperlink" was contradicted by the file it cited.
   expect(vscode["extensions.osc8"]).toContain("TerminalLinkProvider")
   expect(vscode["extensions.osc8"]).not.toContain("no member of the file's terminal surface names a hyperlink")
-  const warp = appSemanticDeclarations({ kind: "term", id: "warp", version: "v0.2026.12.09.08.19.stable_01", os: "macos" })
+  const warp = select({ kind: "term", id: "warp", version: "v0.2026.12.09.08.19.stable_01", os: "macos" })
   expect(warp["extensions.osc8"]).toMatch(/Warp v0\.2026\.12\.09\.08\.19\.stable_01 on macOS has no read of a cell or its link/)
   expect(warp["extensions.osc8"]).toContain("warpctrl")
   // #44175 7 correction (@dev/25): Warp's client repo is open (AGPL), so "closed source, internals unprobed" was
   // false; the row now says what was read and what was not, and cites the spec's default-disabled flag.
   expect(warp["extensions.osc8"]).not.toContain("closed source")
   expect(warp["extensions.osc8"]).toContain("disabled by default on the Stable, Preview, OSS and Integration channels")
-  expect(appSemanticDeclarations({ kind: "term", id: "com.microsoft.VSCode", version: "1.152.0", os: "macos" })).not.toHaveProperty(
-    "extensions.osc8",
-  )
-  expect(appSemanticDeclarations({ kind: "term", id: "warp", version: "v0.2026.12.10.08.19.stable_01", os: "macos" })).not.toHaveProperty(
-    "extensions.osc8",
-  )
+  const newerCode = select({ kind: "term", id: "com.microsoft.VSCode", version: "1.152.0", os: "macos" })
+  expect(newerCode).not.toHaveProperty(["extensions.osc8"])
+  const newerWarp = select({ kind: "term", id: "warp", version: "v0.2026.12.10.08.19.stable_01", os: "macos" })
+  expect(newerWarp).not.toHaveProperty(["extensions.osc8"])
 })
 
 // Requirement (34753 condition 3, 34941): the run's signal reaches a callback that is already ACTIVE, so
@@ -277,12 +359,11 @@ it("keeps measured macOS pointer support after retiring the missing-route declar
       observation: { outcome: "supported", assertionType: "input_bytes" },
       tests: [{ id: "criterion", status: "supported", reason: "controlled actual input" }],
     })
-    const declarations = appSemanticDeclarations({
-      kind: "term",
-      id: "wezterm",
-      version: "20240203-110809-5046fc22",
-      os: "macos",
-    })
+    const declarations = appSemanticDeclarations(
+      { kind: "term", id: "wezterm", version: "20240203-110809-5046fc22", os: "macos" },
+      undefined,
+      reviewedEntries,
+    )
     const batch = await runProbeBatch({ ids: [id], appDeclarations: declarations })
     expect(batch.observations).toContainEqual(
       expect.objectContaining({ featureId: id, outcome: "supported", assertionType: "input_bytes" }),
@@ -425,11 +506,15 @@ it.each(["coverage", "explicit todo"] as const)(
 it("applies the audited Alacritty declaration to the real OSC 710 coverage result", async () => {
   const id = "extensions.osc710-font-normal"
   const subject = { kind: "term" as const, id: "alacritty", version: "0.17.0", os: "linux" as const }
-  const declarations = appSemanticDeclarations(subject, {
-    observedAt: new Date().toISOString(),
-    address: "absent" as const,
-    socket: { path: "/fixture/bus", outcome: "absent" as const, code: "ENOENT" },
-  })
+  const declarations = appSemanticDeclarations(
+    subject,
+    {
+      observedAt: new Date().toISOString(),
+      address: "absent" as const,
+      socket: { path: "/fixture/bus", outcome: "absent" as const, code: "ENOENT" },
+    },
+    reviewedEntries,
+  )
   expect(declarations[id]).toContain("Untestable (no way)")
   verifiedBatchFixture()
   process.stdout.write = (() => true) as typeof process.stdout.write
@@ -501,7 +586,7 @@ it.each([
       { ...base, socket: { ...base.socket, code: "ENOTDIR" } },
     ]) {
       const absent = bus?.address === "absent" && bus.socket.outcome === "absent"
-      const declarations = appSemanticDeclarations({ ...subject, os: "linux" }, bus)
+      const declarations = appSemanticDeclarations({ ...subject, os: "linux" }, bus, reviewedEntries)
       const batch = await runProbeBatch({ ids, subject: { ...subject, os: "linux" }, appDeclarations: declarations })
       for (const id of ids) {
         const result = batch.results.find((row) => row.featureId === id)!
@@ -587,14 +672,14 @@ it.each([
       address: "absent" as const,
       socket: { path: "/fixture/bus", outcome: "absent" as const, code: "ENOENT" },
     }
-    const declarations = appSemanticDeclarations(subject, bus)
+    const declarations = appSemanticDeclarations(subject, bus, reviewedEntries)
     expect(declarations).toHaveProperty(feature, expect.stringContaining(version))
     expect(Object.keys(declarations)).toHaveLength(count)
-    expect(appSemanticDeclarations({ ...subject, version: version + "-new" }, bus)).toEqual({})
-    expect(appSemanticDeclarations({ ...subject, version: "" }, bus)).toEqual({})
-    expect(appSemanticDeclarations({ ...subject, version: "unknown" }, bus)).toEqual({})
-    expect(appSemanticDeclarations({ ...subject, os: "darwin" }, bus)).toEqual({})
-    expect(appSemanticDeclarations({ ...subject, kind: "lib" }, bus)).toEqual({})
+    expect(appSemanticDeclarations({ ...subject, version: version + "-new" }, bus, reviewedEntries)).toEqual({})
+    expect(appSemanticDeclarations({ ...subject, version: "" }, bus, reviewedEntries)).toEqual({})
+    expect(appSemanticDeclarations({ ...subject, version: "unknown" }, bus, reviewedEntries)).toEqual({})
+    expect(appSemanticDeclarations({ ...subject, os: "darwin" }, bus, reviewedEntries)).toEqual({})
+    expect(appSemanticDeclarations({ ...subject, kind: "lib" }, bus, reviewedEntries)).toEqual({})
     const probe = ALL_PROBES.find((entry) => entry.id === feature)!
     const original = {
       term: probe.term,
@@ -626,7 +711,7 @@ it.each([
       })
       const newer = await runProbeBatch({
         ids: [feature],
-        appDeclarations: appSemanticDeclarations({ ...subject, version: version + "-new" }, bus),
+        appDeclarations: appSemanticDeclarations({ ...subject, version: version + "-new" }, bus, reviewedEntries),
       })
       expect(newer.results.find((row) => row.featureId === feature)?.status).toBe("probe-todo")
     } finally {
@@ -648,7 +733,7 @@ it.each([
     ],
   })),
 ])("does not declare $app $version on $os Untestable for reachable semantic effects", ({ app, version, os, ids }) => {
-  const declarations = appSemanticDeclarations({ kind: "term", id: app, version, os })
+  const declarations = appSemanticDeclarations({ kind: "term", id: app, version, os }, undefined, reviewedEntries)
   for (const featureId of ids) expect(declarations, featureId).not.toHaveProperty([featureId])
 })
 
@@ -714,7 +799,11 @@ it.each(["address present", "socket present", "socket unreadable", "both absent"
               : "present",
       })
       expect(JSON.stringify(record)).not.toContain("secret-address-never-retained")
-      const selected = appSemanticDeclarations({ kind: "term", id: "ghostty", version: "1.4.0", os: "linux" }, record)
+      const selected = appSemanticDeclarations(
+        { kind: "term", id: "ghostty", version: "1.4.0", os: "linux" },
+        record,
+        reviewedEntries,
+      )
       const absent = state === "both absent" || state === "not a directory"
       expect(Object.keys(selected)).toHaveLength(absent ? 16 : 14)
       for (const featureId of ["extensions.notifications", "extensions.osc777-notify"] as const) {
@@ -1552,26 +1641,33 @@ function answerPosition(sequence: string | Uint8Array) {
   if (Buffer.from(sequence).toString("utf8") === "\x1b[6n") process.stdin.emit("data", Buffer.from("\x1b[1;1R"))
 }
 
+/** The status question the reader sends behind an unanswered one (#34529). Every measured app answers it. */
+function answerStatus(sequence: string | Uint8Array) {
+  if (Buffer.from(sequence).toString("utf8") === "\x1b[5n") process.stdin.emit("data", Buffer.from("\x1b[0n"))
+}
+
+// @failure Alacritty's four history rows read Untestable from a fixed sentence that nobody had reviewed (#34529).
 it.each([
-  ["com.microsoft.VSCode", "1.147.0", "probe-todo"],
-  ["cursor", "3.32.4", "probe-todo"],
-  ["cursor", "3.32.3", "untestable"],
-] as const)("grades the missing OSC 720 observer for %s %s as %s", async (id, version, status) => {
+  ["linux", () => terminalOwnership.linuxScrollbackArm({}, undefined, "alacritty")],
+  ["macos", () => terminalOwnership.hostedDarwinAppFromExecutablePath("/fixture/Alacritty")],
+] as const)("leaves the history rows open for an app without a pane read on %s", async (os, arm) => {
   verifiedBatchFixture()
-  const osc720 = "extensions.osc720-scroll-up"
-  const otherRows = ["scrollback.accumulate", "scrollback.total-lines", "erase.screen.scrollback"]
-  const reason = "no pane read on this app"
+  const ids = [
+    "extensions.osc720-scroll-up",
+    "scrollback.accumulate",
+    "scrollback.total-lines",
+    "erase.screen.scrollback",
+  ]
   const batch = await runProbeBatch({
-    ids: [osc720, ...otherRows],
-    subject: { kind: "term", id, os: "macos", version },
-    ownedTerminal: { ...geometryOwner(measured(24, 80)), scrollbackUnavailable: reason },
+    ids,
+    subject: { kind: "term", id: "alacritty", os, version: "0.17.0" },
+    ownedTerminal: { ...geometryOwner(measured(24, 80)), ...arm() },
   })
-  expect(batch.results.find((row) => row.featureId === osc720)).toMatchObject({ status })
-  expect(JSON.parse(batch.rawReplies[osc720]!)).toMatchObject({ writes: [], queries: [], events: [] })
-  expect(batch.observations).toEqual([])
-  for (const featureId of otherRows) {
-    expect(batch.results.find((row) => row.featureId === featureId)).toMatchObject({ status: "untestable", reason })
+  for (const id of ids) {
+    const row = batch.results.find(({ featureId }) => featureId === id)
+    expect(row, id).toMatchObject({ status: "probe-todo", reason: "no pane read on this app" })
   }
+  expect(batch.observations).toEqual([])
 })
 
 it.each(["Cursor", "Code"])("leaves hosted macOS editor scrollback To do without a viewport reader for %s", async (executable) => {
@@ -1606,7 +1702,7 @@ it("carries the owner's viewport route into every history row ahead of the decla
   const batch = await runProbeBatch({
     ids,
     subject: { kind: "term", id: "alacritty", os: "darwin" },
-    ownedTerminal: { ...geometryOwner(measured(24, 80)), scrollbackUnavailable: "no pane read on this app" },
+    ownedTerminal: { ...geometryOwner(measured(24, 80)), scrollbackProbeTodo: "no pane read on this app" },
     viewportScroll: { route: "hosted alacritty 0.17.0 fixture route", press: async (step) => void pressed.push(step) },
   })
   const rows = batch.results.filter((result) => ids.includes(result.featureId))
@@ -1766,7 +1862,7 @@ it("lets the geometry refusal win over the no-pane-read declaration when geometr
   const batch = await runProbeBatch({
     ids: ["extensions.osc720-scroll-up"],
     subject: { kind: "term", id: "cursor", os: "darwin" },
-    ownedTerminal: { ...geometryOwner(noGeometry), scrollbackUnavailable: "no pane read on this app" },
+    ownedTerminal: { ...geometryOwner(noGeometry), scrollbackProbeTodo: "no pane read on this app" },
   })
   const row = batch.results.find((result) => result.featureId === "extensions.osc720-scroll-up")
   expect(row?.status).toBe("probe-todo")
@@ -1910,9 +2006,9 @@ describe("the position question before a press", () => {
     let mute = false
     const presses: string[] = []
     process.stdout.write = ((chunk: string | Uint8Array) => {
-      if (Buffer.from(chunk).toString("utf8") === "\x1b[6n" && !mute) {
-        process.stdin.emit("data", Buffer.from("\x1b[1;1R"))
-      }
+      const text = Buffer.from(chunk).toString("utf8")
+      if (!mute && text === "\x1b[6n") process.stdin.emit("data", Buffer.from("\x1b[1;1R"))
+      if (!mute && text === "\x1b[5n") process.stdin.emit("data", Buffer.from("\x1b[0n"))
       return true
     }) as typeof process.stdout.write
     const input = {
@@ -2160,6 +2256,7 @@ describe("the position question before a press", () => {
         })
         await ctx.input!.injectMove!(32, 48)
         await ctx.input!.injectDrag!(1)
+        await ctx.input!.unreportedMoves!()!.move(32, 48)
         return notTestedResult("Input order exercised", {})
       }
       await runProbeBatch({
@@ -2179,9 +2276,16 @@ describe("the position question before a press", () => {
           injectDrag: async () => {
             seen.push("drag")
           },
+          unreportedMoves: () => ({
+            evidence: "seen",
+            move: async () => {
+              seen.push("silent move")
+            },
+          }),
         },
       })
-      expect(seen).toEqual(["question", "Prior", "question", "click", "a", "question", "move", "question", "drag"])
+      const acts = ["Prior", "click", "a", "move", "drag", "silent move"]
+      expect(seen).toEqual(acts.flatMap((act) => (act === "a" ? [act] : ["question", act])))
     } finally {
       definition.term = original
     }
@@ -4374,6 +4478,7 @@ it("grades cursor.shape and cursor.reverse-wrap when each declares its measured-
       const reply = replies.shift()
       if (reply) process.stdin.emit("data", Buffer.from(reply))
     }
+    answerStatus(text)
     return true
   }) as typeof process.stdout.write
   const geometry = { cellWidth: 8, cellHeight: 16, textWidth: 640, textHeight: 384 }
@@ -6243,6 +6348,7 @@ it("retains SGR capture source shape and pixel-geometry refusal for strict offli
     if (value.includes("\x1bP$qm")) {
       process.stdin.emit("data", Buffer.from(`\x1bP1$r${sgrState}m\x1b\\\x1b[?1;2c`))
     }
+    answerStatus(value)
     return true
   }) as typeof process.stdout.write
   const capture = vi.fn(async () => {
@@ -8149,6 +8255,7 @@ it.each([25, 7].flatMap((missing) => ["reply", "malformed", "timeout"].map((diag
       const index = plain.indexOf(text)
       if (index >= 0 && raw[index]) process.stdin.emit("data", Buffer.from(raw[index]!))
       if (text === "\x1b[c") process.stdin.emit("data", Buffer.from(da1))
+      answerStatus(text)
       return true
     }) as typeof process.stdout.write)
     const capture = vi.fn(async () => {
@@ -8173,12 +8280,18 @@ it.each([25, 7].flatMap((missing) => ["reply", "malformed", "timeout"].map((diag
         queries: [
           { sequence: "\x1b[?25$p\x1b[c" },
           { sequence: "\x1b[?7$p\x1b[c" },
-          ...plain.map((sequence, index) => ({
-            sequence,
-            raw: raw[index],
-            rawBase64: Buffer.from(raw[index]!).toString("base64"),
-            reason: diagnostic === "reply" ? "reply" : "timeout",
-          })),
+          ...plain.flatMap((sequence, index) => [
+            // The first question got no usable answer, so the status question goes out before the second.
+            ...(index === 1 && diagnostic !== "reply"
+              ? [{ sequence: "\x1b[5n", raw: "\x1b[0n", reason: "reply" }]
+              : []),
+            {
+              sequence,
+              raw: raw[index],
+              rawBase64: Buffer.from(raw[index]!).toString("base64"),
+              reason: diagnostic === "reply" ? "reply" : "timeout",
+            },
+          ]),
         ],
       })
       if (diagnostic !== "reply") {
@@ -8517,6 +8630,7 @@ it.each([
     if ((id === "cursor.shape" || id === "modes.alt-screen.exit") && bytes === "\x1b[6n") {
       process.stdin.emit("data", Buffer.from(cursorReply))
     }
+    answerStatus(bytes)
     if (/^\x1b\[\d+;\d+H.$/.test(bytes)) witness = bytes.slice(-1)
     return true
   }) as typeof process.stdout.write
@@ -10102,6 +10216,7 @@ describe("34961: the rendered hold runs on the collector's own probe source", ()
       source.write = (text) => write(text.replace("\x1b[?2026h", ""))
       source.capture = async (request) => {
         const frame = await capture(request)
+        if (frame.kind === "text-cells") throw new Error("The held paint is compared in pixel frames")
         const slow = behavior === "late control" && request.label.endsWith(" control") && targets === 2
         const delay = request.role === "target" && ++targets === (ps === 4 ? 1 : 3) ? last : slow ? 101 : 70
         const capturedAt = clock + (request.settleMs ?? 150) + delay
@@ -10379,5 +10494,95 @@ describe("OSC 8 app link read", () => {
     const none = await arm(source([null, null, null, null, null, null]))
     expect(none.notTested?.noObservable).toBe(NO_SAME_PATH_CONTROL)
     expect((await arm(source())).tests?.[0]?.status).toBe("probe-todo")
+  })
+})
+
+// @failure A question that ran out of time left its answer owed, and the next row read that late answer as its own:
+//   unicode.tab-stops read Unsupported because the wide-character row before it had stalled (#34529).
+// @level l1
+// @consumer runProbeBatch -> the owed answer in tty.ts -> the next row's grade
+describe("a row after an answer that came too late", () => {
+  const WIDE = "unicode.wrap-boundary"
+  const TABS = "unicode.tab-stops"
+  /** What the two rows ask in turn: the edge, the wrapped letters, the wide character; the letter, the tab. */
+  const POSITIONS = ["\x1b[1;80R", "\x1b[2;2R", "\x1b[2;3R", "\x1b[1;2R", "\x1b[1;10R"]
+
+  /** Keeps quiet from question `stall` on: for good, or until something else is asked, and then answers in order. */
+  function stallingTerminal(positions: readonly string[], stall: number, wakes: boolean) {
+    const asked: string[] = []
+    const left = [...positions]
+    const waiting: string[] = []
+    process.stdout.write = ((chunk: string | Uint8Array) => {
+      const sent = Buffer.from(chunk).toString("utf8")
+      const answer =
+        sent === "\x1b[6n" ? left.shift() : { "\x1b[5n": "\x1b[0n", "\x1b[c": "\x1b[?62;4c" }[sent as "\x1b[c"]
+      if (answer === undefined) return true
+      asked.push(sent)
+      waiting.push(answer)
+      const quiet = asked.length === stall + 1 || (asked.length > stall && !wakes)
+      if (!quiet) for (const late of waiting.splice(0)) process.stdin.emit("data", Buffer.from(late))
+      return true
+    }) as typeof process.stdout.write
+    return asked
+  }
+
+  async function run(ids: string[]) {
+    verifiedBatchFixture()
+    vi.mocked(measureUtf8Decoding).mockResolvedValue("utf8")
+    vi.useFakeTimers()
+    try {
+      const [batch] = await Promise.all([
+        runProbeBatch({
+          ids,
+          subject: { kind: "term", id: "xterm", version: "414", os: "linux" },
+          ownedTerminal: geometryOwner(measured(24, 80)),
+        }),
+        vi.runAllTimersAsync(),
+      ])
+      return { batch, row: (id: string) => batch.results.find(({ featureId }) => featureId === id)! }
+    } finally {
+      vi.useRealTimers()
+      vi.mocked(measureUtf8Decoding).mockRestore()
+    }
+  }
+
+  it("is graded from its own answer once the late one has come", async () => {
+    const asked = stallingTerminal(POSITIONS, 2, true)
+    const { batch, row } = await run([WIDE, TABS])
+    expect(["supported", "unsupported"]).not.toContain(row(WIDE).status)
+    expect(row(TABS).status).toBe("supported")
+    expect(asked).toEqual(["\x1b[6n", "\x1b[6n", "\x1b[6n", "\x1b[5n", "\x1b[6n", "\x1b[6n"])
+    const trace = JSON.parse(batch.rawReplies[TABS]!) as { queries: { sequence: string; raw: string }[] }
+    expect(trace.queries[0]).toMatchObject({ sequence: "\x1b[5n", raw: "\x1b[2;3R\x1b[0n" })
+  })
+
+  it("stays open while the late one has not come", async () => {
+    const asked = stallingTerminal(POSITIONS, 2, false)
+    const { batch, row } = await run([WIDE, TABS])
+    expect(row(TABS)).toMatchObject({ status: "probe-todo", reason: ANSWER_STILL_OWED })
+    expect(batch.assertions.filter(({ featureId }) => featureId === TABS)).toEqual([])
+    expect(asked).toEqual(["\x1b[6n", "\x1b[6n", "\x1b[6n", "\x1b[5n"])
+  })
+
+  it("is graded from its own answer after a row that ran out of its whole time", async () => {
+    const wide = ALL_PROBES.find((probe) => probe.id === WIDE)!
+    const { wallMs } = wide
+    try {
+      wide.wallMs = 80
+      stallingTerminal(POSITIONS, 2, true)
+      const { row } = await run([WIDE, TABS])
+      expect(row(WIDE)).toMatchObject({ status: "probe-todo", reason: "Probe exceeded 80ms" })
+      expect(row(TABS).status).toBe("supported")
+    } finally {
+      if (wallMs === undefined) delete wide.wallMs
+      else wide.wallMs = wallMs
+    }
+  })
+
+  it("keeps the late answer out of the text the identity check reads", async () => {
+    stallingTerminal(["\x1b[5;10R"], 0, true)
+    const { batch, row } = await run(["cursor.move.back", "device.primary-da"])
+    expect(row("device.primary-da").status).toBe("supported")
+    expect(batch.rawReplies["device.primary-da"]).toBe("\x1b[?62;4c")
   })
 })

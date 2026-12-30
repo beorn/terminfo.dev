@@ -7,7 +7,11 @@ const WHEEL_LINES = 3
 const decoder = new TextDecoder()
 
 /** The library hears `to` where a program writes `from`, or does it; an empty `to` is a terminal without the command. */
-export function hearing(backend: TerminalBackend, from: string | RegExp, to: string | (() => void)): TerminalBackend {
+export function hearing(
+  backend: TerminalBackend,
+  from: string | RegExp,
+  to: string | ((library: TerminalBackend) => void) = "",
+): TerminalBackend {
   const feed = backend.feed.bind(backend)
   backend.feed = (bytes) => {
     let heard = false
@@ -16,7 +20,7 @@ export function hearing(backend: TerminalBackend, from: string | RegExp, to: str
       return typeof to === "string" ? to : ""
     })
     feed(new TextEncoder().encode(text))
-    if (heard && typeof to === "function") to()
+    if (heard && typeof to === "function") to(backend)
   }
   return backend
 }

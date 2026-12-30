@@ -215,7 +215,12 @@ test("bind the Windows scrollbar to this conhost build and its own unmultiplexed
   }
   const viewport = hostedViewportKeys(subject)!.viewportKeys
   expect(viewport.route).toContain(subject.targetVersion)
-  expect(viewport.keys).toEqual({ pageUp: "SB_PAGEUP", pageDown: "SB_PAGEDOWN", top: "SB_TOP", bottom: "SB_BOTTOM" })
+  expect(viewport.keys).toEqual({
+    pageUp: "SB_PAGEUP",
+    pageDown: "SB_PAGEDOWN",
+    top: "SB_TOP",
+    bottom: "SB_THUMBPOSITION",
+  })
   for (const change of [
     { targetVersion: "10.0.26100.34030" },
     { targetVersion: undefined },
@@ -228,10 +233,10 @@ test("bind the Windows scrollbar to this conhost build and its own unmultiplexed
 })
 
 test.each([
-  ["cursor", "3.35.4", "cmd+Home", "cmd+End"],
-  ["com.microsoft.VSCode", "1.151.0", "cmd+Home", "cmd+End"],
-  ["iterm2", "3.7.10", "Home", "End"],
-])("uses %s's own hosted viewport keys only on its measured build", (hostedAppId, targetVersion, top, bottom) => {
+  ["cursor", "3.35.4", "Page_Up", "Page_Down"],
+  ["com.microsoft.VSCode", "1.151.0", "Page_Up", "Page_Down"],
+  ["iterm2", "3.7.10", "shift+Page_Up", "shift+Page_Down"],
+])("uses %s's own hosted viewport keys only on its measured build", (hostedAppId, targetVersion, pageUp, pageDown) => {
   const runId = "e".repeat(32)
   const subject = {
     hostedAppId,
@@ -242,7 +247,7 @@ test.each([
     multiplexed: false,
   }
   const viewport = hostedViewportKeys(subject)!.viewportKeys
-  expect(viewport.keys).toEqual({ pageUp: "Page_Up", pageDown: "Page_Down", top, bottom })
+  expect(viewport.keys).toEqual({ pageUp, pageDown, top: "cmd+Home", bottom: "cmd+End" })
   expect(viewport.route).toContain(targetVersion)
   for (const id of [
     "scrollback.accumulate",

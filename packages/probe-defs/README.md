@@ -255,6 +255,11 @@ as it does the made-up one in the same run, is Unsupported, not Untestable. A st
 the same run names that prerequisite and its recorded result under **no setup**. A plain
 inconclusive observation stays unmeasured.
 
+A reason prepared for one App version in
+[`app-semantic-state.ts`](../terminfo.dev/src/app-semantic-state.ts) decides only when its entry
+names a review: the date and the exact build examined. Without one, a test that ends with no
+result, cut off at its time limit or without a reader, stays PROBE TODO with its own reason.
+
 On Windows, the [capture writer](../terminfo.dev/src/capture-writer.ts) keeps an app
 or mux result at PROBE TODO when the console host could have answered, filtered the
 commands, or redrawn the screen. The recorded observations remain with the result.
@@ -299,6 +304,11 @@ open. With no answer nothing is pressed, and the result stays at PROBE TODO with
 `POSITION_UNANSWERED`. Inside a multiplexer the multiplexer answers, which shows only that
 the multiplexer itself has read the switch. Focus changes, window resizes and the viewport
 route get no question.
+
+A desktop notification can come late, and a record that has stopped is as empty as one that got nothing. So the
+notification rows ask the cursor position right after the command and count their second from the answer. After the
+wait one more control notification must reach the record. Without the answer or without that control the result stays
+at PROBE TODO, and an earlier result stands.
 
 On GitHub's rented Mac a run refuses every click, move and wheel until it has proved one. Once its text grid is
 measured, it clicks at two points far apart with mouse reports on, and each must come back as a press and a release
@@ -364,6 +374,14 @@ refuses every declared silence rule until the suite manifest carries it to the c
 For XTGETTCAP, a refused terminal name followed by silence on the color count stays To do.
 Both replies are retained. A valid color count still establishes support.
 Untestable still uses its separate declared-result path.
+
+An answer can come after its question has run out of time, and it would then be read as the
+answer to the next one. So the reader in [tty.ts](../terminfo.dev/src/tty.ts) remembers an
+unanswered question for the rest of the run, also when its row was cut off. Before the next
+question or key it sends a marker, the status question `CSI 5 n`. Terminals answer in order,
+so the marker's answer shows that the late one has come or never will. Until then nothing
+else goes out, and every row that held a question or a key back stays To do, whatever its
+callback returned.
 
 The canonical reader decodes stored results through
 [run-parser](../run-parser/src/index.ts). The result may later contribute to the public

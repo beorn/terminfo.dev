@@ -1775,6 +1775,13 @@ export interface NotificationFixture {
   readonly terminalSideControl?: { readonly nonce: string; readonly id: number; readonly latencyMs: number }
   /** Why the terminal-side control is absent, when the run tried and failed: named, never silent. */
   readonly terminalSideControlRefusal?: string
+  /**
+   * Sends the same control once more, after the wait for the target. A recorder that stopped after its first controls
+   * writes nothing down either, so an empty record counts only when this one still arrives (#34529).
+   */
+  closingControl(): Promise<
+    { readonly nonce: string; readonly id: number; readonly latencyMs: number } | { readonly refusal: string }
+  >
   readonly profile: { readonly state: "default" | "non-default" | "unknown"; readonly reason: string }
   /**
    * The hosting terminal's own measurement of this row, named, when it reads supported (#33333 condition 3).
@@ -1818,6 +1825,11 @@ export interface InputFixture {
   resizeWindow?(width: number, height: number): Promise<{ width: number; height: number }>
   /** Buttonless motion in owned-window pixels; absent adapters stay click-only. */
   injectMove?(x: number, y: number): Promise<void>
+  /**
+   * Set only after this run showed that the app reports drags with mode 1003 alone, and nothing when the pointer
+   * itself reaches the same cells. `move` may then measure mode 1003 and nothing else; `evidence` is that proof.
+   */
+  unreportedMoves?(): { readonly evidence: string; move(x: number, y: number): Promise<void> } | undefined
   /** Button-event (1002) motion. Absent adapters stay click-only. */
   injectDrag?(button: 1): Promise<void>
 }
@@ -2112,26 +2124,16 @@ export interface TermProbeSource {
    */
   clipboardFixtureRefusal?: string
   /**
-   * Present exactly when the collector knows this run's subject app exposes no permitted read of its own
-   * pane — the app was measured and none exists, not "the first route failed" (#31741, @cto 20b9ffed).
-   * The history rows return this as their declared Untestable reason instead of falling back to a
-   * screenshot arm that cannot read retained history. A later app version that grows a read removes the
-   * field, which is what makes the declaration reversible.
-   */
-  scrollbackUnavailable?: string
-  /**
-   * Present when this arm cannot reach an owned read the app may well expose — a missing prerequisite on the
-   * collector's side, not a measured absence of a read (8c084f05, A0). The history rows return it as their
-   * PROBE TODO reason, so the row names what is missing instead of silently falling back to a screenshot arm.
-   * Distinct from `scrollbackUnavailable`: that one declares the app unreadable and is reversible by app
-   * version; this one says the arm, not the app, is the obstacle.
+   * Present when this run has no read of the app's retained history (8c084f05, A0). The history rows return it as
+   * their PROBE TODO reason, so the row names what is missing instead of silently falling back to a screenshot arm.
+   * Never Untestable: that needs a declaration with its own review (#34529).
    */
   scrollbackProbeTodo?: string
   /**
    * The viewport scroll route this run's subject owner installed (34313, @cto cf1ffd6d): present exactly
    * when the route APPLIES to the qualified subject, whether or not its input installed. A failed install
    * keeps the field and its `press` rejects by name, so the history rows report an apparatus TODO instead of
-   * falling back to `scrollbackUnavailable`. Only the viewport-history callbacks read it; it is not an
+   * falling back to `scrollbackProbeTodo`. Only the viewport-history callbacks read it; it is not an
    * input fixture and grants no other callback a route.
    */
   viewportScroll?: ViewportScroll

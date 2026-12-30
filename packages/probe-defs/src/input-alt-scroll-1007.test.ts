@@ -86,7 +86,10 @@ test("a library must accept the wheel and switch screens before its arrow bytes 
 })
 const report = (button: number, at = "40;12") => `\x1b[<${button};${at}M`
 
-/** Replies arm by arm, in the probe's own order: the wheel with mouse modes, then 1007 off, on and off again. */
+/**
+ * Replies arm by arm, in the probe's own order: the wheel with mouse modes, then 1007 off, on and off again. The last
+ * one repeats: a quiet terminal stays quiet when the probe turns the wheel further.
+ */
 function terminal(replies: [string, string, string, string], options: { mode?: string; mux?: true } = {}) {
   const writes: string[] = []
   let arm = 0
@@ -97,7 +100,7 @@ function terminal(replies: [string, string, string, string], options: { mode?: s
       input: { injectClick: async () => {}, injectKey: async () => {} },
       readInput: async (pattern: RegExp, _: number, act: () => Promise<void>) => {
         await act()
-        const reply = replies[arm++] ?? ""
+        const reply = replies[Math.min(arm++, replies.length - 1)]!
         return pattern.test(reply) ? [reply] : null
       },
       queryMode: async () => options.mode ?? "set",

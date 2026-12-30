@@ -8,11 +8,14 @@ const QUALIFIERS = {
   graphemeMode: "off by default (CSI ? 2027 h)",
   /** WezTerm's own Unicode version switch, carried by text.wide.emoji-vs16. */
   weztermUnicodeVersion: "off by default (OSC 1337;UnicodeVersion=14)",
+  /** Ghostty ships mode 1035 on, and that keeps its keypad numeric (1.4.0 modes.zig:394, key_encode.zig:654-660). */
+  keypadNumLock: "off by default (CSI ? 1035 l)",
 } as const
 
 export const graphemeModeQualifier = {
   text: QUALIFIERS.graphemeMode,
   weztermUnicodeVersion: QUALIFIERS.weztermUnicodeVersion,
+  keypadNumLock: QUALIFIERS.keypadNumLock,
   /** The qualifier a stored Supported reason carries, or undefined when the reason is not this wording. */
   fromReason(reason: string | undefined): string | undefined {
     const stored = reason?.trim()

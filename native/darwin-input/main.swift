@@ -1079,7 +1079,19 @@ case "mouse":
             postMouse(dragged ? .leftMouseDragged : .mouseMoved, at: CGPoint(x: point.x + aside * step, y: point.y))
             Thread.sleep(forTimeInterval: step == 0 ? postSettleSeconds : 0.1)
         }
-        out("posted=\(dragged ? "dragged" : "move") \(owned.proof) point=\(x),\(y)")
+        // A move an app doesn't report counts only if the pointer really stands there, over a window still in front.
+        var arrived = ""
+        if rentedMac && !dragged {
+            let stands = currentPointer()
+            guard abs(stands.x - point.x) <= 1, abs(stands.y - point.y) <= 1 else {
+                fail("the pointer stands at \(stands.x),\(stands.y) after a move to \(point.x),\(point.y); " +
+                    "refusing the move")
+            }
+            requireTopmost(point, pid, target, "move")
+            arrived = " stands=\(stands.x - owned.frame.minX),\(stands.y - owned.frame.minY) " +
+                "front=\(requireKeyWindow(pid, target))"
+        }
+        out("posted=\(dragged ? "dragged" : "move") \(owned.proof) point=\(x),\(y)\(arrived)")
     case "drag":
         let numbers = arguments.dropFirst(5).compactMap { Double($0) }
         guard arguments.count == 9, numbers.count == 4, numbers.allSatisfy({ $0.isFinite }) else {

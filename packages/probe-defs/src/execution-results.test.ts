@@ -640,6 +640,7 @@ it.each([
   ["scrollback.total-lines", [null], undefined],
   ["unicode.wrap-boundary", [null], undefined],
   ["unicode.tab-stops", [null], undefined],
+  ["unicode.tab-stops", [[1, 2], null], undefined],
   ["sgr.underline-color-indexed", [null], "\u001b[0m"],
   ["sgr.underline-color-reset", [null], "\u001b[0m"],
   ["sgr.selective-reset.bold", [null], "\u001b[0m"],
@@ -1644,6 +1645,39 @@ it.each([
     ? recordExecutedProbe({ featureId, attempt, coverage: { ...callback.notTested, featureId }, assertions: [] })
     : record(callback, featureId)
   expect(recorded.status).toBe(status)
+})
+
+// @failure unicode.tab-stops took any position but column 10 for a missing tab, so the late answer of the row before
+//   it read as Unsupported (#34529).
+it.each([
+  ["the tab reaches the stop", [1, 2], [1, 10], "supported"],
+  ["the tab does nothing", [1, 2], [1, 3], "unsupported"],
+  ["the tab runs to the right edge", [1, 2], [1, 80], "unsupported"],
+  ["another row's position answers for the letter", [2, 3], [1, 2], "probe-todo"],
+  ["the letter's position answers for the tab", [1, 2], [1, 2], "probe-todo"],
+  ["another row's position answers for the tab", [1, 2], [2, 10], "probe-todo"],
+] as const)("tab stops grade only positions that fit the two letters: %s", async (_case, letter, tab, status) => {
+  const positions = [letter, tab]
+  const callback = await unicodeProbes.find((row) => row.id === "unicode.tab-stops")!.term!({
+    rows: 24,
+    cols: 80,
+    write() {},
+    queryCursorPosition: async () => {
+      const [row, col] = positions.shift()!
+      return { row, col }
+    },
+  } as unknown as TermProbeSource)
+  const featureId = "unicode.tab-stops"
+  const recorded = callback.notTested
+    ? recordExecutedProbe({
+        featureId,
+        attempt,
+        coverage: { ...callback.notTested, featureId, rawReplyRef: featureId },
+        assertions: [],
+      })
+    : record(callback, featureId)
+  expect(recorded.status).toBe(status)
+  if (status === "unsupported") expect(callback.note).toContain("A alone ended at col 2")
 })
 
 // Tab and checksum replies publish

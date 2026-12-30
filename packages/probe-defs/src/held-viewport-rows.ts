@@ -45,8 +45,15 @@ export const XTERM_411_VIEWPORT_ROUTE =
 export const HOSTED_PAGE_ROUTES = {
   vscode: "hosted VS Code 1.151.0 Page_Up/Page_Down and cmd+Home/End, keys-only CGEvent",
   cursor: "hosted Cursor 3.35.4 Page_Up/Page_Down and cmd+Home/End, keys-only CGEvent",
-  iterm2: "hosted iTerm2 3.7.10 Page_Up/Page_Down/Home/End, keys-only CGEvent",
+  iterm2: "hosted iTerm2 3.7.10 shift+Page_Up/Page_Down and cmd+Home/End, keys-only CGEvent",
 } as const
+
+/**
+ * How long an app's own passing hint can lie over the grid. A held view that matches no shift is then pressed and read
+ * once more after this wait: Cursor shows "Some keybindings don't go to the terminal by default" the first time a key
+ * goes to the editor, and takes it away by itself after ten seconds.
+ */
+const PASSING_HINT_MS: Readonly<Record<string, number>> = { [HOSTED_PAGE_ROUTES.cursor]: 11_000 }
 
 export function monitoredViewportKey(route: string): boolean {
   return (
@@ -286,7 +293,7 @@ async function heldRow(
   label: string,
   run: (
     fixture: Fixture,
-    bracket: (name: string, hold: Hold, bottom?: HeldViewportFrame) => Promise<Bracket>,
+    bracket: (name: string, hold: Hold, bottom?: HeldViewportFrame, ask?: () => Promise<void>) => Promise<Bracket>,
     qualify: (bracket: Bracket) => Promise<Qualified | string>,
   ) => Promise<(qualify: (bracket: Bracket) => Promise<Qualified | string>) => Promise<ProbeCallbackResult>>,
 ): Promise<ProbeCallbackResult> {
@@ -294,40 +301,63 @@ async function heldRow(
     return todo(`held-viewport fixture needs at least ${HELD_ROWS_MIN}x12, measured ${ctx.rows}x${ctx.cols}`, {})
   }
   const fixture = new Fixture(ctx, sourceRandomUUID(ctx).replaceAll("-", "").slice(0, 4))
+  let hintMs = PASSING_HINT_MS[reader.route]
   try {
     // Listening for a leaked key is itself a TTY operation. Complete it before
     // the two raw crops and bind the hold to this reader's original bottom.
-    const read: ReadHeldViewport = async (hold, name, bottom) => {
-      if (hold === "already-held" || !monitoredViewportKey(reader.route)) return reader.read(hold, name, bottom)
+    const read = async (hold: Hold, name: string, bottom?: HeldViewportFrame, ask?: () => Promise<void>) => {
+      if (hold === "already-held" || !(ask || monitoredViewportKey(reader.route))) {
+        return reader.read(hold, name, bottom)
+      }
       const route = ctx.viewportScroll
       if (!route?.returnToBottom || !route.adoptHold) {
         return {
-          status: "unavailable",
-          reason: "route-missing",
+          status: "unavailable" as const,
+          reason: "route-missing" as const,
           detail: "key hold needs owned restoration",
           frames: [],
-          restored: "not-held",
+          restored: "not-held" as const,
         }
       }
-      const initial = await reader.reference(name + ": bottom before the key")
-      if (initial.status !== "reference") return { ...initial, frames: [], restored: "not-held" }
-      try {
-        await route.press(hold)
-      } catch (cause) {
-        const detail = cause instanceof Error ? cause.message : String(cause)
-        return {
-          status: "unavailable",
-          reason: "route-rejected",
-          detail,
-          frames: [initial.frame],
-          restored: await route.returnToBottom(),
+      const { press, returnToBottom } = route
+      const pressed = async () => {
+        const initial = await reader.reference(name + ": bottom before the key")
+        if (initial.status !== "reference") return { ...initial, frames: [], restored: "not-held" as const }
+        try {
+          await press.call(route, hold)
+          await ask?.()
+        } catch (cause) {
+          const detail = cause instanceof Error ? cause.message : String(cause)
+          return {
+            status: "unavailable" as const,
+            reason: "route-rejected" as const,
+            detail,
+            frames: [initial.frame],
+            restored: await returnToBottom.call(route),
+          }
         }
+        return reader.read("already-held", name, initial.frame)
       }
-      return reader.read("already-held", name, initial.frame)
+      const first = await pressed()
+      if (hintMs === undefined || first.status !== "unavailable" || first.reason !== "no-unique-shift") return first
+      if (first.restored !== "bottom-pressed") return first
+      const wait = hintMs
+      hintMs = undefined
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, wait)
+      })
+      const second = await pressed()
+      if (second.status !== "unavailable") return second
+      return { ...second, frames: [...first.frames, ...second.frames], detail: second.detail + "; read twice" }
     }
-    const bracket = async (name: string, hold: Hold, bottom?: HeldViewportFrame): Promise<Bracket> => ({
+    const bracket = async (
+      name: string,
+      hold: Hold,
+      bottom?: HeldViewportFrame,
+      ask?: () => Promise<void>,
+    ): Promise<Bracket> => ({
       name,
-      reading: await read(hold, `${label}: ${name}`, bottom),
+      reading: await read(hold, `${label}: ${name}`, bottom, ask),
       length: fixture.lines.length,
       history: fixture.history,
     })
@@ -835,18 +865,29 @@ export function heldOsc720(ctx: TermProbeSource, reader: Reader): Promise<ProbeC
   return heldRow(ctx, reader, "extensions.osc720-scroll-up", async (fixture, bracket) => {
     fixture.prepare()
     for (let index = 0; index < GROWTH; index++) fixture.displace("g")
-    // The bottom reference is taken BEFORE the trigger; nothing is written after it until the held crops.
+    // Two equal pictures say nothing about a command the terminal hasn't read yet, so its position answer comes
+    // first. The Page Up control asks the same question: if that alone returned the view, Page Up shows nothing.
+    const answered = async () => {
+      if (!(await ctx.queryCursorPosition())) throw new Error("no position answer, so the command may be unread")
+    }
+    // The bottom reference is taken BEFORE the trigger; only that question is written before the held crops.
     const bottom = await reader.reference("extensions.osc720-scroll-up: bottom before OSC 720")
     if (bottom.status !== "reference") {
       return () => Promise.resolve(todo(`bottom reference before OSC 720: ${bottom.reason} (${bottom.detail})`, {}))
     }
     ctx.write(OSC720_SCROLL_UP)
+    try {
+      await answered()
+    } catch (cause) {
+      const reason = cause instanceof Error ? cause.message : String(cause)
+      return () => Promise.resolve(todo(`after OSC 720: ${reason}`, {}))
+    }
     const held = await bracket("after OSC 720", "already-held", bottom.frame)
     return async (qualify) => {
       const targets = unchangedTargets(held.reading, bottom.frame)
       if (targets) {
         // Page Up starts on the restored screen, before any reference painting changes the fixture.
-        const control = await qualify(await bracket("Page Up after OSC 720", "pageUp"))
+        const control = await qualify(await bracket("Page Up after OSC 720", "pageUp", undefined, answered))
         if (typeof control === "string") return todo(control, { held: held.reading })
         const { b0, held: page, b1, shift } = control.candidate
         if (!sameView(b0, bottom.frame) || !sameView(b1, bottom.frame) || sameView(page[0], bottom.frame)) {

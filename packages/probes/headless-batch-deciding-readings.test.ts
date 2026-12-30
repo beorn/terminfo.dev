@@ -218,15 +218,12 @@ test.each<Row>([
 })
 
 // The other answer of a feature above names the same calls. Each terminal here is xterm.js with one command changed.
-const xterm = (from: string | RegExp, to: string | ((library: TerminalBackend) => void) = "") => {
-  const library = createXtermBackend()
-  return hearing(library, from, typeof to === "string" ? to : () => to(library))
-}
+const xterm = (...change: [from: string | RegExp, to?: string | ((library: TerminalBackend) => void)]) =>
+  hearing(createXtermBackend(), ...change)
+const says = (answer: string) => (library: TerminalBackend) => library.onResponse?.(new TextEncoder().encode(answer))
 const OSC720 = "\x1b]720;3\x07"
 const scrollsUp = (library: TerminalBackend) => library.scrollViewport(-3)
 const OSC21 = "\x1b]21;foreground=?\x1b\\"
-const saysBlue = (library: TerminalBackend) =>
-  library.onResponse?.(new TextEncoder().encode("\x1b]21;foreground=rgb:00/00/ff\x1b\\"))
 
 test.each<readonly [id: string, "supported" | "unsupported", () => TerminalBackend, ...Calls]>([
   // The stop at column 9 still works; only the feature's own one is ignored.
@@ -234,10 +231,35 @@ test.each<readonly [id: string, "supported" | "unsupported", () => TerminalBacke
   ["input.x10-mouse", "unsupported", () => xterm("\x1b[?9h"), "\x1b[?9h", "readInput", 1],
   ["input.pixel-mouse", "unsupported", () => xterm("\x1b[?1016h"), "\x1b[?1016h", "readInput", 1],
   ["modes.application-keypad", "unsupported", () => xterm("\x1b="), "\x1b=", "readInput", 1],
+  // Its Num Lock rule (mode 1035) keeps the keypad numeric until a program switches the rule off.
+  [
+    "modes.application-keypad",
+    "supported",
+    () => hearing(xterm(/(?<!\x1b\[\?1035l)\x1b=/g), "\x1b[?1035$p", says("\x1b[?1035;1$y")),
+    "\x1b[?1035l\x1b=",
+    "readInput",
+    1,
+  ],
+  // It reports no click at all under this mode; the key pressed behind the second click shows that.
+  [
+    "input.urxvt-mouse",
+    "unsupported",
+    () => xterm("\x1b[?1015h", "\x1b[?1000l"),
+    "\x1b[?1006l\x1b[?1015h",
+    "readInput",
+    3,
+  ],
   // Without a mode report, a key decides the soft reset.
   ["reset.soft", "supported", () => xterm("\x1b[?1$p"), "\x1b[!p", "readInput", 1],
   ["extensions.osc720-scroll-up", "supported", () => xterm(OSC720, scrollsUp), OSC720, "picture: After OSC 720", 2],
-  ["extensions.osc21-kitty-color", "supported", () => xterm(OSC21, saysBlue), OSC21, ASKED, 0],
+  [
+    "extensions.osc21-kitty-color",
+    "supported",
+    () => xterm(OSC21, says("\x1b]21;foreground=rgb:00/00/ff\x1b\\")),
+    OSC21,
+    ASKED,
+    0,
+  ],
 ])("an app whose %s is %s", async (id, answer, terminal, ...calls) => {
   expect(await asApp(id, terminal())).toEqual({ answer, calls })
 })
@@ -265,9 +287,9 @@ test.each<readonly [id: string, ...Calls]>([
 ])("an app with xterm's own key commands, %s", async (id, ...calls) => {
   let level = 0
   const library = hearing(
-    xterm("\x1b[>4;2m", () => (level = 2)),
+    xterm("\x1b[>4;2m", () => void (level = 2)),
     "\x1b[>4;3m",
-    () => (level = 3),
+    () => void (level = 3),
   )
   const app = libraryAsApp(library, (key) =>
     level === 2 && key === "ctrl+i" ? "\x1b[105;5u" : level === 3 && key === "i" ? "\x1b[27;1;105~" : undefined,
@@ -336,6 +358,7 @@ test("a notification, by what the desktop received after the command", async () 
         profile: { state: "default", reason: "" },
         cursor: () => 1,
         readSince: () => ({ entries: [{ id: 2, appName: "", summary: "", body }], problems: [] }),
+        closingControl: async () => ({ nonce: "closing", id: 3, latencyMs: 1 }),
       }),
   }
   expect(await named(notifying, feature("extensions.notifications").term!)).toMatchObject({

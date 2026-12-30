@@ -30,6 +30,7 @@ import {
   type PointerTerminal,
   proveDrag,
   proveMove,
+  proveUnreportedMoves,
   provePointer,
 } from "./input-fixture.ts"
 import { currentTTYTraceMark } from "./tty.ts"
@@ -383,6 +384,8 @@ export interface DarwinInputOptions {
    * pointer verb refuses by name.
    */
   readonly pointer?: (prove: (terminal: PointerTerminal, grid: PointerGrid) => Promise<string>) => void
+  /** Told the size the window really has after each resize of the run's own, so its pictures expect that one. */
+  readonly resized?: (size: { width: number; height: number }) => void
   /** Test seam: the platform operations, in place of the built helper. */
   readonly mechanism?: DarwinInputMechanism
   /**
@@ -502,6 +505,9 @@ interface WindowSize {
 }
 
 /** What the built helper can do beyond a key, a click and a move, each in one call (@cto 1fefd874). */
+/** Apps seen reporting drags but no plain moves with mode 1003 (Warp, run 52807371863). Another app needs its own look. */
+const REPORTS_ONLY_DRAGS: ReadonlySet<string> = new Set(["warp"])
+
 export interface DarwinInputMechanism extends InputMechanism {
   /** Sets the run's own window's size; a terminal snaps to whole cells, so `after` is what it settled on. */
   resize?(width: number, height: number): Promise<{ before: WindowSize; after: WindowSize }>
@@ -875,6 +881,7 @@ export async function createDarwinInput(options: DarwinInputOptions): Promise<In
     move: "this run has not proved a move yet",
     drag: "this run has not proved a drag yet",
   }
+  let unreported: { evidence: string; move(x: number, y: number): Promise<void> } | undefined
   const open = async (verb: "move" | "drag", prove: Promise<string>): Promise<string> => {
     try {
       const seen = await prove
@@ -903,7 +910,20 @@ export async function createDarwinInput(options: DarwinInputOptions): Promise<In
       const drags = unlimited.drag
         ? await open("drag", proveDrag(proving, terminal, grid))
         : "drags refused: this mechanism has no drag in one post"
-      return `clicks proved: ${seen}; ${moves}; ${drags}`
+      let silence = ""
+      const { injectMove } = proving
+      if (REPORTS_ONLY_DRAGS.has(options.appName) && injectMove && unproved.move && !unproved.drag) {
+        try {
+          const evidence = await proveUnreportedMoves(proving, terminal, grid)
+          unreported = { evidence, move: injectMove }
+          silence = `; moves unreported: ${evidence}`
+        } catch (error) {
+          const reason = error instanceof Error ? error.message : String(error)
+          if (reason.includes(POINTER_OVER_OTHER_WINDOW)) throw error
+          silence = `; moves undecided: ${reason}`
+        }
+      }
+      return `clicks proved: ${seen}; ${moves}; ${drags}${silence}`
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error)
       pointerRefusal = `this run could not prove a click: ${reason}`
@@ -921,7 +941,8 @@ export async function createDarwinInput(options: DarwinInputOptions): Promise<In
     ...input,
     injectMove: (x, y) => proved("move", () => injectMove(x, y)),
     injectDrag: (button) => proved("drag", () => injectDrag(button)),
-    ...windowSteps(unlimited, String(options.windowId)),
+    unreportedMoves: () => unreported,
+    ...windowSteps(unlimited, String(options.windowId), options.resized),
   }
 }
 
@@ -929,6 +950,7 @@ export async function createDarwinInput(options: DarwinInputOptions): Promise<In
 function windowSteps(
   mechanism: DarwinInputMechanism,
   ownedWindowId: string,
+  resized?: DarwinInputOptions["resized"],
 ): Pick<InputFixture, "focusRoundTrip" | "resizeWindow"> {
   const resize = mechanism.resize?.bind(mechanism)
   const away = mechanism.away?.bind(mechanism)
@@ -942,6 +964,7 @@ function windowSteps(
         const goingBack = original !== undefined && width === original.width && height === original.height
         try {
           const { before, after } = await resize(width, height)
+          resized?.(after)
           if (goingBack && !same(after, start)) throw new Error(`it is ${after.width}x${after.height}`)
           original = goingBack ? undefined : (original ?? before)
           return { ...before }

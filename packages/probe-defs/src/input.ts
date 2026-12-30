@@ -35,6 +35,7 @@ import {
 import { DECIDED_ON } from "./deciding-calls.ts"
 import { hasAuditedOscInterfaceAbsence, unhandledOscReportResult } from "./extensions.ts"
 import { queryPixelGeometry, type PixelGeometry } from "./region-readback.ts"
+import { graphemeModeQualifier } from "./grapheme-mode-qualifier.ts"
 
 const inputDefinitions: ProbeDefinition[] = [
   {
@@ -105,9 +106,13 @@ const DECKPAM = "\x1b="
 const DECKPNM = "\x1b>"
 // KP_Add has no NumLock level (#32582): SS3 k under DECKPAM, + under DECKPNM. SS3 may be mixed with other replies;
 // only a standalone + is the numeric keypad's answer.
-const KEYPAD_ADD_REPORT = /\x1bOk|^\+$/
+// SS3 k is xterm's code for the keypad's plus. A VT100 keypad has a comma there, SS3 l, and Terminal.app sends that.
+const KEYPAD_ADD_REPORT = /\x1bO[kl]|^\+$/
 const KEYPAD_ADD_APPLICATION = "\x1bOk"
+const KEYPAD_ADD_CHANGED = /^\x1bO[kl]$/
 const KEYPAD_ADD_NUMERIC = "+"
+const KEYPAD_NUMLOCK_SET = "\x1b[?1035h"
+const KEYPAD_NUMLOCK_RESET = "\x1b[?1035l"
 const PIXEL_MOUSE_SET = "\x1b[?1016h"
 const PIXEL_MOUSE_RESET = "\x1b[?1016l"
 const URXVT_MOUSE_RESET = "\x1b[?1015l"
@@ -189,6 +194,7 @@ async function skippedDecModeFallback(
       ? decrpmResult(decrpm, modeNum)
       : notTestedResult(
           `The terminal says mode ${String(modeNum)} is always off, and nothing tried it: ${missingEffect}`,
+          { decrpm },
         )
   }
   if (decrpm === 1 || decrpm === 2 || decrpm === 3) {
@@ -962,28 +968,54 @@ export async function applicationKeypad(ctx: TermProbeSource): Promise<ProbeCall
   )
   // #32582 (@cto d590724a): KP_Add, once under DECKPAM and once under DECKPNM. KP_5 was the NumLock level of its key,
   // which xterm reads in numeric mode under DECKPAM too, so its "5" decided nothing.
-  const keypadAdd = () => readInput(KEYPAD_ADD_REPORT, 1000, () => input.injectKey("KP_Add"))
+  const keypadAdd = async (setting: string) => {
+    const read = await readInput(KEYPAD_ADD_REPORT, 1000, () => input.injectKey("KP_Add"))
+    return { report: read?.[0] ?? null, decided: after(setting, read) }
+  }
   ctx.write(DECKPAM)
-  let read: Awaited<ReturnType<typeof keypadAdd>>
+  let pressed: Awaited<ReturnType<typeof keypadAdd>>
   try {
-    read = await keypadAdd()
+    pressed = await keypadAdd(DECKPAM)
   } finally {
     ctx.write(DECKPNM)
   }
-  const application = read?.[0] ?? null
-  const numeric = (await keypadAdd())?.[0] ?? null
-  const decided = after(DECKPAM, read)
-  const observed = { mode: "application-keypad", control, application, numeric }
-  const expected = "OS XTEST KP_Add report as SS3 k under DECKPAM, then + under DECKPNM, after plain-a delivery control"
-  if (numeric === KEYPAD_ADD_NUMERIC && application === KEYPAD_ADD_APPLICATION) {
+  const { report: application, decided } = pressed
+  const { report: numeric } = await keypadAdd(DECKPNM)
+  const observed: Record<string, unknown> = { mode: "application-keypad", control, application, numeric }
+  const expected =
+    "OS XTEST KP_Add report as SS3 k or SS3 l under DECKPAM, then + under DECKPNM, after plain-a delivery control"
+  const changed = (report: string | null) => report !== null && KEYPAD_ADD_CHANGED.test(report)
+  if (numeric === KEYPAD_ADD_NUMERIC && changed(application)) {
     return interactionResult("application-keypad:KP_Add", expected, observed, decided)
+  }
+  // Mode 1035 on means the keypad stays numeric whatever DECKPAM says, and Ghostty ships it on.
+  if (
+    numeric === KEYPAD_ADD_NUMERIC &&
+    application === KEYPAD_ADD_NUMERIC &&
+    !ctx.insideMultiplexer &&
+    (await ctx.queryMode?.(1035)) === "set"
+  ) {
+    const withoutNumLock = KEYPAD_NUMLOCK_RESET + DECKPAM
+    ctx.write(withoutNumLock)
+    let again: Awaited<ReturnType<typeof keypadAdd>>
+    try {
+      again = await keypadAdd(withoutNumLock)
+    } finally {
+      ctx.write(DECKPNM + KEYPAD_NUMLOCK_SET)
+    }
+    Object.assign(observed, { numLockRule: "set", withoutNumLockRule: again.report })
+    if (changed(again.report)) {
+      const result = interactionResult("application-keypad:KP_Add", expected, observed, again.decided)
+      const note = graphemeModeQualifier.keypadNumLock
+      return { ...result, note, observation: { ...result.observation, note } }
+    }
   }
   if (numeric === KEYPAD_ADD_NUMERIC && application === KEYPAD_ADD_NUMERIC) {
     return unsupportedInteraction("application-keypad:KP_Add", expected, observed, decided)
   }
-  const named = (report: string | null) => (report === null ? "no report" : JSON.stringify(report))
+  const read = (report: string | null) => (report === null ? "no report" : JSON.stringify(report))
   return invalidInteraction(
-    `modes.application-keypad: KP_Add read ${named(application)} under DECKPAM and ${named(numeric)} under DECKPNM after plain a reached the app; only SS3 k then +, or + under both, decides this row`,
+    `modes.application-keypad: KP_Add read ${read(application)} under DECKPAM and ${read(numeric)} under DECKPNM after plain a reached the app; only SS3 k or SS3 l then +, or + under both, decides this row`,
     observed,
   )
 }
@@ -1222,6 +1254,11 @@ export async function utf8Mouse1005(ctx: TermProbeSource): Promise<ProbeCallback
               actual.length === expected.length && actual.every((byte, i) => byte === expected[i])
             const expected =
               "same-position UTF8 bytes only with 1005 set, legacy bytes with it reset, and a key without tracking"
+            // A terminal that reports this very click in SGR form and says nothing under 1005 or with it off (Warp).
+            const silent = [enabled, reset, trackingReset].every((read) => same(read.bytes, [97]))
+            if (silent && !ctx.insideMultiplexer) {
+              return unsupportedInteraction("utf8-mouse-1005", expected, observed)
+            }
             if (!same(trackingReset.bytes, [97]) || !same(reset.bytes, encoded(false))) {
               return invalidInteraction("UTF8 mouse reset coordinate/key or tracking-reset control failed", observed)
             }
@@ -1328,6 +1365,13 @@ export async function sgrMouse1006(ctx: TermProbeSource): Promise<ProbeCallbackR
     const [offReports, onReports, restoredReports] = [reset, set, resetAgain].map((bytes) =>
       bytes?.match(new RegExp(X10_OR_SGR_MOUSE.source, "g")),
     )
+    const expected = "X10 click reports with 1006 reset, SGR with it set, then X10 again; plain a in every arm"
+    // Warp reports a click only in SGR form: nothing with 1006 off, SGR with it on, nothing once it is off again.
+    if (reset === "a" && resetAgain === "a" && onReports?.length && onReports.every((one) => SGR_MOUSE.test(one))) {
+      return ctx.insideMultiplexer
+        ? { ...methodUnavailable("Inside a multiplexer a click without a report decides nothing"), response }
+        : interactionResult("sgr-mouse-1006", "SGR click reports only with 1006 set; plain a in every arm", observed)
+    }
     if (!offReports?.length || !onReports?.length || !restoredReports?.length) {
       return { ...methodUnavailable("SGR mouse effect needs click reports followed by plain a in every arm"), response }
     }
@@ -1337,7 +1381,6 @@ export async function sgrMouse1006(ctx: TermProbeSource): Promise<ProbeCallbackR
         response,
       }
     }
-    const expected = "X10 click reports with 1006 reset, SGR with it set, then X10 again; plain a in every arm"
     return onReports.every((report) => SGR_MOUSE.test(report))
       ? interactionResult("sgr-mouse-1006", expected, observed)
       : unsupportedInteraction("sgr-mouse-1006", expected, observed)
@@ -1346,7 +1389,8 @@ export async function sgrMouse1006(ctx: TermProbeSource): Promise<ProbeCallbackR
 
 export async function allMotion1003(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
   const { input, readInput } = ctx
-  const injectMove = input?.injectMove
+  const silent = input?.unreportedMoves?.()
+  const injectMove = silent?.move ?? input?.injectMove
   if (!input || !readInput || !injectMove) {
     return methodUnavailable("All-motion effect needs owned buttonless movement and input readback")
   }
@@ -1389,7 +1433,7 @@ export async function allMotion1003(ctx: TermProbeSource): Promise<ProbeCallback
     const reset = await readMotion(false)
     const set = await readMotion(true)
     const resetAgain = await readMotion(false)
-    const observed = { control, points, y, reset, set, resetAgain }
+    const observed = { control, points, y, reset, set, resetAgain, ...(silent && { unreported: silent.evidence }) }
     const response = JSON.stringify(observed)
     if (!reset || !set || !resetAgain) {
       return {
@@ -1483,6 +1527,9 @@ export function libraryAltScroll1007(ctx: LibProbeSource): ProbeCallbackResult {
   }
   return notTestedResult("The wheel did not show a repeatable switch to up arrows", observed)
 }
+
+const ALT_SCROLL_NOTCHES = 5
+
 export async function altScroll1007(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
   const input = ctx.input
   const readInput = ctx.readInput
@@ -1490,22 +1537,29 @@ export async function altScroll1007(ctx: TermProbeSource): Promise<ProbeCallback
     return skippedDecModeFallback(ctx, 1007, "alt-scroll effect needs owned wheel injection and input readback")
   }
   const untilKey = new RegExp(`^(?:${ALT_SCROLL_OR_SGR.source})*a$`)
-  const wheel = async () =>
+  const wheel = async (notches = 1) =>
     (
-      await readInput(untilKey, 1000, async () => {
-        await input.injectClick(4)
+      await readInput(untilKey, 1000 + (notches - 1) * 250, async () => {
+        for (let notch = 0; notch < notches; notch++) await input.injectClick(4)
         await input.injectKey("a")
       })
     )?.[0]
+  const arms = async (notches?: number) => {
+    const reset = await wheel(notches)
+    ctx.write(ALT_SCROLL_SET)
+    const set = await wheel(notches)
+    ctx.write(ALT_SCROLL_RESET)
+    return { reset, set, again: await wheel(notches) }
+  }
   ctx.write(ALT_SCREEN_SET + ALT_SCROLL_RESET)
   try {
-    const control = await withMouseModes(ctx, wheel)
-    const reset = await wheel()
-    ctx.write(ALT_SCROLL_SET)
-    const set = await wheel()
-    ctx.write(ALT_SCROLL_RESET)
-    const again = await wheel()
-    const observed = { control, reset, set, again }
+    const control = await withMouseModes(ctx, () => wheel())
+    const one = await arms()
+    // One notch may be less than a line, and then it sends nothing whatever the mode says.
+    const quiet = control !== undefined && Object.values(one).every((read) => read === "a")
+    const more = quiet ? { notches: ALT_SCROLL_NOTCHES, ...(await arms(ALT_SCROLL_NOTCHES)) } : one
+    const { reset, set, again } = more
+    const observed = { control, ...more }
     if (!control || !/^(?:\x1b\[<64;\d+;\d+M)+a$/.test(control)) {
       return notTestedResult(
         "The wheel-up control did not reach the pane as mouse reports followed by plain a",
@@ -1656,17 +1710,24 @@ async function urxvtMouse(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
     )
     ctx.write(URXVT_CLICK_SETUP)
     try {
-      const read = await readInput(URXVT_X10_OR_SGR_MOUSE, 1000, () => input.injectClick(1))
-      const report = read?.[0]
+      const clicked = await readInput(URXVT_X10_OR_SGR_MOUSE, 1000, () => input.injectClick(1))
+      const report = clicked?.[0]
+      const expected =
+        "OS XTEST click report under 1015 as CSI btn;x;yM without < and with the 32 button offset, after a successful 1000+1006 delivery control"
       if (!report) {
+        // The same click once more with a key behind it: the key alone says the click went unreported, not lost.
+        const again = ctx.insideMultiplexer ? undefined : await clickThenKey(input, readInput)
+        const read = again?.[0]
+        if (read === "a") {
+          const observed = { mode: "1015", control, report: null, read }
+          return unsupportedInteraction("urxvt-mouse:1", expected, observed, after(URXVT_CLICK_SETUP, again))
+        }
         throw new Error(
           "XTEST 1015 urxvt-mouse click did not reach the app after a successful 1000+1006 delivery control",
         )
       }
       const observed = { mode: "1015", control, report }
-      const expected =
-        "OS XTEST click report under 1015 as CSI btn;x;yM without < and with the 32 button offset, after a successful 1000+1006 delivery control"
-      const decided = after(URXVT_CLICK_SETUP, read)
+      const decided = after(URXVT_CLICK_SETUP, clicked)
       if (isUrxvtMouse(report)) {
         return interactionResult("urxvt-mouse:1", expected, observed, decided)
       }
@@ -1866,6 +1927,9 @@ async function xtestClick(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
   })
 }
 
+/** More than this many notches without a report is a wheel that isn't reported. */
+const WHEEL_NOTCHES = 12
+
 async function xtestWheel(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
   const input = ctx.input
   const readInput = ctx.readInput
@@ -1877,7 +1941,13 @@ async function xtestWheel(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
       SGR_MOUSE,
       "XTEST delivery control failed: click under 1000+1006 did not reach the app",
     )
-    const report = (await readInput(SGR_MOUSE, 1000, () => input.injectClick(4)))?.[0]
+    // One notch may be less than a line: VS Code's terminal adds small steps up and reports once they make one.
+    let report: string | undefined
+    let notches = 0
+    while (!report && notches < WHEEL_NOTCHES) {
+      notches++
+      report = (await readInput(SGR_MOUSE, notches === 1 ? 1000 : 250, () => input.injectClick(4)))?.[0]
+    }
     if (!report) {
       throw new Error("XTEST wheel did not reach the app after a successful 1000+1006 delivery control")
     }
@@ -1886,6 +1956,7 @@ async function xtestWheel(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
       mode: "1000+1006",
       control,
       report,
+      ...(notches > 1 && { notches }),
     }
     return /^\x1b\[<64;\d+;\d+M$/.test(report)
       ? interactionResult("xtest-wheel:4", expected, observed)

@@ -5,12 +5,14 @@
  * @consumer The held-viewport arm of scrollback.alt-screen, as the collector runs it on a picture route.
  * @testonly none
  */
-import { expect, test } from "vitest"
+import { expect, test, vi } from "vitest"
 import {
   ALACRITTY_0_17_VIEWPORT_ROUTE,
+  HOSTED_PAGE_ROUTES,
   WINDOWS_CONHOST_VIEWPORT_ROUTE,
   LINUX_KITTY_HOLD_ROUTE,
   LINUX_WEZTERM_HOLD_ROUTE,
+  heldAccumulate,
   heldAltScreen,
   heldEraseScrollback,
   heldOsc720,
@@ -281,6 +283,48 @@ test("a Page Up heard as program input returns to the bottom before any held pic
   expect(result.note).toContain("Page Up reached the program")
 })
 
+/** Cursor lays a hint over the view the first time a key scrolls it, and takes it away after ten seconds. */
+test.each([
+  ["cursor", 1, "supported", 2],
+  ["cursor", 9, "probe-todo", 2],
+  ["vscode", 1, "probe-todo", 1],
+] as const)("a hint over %s's view for %i presses ends %s after %i presses", async (app, hints, status, presses) => {
+  vi.useFakeTimers()
+  try {
+    const { source } = terminal("separate")
+    const read = source.readHeldViewport!
+    let pressed = 0
+    source.viewportScroll = {
+      route: HOSTED_PAGE_ROUTES[app],
+      press: async () => {
+        pressed += 1
+      },
+      adoptHold: () => {},
+      returnToBottom: async () => "bottom-pressed",
+    }
+    source.readHeldViewport = async (hold, label, bottom) =>
+      pressed > hints
+        ? read("top", label)
+        : {
+            status: "unavailable",
+            reason: "no-unique-shift",
+            detail: "covered",
+            restored: "bottom-pressed",
+            frames: [bottom!],
+          }
+    const ended = heldAccumulate(source, heldViewportReader(source)!)
+    await vi.advanceTimersByTimeAsync(10_900)
+    expect(pressed).toBe(1)
+    await vi.advanceTimersByTimeAsync(200)
+    const result = await ended
+    expect(result.tests?.[0]?.status).toBe(status)
+    expect(pressed).toBe(presses)
+    if (app === "cursor" && status === "probe-todo") expect(result.note).toContain("read twice")
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
 /** Every sha256 the assertion cites has to be a frame of the observation, or run-parser rejects the whole run. */
 function citations(result: Awaited<ReturnType<typeof heldAltScreen>>) {
   const observed = result.assertions?.[0]?.observed ?? ""
@@ -297,10 +341,45 @@ async function run(mode: Mode) {
   return { result, model }
 }
 
-test.each(["scrolls", "ignored", "moving", "no control", "failed restore", "wrong bottom"] as const)(
-  "OSC 720 needs two unchanged views and a working Page Up on the same lines (%s)",
+test.each([
+  "scrolls",
+  "ignored",
+  "moving",
+  "no control",
+  "failed restore",
+  "wrong bottom",
+  "late",
+  "late at the control",
+  "question returns the view",
+] as const)(
+  "OSC 720 needs an answer, two unchanged views and a working Page Up on the same lines (%s)",
   async (mode) => {
-    const { source, writes } = terminal("separate", mode)
+    const slow = mode.startsWith("late") || mode === "question returns the view"
+    const { source, writes } = terminal("separate", slow ? "ignored" : (mode as "scrolls"))
+    const { readHeldViewport } = source
+    let held = false
+    source.viewportScroll = {
+      route: source.viewportScroll!.route,
+      press: async () => {
+        held = true
+      },
+      adoptHold: () => {},
+      returnToBottom: async () => {
+        held = false
+        return "bottom-pressed"
+      },
+    }
+    source.queryCursorPosition = async () => {
+      if (!writes.includes("\x1b]720;3\x07")) return { row: 1, col: 1 }
+      if (mode === (held ? "late at the control" : "late")) return null
+      if (mode === "question returns the view") held = false
+      return { row: 1, col: 1 }
+    }
+    source.readHeldViewport = async (hold, label, bottom) => {
+      const reading = await readHeldViewport!(held ? "pageUp" : hold, label, bottom)
+      held = false
+      return reading
+    }
     const reader = heldViewportReader(source)!
     const result = await heldOsc720(source, reader)
     expect(writes).toContain("\x1b]720;3\x07")
