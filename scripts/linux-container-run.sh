@@ -1466,7 +1466,7 @@ if [[ "${1:-}" == "--inside" ]]; then
   chmod 600 /out/session-bus.json
 
   # xterm's default paste (Shift+Insert) reads X11 PRIMARY, not CLIPBOARD (#32164, @cto a4ec8fe2), so an
-  # xterm run also owns a PRIMARY baseline; every other target owns CLIPBOARD alone. The route is believed
+  # xterm run also owns a PRIMARY baseline. The route is believed
   # only while nothing rebinds it: the launch must carry no translation or selectToClipboard resource, and
   # the display, environment and private HOME no resource database. Refused, never recorded and continued.
   primary_receipt=null
@@ -1487,6 +1487,11 @@ if [[ "${1:-}" == "--inside" ]]; then
     for file in "$HOME/.Xdefaults" "$HOME/.Xresources" "$HOME/.Xdefaults-$(uname -n)"; do
       [[ ! -e "$file" ]] || { echo "Private HOME carries an X resource file: $file" >&2; exit 2; }
     done
+  fi
+  # Ghostty copies a line selection to PRIMARY. Only measure it on our private display (#34529).
+  if [[ "$target_id" == xterm || ( "$target_id" == ghostty && "$target_version" == 1.4.0 &&
+        "$TERMINFO_CLIPBOARD_PROFILE" == default && -z "${TERMINFO_MUX_KIND:-}" &&
+        ( "$selected_ids" == null || "$selected_ids" =~ \"extensions\.osc133-[abcp]\" ) ) ]]; then
     primary_path="$HOME/primary-baseline.txt"
     printf 'terminfo-owned-primary-%s' "$TERMINFO_RUN_ID" > "$primary_path"
     chmod 600 "$primary_path"

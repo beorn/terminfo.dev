@@ -74,6 +74,7 @@ import {
   type TTYTraceScope,
 } from "../tty.ts"
 import type { ClipboardTraceEvent, ClipboardAdapter } from "../linux-clipboard.ts"
+import { readGhosttyMarks } from "../ghostty-shell-marks.ts"
 import { createNotificationObserver, sendTerminalSideControl } from "../linux-notification.ts"
 import { qualifyNotificationDefaults, qualifyOuterTerminalRecord } from "../notification-defaults.ts"
 import { createCallLog, readCallLog, withCallLog } from "viprobe"
@@ -1879,6 +1880,27 @@ async function runProbeBatchInRun(
       if (captureGeometry) probeSource.captureGeometry = captureGeometry
       if (captureGeometryRefusal) probeSource.captureGeometryRefusal = captureGeometryRefusal
       if (captureGeometryRefusal) probeSource.capture = undefined
+    }
+    const primaryWindow = clipboard?.primaryWindow
+    const primary = clipboard?.withPrimaryFixture
+    if (
+      isDirectLinuxApp &&
+      options.subject?.id === "ghostty" && options.subject.version === "1.4.0" &&
+      !options.ownedTerminal?.muxAttachmentProof &&
+      clipboard?.profile === "default" && verify && primary && primaryWindow &&
+      primaryWindow.runId === options.captureRunId &&
+      /^extensions\.osc133-[abcp]$/.test(probe.id)
+    ) {
+      probeSource.readAppSemanticState = async (featureId, write) => {
+        appSemanticRead = true
+        let reading: Awaited<ReturnType<typeof readGhosttyMarks>> | undefined
+        await primary(async (fixture) => {
+          reading = await readGhosttyMarks(featureId, primaryWindow, probeSource, write, fixture, verify)
+          return { pass: reading.status === "measured" }
+        }, (event) => clipboardEvents.push(event), verify)
+        if (!reading) throw new Error("No Ghostty PRIMARY selection reading")
+        return reading
+      }
     }
     probeSource.refuseLaterCaptures = (reason) => {
       captureGeometryRefusal = reason
