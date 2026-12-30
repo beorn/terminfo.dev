@@ -1071,8 +1071,14 @@ case "mouse":
                 "refusing the move")
         }
         requireTopmost(point, pid, target, "move")
-        postMouse(dragged ? .leftMouseDragged : .mouseMoved, at: point)
-        Thread.sleep(forTimeInterval: postSettleSeconds)
+        // iTerm2 watches for moves only from a moment after a program has asked for them, so one jump is lost
+        // (run 52802384540). A plain move therefore ends in small steps, as a hand's does.
+        let aside: CGFloat = point.x > owned.frame.midX ? -1 : 1
+        let steps: [CGFloat] = dragged ? [0] : [12, 8, 4, 0]
+        for step in steps {
+            postMouse(dragged ? .leftMouseDragged : .mouseMoved, at: CGPoint(x: point.x + aside * step, y: point.y))
+            Thread.sleep(forTimeInterval: step == 0 ? postSettleSeconds : 0.1)
+        }
         out("posted=\(dragged ? "dragged" : "move") \(owned.proof) point=\(x),\(y)")
     case "drag":
         let numbers = arguments.dropFirst(5).compactMap { Double($0) }
