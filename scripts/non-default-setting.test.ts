@@ -224,6 +224,14 @@ describe("second profile wording", () => {
     expect(hiddenScrollbarNote(ghostty, "erase.screen.all")).toBeUndefined()
   })
 
+  it("names Kitty's two theme files in words (#34529)", () => {
+    const id = "modes.color-scheme-reporting"
+    const value = "dark-theme.auto.conf and light-theme.auto.conf"
+    const files = { setting: "theme files", value, default: "off" as const, features: [id] }
+    expect(nonDefaultSettingQualifier(files, id)).toBe("only with a dark and a light theme file saved")
+    expect(nonDefaultSettingQualifier(files, "sgr.bold")).toBeUndefined()
+  })
+
   it("says that the classic Windows console was measured with the animation effects on (#34529)", () => {
     const conhost = { kind: "term", id: "conhost", version: "10.0.26100.34029" }
     expect(animationEffectsNote(conhost, "sgr.blink", "supported")).toBe(
