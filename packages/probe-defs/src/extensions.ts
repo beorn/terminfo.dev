@@ -2829,9 +2829,15 @@ function osc94ProgressResult(readings: Osc94Readings, controlsPassed: boolean): 
  * no progress bar in the attached terminal — the picture of the outer window said nothing about the pane's own state.
  */
 export async function measureMuxOsc94Progress(
-  write: (text: string) => void,
-  readProgress: () => Promise<Osc94Reading>,
+  ctx: Pick<TermProbeSource, "write" | "queryCursorPosition">,
+  readField: () => Promise<Osc94Reading>,
 ): Promise<ProbeCallbackResult> {
+  // The field is read from outside the pane. Only a reply from the pane says it has handled what was written before.
+  let answeredEachTime = true
+  const readProgress = async () => {
+    if (!(await ctx.queryCursorPosition())) answeredEachTime = false
+    return readField()
+  }
   const before = await readProgress()
   // Both controls must change this reader, including when the incoming value is already 37.
   const firstValue = before?.state === 1 && before.value === 37 ? 73 : 37
@@ -2840,7 +2846,7 @@ export async function measureMuxOsc94Progress(
   const feed = (state: number, value: number | null = null) => {
     const sequence = `\x1b]9;4;${state}${value === null ? "" : `;${value}`}\x07`
     writes.push(sequence)
-    write(sequence)
+    ctx.write(sequence)
   }
   let control: Osc94Reading = null
   let secondControl: Osc94Reading = null
@@ -2883,10 +2889,10 @@ export async function measureMuxOsc94Progress(
     }
   }
   if (failed) throw primaryError
-  return osc94ProgressResult(
-    { before, control, secondControl, indeterminate, cleared, restored, writes },
-    controlsPassed,
-  )
+  const readings = { before, control, secondControl, indeterminate, cleared, restored, writes }
+  if (!answeredEachTime)
+    return notTestedResult("a cursor-position reply before each reading of the pane's progress", readings)
+  return osc94ProgressResult(readings, controlsPassed)
 }
 
 /** Original whole-window recipes: qualify capture sensitivity before progress/flash no-change. */
@@ -4531,10 +4537,11 @@ async function colorStackTermProbe(
     const popped = answer
     const pushFixture = await fixture([colors.a, colors.b], colors.c)
     if ("pass" in pushFixture) return pushFixture
-    return decidedOn(
-      operation === "push" ? { sent: colorPush, read: answer } : { sent: colorPop, read: popped },
-      colorStackResult(operation, before, colors, popFixture, pushFixture),
-    )
+    const deciding = operation === "push" ? { sent: colorPush, read: answer } : { sent: colorPop, read: popped }
+    const result = colorStackResult(operation, before, colors, popFixture, pushFixture)
+    // #44175 row 3: a saved colour that returns in a passed-on reply was put back by the terminal around.
+    const passedOn = result.pass && passedOnReply(ctx, deciding.read)
+    return passedOn || decidedOn(deciding, result)
   } finally {
     try {
       if (pushed) ctx.write(colorPop)
@@ -6961,6 +6968,8 @@ async function liveClipboardProbe(
       const outcome = settled.outcome
       answer = outcome
       if (osc52Frame(outcome)) {
+        const passedOn = passedOnReply(ctx, outcome)
+        if (passedOn) return passedOn
         const result = clipboardQueryResult(outcome, nonce, settled)
         if (result.observation && muxContextNote) {
           result.observation = {
@@ -7037,6 +7046,9 @@ async function liveClipboardProbe(
     }
     const outcome = settled.outcome
     answer = outcome
+    // Zellij and herdr have no path of their own above, so the rule for a reply they hand on stands here as well.
+    const passedOn = passedOnReply(ctx, outcome)
+    if (passedOn) return passedOn
     // @cto 2026-11-13 & #33200 (@cto 87076838): the control answered, and a DA1-fenced silence proves the terminal
     // processed the OSC 52 query without replying. A raw timeout without a DA1 fence cannot establish silence and
     // stays probe-todo. What a fenced silence MEANS depends on the configuration the run measured (@dev/16 peer 18:43:
@@ -8747,8 +8759,10 @@ const extensionDefinitions: ProbeDefinition[] = [
           const raw = ctx.feedCapture(GRAPHICS_QUERY)
           return graphicsQueryOutcomeResult(rawQueryOutcome(raw, GRAPHICS_QUERY_REPLY.exec(raw)))
         },
-        async (ctx) =>
-          graphicsQueryOutcomeResult(await ctx.queryWithSentinelOutcome(GRAPHICS_QUERY, GRAPHICS_QUERY_REPLY)),
+        async (ctx) => {
+          const reply = await ctx.queryWithSentinelOutcome(GRAPHICS_QUERY, GRAPHICS_QUERY_REPLY)
+          return passedOnReply(ctx, reply) ?? graphicsQueryOutcomeResult(reply)
+        },
         "query_reply",
       ),
     ),
@@ -11185,7 +11199,7 @@ const extensionDefinitions: ProbeDefinition[] = [
       // terminal apps keep the pixel capture.
       (ctx) =>
         ctx.readMuxProgress
-          ? measureMuxOsc94Progress((text) => ctx.write(text), ctx.readMuxProgress)
+          ? measureMuxOsc94Progress(ctx, ctx.readMuxProgress)
           : wholeWindowOscAppCapture(ctx, "progress"),
       null,
     ),
@@ -11731,8 +11745,10 @@ const extensionDefinitions: ProbeDefinition[] = [
       probe(
         "extensions.osc21-kitty-color",
         kittyForegroundSetAndAsk,
-        async (ctx) =>
-          kittyForegroundOutcomeResult(await ctx.queryWithSentinelOutcome(OSC21_FOREGROUND_QUERY, OSC21_REPLY)),
+        async (ctx) => {
+          const reply = await ctx.queryWithSentinelOutcome(OSC21_FOREGROUND_QUERY, OSC21_REPLY)
+          return passedOnReply(ctx, reply) ?? kittyForegroundOutcomeResult(reply)
+        },
         "query_reply",
       ),
     ),
@@ -11897,6 +11913,8 @@ const extensionDefinitions: ProbeDefinition[] = [
         },
         async (ctx) => {
           const reply = await ctx.queryWithSentinelOutcome(SIXEL_GEOMETRY_QUERY, SIXEL_GEOMETRY_REPLY, 1000)
+          const passedOn = passedOnReply(ctx, reply)
+          if (passedOn) return passedOn
           const frame = replyFrame(reply)
           const da1 =
             frame && SIXEL_GEOMETRY_REFUSED.test(frame)
