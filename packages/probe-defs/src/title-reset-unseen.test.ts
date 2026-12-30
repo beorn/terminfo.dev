@@ -91,6 +91,13 @@ test("extensions.osc2-title: Supported stays when only our reset is missing, and
   expect(result.note).toContain("Owned title restoration mismatch")
 })
 
+test("extensions.osc2-title: a title that stops after the first control costs one wait, not a second for our reset", async () => {
+  const { result, restored, tookMs } = await grade("extensions.osc2-title", { readerStopsAfter: 1 })
+  expect(result.criterionBranch).toBe("app-title-control")
+  expect(restored).not.toBe(BEFORE)
+  expect(tookMs).toBeLessThanOrEqual(2_000)
+})
+
 test("extensions.osc2-title: a terminal that shows no title at all costs one wait, not one per title", async () => {
   const { result, tookMs } = await grade("extensions.osc2-title", { ignores: /./ })
   expect(result.criterionBranch).toBe("app-title-control")
