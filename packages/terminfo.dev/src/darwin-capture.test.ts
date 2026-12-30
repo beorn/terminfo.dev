@@ -6,9 +6,10 @@
  * @consumer createDarwinCapture through serve.ts for a hosted Mac run (extensions.reflow, #34529)
  * @testonly none
  */
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { OTHER_WINDOW_OPENED } from "@terminfo/probe-defs"
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 import { createDarwinCapture } from "./darwin-capture.ts"
 
@@ -20,6 +21,8 @@ let photographed: string[] = []
 let duringPicture = () => {}
 let directory = ""
 let refusesImage = false
+/** A second window of the same program. */
+let second: { id: number; width: number; height: number; onscreen: boolean } | undefined
 
 const { finishCapture } = vi.hoisted(() => ({
   finishCapture: vi.fn(async ({ trace }: { trace: unknown }) => ({ trace })),
@@ -47,7 +50,14 @@ vi.mock("./capture-core.ts", async (original) => ({
     }
     const { id, ownerPid, ...bounds } = onScreen
     const row = { id, ownerPid, layer: 0, bounds, alpha: 1, onscreen: true, namePresent: true, name: "run" }
-    return Buffer.from(JSON.stringify({ rows: [row], innerMs: 1 }))
+    const other = second && {
+      ...row,
+      id: second.id,
+      bounds: { x: 382, y: 256, width: second.width, height: second.height },
+      onscreen: second.onscreen,
+      name: null,
+    }
+    return Buffer.from(JSON.stringify({ rows: other ? [row, other] : [row], innerMs: 1 }))
   },
   convertCapture: async () => ({
     png: Buffer.from("png"),
@@ -58,6 +68,7 @@ vi.mock("./capture-core.ts", async (original) => ({
 
 beforeEach(() => {
   refusesImage = false
+  second = undefined
   onScreen = own
   photographed = []
   duringPicture = () => {}
@@ -124,4 +135,30 @@ describe.each([
     expect(photographed).toEqual(["791"])
     expect(finishCapture).not.toHaveBeenCalled()
   })
+})
+
+/** cmux, Mac run 52832574210: a clipboard query, and a second window of its own, 260 by 224. */
+test.each(["unique", "largest"] as const)(
+  "keeps a picture of a window the program opened since the start, chosen by %s",
+  async (windowSelection) => {
+    second = { id: 44, width: 260, height: 224, onscreen: false }
+    const capture = await createDarwinCapture(directory, { appPid: 41, windowSelection, onRetained: () => {} })
+    const alone = () =>
+      capture.captureRaw({ featureId: "extensions.osc52-read", role: "target", label: "fixture", noOtherWindow: true })
+    expect((await alone()).result).toMatchObject({ trace: { window: { id: 791 } } })
+    second.onscreen = true
+    photographed = []
+    await expect(alone()).rejects.toThrow(`${OTHER_WINDOW_OPENED} (260x224, title null, picture other-window-44.png)`)
+    expect(photographed).toEqual(["44"])
+    expect(readFileSync(join(directory, "other-window-44.png"), "utf8")).toBe("png")
+    if (windowSelection === "largest") await expect(picture(capture)).resolves.toBeDefined()
+  },
+)
+
+test("a second window that was there from the start is no question", async () => {
+  second = { id: 44, width: 260, height: 224, onscreen: true }
+  const capture = await install()
+  await expect(
+    capture.captureRaw({ featureId: "extensions.osc52-read", role: "target", label: "fixture", noOtherWindow: true }),
+  ).resolves.toBeDefined()
 })

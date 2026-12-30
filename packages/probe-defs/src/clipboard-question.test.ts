@@ -9,12 +9,13 @@ import { createHash } from "node:crypto"
 import { expect, test } from "vitest"
 import { parseObservationFrames } from "../../run-parser/src/observations.ts"
 import { ALL_PROBES } from "./index.ts"
+import { OTHER_WINDOW_OPENED } from "./types.ts"
 import type { CaptureRequest, ObservationFrame, TermProbeSource } from "./types.ts"
 
 const digest = (seed: string) => `sha256:${createHash("sha256").update(seed).digest("hex")}`
 const DA1 = "\x1b[?62;22c"
 
-type Answer = "silent" | "question in the window" | "question in its own window" | "text"
+type Answer = "silent" | "question in the window" | "question in its own window" | "lost window" | "text"
 
 function app(answer: Answer, more: Partial<TermProbeSource> = {}, fixture: object = {}) {
   let clipboard = "baseline"
@@ -22,7 +23,10 @@ function app(answer: Answer, more: Partial<TermProbeSource> = {}, fixture: objec
   let taken = 0
   const writes: string[] = []
   const capture = async (request: CaptureRequest): Promise<ObservationFrame> => {
-    if (asked && answer === "question in its own window") throw new Error("found 2 candidates")
+    if (asked && answer === "question in its own window" && request.noOtherWindow) {
+      throw new Error(`${OTHER_WINDOW_OPENED} (260x224, title null, picture other-window-44.png)`)
+    }
+    if (asked && answer === "lost window") throw new Error("identity or bounds changed")
     taken += 1
     const shown = digest(asked && answer === "question in the window" ? "a question" : "an empty screen")
     return {
@@ -108,8 +112,12 @@ test("a question inside the window leaves the row open, with a picture", async (
   expect(result.observation?.screenshotRef).toBeTruthy()
 })
 
-test("a question in a window of its own ends the row by name", async () => {
-  await expect(app("question in its own window").read()).rejects.toThrow("found 2 candidates")
+test("a question in a window of its own leaves the row open and names the picture of it", async () => {
+  const result = await app("question in its own window").read()
+  expect(result.tests?.[0]).toMatchObject({ status: "probe-todo" })
+  expect(result.tests?.[0]?.reason).toContain("other-window-44.png")
+  expect(result.observation).toBeUndefined()
+  await expect(app("lost window").read()).rejects.toThrow("identity or bounds changed")
 })
 
 test("an answer with the text is Supported and needs no second look", async () => {
