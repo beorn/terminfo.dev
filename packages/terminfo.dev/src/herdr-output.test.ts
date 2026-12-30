@@ -80,6 +80,36 @@ test("one preserved and one cleared 633 target stay open", async () => {
   expect(gradeAppSemanticState(result).observation).toBeUndefined()
 })
 
+test("unsettled text during either target read is not a cleared line", async () => {
+  const p = pane("633;C")
+  let changed = false
+  const result = await readHerdrOutput({
+    ...p,
+    featureId: "extensions.osc633-c",
+    async visible() {
+      const text = await p.visible()
+      if (p.sizes.length % 8 !== 7) return text
+      changed = !changed
+      return changed ? text + "still changing" : text
+    },
+  })
+  expect(result.status).toBe("unavailable")
+  expect(p.sizes.at(-1)).toBe(1200)
+})
+
+test("a cleared 133 C target cannot get a No from a second copy of itself", async () => {
+  const p = pane()
+  const result = await readHerdrOutput({
+    ...p,
+    featureId: "extensions.osc133-c",
+    write(bytes) {
+      p.write(p.sizes.length % 8 === 6 ? bytes.replace("133;B\x07\x1b]133;C", "133;B\x07\x1b]7999;C") : bytes)
+    },
+  })
+  expect(result.status).toBe("unavailable")
+  expect(p.sizes.at(-1)).toBe(1200)
+})
+
 test("a refusal after the resize still restores the original window", async () => {
   const p = pane()
   await expect(
