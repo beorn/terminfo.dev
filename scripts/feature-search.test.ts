@@ -37,6 +37,12 @@ test("feature names and common control spellings lead to their own pages", async
     queries.set(feature.name, route)
   }
   expect(queries.size).toBe(268)
+  const lookup = `Look up ${queries.size} features`
+  expect(readFileSync(resolve("docs/index.md"), "utf8")).toContain(lookup)
+  expect(readFileSync(resolve("docs/.vitepress/config.ts"), "utf8").match(/Look up \d+ features/g)).toEqual([
+    lookup,
+    lookup,
+  ])
   expect(queries.get("Full reset (RIS)")).toBe("/reset/ris-full-reset")
   expect(queries.has("Backend reset() method")).toBe(false)
   expect(readFileSync(resolve("docs/public/_redirects"), "utf8")).toMatch(

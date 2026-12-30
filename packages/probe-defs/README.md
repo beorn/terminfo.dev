@@ -6,6 +6,8 @@ and the records shared by collectors and readers. Start with the
 [the result guide](../../docs/how-it-works/how-to-read-a-result.md) to interpret a
 published cell.
 
+Probe what the terminal or library does on its own. Test behavior specific to our tools in those tools.
+
 A feature's callback and its row in [the feature catalogue](../../content/features.json)
 own the grading rule. The row's `probe` field describes the stimulus and the evidence
 that decides it. Change the callback and that criterion together. The catalogue's
