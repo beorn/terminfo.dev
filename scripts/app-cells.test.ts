@@ -2,7 +2,8 @@
  * @failure  Two contexts' cells for a row join although the app version, the row's catalogue entry hash or the
  *           row's defining probe-defs file differs; a refused row merges a grade from the other context or does
  *           not name why it was refused; two contexts that both recorded nothing join on the shared absence;
- *           two disagreeing decided grades read decided; an older result fills in although a newer joined run of
+ *           two disagreeing decided grades read decided; a row left open stays open beside a newer run's answer, or takes
+ *           an older one, a withdrawn one or one of two that disagree (#34529); an older result fills in although a newer joined run of
  *           the same app version tried the row and got probe-invalid (#45630); a reopened cell is decided by a
  *           context that never had the ruling; or the site's primary, and so a refused row's grade, depends on run
  *           arrival order.
@@ -225,6 +226,51 @@ describe("joinContextCells", () => {
     )
     expect(joined.cells["sgr.blink"]).toMatchObject({ status: "probe-todo", from: [] })
     expect(joined.counts["probe-todo"]).toBe(1)
+  })
+
+  describe("a row left open takes a newer answer from a newer test (#34529)", () => {
+    const row = "extensions.osc133-a"
+    const NEWER = "2026-12-30T00:00:00.000Z"
+    const answer = (over: Partial<ContextCellFacts> = {}) =>
+      cell("unsupported", { entryHash: "entry-2", sourceRevision: REV_B, measuredAt: NEWER, runId: "today", ...over })
+    const joinedWith = (own: ContextCellFacts, ...others: ContextCellFacts[]) =>
+      joinContextCells(
+        context("primary", { [row]: own }),
+        others.map((one, i) => context(`other-${i}`, { [row]: one })),
+        [row],
+        changedFile,
+      )
+
+    it.each(["probe-todo", "probe-invalid"] as const)("fills %s, names the run and counts it once", (open) => {
+      const joined = joinedWith(cell(open), answer())
+      expect(joined.cells[row]).toMatchObject({ status: "unsupported", from: [{ runId: "today" }], refused: [] })
+      expect(joined.contexts).toEqual(["primary", "other-0"])
+      expect(joined.counts.unsupported).toBe(1)
+    })
+
+    it("fills a row a ruling reopened, but not from a run whose own answer was withdrawn", () => {
+      const withdrawn = cell("probe-todo", { reopened: true })
+      expect(joinedWith(withdrawn, answer()).cells[row]?.status).toBe("unsupported")
+      expect(joinedWith(withdrawn, answer({ reopened: true })).cells[row]?.status).toBe("probe-todo")
+    })
+
+    it("never touches a row somebody answered", () => {
+      const joined = joinedWith(cell("supported", { runId: "own" }), answer())
+      expect(joined.cells[row]).toMatchObject({ status: "supported", from: [{ runId: "own" }] })
+      expect(joined.cells[row]?.refused).toHaveLength(1)
+    })
+
+    it.each([
+      ["an older answer", [answer({ measuredAt: "2026-11-01T00:00:00.000Z" })]],
+      ["another app version", [answer({ version: "1.1.0" })]],
+      ["a run that recorded no version", [answer({ version: null })]],
+      ["a run that recorded no catalogue entry", [answer({ entryHash: null })]],
+      ["a run that recorded no source revision", [answer({ sourceRevision: null })]],
+      ["two newer answers that disagree", [answer(), answer({ status: "supported", runId: "too" })]],
+      ["a newer run that decided nothing", [answer({ status: "probe-todo" })]],
+    ])("stays open beside %s", (_name, others) => {
+      expect(joinedWith(cell("probe-todo"), ...others).cells[row]).toMatchObject({ status: "probe-todo", from: [] })
+    })
   })
 
   it("never joins two contexts that both recorded no catalogue entry hash", () => {

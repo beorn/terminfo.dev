@@ -27,14 +27,20 @@
  * composes a context (`keepsDecidedAgainstOpen`, `keptDecidedCell`, `tightenedSupersedes`); this file holds the join
  * across contexts described next, and rule (b) below is the same "newer evidence against wins" idea across contexts.
  *
+ * A GAP TAKES A NEWER ANSWER (#34529, @cpo/term 2026-12-30). A run started a little differently, with its log on or in
+ * another outer terminal, is a context of its own, and its test is often newer than the primary's: 47 answers of one
+ * day never reached a page. So where the joined cells leave a row open, a decided cell that failed only test 2 or 3
+ * fills it when it is newer than every one of them. That is outcome 3 above, across contexts. A row somebody answered
+ * is never touched, a conflict stays open, and two newer answers that disagree fill nothing.
+ *
  * Inside a joined row: each context already holds its newest observation (the projection's rule, where
  * could-not-measure never replaces decided). Across contexts, one decided grade wins over the others'
  * could-not-measure, unless a NEWER joined run of the same app version tried the row and got probe-invalid: then the
  * older result does not fill the newer run's gap, and the row stays To do (#45630, @cto a6fa0f80). Two different
  * decided grades that still stand read open `probe-conflict` and name both contexts (@cpo/term
  * 62555b47, replacing the decided `differs-by-context`); when no joined context decided, Conflicting outranks
- * Invalid outranks To do, and the cell names where the error was seen. A cell a ruling reopened stays To do —
- * no other context may decide it.
+ * Invalid outranks To do, and the cell names where the error was seen. A cell a ruling reopened stays To do until a
+ * newer run with a newer test answers it.
  *
  * Counts stay per app and probe: a context that joins adds evidence, never a cell.
  */
@@ -228,21 +234,30 @@ function joinedCells(
   others: readonly ContextFacts[],
   featureId: string,
   definition: DefinitionCheck,
-): { joined: NamedCell[]; refused: JoinRefusal[] } {
+): { joined: NamedCell[]; newer: NamedCell[]; refused: JoinRefusal[] } {
   const facts = primary.cells[featureId]
-  if (!facts) return { joined: [], refused: [] }
+  if (!facts) return { joined: [], newer: [], refused: [] }
   const anchor: NamedCell = { context: primary.key, ...facts }
   const joined: NamedCell[] = [anchor]
   const refused: JoinRefusal[] = []
+  const otherTest: NamedCell[] = []
   for (const other of others) {
     const cell = other.cells[featureId]
     if (!cell) continue
     const named: NamedCell = { context: other.key, ...cell }
     const reason = joinRefusal(anchor, named, featureId, definition)
     if (reason === null) joined.push(named)
-    else refused.push({ context: other.key, runId: cell.runId, reason })
+    else {
+      refused.push({ context: other.key, runId: cell.runId, reason })
+      const recorded = named.version !== null && named.entryHash !== null && named.sourceRevision !== null
+      if (recorded && named.version === anchor.version) otherTest.push(named)
+    }
   }
-  return { joined, refused }
+  const last = Math.max(...joined.map((cell) => Date.parse(cell.measuredAt)))
+  const newer = otherTest.filter(
+    (cell) => isDecided(cell.status) && !cell.reopened && Date.parse(cell.measuredAt) > last,
+  )
+  return { joined, newer, refused }
 }
 
 const source = (cell: NamedCell): JoinedCellSource => ({
@@ -302,10 +317,19 @@ export function joinContextCells(
   const cells: Record<string, JoinedCell> = {}
   const contributors = new Set<string>([primary.key])
   for (const featureId of featureIds) {
-    const { joined, refused } = joinedCells(primary, others, featureId, definition)
+    const { joined, newer, refused } = joinedCells(primary, others, featureId, definition)
     const [anchor] = joined
-    cells[featureId] = { ...mergedCell(joined), ...(anchor && { primary: source(anchor) }), refused }
+    const own = mergedCell(joined)
+    const filled = own.status === "probe-todo" || own.status === "probe-invalid" ? mergedCell(newer) : own
+    const merged = isDecided(filled.status) ? filled : own
+    const answered = new Set(merged === own ? [] : merged.from.map((grade) => grade.context))
+    cells[featureId] = {
+      ...merged,
+      ...(anchor && { primary: source(anchor) }),
+      refused: refused.filter((one) => !answered.has(one.context)),
+    }
     for (const entry of joined) contributors.add(entry.context)
+    for (const context of answered) contributors.add(context)
   }
   for (const featureId of countedIds) {
     const cell = cells[featureId]
