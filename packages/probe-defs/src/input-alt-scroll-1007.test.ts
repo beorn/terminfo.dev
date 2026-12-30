@@ -12,7 +12,7 @@ import { inertLibProbeSource } from "./testing/group-harness.ts"
 import { ADAPTER_SOURCE_AUDITS } from "./helpers.ts"
 import type { HeadlessRuntimeIdentity, TermProbeSource } from "./types.ts"
 
-function libraryWheel(bytes: (string | null)[], switches = true, identity?: HeadlessRuntimeIdentity) {
+function wheelResult(bytes: (string | null)[], switches = true, identity?: HeadlessRuntimeIdentity) {
   const base = inertLibProbeSource()
   const cells = [" ", " "]
   let screen = 0
@@ -38,6 +38,10 @@ function libraryWheel(bytes: (string | null)[], switches = true, identity?: Head
   if (result.observation?.outcome === "supported" || result.observation?.outcome === "unsupported") {
     expect(result.assertions?.[0]?.action).toBe("alt-scroll-1007:4")
   }
+  return result
+}
+function libraryWheel(...args: Parameters<typeof wheelResult>) {
+  const result = wheelResult(...args)
   return result.observation?.outcome ?? result.tests?.[0]?.status
 }
 test("headless xterm leaves wheel fallback to the app only with a proven wheel, alternate screen and reviewed reader", () => {
@@ -59,8 +63,8 @@ test("headless xterm leaves wheel fallback to the app only with a proven wheel, 
   expect(libraryWheel(quiet(), false, identity)).not.toBe("untestable")
   expect(libraryWheel(quiet(), true, { ...identity, adapterSources: [] })).not.toBe("untestable")
 })
-test("libvterm without an alternate screen leaves the wheel test open", () => {
-  const result = libraryWheel(["\x1b[<64;5;3M", null, null, null], false, {
+test("libvterm ships without its alternate screen, so the wheel test has no setup", () => {
+  const result = wheelResult(["\x1b[<64;5;3M", null, null, null], false, {
     kind: "js",
     runtimeFormat: "wasm",
     engineVersion: "0.3.3",
@@ -71,7 +75,10 @@ test("libvterm without an alternate screen leaves the wheel test open", () => {
     integrity: { kind: "registry", lockIntegrity: "fixture" },
     adapterSources: Object.entries(ADAPTER_SOURCE_AUDITS.libvtermR1).map(([path, blobOid]) => ({ path, blobOid })),
   })
-  expect(result).toBeUndefined()
+  expect(result.tests?.[0]).toMatchObject({
+    status: "untestable",
+    reason: expect.stringMatching(/^Untestable \(no setup\): libvterm ships with its alternate screen off/),
+  })
 })
 
 test("a library must accept the wheel and switch screens before its arrow bytes count", () => {
