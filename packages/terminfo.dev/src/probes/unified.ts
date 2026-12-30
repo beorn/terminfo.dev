@@ -744,6 +744,7 @@ async function runProbeBatchInRun(
     captureGeometryRefusal?: string
     input?: InputFixture & {
       resizeWindow?(width: number, height: number, featureId?: string): Promise<{ width: number; height: number }>
+      toggleSideBar?(): Promise<void>
     }
     /** The subject owner's viewport route (34313); only the history rows read it, never the public input fixture. */
     viewportScroll?: ViewportScroll
@@ -1597,6 +1598,7 @@ async function runProbeBatchInRun(
       const unreportedMoves = input.unreportedMoves?.bind(input)
       const focusRoundTrip = input.focusRoundTrip?.bind(input)
       const resizeWindow = input.resizeWindow?.bind(input)
+      const toggleSideBar = input.toggleSideBar?.bind(input)
       // #44175 A (@cto de6e7fa1): a key or click goes through the window system and can overtake what the test wrote
       // just before it. The terminal answers a position question only after it has read everything written before
       // it, so nothing is pressed until that answer is in; with no answer the row has no result. The question goes
@@ -1682,6 +1684,7 @@ async function runProbeBatchInRun(
           resizeWindow: (width: number, height: number) =>
             withTTYOperation(() => resizeWindow(width, height, probe.id), out, verify),
         }),
+        ...(toggleSideBar && { toggleSideBar: () => press(toggleSideBar) }),
       }
     }
     if (

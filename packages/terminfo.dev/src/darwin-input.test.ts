@@ -249,6 +249,22 @@ describe("clicks on a hosted Mac open only after this run proved one (#30723)", 
     expect(mac.reached).not.toContain("press")
   })
 
+  it("aims below macOS's question about local networks in iTerm2, with every click, drag and proof", async () => {
+    const mac = await hosted({ appName: "iterm2", drag: "whole" })
+    const fact = await mac.prove()
+    expect(fact).toContain("a click at 400,400 aimed at cell 58,22 arrived in cell 58,22")
+    expect(fact).toContain(
+      "drags proved: a press at 400,400 aimed at cell 58,22 arrived in cell 58,22; its release at 450,400",
+    )
+    await mac.input.injectClick(1)
+    await mac.input.injectDrag!(1)
+    // Point 400,300 of that window was 391,288 of the screen, so the question covers this part of the window.
+    const points = mac.reached.flatMap((verb) => /^move:(\d+),(\d+)$/.exec(verb) ?? [])
+    const under = ([, x, y]: RegExpExecArray) => +x! > 391 && +x! < 651 && +y! > 130 && +y! < 364
+    expect(mac.reached.map((verb) => /^move:(\d+),(\d+)$/.exec(verb)).filter((move) => move && under(move))).toEqual([])
+    expect(points.length).toBeGreaterThan(8)
+  })
+
   it.each([
     ["lands two rows below its target", { drawnAt: { x: 1, y: -6 } }, /aimed at cell 58,16 arrived in cell 58,19/u],
     ["never arrives", { deaf: true }, /came back as nothing/u],
@@ -358,7 +374,7 @@ describe("window size and window switching on a hosted Mac (#34529, @cto 1fefd87
   afterEach(() => rmSync(join(folder, "calls"), { force: true }))
 
   /** A stand-in for the built helper: `resize` and `away` are the shell lines given, every other call answers. */
-  const helped = async (lines: { resize?: string; away?: string }) => {
+  const helped = async (lines: { resize?: string; away?: string }, appName = "iTerm2") => {
     const helperPath = join(folder, "helper")
     const script = [
       "#!/bin/sh",
@@ -374,7 +390,7 @@ describe("window size and window switching on a hosted Mac (#34529, @cto 1fefd87
     chmodSync(helperPath, 0o755)
     return createDarwinInput({
       appPid: 4242,
-      appName: "iTerm2",
+      appName,
       helperPath,
       keysOnly: true,
       windowId: 77,
@@ -413,6 +429,18 @@ describe("window size and window switching on a hosted Mac (#34529, @cto 1fefd87
     })
     const old = await input.resizeWindow!(1400, 600)
     await expect(input.resizeWindow!(old.width, old.height)).rejects.toThrow(WINDOW_SIZE_LOST)
+  })
+
+  it("hides the side bar only in cmux, with cmux's own key", async () => {
+    expect((await helped({})).toggleSideBar).toBeUndefined()
+    const input = await helped({}, "cmux")
+    rmSync(join(folder, "calls"), { force: true })
+    await input.toggleSideBar!()
+    const keys = calls()
+      .split("\n")
+      .filter((line) => line.startsWith("key"))
+    expect(keys).toHaveLength(1)
+    expect(keys[0]).toMatch(/cmd|command/iu)
   })
 
   it("leaves a refused new size to the test when the window kept its old one", async () => {

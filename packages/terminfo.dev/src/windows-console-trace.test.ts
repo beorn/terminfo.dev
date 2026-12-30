@@ -5,6 +5,7 @@
  * @consumer the hosted Windows collector, for the classic console only.
  * @testonly none
  */
+import { existsSync, writeFileSync } from "node:fs"
 import { expect, test } from "vitest"
 import { consoleSequences, lookAtConsoleTrace, type TraceTool } from "./windows-console-trace.ts"
 
@@ -16,15 +17,21 @@ const event = (pid: number, name: string, text: string) =>
 function look(overrides: Partial<Parameters<typeof lookAtConsoleTrace>[0]> = {}, fails?: string) {
   const calls: string[] = []
   const sent: string[] = []
+  const files: string[] = []
   let title = "before"
   const tool: TraceTool = (command, args) => {
     calls.push([command, ...args].join(" "))
+    // Windows' tools leave the raw trace behind, with every console's text in it.
+    const file = args[args.indexOf("-o") + 1]!
+    if (args.includes("-o")) {
+      files.push(file)
+      writeFileSync(file, "somebody else's")
+    }
     return calls.at(-1)!.startsWith(fails ?? "none")
       ? { status: 5, output: "Access is denied." }
       : { status: 0, output: "" }
   }
   const result = lookAtConsoleTrace({
-    file: "C:\\out\\run.console-trace",
     nonce: "n0nce",
     ids: ["extensions.osc133-a", "extensions.osc8"],
     send: async (output) => {
@@ -40,11 +47,11 @@ function look(overrides: Partial<Parameters<typeof lookAtConsoleTrace>[0]> = {},
     tool,
     ...overrides,
   })
-  return { result, calls, sent, title: () => title }
+  return { result, calls, sent, files, title: () => title }
 }
 
 test("keeps the verdicts of the console that showed this run's made-up command, and no other", async () => {
-  const { result, calls, sent, title } = look()
+  const { result, calls, sent, files, title } = look()
   expect(await result).toEqual({
     steps: { start: "0", stop: "0", read: "0" },
     known: { sent: "terminfo-trace-n0nce", title: "terminfo-trace-n0nce" },
@@ -53,11 +60,13 @@ test("keeps the verdicts of the console that showed this run's made-up command, 
       { pid: 40, handled: false, text: "]7779;n0nce" },
       { pid: 40, handled: true, text: "]2;terminfo-trace-n0nce" },
     ],
+    others: { 41: 1 },
   })
-  expect(calls.map((call) => call.split(" ").slice(0, 2).join(" "))).toEqual([
-    "logman.exe start",
-    "logman.exe stop",
-    "tracerpt.exe C:\\out\\run.console-trace.etl",
+  expect(calls.map((call) => call.split(" ")[0])).toEqual(["logman.exe", "logman.exe", "tracerpt.exe"])
+  expect(calls[1]).toContain("stop")
+  expect(files.map((file) => [file.split(".").at(-1), existsSync(file)])).toEqual([
+    ["etl", false],
+    ["xml", false],
   ])
   // Each command once with either ending, and only those that were chosen and have no other reading.
   expect(sent[1]).toBe("\x1b]7779;n0nce\x07\x1b]7779;n0nce\x1b\\\x1b]133;A\x07\x1b]133;A\x1b\\")
@@ -69,12 +78,19 @@ test("keeps nothing when no console shows the made-up command", async () => {
   const seen = await result
   expect(seen.note).toBe("this run's made-up command is in none of 1 sequences, 1 events")
   expect(JSON.stringify(seen)).not.toContain("somebody")
+  // What the events look like stays, so that a reader can be fitted to them.
+  expect(seen.shape).toContain('<Data Name="_sequenceTrace.c_str()">15</Data>')
+  expect(seen.shape).toContain("<Task>StateMachine_Sequence_OK</Task>")
 })
 
 test("sends nothing when the trace can't start, and names the reason", async () => {
-  const { result, sent } = look({}, "logman.exe start")
-  expect(await result).toEqual({ steps: { start: "5: Access is denied." }, note: "the trace could not be started" })
+  const { result, sent, calls } = look({}, "logman.exe start")
+  expect(await result).toEqual({
+    steps: { start: "5: Access is denied.", stop: "0" },
+    note: "the trace could not be started",
+  })
   expect(sent).toEqual([])
+  expect(calls).toHaveLength(2)
 })
 
 test("says so when the trace can't be read", async () => {
@@ -83,9 +99,10 @@ test("says so when the trace can't be read", async () => {
 })
 
 test("stops the trace even when the console doesn't answer", async () => {
-  const { result, calls } = look({ send: () => Promise.reject(new Error("no answer")) })
+  const { result, calls, files } = look({ send: () => Promise.reject(new Error("no answer")) })
   await expect(result).rejects.toThrow("no answer")
   expect(calls.some((call) => call.startsWith("logman.exe stop"))).toBe(true)
+  expect(files.map((file) => existsSync(file))).toEqual([false])
 })
 
 test("records the title Windows shows when the known command had no effect", async () => {

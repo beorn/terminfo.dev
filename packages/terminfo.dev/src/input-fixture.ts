@@ -1,10 +1,12 @@
 import type { InputFixture, TermProbeSource } from "@terminfo/probe-defs"
 
-/** The pointer position a click or drag starts from, in owned-window pixels. */
-export const DEFAULT_POINTER = { x: 400, y: 300 } as const
+/** Where a click or drag starts and where a drag releases, in owned-window pixels. */
+export interface PointerAim {
+  readonly click: { readonly x: number; readonly y: number }
+  readonly release: { readonly x: number; readonly y: number }
+}
 
-/** Where a drag releases, in owned-window pixels. */
-export const DRAG_TARGET = { x: 450, y: 300 } as const
+export const DEFAULT_AIM: PointerAim = { click: { x: 400, y: 300 }, release: { x: 450, y: 300 } }
 
 /**
  * Minimum gap in milliseconds between consecutive primary-button pointer gestures (`injectClick(1)`
@@ -53,7 +55,7 @@ export interface InputMechanism {
  * The one adapter body both platforms run: focus, place the pointer inside the owned window, then
  * act. `label` names the mechanism in refusals ("XTEST", "CGEvent").
  */
-export function createInjectedInput(mechanism: InputMechanism, label: string): InputFixture {
+export function createInjectedInput(mechanism: InputMechanism, label: string, aim = DEFAULT_AIM): InputFixture {
   let lastPrimaryButtonAt: number | undefined
 
   async function waitForSingleClickWindow(): Promise<void> {
@@ -85,7 +87,7 @@ export function createInjectedInput(mechanism: InputMechanism, label: string): I
       await mechanism.key(keys)
     },
     async injectClick(button: InputButton, position?: { x: number; y: number }) {
-      await preparePointer(position ?? DEFAULT_POINTER)
+      await preparePointer(position ?? aim.click)
       if (button === 1) await waitForSingleClickWindow()
       try {
         await mechanism.click(button)
@@ -98,12 +100,12 @@ export function createInjectedInput(mechanism: InputMechanism, label: string): I
       await mechanism.moveTo(x, y, { verifyPointer: false, dragged: false })
     },
     async injectDrag(button: 1 = 1) {
-      await preparePointer(DEFAULT_POINTER)
+      await preparePointer(aim.click)
       await waitForSingleClickWindow()
       try {
-        if (mechanism.drag) return await mechanism.drag(DEFAULT_POINTER, DRAG_TARGET)
+        if (mechanism.drag) return await mechanism.drag(aim.click, aim.release)
         await mechanism.press(button)
-        await mechanism.moveTo(DRAG_TARGET.x, DRAG_TARGET.y, { verifyPointer: false, dragged: true })
+        await mechanism.moveTo(aim.release.x, aim.release.y, { verifyPointer: false, dragged: true })
         await mechanism.release(button)
       } finally {
         lastPrimaryButtonAt = Date.now()
@@ -118,18 +120,20 @@ export interface PointerGrid {
   readonly cell: { readonly width: number; readonly height: number }
   readonly cols: number
   readonly rows: number
+  readonly aim?: PointerAim
 }
 
 export type PointerTerminal = Required<Pick<TermProbeSource, "write" | "queryCursorPosition" | "readInjected">>
 
 /** The point every test clicks and a second one far from it, each with the cell the measured grid puts there. */
 function proofPoints(grid: PointerGrid) {
-  const { origin, cell, cols, rows } = grid
-  const column = Math.floor((DEFAULT_POINTER.x - origin.x) / cell.width) + 1
-  const row = Math.floor((DEFAULT_POINTER.y - origin.y) / cell.height) + 1
+  const { origin, cell, cols, rows, aim = DEFAULT_AIM } = grid
+  const { x, y } = aim.click
+  const column = Math.floor((x - origin.x) / cell.width) + 1
+  const row = Math.floor((y - origin.y) / cell.height) + 1
   const size = `the measured text grid of ${cols}x${rows} cells at ${origin.x},${origin.y}`
   if (column < 1 || column > cols || row < 1 || row > rows) {
-    throw new Error(`the point the tests click, ${DEFAULT_POINTER.x},${DEFAULT_POINTER.y}, lies outside ${size}`)
+    throw new Error(`the point the tests click, ${x},${y}, lies outside ${size}`)
   }
   const farFrom = (at: number, count: number) => Math.ceil((at > count / 2 ? 0.25 : 0.75) * count)
   const other = { column: farFrom(column, cols), row: farFrom(row, rows) }
@@ -137,7 +141,7 @@ function proofPoints(grid: PointerGrid) {
     throw new Error(`${size} is too small for two points far enough apart`)
   }
   return [
-    { x: DEFAULT_POINTER.x, y: DEFAULT_POINTER.y, column, row },
+    { x, y, column, row },
     {
       x: Math.floor(origin.x + (other.column - 0.5) * cell.width),
       y: Math.floor(origin.y + (other.row - 0.5) * cell.height),
@@ -196,7 +200,7 @@ export async function provePointer(
     terminal.write("\x1b[?1006l\x1b[?1000l")
     await applied(terminal)
     const quiet = await terminal.readInjected(/a$/, 2000, async () => {
-      await input.injectClick(1, { x: DEFAULT_POINTER.x, y: DEFAULT_POINTER.y })
+      await input.injectClick(1)
       await input.injectKey("a")
     })
     if (quiet.raw !== "a") {
@@ -272,6 +276,7 @@ export async function proveUnreportedMoves(
   grid: PointerGrid,
 ): Promise<string> {
   const { injectMove } = input
+  const { click, release } = grid.aim ?? DEFAULT_AIM
   if (!injectMove) throw new Error("this route has no move")
   const drag = async () => {
     for (let tries = 1; ; tries++) {
@@ -286,7 +291,7 @@ export async function proveUnreportedMoves(
   try {
     terminal.write("\x1b[?1003h\x1b[?1006h")
     await applied(terminal)
-    for (const { x, y } of [DEFAULT_POINTER, DRAG_TARGET]) {
+    for (const { x, y } of [click, release]) {
       const { raw } = await terminal.readInjected(/a$/, 2000, async () => {
         await injectMove(x, y)
         await input.injectKey("a")
@@ -298,8 +303,8 @@ export async function proveUnreportedMoves(
   }
   const after = await drag()
   return (
-    `with mode 1003 alone, the pointer reached ${DEFAULT_POINTER.x},${DEFAULT_POINTER.y} and ` +
-    `${DRAG_TARGET.x},${DRAG_TARGET.y} and only the key a came back; a drag between the two was reported before (try ${before.tries}) and after ` +
+    `with mode 1003 alone, the pointer reached ${click.x},${click.y} and ` +
+    `${release.x},${release.y} and only the key a came back; a drag between the two was reported before (try ${before.tries}) and after ` +
     `(try ${after.tries}): ${after.seen}`
   )
 }
@@ -317,8 +322,9 @@ export async function proveDrag(
   const { injectDrag } = input
   if (!injectDrag) throw new Error("this route has no drag")
   const from = proofPoints(grid)[0]!
-  const column = Math.floor((DRAG_TARGET.x - grid.origin.x) / grid.cell.width) + 1
-  const to = { ...DRAG_TARGET, column, row: from.row }
+  const { release } = grid.aim ?? DEFAULT_AIM
+  const column = Math.floor((release.x - grid.origin.x) / grid.cell.width) + 1
+  const to = { ...release, column, row: from.row }
   try {
     terminal.write("\x1b[?1003h\x1b[?1006h")
     await applied(terminal)

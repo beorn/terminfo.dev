@@ -23,9 +23,11 @@ import { POINTER_NOT_QUALIFIED } from "@terminfo/probe-defs"
 import { command } from "./capture-core.ts"
 import {
   createInjectedInput,
+  DEFAULT_AIM,
   type InputButton,
   type InputMechanism,
   type OwnedFrame,
+  type PointerAim,
   type PointerGrid,
   type PointerTerminal,
   proveDrag,
@@ -458,6 +460,14 @@ export function selectDarwinInputWindow(rows: unknown, appPid: number, expectedW
   return selected
 }
 
+/**
+ * On GitHub's Mac, macOS sometimes asks "Allow iTerm to find devices on local networks?" (3 of 11 runs), always at
+ * 382,118 to 642,352 of the screen. Nothing presses it, so in iTerm2 the pointer aims below it.
+ */
+const HOSTED_AIM: Readonly<Record<string, PointerAim>> = {
+  iterm2: { click: { x: 400, y: 400 }, release: { x: 450, y: 400 } },
+}
+
 /** The only keys an owned host may post before the self-test has proven delivery to the run's TTY. */
 const SELF_TEST_KEYS: readonly string[] = [DARWIN_INPUT_SELF_TEST_KEYSYM, DARWIN_INPUT_SELF_TEST_KEYCODE_KEYSYM]
 
@@ -506,6 +516,9 @@ interface WindowSize {
 
 /** What the built helper can do beyond a key, a click and a move, each in one call (@cto 1fefd874). */
 /** Apps seen reporting drags but no plain moves with mode 1003 (Warp, run 52807371863). Another app needs its own look. */
+/** cmux's own key for its side bar (its README, "Toggle sidebar"). GitHub's Mac screen is too narrow for both. */
+const SIDE_BAR_KEY: Readonly<Record<string, string>> = { cmux: "cmd+b" }
+
 const REPORTS_ONLY_DRAGS: ReadonlySet<string> = new Set(["warp"])
 
 export interface DarwinInputMechanism extends InputMechanism {
@@ -824,7 +837,8 @@ export async function createDarwinInput(options: DarwinInputOptions): Promise<In
       () => proven,
       () => pointerRefusal,
     )
-  const input = createInjectedInput(mechanism, "CGEvent")
+  const aim = (options.pointer && HOSTED_AIM[options.appName]) ?? DEFAULT_AIM
+  const input = createInjectedInput(mechanism, "CGEvent", aim)
   const delivered = (echoed: string | null): boolean =>
     echoed !== null && echoed.includes(DARWIN_INPUT_SELF_TEST_KEYSYM)
   const echoOf = (echoed: string | null): string => (echoed === null ? "nothing" : JSON.stringify(echoed))
@@ -894,7 +908,8 @@ export async function createDarwinInput(options: DarwinInputOptions): Promise<In
       return `${verb}s refused: ${reason}`
     }
   }
-  options.pointer?.(async (terminal, grid) => {
+  options.pointer?.(async (terminal, measured) => {
+    const grid = { ...measured, aim }
     const proving = createInjectedInput(
       keysOnlyMechanism(
         unlimited,
@@ -902,6 +917,7 @@ export async function createDarwinInput(options: DarwinInputOptions): Promise<In
         () => undefined,
       ),
       "CGEvent",
+      aim,
     )
     try {
       const seen = await provePointer(proving, terminal, grid)
@@ -937,12 +953,14 @@ export async function createDarwinInput(options: DarwinInputOptions): Promise<In
     unproved[verb] === undefined
       ? post()
       : Promise.reject(new Error(`macOS ${verb} refused: ${POINTER_NOT_QUALIFIED}; ${unproved[verb]}`))
+  const sideBarKey = SIDE_BAR_KEY[options.appName]
   return {
     ...input,
     injectMove: (x, y) => proved("move", () => injectMove(x, y)),
     injectDrag: (button) => proved("drag", () => injectDrag(button)),
     unreportedMoves: () => unreported,
     ...windowSteps(unlimited, String(options.windowId), options.resized),
+    ...(sideBarKey && { toggleSideBar: () => input.injectKey(sideBarKey) }),
   }
 }
 

@@ -47,6 +47,11 @@ on:
         type: boolean
         required: false
         default: false
+      setting:
+        description: "Turn on one setting for the tests it names, and only for those (#34529): iterm2-clear-history or cmux-clipboard-read from packages/admin/src/non-default-settings.json. iterm2-clear-asks turns nothing on; it leaves out our own refusal, so iTerm2 asks as delivered"
+        type: string
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -84,6 +89,7 @@ jobs:
       # states which mode ran, its prior value and type, and the receipt's launch deviation names it.
       WARP_BLOCK_CHROME: ${{ inputs.warp_block_chrome }}
       ITERM_KEYPAD_ALLOWED: ${{ inputs.iterm_keypad_allowed }}
+      RUN_SETTING: ${{ inputs.setting }}
     steps:
       - name: Bootstrap the pinned producer and sample at job start
         env:
@@ -498,6 +504,23 @@ jobs:
           fi
           PROBE_IDS_ARGS=""
           if [[ "$PROBE_IDS" != null ]]; then PROBE_IDS_ARGS="$(printf ' --probe-ids %q' "$PROBE_IDS")"; fi
+          # #34529: the run records the setting with the line read back from the app's own store, so it can't claim one
+          # the launch skipped. A run that also asks for another test, or for another app, is refused here.
+          SETTING_STORE=""
+          if [ -n "$RUN_SETTING" ]; then
+            jq -e --arg name "$RUN_SETTING" --arg app "$APP_ID" --argjson ids "$PROBE_IDS" '
+              if $name == "iterm2-clear-asks" then {features: ["erase.screen.scrollback"]} else .[$name] end
+              | select($name | startswith($app + "-"))
+              | select(($ids | type) == "array" and ($ids - .features) == [])
+            ' "$APPARATUS/packages/admin/src/non-default-settings.json" > "$OUT/setting.json" || {
+              echo "Setting $RUN_SETTING is not one for these tests in $APP_ID; launch refused" >&2
+              exit 1
+            }
+            case "$RUN_SETTING" in
+              iterm2-clear-history) SETTING_STORE="/usr/bin/defaults read com.googlecode.iterm2 | tr -d ';'" ;;
+              cmux-*) SETTING_STORE='cat "$HOME/.config/ghostty/config"' ;;
+            esac
+          fi
           cat > "$COMMAND_PATH" <<SCRIPT
           #!/bin/bash
           $TARGET_VERSION_EXPORT
@@ -512,6 +535,12 @@ jobs:
           # out of the log (@cpo/term runs L, M, N and O: the collector writes no Accessibility row on any route).
           export RUNNER_ENVIRONMENT="${RUNNER_ENVIRONMENT:-}"
           export GITHUB_ACTIONS="${GITHUB_ACTIONS:-}"
+          if [ -n '${SETTING_STORE:+set}' ]; then
+            setting_name="\$(jq -r .setting "$OUT/setting.json")"
+            setting_line="\$(${SETTING_STORE:-true} | grep -F "\$setting_name")"
+            TERMINFO_NON_DEFAULT_SETTING="\$(jq -c --arg line "\$setting_line" '. + {launchEvidence: \$line}' "$OUT/setting.json")"
+            export TERMINFO_NON_DEFAULT_SETTING
+          fi
           printf 'phase=entry utc=%s pid=%s tty=%s\n' "\$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "\$\$" "\$(tty)" >> "$OUT/collector.log"
           exec 2>> "$OUT/collector.log"
           attempts=0
@@ -645,9 +674,13 @@ jobs:
           if (selection.status !== 0) throw new Error(`iTerm2 transfer consent selection failed (${selection.status})`);
           // 34664: unset, the first CSI 3 J raises a 61 pt in-window "clear scrollback history?" strip that moves the grid
           // between capture calibrations. At 3.6.11 (PTYSession.m:16824-16833) unset and true both refuse the clear, so
-          // true removes only the strip and leaves every erase reading as the default install gives it.
-          const scrollback = run('scrollback clear policy', '/usr/bin/defaults', ['write', 'com.googlecode.iterm2', 'PreventEscapeSequenceFromClearingHistory', '-bool', 'true']);
-          if (scrollback.status !== 0) throw new Error(`iTerm2 scrollback clear policy failed (${scrollback.status})`);
+          // true removes only the strip and leaves every erase reading as the default install gives it. A run for the
+          // erase test alone can leave it unset (iterm2-clear-asks) or allow the clear (iterm2-clear-history).
+          if (process.env.RUN_SETTING !== 'iterm2-clear-asks') {
+            const refuse = process.env.RUN_SETTING === 'iterm2-clear-history' ? 'false' : 'true';
+            const scrollback = run('scrollback clear policy', '/usr/bin/defaults', ['write', 'com.googlecode.iterm2', 'PreventEscapeSequenceFromClearingHistory', '-bool', refuse]);
+            if (scrollback.status !== 0) throw new Error(`iTerm2 scrollback clear policy failed (${scrollback.status})`);
+          }
           // 34664: the dynamic profile written before this script (offscreen command line off) becomes the default.
           const profile = run('default profile', '/usr/bin/defaults', ['write', 'com.googlecode.iterm2', 'Default Bookmark Guid', '-string', 'terminfo-measure-0001']);
           if (profile.status !== 0) throw new Error(`iTerm2 default profile failed (${profile.status})`);
@@ -835,8 +868,8 @@ jobs:
             cmux)
               term_features_launch_env || exit 1
               COMMAND_PATH="$COMMAND_PATH" TERMINFO_LAUNCH_RUN_ID="$TERM_FEATURES_RUN_ID" bun --eval "$(cat <<'HOSTED_CMUX_START'
-          const { writeFileSync } = require("node:fs");
-          const { join } = require("node:path");
+          const { appendFileSync, mkdirSync, readFileSync, writeFileSync } = require("node:fs");
+          const { dirname, join } = require("node:path");
           const { homedir } = require("node:os");
           const { spawnSync } = require("node:child_process");
           const { launchCmuxInitialCommand } = require(process.cwd() + "/packages/terminfo.dev/src/cmux-initial-command-launch.ts");
@@ -869,8 +902,14 @@ jobs:
           } finally {
             writeFileSync(setupPath, JSON.stringify(setup, null, 2), { flag: "wx", mode: 0o600 });
           }
+          const configPath = join(homedir(), ".config", "ghostty", "config");
+          if (process.env.RUN_SETTING) {
+            const { setting, value } = JSON.parse(readFileSync(join(artifacts, "setting.json"), "utf8"));
+            mkdirSync(dirname(configPath), { recursive: true });
+            appendFileSync(configPath, "\n" + setting + " = " + value + "\n");
+          }
           const launch = await launchCmuxInitialCommand({
-            configPath: join(homedir(), ".config", "ghostty", "config"),
+            configPath,
             appBundle: process.env.APP_BUNDLE,
             cmuxExecutable: join(process.env.APP_BUNDLE, "Contents", "MacOS", "cmux"),
             cmuxConfigDir: artifacts,

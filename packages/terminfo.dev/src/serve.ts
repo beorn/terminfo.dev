@@ -1232,13 +1232,14 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
         label: string,
         deadline: number,
         role: ObservationFrame["role"] = "control",
+        noOtherWindow?: true,
       ) => {
-        const result = await adapter.captureRaw({ featureId, role, label }, deadline)
+        const result = await adapter.captureRaw({ featureId, role, label, noOtherWindow }, deadline)
         frameRecord?.(result.result)
         return result
       }
-      const captureRawFrame = async (featureId: string, label: string, deadline: number) =>
-        (await captureRawRecorded(featureId, label, deadline)).decoded
+      const captureRawFrame = async (featureId: string, label: string, deadline: number, noOtherWindow?: true) =>
+        (await captureRawRecorded(featureId, label, deadline, "control", noOtherWindow)).decoded
       // A Windows Terminal row read as text keeps the window's picture beside it, for a person to compare. The text
       // decides; a row whose picture can't be taken stays open (#45872, @cpo/term b5827cc5).
       const readText = terminal.name === "windows-terminal" ? textCellsCapture : undefined
@@ -1377,6 +1378,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                   checkpoint.featureId,
                   `${checkpoint.label}: pre-paint`,
                   Date.now() + DEFAULT_TIMEOUT_MS,
+                  checkpoint.noOtherWindow,
                 ),
               ),
             capture: (resolve) => adapter.capture(served, resolve),
@@ -2564,7 +2566,6 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                 const { readTitle } = ownedTerminal
                 // The look decides no result, so what goes wrong in it is recorded and the tests still run.
                 const look = await lookAtConsoleTrace({
-                  file: probeDraftPath(captureRunId).replace(/\.draft\.json$/, ".console-trace"),
                   nonce: captureRunId,
                   ids: traced,
                   readTitle: async () => readTitle?.(),
