@@ -2629,40 +2629,49 @@ test.each([
   },
 )
 
-test("only the console's clipboard run empties the clipboard, once, right after the job's first sample", () => {
+test("one script prepares Windows, right after the job's first sample and before the console opens", () => {
   const workflow = parse(readFileSync(join(root, ".github/workflows/windows-measurement.yml"), "utf8"))
-  const steps = workflow.jobs["measure-windows"].steps as { if?: string; run?: string }[]
-  const emptying = steps.filter((step) => step.run?.includes("::EmptyClipboard()"))
-  expect(emptying.map((step) => steps.indexOf(step))).toEqual([1])
-  // Run 52842385276: .NET's own call left "DataObject" and "Ole Private Data" behind, and the collector refused them.
-  expect(steps.filter((step) => /\]::(Clear|SetDataObject)\(/u.test(step.run ?? ""))).toEqual([])
-  // PowerShell ends such a text only where its closing mark starts the line.
-  expect(emptying[0]!.run).toMatch(/^'@$/mu)
-  const runs = (id: string, conhost_clipboard: boolean) =>
-    runInNewContext(emptying[0]!.if!, { matrix: { id }, inputs: { conhost_clipboard } })
-  expect(runs("conhost", true)).toBe(true)
-  expect(runs("conhost", false)).toBe(false)
-  expect(runs("windows-terminal", true)).toBe(false)
+  const steps = workflow.jobs["measure-windows"].steps as { id?: string; if?: string; run?: string; shell?: string }[]
+  const calls = steps.filter((step) => step.run?.includes('prepare-windows-console.ps1"'))
+  expect(calls.map((step) => steps.indexOf(step))).toEqual([1])
+  expect(calls[0]).toMatchObject({ shell: "powershell" })
+  expect(calls[0]!.if).toBeUndefined()
+  for (const given of [
+    "-App $env:APP_ID",
+    "-ProbeIds $env:PROBE_IDS",
+    "-ConsoleInput ($env:CONHOST_INPUT",
+    "-ConsoleClipboard ($env:CONHOST_CLIPBOARD",
+  ]) {
+    expect(calls[0]!.run).toContain(given)
+  }
+  // It runs before the checkout, so the first step has to fetch it.
+  expect(steps[0]!.run).toMatch(/for source in [^;]*scripts\/prepare-windows-console\.ps1 /u)
+  expect(steps.filter((step) => /user32|SystemParametersInfo|Clipboard\]/u.test(step.run ?? ""))).toEqual([])
 })
 
-test("only the console's blink run switches the animation effects on, before the console opens", () => {
-  const workflow = parse(readFileSync(join(root, ".github/workflows/windows-measurement.yml"), "utf8"))
-  const steps = workflow.jobs["measure-windows"].steps as { id?: string; if?: string; run?: string }[]
-  const switching = steps.filter((step) => step.run?.includes("0x1043"))
-  expect(switching).toHaveLength(1)
-  expect(steps.indexOf(switching[0]!)).toBeLessThan(steps.findIndex((step) => step.id === "collect"))
-  expect(switching[0]!.run).toMatch(/^'@$/mu)
-  expect(switching[0]!.run).toContain("TERMINFO_ANIMATION_EFFECTS_FOUND=$(")
-  const runs = (id: string, conhost_input: boolean, probe_ids: string) =>
-    runInNewContext(switching[0]!.if!, {
-      matrix: { id },
-      inputs: { conhost_input, probe_ids },
-      contains: (text: string, part: string) => text.includes(part),
-    })
-  expect(runs("conhost", true, '["modes.focus-tracking","sgr.blink"]')).toBe(true)
-  expect(runs("conhost", true, '["modes.focus-tracking"]')).toBe(false)
-  expect(runs("conhost", false, '["sgr.blink"]')).toBe(false)
-  expect(runs("windows-terminal", true, '["sgr.blink"]')).toBe(false)
+test("the script does each thing only for the console tests that need it", () => {
+  const script = readFileSync(join(root, "scripts/prepare-windows-console.ps1"), "utf8")
+  expect(script).toMatch(/^[\n\x20-\x7e]*$/u)
+  // PowerShell ends such a text only where its closing mark starts the line.
+  expect(script.match(/@'$/gmu)).toHaveLength(2)
+  expect(script.match(/^'@$/gmu)).toHaveLength(2)
+  const [before, emptying, switching] = [
+    script.slice(0, script.indexOf("\nif ($ConsoleClipboard) {")),
+    script.slice(
+      script.indexOf("\nif ($ConsoleClipboard) {"),
+      script.indexOf("\nif ($ConsoleInput -and $tests -ccontains 'sgr.blink') {"),
+    ),
+    script.slice(script.indexOf("\nif ($ConsoleInput -and $tests -ccontains 'sgr.blink') {")),
+  ]
+  expect(before).toContain("\nif ($App -cne 'conhost') { return }\n")
+  expect(before).not.toContain("Win32")
+  expect(emptying).toContain("::EmptyClipboard()")
+  expect(emptying).not.toContain("0x1043")
+  // Run 52842385276: .NET's own call left "DataObject" and "Ole Private Data" behind, and the collector refused them.
+  expect(script).not.toMatch(/\]::(Clear|SetDataObject)\(/u)
+  expect(switching).toContain("::Write(0x1043, 0, [IntPtr]1, 2)")
+  expect(switching).not.toContain("EmptyClipboard")
+  expect(switching).toContain("TERMINFO_ANIMATION_EFFECTS_FOUND=$(")
 })
 
 test("WezTerm's zip is checked and hashed, but not handed over with every run", () => {
