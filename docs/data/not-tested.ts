@@ -46,14 +46,15 @@ export const NOT_TESTED: Readonly<Record<string, string>> = {
   "extensions.kitty-graphics.display": "the size, and showing an image several times.",
   "extensions.kitty-keyboard": "the other flags, such as reports of key releases; each has its own page.",
   "extensions.kitty-keyboard.report-events": "the report of a repeated key.",
-  "extensions.notifications": "OSC 777; it has its own page.",
+  "extensions.notifications": "OSC 777 for its own sake; it has its own page.",
   "extensions.osc-633-vscode": "the properties sent with <code>P</code>; they have their own page.",
   "extensions.osc0-icon-title":
     "in an app, whether the icon name is exactly the text we sent; we check that it changes.",
   "extensions.osc10-fg-color": "whether the color is the right one; we check the form of the answer.",
   "extensions.osc104-reset-palette": "the form without a number.",
   "extensions.osc11-bg-color": "whether the color is the right one; we check the form of the answer.",
-  "extensions.osc12-cursor-color": "whether the color is the right one and, in an app, whether a new color is taken.",
+  "extensions.osc12-cursor-color":
+    "whether the color is the right one, what the cursor looks like and, where the first question is answered, whether a new color is taken.",
   "extensions.osc133-p": "<code>k=s</code> and <code>k=r</code>; we send <code>P</code> alone.",
   "extensions.osc1337-cellsize": "whether the numbers are right; we check the form of the answer.",
   "extensions.osc17-highlight-bg": "whether a new color is taken; the test for OSC 117 checks that.",
@@ -63,9 +64,15 @@ export const NOT_TESTED: Readonly<Record<string, string>> = {
   "extensions.osc30101-color-stack-pop": "colors other than the default text color.",
   "extensions.osc4-palette":
     "colors other than number 0 and, in an app, whether a new color is taken; the test for OSC 104 checks that.",
-  "extensions.osc5-special-color": "whether a new color is taken or shown, and the styles other than bold.",
+  "extensions.osc5-special-color":
+    "the styles other than bold and, where the question is answered, whether a new color is taken or shown.",
   "extensions.osc5522-clipboard": "several formats at once.",
   "extensions.osc633-p": "properties other than <code>Cwd</code>.",
+  "extensions.osc666-termprop": "the form ending in <code>ESC \\</code>, the one VTE takes; we end it with BEL.",
+  "extensions.osc7501-silent": "in some apps, the screen itself; there we check that the cursor stays where it is.",
+  "extensions.osc7577-silent": "in some apps, the screen itself; there we check that the cursor stays where it is.",
+  "extensions.osc88-silent": "in some apps, the screen itself; there we check that the cursor stays where it is.",
+  "extensions.osc702-version": "whether the version is right; we check the form of the answer.",
   "extensions.osc701-locale": "setting them.",
   "extensions.osc720-scroll-up": "OSC 721, and clearing with 0.",
   "extensions.osc776-cell-size": "whether the numbers are right; we check the form of the answer.",
@@ -80,13 +87,13 @@ export const NOT_TESTED: Readonly<Record<string, string>> = {
   "extensions.truecolor": "the background and the form with colons.",
   "input.button-event-mouse":
     "the effect in some libraries; there we only check that the library knows the mode, or that it goes on and off.",
-  "input.csi-u": "whether Kitty’s command alone is enough; some terminals send this code only after xterm’s command.",
+  "input.csi-u": "which of the two commands was needed; some terminals send this code only after xterm’s command.",
   "input.kitty-click-events": "<code>click_events=2</code>.",
   "input.urxvt-mouse":
     "columns and rows above 223, and the effect in some libraries; there we only check that the library knows the mode, or that it goes on and off.",
   "input.x10-mouse":
     "whether releases and movement stay silent, and the effect in some libraries; there we only check that the library knows the mode, or that it goes on and off.",
-  "modes.alt-screen.enter": "whether the cursor is saved and, in an app, whether the second screen is empty at first.",
+  "modes.alt-screen.enter": "saving the cursor on its own and, in an app, whether the second screen is empty at first.",
   "modes.altscreen-1047": "the cursor.",
   "modes.altscreen-1048": "which screen is shown.",
   "modes.altscreen-47": "the cursor.",
@@ -114,7 +121,7 @@ export const NOT_TESTED: Readonly<Record<string, string>> = {
   "reset.decaln":
     "the scroll margins, the cursor and the rest of the screen: we read one cell in a library, and eight cells in each of two rows in an app.",
   "reset.ris": "modes, text styles, the scroll region and character sets; in an app we look at the cursor only.",
-  "reset.sgr": "colors.",
+  "reset.sgr": "colors other than red.",
   "reset.soft": "text styles, character sets, the scroll region, and modes other than application cursor keys.",
   "scrollback.decstbm": "the rows below the scroll region.",
   "scrollback.decstbm-reset": "left and right margins.",

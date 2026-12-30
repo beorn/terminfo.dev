@@ -93,15 +93,15 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     test: "modes.altscreen-1047",
     kind: "lib",
     when: /"blankA":false,"blankB":false/,
-    expected: "The second screen doesn’t show the first screen’s text",
-    no: "The first screen’s text is still there",
+    expected: "The second screen is empty at first",
+    no: "The second screen isn’t empty at first",
     step: /^ESC \[ \?1047 h/,
   },
   {
     test: "modes.alt-screen.enter",
     kind: "lib",
     when: /"blankA":false,"blankB":false/,
-    no: "The first screen’s text is still there",
+    no: "The second screen isn’t empty",
     step: /^ESC \[ \?1049 h/,
   },
   {
@@ -194,7 +194,7 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     when: /"flags":3,"key":"ctrl\+i",.*"report":"\\u001b\[105;5u"/,
     expected: "The key press and its release both arrive",
     expectedCode: "ESC [ 105;5 u ESC [ 105;5:3 u",
-    expectedNote: "The press, then the release",
+    expectedNote: "The press, then the release; 105;1:3 u is fine for it too",
   },
   {
     test: "extensions.kitty-keyboard.report-text",
@@ -497,8 +497,8 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
   {
     test: "extensions.osc0-icon-title",
     check: /icon name reads B|both independently controlled icon and title/,
-    expected: "The window title and the icon name both become the test text",
-    yes: "The window title and the icon name both become the test text",
+    expected: "The window title becomes the test text, and the icon name changes too",
+    yes: "The window title becomes the test text, and the icon name changes too",
   },
   {
     test: "device.xtgetxres",
@@ -519,8 +519,8 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     test: "extensions.kitty-graphics.transmit",
     check: /acknowledged rather than refused/,
     on: "no",
-    expected: "The library answers OK and gives the image an ID",
-    no: "The library answers with an error",
+    expected: "The library answers the question about images with OK",
+    no: "The library answers the question about images with an error",
   },
   {
     test: "extensions.osc0-icon-title",
@@ -533,8 +533,8 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     test: "extensions.osc0-icon-title",
     when: /"titleAfter":"([^"]+)","iconAfter":null,"payloadB":"\1"/,
     on: "no",
-    expected: "The window title and the icon name both become the test text",
-    no: "The window title changes, the icon name doesn’t",
+    expected: "The window title becomes the test text, and the icon name changes too",
+    no: "The window title changes, but the icon name is cleared",
   },
   ...COLOR_RESETS.flatMap(([test, ask]) => [
     {
@@ -762,7 +762,7 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     check: /^App semantic control/,
     on: "no",
     expected: "The command line is recorded exactly as we sent it",
-    no: "Another command line is recorded",
+    no: "The command line we sent isn’t recorded",
   },
   // Other runs send one folder this way and the comparison by OSC 7: the general sentence is right for them.
   ...[{ check: /^Two distinct OSC633/ }, { sent: /633;P;Cwd=\/terminfo-(?:633-cwd-B|control-)/ }].map((sentTwo) => ({
@@ -820,8 +820,8 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
   {
     test: "modes.altscreen-1047",
     check: /swaps and clears|primary-marker-restored/,
-    expected: "The second screen is empty when we come back to it",
-    yes: "The second screen is empty when we come back to it",
+    expected: "The test text is gone when we come back to the second screen",
+    yes: "The test text is gone when we come back to the second screen",
     value: false,
   },
   {
@@ -829,7 +829,7 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     kind: "lib",
     when: /"(?:reentered|alternateAfterExit)":"[^"]*ALT-MARK/,
     on: "no",
-    expected: "The second screen is empty when we come back to it",
+    expected: "The test text is gone when we come back to the second screen",
     no: "The old text is still on the second screen when we come back",
     step: /^ESC \[ \?1047 h/,
   },
@@ -847,7 +847,7 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     on: "no",
     expected: "{who} knows mode 2031 or answers whether it’s light or dark",
     expectedCode: null,
-    expectedNote: "Either answer passes",
+    expectedNote: "Unsupported only when both are missing",
     no: "{who} doesn’t know mode 2031 and doesn’t answer whether it’s light or dark",
   },
   {
@@ -979,7 +979,7 @@ export const STEP_WORDS: readonly {
   { test: /./, code: /^ESC k/, words: "Set the window title (Screen’s own command)" },
   { test: /./, code: /^ESC \[ 22;0 t/, words: "Save window title and icon name" },
   { test: /./, code: /^ESC \[ 23;0 t/, words: "Restore window title and icon name" },
-  { test: /^text\.(?:hts|tab)$/, code: /^ESC H ×\d/, words: "Go to each old tab stop and set it again" },
+  { test: /^text\.(?:hts|tab)$/, code: /^ESC H ×\d/, words: "Set a tab stop every eight columns again" },
   { test: /^input\.kitty-click-events$/, code: /^$/, words: "Click inside the marked prompt" },
   { test: /^modes\.mouse-all$/, code: /^$/, words: "Move the mouse, no button pressed" },
   { test: /^modes\.(?:mouse-sgr|mouse-tracking|utf8-mouse-1005)$/, code: /^$/, words: "Click the left mouse button" },

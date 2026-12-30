@@ -706,7 +706,12 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
       ["1047", "", primary, "The original screen isn’t back"],
       ["47", "retention", retained, "The old text is missing from the second screen"],
       ["1047", "retention", retained, "The old text is missing from the second screen"],
-      ["1047", "clear-on-exit", "The second screen is empty", "The second screen isn’t empty"],
+      [
+        "1047",
+        "clear-on-exit",
+        "The test text is gone from the second screen",
+        "The test text is still on the second screen",
+      ],
     ] as const) {
       const captures = name ? { observed, part: { name, index: 1, of: 2 } } : { observed }
       const leave = "\x1b[?" + mode + "l"
@@ -1071,7 +1076,7 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
         "Cursor-position replies showed all reports left the cursor in place.",
       ],
     })
-    expect(osc7501Silent.received?.words).toBe("Nothing appears on the screen")
+    expect(osc7501Silent.received?.words).toBe("The command prints nothing")
     expect(
       validateMeasuredCard(osc7501Silent, "osc7501-silent", {
         featureId: "extensions.osc7501-silent",
@@ -1759,8 +1764,8 @@ describe("card-explain #38757 — true send order, named SGR replies, context qu
     expect(card.steps).toEqual([{ num: 1, code: "ESC [ 5 m", result: "fail", words: "Turn on blink" }])
     expect(card.replyFamily).toBeUndefined()
     expect(card.expected).toEqual({ words: "The text blinks" })
-    expect(card.received).toEqual(expect.objectContaining({ words: "The text doesn’t blink" }))
-    expect(card.verdict).toEqual({ tone: "no", text: "The text doesn’t blink." })
+    expect(card.received).toEqual(expect.objectContaining({ words: "The text doesn’t blink while we watch" }))
+    expect(card.verdict).toEqual({ tone: "no", text: "The text doesn’t blink while we watch." })
     expect(validateMeasuredCard(card, "ghostty-blink", { featureId: "sgr.blink" })).toEqual([])
   })
 
@@ -1937,9 +1942,9 @@ describe("card-explain #38777 — command under test, deciding values, library s
       },
     ])
     expect(card.replyFamily).toBeUndefined()
-    expect(card.expected).toEqual({ words: "The background has color 67 of the 256 colors" })
+    expect(card.expected).toEqual({ words: "The background has a color of its own, not the default or gray" })
     expect(card.expectedPicture).toMatchObject({ style: { background: "#5f87af" } })
-    expect(card.received?.words).toBe("The background has color 67 of the 256 colors")
+    expect(card.received?.words).toBe("The background has a color of its own, not the default or gray")
     expect(validateMeasuredCard(card, "alacritty-bg256", { featureId: "sgr.bg.256" })).toEqual([])
   })
 
@@ -1995,12 +2000,13 @@ describe("card-explain #38777 — command under test, deciding values, library s
 
   // #38818. A width probe is decided by a move, not a fixed cell: xterm 411 fails VS16 and the ZWJ grapheme sample.
   // Expected used to print the reply format ESC [ <row>;<col> R with "Expected cursor position".
+  // It's judged at the answer right after the character (1;3), not after the letter that follows it.
   it("#38818: a relative cursor check prints the place the deciding move leads to as Expected", () => {
     const XTERM = "probes-apps/xterm-411-linux-9905a004f5250013a413d73fb7e5011a.json"
     for (const featureId of ["text.wide.emoji-vs16", "unicode.grapheme-cursor"]) {
       const { card } = cardFor(XTERM, featureId)
       expect(card.expected).toEqual({
-        code: "ESC [ 1;4 R",
+        code: "ESC [ 1;3 R",
         words: "The emoji is two columns wide",
       })
       expect(JSON.stringify(card.expected)).not.toContain("<row>")
@@ -2459,8 +2465,8 @@ describe("card-explain #38777 — command under test, deciding values, library s
       'Sent a desktop notification with the text "terminfo-notify-f35d03dd-00ce-48f9-bbec-2d1a5ca66d94". No notification with that text reached the desktop within 1000 ms.',
     ]
     const read = notificationNamesItsDelivery(fail, "notification", proof)
-    expect(read.received?.words).toBe("No notification arrives")
-    expect(read.closing).toBe("No notification arrives.")
+    expect(read.received?.words).toBe("No notification arrives within one second")
+    expect(read.closing).toBe("No notification arrives within one second.")
     // Both sides speak of the notification: "answers with its support" is another question than the one that failed.
     expect(read.expected).toEqual({ words: "A notification arrives" })
     // The mark stands on the notification that was sent, not on the question before it.
@@ -2666,7 +2672,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
       "lib",
       '{"blankA":false,"blankB":false,"seedShown":true}',
       '{"mark":"ALT-MARK","restoredA":"PRIMARY-A"}',
-      "The first screen\u2019s text is still there",
+      "The second screen isn\u2019t empty at first",
       0,
     ],
     [
@@ -2674,7 +2680,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
       "lib",
       '{"blankA":false,"blankB":false}',
       '{"blankA":true,"blankB":true}',
-      "The first screen\u2019s text is still there",
+      "The second screen isn\u2019t empty",
       1,
     ],
     [
@@ -2711,9 +2717,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
     const read = runSentence(card, test, kind, own)
     expect(read.received?.words).toBe(said)
     expect(read.expected?.words).toBe(
-      test === "modes.altscreen-1047"
-        ? "The second screen doesn’t show the first screen’s text"
-        : "What the test expects",
+      test === "modes.altscreen-1047" ? "The second screen is empty at first" : "What the test expects",
     )
     expect(read.steps.findIndex((one) => one.result === "fail")).toBe(step)
     expect(runSentence(card, test, kind, other)).toBe(card)
@@ -3140,12 +3144,12 @@ describe("card-explain #38777 — command under test, deciding values, library s
       },
     })
     expect(model.expected).toEqual(
-      expect.objectContaining({ words: "The window title and the icon name both become the test text" }),
+      expect.objectContaining({ words: "The window title becomes the test text, and the icon name changes too" }),
     )
     expect(model.received).toEqual(
-      expect.objectContaining({ words: "The window title changes, the icon name doesn’t" }),
+      expect.objectContaining({ words: "The window title changes, but the icon name is cleared" }),
     )
-    expect(model.closing).toBe("The window title changes, the icon name doesn’t.")
+    expect(model.closing).toBe("The window title changes, but the icon name is cleared.")
   })
 
   // #45920 (@cpo/term e2011ee3 item 2): two of osc0-icon-title's four stored page reds set the window title TO the test
@@ -3173,7 +3177,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
       }),
     )
     expect(titled.expected).toEqual(
-      expect.objectContaining({ words: "The window title and the icon name both become the test text" }),
+      expect.objectContaining({ words: "The window title becomes the test text, and the icon name changes too" }),
     )
     expect(titled.received).toEqual(
       expect.objectContaining({ words: "The window title changes, but the icon name stays empty" }),
@@ -3229,7 +3233,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
       num: 16,
       code: "ESC H ×16",
       underTest: true,
-      words: "Go to each old tab stop and set it again",
+      words: "Set a tab stop every eight columns again",
     })
   })
 
@@ -3238,7 +3242,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
   it("#38790: a screen card's Expected names the region or the criterion, never 'Screen shows <title>'", () => {
     const XTERM = "probes-apps/xterm-411-linux-9905a004f5250013a413d73fb7e5011a.json"
     const expectedWords = (featureId: string) => cardFor(XTERM, featureId).card.expected?.words
-    expect(expectedWords("erase.screen.all")).toBe("The whole screen is empty")
+    expect(expectedWords("erase.screen.all")).toBe("The test text is gone from the screen")
     expect(expectedWords("modes.xtpushcolors")).toBe("The saved color is back")
     expect(expectedWords("sgr.reset")).toBe("The text looks plain again")
     for (const featureId of ["erase.screen.all", "modes.xtpushcolors", "sgr.reset"]) {
@@ -3305,7 +3309,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
       underTest: true,
       words: "Set a tab stop here",
     })
-    expect(tab.steps[8]).toEqual({ num: 9, code: "ESC H ×9", words: "Go to each old tab stop and set it again" })
+    expect(tab.steps[8]).toEqual({ num: 9, code: "ESC H ×9", words: "Set a tab stop every eight columns again" })
     const reflow = cardFor(LIB, "extensions.reflow", "lib").card
     expect(reflow.steps.some((s) => /^[\r\n\t\x08]+$/.test(s.code))).toBe(false)
     expect(reflow.stepsNote).toBe("Line breaks and tabs between the steps aren’t listed.")
@@ -3376,7 +3380,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
       const { card, cell } = cardFor(run, "modes.altscreen-1047")
       expect(cell.untestableCause, run).toBe("prereq-alt-screen-capture")
       expect(card.closing, run).toContain(
-        "The second screen was already empty when we came back with mode 47, so we can’t tell whether leaving with mode 1047 clears it.",
+        "The test text was already gone from the second screen when we came back with mode 47, so we can’t tell whether leaving with mode 1047 clears it.",
       )
       expect(card.closing, run).not.toContain("Our screenshots missed")
     }
@@ -3615,8 +3619,8 @@ describe("card-explain #38777 — command under test, deciding values, library s
     it("app: what we sent is never under Received", () => {
       const { card } = cardFor(XTERM, "extensions.notifications")
       expect(card.expected?.words).toBe("A notification arrives")
-      expect(card.received?.words).toBe("No notification arrives")
-      expect(card.closing).toBe("No notification arrives.")
+      expect(card.received?.words).toBe("No notification arrives within one second")
+      expect(card.closing).toBe("No notification arrives within one second.")
     })
 
     it("app: a mode question has one answer", () => {
@@ -3705,7 +3709,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
       const pictures = newer("unsupported", [
         { expected: "ESC [ ? 1049 keeps the alternate screen's scrollback separate from the primary's" },
       ])
-      expect(pictures.closing).toBe("The lines printed after the switch end up in the history.")
+      expect(pictures.closing).toBe("The lines printed after the switch command end up in the history.")
     })
 
     it("a library that keeps no history says so, from the test's own result (#44175)", async () => {
@@ -3786,7 +3790,10 @@ describe("card-explain #38777 — command under test, deciding values, library s
 
     it("a Supported card gets no strip when the stored read is only the harness's phrase", () => {
       const { card } = cardFor(ALACRITTY, "sgr.bg.256")
-      expect(card.received).toEqual({ ownSentence: true, words: "The background has color 67 of the 256 colors" })
+      expect(card.received).toEqual({
+        ownSentence: true,
+        words: "The background has a color of its own, not the default or gray",
+      })
     })
 
     it("library: neither side says what the parser stored, nor names a test's own words", () => {
@@ -4105,7 +4112,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
         "text.wide.emoji-flags",
         "lib",
       ).card
-      expect(dropped.expected?.words).toBe("The emoji is two columns wide")
+      expect(dropped.expected?.words).toBe("The flag is one character, two columns wide")
       expect(dropped.received).toMatchObject({ words: "The library drops even a plain emoji", droppedSample: true })
       expect(dropped.steps.some((one) => one.result !== undefined)).toBe(false)
       expect(dropped.verdict?.text).toBe("The library drops even a plain emoji.")
@@ -4406,7 +4413,7 @@ describe("classifyUntestableCause #39485 — specific causes for every untestabl
       rawReason:
         "Untestable (headless package): @xterm/headless 6.0.0 raises a color event and answers nothing itself.",
       expectedCause: "lib-headless-package",
-      expectedText: /leaves this to the app\. xterm\.js in a browser answers by itself\./,
+      expectedText: /leaves this to the app\. xterm\.js in a browser handles it by itself\./,
     },
     {
       label: "xterm.js headless: size answered in a browser once allowed",
@@ -4457,7 +4464,8 @@ describe("classifyUntestableCause #39485 — specific causes for every untestabl
       rawReason:
         "vterm.js exports createVtermScreen and its Screen byte parser and state readers, and no key-event-to-byte encoder",
       expectedCause: "lib-no-key-encoder",
-      expectedText: /^The library doesn’t turn keys into codes; the app that uses it does\.$/,
+      expectedText:
+        /^The library has no function that turns keys into the codes of this mode; the app that uses it does that\.$/,
     },
     {
       label: "library without a paste encoder",
@@ -5011,7 +5019,7 @@ describe("a library's stored reply (#45888)", () => {
   })
 })
 
-describe("every measured card with steps marks a step ✓ or ✕ (rule 2, #45920)", () => {
+describe("every measured card with steps knows the step its result stands under (rule 2, #45920)", () => {
   // The build prints "Cards with steps but no ✓ or ✕ on a step: 0 of N"; this test holds that count at zero over the
   // published traces themselves, so a regression fails the suite and not just the build log. Slow: it builds every
   // measured card from every sealed run.

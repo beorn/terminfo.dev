@@ -1015,7 +1015,7 @@
     "url": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html",
     "tags": ["xterm-extensions"],
     "baseline": "modern",
-    "body": "modifyOtherKeys (<code>CSI &gt; 4 ; Pv m</code>) makes xterm report key combinations that otherwise send the same bytes. At level 2, Ctrl+I differs from Tab and Ctrl+M from Enter. Turn it off with <code>CSI &gt; 4 m</code> before your program ends; otherwise it can stay on.",
+    "body": "modifyOtherKeys (<code>CSI &gt; 4 ; Pv m</code>) makes xterm report key combinations that otherwise send the same bytes. At level 2, Ctrl+I differs from Tab and Ctrl+M from Enter. Before your program ends, <code>CSI &gt; 4 m</code> sets it back to its starting value; otherwise it can stay on.",
     "probe": "We turn on modifyOtherKeys level 2 with <code>CSI > 4 ; 2 m</code> and press Ctrl+I, with a real key press in an app or through the library's own key encoder. <code>CSI 27 ; 5 ; 105 ~</code> or <code>CSI 105 ; 5 u</code> is Supported. A Tab or any other code is Unsupported once a plain <code>a</code> has worked, and a library with no key encoder is Untestable. In a library we press the keys with the setting off, on and off again. If nothing changes, a key such as Ctrl+A still has no code of its own, and the cursor-key setting does change the arrow key in the same run, the result is Unsupported.",
     "sequence": "ESC [ > 4 ; 2 m"
   },
@@ -1026,7 +1026,7 @@
     "url": "http://www.leonerd.org.uk/hacks/fixterms/",
     "tags": ["xterm-extensions"],
     "baseline": "modern",
-    "body": "CSI u encoding tells apart keys that otherwise send the same byte. After Kitty's <code>CSI > 1 u</code>, Ctrl+I arrives as <code>CSI 105 ; 5 u</code>, while Tab still sends byte 9. Turn it off with <code>CSI &lt; u</code> before your program ends; otherwise it can stay on.",
+    "body": "CSI u encoding tells apart keys that otherwise send the same byte. After Kitty's <code>CSI > 1 u</code>, Ctrl+I arrives as <code>CSI 105 ; 5 u</code>, while Tab still sends byte 9. Before your program ends, <code>CSI &lt; u</code> goes back to the setting from before; otherwise yours can stay on.",
     "probe": "App: verify delivery with a plain a key, enable keyboard flag 1 (Kitty's command <code>CSI > 1 u</code>), then press Ctrl+I. If that brings a form other than CSI u, send xterm's own commands, <code>CSI > 4 ; 1 f</code> (XTFMTKEYS formatOtherKeys 1) and <code>CSI > 4 ; 2 m</code> (modifyOtherKeys 2), and press Ctrl+I again. <code>CSI 105 ; 5 u</code> is Supported, and the result says which command brought the answer, Kitty's or xterm's. TAB and a terminal that still sends only the legacy modifyOtherKeys form <code>CSI 27 ; 5 ; 105 ~</code> are Unsupported. If Ctrl+I does not arrive after either command, there is no result. In tmux, CSI u needs <code>set -s extended-keys on</code> and <code>set -s extended-keys-format csi-u</code>, both off by default. Headless: a controlled key press after enabling the flag remains To do unless the parser's qualified unhandled-command report establishes a negative for the flag push and xterm's commands.",
     "sequence": "ESC [ > 1 u"
   },
@@ -1550,7 +1550,7 @@
     "url": "https://gitlab.freedesktop.org/Per_Bothner/specifications/blob/master/proposals/semantic-prompts.md",
     "tags": ["osc"],
     "baseline": "rich",
-    "body": "<code>OSC 133 ; C ST</code> marks the start of the command's output. The output lasts until <a href=\"/extensions/osc133-d-command-finished\" class=\"hover-link\">133;D</a>.",
+    "body": "<code>OSC 133 ; C ST</code> marks the start of the command's output. The output normally ends at <a href=\"/extensions/osc133-d-command-finished\" class=\"hover-link\">133;D</a>.",
     "probe": "We send <code>OSC 133 ; C</code> at the start of command output and look for the corresponding recorded state or command start. An expected change is Supported. No change after we checked that we can read such a mark is Unsupported.",
     "sequence": "ESC ] 133 ; C BEL"
   },
@@ -1757,7 +1757,7 @@
     "slug": "variation-selector-16-emoji",
     "tags": ["unicode"],
     "group": "wide",
-    "body": "Some characters have a plain and an emoji form. U+FE0F after the character asks for the emoji.",
+    "body": "Some characters have a plain and an emoji form. U+FE0F after the character asks for the emoji, two columns wide. After a character that is already wide, such as 世, it adds no column.",
     "probe": "Write U+263A alone, which must take one column, then U+263A + U+FE0F, and verify the pair occupies 2 columns in emoji presentation. If the bare base is already 2 columns wide, the selector shows nothing and the result is not decided.",
     "baseline": "unicode",
     "url": "https://unicode.org/reports/tr51/#Presentation_Style"
@@ -2458,7 +2458,7 @@
     "slug": "modify-other-keys-3",
     "url": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html",
     "tags": ["xterm-extensions"],
-    "body": "With <code>CSI &gt; 4 ; 3 m</code>, xterm reports every ordinary key as an escape sequence, also a plain letter. Level 2 does this only for combinations such as Ctrl+I. Arrow and function keys have settings of their own. Turn it off with <code>CSI &gt; 4 m</code> before your program ends; otherwise it can stay on.",
+    "body": "With <code>CSI &gt; 4 ; 3 m</code>, xterm reports every ordinary key as an escape sequence, also a plain letter. Level 2 does this only for combinations such as Ctrl+I. Arrow and function keys have settings of their own. Before your program ends, <code>CSI &gt; 4 m</code> sets it back to its starting value; otherwise it can stay on.",
     "probe": "We turn on modifyOtherKeys level 3 and press a plain i: a real key press in an app, the library's own key encoder in a library. Supported means i arrives as a coded sequence with <code>CSI 27 ; 1 ; 105 ~</code> or <code>CSI 105 ; 1 u</code>; a plain i is Unsupported. If we cannot press keys in an app there is no result, and a library with no key encoder is Untestable.",
     "baseline": "rich",
     "sequence": "ESC [ > 4 ; 3 m"

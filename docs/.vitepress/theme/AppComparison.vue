@@ -134,6 +134,7 @@ function featureLinks(rows: Row[]) {
               <span>{{ side.label }}</span>
               <ResultEvidenceCell
                 note-below
+                plain-pill
                 :feature-id="row.id"
                 :feature-name="row.name"
                 :probe-guidance="data.featureDescriptions[row.id]?.probe"

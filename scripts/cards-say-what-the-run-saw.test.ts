@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
 import { askedApart, describeReplyBytes, describeSentBytes } from "../docs/data/step-table.ts"
 import { buildCardModel, muxForwardingNamesItsFailure, testedMethodOf } from "../docs/.vitepress/theme/card-explain.ts"
+import { proveRedCard } from "../docs/.vitepress/theme/card-proof.ts"
 import { appSuppliesNote } from "../docs/data/app-supplies.ts"
 
 interface Stored {
@@ -189,5 +190,173 @@ describe("the bytes under Technical details", () => {
     const old = { ...source, writes: [mark, "X"], queries: [{ sequence: "\x1b[6n", match: ["\x1b[1;1R"] }] }
     expect(describeSentBytes(old)?.full).toBe("ESC ]133;B BEL X")
     expect(askedApart(old)).toBe("ESC [ 6 n")
+  })
+})
+
+describe("the complete reading of Dec 29 (#45888): a card claims no more than its run saw", () => {
+  const unknown = (writes: readonly string[]): Stored => ({
+    status: "unsupported",
+    assertionType: "buffer_state",
+    declaredSequence: "ESC ] 133 ; C BEL",
+    parserState: {
+      unhandled: {
+        control: "\x1b]2;x\x07",
+        target: { kind: "osc", code: "133" },
+        added: [{ kind: "osc", code: "133" }],
+      },
+    },
+    writes,
+  })
+
+  it("names the one shell mark a library was asked for, not all of OSC 133", () => {
+    const mark = card("extensions.osc133-c", unknown(["\x1b]2;x\x07", "\x1b]133;C\x07"]))
+    expect([mark.expected?.words, mark.received?.words?.split(".")[0]]).toEqual([
+      "The library handles OSC 133;C",
+      "The library doesn’t handle OSC 133;C",
+    ])
+  })
+
+  it("shows no click where the library reported the prompt mark itself as unknown", () => {
+    const stored = {
+      ...unknown(["\x1b]2;x\x07", "\x1b]133;A;click_events=1\x07"]),
+      declaredSequence: "ESC ] 133 ; A ; click_events=1 BEL",
+    }
+    const steps = (expected: string) =>
+      buildCardModel({
+        status: "unsupported",
+        featureId: "input.kitty-click-events",
+        featureName: "click",
+        shortSubjectName: "library",
+        subjectKind: "lib",
+        assertionType: stored.assertionType,
+        declaredSequence: stored.declaredSequence,
+        expectedSentence: "",
+        traceEvidence: [],
+        exchange: {
+          ...stored,
+          evidence: [],
+          assertions: [{ kind: "negative", expected, observed: JSON.stringify(stored.parserState) }],
+          withheldReply: false,
+        },
+        parserState: stored.parserState,
+      } as never).steps.map((step) => step.words)
+    expect(steps("OSC 133: the library's own report carries this exact code")).not.toContain("Click inside the prompt")
+    expect(steps("Click inside a prompt marked click_events=1 reports a mouse click")).toContain(
+      "Click inside the prompt",
+    )
+  })
+
+  it("puts a library's click after its mouse modes are off again", () => {
+    const words = card("input.kitty-click-events", {
+      status: "unsupported",
+      assertionType: "input_bytes",
+      declaredSequence: "ESC ] 133 ; A ; click_events=1 BEL",
+      parserState: { report: null },
+      writes: [
+        "\x1b[?1000h\x1b[?1006h",
+        "\x1b[3;1H\x1b]133;A;click_events=1\x07$    ",
+        "\x1b[?1000l\x1b[?1006l",
+        "\x1b]133;B\x07",
+      ],
+    }).steps.map((step) => step.words)
+    expect(words.indexOf("Click inside the prompt")).toBe(words.indexOf("Turn off SGR mouse mode") + 1)
+  })
+
+  it("prints no blank for the second half of a wide character, and keeps an erased cell's", () => {
+    const after = (cells: readonly string[]) =>
+      card("charsets.utf8", {
+        status: "supported",
+        assertionType: "buffer_state",
+        declaredSequence: "é世",
+        parserState: { before: [["A", "x", "y", " ", "Z"]], after: [cells] },
+        writes: ["Axy Z", "\x1b[1;2Hé", "\x1b[1;3H世"],
+      }).received?.value
+    expect(after(["A", "é", "世", "", "Z"])).toContain("“Aé世Z”")
+    expect(after(["A", "é", "b", "", "Z"])).toContain("“Aéb Z”")
+  })
+
+  it("reads a character's width from the answer right after it, not after the letter that follows", () => {
+    const ask = (reply: string) => ({
+      kind: "query",
+      sequence: "\x1b[6n",
+      reason: "reply",
+      match: [reply, ...(reply.match(/\d+/g) ?? [])],
+    })
+    const put = (sequence: string) => ({ kind: "write", sequence })
+    const events = [
+      ...[put("\x1b[2;1H"), ask("\x1b[2;1R"), put("\x1b[1;1HA"), ask("\x1b[1;2R")],
+      ...[put("\x1b[1;1H中"), ask("\x1b[1;3R"), put("A"), ask("\x1b[1;4R"), put("\x1b8")],
+    ]
+    const width = card(
+      "text.wide.cjk",
+      {
+        status: "supported",
+        assertionType: "query_reply",
+        declaredSequence: "中",
+        parserState: undefined,
+        writes: [],
+        observed: "",
+      },
+      {
+        subjectKind: "term",
+        declaredSequence: undefined,
+        exchange: {
+          events,
+          evidence: [],
+          assertions: [{ kind: "positive", expected: "中 occupies two columns after ASCII calibration" }],
+          withheldReply: false,
+        },
+      },
+    )
+    const decided = width.steps.findIndex((step) => step.result !== undefined)
+    expect(width.steps[decided - 1]?.code).toBe("中")
+    expect(width.received?.code).toContain("1;3")
+  })
+
+  it.each([
+    ["text.combining", "é", 2],
+    ["unicode.east-asian-ambiguous", "●", 2],
+    ["unicode.grapheme-cursor", "👨‍👩‍👧", 7],
+  ])("reads %s at the sample's own answer too", (id, sample, column) => {
+    const ask = (row: number, col: number) => ({
+      ...{ kind: "query", sequence: "\x1b[6n", reason: "reply" },
+      match: [`\x1b[${row};${col}R`, String(row), String(col)],
+    })
+    const put = (sequence: string) => ({ kind: "write", sequence })
+    const events = [
+      ...[put("\x1b[2;1H"), ask(2, 1), put("\x1b[1;1HA"), ask(1, 2), put("\x1b[1;1H" + sample), ask(1, column)],
+      ...[put("A"), ask(1, column + 1), put("\x1b8")],
+    ]
+    const width = card(
+      id,
+      {
+        ...{ status: column > 3 ? "unsupported" : "supported", assertionType: "query_reply" },
+        ...{ declaredSequence: "", parserState: undefined, writes: [] },
+      },
+      {
+        ...{ subjectKind: "term", declaredSequence: undefined },
+        exchange: { events, evidence: [], assertions: [{ kind: "positive", expected: "" }], withheldReply: false },
+      },
+    )
+    const decided = width.steps.find((step) => step.result !== undefined)
+    expect(decided?.num).toBe(width.steps.findIndex((step) => step.code === "A" && step.num > 6))
+    expect(width.received?.code).toContain(`1;${column} R`)
+  })
+
+  it("puts a library's ✕ for mode 9 on the question after the command", () => {
+    const off = "\x1b[?9;0$y"
+    const built = card("input.x10-mouse", {
+      status: "unsupported",
+      assertionType: "query_reply",
+      declaredSequence: "ESC [ ? 9 h",
+      parserState: { before: off, setReply: off, resetReply: off },
+      writes: ["\x1b[?9l", "\x1b[?9$p", "\x1b[?9h", "\x1b[?9$p", "\x1b[?9l", "\x1b[?9$p"],
+    })
+    const { model } = proveRedCard(built, "input.x10-mouse", {
+      ...{ events: undefined, assertionType: "query_reply", subject: "libvterm", status: "unsupported" },
+    } as never)
+    const crossed = model.steps.findIndex((step) => step.result === "fail")
+    expect(model.steps[crossed]?.words).toMatch(/^Ask: do you know mode 9/)
+    expect(model.steps[crossed - 1]?.words).toMatch(/^Turn on X10/)
   })
 })

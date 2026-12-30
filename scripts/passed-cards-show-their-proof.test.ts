@@ -1166,7 +1166,7 @@ describe("the seventh reading's last places (#45888)", () => {
       captures: { observed: { url: "/captures/e.png", width: 96, height: 48 } },
     })
     expect(kitty.received?.value).toBe("We checked columns 1–8 of rows 2 and 3: only E")
-    expect(kitty.expected?.words).toBe("The rows we check are full of E")
+    expect(kitty.expected?.words).toBe("All the cells we check show an E")
   })
 
   describe("the small check of Dec 26: a card shows why its result is what it is", () => {

@@ -389,6 +389,14 @@ export default async () => {
       config: (md) => {
         const contentDir = join(docsDir, "..", "content")
         glossaryLinksPlugin(md, contentDir)
+        // A screen reader would read every heading twice: the small link inside it repeats the heading as its name.
+        md.core.ruler.push("quiet-heading-links", ({ tokens }) => {
+          for (const link of tokens.flatMap(({ children }) => children ?? [])) {
+            if (link.type !== "link_open" || link.attrGet("class") !== "header-anchor") continue
+            link.attrSet("aria-hidden", "true")
+            link.attrSet("tabindex", "-1")
+          }
+        })
       },
     },
 

@@ -64,6 +64,14 @@ describe("the card draws the folded box (#45920 item 3)", () => {
     expect(vue).toContain('{{ oneBox ? "As expected" : "Actual" }}')
   })
 
+  it("puts a ✕ on the step that failed, and no ✓ on any step of a run", () => {
+    // The run doesn't store which step decided a pass, so a ✓ there was a guess (#45888). A list of parts keeps its marks.
+    const runSteps = vue.slice(vue.indexOf('<ol v-if="stepLines.length > 0"'))
+    expect(runSteps).toContain("v-if=\"step.result === 'fail'\"")
+    expect(runSteps).not.toContain('"✓"')
+    expect(runSteps).not.toContain("rc-run-mark--${step.result}")
+  })
+
   it("prints a bare answer only for a question that is itself under test", () => {
     // After "Tab" the cursor question shows where the B landed: the box says so, "It answered ESC [ 1;10 R" doesn't.
     expect(vue).toContain('if (!judgedStep.value?.underTest) return ""')

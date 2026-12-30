@@ -135,7 +135,7 @@ describe("a reverse video that hides the text", () => {
     expect(textTurnedInvisible(result(readable, gone, "supported"))).toBe(false)
   })
 
-  it("is what the card says, instead of colors that aren't swapped", () => {
+  it("is what the card says, instead of the general sentence", () => {
     const observed = { url: "a.png", sha256: "a".repeat(64), width: 100, height: 24 }
     const card = (textInvisible?: true) =>
       buildCardModel({
@@ -146,8 +146,10 @@ describe("a reverse video that hides the text", () => {
         assertionType: "screenshot",
         captures: { observed, ...(textInvisible && { textInvisible }) },
       })
-    expect(card(true).verdict?.text).toContain("The background stays; a digit we print below takes its color, so you can’t see it")
-    expect(card().verdict?.text).toContain("The colors aren’t swapped")
+    expect(card(true).verdict?.text).toContain(
+      "The background stays; a digit we print below takes its color, so you can’t see it",
+    )
+    expect(card().verdict?.text).toContain("Empty cells don’t look like reversed text")
   })
 })
 

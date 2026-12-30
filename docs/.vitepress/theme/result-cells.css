@@ -88,6 +88,19 @@
   vertical-align: middle;
 }
 
+/* A result's condition stands under its mark, not beside it: a table's column or a phone's row would get too wide. */
+.result-evidence:has(.result-evidence__below) {
+  flex-direction: column;
+  align-items: flex-start;
+}
+.result-evidence__below {
+  max-width: 18em;
+  margin-top: 2px;
+  color: var(--vp-c-text-2);
+  font-size: 0.75rem;
+  line-height: 1.35;
+}
+
 .result-evidence__trigger {
   display: inline-flex;
   align-items: center;

@@ -12,7 +12,6 @@ import { describe, expect, it } from "vitest"
 import {
   filledSupportNote,
   nonDefaultSettingQualifier,
-  qualifiedStatusLabel,
   rowSettingQualifier,
   secondProfileNote,
   secondProfileSentence,
@@ -31,9 +30,6 @@ const setting = {
 describe("non-default setting wording", () => {
   it("qualifies a listed feature with the setting and its value", () => {
     expect(nonDefaultSettingQualifier(setting, "input.csi-u")).toBe("only with enable_kitty_keyboard = true")
-    expect(qualifiedStatusLabel("Supported", "supported", nonDefaultSettingQualifier(setting, "input.csi-u"))).toBe(
-      "Supported · only with enable_kitty_keyboard = true",
-    )
   })
 
   it("says asks first for a prompt default", () => {
@@ -45,7 +41,6 @@ describe("non-default setting wording", () => {
   it("leaves an unlisted feature, a run without the field and a non-Supported row plain", () => {
     expect(nonDefaultSettingQualifier(setting, "sgr.bold")).toBeUndefined()
     expect(nonDefaultSettingQualifier(undefined, "input.csi-u")).toBeUndefined()
-    expect(qualifiedStatusLabel("Unsupported", "unsupported", "off by default (x = y)")).toBe("Unsupported")
   })
 
   it("carries a per-row qualifier the probe wrote on a supported result (#45557)", () => {
@@ -53,9 +48,6 @@ describe("non-default setting wording", () => {
     // this test fails until the shared helper also knows the old text, so a stored run cannot lose its qualifier.
     const row = { status: "supported", reason: "off by default (CSI ? 2027 h)" }
     expect(rowSettingQualifier(row)).toBe("after CSI ? 2027 h")
-    expect(qualifiedStatusLabel("Supported", "supported", rowSettingQualifier(row))).toBe(
-      "Supported · after CSI ? 2027 h",
-    )
     // An older record with no reason reads plain Supported, and any other reason is not a setting qualifier.
     expect(rowSettingQualifier({ status: "supported" })).toBeUndefined()
     expect(rowSettingQualifier({ status: "supported", reason: "measured on both rows" })).toBeUndefined()
