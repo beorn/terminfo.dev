@@ -902,8 +902,10 @@ export async function focusTracking1004(ctx: TermProbeSource): Promise<ProbeCall
   }
   // Three round trips, each seen in the window that was really in front, the key after each arrived, and no report.
   const silent = enabledAttempts.every((arm) => arm.focus && arm.reports === "" && arm.key === "a")
-  // Inside a multiplexer the outer terminal may be the silent one, so silence there decides nothing.
-  if (silent && enableTimeRaw === "a" && reset === "a" && !ctx.insideMultiplexer) {
+  // Inside a multiplexer the outer terminal may be the silent one, so silence there decides nothing. A terminal that
+  // answers that it knows 1004 contradicts its silence, so that decides nothing either.
+  const saysItKnows = decrpm === 1 || decrpm === 2 || decrpm === 3
+  if (silent && enableTimeRaw === "a" && reset === "a" && !ctx.insideMultiplexer && !saysItKnows) {
     return unsupportedInteraction("focus-tracking:roundtrip", expected, observed)
   }
   return invalidInteraction(

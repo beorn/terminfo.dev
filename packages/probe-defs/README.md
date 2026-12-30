@@ -258,7 +258,8 @@ Two more steps there count only once the helper has shown that they happened. A 
 in the terminal then reads as its own size, and a run whose window does not get its old size back ends there. Window
 switching brings a small window of the helper's own to the front and gives the front back; both changes are read from
 the window server. `modes.focus-tracking` is Unsupported only when three such round trips, each followed by a key that
-arrived, brought no report; inside a multiplexer that silence decides nothing. A step without its proof is PROBE TODO.
+arrived, brought no report; inside a multiplexer, or when the terminal answers that it knows mode 1004, that silence
+decides nothing. A step without its proof is PROBE TODO.
 
 A flags reply shows only that a terminal stored a Kitty keyboard setting. The six Kitty
 keyboard rows and `input.csi-u` therefore decide by a key. `keyUnderKittyFlags` presses a
