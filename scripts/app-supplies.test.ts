@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest"
 import { buildCardModel } from "../docs/.vitepress/theme/card-explain.ts"
 import { HISTORY_LINES_FROM_APP } from "../packages/probes/headless-terminal.ts"
 import { appSuppliesNote, handsUnhandledToApp, libraryRunNote, noteFromSource } from "../docs/data/app-supplies.ts"
+import { supportNote } from "../docs/data/row-note.ts"
 
 const read = (path: string) => readFileSync(join(import.meta.dirname, "..", path), "utf8")
 
@@ -187,5 +188,36 @@ describe("what a library leaves to its app, in the words of its cards (page revi
     expect(cell).toMatch(
       /profileNote\.value \?\?\s*\(effectiveStatus\.value === "supported"\s*\? settingQualifier\.value/u,
     )
+  })
+})
+
+describe("Request Setting (DECRQSS): one setting answered is Supported, and the row says which (#34529)", () => {
+  const note = (kind: string, id: string, status = "supported") =>
+    supportNote({ run: { subject: { kind, id } }, featureId: "device.decrqss", status, result: { status } })
+
+  it("names the refused text style on the three that refuse it, and on nobody else", () => {
+    for (const [kind, id] of [
+      ["lib", "vterm"],
+      ["lib", "wezterm"],
+      ["term", "wezterm"],
+      ["mux", "tmux"],
+    ] as const)
+      expect(note(kind, id), id).toMatch(/; refuses the text style$/)
+    for (const id of ["kitty", "xterm", "ghostty"]) expect(note("term", id), id).toBeUndefined()
+    expect(note("mux", "tmux", "unsupported")).toBeUndefined()
+  })
+
+  it("shows the answer on the card, not the refusals before it", () => {
+    // vterm.js 0.17.1's stored reply: two refusals, each with the listening check behind it, then the conformance level.
+    const refusal = "ESC P0$r ESC \\ ESC [ ?62;4 c "
+    const card = buildCardModel({
+      status: "supported",
+      featureId: "device.decrqss",
+      featureName: "Request Setting (DECRQSS)",
+      subjectKind: "lib",
+      assertionType: "query_reply",
+      traceEvidence: [`The library sent back 1 reply: ${refusal}${refusal}ESC P 1 $ r 62;1 " p ESC \\.`],
+    } as never)
+    expect(card.received?.code).toBe('ESC P 1 $ r 62;1 " p ESC \\')
   })
 })
