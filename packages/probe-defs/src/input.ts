@@ -1,5 +1,6 @@
 import { sourceNow } from "./source-clock.ts"
 import type {
+  DecidedOn,
   LibProbeSource,
   LibKeyEvent,
   LibMouseEvent,
@@ -31,6 +32,7 @@ import {
   libraryModeAnswer,
   parserStateResult,
 } from "./helpers.ts"
+import { DECIDED_ON } from "./deciding-calls.ts"
 import { hasAuditedOscInterfaceAbsence, unhandledOscReportResult } from "./extensions.ts"
 import { queryPixelGeometry, type PixelGeometry } from "./region-readback.ts"
 
@@ -413,12 +415,19 @@ async function pressedKey(
   press: () => Promise<void>,
   /** How many keys this read presses: the second key of a read needs its own room after the first. */
   keys = 1,
-): Promise<{ report: string | undefined; other: string }> {
+): Promise<{ report: string | undefined; other: string; read: object | null | undefined }> {
   const timeoutMs = keysReadMs(keys)
-  if (!ctx.readInjected) return { report: (await ctx.readInput?.(until, timeoutMs, press))?.[0], other: "" }
+  if (!ctx.readInjected) {
+    const read = await ctx.readInput?.(until, timeoutMs, press)
+    return { report: read?.[0], other: "", read }
+  }
   const read = await ctx.readInjected(until, timeoutMs, press)
-  return { report: read.match?.[0], other: read.match ? "" : read.raw }
+  return { report: read.match?.[0], other: read.match ? "" : read.raw, read }
 }
+
+/** The setting a verdict is about and the reading that decided it; without a reading there is no pair to name. */
+const after = (sent: string, read: object | null | undefined): DecidedOn | undefined =>
+  read ? { sent, read } : undefined
 
 /** Why a key press gave no report, for the reads that stop the test there. */
 const noKeyReport = (key: string, other: string): Error =>
@@ -440,30 +449,37 @@ async function clickThenKey(
   read: NonNullable<TermProbeSource["readInput"]>,
   until = CLICK_THEN_KEY,
   quietMs = 0,
-): Promise<string | undefined> {
+): ReturnType<typeof read> {
   const pause = async () => {
     if (quietMs > 0) await new Promise<void>((resolve) => setTimeout(resolve, quietMs))
   }
-  const bytes = await read(until, 1000 + 2 * quietMs, async () => {
+  return read(until, 1000 + 2 * quietMs, async () => {
     await pause()
     await input.injectClick(1)
     await pause()
     await input.injectKey("a")
   })
-  return bytes?.[0]
 }
 
 function interactionResult(
   action: string,
   expected: string,
   observed: Record<string, unknown>,
+  decided?: DecidedOn,
 ): MeasuredProbeCallbackResult {
   return {
     pass: true,
     response: JSON.stringify(observed),
     observation: { outcome: "supported", assertionType: "input_bytes" },
     assertions: [
-      { assertionType: "input_bytes" as const, kind: "positive", expected, observed: JSON.stringify(observed), action },
+      {
+        assertionType: "input_bytes" as const,
+        kind: "positive",
+        expected,
+        observed: JSON.stringify(observed),
+        action,
+        [DECIDED_ON]: decided,
+      },
     ],
   }
 }
@@ -472,13 +488,21 @@ function unsupportedInteraction(
   action: string,
   expected: string,
   observed: Record<string, unknown>,
+  decided?: DecidedOn,
 ): MeasuredProbeCallbackResult {
   return {
     pass: false,
     response: JSON.stringify(observed),
     observation: { outcome: "unsupported", assertionType: "input_bytes" },
     assertions: [
-      { assertionType: "input_bytes" as const, kind: "negative", expected, observed: JSON.stringify(observed), action },
+      {
+        assertionType: "input_bytes" as const,
+        kind: "negative",
+        expected,
+        observed: JSON.stringify(observed),
+        action,
+        [DECIDED_ON]: decided,
+      },
     ],
   }
 }
@@ -588,9 +612,10 @@ export async function keyUnderKittyFlags(
   const until = check.thenEnter
     ? ANYTHING_THEN_ENTER
     : new RegExp(`${check.changed.source}|${check.old.source}|${CSI_KEY_REPORT.source}`)
-  ctx.write(`\x1b[>${check.flags}u`)
+  const setting = `\x1b[>${check.flags}u`
+  ctx.write(setting)
   try {
-    const { report: read, other } = await pressedKey(
+    const key = await pressedKey(
       ctx,
       until,
       async () => {
@@ -599,6 +624,7 @@ export async function keyUnderKittyFlags(
       },
       check.thenEnter ? 2 : 1,
     )
+    const { report: read, other } = key
     if (read === undefined) {
       const missing = other
         ? `The key pressed after the setting arrived as ${JSON.stringify(other)}, a form this test does not read`
@@ -618,8 +644,9 @@ export async function keyUnderKittyFlags(
     const observed = { flags: check.flags, key: check.key, control, report }
     const action = `kitty-keys:${check.flags}:${check.key}`
     const expected = `OS ${inputMechanism(ctx)} ${check.key} arrives as ${check.changedForm} after CSI > ${check.flags} u and a plain-a delivery control`
-    if (check.changed.test(report)) return interactionResult(action, expected, observed)
-    if (check.old.test(report)) return unsupportedInteraction(action, expected, observed)
+    const decided = after(setting, key.read)
+    if (check.changed.test(report)) return interactionResult(action, expected, observed, decided)
+    if (check.old.test(report)) return unsupportedInteraction(action, expected, observed, decided)
     return invalidInteraction(
       `${check.key} arrived as ${JSON.stringify(report)}, which is neither its old form nor its changed form, ${check.changedForm}`,
       observed,
@@ -655,7 +682,8 @@ async function csiUByFlagsOrXterm(ctx: TermProbeSource): Promise<ProbeCallbackRe
   const expected = (asked: string) => `OS ${mechanism} ${check.key} arrives as ${check.changedForm} after ${asked}`
   const kittyCommand = `Kitty's command CSI > ${check.flags} u`
   const xtermCommand = "xterm's commands CSI > 4 ; 1 f and CSI > 4 ; 2 m"
-  ctx.write("\x1b[>" + check.flags + "u")
+  const setting = "\x1b[>" + check.flags + "u"
+  ctx.write(setting)
   let sentXterm = false
   try {
     const kitty = await press()
@@ -673,12 +701,12 @@ async function csiUByFlagsOrXterm(ctx: TermProbeSource): Promise<ProbeCallbackRe
       return { ...methodUnavailable(missing), response: JSON.stringify(observed) }
     }
     if (check.changed.test(kitty.report)) {
-      return interactionResult(action, expected(`${kittyCommand} and a plain-a delivery control`), {
-        command: "Kitty's",
-        key: check.key,
-        control,
-        report: kitty.report,
-      })
+      return interactionResult(
+        action,
+        expected(`${kittyCommand} and a plain-a delivery control`),
+        { command: "Kitty's", key: check.key, control, report: kitty.report },
+        after(setting, kitty.read),
+      )
     }
     sentXterm = true
     ctx.write(FORMAT_OTHER_KEYS_1)
@@ -698,7 +726,12 @@ async function csiUByFlagsOrXterm(ctx: TermProbeSource): Promise<ProbeCallbackRe
       return { ...methodUnavailable(missing), response: JSON.stringify(observed) }
     }
     if (check.changed.test(xterm.report))
-      return interactionResult(action, expected(`${xtermCommand} and a plain-a delivery control`), observed)
+      return interactionResult(
+        action,
+        expected(`${xtermCommand} and a plain-a delivery control`),
+        observed,
+        after(MODIFY_OTHER_KEYS_2, xterm.read),
+      )
     if (check.old.test(xterm.report)) {
       return unsupportedInteraction(
         action,
@@ -825,14 +858,15 @@ async function modifyOtherKeys2(ctx: TermProbeSource): Promise<ProbeCallbackResu
       PLAIN_A,
       "XTEST delivery control failed: plain a did not reach the app",
     )
-    const { report, other } = await pressedKey(ctx, MODIFY_OTHER_KEYS_REPORT, () => input.injectKey("ctrl+i"))
+    const { report, other, read } = await pressedKey(ctx, MODIFY_OTHER_KEYS_REPORT, () => input.injectKey("ctrl+i"))
     if (!report) throw noKeyReport("XTEST modifyOtherKeys ctrl+i", other)
     const observed = { mode: "modifyOtherKeys-2", control, report }
     const expected = "OS XTEST ctrl+i report under modifyOtherKeys 2 after plain-a delivery control"
+    const decided = after(MODIFY_OTHER_KEYS_2, read)
     if (MODIFY_OTHER_KEYS_2_ENCODING.test(report)) {
-      return interactionResult("modify-other-keys:ctrl+i", expected, observed)
+      return interactionResult("modify-other-keys:ctrl+i", expected, observed, decided)
     }
-    return unsupportedInteraction("modify-other-keys:ctrl+i", expected, observed)
+    return unsupportedInteraction("modify-other-keys:ctrl+i", expected, observed, decided)
   })
 }
 
@@ -847,16 +881,18 @@ async function modifyOtherKeys3(ctx: TermProbeSource): Promise<ProbeCallbackResu
     "XTEST delivery control failed: plain a did not reach the app",
   )
   return withModifyOtherKeys(ctx, MODIFY_OTHER_KEYS_3, async () => {
-    const report = (await readInput(MODIFY_OTHER_KEYS_3_REPORT, 1000, () => input.injectKey("i")))?.[0]
+    const read = await readInput(MODIFY_OTHER_KEYS_3_REPORT, 1000, () => input.injectKey("i"))
+    const report = read?.[0]
     if (!report) {
       throw new Error("XTEST modifyOtherKeys unmodified i did not reach the app after a successful delivery control")
     }
     const observed = { mode: "modifyOtherKeys-3", control, report }
     const expected = "OS XTEST unmodified i report under modifyOtherKeys 3 after plain-a delivery control"
+    const decided = after(MODIFY_OTHER_KEYS_3, read)
     if (MODIFY_OTHER_KEYS_3_ENCODING.test(report)) {
-      return interactionResult("modify-other-keys-3:i", expected, observed)
+      return interactionResult("modify-other-keys-3:i", expected, observed, decided)
     }
-    return unsupportedInteraction("modify-other-keys-3:i", expected, observed)
+    return unsupportedInteraction("modify-other-keys-3:i", expected, observed, decided)
   })
 }
 
@@ -926,26 +962,28 @@ export async function applicationKeypad(ctx: TermProbeSource): Promise<ProbeCall
   )
   // #32582 (@cto d590724a): KP_Add, once under DECKPAM and once under DECKPNM. KP_5 was the NumLock level of its key,
   // which xterm reads in numeric mode under DECKPAM too, so its "5" decided nothing.
-  const keypadAdd = async () => (await readInput(KEYPAD_ADD_REPORT, 1000, () => input.injectKey("KP_Add")))?.[0] ?? null
+  const keypadAdd = () => readInput(KEYPAD_ADD_REPORT, 1000, () => input.injectKey("KP_Add"))
   ctx.write(DECKPAM)
-  let application: string | null
+  let read: Awaited<ReturnType<typeof keypadAdd>>
   try {
-    application = await keypadAdd()
+    read = await keypadAdd()
   } finally {
     ctx.write(DECKPNM)
   }
-  const numeric = await keypadAdd()
+  const application = read?.[0] ?? null
+  const numeric = (await keypadAdd())?.[0] ?? null
+  const decided = after(DECKPAM, read)
   const observed = { mode: "application-keypad", control, application, numeric }
   const expected = "OS XTEST KP_Add report as SS3 k under DECKPAM, then + under DECKPNM, after plain-a delivery control"
   if (numeric === KEYPAD_ADD_NUMERIC && application === KEYPAD_ADD_APPLICATION) {
-    return interactionResult("application-keypad:KP_Add", expected, observed)
+    return interactionResult("application-keypad:KP_Add", expected, observed, decided)
   }
   if (numeric === KEYPAD_ADD_NUMERIC && application === KEYPAD_ADD_NUMERIC) {
-    return unsupportedInteraction("application-keypad:KP_Add", expected, observed)
+    return unsupportedInteraction("application-keypad:KP_Add", expected, observed, decided)
   }
-  const read = (report: string | null) => (report === null ? "no report" : JSON.stringify(report))
+  const named = (report: string | null) => (report === null ? "no report" : JSON.stringify(report))
   return invalidInteraction(
-    `modes.application-keypad: KP_Add read ${read(application)} under DECKPAM and ${read(numeric)} under DECKPNM after plain a reached the app; only SS3 k then +, or + under both, decides this row`,
+    `modes.application-keypad: KP_Add read ${named(application)} under DECKPAM and ${named(numeric)} under DECKPNM after plain a reached the app; only SS3 k then +, or + under both, decides this row`,
     observed,
   )
 }
@@ -1217,7 +1255,7 @@ export async function mouseTracking1000(ctx: TermProbeSource): Promise<ProbeCall
   if (!input || !readInput) {
     return methodUnavailable("Mouse tracking effect needs owned click injection and input readback")
   }
-  const readClick = () => clickThenKey(input, readInput)
+  const readClick = async () => (await clickThenKey(input, readInput))?.[0]
   const hasClick = (bytes: string | undefined) =>
     (bytes?.match(new RegExp(X10_OR_SGR_MOUSE.source, "g")) ?? []).some((report) =>
       isX10Mouse(report) ? report.charCodeAt(3) === 32 : sgrMouseButton(report) === 0 && report.endsWith("M"),
@@ -1618,7 +1656,8 @@ async function urxvtMouse(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
     )
     ctx.write(URXVT_CLICK_SETUP)
     try {
-      const report = (await readInput(URXVT_X10_OR_SGR_MOUSE, 1000, () => input.injectClick(1)))?.[0]
+      const read = await readInput(URXVT_X10_OR_SGR_MOUSE, 1000, () => input.injectClick(1))
+      const report = read?.[0]
       if (!report) {
         throw new Error(
           "XTEST 1015 urxvt-mouse click did not reach the app after a successful 1000+1006 delivery control",
@@ -1627,10 +1666,11 @@ async function urxvtMouse(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
       const observed = { mode: "1015", control, report }
       const expected =
         "OS XTEST click report under 1015 as CSI btn;x;yM without < and with the 32 button offset, after a successful 1000+1006 delivery control"
+      const decided = after(URXVT_CLICK_SETUP, read)
       if (isUrxvtMouse(report)) {
-        return interactionResult("urxvt-mouse:1", expected, observed)
+        return interactionResult("urxvt-mouse:1", expected, observed, decided)
       }
-      return unsupportedInteraction("urxvt-mouse:1", expected, observed)
+      return unsupportedInteraction("urxvt-mouse:1", expected, observed, decided)
     } finally {
       ctx.write(URXVT_MOUSE_RESET)
     }
@@ -1655,7 +1695,8 @@ async function x10Mouse(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
   )
   ctx.write(X10_MOUSE_SET)
   try {
-    const read = await clickThenKey(input, readInput)
+    const key = await clickThenKey(input, readInput)
+    const read = key?.[0]
     const expected = "OS XTEST click report under 9 alone as CSI M plus three bytes after 1000+1006 delivery control"
     if (read === undefined) {
       return {
@@ -1669,9 +1710,10 @@ async function x10Mouse(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
     const observed = { mode: "9", control, read, report }
     // #32569 (@cto third-table ruling 2026-11-06): the delivery control passed, so a click with no report is
     // Unsupported. The key pressed after the click arrived, so the report is absent and not late (#44175 row 4).
-    if (report === null) return unsupportedInteraction("x10-mouse:1", expected, observed)
+    const decided = after(X10_MOUSE_SET, key)
+    if (report === null) return unsupportedInteraction("x10-mouse:1", expected, observed, decided)
     if (isX10Mouse(report)) {
-      return interactionResult("x10-mouse:1", expected, observed)
+      return interactionResult("x10-mouse:1", expected, observed, decided)
     }
     return invalidInteraction(
       "input.x10-mouse: the click under mode 9 got an SGR report with 1000 and 1006 reset, which is neither the X10 report nor its absence",
@@ -1767,7 +1809,8 @@ async function pixelMouse(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
     }
     ctx.write(PIXEL_MOUSE_SET)
     try {
-      const report = (await readInput(SGR_MOUSE, 1000, () => input.injectClick(1)))?.[0]
+      const read = await readInput(SGR_MOUSE, 1000, () => input.injectClick(1))
+      const report = read?.[0]
       if (!report) {
         throw new Error(
           "XTEST 1016 pixel-mouse click did not reach the app after a successful 1000+1006 delivery control",
@@ -1785,10 +1828,11 @@ async function pixelMouse(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
         return notTestedResult("pixel-mouse target is not a button-1 event", observed)
       }
       const expected = "OS XTEST click report under 1016 with pixel coordinates after 1000+1006 delivery control"
+      const decided = after(PIXEL_MOUSE_SET, read)
       if (pixelCoordsWithin(control, report, measured.geometry)) {
-        return interactionResult("pixel-mouse:1", expected, observed)
+        return interactionResult("pixel-mouse:1", expected, observed, decided)
       }
-      return unsupportedInteraction("pixel-mouse:1", expected, observed)
+      return unsupportedInteraction("pixel-mouse:1", expected, observed, decided)
     } finally {
       ctx.write(PIXEL_MOUSE_RESET)
     }
@@ -1882,7 +1926,7 @@ async function kittyClickEvents(ctx: TermProbeSource): Promise<ProbeCallbackResu
     // End any earlier prompt before checking that ordinary mouse reporting is off.
     ctx.write(`${KITTY_CLICK_END}\x1b[${point.y};1H\x1b[2K`)
     // #44175 row 4: both reads end on a key. The collector clicks only once the terminal has read what we wrote.
-    const unmarked = await clickThenKey(input, readInput, ANYTHING_THEN_KEY, KITTY_CLICK_INTERVAL_MS)
+    const unmarked = (await clickThenKey(input, readInput, ANYTHING_THEN_KEY, KITTY_CLICK_INTERVAL_MS))?.[0]
     if (unmarked === undefined) {
       return {
         ...methodUnavailable(KEY_AFTER_CLICK_MISSING),
@@ -1904,8 +1948,10 @@ async function kittyClickEvents(ctx: TermProbeSource): Promise<ProbeCallbackResu
     }
     // The marker spans the click cell on the click row and leaves the cursor at the prompt end.
     const pad = " ".repeat(Math.max(0, point.x - 2))
-    ctx.write(`\x1b[${point.y};1H${KITTY_CLICK_START}$ ${pad}`)
-    const read = await clickThenKey(input, readInput, ANYTHING_THEN_KEY, KITTY_CLICK_INTERVAL_MS)
+    const prompt = `\x1b[${point.y};1H${KITTY_CLICK_START}$ ${pad}`
+    ctx.write(prompt)
+    const key = await clickThenKey(input, readInput, ANYTHING_THEN_KEY, KITTY_CLICK_INTERVAL_MS)
+    const read = key?.[0]
     if (read === undefined) {
       return {
         ...methodUnavailable(KEY_AFTER_CLICK_MISSING),
@@ -1914,7 +1960,8 @@ async function kittyClickEvents(ctx: TermProbeSource): Promise<ProbeCallbackResu
     }
     const report = SGR_MOUSE_PRESS.exec(read)?.[0] ?? null
     const observed = { ...observedBase, unmarked, negativeControl, read, report }
-    if (!report) return unsupportedInteraction("kitty-click-events:1", expected, observed)
+    const decided = after(prompt, key)
+    if (!report) return unsupportedInteraction("kitty-click-events:1", expected, observed, decided)
     const reported = sgrMouseCoords(report)
     if (sgrMouseButton(report) !== 0 || !reported || reported.x !== point.x || reported.y !== point.y) {
       return {
@@ -2012,38 +2059,41 @@ function mouseReportLib(ctx: LibProbeSource, kind: LibraryMouseKind): ProbeCallb
   }
   const encode = (input: LibMouseEvent) => {
     if (input.button === "left" && input.action === "press") held = input
-    return decodeMouseReport(encodeMouse(input))
+    return encodeMouse(input)
   }
   ctx.feed(reset)
   try {
-    const negativeControl = encode(event)
+    const negativeControl = decodeMouseReport(encode(event))
     if (negativeControl !== null) throw new Error("Mouse encoding emitted a report with tracking reset")
     if (release() !== null) throw new Error("Mouse encoding emitted a report with tracking reset")
-    ctx.feed(`\x1b[?${tracking}h${encoding}`)
+    const setting = `\x1b[?${tracking}h${encoding}`
+    ctx.feed(setting)
     const enabled = ctx.getMode("mouseTracking")
     if (enabled === null) {
       return notTestedResult(`adapter binding ${ctx.backendName}: mouseTracking unavailable`, { tracking: null })
     }
     if (kind === "button") encode({ ...event, x: 3, action: "press" })
-    const report = encode(event)
+    const bytes = encode(event)
+    const report = decodeMouseReport(bytes)
+    const decided = after(setting, bytes)
     const observed = { tracking: enabled, negativeControl, report }
     if ((kind === "pixel" || kind === "urxvt") && ctx.backendName === "vt100-rust") {
       // A former source-negative site: shared encoder bytes are instrument output, not engine evidence (#32246).
       return notTestedResult(NO_SAME_PATH_CONTROL, observed)
     }
-    if (enabled && report === expected) return interactionResult(`mouse-encoding:${kind}`, expected, observed)
+    if (enabled && report === expected) return interactionResult(`mouse-encoding:${kind}`, expected, observed, decided)
     release()
     ctx.feed(reset)
     ctx.feed("\x1b[?1000h\x1b[?1006h")
     const controlTracking = ctx.getMode("mouseTracking")
-    const controlReport = encode({ x: 4, y: 2, button: "left", action: "press" })
+    const controlReport = decodeMouseReport(encode({ x: 4, y: 2, button: "left", action: "press" }))
     release()
     ctx.feed(reset)
     const controlled = { ...observed, controlTracking, controlReport }
     if (controlTracking !== true || controlReport !== "\x1b[<0;5;3M") {
       return notTestedResult(NO_SAME_PATH_CONTROL, controlled)
     }
-    return unsupportedInteraction(`mouse-encoding:${kind}`, expected, controlled)
+    return unsupportedInteraction(`mouse-encoding:${kind}`, expected, controlled, decided)
   } catch (error) {
     failed = true
     primary = error

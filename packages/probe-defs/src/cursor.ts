@@ -22,6 +22,7 @@ import {
   queryDecrpm,
   type DecrpmPs,
 } from "./helpers.ts"
+import { DECIDED_ON, decidedOn } from "./deciding-calls.ts"
 import {
   captureRegionCallbackResult,
   captureStabilityPair,
@@ -84,6 +85,7 @@ function headlessSavedCursor(
   displaced: { row: number; col: number },
   save: string,
   restore: string,
+  tested = restore,
 ): ProbeCallbackResult {
   ctx.feed(`\x1b[${initial.row};${initial.col}H`)
   const setup = ctx.getCursor()
@@ -117,10 +119,13 @@ function headlessSavedCursor(
   }
   ctx.feed(restore)
   const final = ctx.getCursor()
-  return parserStateResult(
-    final.y === initial.row - 1 && final.x === initial.col - 1,
-    `saved cursor returns to row ${initial.row - 1}, col ${initial.col - 1}`,
-    { setup, displaced: displacedPosition, final },
+  return decidedOn(
+    { sent: tested, read: final },
+    parserStateResult(
+      final.y === initial.row - 1 && final.x === initial.col - 1,
+      `saved cursor returns to row ${initial.row - 1}, col ${initial.col - 1}`,
+      { setup, displaced: displacedPosition, final },
+    ),
   )
 }
 
@@ -130,6 +135,7 @@ async function appSavedCursor(
   displaced: { row: number; col: number },
   save: string,
   restore: string,
+  tested = restore,
 ): Promise<ProbeCallbackResult> {
   ctx.write(`\x1b[${initial.row};${initial.col}H`)
   const setup = await ctx.queryCursorPosition()
@@ -191,6 +197,7 @@ async function appSavedCursor(
           kind: pass ? "positive" : "negative",
           expected: `saved cursor returns to ${initial.row};${initial.col} after measured displacement`,
           observed: response,
+          [DECIDED_ON]: { sent: tested, read: final },
         },
       ],
     }
@@ -881,7 +888,7 @@ export const cursorProbes: ProbeDefinition[] = [
   {
     ...probe(
       "cursor.ansi-save",
-      (ctx) => headlessSavedCursor(ctx, { row: 3, col: 5 }, { row: 10, col: 15 }, "\x1b[s", "\x1b[u"),
+      (ctx) => headlessSavedCursor(ctx, { row: 3, col: 5 }, { row: 10, col: 15 }, "\x1b[s", "\x1b[u", "\x1b[s"),
       async (ctx) => {
         if (!Number.isSafeInteger(ctx.rows) || !Number.isSafeInteger(ctx.cols) || ctx.rows < 10 || ctx.cols < 15) {
           return {
@@ -895,7 +902,7 @@ export const cursorProbes: ProbeDefinition[] = [
             ],
           }
         }
-        return appSavedCursor(ctx, { row: 3, col: 5 }, { row: 10, col: 15 }, "\x1b[s", "\x1b[u")
+        return appSavedCursor(ctx, { row: 3, col: 5 }, { row: 10, col: 15 }, "\x1b[s", "\x1b[u", "\x1b[s")
       },
     ),
     termNeedsGeometry: true,

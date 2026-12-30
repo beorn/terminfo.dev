@@ -29,6 +29,7 @@ import {
   withCleanupDetail,
   DECRQSS_DECSCUSR_QUERY,
 } from "./helpers.ts"
+import { DECIDED_ON, decidedOn } from "./deciding-calls.ts"
 
 /**
  * A library context has no application child by construction, so TERM_FEATURES is never observable there (@cto
@@ -189,7 +190,10 @@ function answerPattern(spec: DeviceReply): RegExp {
  * probe source without that member keeps its capture-only reading.
  */
 function deviceOutcomeResult(spec: DeviceReply, outcome: TerminalQueryOutcome): ProbeCallbackResult {
-  return deviceReplyResult(spec, outcome.raw, replyFrame(outcome), outcome.reason, outcome.sentinel)
+  return decidedOn(
+    { read: outcome },
+    deviceReplyResult(spec, outcome.raw, replyFrame(outcome), outcome.reason, outcome.sentinel),
+  )
 }
 
 function deviceQuery(spec: DeviceReply): ProbeDefinition {
@@ -203,7 +207,7 @@ function deviceQuery(spec: DeviceReply): ProbeDefinition {
       const raw = outcome ? outcome.raw : ctx.feedCapture(spec.query)
       const result = outcome
         ? deviceOutcomeResult(spec, outcome)
-        : deviceReplyResult(spec, raw, responsePattern.exec(raw)?.[0] ?? null, "sentinel")
+        : decidedOn({ read: raw }, deviceReplyResult(spec, raw, responsePattern.exec(raw)?.[0] ?? null, "sentinel"))
       if (
         spec.id === "device.xtversion" &&
         ctx.backendName === "wezterm" &&
@@ -952,6 +956,7 @@ export const deviceProbes: ProbeDefinition[] = [
             kind: supported ? "positive" : "negative",
             expected: "TERM_FEATURES exported by the terminal",
             observed: reading.present ? JSON.stringify(reading.value) : "absent",
+            [DECIDED_ON]: { read: reading },
           },
         ],
       }

@@ -113,9 +113,22 @@ No test types a number. The code that writes a verdict wraps it in
 context call returned to it. Leave `sent` out when the reading call asked its own question.
 The collector finds both calls in the replayed log, an object by identity and never by its
 contents. What the verdict compared stands under the symbol `DECIDED_ON`, so no JSON text of
-a result holds it. A grid is many calls, and its last one stands for it. A check decided on
-several separate readings hands nothing over; `decidedOn(undefined, result)` takes off what a
-shared grader handed over for one of them.
+a result holds it.
+
+Name the reading that can turn the verdict around by itself:
+
+- A reading that can only void the test is a control. Don't name it.
+- A grid is many calls, and its last one stands for it.
+- A verdict that needs several separate answers names none. `decidedOn(undefined, result)`
+  takes off what a shared grader handed over for one of them.
+- Where any of several readings can say no, name the first one that did.
+- Saving and restoring run together. Each feature names its own command and the reading of its
+  own fixture.
+- A callback inside a recorded call, such as `withClipboardFixture`, returns a stored copy on a
+  replay, and a copy names no reading. Name it outside that call.
+
+[The readings test](../probes/headless-batch-deciding-readings.test.ts) runs a feature on a real
+library, as an app and as a library, and checks both calls. Add a row for each new place.
 
 When the log does not settle which calls decided, the check has no `decidingCalls` and a
 reader names no step. Runs collected before the field stay without it, and so does an

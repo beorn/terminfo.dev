@@ -1,4 +1,5 @@
 import { sourceNow, sourceRandomUUID } from "./source-clock.ts"
+import { DECIDED_ON, decidedOn } from "./deciding-calls.ts"
 import {
   OSC5522_READ_REPLY_PATTERN,
   OSC5522_WRITE_REPLY_PATTERN,
@@ -507,7 +508,14 @@ function queryOnly(definition: ProbeDefinition): ProbeDefinition {
 }
 
 /** Q16: the recognition reading, used where the live clipboard effect does not run. */
-function osc5522DetectionResult(raw: string, replyMatched: boolean, afterSentinel = false): ProbeCallbackResult {
+function osc5522DetectionResult(reply: TerminalQueryOutcome): ProbeCallbackResult {
+  return decidedOn(
+    { read: reply },
+    osc5522ReplyResult(reply.raw, replyFrame(reply) !== null, reply.sentinel !== undefined),
+  )
+}
+
+function osc5522ReplyResult(raw: string, replyMatched: boolean, afterSentinel = false): ProbeCallbackResult {
   const window = readSentinelReply(raw, decrpmReplyPattern(5522))
   const ps = replyMatched ? decrpmPs(window.match?.[1]) : null
   const unorderedLate = !afterSentinel && (window.kind === "answered" || window.kind === "unmatched")
@@ -609,7 +617,7 @@ function osc5522AfterSiblings(
       evidence,
     )
   }
-  return { ...osc5522DetectionResult(reply.raw, replyFrame(reply) !== null, reply.sentinel !== undefined), response }
+  return { ...osc5522DetectionResult(reply), response }
 }
 
 /** How long one OSC 5522 reply read waits on the PTY before the row is left open (ms). */
@@ -886,7 +894,9 @@ function oscOutcomeResult(
   expected: string,
   app?: Pick<TermProbeSource, "insideMultiplexer">,
 ): ProbeCallbackResult {
-  return (app && passedOnReply(app, reply)) ?? oscReplyResult(reply.raw, replyFrame(reply), expected, reply.sentinel)
+  const passedOn = app && passedOnReply(app, reply)
+  if (passedOn) return passedOn
+  return decidedOn({ read: reply }, oscReplyResult(reply.raw, replyFrame(reply), expected, reply.sentinel))
 }
 
 function unverifiedEffect(ctx: TermProbeSource, note: string, response?: string): ProbeCallbackResult {
@@ -1149,7 +1159,7 @@ function oscColorQueryProbe(id: string, oscCode: number, index?: number): ProbeD
               ? result
               : observedHostCause(ctx, result, "color-request", hostInput, querySeq, raw === "")
           if (raw !== "" || !reviewInitialValue) {
-            return answer(oscReplyResult(raw, pattern.exec(raw)?.[0] ?? null, expected))
+            return answer(decidedOn({ read: raw }, oscReplyResult(raw, pattern.exec(raw)?.[0] ?? null, expected)))
           }
 
           const reset = `\x1b]${oscCode + 100}${index === undefined ? "" : `;${index}`}\x07`
@@ -1350,6 +1360,7 @@ function highlightResetProbe(id: string, setCode: number, resetCode: number): Pr
             kind: (ok ? "positive" : "negative") as "positive" | "negative",
             expected: `${id}: OSC ${setCode} reports the initial ${initial.rgb} after OSC ${resetCode}`,
             observed: afterReset.raw,
+            [DECIDED_ON]: { sent: `\x1b]${resetCode}\x07`, read: resetRead.reply },
           },
         ],
       }
@@ -1386,7 +1397,9 @@ function osc5BoldColourResult(run: SameRunCapture, digest: (name: string) => str
     restored: digest("restored"),
   }
   const response = JSON.stringify({ stability: run.stability, samples })
-  const frame = run.measured.find((entry) => entry.name === "target")?.capture.frame
+  const target = run.measured.find((entry) => entry.name === "target")
+  const frame = target?.capture.frame
+  const compared = samples.target === samples.bold ? target : run.measured.find((entry) => entry.name === "after")
   const result = (status: Osc5BoldColourStatus, note: string): ProbeCallbackResult => {
     const decided = status === "supported" || status === "unsupported"
     return {
@@ -1411,6 +1424,7 @@ function osc5BoldColourResult(run: SameRunCapture, digest: (name: string) => str
                 expected:
                   "OSC 5;0 set repaints a bold sample and leaves a plain sample unchanged, with a made-up OSC and OSC 105;0 as controls",
                 observed: response,
+                ...(target && compared && { [DECIDED_ON]: { sent: target.sent, read: compared.capture.frame } }),
               },
             ],
           }
@@ -1498,7 +1512,7 @@ function oscSimpleQueryProbe(
           const raw = outcome ? outcome.raw : ctx.feedCapture(query)
           const result = outcome
             ? oscOutcomeResult(outcome, expected)
-            : oscReplyResult(raw, pattern.exec(raw)?.[0] ?? null, expected)
+            : decidedOn({ read: raw }, oscReplyResult(raw, pattern.exec(raw)?.[0] ?? null, expected))
           const zeroGeometry =
             (id === "extensions.osc1337-cellsize" &&
               /^\x1b\]1337;ReportCellSize=0;0\x1b\\(?:\x1b\[\?[0-9]+(?:;[0-9]+)*c)?$/.test(raw)) ||
@@ -1940,7 +1954,8 @@ function colorResetProbe(id: string, setCode: number, resetCode: number, index?:
       ctx.feed(`\x1b]${setCode};${indexPart}${requested}\x07`)
       const changedRaw = ctx.feedCapture(query)
       const changed = replyPattern.exec(changedRaw)?.[1]
-      ctx.feed(`\x1b]${resetCode}${index === undefined ? "" : `;${index}`}\x07`)
+      const reset = `\x1b]${resetCode}${index === undefined ? "" : `;${index}`}\x07`
+      ctx.feed(reset)
       mustReset = false
       const restoredRaw = ctx.feedCapture(query)
       const restored = replyPattern.exec(restoredRaw)?.[1]
@@ -1979,6 +1994,7 @@ function colorResetProbe(id: string, setCode: number, resetCode: number, index?:
             kind: pass ? "positive" : "negative",
             expected: `OSC ${resetCode} restores the prior OSC ${setCode} color after a verified change`,
             observed: response,
+            [DECIDED_ON]: { sent: reset, read: restoredRaw },
           },
         ],
       }
@@ -3127,6 +3143,7 @@ async function colorResetAppProbe(
         kind: pass ? "positive" : "negative",
         expected: `OSC ${spec.resetCode} restores the prior OSC ${spec.setCode} color after a verified change`,
         observed: response,
+        [DECIDED_ON]: { sent: reset, read: restored.outcome },
       },
     ],
   }
@@ -4345,9 +4362,11 @@ async function colorStackTermProbe(
   }
   if (!before) return unansweredQuery(originalReply, "No original OSC 10 foreground reply; color stack was not changed")
   let pushed = false
+  let answer = originalReply
   const colors = colorStackColors(before)
   const read = async (missing: string) => {
     const reply = await ctx.queryWithSentinelOutcome(foregroundQuery, foregroundReply)
+    answer = reply
     const value = foregroundValue(reply.match?.[0] ?? "")
     if (!value && reply.reason === "sentinel") {
       return notTestedResult(`${missing}; no answered effect readback`, { query: foregroundQuery, readback: reply })
@@ -4371,9 +4390,13 @@ async function colorStackTermProbe(
   try {
     const popFixture = await fixture([colors.a], colors.b)
     if ("pass" in popFixture) return popFixture
+    const popped = answer
     const pushFixture = await fixture([colors.a, colors.b], colors.c)
     if ("pass" in pushFixture) return pushFixture
-    return colorStackResult(operation, before, colors, popFixture, pushFixture)
+    return decidedOn(
+      operation === "push" ? { sent: colorPush, read: answer } : { sent: colorPop, read: popped },
+      colorStackResult(operation, before, colors, popFixture, pushFixture),
+    )
   } finally {
     try {
       if (pushed) ctx.write(colorPop)
@@ -4479,7 +4502,7 @@ function osc720ScrollProbe(): ProbeDefinition["lib"] {
       return parserStateResult(null, OSC720_CLAIM, state, "The measured sequence changed the buffer geometry")
     }
     const pass = after.viewportOffset < before.viewportOffset
-    return parserStateResult(pass, OSC720_CLAIM, state)
+    return decidedOn({ sent: OSC720_SCROLL_UP, read: after }, parserStateResult(pass, OSC720_CLAIM, state))
   }
 }
 
@@ -4569,8 +4592,9 @@ async function osc720ScrollUpTmux(ctx: TermProbeSource): Promise<ProbeCallbackRe
   }
   if (osc === undefined || control === undefined) return open(`a reading lost its viewport offset: ${summary}`)
   if (!sameExtent(afterOsc720, baseline)) return open(`OSC 720 changed the buffer geometry: ${summary}`)
-  if (osc < base) return parserStateResult(true, OSC720_CLAIM, state, summary)
-  if (control < osc) return parserStateResult(false, OSC720_CLAIM, state, summary)
+  const decided = { sent: OSC720_SCROLL_UP, read: afterOsc720 }
+  if (osc < base) return decidedOn(decided, parserStateResult(true, OSC720_CLAIM, state, summary))
+  if (control < osc) return decidedOn(decided, parserStateResult(false, OSC720_CLAIM, state, summary))
   return open(`the copy-mode control did not move tmux's viewport, so an unchanged offset shows nothing: ${summary}`)
 }
 
@@ -4733,6 +4757,7 @@ async function osc720ScrollUpApp(ctx: TermProbeSource): Promise<ProbeCallbackRes
               kind: "negative",
               expected: OSC720_CLAIM,
               observed: response,
+              [DECIDED_ON]: { sent: OSC720_SCROLL_UP, read: afterOsc720 },
               action: "extensions.osc720-scroll-up:osc720",
             },
           ],
@@ -4771,6 +4796,7 @@ async function osc720ScrollUpApp(ctx: TermProbeSource): Promise<ProbeCallbackRes
               kind: "positive",
               expected: OSC720_CLAIM,
               observed: response,
+              [DECIDED_ON]: { sent: OSC720_SCROLL_UP, read: afterOsc720 },
               action: "extensions.osc720-scroll-up:osc720",
             },
           ],
@@ -4869,18 +4895,16 @@ function kittyDetection(raw: string): KittyDetection {
  * like every other DA1-fenced query (#33165, @cto 767c9bcd). The default rule records Unsupported with this note and
  * assertion, the same result this function decided itself before.
  */
-function kittyProtocolAbsent(response: string): ProbeCallbackResult {
+function kittyProtocolAbsent(response: string, read: object | string = response): ProbeCallbackResult {
   const note =
     "DA1 answered without any Kitty keyboard flags reply; the protocol is not supported (necessary-condition negative; key-event conformance was not tested)"
-  return {
-    ...fencedSilenceResult(
-      response,
-      note,
-      "A complete Kitty keyboard flags reply answers before the DA1 reply",
-      response,
-    ),
+  const silence = fencedSilenceResult(
+    response,
     note,
-  }
+    "A complete Kitty keyboard flags reply answers before the DA1 reply",
+    response,
+  )
+  return { ...decidedOn({ read }, silence), note }
 }
 
 function kittyInconclusive(
@@ -4975,7 +4999,7 @@ function kittyKeyboardFlagsQuestion(id: string, pushValue: number, flagBit: numb
       const detection = await ctx.queryWithSentinelOutcome(`\x1b[?u`, KITTY_FLAGS)
       const protocolDetection = kittyDetection(detection.raw)
       if (protocolDetection.kind !== "answered") {
-        if (protocolDetection.kind === "absent") return kittyProtocolAbsent(detection.raw)
+        if (protocolDetection.kind === "absent") return kittyProtocolAbsent(detection.raw, detection)
         const reason =
           protocolDetection.reason === "invalid-reply"
             ? "invalid-reply"
@@ -5086,7 +5110,7 @@ function matchedReplyResult(
   resultForFrame: (frame: string) => ProbeCallbackResult,
 ): ProbeCallbackResult {
   if (!reply.match) return unansweredQuery(reply, missingNote)
-  return { ...resultForFrame(reply.match[0] ?? ""), response: reply.raw }
+  return decidedOn({ read: reply }, { ...resultForFrame(reply.match[0] ?? ""), response: reply.raw })
 }
 
 function keyboardFlagsResult(response: string, flagBits: number): ProbeCallbackResult {
@@ -5847,10 +5871,13 @@ function kittyForegroundSetAndAsk(ctx: LibProbeSource): ProbeCallbackResult {
   return graded(null, "After we set a color the reply gave neither that color nor the one from before")
 }
 
+const OSC66_WIDTH = "\x1b]66;w=2; \x07"
+const OSC66_SCALE = "\x1b]66;s=2; \x07"
+
 function textSizingResult(
   before: { row: number; col: number },
-  width: { row: number; col: number },
-  scale: { row: number; col: number },
+  { read: widthRead, ...width }: { row: number; col: number; read: object },
+  { read: scaleRead, ...scale }: { row: number; col: number; read: object },
   assertionType: "query_reply" | "buffer_state",
 ): ProbeCallbackResult {
   const widthWorks = width.row === before.row && width.col === before.col + 2
@@ -5869,6 +5896,8 @@ function textSizingResult(
         kind: pass ? "positive" : "negative",
         expected: "Each OSC 66 width/scale sequence advances two columns without changing row",
         observed: response,
+        // Either size alone can say no. A yes needs both, and the scale is asked last.
+        [DECIDED_ON]: widthWorks ? { sent: OSC66_SCALE, read: scaleRead } : { sent: OSC66_WIDTH, read: widthRead },
       },
     ],
   }
@@ -6526,6 +6555,7 @@ async function liveNotificationProbe(ctx: TermProbeSource, selector: "9" | "99" 
               kind: supported ? ("positive" as const) : ("negative" as const),
               expected: "The terminal sends a Notify carrying the target OSC nonce to the owned desktop service",
               observed: response,
+              [DECIDED_ON]: { sent: sequence, read: observed },
             },
           ],
         }
@@ -6576,7 +6606,9 @@ async function liveClipboardProbe(
   kind: "write" | "read" | "roundtrip",
 ): Promise<ProbeCallbackResult> {
   if (!ctx.withClipboardFixture) return liveClipboardNotTested(ctx.clipboardFixtureRefusal)
-  return ctx.withClipboardFixture(async (fixture) => {
+  // On a replay the fixture call gives back its stored result, a copy that names no reading; so it is named out here.
+  let answer: TerminalQueryOutcome | undefined
+  const graded = await ctx.withClipboardFixture(async (fixture) => {
     const mux = ctx.mux
     if (
       mux === "tmux" &&
@@ -6719,6 +6751,7 @@ async function liveClipboardProbe(
         settleOptions,
       )
       const outcome = settled.outcome
+      answer = outcome
       if (osc52Frame(outcome)) {
         const result = clipboardQueryResult(outcome, nonce, settled)
         if (result.observation && muxContextNote) {
@@ -6786,6 +6819,7 @@ async function liveClipboardProbe(
       settleOptions,
     )
     const outcome = settled.outcome
+    answer = outcome
     // @cto 2026-11-13 & #33200 (@cto 87076838): the control answered, and a DA1-fenced silence proves the terminal
     // processed the OSC 52 query without replying. A raw timeout without a DA1 fence cannot establish silence and
     // stays probe-todo. What a fenced silence MEANS depends on the configuration the run measured (@dev/16 peer 18:43:
@@ -6938,6 +6972,7 @@ async function liveClipboardProbe(
         }
       : result
   })
+  return decidedOn(answer && { read: answer }, graded)
 }
 
 function escapeRegex(value: string): string {
@@ -10908,14 +10943,14 @@ const extensionDefinitions: ProbeDefinition[] = [
             },
           }
         }
-        ctx.feed("\x1b]66;w=2; \x07")
-        const width = { ...ctx.getCursor() }
-        ctx.feed("\x1b]66;s=2; \x07")
-        const scale = { ...ctx.getCursor() }
+        ctx.feed(OSC66_WIDTH)
+        const width = ctx.getCursor()
+        ctx.feed(OSC66_SCALE)
+        const scale = ctx.getCursor()
         return textSizingResult(
           { row: before.y, col: before.x },
-          { row: width.y, col: width.x },
-          { row: scale.y, col: scale.x },
+          { row: width.y, col: width.x, read: width },
+          { row: scale.y, col: scale.x, read: scale },
           "buffer_state",
         )
       },
@@ -10954,16 +10989,16 @@ const extensionDefinitions: ProbeDefinition[] = [
             },
           }
         }
-        ctx.write("\x1b]66;w=2; \x07")
+        ctx.write(OSC66_WIDTH)
         const width = await ctx.queryCursorPosition()
-        ctx.write("\x1b]66;s=2; \x07")
+        ctx.write(OSC66_SCALE)
         const scale = await ctx.queryCursorPosition()
         if (!width || !scale) {
           return replyFailure(
             "no parsable cursor position reply; the public projection returned null and retained no bytes",
           )
         }
-        return textSizingResult(before, width, scale, "query_reply")
+        return textSizingResult(before, { ...width, read: width }, { ...scale, read: scale }, "query_reply")
       },
       "query_reply",
     ),
@@ -10994,13 +11029,10 @@ const extensionDefinitions: ProbeDefinition[] = [
             }
             return osc5522AfterSiblings("library", reply, controls, allSilent)
           }
-          return {
-            ...osc5522DetectionResult(reply.raw, replyFrame(reply) !== null, reply.sentinel !== undefined),
-            response: reply.raw,
-          }
+          return { ...osc5522DetectionResult(reply), response: reply.raw }
         }
         const raw = ctx.feedCapture("\x1b[?5522$p")
-        return { ...osc5522DetectionResult(raw, true), response: raw }
+        return { ...decidedOn({ read: raw }, osc5522ReplyResult(raw, true)), response: raw }
       },
       async (ctx) => {
         const reply = await ctx.queryWithSentinelOutcome("\x1b[?5522$p", decrpmReplyPattern(5522))
@@ -11029,7 +11061,7 @@ const extensionDefinitions: ProbeDefinition[] = [
         if ((ps === 1 || ps === 2 || ps === 3) && onTimeReply) {
           return liveOsc5522ClipboardEffect(ctx, ps)
         }
-        return osc5522DetectionResult(reply.raw, matched, reply.sentinel !== undefined)
+        return osc5522DetectionResult(reply)
       },
       "query_reply",
     ),
@@ -11565,11 +11597,12 @@ const extensionDefinitions: ProbeDefinition[] = [
         "extensions.sixel-da1",
         (ctx) => {
           const raw = ctx.feedCapture("\x1b[c")
-          return sixelDa1Result(raw, sixelDa1Reply.exec(raw)?.[0] ?? null)
+          return decidedOn({ read: raw }, sixelDa1Result(raw, sixelDa1Reply.exec(raw)?.[0] ?? null))
         },
         async (ctx) => {
           const reply = await ctx.queryOutcome("\x1b[c", sixelDa1Reply)
-          return sixelDa1Result(reply.raw, reply.reason === "reply" ? (reply.match?.[0] ?? null) : null)
+          const frame = reply.reason === "reply" ? (reply.match?.[0] ?? null) : null
+          return decidedOn({ read: reply }, sixelDa1Result(reply.raw, frame))
         },
         "query_reply",
       ),
