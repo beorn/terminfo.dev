@@ -124,6 +124,10 @@ pixel calibration, TTY and clipboard controls, mux boundaries, and native qualif
 The [region readback implementation](src/region-readback.ts) owns the frame rules.
 
 - Tie reads and writes to the verified terminal, pane or child in this run.
+- For both paste tests the collector supplies the selection, the reviewed action and
+  its label. An app's own clipboard must match the operating system and app in the run.
+  Require the plain-key control and raw, framed, raw paste reads. Keep a missing
+  action or an incomplete frame open.
 - Keep a measured declaration that an observation is unavailable separate from a failed
   attempt to reach a reader.
 - Retain the reason for a failed control, missing read, unqualified route or
@@ -137,6 +141,11 @@ The [region readback implementation](src/region-readback.ts) owns the frame rule
   exactly the second is Unsupported, anything else is no result (`resetPictureResult`). The set must
   show and the made-up OSC must not, and the row must not have set the colour before its first picture.
   Inside a multiplexer these pictures give no result, except OSC 112's Supported from the cursor cell.
+- When OSC 10 gives no reply but its setter changes the text, an app outside a multiplexer
+  can show OSC 30001 and 30101 in pictures. Three colours must differ from one another and
+  from the starting sample. Paint after each change and after each pop. Both fixtures must
+  show the intervening change before `decideStackOperation` can grade the two returns.
+  A failed reset after the test still rules out later pictures.
 - Qualify actual native observations separately from hermetic source tests.
 
 Geometry, masks, normalization, tolerance and fallback order are part of the route or
@@ -163,6 +172,12 @@ For Apps and muxes, `extensions.truecolor` uses the pixel controls for `sgr.fg.t
 A matching or mismatching DECRQSS reply stays in the record. Without a deciding
 screenshot from that run, the result stays at `probe-todo`. Libraries use the two
 foreground cell samples.
+
+For app and mux SGR pictures, brighter ink can demonstrate bold when the strokes
+and background stay the same and contrast increases. For inverse, the more frequent colour wins a
+tie in distance from the background. A regular underline with three pixels of ink
+and one of space counts as dashed only when a dotted sample in that capture
+shows shorter marks. [SGR picture readers](src/sgr-attribute-pixels.ts)
 
 Library SGR decisions describe the measured cells. See the
 [contributor guide](../../docs/contribute.md#what-a-probe-can-establish) for the boundary
@@ -212,6 +227,12 @@ commands, or redrawn the screen. The recorded observations remain with the resul
 A positive query reply attributed to the terminal can decide the result. The hold
 exempts `conhost`'s own measurements and the backend-only `reset.method`, which is
 Untestable in apps and muxes on every OS.
+
+Classic conhost title tests read the visible caption of the captured console
+window. The reader checks the console handle and window owner before and
+after each read. It compares the first caption with the internal console
+title for diagnostics. The visible caption decides the title checks.
+An icon name needs separate evidence.
 
 For the App colour reset route, only an unchanged measured setup qualifies for the
 **Untestable (no setup)** declaration. The callback retains the attempted set and its

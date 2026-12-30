@@ -23,7 +23,7 @@ import {
   muxTitleControlWrite,
   withMuxOuterRows,
 } from "./mux-outer-rows.ts"
-import { KITTY_KEY_CHECKS, KITTY_STORED_NO_KEY, keyUnderKittyFlags } from "./input.ts"
+import { inputMechanism, KITTY_KEY_CHECKS, KITTY_STORED_NO_KEY, keyUnderKittyFlags } from "./input.ts"
 import type {
   CaptureRequest,
   ProbeDefinition,
@@ -2201,15 +2201,19 @@ async function colorSetupAppCapture(
   fallback: ProbeCallbackResult,
   /** The row's own query exchange already set the text colour, and its reply cannot show whether that landed. */
   textColourSet = false,
+  stack?: "push" | "pop",
 ): Promise<ProbeCallbackResult> {
   if (!ctx.capture) raiseRefusedCapture(ctx, `${id}: the colour set needs a picture`)
   if (!ctx.capture || ctx.captureKind === "text-cells") return fallback
   const palette = setCode === 4
   const index = palette ? `${PALETTE_SAMPLE_INDEX};` : ""
-  const paint = `\x1b[0m\x1b[3;2H${palette ? `\x1b[38;5;${PALETTE_SAMPLE_INDEX}m` : ""}XX\x1b[0m`
-  const expected = "\x1b[0m\x1b[3;2H\x1b[38;5;12mXX\x1b[0m"
+  // Match the same-run stack crop so the starting sample rules out a pop to the default.
+  const left = stack ? 3 : 2
+  const at = `\x1b[0m\x1b[3;${left}H`
+  const paint = `${at}${palette ? `\x1b[38;5;${PALETTE_SAMPLE_INDEX}m` : ""}XX\x1b[0m`
+  const expected = `${at}\x1b[38;5;12mXX\x1b[0m`
   const spec = {
-    region: { top: 3, left: 2, bottom: 3, right: 3 },
+    region: { top: 3, left, bottom: 3, right: left + 1 },
     sentinel: { row: 1, col: 1 },
     cursorRow: 2,
     seed: paint,
@@ -2290,9 +2294,14 @@ async function colorSetupAppCapture(
       setup?.observation?.outcome === "supported" ||
       (setup?.observation?.outcome === "inconclusive" && (setup.observation.note ?? "").includes(THIRD_DISTINCT_FRAME))
     if (!setterChanged) return setup ?? fallback
+    const before = regionDigests(control).seed
+    if (stack && startsUntouched && before && !ctx.insideMultiplexer) {
+      const frames = [control, setup].flatMap((result) => result?.observation?.frames ?? [])
+      const decided = await colorStackPictures(ctx, id, stack, reset, before, frames)
+      if (decided) return decided
+    }
     // The reset rows decide from the sample painted again behind their reset, when that capture passed its own crop,
-    // stability and made-up OSC controls. The colour-stack rows send no push or pop here, so for them a changed setter
-    // stays Open.
+    // stability and made-up OSC controls.
     if (startsUntouched && id === `extensions.osc${resetCode}`) {
       const again = await paintAgain()
       const decided = resetPictureResult(
@@ -4231,6 +4240,79 @@ function colorStackProbe(ownSequence: typeof colorPush | typeof colorPop): Probe
   return (ctx) => unhandledOscReportResult(ctx, ownSequence, body(ctx))
 }
 
+// Paint after each change, not just after each pop. A console that ignores the intervening set
+// would otherwise look like a working stack. Use the same two fixtures as the query path.
+async function colorStackPictures(
+  ctx: TermProbeSource,
+  id: string,
+  operation: "push" | "pop",
+  reset: string,
+  before: string,
+  setupFrames: ObservationFrame[],
+): Promise<ProbeCallbackResult | null> {
+  const a = "\x1b]10;rgb:12/34/56\x07"
+  const b = "\x1b]10;rgb:ea/25/94\x07"
+  const c = "\x1b]10;rgb:2d/e0/31\x07"
+  const phases: SameRunPhase[] = [
+    { name: "A", sequence: a, sample: "XX" },
+    { name: "changedPop", sequence: colorPush + b, sample: "XX" },
+    { name: "pop", sequence: colorPop, sample: "XX", role: operation === "pop" ? "target" : "control" },
+    { name: "earlier", sequence: a, sample: "XX" },
+    { name: "B", sequence: b, sample: "XX" },
+    { name: "changedPush", sequence: colorPush + c, sample: "XX" },
+    { name: "push", sequence: colorPop, sample: "XX", role: operation === "push" ? "target" : "control" },
+    { name: "C", sequence: c, sample: "XX" },
+  ]
+  let pushed = false
+  const write = (text: string) => {
+    ctx.write(text)
+    if (text.includes(colorPush)) pushed = true
+    if (text.includes(colorPop)) pushed = false
+  }
+  const tracked: TermProbeSource = Object.create(ctx, { write: { value: write } })
+  try {
+    return await captureSameRunPhases(
+      tracked,
+      id,
+      2,
+      phases,
+      (run, note) => notTestedResult(note, { stability: run.stability }),
+      (run, digest) => {
+        const samples = Object.fromEntries(phases.map(({ name }) => [name, digest(name)]))
+        const { A, B, C, changedPop, changedPush } = samples
+        if (new Set([before, A, B, C]).size !== 4 || samples.earlier !== A || changedPop !== B || changedPush !== C) {
+          return notTestedResult(
+            "The pictures did not show three distinct non-default colours and both changes before pop",
+            samples,
+          )
+        }
+        const pop = samples.pop === A ? "restored" : samples.pop === B ? "persisted" : "other"
+        const push =
+          samples.push === B ? "restored" : samples.push === A ? "earlier" : samples.push === C ? "persisted" : "other"
+        const expected =
+          operation === "push" ? "OSC 30001 saves the current foreground" : "OSC 30101 restores the saved foreground"
+        const result = stackStateResult(
+          decideStackOperation(operation, pop, push),
+          expected,
+          { before, samples, pop, push },
+          "screenshot",
+        )
+        if (result.observation) {
+          result.observation.frames = [...setupFrames, ...run.frames]
+          result.observation.screenshotRef = run.measured.find(({ name }) => name === operation)!.capture.frame.ref
+        }
+        return result
+      },
+    )
+  } finally {
+    try {
+      if (pushed) ctx.write(colorPop)
+    } finally {
+      ctx.write(reset)
+    }
+  }
+}
+
 async function colorStackTermProbe(
   ctx: Parameters<NonNullable<ProbeDefinition["term"]>>[0],
   operation: "push" | "pop",
@@ -4248,6 +4330,8 @@ async function colorStackTermProbe(
         "Open: the text-colour query (OSC 10) got no answer, leaving saving and restoring colours unseen",
         { query: foregroundQuery, initialReadback: originalReply },
       ),
+      false,
+      operation,
     )
   }
   if (!before) return unansweredQuery(originalReply, "No original OSC 10 foreground reply; color stack was not changed")
@@ -7014,7 +7098,7 @@ function headlessClipboardPaste(ctx: LibProbeSource): ProbeCallbackResult {
 
 /**
  * OS selection → app through the App's default paste action. The collector chooses the route (the selection that
- * action reads and its key; xterm's Shift+Insert reads PRIMARY), so the probe stays blind to which App it runs in.
+ * action reads and how to trigger it), so the probe stays blind to which App it runs in.
  * Distinct from OSC 52 (app → clipboard) and DECRPM 2004.
  */
 async function clipboardPaste(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
@@ -7031,14 +7115,15 @@ async function clipboardPaste(ctx: TermProbeSource): Promise<ProbeCallbackResult
   return ctx.withClipboardFixture(async (fixture) => {
     const route = fixture.paste
     if (!route) return notTestedResult("a reviewed default paste route for this App", { paste: false })
-    const action = `clipboard-paste:${route.selection}:${route.key}`
+    const mechanism = inputMechanism(ctx)
+    const action = `clipboard-paste:${route.selection}:${route.label}`
     const incomingMode = await ctx.queryMode(2004)
     const blindDisposableReset = incomingMode === null && fixture.disposableSession === true
     if (!blindDisposableReset && incomingMode !== "set" && incomingMode !== "reset") {
       return notTestedResult("DECRPM 2004 readback for incoming paste-mode restoration", { incomingMode })
     }
     const control = (await readInput(/^a/, 1000, () => input.injectKey("a")))?.[0]
-    if (!control) throw new Error("XTEST delivery control failed: plain a did not reach the app")
+    if (!control) throw new Error(`${mechanism} delivery control failed: plain a did not reach the app`)
     const nonce = `terminfo-paste-${sourceRandomUUID(ctx)}`
     await fixture.writeText(nonce)
     const readPaste = async (enabled: boolean): Promise<string | null> => {
@@ -7049,7 +7134,7 @@ async function clipboardPaste(ctx: TermProbeSource): Promise<ProbeCallbackResult
       const arrival = enabled
         ? new RegExp(`\\x1b\\[200~${escapeRegex(nonce)}\\x1b\\[201~|(?<!\\x1b\\[200~)${escapeRegex(nonce)}`)
         : new RegExp(`\\x1b\\[200~[\\s\\S]*?\\x1b\\[201~|${escapeRegex(nonce)}`)
-      return (await readInput(arrival, 1000, () => input.injectKey(route.key)))?.[0] ?? null
+      return (await readInput(arrival, 1000, () => route.press()))?.[0] ?? null
     }
     let failed = false
     let primary: unknown
@@ -7057,14 +7142,14 @@ async function clipboardPaste(ctx: TermProbeSource): Promise<ProbeCallbackResult
       const reset = await readPaste(false)
       if (reset === null) {
         throw new Error(
-          `XTEST ${route.selection} paste ${route.key} did not reach the app after a successful delivery control`,
+          `${mechanism} ${route.selection} paste ${route.label} did not reach the app after a successful delivery control`,
         )
       }
       const report = await readPaste(true)
       const resetAgain = await readPaste(false)
       if (resetAgain === null) {
         throw new Error(
-          `XTEST ${route.selection} paste ${route.key} did not reach the app after a successful delivery control`,
+          `${mechanism} ${route.selection} paste ${route.label} did not reach the app after a successful delivery control`,
         )
       }
       if (report === null) {
@@ -7086,7 +7171,7 @@ async function clipboardPaste(ctx: TermProbeSource): Promise<ProbeCallbackResult
       const observed = {
         mode: "clipboard-paste",
         selection: route.selection,
-        key: route.key,
+        key: route.label,
         binding: route.binding,
         control,
         reset,
@@ -7097,7 +7182,7 @@ async function clipboardPaste(ctx: TermProbeSource): Promise<ProbeCallbackResult
       const blindModeNote = blindDisposableReset
         ? "DECRPM 2004 returned null; mode 2004 was set blind on the verified disposable session and restored with CSI ? 2004 l"
         : undefined
-      const expected = `OS XTEST ${route.key} paste of ${route.selection} nonce as CSI 200~nonce201~ after plain-a delivery control`
+      const expected = `OS ${mechanism} ${route.label} paste of ${route.selection} nonce as CSI 200~nonce201~ after plain-a delivery control`
       const encoding = new RegExp(`\\x1b\\[200~${escapeRegex(nonce)}\\x1b\\[201~`)
       if (encoding.test(report)) {
         return {
@@ -11278,6 +11363,7 @@ const extensionDefinitions: ProbeDefinition[] = [
       (ctx) => colorStackTermProbe(ctx, "push"),
       "query_reply",
     ),
+    wallMs: 90_000,
     termNeedsGeometry: true,
     libHostRecipes: [{ recipe: "color-request", query: foregroundQuery, missing: ["foreground-rgb"] }],
   },
@@ -11290,6 +11376,7 @@ const extensionDefinitions: ProbeDefinition[] = [
       (ctx) => colorStackTermProbe(ctx, "pop"),
       "query_reply",
     ),
+    wallMs: 90_000,
     termNeedsGeometry: true,
     libHostRecipes: [{ recipe: "color-request", query: foregroundQuery, missing: ["foreground-rgb"] }],
   },

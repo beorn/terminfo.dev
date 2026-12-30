@@ -1,5 +1,5 @@
 /**
- * @failure The Windows window census refuses the console window a run is bound to, so classic conhost keeps grading as if it had no window; or a console handle widens the census for a run that passed none.
+ * @failure A classic console run reads the wrong window, mistakes its internal title for the visible caption, or loses its owned window during a read.
  * @level l2
  * @consumer Windows pixel capture on the classic conhost arm (#41648).
  * @testonly none
@@ -8,7 +8,7 @@
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { expect, test } from "vitest"
+import { expect, test, vi } from "vitest"
 import {
   createWindowsCapture,
   selectWindowsCaptureWindow,
@@ -35,6 +35,9 @@ const consoleWindow = (over: Partial<Win32CaptureWindow> = {}): Win32CaptureWind
 
 const fakeOs = (rows: () => readonly Win32CaptureWindow[], asked: (bigint | undefined)[]) =>
   ({
+    windowTitle(): string {
+      throw new Error("unexpected caption read")
+    },
     enumerateOwnedWindows(appPid: number, consoleHwnd?: bigint): Win32CaptureWindow[] {
       expect(appPid).toBe(APP_PID)
       asked.push(consoleHwnd)
@@ -88,6 +91,94 @@ test("asks the window list with the bound console handle at install and twice fo
     expect(asked).toEqual([CONSOLE_HWND])
     await capture.captureRaw(checkpoint("conhost.window"))
     expect(asked).toEqual([CONSOLE_HWND, CONSOLE_HWND, CONSOLE_HWND])
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
+
+test("the console reads the visible caption and checks ownership on both sides of the read", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "conhost-title-"))
+  const diagnostics = vi.spyOn(process.stderr, "write").mockReturnValue(true)
+  try {
+    let identity = CONSOLE_HWND
+    let changeDuringRead = false
+    let caption = "visible 🐚"
+    let reads = 0
+    let internalReads = 0
+    const capture = await createWindowsCapture(directory, {
+      appPid: APP_PID,
+      consoleHwnd: CONSOLE_HWND,
+      readConsoleIdentity: () => String(identity),
+      readInternalTitle: () => {
+        internalReads++
+        return "🐚"
+      },
+      os: {
+        ...fakeOs(() => [consoleWindow()], []),
+        windowTitle(hwnd) {
+          expect(hwnd).toBe(CONSOLE_HWND)
+          reads++
+          if (changeDuringRead) identity = OTHER_HWND
+          return caption
+        },
+      },
+      onRetained: () => {},
+    })
+    const owned = capture.consoleWindow!
+    expect(owned.readTitle()).toBe("visible 🐚")
+    expect(owned.readTitle()).toBe("visible 🐚")
+    expect(internalReads).toBe(1)
+    const log = diagnostics.mock.calls.map(([line]) => String(line)).join("")
+    expect(log).toContain("prefixLength=8")
+    expect(log).not.toContain("🐚")
+    caption = ""
+    expect(owned.readTitle()).toBe("")
+    caption = "cannot restore\x07"
+    expect(() => owned.readTitle()).toThrow(/control character/)
+    caption = "visible"
+    changeDuringRead = true
+    expect(() => owned.readTitle()).toThrow(/different console/)
+    expect(() => owned.readTitle()).toThrow(/different console/)
+    expect(reads).toBe(5)
+  } finally {
+    diagnostics.mockRestore()
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
+
+test("an app without a bound classic console has no console title reader", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "other-windows-app-"))
+  try {
+    const capture = await createWindowsCapture(directory, {
+      appPid: APP_PID,
+      os: fakeOs(() => [consoleWindow({ ownerPid: APP_PID })], []),
+      onRetained: () => {},
+    })
+    expect(capture.consoleWindow).toBeUndefined()
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
+
+test("the console refuses a new attachment even if the old window is still visible", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "conhost-input-"))
+  try {
+    let identity = CONSOLE_HWND
+    let ownerPid = CONSOLE_PID
+    const capture = await createWindowsCapture(directory, {
+      appPid: APP_PID,
+      consoleHwnd: CONSOLE_HWND,
+      readConsoleIdentity: () => String(identity),
+      os: fakeOs(() => [consoleWindow({ ownerPid })], []),
+      onRetained: () => {},
+    })
+    expect(capture.consoleWindow).toMatchObject({ hwnd: CONSOLE_HWND, ownerPid: CONSOLE_PID })
+    capture.consoleWindow!.assertOwned()
+    identity = OTHER_HWND
+    expect(() => capture.consoleWindow!.assertOwned()).toThrow(/different console/)
+    identity = CONSOLE_HWND
+    ownerPid = 777
+    expect(() => capture.consoleWindow!.assertOwned()).toThrow(/changed during capture/)
   } finally {
     rmSync(directory, { recursive: true, force: true })
   }

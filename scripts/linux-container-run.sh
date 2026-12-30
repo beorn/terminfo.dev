@@ -1119,6 +1119,14 @@ if [[ "${1:-}" == "--inside" ]]; then
         --window-padding-x=2 --window-padding-y=2 --window-padding-balance=false)
       target_command_lead=(-e)
       target_render_pin=freetype-monochrome,padding-2x2-unbalanced
+      # The overlay covered the next calibration corner after Page Up (#37276). Isolate
+      # the five history rows and the picture that verifies the final calibration renewal.
+      if [[ "$target_version" == 1.4.0 && "${TERMINFO_CLIPBOARD_PROFILE:-}" == default &&
+            -z "${TERMINFO_MUX_KIND:-}" &&
+            "${TERMINFO_PROBE_IDS:-}" == '["scrollback.accumulate","scrollback.total-lines","scrollback.alt-screen","scrollback.viewport-hold-output","erase.screen.scrollback","sgr.bold"]' ]]; then
+        target_launch_args+=(--scrollbar=never)
+        target_render_pin+=,scrollbar-never
+      fi
       # Measured 2026-10-07 in ghostty-visual-default-image: XTVERSION "ghostty 1.3.1", DA1 "?62;...".
       target_xtversion_mode=require
       target_xtversion_expect="ghostty $target_version"

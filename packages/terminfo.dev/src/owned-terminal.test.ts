@@ -5,7 +5,11 @@
  * @testonly none
  */
 import { expect, test } from "vitest"
-import { ALACRITTY_0_17_VIEWPORT_ROUTE, LINUX_ALACRITTY_0_17_VIEWPORT_ROUTE } from "@terminfo/probe-defs"
+import {
+  ALACRITTY_0_17_VIEWPORT_ROUTE,
+  LINUX_ALACRITTY_0_17_VIEWPORT_ROUTE,
+  LINUX_GHOSTTY_1_4_VIEWPORT_ROUTE,
+} from "@terminfo/probe-defs"
 import {
   createOwnedTerminal,
   gatedPrivateWrite,
@@ -241,7 +245,7 @@ test("Linux Alacritty 0.17.0 gets its own XTEST route only on its own unmultiple
 //   cells (#37276; runs 2026-11-21T00-21-49Z and 00-34-20Z).
 // @level l1
 // @consumer The Linux owner record that createOwnedTerminal hands the held-viewport reader.
-test("Linux Ghostty 1.4.0 has no viewport route until its calibration renewal survives the keys (#37276)", () => {
+test("Linux Ghostty needs its own 1.4.0 launch with the overlay scrollbar hidden (#37276)", () => {
   const run = "f".repeat(32)
   const qualified = {
     appId: "ghostty",
@@ -252,7 +256,20 @@ test("Linux Ghostty 1.4.0 has no viewport route until its calibration renewal su
     multiplexed: false,
   }
   expect(linuxViewportKeys(qualified)).toBeUndefined()
-  // The routes this removal must not take with it: Linux Alacritty 0.17.0 on the same qualified launch.
+  const hidden = { ...qualified, launchConfig: "ghostty --scrollbar=never -e collector" }
+  expect(linuxViewportKeys(hidden)?.viewportKeys).toEqual({
+    route: LINUX_GHOSTTY_1_4_VIEWPORT_ROUTE,
+    keys: { pageUp: "shift+Page_Up", pageDown: "shift+Page_Down", top: "shift+Home", bottom: "shift+End" },
+  })
+  for (const mismatch of [
+    { launchConfig: "ghostty --scrollbar=nevermore" },
+    { targetVersion: "1.4.1" },
+    { runId: "a".repeat(32) },
+    { multiplexed: true },
+    { platform: "darwin" },
+  ]) {
+    expect(linuxViewportKeys({ ...hidden, ...mismatch })).toBeUndefined()
+  }
   expect(linuxViewportKeys({ ...qualified, appId: "alacritty", targetVersion: "0.17.0" })?.viewportKeys.route).toBe(
     LINUX_ALACRITTY_0_17_VIEWPORT_ROUTE,
   )

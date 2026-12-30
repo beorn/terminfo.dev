@@ -193,7 +193,7 @@ async function skippedDecModeFallback(
 }
 
 /** The run's own input mechanism: the installed adapter's label, else the platform's route (#31741). */
-function inputMechanism(ctx: TermProbeSource): string {
+export function inputMechanism(ctx: TermProbeSource): string {
   return ctx.input?.mechanism ?? ctx.inputMechanism ?? "XTEST"
 }
 

@@ -6,7 +6,7 @@
  * @testonly none
  */
 import { expect, test } from "vitest"
-import { ALACRITTY_0_17_VIEWPORT_ROUTE, heldAltScreen, heldViewportReader } from "./held-viewport-rows.ts"
+import { ALACRITTY_0_17_VIEWPORT_ROUTE, heldAltScreen, heldOsc720, heldViewportReader } from "./held-viewport-rows.ts"
 import type { HeldViewportFrame, TermProbeSource } from "./types.ts"
 
 const ROWS = 13
@@ -31,7 +31,10 @@ type Mode =
   | "no-cursor"
   | "corrupt-main"
 
-function terminal(mode: Mode) {
+function terminal(
+  mode: Mode,
+  osc?: "ignored" | "moving" | "no control" | "failed restore" | "wrong bottom" | "scrolls",
+) {
   let screen: string[] = Array.from({ length: ROWS }, () => "")
   const history: string[] = []
   let row = 0
@@ -80,7 +83,7 @@ function terminal(mode: Mode) {
   const frame = (label: string, content: readonly string[], role: "control" | "target" = "control") => {
     const key = content.join("\u0000")
     captured += 1
-    const ref = `sha256:${hex(`${captured}:${key}`)}`
+    const ref = `sha256:${hex(key)}`
     const built: HeldViewportFrame = {
       ref,
       capturedAt: captured,
@@ -103,6 +106,7 @@ function terminal(mode: Mode) {
     },
     write: (text: string) => {
       writes.push(text)
+      if (text === "\x1b]720;3\x07") return
       const tokens = text.match(/\x1bc|\x1b\[[0-9;?]*[A-Za-z]|\r\n|[^\x1b\r]+/g) ?? []
       for (const token of tokens) {
         if (token === "\x1bc") {
@@ -145,9 +149,21 @@ function terminal(mode: Mode) {
       painted.push([...screen])
       return { status: "reference" as const, frame: frame(label, screen) }
     },
-    readHeldViewport: async (_hold: unknown, label: string) => {
+    readHeldViewport: async (hold: string, label: string, bottom?: HeldViewportFrame) => {
+      if ((hold === "already-held" && osc !== "scrolls") || osc === "no control") {
+        const second = osc === "moving" ? screen.slice(1) : screen
+        const frames = [frame(label, screen, "target"), frame(label, second, "target")]
+        if (osc === "wrong bottom") screen[0] = "lost"
+        return {
+          status: "unavailable",
+          reason: "no-unique-shift",
+          detail: "no stable movement",
+          restored: osc === "failed restore" ? "restore-failed" : "bottom-pressed",
+          frames: bottom ? [bottom, ...frames] : frames,
+        }
+      }
       const lines = all()
-      const shift = lines.length - ROWS
+      const shift = osc === "scrolls" ? 3 : lines.length - ROWS
       const held = lines.slice(lines.length - ROWS - shift, lines.length - shift)
       return {
         status: "candidate" as const,
@@ -199,6 +215,24 @@ async function run(mode: Mode) {
   const result = await heldAltScreen(model.source, reader)
   return { result, model }
 }
+
+test.each(["scrolls", "ignored", "moving", "no control", "failed restore", "wrong bottom"] as const)(
+  "OSC 720 needs two unchanged views and a working Page Up on the same lines (%s)",
+  async (mode) => {
+    const { source, writes } = terminal("separate", mode)
+    const reader = heldViewportReader(source)!
+    const result = await heldOsc720(source, reader)
+    expect(writes).toContain("\x1b]720;3\x07")
+    expect(result.tests?.[0]?.status).toBe(
+      mode === "scrolls" ? "supported" : mode === "ignored" ? "unsupported" : "probe-todo",
+    )
+    if (mode === "ignored") {
+      const { frames, screenshotRef } = result.observation!
+      expect(frames?.filter((frame) => frame.role === "target" && frame.ref === screenshotRef)).toHaveLength(2)
+      expect(citations(result).missing).toEqual([])
+    }
+  },
+)
 
 test("a separate history is Supported, and the references painted are the 6 main-screen lines", async () => {
   const { result, model } = await run("separate")

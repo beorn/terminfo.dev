@@ -46,7 +46,7 @@ import { MUX_PROFILE_CONFIG_FILES } from "../packages/terminfo.dev/src/disposabl
 const launcher = fileURLToPath(new URL("./linux-container-run.sh", import.meta.url))
 let dir: string
 
-function launchArgs(app: string): string[] {
+function launchArgs(app: string, ids?: string[], version = "1.4.0", profile = "default"): string[] {
   const source = readFileSync(launcher, "utf8")
   const marker = `\n    ${app})`
   const start = source.indexOf(marker)
@@ -63,12 +63,21 @@ function launchArgs(app: string): string[] {
         // variable so the launch and the paste guard cannot drift, and a bare body could not see it.
         `source ${JSON.stringify(launcher)}`,
         `target_id=${app}`,
-        "target_version=1.4.0",
+        `target_version=${version}`,
         body,
         'printf "%s\\0" "${target_launch_args[@]}"',
       ].join("\n"),
     ],
-    { encoding: "utf8", env: { ...process.env, HOME: dir } },
+    {
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        HOME: dir,
+        TERMINFO_MUX_KIND: "",
+        TERMINFO_PROBE_IDS: JSON.stringify(ids ?? null),
+        TERMINFO_CLIPBOARD_PROFILE: profile,
+      },
+    },
   )
   expect(result.status, result.stderr).toBe(0)
   return result.stdout.split("\0").filter(Boolean)
@@ -1987,6 +1996,23 @@ describe("xterm rendering is pinned AND RECORDED so a repaint is byte-exact (#28
  */
 describe("the Linux Ghostty launch records its config files and refuses a rebinding one (#37249)", () => {
   const source = readFileSync(launcher, "utf8")
+  it("hides the overlay only for the five history probes and their final calibration check", () => {
+    const ids = [
+      "scrollback.accumulate",
+      "scrollback.total-lines",
+      "scrollback.alt-screen",
+      "scrollback.viewport-hold-output",
+      "erase.screen.scrollback",
+      "sgr.bold",
+    ]
+    const ordinary = launchArgs("ghostty")
+    expect(ordinary).not.toContain("--scrollbar=never")
+    expect(launchArgs("ghostty", ids)).toEqual([...ordinary, "--scrollbar=never"])
+    expect(launchArgs("ghostty", ids.slice(0, 5))).toEqual(ordinary)
+    expect(launchArgs("ghostty", [...ids, "extensions.osc720-scroll-up"])).toEqual(ordinary)
+    expect(launchArgs("ghostty", ids, "1.4.1")).toEqual(ordinary)
+    expect(launchArgs("ghostty", ids, "1.4.0", "allow")).toEqual(ordinary)
+  })
   const helper = /^ {2}record_ghostty_config\(\) \{\n[\s\S]*?\n {2}\}\n/mu.exec(source)?.[0]
   const run = (files: Record<string, string>, args: string[] = []) => {
     const dir = mkdtempSync(join(tmpdir(), "ghostty-config-"))

@@ -4,7 +4,7 @@
  *   published as Unsupported, and one the app applied only to its panes as a failed run. The painted cells
  *   decide when they can; without them the row stays To do.
  * @level l1
- * @consumer extensions.osc110-reset-fg (colorResetAppProbe) on a pixel arm and on a text arm.
+ * @consumer Text colour reset and the foreground stack on pixel and text arms.
  * @testonly none
  */
 import { createHash } from "node:crypto"
@@ -253,14 +253,17 @@ const OPEN_10 = "Open: OSC 10 colour setup was not proved absent"
 const TEXT_ROWS = [RESET_ROW, "extensions.osc30001-color-stack-push", "extensions.osc30101-color-stack-pop"]
 
 /** A console that answers no colour question. `reset` says whether its OSC 110 puts the default text back. */
-function silentTextConsole(reset: boolean) {
+function silentTextConsole(reset: boolean, stack: "ignored" | "works" | "stale" | "blind" = "ignored") {
   let osc = "default"
+  let glyph = " "
+  let saved: string | undefined
+  let earlier = osc
   let sgr: string | null = null
   let paints = 0
   let paintedWith = "default"
   const writes: string[] = []
   const requests: CaptureRequest[] = []
-  const token = /\x1b\[38;5;12m|\x1b\[0m|\x1b\]10;(rgb:[0-9a-f/]+)\x07|\x1b\]110\x07|XX/g
+  const token = /\x1b\[38;5;12m|\x1b\[0m|\x1b\]10;(rgb:[0-9a-f/]+)\x07|\x1b\]110\x07|\x1b\]30[01]01\x1b\\|XX/g
   return {
     writes,
     requests,
@@ -268,14 +271,23 @@ function silentTextConsole(reset: boolean) {
     write(text: string) {
       writes.push(text)
       for (const [piece, colour] of text.matchAll(token)) {
-        if (colour !== undefined) osc = colour
-        else if (piece === "\x1b]110\x07") osc = reset ? "default" : osc
+        if (colour !== undefined) {
+          earlier = osc
+          if (stack !== "blind" || !saved) osc = colour
+        } else if (piece === "\x1b]30001\x1b\\") {
+          if (stack !== "ignored") saved = stack === "stale" && osc !== REFERENCE ? earlier : osc
+        } else if (piece === "\x1b]30101\x1b\\") {
+          osc = saved ?? osc
+          saved = undefined
+        } else if (piece === "\x1b]110\x07") osc = reset ? "default" : osc
         else if (piece === "XX") paintedWith = sgr ?? osc
         else sgr = piece === "\x1b[0m" ? null : "12"
       }
-      if (/\x1b\[\d+;\d+H[ 0-9]$/.test(text) || text.includes("XX")) paints += 1
+      const paint = /\x1b\[1;1H([ 0-9])(?:-[a-f0-9]{24})?$/.exec(text)
+      if (paint) glyph = paint[1]!
+      if (text.includes("XX")) paints += 1
     },
-    witness: () => digest(`witness:${paints}`),
+    witness: () => digest(`witness:${paints}:${glyph}`),
     region: () => digest(`region:${paintedWith}`),
   }
 }
@@ -294,6 +306,7 @@ async function runTextRow(
     source(model, "pixels", () => answer),
     { insideMultiplexer },
   )
+  if (id.startsWith("extensions.osc30")) rectangle ??= () => ({ x: 16, y: 40, width: 16, height: 20 })
   if (rectangle) {
     const capture = ctx.capture!
     ctx.capture = async (request) => ({ ...(await capture(request)), regionRectangle: rectangle() })
@@ -310,10 +323,9 @@ async function runTextRow(
 test.each(TEXT_ROWS)("#44175: %s on a silent console that ignores OSC 110 refuses every later picture", async (id) => {
   const model = silentTextConsole(false)
   const { result, refused } = await runTextRow(id, model)
-  expect(model.text()).toBe(REFERENCE)
+  expect(model.text()).toBe(id === RESET_ROW ? REFERENCE : "rgb:2d/e0/31")
   expect(refused).toEqual([expect.stringContaining("the picture of default text differs")])
-  // Only the reset row is about the reset; the colour-stack rows sent no push or pop.
-  expect(result.observation?.outcome).toBe(id === RESET_ROW ? "unsupported" : undefined)
+  expect(result.observation?.outcome).toBe("unsupported")
 })
 
 test.each(TEXT_ROWS)("#44175: %s on a silent console whose OSC 110 works refuses nothing", async (id) => {
@@ -322,7 +334,69 @@ test.each(TEXT_ROWS)("#44175: %s on a silent console whose OSC 110 works refuses
   expect(model.text()).toBe("default")
   expect(refused).toEqual([])
   if (id === RESET_ROW) expect(result.tests).toEqual([expect.objectContaining({ id: "reset", status: "supported" })])
-  else expect(result.notTested?.noObservable).toContain(OPEN_10)
+  else expect(result.observation?.outcome).toBe("unsupported")
+})
+
+test.each(TEXT_ROWS.slice(1))("%s reads both stack operations on a silent console", async (id) => {
+  const model = silentTextConsole(true, "works")
+  const { result, refused } = await runTextRow(id, model)
+  expect(model.text()).toBe("default")
+  expect(refused).toEqual([])
+  expect(model.writes.join("").split("\x1b]30001\x1b\\")).toHaveLength(3)
+  expect(model.writes.join("").split("\x1b]30101\x1b\\")).toHaveLength(3)
+  expect(result.observation).toMatchObject({ outcome: "supported", assertionType: "screenshot" })
+  expect(
+    result.observation?.frames?.some((f) => f.role === "target" && f.ref === result.observation?.screenshotRef),
+  ).toBe(true)
+  const stale = await runTextRow(id, silentTextConsole(true, "stale"))
+  expect(stale.result.observation?.outcome).toBe(id.endsWith("push") ? "unsupported" : "supported")
+  const blind = await runTextRow(id, silentTextConsole(true, "blind"))
+  expect(blind.result.notTested?.noObservable).toContain("colour")
+  const mux = silentTextConsole(true, "works")
+  expect((await runTextRow(id, mux, "", true)).result.notTested?.noObservable).toContain(OPEN_10)
+  expect(mux.writes.join("")).not.toContain("\x1b]30001")
+})
+
+test.each(TEXT_ROWS.slice(1))("%s refuses later pictures even when the stack works but reset fails", async (id) => {
+  const { result, refused } = await runTextRow(id, silentTextConsole(false, "works"))
+  expect(result.observation?.outcome).toBe("supported")
+  expect(refused).toEqual([expect.stringContaining("the picture of default text differs")])
+})
+
+test.each(TEXT_ROWS.slice(1))("%s skips the stack when a made-up OSC changes the text", async (id) => {
+  const model = silentTextConsole(true, "works")
+  const write = (text: string) => model.write(text.replaceAll("\x1b]7110;", "\x1b]10;"))
+  const { result } = await runTextRow(id, { ...model, write })
+  expect(result.observation?.outcome).not.toBe("supported")
+  expect(result.observation?.outcome).not.toBe("unsupported")
+  expect(model.writes.join("")).not.toContain("\x1b]30001")
+})
+
+test.each(TEXT_ROWS.slice(1))("%s balances just the pending push on an interrupted picture", async (id) => {
+  const model = silentTextConsole(true, "works")
+  let failed = false
+  const region = () => {
+    if (!failed && model.writes.some((text) => text.includes("\x1b]30001"))) {
+      failed = true
+      throw new Error("lost stack picture")
+    }
+    return model.region()
+  }
+  await expect(runTextRow(id, { ...model, region })).rejects.toThrow("lost stack picture")
+  const sent = model.writes.join("")
+  expect(sent.split("\x1b]30001\x1b\\")).toHaveLength(2)
+  expect(sent.split("\x1b]30101\x1b\\")).toHaveLength(2)
+  expect(model.text()).toBe("default")
+})
+
+test.each(TEXT_ROWS.slice(1))("%s cannot count a default colour or a third colour as a saved sample", async (id) => {
+  const model = silentTextConsole(true, "works")
+  const region = () => (model.text() === "rgb:ea/25/94" ? digest("region:default") : model.region())
+  expect((await runTextRow(id, { ...model, region })).result.notTested?.noObservable).toContain("colour")
+  const other = silentTextConsole(true, "works")
+  const write = (text: string) =>
+    other.write(text.replaceAll("\x1b]30101\x1b\\", "\x1b]30101\x1b\\\x1b]10;rgb:aa/33/55\x07"))
+  expect((await runTextRow(id, { ...other, write })).result.notTested?.noObservable).toContain("fixture")
 })
 
 /** @cto 54745d85: pictures decide a reset only with a visible set, an inert made-up OSC and text painted afterwards. */

@@ -49,6 +49,7 @@ import {
   type OuterColourControl,
   type InputFixture,
   type ViewportScroll,
+  LINUX_GHOSTTY_1_4_VIEWPORT_ROUTE,
 } from "@terminfo/probe-defs"
 import { CLIPBOARD_READ_ALLOWED_KEY, clipboardConfigAgrees, parseXtermReadAllowedReply } from "./clipboard-config.ts"
 import { readThroughSentinel, SentinelPaintWiderThanCell } from "./sentinel-read.ts"
@@ -2029,6 +2030,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
         terminal.viewportKeys ? String(darwinCapture.installCensus.window.id) : undefined,
       )
     }
+    let consoleWindow: Awaited<ReturnType<typeof createWindowsCapture>>["consoleWindow"]
     const installWindowsCapture = async (terminal: OwnedTerminal) => {
       if (!captureDirectory) {
         captureInstallationRefusal = `Verified ${kind} screenshot capture requires TERMINFO_CAPTURE_DIRECTORY to retain its evidence`
@@ -2044,6 +2046,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
         },
         onRetained,
       })
+      consoleWindow = windowsCapture.consoleWindow
       installPixelCapture(windowsCapture, undefined, undefined, windowsCapture.windowId)
     }
     if (captureDirectory && process.platform === "linux") {
@@ -2080,6 +2083,12 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
         // XTEST adapter installed above is what it presses. A run whose adapter was not installed keeps the route and
         // names the missing apparatus on every press instead of dropping back to no pane read.
         const viewportKeys = ownedTerminal.viewportKeys
+        if (
+          viewportKeys?.route === LINUX_GHOSTTY_1_4_VIEWPORT_ROUTE &&
+          JSON.stringify(selectedIds) !== process.env.TERMINFO_PROBE_IDS
+        ) {
+          throw new Error("The hidden-scrollbar Ghostty window can only measure its original history selection")
+        }
         if (viewportKeys) {
           viewportScroll = viewportScrollRoute(
             viewportKeys,
@@ -2208,7 +2217,16 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
           captureRunId,
           out,
           expectedLaunchRunId: process.env.TERMINFO_RUN_ID ?? "",
-          windowsHosted: { receiptPath: hostedReceipt },
+          windowsHosted: {
+            receiptPath: hostedReceipt,
+            ...(captureDirectory &&
+              terminal.name === "conhost" && {
+                async readConsoleCaption() {
+                  if (!consoleWindow) throw new Error("Windows title read has no owned console window")
+                  return consoleWindow.readTitle()
+                },
+              }),
+          },
         })
         assertHostedIdentity(terminal.name, ownedTerminal, "Windows")
         if (["alacritty", "conhost", "windows-terminal"].includes(ownedTerminal.hostedAppId ?? "")) {

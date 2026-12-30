@@ -18,7 +18,12 @@ import { finishCapture, type CapturedFrame, type NamedTextOrigin, type OriginRes
 import { duringSettleRefused, settleMsRefused } from "./darwin-capture.ts"
 import { encodeRgbaPng } from "./png-decode.ts"
 import type { ProbeCapture } from "./probes/unified.ts"
-import { ensureWindowsVirtualTerminalOutput } from "./windows-console-ffi.ts"
+import {
+  CONSOLE_TITLE_UNITS,
+  ensureWindowsVirtualTerminalOutput,
+  readConsoleTitle,
+  readWindowsConsoleIdentity,
+} from "./windows-console-ffi.ts"
 import { DPI_PER_MONITOR_AWARE_V2 } from "./windows-user32.ts"
 
 /** `PrintWindow` flag: capture only the client area of the window (zero titlebar/border chrome). */
@@ -68,6 +73,7 @@ export interface Win32CaptureOs {
    * name, and rects.
    */
   enumerateOwnedWindows(appPid: number, consoleHwnd?: bigint): Win32CaptureWindow[]
+  windowTitle(hwnd: bigint): string
   /**
    * Capture `hwnd`'s client area via `PrintWindow(hwnd, hdcMem, PW_CLIENTONLY | PW_RENDERFULLCONTENT)`
    * and return raw top-down 32bpp BGRA bytes (`width * height * 4`). Throws loudly on any Win32 failure.
@@ -100,6 +106,7 @@ interface CaptureUser32Symbols {
   GetWindowRect: Win32NumFn
   GetDpiForWindow: Win32NumFn
   GetClassNameW: Win32NumFn
+  GetWindowTextW: Win32NumFn
   GetDC: Win32HandleFn
   ReleaseDC: Win32NumFn
   PrintWindow: Win32NumFn
@@ -115,6 +122,7 @@ interface CaptureGdi32Symbols {
 }
 
 interface CaptureKernel32Symbols {
+  SetLastError: Win32NumFn
   GetLastError: Win32NumFn
 }
 
@@ -137,6 +145,7 @@ export function windowsCaptureUser32Declaration(types: {
     GetWindowRect: { args: [types.u64, types.ptr], returns: types.i32 },
     GetDpiForWindow: { args: [types.u64], returns: types.u32 },
     GetClassNameW: { args: [types.u64, types.ptr, types.i32], returns: types.i32 },
+    GetWindowTextW: { args: [types.u64, types.ptr, types.i32], returns: types.i32 },
     GetDC: { args: [types.u64], returns: types.u64 },
     ReleaseDC: { args: [types.u64, types.u64], returns: types.i32 },
     PrintWindow: { args: [types.u64, types.u64, types.u32], returns: types.i32 },
@@ -363,6 +372,7 @@ export function loadWin32CaptureOs(): Win32CaptureOs {
     windowsCaptureGdi32Declaration({ ptr: t.ptr, u32: t.u32, u64: t.u64, i32: t.i32 }),
   ).symbols as unknown as CaptureGdi32Symbols
   const kernel32 = ffi.dlopen("kernel32.dll", {
+    SetLastError: { args: [t.u32], returns: t.void },
     GetLastError: { args: [], returns: t.u32 },
   }).symbols as unknown as CaptureKernel32Symbols
 
@@ -387,6 +397,20 @@ export function loadWin32CaptureOs(): Win32CaptureOs {
   }
 
   return {
+    windowTitle(hwnd) {
+      // A full buffer can be a truncated caption. Allow one extra unit beyond the console title limit.
+      const capacity = CONSOLE_TITLE_UNITS + 2
+      const buffer = Buffer.alloc(2 * capacity)
+      const destination = ptr(buffer)
+      kernel32.SetLastError(num(0))
+      const count = user32.GetWindowTextW(handle(hwnd), destination, num(capacity))
+      if (count === 0) {
+        const error = kernel32.GetLastError()
+        if (error !== 0) throw new Error(`GetWindowTextW failed for ${formatHwnd(hwnd)} with error ${error}`)
+      }
+      if (count < 0 || count >= capacity - 1) throw new Error("GetWindowTextW returned an incomplete caption")
+      return buffer.toString("utf16le", 0, count * 2)
+    },
     enumerateOwnedWindows(appPid: number, consoleHwnd?: bigint): Win32CaptureWindow[] {
       const results: Win32CaptureWindow[] = []
       const seen = new Set<bigint>()
@@ -511,6 +535,8 @@ export async function createWindowsCapture(
   {
     appPid,
     consoleHwnd,
+    readConsoleIdentity = readWindowsConsoleIdentity,
+    readInternalTitle = readConsoleTitle,
     os,
     assertTerminalOwned,
     ensureVtOutput,
@@ -519,6 +545,8 @@ export async function createWindowsCapture(
     appPid: number
     /** Classic conhost only: the console window this run is bound to, which Windows may name as owned by another process. */
     consoleHwnd?: bigint
+    readConsoleIdentity?: () => string
+    readInternalTitle?: () => string
     /** Override for L1 tests; production loads user32/gdi32 via bun:ffi. */
     os?: Win32CaptureOs
     /** Re-verifies bound terminal/console ownership before install and every capture. */
@@ -649,10 +677,44 @@ export async function createWindowsCapture(
     return { decoded, result }
   }
 
+  const assertConsole = () => {
+    if (target.hwnd === 0n || readConsoleIdentity() !== String(target.hwnd)) {
+      throw new Error(`Windows collector is attached to a different console than ${windowId}`)
+    }
+    assertOwned("window census")
+  }
+  let comparedTitle = false
+  const consoleWindow =
+    consoleHwnd === undefined
+      ? undefined
+      : {
+          hwnd: target.hwnd,
+          ownerPid: target.ownerPid,
+          assertOwned: assertConsole,
+          readTitle() {
+            assertConsole()
+            const caption = winOs.windowTitle(target.hwnd)
+            const internal = comparedTitle ? undefined : readInternalTitle()
+            assertConsole()
+            if (internal !== undefined) {
+              // Identify a window decoration without copying private title text into the job log.
+              const prefixLength = internal && caption.endsWith(internal) ? caption.length - internal.length : "unknown"
+              process.stderr.write(
+                `Windows caption hwnd=${windowId} matches console title=${caption === internal} prefixLength=${prefixLength}\n`,
+              )
+              comparedTitle = true
+            }
+            // The probes restore the starting caption with OSC 2, so only plain title text can be returned.
+            if (/[\x00-\x1f\x7f-\x9f]/u.test(caption)) throw new Error("Windows caption contains a control character")
+            return caption
+          },
+        }
+
   return {
     capture,
     captureRaw,
     windowId,
+    consoleWindow,
     writesDuringSettle: false,
   }
 }

@@ -58,7 +58,7 @@ import {
   clipboardReadDefault,
   createLinuxClipboardAdapter,
   isClipboardApp,
-  type LinuxClipboardAdapter,
+  type ClipboardAdapter,
 } from "./linux-clipboard.ts"
 import { readLinuxKittyScrollback } from "./linux-kitty-text.ts"
 import { ownedHistoryReceipt, ttyName } from "./owned-history-receipt.ts"
@@ -80,6 +80,7 @@ import {
   ALACRITTY_0_17_VIEWPORT_ROUTE,
   GHOSTTY_1_4_VIEWPORT_ROUTE,
   LINUX_ALACRITTY_0_17_VIEWPORT_ROUTE,
+  LINUX_GHOSTTY_1_4_VIEWPORT_ROUTE,
   XTERM_411_VIEWPORT_ROUTE,
   ScrollbackReadingUnavailable,
   type InputFixture,
@@ -448,7 +449,7 @@ export interface OwnedTerminal {
   readonly captureChromeBand?: CaptureChromeBand
   /** The hosted app's declared wait after launch, before the first probe (37225). Absent: no wait. */
   readonly launchSettle?: LaunchSettle
-  readonly clipboard?: LinuxClipboardAdapter | Awaited<ReturnType<typeof createDarwinClipboardAdapter>>
+  readonly clipboard?: ClipboardAdapter | Awaited<ReturnType<typeof createDarwinClipboardAdapter>>
   /** One verified attachment carrier for both platforms; clipboard is only a Linux adapter. */
   readonly muxAttachmentProof?: MuxAttachmentProof
   /**
@@ -756,6 +757,7 @@ export function hostedViewportKeys(subject: {
  * for the arm whose keys the container script declares at launch.
  */
 export function linuxViewportKeys(subject: {
+  readonly launchConfig?: string | null
   readonly appId: string | undefined
   readonly platform: string
   readonly targetVersion: string | undefined
@@ -779,9 +781,15 @@ export function linuxViewportKeys(subject: {
   if (subject.appId === "alacritty" && subject.targetVersion === "0.17.0") {
     return { viewportKeys: { route: LINUX_ALACRITTY_0_17_VIEWPORT_ROUTE, keys: ALACRITTY_0_17_VIEWPORT_KEYS } }
   }
-  // Linux Ghostty has no route (#37276). Pressing its viewport keys left a 1 px x 9-row strip in the window's
-  // bottom-right corner (its overlay scrollbar), so the next calibration renewal refused the grid and every probe
-  // after it (runs 2026-11-21T00-21-49Z and 00-34-20Z). A route returns only once that renewal is proven clean.
+  // The overlay covered nine pixels of the next calibration (#37276). Only the isolated history
+  // launch hides it. This version has the same four default viewport bindings as Alacritty.
+  if (
+    subject.appId === "ghostty" &&
+    subject.targetVersion === "1.4.0" &&
+    subject.launchConfig?.split(" ").includes("--scrollbar=never")
+  ) {
+    return { viewportKeys: { route: LINUX_GHOSTTY_1_4_VIEWPORT_ROUTE, keys: ALACRITTY_0_17_VIEWPORT_KEYS } }
+  }
   return undefined
 }
 
@@ -1821,7 +1829,7 @@ export async function createOwnedTerminal(options: {
   /** Retain this outer collector's identity before the launcher attaches a mux. */
   darwinPreflight?: boolean
   darwinHosted?: { receiptPath: string }
-  windowsHosted?: { receiptPath: string }
+  windowsHosted?: { receiptPath: string; readConsoleCaption?: TermProbeSource["readTitle"] }
   /** The collector's already-owned window capture, called before native semantic fixture restoration. */
   appSemanticCapture?: (featureId: string, phase: string) => Promise<unknown>
   /** The collector's one installed Darwin capture owner, bound after this terminal is constructed. */
@@ -2149,6 +2157,10 @@ export async function createOwnedTerminal(options: {
       darwinWindowTitle && hostedApp?.titleRead === "none"
         ? (hostedApp.titleUnavailable ?? "Hosted Darwin title read does not use System Events")
         : undefined
+    const consoleCaption =
+      binding.platform === "windows" && hostedWindowsApp?.id === "conhost"
+        ? windowsHosted?.readConsoleCaption
+        : undefined
     const windowTitleReader = darwinWindowTitle
       ? options.readDarwinTitle
       : terminalApp
@@ -2216,7 +2228,7 @@ export async function createOwnedTerminal(options: {
     }
     const readTitle =
       nativeEditorId === undefined
-        ? (windowTitleReader ?? terminalAppTitleReader)
+        ? (consoleCaption ?? windowTitleReader ?? terminalAppTitleReader)
         : createNativeEditorTitleReader({ runId: expectedLaunchRunId, assertProcess: assertNativeEditorProcess })
     // The Darwin clipboard adapter's assertOwned resolves without proving anything, so it stays bound to the
     // launcher variable exactly as before: it is a Linux-arm ownership proof and never a Darwin one (8c084f05).
@@ -2723,6 +2735,7 @@ export async function createOwnedTerminal(options: {
       }),
       // 34632: the same question for the Linux arm's own xterm launch, answered from the same subject shape.
       ...linuxViewportKeys({
+        launchConfig: clipboard?.config,
         appId: ownedAppId,
         platform: binding.platform,
         targetVersion: process.env.TERMINFO_TARGET_VERSION,

@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process"
 import { randomUUID } from "node:crypto"
-import { clipboardReadDefault, createClipboardTransaction, type LinuxClipboardAdapter } from "./linux-clipboard.ts"
+import { clipboardReadDefault, createClipboardTransaction, type ClipboardAdapter } from "./linux-clipboard.ts"
 
 export type DarwinCommand = (file: string, args: string[], stdin?: string) => Promise<string>
 
@@ -110,7 +110,7 @@ export async function createDarwinClipboardAdapter(input: {
    * for an app whose default is cited.
    */
   readDefaultChoice?: ReturnType<typeof clipboardReadDefault>
-}): Promise<Omit<LinuxClipboardAdapter, "readTitle">> {
+}): Promise<Omit<ClipboardAdapter, "readTitle">> {
   const run = input.run ?? runDarwinCommand
   if (input.ownedHost && input.disposableHost) {
     throw new Error(
@@ -166,7 +166,7 @@ export async function createDarwinClipboardAdapter(input: {
   // @dev/8 R1: the sentinel readback belongs INSIDE the fixture, where a failure refuses the probes
   // that need the pasteboard and leaves the rest of the run standing. Thrown at construction it
   // would kill all 273 rows over one feature's fixture, which is what unified.ts:653 forbids.
-  const withClipboardFixture: LinuxClipboardAdapter["withClipboardFixture"] = personMode
+  const withClipboardFixture: ClipboardAdapter["withClipboardFixture"] = personMode
     ? async (work, trace, verify) => {
         await input.assertOwned()
         // Types only, and before the first write: a clipboard holding an image or styled text would come back as
