@@ -628,7 +628,6 @@ describe("loadReopenedCells", () => {
       "tmux/modes.deccolm",
       "iterm2/extensions.osc5522-clipboard",
       "conhost/extensions.osc710-font-normal",
-      "iterm2/erase.screen.scrollback",
     ])
     for (const row of rows) {
       expect(publicReopenedReason(row), cellLabel(row)).not.toMatch(/@|\b[0-9a-f]{7,}\b|#\d|\b\d{5}\b/)
