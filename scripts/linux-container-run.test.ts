@@ -3047,7 +3047,7 @@ exit 2
         "selection_env=(); grace_env=(); rootless_env=()",
         '[[ -z "$rootless_host_uid" ]] || rootless_env=(--env "TERMINFO_ROOTLESS_HOST_UID=$rootless_host_uid")',
         'raw=/tmp/raw prep=/tmp/prep run_id=aaa image_id=sha256:img clipboard_profile=default mux_kind="" mux_profile=default',
-        'target_id=screen preset=current target_binary=/bin/screen target_version=5.0.0 source_url=u source_sri=s target_source_archive=a proof_kind="" proof_nar_sri="" proof_revision="" non_default_setting_declaration=""',
+        'target_id=screen preset=current target_binary=/bin/screen target_version=5.0.0 source_url=u source_sri=s target_source_archive=a proof_kind="" proof_nar_sri="" proof_revision="" non_default_setting_declaration="" theme_files_declaration="{}"',
         createBlock,
       ].join("\n")
       const env: NodeJS.ProcessEnv = { ...process.env, PATH: `${bin}:${process.env.PATH ?? ""}` }
