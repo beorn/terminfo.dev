@@ -396,6 +396,54 @@ it("strips callback-only reply metadata from stored result and draft serializati
 })
 
 it.each([
+  ["bold", "SGR", "supported"],
+  ["fixed plain", "DECSTBM", "supported"],
+  ["fixed bold", "DECSTBM", "supported"],
+  ["colour index 1", "DECSTBM", "supported"],
+  ["conformance only", "DECSCL", "supported"],
+  ["cursor only", "DECSCUSR", "supported"],
+  ["fixed cursor", "", "inconclusive"],
+  ["fixed margins", "", "inconclusive"],
+  ["refusal", "", "unsupported"],
+] as const)("library DECRQSS names the deciding setting (%s)", (mode, selector, outcome) => {
+  const read = deviceProbes.find((probe) => probe.id === "device.decrqss")!.lib!
+  const refused = "\x1bP0$r\x1b\\"
+  const reply = (setting: string) => "\x1bP1$r" + setting + "\x1b\\"
+  let bold = false
+  let margins = "1;24r"
+  let cursor = "2 q"
+  const result = read({
+    feed(text: string) {
+      if (text.includes("\x1b[0m")) bold = false
+      if (text.includes("\x1b[1m")) bold = true
+      if (text.includes("\x1b[3;6r")) margins = "3;6r"
+      if (text.includes("\x1b[r")) margins = "1;24r"
+      if (text.includes("\x1b[6 q")) cursor = "6 q"
+      if (text.includes("\x1b[0 q")) cursor = "2 q"
+    },
+    feedCapture(text: string) {
+      if (mode === "refusal") return refused
+      if (mode === "cursor only" || mode === "fixed cursor") {
+        return text === "\x1bP$q q\x1b\\" ? reply(mode === "cursor only" ? cursor : "2 q") : refused
+      }
+      if (mode === "conformance only") return text === '\x1bP$q"p\x1b\\' ? reply('62;1"p') : refused
+      if (text === "\x1bP$qr\x1b\\") return reply(mode === "fixed margins" ? "1;24r" : margins)
+      if (text !== "\x1bP$qm\x1b\\") return refused
+      if (mode === "colour index 1") return reply(bold ? "38;5;1m" : "0m")
+      return reply(mode === "fixed bold" || (mode === "bold" && bold) ? "0;1m" : "0m")
+    },
+  } as LibProbeSource)
+  expect({ bold, margins, cursor }).toEqual({ bold: false, margins: "1;24r", cursor: "2 q" })
+  expect(result.observation?.outcome).toBe(outcome)
+  if (selector) expect(result.observation?.note).toContain(selector)
+  if (selector === "DECSTBM") expect(result.assertions?.[0]?.observed).toBe(reply("3;6r"))
+  if (selector === "DECSCL") {
+    expect(result.assertions?.[0]?.observed).toBe(reply('62;1"p'))
+    expect(result.response).toContain(refused + refused)
+  }
+})
+
+it.each([
   ["lib", "cursor.position-report"],
   ["term", "cursor.position-report"],
   ["lib", "device.dsr-996-color-scheme"],

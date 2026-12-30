@@ -22,6 +22,7 @@ import {
   sentinelAnswer,
   sentinelNegativeResult,
   sentinelSilenceResult,
+  sgrReadbackResult,
   stackStateResult,
   cleanupReading,
   callbackReading,
@@ -717,6 +718,12 @@ function decrqssAfterRefusal(
   }
 }
 
+function namedSetting(result: ProbeCallbackResult, setting: string): ProbeCallbackResult {
+  if (result.observation?.outcome !== "supported") return result
+  const note = [result.observation.note, setting].filter(Boolean).join("; ")
+  return { ...result, note, observation: { ...result.observation, note } }
+}
+
 function decrqssFacilityProbe(): ProbeDefinition {
   const sgrPattern = answerPattern(DECRQSS_SGR)
   const decstbmPattern = answerPattern(DECRQSS_DECSTBM)
@@ -725,29 +732,84 @@ function decrqssFacilityProbe(): ProbeDefinition {
   const definition = probe(
     "device.decrqss",
     (ctx) => {
-      // Sample the facility in order, advancing only after a complete selector refusal.
+      // A constant default is a well-formed reply even when the setting never follows a change.
       const query = (sequence: string, pattern: RegExp): TerminalQueryOutcome => {
         if (ctx.queryWithSentinelOutcome) return ctx.queryWithSentinelOutcome(sequence, pattern)
         const raw = ctx.feedCapture(sequence)
         const match = pattern.exec(raw)
         return { raw, rawBase64: Buffer.from(raw).toString("base64"), match, reason: match ? "reply" : "sentinel" }
       }
-      const sgr = query(DECRQSS_SGR.query, sgrPattern)
-      if (!refusedFrame(DECRQSS_SGR, replyFrame(sgr))) return deviceOutcomeResult(DECRQSS_SGR, sgr)
-      const second = query(DECRQSS_DECSTBM.query, decstbmPattern)
-      if (!refusedFrame(DECRQSS_DECSTBM, replyFrame(second))) {
-        return decrqssAfterRefusal(DECRQSS_DECSTBM, second, "SGR refused")
+      const askUnder = (set: string, restore: string, spec: DeviceReply, pattern: RegExp) => {
+        ctx.feed(set)
+        try {
+          return query(spec.query, pattern)
+        } finally {
+          ctx.feed(restore)
+        }
       }
+      const sgr = askUnder("\x1b[0m\x1b[1m", "\x1b[0m", DECRQSS_SGR, sgrPattern)
+      const refused = refusedFrame(DECRQSS_SGR, replyFrame(sgr))
+      let earlier = sgr.raw
+      if (!refused) {
+        const bold = deviceOutcomeResult(DECRQSS_SGR, sgr)
+        if (bold.observation?.outcome !== "supported") return bold
+        const plain = query(DECRQSS_SGR.query, sgrPattern)
+        earlier += plain.raw
+        // Read complete SGR tokens so colour index 1 never counts as bold.
+        const matches = (answer: TerminalQueryOutcome, on: boolean) => {
+          const parameters = /^\x1bP1\$r([0-9:;]*)m\x1b\\$/.exec(replyFrame(answer) ?? "")?.[1]
+          return (
+            parameters !== undefined &&
+            sgrReadbackResult(
+              DECRQSS_SGR.id,
+              on ? "\x1b[1m" : "\x1b[0m",
+              parameters.split(";"),
+              on ? { require: [1], forbid: [22] } : { require: [], forbid: [1] },
+            ).observation?.outcome === "supported"
+          )
+        }
+        if (deviceOutcomeResult(DECRQSS_SGR, plain).pass && matches(sgr, true) && matches(plain, false)) {
+          return namedSetting({ ...bold, response: earlier }, "SGR reported bold and its reset")
+        }
+      }
+      const style = refused ? "SGR refused" : "SGR did not track bold"
+      const second = askUnder("\x1b[3;6r", "\x1b[r", DECRQSS_DECSTBM, decstbmPattern)
+      const marginsRefused = refusedFrame(DECRQSS_DECSTBM, replyFrame(second))
+      if (!marginsRefused) {
+        const margins = decrqssAfterRefusal(DECRQSS_DECSTBM, second, style, earlier)
+        if (!margins.pass) return margins
+        if (replyFrame(second) === "\x1bP1$r3;6r\x1b\\") return namedSetting(margins, "DECSTBM reported rows 3 to 6")
+      }
+      const previous = style + (marginsRefused ? "; DECSTBM refused" : "; DECSTBM did not report rows 3 to 6")
+      earlier += second.raw
       const third = query(DECRQSS_DECSCL.query, decsclPattern)
       if (!refusedFrame(DECRQSS_DECSCL, replyFrame(third))) {
-        return decrqssAfterRefusal(DECRQSS_DECSCL, third, "SGR refused; DECSTBM refused", sgr.raw + second.raw)
+        return namedSetting(
+          decrqssAfterRefusal(DECRQSS_DECSCL, third, previous, earlier),
+          "DECSCL reported the conformance level",
+        )
       }
-      return decrqssAfterRefusal(
+      const cursor = decrqssAfterRefusal(
         DECRQSS_DECSCUSR,
-        query(DECRQSS_DECSCUSR.query, decscusrPattern),
-        "SGR refused; DECSTBM refused; DECSCL refused",
-        sgr.raw + second.raw + third.raw,
+        askUnder("\x1b[6 q", "\x1b[0 q", DECRQSS_DECSCUSR, decscusrPattern),
+        previous + "; DECSCL refused",
+        earlier + third.raw,
       )
+      // Only four explicit refusals establish that the whole facility was refused.
+      const staleCursor = cursor.pass && cursor.assertions?.[0]?.observed !== "\x1bP1$r6 q\x1b\\"
+      if (staleCursor || ((!refused || !marginsRefused) && cursor.observation?.outcome === "unsupported")) {
+        return {
+          pass: false,
+          response: cursor.response,
+          observation: {
+            outcome: "inconclusive",
+            reason: "insufficient-evidence",
+            assertionType: "query_reply",
+            note: staleCursor ? previous + "; DECSCUSR did not report the requested cursor style" : cursor.note,
+          },
+        }
+      }
+      return namedSetting(cursor, "DECSCUSR reported the cursor style")
     },
     async (ctx) => {
       const sgr = await ctx.queryWithSentinelOutcome(DECRQSS_SGR.query, sgrPattern)
