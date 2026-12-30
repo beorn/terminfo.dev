@@ -40,6 +40,26 @@ const fold = (featureId: string, result: ProbeCallbackResult) =>
     ...(result.criterionBranch ? { criterionBranch: result.criterionBranch } : {}),
   })
 
+test.each(["alacritty", "wezterm"])(
+  "%s needs a visible inverse control before declaring no DECCARA setup",
+  (backendName) => {
+    const read = ALL_PROBES.find((probe) => probe.id === "editing.decsace")!.lib!
+    const measure = (drop: string) => {
+      const source = libProbeSource(createSemanticSurface())
+      return read({
+        ...source,
+        backendName,
+        feed: (text) => source.feed(text.replace("\x1b[1;2;2;3;7$r", "").replace(drop, "")),
+      })
+    }
+    const plain = measure("")
+    expect(plain.tests?.[0]).toMatchObject({ status: "untestable", reason: expect.stringContaining("no setup") })
+    expect(plain.response).toContain("########|########")
+    expect(isDeclaredUntestable(measure("\x1b[7m"))).toBe(false)
+    expect(isDeclaredUntestable(measure("abcdefgh"))).toBe(false)
+    expect(read({ ...libProbeSource(createSemanticSurface()), backendName }).pass).toBe(true)
+  },
+)
 const library = (backendName = "alacritty"): LibProbeSource =>
   ({
     backendName,

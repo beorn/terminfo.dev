@@ -11628,7 +11628,7 @@ function alacrittyUnreadReportResult(
     return undefined
   }
   const result = lib(ctx)
-  if (reportsDecidedOutcome(result)) return result
+  if (reportsDecidedOutcome(result) || isDeclaredUntestable(result)) return result
   const unread = notTestedResult(reason, {
     backend: ctx.backendName,
     featureId: id,
@@ -12560,7 +12560,7 @@ export function withD2LibraryObservation(definition: ProbeDefinition): ProbeDefi
       }
       if (WEZTERM_015_LOG_ROWS.has(definition.id) && wezterm015Adapter(ctx)) {
         const result = lib(ctx)
-        if (reportsDecidedOutcome(result)) return result
+        if (reportsDecidedOutcome(result) || isDeclaredUntestable(result)) return result
         const unread = notTestedResult(WEZTERM_015_LOG_UNREAD, {
           backend: ctx.backendName,
           featureId: definition.id,
