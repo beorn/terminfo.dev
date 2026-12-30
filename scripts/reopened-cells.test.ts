@@ -391,14 +391,14 @@ describe("loadReopenedCells", () => {
   // Five more: smooth scrolling was a Yes only because the mode can be switched on and off.
   // libvterm's two clipboard reads were answered by our own code.
   // tmux's 132 columns and iTerm2's OSC 5522 rested on "always off" alone.
-  // 97 = 3 multiplexer + 94 remeasured.
-  it("the committed file holds the 3 remaining multiplexer rows and 94 remeasured rows, all current (#34674 retired six tmux rows whose exit was met)", async () => {
+  // 96 = 3 multiplexer + 93 remeasured.
+  it("the committed file holds the 3 remaining multiplexer rows and 93 remeasured rows, all current (#34674 retired six tmux rows whose exit was met)", async () => {
     const content = join(import.meta.dirname, "..", "content")
     const { loadFeatures } = await import("@terminfo/catalog")
     const all = loadReopenedCells(content, loadFeatures(content))
     const byRun = (row: ReopenedCell) => row.witnesses.every(({ assertionIndex }) => assertionIndex === undefined)
     const [rows, unmeasured] = [all.filter((row) => !byRun(row)), all.filter(byRun)]
-    expect(rows).toHaveLength(97)
+    expect(rows).toHaveLength(96)
     // #34529 (2026-12-30): 223 Untestable results no test decided: notes from the programs' source, or a test that couldn't see the effect.
     expect(new Set(unmeasured.map((row) => `${row.graded}/${row.exit.kind}`))).toEqual(
       new Set(["untestable/remeasured"]),
@@ -523,7 +523,6 @@ describe("loadReopenedCells", () => {
       "mux/tmux/linux/modes.deccolm",
       "term/iterm2/macos/extensions.osc5522-clipboard",
       "term/conhost/windows/extensions.osc710-font-normal",
-      "term/iterm2/macos/erase.screen.scrollback",
     ])
     const criterion = rows.filter((row) => row.exit.kind === "criterion-text")
     expect(criterion).toHaveLength(2)
