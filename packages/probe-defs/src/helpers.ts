@@ -985,8 +985,9 @@ export function unhandledSequenceVerdict(
     /** Called only when the primary control's own entry proves the engine handles none of this path. */
     readonly arm: () => { readonly feed: string; readonly applied: () => boolean; readonly cleanup?: string }
   },
-  preFed?: readonly UnhandledSequence[],
+  preFed?: readonly UnhandledSequence[] | { readonly error: string },
 ): ProbeCallbackResult | undefined {
+  if (preFed && "error" in preFed) return notTestedResult(UNHANDLED_REPORT_THROWS, { ...evidence, error: preFed.error })
   const codes = target.code !== undefined ? [target.code] : target.codes
   const first = codes[0]
   if (first === undefined) return undefined
@@ -1020,10 +1021,26 @@ export function unhandledSequenceVerdict(
             return actual !== undefined && actual.kind === code.kind && actual.code === code.code
           })
     if (!matches) return undefined
+    let unknown: UnhandledSequence | undefined
+    if (ctx.backendName === "alacritty" && first.kind === "osc") {
+      const beforeUnknown = readReport().length
+      if (reportFailed) return reportFailedResult()
+      ctx.feed("\x1b]1234567;control\x07")
+      const afterUnknown = readReport()
+      if (reportFailed) return reportFailedResult()
+      unknown = afterUnknown[beforeUnknown]
+      if (afterUnknown.length !== beforeUnknown + 1 || unknown?.kind !== "osc" || unknown.code !== "1234567") {
+        return notTestedResult("The same parser did not report the made-up OSC 1234567", {
+          ...evidence,
+          added,
+          afterUnknown,
+        })
+      }
+    }
     return parserStateResult(
       false,
       `${label}: the library's own report carries this exact code, with both same-run controls qualified`,
-      { evidence, unhandled: { control: controlFeed, target: target.code ?? target.codes, added } },
+      { evidence, unhandled: { control: controlFeed, target: target.code ?? target.codes, added, unknown } },
       UNHANDLED_SEQUENCE_REASON,
     )
   }

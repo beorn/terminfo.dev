@@ -3831,7 +3831,7 @@ export function unhandledOscReportResult(
   ctx: LibProbeSource,
   sequence: string,
   result: ProbeCallbackResult,
-  preFed?: readonly UnhandledSequence[],
+  preFed?: ReturnType<typeof reportBeforeTarget>,
 ): ProbeCallbackResult {
   if (reportsDecidedOutcome(result)) return result
   const code = /^\x1b\](\d+)/.exec(sequence)?.[1]
@@ -3881,13 +3881,14 @@ function promptMarkResult(
   return unhandledOscReportResult(ctx, sequence, promptMarkBody(ctx, sequence, noObservable, sourceReview), before)
 }
 
-// WezTerm and kitty rebuild the report from the whole log on each read, so a row's own body feeds its target first.
-function reportBeforeTarget(ctx: LibProbeSource): readonly UnhandledSequence[] | undefined {
-  if ((ctx.backendName !== "wezterm" && ctx.backendName !== "kitty") || !ctx.getUnhandledSequences) return undefined
+// Alacritty logs each unknown OSC code once. WezTerm and kitty rebuild the report from the whole log.
+// Take the baseline before the probe itself can send the target.
+function reportBeforeTarget(ctx: LibProbeSource) {
+  if (!["alacritty", "wezterm", "kitty"].includes(ctx.backendName) || !ctx.getUnhandledSequences) return undefined
   try {
     return ctx.getUnhandledSequences()
-  } catch {
-    return undefined
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : String(error) }
   }
 }
 
@@ -10654,7 +10655,9 @@ const extensionDefinitions: ProbeDefinition[] = [
         // Without a progress reader, feed the ConEmu form only; consumption alone does not measure progress.
         const readProgress = ctx.getProgress
         if (!readProgress) {
-          return unhandledOscReportResult(ctx, "\x1b]9;4;1;50\x07", noSamePathControl("\x1b]9;4;1;50\x07")(ctx))
+          const sequence = "\x1b]9;4;1;50\x07"
+          const before = ctx.backendName === "alacritty" ? reportBeforeTarget(ctx) : undefined
+          return unhandledOscReportResult(ctx, sequence, noSamePathControl(sequence)(ctx), before)
         }
         const read = () => {
           const report = readProgress.call(ctx)
@@ -10884,12 +10887,14 @@ const extensionDefinitions: ProbeDefinition[] = [
       (ctx) => {
         if (typeof ctx.getIconLabel !== "function") {
           const before = ctx.getTitle()
+          const report = ctx.backendName === "alacritty" ? reportBeforeTarget(ctx) : undefined
           ctx.feed("\x1b]1;test-icon\x07")
           const after = ctx.getTitle()
           return unhandledOscReportResult(
             ctx,
             "\x1b]1;test-icon\x07",
             notTestedResult(NO_SAME_PATH_CONTROL, { before, after }),
+            report,
           )
         }
         const before = { icon: ctx.getIconLabel(), title: ctx.getTitle() }
@@ -11193,7 +11198,8 @@ const extensionDefinitions: ProbeDefinition[] = [
         }
         if (!readPayloads) {
           const sequence = "\x1b]777;notify;test;body\x07"
-          return unhandledOscReportResult(ctx, sequence, noSamePathControl(sequence)(ctx))
+          const before = ctx.backendName === "alacritty" ? reportBeforeTarget(ctx) : undefined
+          return unhandledOscReportResult(ctx, sequence, noSamePathControl(sequence)(ctx), before)
         }
         const read = () => [...readPayloads.call(ctx)]
         // Grading rule 2: a non-notify control must read back verbatim on this reader before any Unsupported (@cto cd6b67d9).
@@ -12436,6 +12442,22 @@ export function withD2LibraryObservation(definition: ProbeDefinition): ProbeDefi
       if (ghosttyNativeDeclared) return ghosttyNativeDeclared
       const alacrittyUnread = alacrittyUnreadReportResult(ctx, lib, definition.id)
       if (alacrittyUnread) return alacrittyUnread
+      if (
+        ctx.backendName === "alacritty" &&
+        ctx.getUnhandledSequences &&
+        ALACRITTY_015_REPORTABLE_ROWS.has(definition.id)
+      ) {
+        // Reuse the command and cleanup from the other libraries' parser reports.
+        const target = kittyTarget ?? decTarget ?? vt100Target
+        if (target) {
+          const before = reportBeforeTarget(ctx)
+          try {
+            return unhandledOscReportResult(ctx, target.feed, lib(ctx), before)
+          } finally {
+            if (target.cleanup) ctx.feed(target.cleanup)
+          }
+        }
+      }
       const alacrittyDeclared = declaredD2InterfaceAbsence(
         ctx,
         lib,

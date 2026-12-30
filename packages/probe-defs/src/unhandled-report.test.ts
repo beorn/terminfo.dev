@@ -191,6 +191,56 @@ const recordsOsc = (code: string) => ({
   match: new RegExp(`\\x1b\\]${code}(?=;|\\x07|\\x1b)`),
   code: { kind: "osc" as const, code },
 })
+test("Alacritty reports the exact OSC and a made-up one while the title control works", () => {
+  const source = (codes: string[], titleApplies = true) => ({
+    ...reportingSource({ records: codes.map(recordsOsc), titleApplies }),
+    backendName: "alacritty",
+  })
+  const read = (ctx: LibProbeSource) =>
+    unhandledSequenceVerdict(
+      ctx,
+      { feed: "\x1b]633;A\x07", code: recordsOsc("633").code },
+      { feed: "\x1b]2;control\x07", applied: () => ctx.getTitle() === "control" },
+      {},
+    )
+  const both = ["633", "1234567"]
+  const result = read(source(both))
+  expect(result?.observation?.outcome).toBe("unsupported")
+  expect(result?.response).toContain("1234567")
+  expect(read(source(["633"]))?.observation?.outcome).toBeUndefined()
+  expect(read(source(["1234567"]))).toBeUndefined()
+  expect(read(source(both, false))).toBeUndefined()
+})
+
+test.each([
+  ["extensions.osc1-icon", "1"],
+  ["extensions.osc9-progress", "9"],
+  ["extensions.osc133-a", "133"],
+  ["extensions.osc633-p", "633"],
+  ["extensions.osc3008-context", "3008"],
+  ["extensions.osc777-notify", "777"],
+  ["input.kitty-click-events", "133"],
+])("Alacritty reports each code once, including %s", (id, target) => {
+  const source = reportingSource({ records: [recordsOsc(target), recordsOsc("1234567")] })
+  const writes: string[] = []
+  const ctx = {
+    ...source,
+    backendName: "alacritty",
+    feed(text: string) {
+      writes.push(text)
+      source.feed(text)
+    },
+    getUnhandledSequences() {
+      return [...new Map(source.getUnhandledSequences!().map((row) => [row.code, row])).values()]
+    },
+  }
+  const read = ALL_PROBES.find((p) => p.id === id)!.lib!
+  expect(read(ctx).observation?.outcome).toBe("unsupported")
+  expect(writes.filter((text) => recordsOsc(target).match.test(text))).toHaveLength(target === "3008" ? 2 : 1)
+  // The previous run's entries cannot decide a new attempt.
+  expect(read(ctx).observation?.outcome).not.toBe("unsupported")
+})
+
 const recordsCsi = (code: string) => ({
   match: new RegExp(`\\x1b\\[${code.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`),
   code: { kind: "csi" as const, code },
