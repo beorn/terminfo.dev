@@ -1,0 +1,2833 @@
+{
+  "schemaVersion": 4,
+  "source": {
+    "kind": "live"
+  },
+  "runId": "abdeae35-8794-4e3f-96d6-e1b60cc63e91",
+  "suiteId": "da972428b9e9",
+  "probeHash": "da972428b9e9",
+  "sourceRevision": "ab9ae3fc24bf8344121bc5f6d550ec72862f5153",
+  "intendedSubject": {
+    "kind": "lib",
+    "id": "kitty",
+    "os": "linux"
+  },
+  "results": [
+    {
+      "featureId": "charsets.dec-line-drawing",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "charsets.dec-special",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "charsets.g0-g1-switching",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "charsets.utf8",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "cursor.ansi-restore",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "cursor.ansi-save",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "cursor.cpl",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "cursor.cud-past-bottom",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "cursor.cup-boundaries",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "cursor.cup-scroll-region",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "cursor.cuu-past-top",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "cursor.hide",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "cursor.horizontal-absolute",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "cursor.hpa",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "cursor.move.absolute",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "cursor.move.back",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "cursor.move.down",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "cursor.move.forward",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "cursor.move.home",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "cursor.move.up",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "cursor.next-line",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "cursor.position-report",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "cursor.reverse-wrap",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "cursor.save-restore",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "cursor.shape",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "cursor.vpa",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.decrpm",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.decrqss",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.dsr-996-color-scheme",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.env-colorterm",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.env-kitty",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.env-lc-terminal",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.env-no-color",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.env-term",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.env-term-program",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.env-vte-version",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.env-wezterm",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.env-wt-session",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.primary-da",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.secondary-da",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.status-report",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.term-features",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.tertiary-da",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.xtgettcap",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.xtgetxres",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.xtreportcolors",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.xtversion",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.xtwinops-14",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.xtwinops-16",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.xtwinops-18",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.xtwinops-20",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.xtwinops-21",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.xtwinops-22",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "device.xtwinops-23",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "editing.deccara",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "editing.deccra",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "editing.decdc",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "editing.decera",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "editing.decfra",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "editing.decic",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "editing.decrara",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "editing.decrqcra",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "editing.decsace",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "editing.decsera",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "editing.delete-chars",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "editing.delete-lines",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "editing.insert-chars",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "editing.insert-lines",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "editing.repeat-char",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "editing.sl",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "editing.sr",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "erase.character",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "erase.ed-scroll-region",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "erase.el-with-attrs",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "erase.line.all",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "erase.line.left",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "erase.line.right",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "erase.screen.above",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "erase.screen.all",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "erase.screen.below",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "erase.screen.scrollback",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "erase.selective",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.clipboard-paste",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.font-ligatures",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.iterm2-images",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.kitty-graphics",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.kitty-graphics.animation",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.kitty-graphics.display",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.kitty-graphics.transmit",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.kitty-graphics.unicode-placeholders",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.kitty-keyboard",
+      "attempt": {
+        "scope": "probe",
+        "startedAt": "2026-12-30T20:13:15.143Z"
+      },
+      "tests": [
+        {
+          "id": "criterion",
+          "status": "supported",
+          "attempt": {
+            "scope": "probe",
+            "startedAt": "2026-12-30T20:13:15.143Z"
+          },
+          "assertionRefs": [
+            0
+          ],
+          "rawReplyRef": "extensions.kitty-keyboard"
+        }
+      ],
+      "assertionType": "input_bytes",
+      "rawReplyRef": "extensions.kitty-keyboard",
+      "status": "supported"
+    },
+    {
+      "featureId": "extensions.kitty-keyboard.disambiguate",
+      "attempt": {
+        "scope": "probe",
+        "startedAt": "2026-12-30T20:13:17.092Z"
+      },
+      "tests": [
+        {
+          "id": "criterion",
+          "status": "supported",
+          "attempt": {
+            "scope": "probe",
+            "startedAt": "2026-12-30T20:13:17.092Z"
+          },
+          "assertionRefs": [
+            1
+          ],
+          "rawReplyRef": "extensions.kitty-keyboard.disambiguate"
+        }
+      ],
+      "assertionType": "input_bytes",
+      "rawReplyRef": "extensions.kitty-keyboard.disambiguate",
+      "status": "supported"
+    },
+    {
+      "featureId": "extensions.kitty-keyboard.report-all-keys",
+      "attempt": {
+        "scope": "probe",
+        "startedAt": "2026-12-30T20:13:22.394Z"
+      },
+      "tests": [
+        {
+          "id": "criterion",
+          "status": "supported",
+          "attempt": {
+            "scope": "probe",
+            "startedAt": "2026-12-30T20:13:22.394Z"
+          },
+          "assertionRefs": [
+            4
+          ],
+          "rawReplyRef": "extensions.kitty-keyboard.report-all-keys"
+        }
+      ],
+      "assertionType": "input_bytes",
+      "rawReplyRef": "extensions.kitty-keyboard.report-all-keys",
+      "status": "supported"
+    },
+    {
+      "featureId": "extensions.kitty-keyboard.report-alternate",
+      "attempt": {
+        "scope": "probe",
+        "startedAt": "2026-12-30T20:13:20.655Z"
+      },
+      "tests": [
+        {
+          "id": "criterion",
+          "status": "supported",
+          "attempt": {
+            "scope": "probe",
+            "startedAt": "2026-12-30T20:13:20.655Z"
+          },
+          "assertionRefs": [
+            3
+          ],
+          "rawReplyRef": "extensions.kitty-keyboard.report-alternate"
+        }
+      ],
+      "assertionType": "input_bytes",
+      "rawReplyRef": "extensions.kitty-keyboard.report-alternate",
+      "status": "supported"
+    },
+    {
+      "featureId": "extensions.kitty-keyboard.report-events",
+      "attempt": {
+        "scope": "probe",
+        "startedAt": "2026-12-30T20:13:18.933Z"
+      },
+      "tests": [
+        {
+          "id": "criterion",
+          "status": "supported",
+          "attempt": {
+            "scope": "probe",
+            "startedAt": "2026-12-30T20:13:18.933Z"
+          },
+          "assertionRefs": [
+            2
+          ],
+          "rawReplyRef": "extensions.kitty-keyboard.report-events"
+        }
+      ],
+      "assertionType": "input_bytes",
+      "rawReplyRef": "extensions.kitty-keyboard.report-events",
+      "status": "supported"
+    },
+    {
+      "featureId": "extensions.kitty-keyboard.report-text",
+      "attempt": {
+        "scope": "probe",
+        "startedAt": "2026-12-30T20:13:23.688Z"
+      },
+      "tests": [
+        {
+          "id": "criterion",
+          "status": "supported",
+          "attempt": {
+            "scope": "probe",
+            "startedAt": "2026-12-30T20:13:23.688Z"
+          },
+          "assertionRefs": [
+            5
+          ],
+          "rawReplyRef": "extensions.kitty-keyboard.report-text"
+        }
+      ],
+      "assertionType": "input_bytes",
+      "rawReplyRef": "extensions.kitty-keyboard.report-text",
+      "status": "supported"
+    },
+    {
+      "featureId": "extensions.notifications",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc-633-vscode",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc0-icon-title",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc1-icon",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc10-fg-color",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc104-reset-palette",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc11-bg-color",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc110-reset-fg",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc111-reset-bg",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc112-reset-cursor",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc113-reset-pointer-fg",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc114-reset-pointer-bg",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc117-reset-highlight-bg",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc119-reset-highlight-fg",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc12-cursor-color",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc133-a",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc133-b",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc133-c",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc133-d",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc133-p",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc1337-capabilities",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc1337-cellsize",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc17-highlight-bg",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc176-app-id",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc19-highlight-fg",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc2-title",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc21-kitty-color",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc22-pointer",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc30001-color-stack-push",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc3008-context",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc30101-color-stack-pop",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc4-palette",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc440-audio",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc5-special-color",
+      "attempt": {
+        "scope": "probe",
+        "startedAt": "2026-12-30T20:13:25.049Z"
+      },
+      "tests": [
+        {
+          "id": "criterion",
+          "status": "unsupported",
+          "attempt": {
+            "scope": "probe",
+            "startedAt": "2026-12-30T20:13:25.049Z"
+          },
+          "assertionRefs": [
+            6
+          ],
+          "rawReplyRef": "extensions.osc5-special-color",
+          "reason": "library reported this sequence as unhandled"
+        }
+      ],
+      "assertionType": "buffer_state",
+      "rawReplyRef": "extensions.osc5-special-color",
+      "reason": "library reported this sequence as unhandled",
+      "status": "unsupported"
+    },
+    {
+      "featureId": "extensions.osc52-clipboard",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc52-read",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc52-write",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc5522-clipboard",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc555-flash",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc633-a",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc633-b",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc633-c",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc633-d",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc633-e",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc633-p",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc66-text-sizing",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc666-termprop",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc7-cwd",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc701-locale",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc702-version",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc710-font-normal",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc720-scroll-up",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc7501-query",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc7501-silent",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc7577-silent",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc7577-token",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc776-cell-size",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc777-notify",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc7770-font-size",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc7777-font-window-size",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc8",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc88-silent",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc9-progress",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.osc99-kitty-notify",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.reflow",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.semantic-prompts",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.sixel",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.sixel-da1",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.sixel-geometry-report",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "extensions.truecolor",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "input.button-event-mouse",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "input.csi-u",
+      "attempt": {
+        "scope": "probe",
+        "startedAt": "2026-12-30T20:13:28.694Z"
+      },
+      "tests": [
+        {
+          "id": "criterion",
+          "status": "supported",
+          "attempt": {
+            "scope": "probe",
+            "startedAt": "2026-12-30T20:13:28.694Z"
+          },
+          "assertionRefs": [
+            7
+          ],
+          "rawReplyRef": "input.csi-u"
+        }
+      ],
+      "assertionType": "input_bytes",
+      "rawReplyRef": "input.csi-u",
+      "status": "supported"
+    },
+    {
+      "featureId": "input.kitty-click-events",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "input.modify-other-keys",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "input.modify-other-keys-3",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "input.pixel-mouse",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "input.urxvt-mouse",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "input.x10-mouse",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "input.xtest-click",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "input.xtest-key",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "input.xtest-wheel",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.alt-screen.enter",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.alt-screen.exit",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.alt-scroll-1007",
+      "attempt": {
+        "scope": "probe",
+        "startedAt": "2026-12-30T20:13:26.078Z"
+      },
+      "tests": [
+        {
+          "id": "declared-untestable",
+          "status": "untestable",
+          "attempt": {
+            "scope": "probe",
+            "startedAt": "2026-12-30T20:13:26.078Z"
+          },
+          "assertionRefs": [],
+          "rawReplyRef": "modes.alt-scroll-1007",
+          "reason": "Kitty’s screen library sends mouse reports. The app handles the wheel when mouse tracking is off."
+        }
+      ],
+      "criterionBranch": "headless-observable-review",
+      "rawReplyRef": "modes.alt-scroll-1007",
+      "reason": "Kitty’s screen library sends mouse reports. The app handles the wheel when mouse tracking is off.",
+      "status": "untestable"
+    },
+    {
+      "featureId": "modes.altscreen-1047",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.altscreen-1048",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.altscreen-47",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.application-cursor",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.application-keypad",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.auto-wrap",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.bracketed-paste",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.color-scheme-reporting",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.deccolm",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.decsclm",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.decsscls",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.focus-tracking",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.insert-replace",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.left-right-margin",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.mouse-all",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.mouse-sgr",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.mouse-tracking",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.origin",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.reverse-video",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.synchronized-output",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.utf8-mouse-1005",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.xtpopcolors",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.xtpopsgr",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.xtpushcolors",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.xtpushsgr",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.xtrestore",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "modes.xtsave",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "reset.decaln",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "reset.ris",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "reset.sgr",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "reset.soft",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "scrollback.accumulate",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "scrollback.alt-screen",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "scrollback.decstbm",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "scrollback.decstbm-reset",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "scrollback.reverse-index",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "scrollback.scroll-down",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "scrollback.scroll-up",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "scrollback.set-region",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "scrollback.total-lines",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "scrollback.viewport-hold-output",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.bg.256",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.bg.bright",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.bg.default",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.bg.standard",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.bg.truecolor",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.blink",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.bold",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.faint",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.fg.256",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.fg.bright",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.fg.default",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.fg.standard",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.fg.truecolor",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.hidden",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.inverse",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.italic",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.overline",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.reset",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.selective-reset.bold",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.selective-reset.inverse",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.selective-reset.italic",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.selective-reset.underline",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.strikethrough",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.underline-color-indexed",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.underline-color-reset",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.underline-color-rgb",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.underline.color",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.underline.curly",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.underline.dashed",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.underline.dotted",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.underline.double",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "sgr.underline.single",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "text.backspace",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "text.basic",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "text.cbt",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "text.cht",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "text.combining",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "text.cr",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "text.hts",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "text.index",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "text.newline",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "text.next-line",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "text.overwrite",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "text.reverse-index-scroll",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "text.tab",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "text.tbc",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "text.wide.cjk",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "text.wide.emoji",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "text.wide.emoji-flags",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "text.wide.emoji-vs16",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "text.wide.emoji-zwj",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "text.wrap",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "unicode.east-asian-ambiguous",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "unicode.grapheme-cursor",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "unicode.tab-stops",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    },
+    {
+      "featureId": "unicode.wrap-boundary",
+      "status": "probe-todo",
+      "attempt": {
+        "scope": "none"
+      },
+      "tests": [],
+      "reason": "Not selected for this collection; no test was attempted."
+    }
+  ],
+  "rawReplies": {
+    "collector.selection": "{\"ids\":[\"extensions.kitty-keyboard\",\"extensions.kitty-keyboard.disambiguate\",\"extensions.kitty-keyboard.report-all-keys\",\"extensions.kitty-keyboard.report-alternate\",\"extensions.kitty-keyboard.report-events\",\"extensions.kitty-keyboard.report-text\",\"extensions.osc5-special-color\",\"input.csi-u\",\"modes.alt-scroll-1007\"]}",
+    "collector.selectionSource": "explicit",
+    "collector.cohortMissingIds": "[\"charsets.dec-line-drawing\",\"charsets.dec-special\",\"charsets.g0-g1-switching\",\"charsets.utf8\",\"cursor.ansi-restore\",\"cursor.ansi-save\",\"cursor.cpl\",\"cursor.cud-past-bottom\",\"cursor.cup-boundaries\",\"cursor.cup-scroll-region\",\"cursor.cuu-past-top\",\"cursor.hide\",\"cursor.horizontal-absolute\",\"cursor.hpa\",\"cursor.move.absolute\",\"cursor.move.back\",\"cursor.move.down\",\"cursor.move.forward\",\"cursor.move.home\",\"cursor.move.up\",\"cursor.next-line\",\"cursor.position-report\",\"cursor.reverse-wrap\",\"cursor.save-restore\",\"cursor.shape\",\"cursor.vpa\",\"device.decrpm\",\"device.decrqss\",\"device.dsr-996-color-scheme\",\"device.primary-da\",\"device.secondary-da\",\"device.status-report\",\"device.term-features\",\"device.tertiary-da\",\"device.xtgettcap\",\"device.xtgetxres\",\"device.xtreportcolors\",\"device.xtversion\",\"device.xtwinops-14\",\"device.xtwinops-16\",\"device.xtwinops-18\",\"device.xtwinops-20\",\"device.xtwinops-21\",\"device.xtwinops-22\",\"device.xtwinops-23\",\"editing.deccara\",\"editing.deccra\",\"editing.decdc\",\"editing.decera\",\"editing.decfra\",\"editing.decic\",\"editing.decrara\",\"editing.decrqcra\",\"editing.decsace\",\"editing.decsera\",\"editing.delete-chars\",\"editing.delete-lines\",\"editing.insert-chars\",\"editing.insert-lines\",\"editing.repeat-char\",\"editing.sl\",\"editing.sr\",\"erase.character\",\"erase.ed-scroll-region\",\"erase.el-with-attrs\",\"erase.line.all\",\"erase.line.left\",\"erase.line.right\",\"erase.screen.above\",\"erase.screen.all\",\"erase.screen.below\",\"erase.screen.scrollback\",\"erase.selective\",\"extensions.clipboard-paste\",\"extensions.font-ligatures\",\"extensions.iterm2-images\",\"extensions.kitty-graphics\",\"extensions.kitty-graphics.animation\",\"extensions.kitty-graphics.display\",\"extensions.kitty-graphics.transmit\",\"extensions.kitty-graphics.unicode-placeholders\",\"extensions.notifications\",\"extensions.osc-633-vscode\",\"extensions.osc0-icon-title\",\"extensions.osc1-icon\",\"extensions.osc10-fg-color\",\"extensions.osc104-reset-palette\",\"extensions.osc11-bg-color\",\"extensions.osc110-reset-fg\",\"extensions.osc111-reset-bg\",\"extensions.osc112-reset-cursor\",\"extensions.osc113-reset-pointer-fg\",\"extensions.osc114-reset-pointer-bg\",\"extensions.osc117-reset-highlight-bg\",\"extensions.osc119-reset-highlight-fg\",\"extensions.osc12-cursor-color\",\"extensions.osc133-a\",\"extensions.osc133-b\",\"extensions.osc133-c\",\"extensions.osc133-d\",\"extensions.osc133-p\",\"extensions.osc1337-capabilities\",\"extensions.osc1337-cellsize\",\"extensions.osc17-highlight-bg\",\"extensions.osc176-app-id\",\"extensions.osc19-highlight-fg\",\"extensions.osc2-title\",\"extensions.osc21-kitty-color\",\"extensions.osc22-pointer\",\"extensions.osc30001-color-stack-push\",\"extensions.osc3008-context\",\"extensions.osc30101-color-stack-pop\",\"extensions.osc4-palette\",\"extensions.osc440-audio\",\"extensions.osc52-clipboard\",\"extensions.osc52-read\",\"extensions.osc52-write\",\"extensions.osc5522-clipboard\",\"extensions.osc555-flash\",\"extensions.osc633-a\",\"extensions.osc633-b\",\"extensions.osc633-c\",\"extensions.osc633-d\",\"extensions.osc633-e\",\"extensions.osc633-p\",\"extensions.osc66-text-sizing\",\"extensions.osc666-termprop\",\"extensions.osc7-cwd\",\"extensions.osc701-locale\",\"extensions.osc702-version\",\"extensions.osc710-font-normal\",\"extensions.osc720-scroll-up\",\"extensions.osc7501-query\",\"extensions.osc7501-silent\",\"extensions.osc7577-silent\",\"extensions.osc7577-token\",\"extensions.osc776-cell-size\",\"extensions.osc777-notify\",\"extensions.osc7770-font-size\",\"extensions.osc7777-font-window-size\",\"extensions.osc8\",\"extensions.osc88-silent\",\"extensions.osc9-progress\",\"extensions.osc99-kitty-notify\",\"extensions.reflow\",\"extensions.semantic-prompts\",\"extensions.sixel\",\"extensions.sixel-da1\",\"extensions.sixel-geometry-report\",\"extensions.truecolor\",\"input.button-event-mouse\",\"input.kitty-click-events\",\"input.modify-other-keys\",\"input.modify-other-keys-3\",\"input.pixel-mouse\",\"input.urxvt-mouse\",\"input.x10-mouse\",\"input.xtest-click\",\"input.xtest-key\",\"input.xtest-wheel\",\"modes.alt-screen.enter\",\"modes.alt-screen.exit\",\"modes.altscreen-1047\",\"modes.altscreen-1048\",\"modes.altscreen-47\",\"modes.application-cursor\",\"modes.application-keypad\",\"modes.auto-wrap\",\"modes.bracketed-paste\",\"modes.color-scheme-reporting\",\"modes.deccolm\",\"modes.decsclm\",\"modes.decsscls\",\"modes.focus-tracking\",\"modes.insert-replace\",\"modes.left-right-margin\",\"modes.mouse-all\",\"modes.mouse-sgr\",\"modes.mouse-tracking\",\"modes.origin\",\"modes.reverse-video\",\"modes.synchronized-output\",\"modes.utf8-mouse-1005\",\"modes.xtpopcolors\",\"modes.xtpopsgr\",\"modes.xtpushcolors\",\"modes.xtpushsgr\",\"modes.xtrestore\",\"modes.xtsave\",\"reset.decaln\",\"reset.ris\",\"reset.sgr\",\"reset.soft\",\"scrollback.accumulate\",\"scrollback.alt-screen\",\"scrollback.decstbm\",\"scrollback.decstbm-reset\",\"scrollback.reverse-index\",\"scrollback.scroll-down\",\"scrollback.scroll-up\",\"scrollback.set-region\",\"scrollback.total-lines\",\"scrollback.viewport-hold-output\",\"sgr.bg.256\",\"sgr.bg.bright\",\"sgr.bg.default\",\"sgr.bg.standard\",\"sgr.bg.truecolor\",\"sgr.blink\",\"sgr.bold\",\"sgr.faint\",\"sgr.fg.256\",\"sgr.fg.bright\",\"sgr.fg.default\",\"sgr.fg.standard\",\"sgr.fg.truecolor\",\"sgr.hidden\",\"sgr.inverse\",\"sgr.italic\",\"sgr.overline\",\"sgr.reset\",\"sgr.selective-reset.bold\",\"sgr.selective-reset.inverse\",\"sgr.selective-reset.italic\",\"sgr.selective-reset.underline\",\"sgr.strikethrough\",\"sgr.underline-color-indexed\",\"sgr.underline-color-reset\",\"sgr.underline-color-rgb\",\"sgr.underline.color\",\"sgr.underline.curly\",\"sgr.underline.dashed\",\"sgr.underline.dotted\",\"sgr.underline.double\",\"sgr.underline.single\",\"text.backspace\",\"text.basic\",\"text.cbt\",\"text.cht\",\"text.combining\",\"text.cr\",\"text.hts\",\"text.index\",\"text.newline\",\"text.next-line\",\"text.overwrite\",\"text.reverse-index-scroll\",\"text.tab\",\"text.tbc\",\"text.wide.cjk\",\"text.wide.emoji\",\"text.wide.emoji-flags\",\"text.wide.emoji-vs16\",\"text.wide.emoji-zwj\",\"text.wrap\",\"unicode.east-asian-ambiguous\",\"unicode.grapheme-cursor\",\"unicode.tab-stops\",\"unicode.wrap-boundary\"]",
+    "collector.runtime": "{\"v\":1,\"name\":\"bun\",\"version\":\"1.4.5\",\"revision\":\"a7733435cf40429e3b35c36072769df2052b80f1\",\"platform\":\"linux\",\"arch\":\"x64\"}",
+    "collector.collectionAttempt": "{\"ids\":[\"extensions.kitty-keyboard\",\"extensions.kitty-keyboard.disambiguate\",\"extensions.kitty-keyboard.report-all-keys\",\"extensions.kitty-keyboard.report-alternate\",\"extensions.kitty-keyboard.report-events\",\"extensions.kitty-keyboard.report-text\",\"extensions.osc5-special-color\",\"input.csi-u\",\"modes.alt-scroll-1007\"],\"startedAt\":\"2026-12-30T20:13:13.696Z\",\"hostInputs\":{\"foreground-rgb\":\"not-supplied\",\"background-rgb\":\"not-supplied\",\"cursor-rgb\":\"not-supplied\",\"palette-entry-rgb\":\"not-supplied\",\"pixel-geometry\":\"{\\\"cellWidth\\\":10,\\\"cellHeight\\\":20}\",\"clipboard-read-permission\":\"clipboard_control write-clipboard write-primary read-clipboard read-primary\",\"as-shipped\":\"refused by the adapter\"},\"result\":\"completed\"}",
+    "collector.replyPath": "{\"backend\":\"kitty\",\"runtimeIdentity\":{\"kind\":\"native\",\"engineVersion\":\"0.51.1\",\"adapterVersion\":\"0.15.5\",\"termlessRevision\":\"867f0663cfdc3705be05cd3158d9e023e6407c42\",\"loadedBinary\":{\"path\":\"/nix/store/qs0x6c64x54qlj4wsdz4v44jb4hrps9g-kitty-official-binary-0.51.1/bin/kitty\",\"sha256\":\"8fc6912dda2982021a4ab0281b4404dbd51534e546b0bab00cb4c0d2f3b1501a\"},\"provenance\":{\"sha256\":\"8fc6912dda2982021a4ab0281b4404dbd51534e546b0bab00cb4c0d2f3b1501a\",\"sourceCommit\":\"1dadc7931b7ccfa1b05d2fbe044e1c094e766862\",\"buildHash\":\"b94adcab288c8a2120ff61f40243992a1e05ae3a8e5703efa1137b99892a8302\",\"toolchain\":\"Nix /nix/store/qs0x6c64x54qlj4wsdz4v44jb4hrps9g-kitty-official-binary-0.51.1; narHash sha256-N3Z2AbbE9GbOZ+vbG5GiBeLdv8gzYA+Xaeno9BSn2F4=; source archive /nix/store/fbfd4860f1g4ifspw3bpdwjhd2qih828-kitty-0.51.1-x86_64.txz sha256 d309be978f017dbdcccae175d281092fefe7c8bc64478fa620581604ab0b53c0; kitty +runpy\",\"lockSha256\":\"8c3ef6ca08b2671fcc537a422c4f85a77a8b7fe7cbdcbdca6c8d8926aa49825a\"},\"adapterSources\":[{\"path\":\"packages/kitty/src/index.ts\",\"blobOid\":\"3f207f911646613cdc3d8b04f155f0686a96a077\"},{\"path\":\"packages/kitty/src/backend.ts\",\"blobOid\":\"43e56f69e3f103a1860be89c11d9608b082906cf\"},{\"path\":\"packages/kitty/src/diagnostics.ts\",\"blobOid\":\"9d01171cda9fab58b1b823bb63dc91a827deb8b1\"},{\"path\":\"packages/kitty/build/bridge.py\",\"blobOid\":\"e618273129ddf3ab94df514d661ff0832b7b7690\"},{\"path\":\"packages/kitty/build/layout.c\",\"blobOid\":\"f58c0e943ad60daf20d54360184e039e16ff3826\"},{\"path\":\"packages/kitty/build/native-mode-layout.json\",\"blobOid\":\"fa207e9738a883bcbaa8933cfcdcd8d8417efa4c\"},{\"path\":\"packages/kitty/build/native-mode-layout.receipt.json\",\"blobOid\":\"879e8c8d67f03be52055baa9eb7204d3eaf820e8\"}]},\"decisions\":{\"extensions.kitty-keyboard\":{\"member\":true,\"reason\":\"same-run CPR path control answered\",\"runtimeIdentity\":{\"kind\":\"native\",\"engineVersion\":\"0.51.1\",\"adapterVersion\":\"0.15.5\",\"termlessRevision\":\"867f0663cfdc3705be05cd3158d9e023e6407c42\",\"loadedBinary\":{\"path\":\"/nix/store/qs0x6c64x54qlj4wsdz4v44jb4hrps9g-kitty-official-binary-0.51.1/bin/kitty\",\"sha256\":\"8fc6912dda2982021a4ab0281b4404dbd51534e546b0bab00cb4c0d2f3b1501a\"},\"provenance\":{\"sha256\":\"8fc6912dda2982021a4ab0281b4404dbd51534e546b0bab00cb4c0d2f3b1501a\",\"sourceCommit\":\"1dadc7931b7ccfa1b05d2fbe044e1c094e766862\",\"buildHash\":\"b94adcab288c8a2120ff61f40243992a1e05ae3a8e5703efa1137b99892a8302\",\"toolchain\":\"Nix /nix/store/qs0x6c64x54qlj4wsdz4v44jb4hrps9g-kitty-official-binary-0.51.1; narHash sha256-N3Z2AbbE9GbOZ+vbG5GiBeLdv8gzYA+Xaeno9BSn2F4=; source archive /nix/store/fbfd4860f1g4ifspw3bpdwjhd2qih828-kitty-0.51.1-x86_64.txz sha256 d309be978f017dbdcccae175d281092fefe7c8bc64478fa620581604ab0b53c0; kitty +runpy\",\"lockSha256\":\"8c3ef6ca08b2671fcc537a422c4f85a77a8b7fe7cbdcbdca6c8d8926aa49825a\"},\"adapterSources\":[{\"path\":\"packages/kitty/src/index.ts\",\"blobOid\":\"3f207f911646613cdc3d8b04f155f0686a96a077\"},{\"path\":\"packages/kitty/src/backend.ts\",\"blobOid\":\"43e56f69e3f103a1860be89c11d9608b082906cf\"},{\"path\":\"packages/kitty/src/diagnostics.ts\",\"blobOid\":\"9d01171cda9fab58b1b823bb63dc91a827deb8b1\"},{\"path\":\"packages/kitty/build/bridge.py\",\"blobOid\":\"e618273129ddf3ab94df514d661ff0832b7b7690\"},{\"path\":\"packages/kitty/build/layout.c\",\"blobOid\":\"f58c0e943ad60daf20d54360184e039e16ff3826\"},{\"path\":\"packages/kitty/build/native-mode-layout.json\",\"blobOid\":\"fa207e9738a883bcbaa8933cfcdcd8d8417efa4c\"},{\"path\":\"packages/kitty/build/native-mode-layout.receipt.json\",\"blobOid\":\"879e8c8d67f03be52055baa9eb7204d3eaf820e8\"}]},\"hostRecipes\":[]},\"extensions.kitty-keyboard.disambiguate\":{\"member\":true,\"reason\":\"same-run CPR path control answered\",\"runtimeIdentity\":{\"kind\":\"native\",\"engineVersion\":\"0.51.1\",\"adapterVersion\":\"0.15.5\",\"termlessRevision\":\"867f0663cfdc3705be05cd3158d9e023e6407c42\",\"loadedBinary\":{\"path\":\"/nix/store/qs0x6c64x54qlj4wsdz4v44jb4hrps9g-kitty-official-binary-0.51.1/bin/kitty\",\"sha256\":\"8fc6912dda2982021a4ab0281b4404dbd51534e546b0bab00cb4c0d2f3b1501a\"},\"provenance\":{\"sha256\":\"8fc6912dda2982021a4ab0281b4404dbd51534e546b0bab00cb4c0d2f3b1501a\",\"sourceCommit\":\"1dadc7931b7ccfa1b05d2fbe044e1c094e766862\",\"buildHash\":\"b94adcab288c8a2120ff61f40243992a1e05ae3a8e5703efa1137b99892a8302\",\"toolchain\":\"Nix /nix/store/qs0x6c64x54qlj4wsdz4v44jb4hrps9g-kitty-official-binary-0.51.1; narHash sha256-N3Z2AbbE9GbOZ+vbG5GiBeLdv8gzYA+Xaeno9BSn2F4=; source archive /nix/store/fbfd4860f1g4ifspw3bpdwjhd2qih828-kitty-0.51.1-x86_64.txz sha256 d309be978f017dbdcccae175d281092fefe7c8bc64478fa620581604ab0b53c0; kitty +runpy\",\"lockSha256\":\"8c3ef6ca08b2671fcc537a422c4f85a77a8b7fe7cbdcbdca6c8d8926aa49825a\"},\"adapterSources\":[{\"path\":\"packages/kitty/src/index.ts\",\"blobOid\":\"3f207f911646613cdc3d8b04f155f0686a96a077\"},{\"path\":\"packages/kitty/src/backend.ts\",\"blobOid\":\"43e56f69e3f103a1860be89c11d9608b082906cf\"},{\"path\":\"packages/kitty/src/diagnostics.ts\",\"blobOid\":\"9d01171cda9fab58b1b823bb63dc91a827deb8b1\"},{\"path\":\"packages/kitty/build/bridge.py\",\"blobOid\":\"e618273129ddf3ab94df514d661ff0832b7b7690\"},{\"path\":\"packages/kitty/build/layout.c\",\"blobOid\":\"f58c0e943ad60daf20d54360184e039e16ff3826\"},{\"path\":\"packages/kitty/build/native-mode-layout.json\",\"blobOid\":\"fa207e9738a883bcbaa8933cfcdcd8d8417efa4c\"},{\"path\":\"packages/kitty/build/native-mode-layout.receipt.json\",\"blobOid\":\"879e8c8d67f03be52055baa9eb7204d3eaf820e8\"}]},\"hostRecipes\":[]},\"extensions.kitty-keyboard.report-events\":{\"member\":true,\"reason\":\"same-run CPR path control answered\",\"runtimeIdentity\":{\"kind\":\"native\",\"engineVersion\":\"0.51.1\",\"adapterVersion\":\"0.15.5\",\"termlessRevision\":\"867f0663cfdc3705be05cd3158d9e023e6407c42\",\"loadedBinary\":{\"path\":\"/nix/store/qs0x6c64x54qlj4wsdz4v44jb4hrps9g-kitty-official-binary-0.51.1/bin/kitty\",\"sha256\":\"8fc6912dda2982021a4ab0281b4404dbd51534e546b0bab00cb4c0d2f3b1501a\"},\"provenance\":{\"sha256\":\"8fc6912dda2982021a4ab0281b4404dbd51534e546b0bab00cb4c0d2f3b1501a\",\"sourceCommit\":\"1dadc7931b7ccfa1b05d2fbe044e1c094e766862\",\"buildHash\":\"b94adcab288c8a2120ff61f40243992a1e05ae3a8e5703efa1137b99892a8302\",\"toolchain\":\"Nix /nix/store/qs0x6c64x54qlj4wsdz4v44jb4hrps9g-kitty-official-binary-0.51.1; narHash sha256-N3Z2AbbE9GbOZ+vbG5GiBeLdv8gzYA+Xaeno9BSn2F4=; source archive /nix/store/fbfd4860f1g4ifspw3bpdwjhd2qih828-kitty-0.51.1-x86_64.txz sha256 d309be978f017dbdcccae175d281092fefe7c8bc64478fa620581604ab0b53c0; kitty +runpy\",\"lockSha256\":\"8c3ef6ca08b2671fcc537a422c4f85a77a8b7fe7cbdcbdca6c8d8926aa49825a\"},\"adapterSources\":[{\"path\":\"packages/kitty/src/index.ts\",\"blobOid\":\"3f207f911646613cdc3d8b04f155f0686a96a077\"},{\"path\":\"packages/kitty/src/backend.ts\",\"blobOid\":\"43e56f69e3f103a1860be89c11d9608b082906cf\"},{\"path\":\"packages/kitty/src/diagnostics.ts\",\"blobOid\":\"9d01171cda9fab58b1b823bb63dc91a827deb8b1\"},{\"path\":\"packages/kitty/build/bridge.py\",\"blobOid\":\"e618273129ddf3ab94df514d661ff0832b7b7690\"},{\"path\":\"packages/kitty/build/layout.c\",\"blobOid\":\"f58c0e943ad60daf20d54360184e039e16ff3826\"},{\"path\":\"packages/kitty/build/native-mode-layout.json\",\"blobOid\":\"fa207e9738a883bcbaa8933cfcdcd8d8417efa4c\"},{\"path\":\"packages/kitty/build/native-mode-layout.receipt.json\",\"blobOid\":\"879e8c8d67f03be52055baa9eb7204d3eaf820e8\"}]},\"hostRecipes\":[]},\"extensions.kitty-keyboard.report-alternate\":{\"member\":true,\"reason\":\"same-run CPR path control answered\",\"runtimeIdentity\":{\"kind\":\"native\",\"engineVersion\":\"0.51.1\",\"adapterVersion\":\"0.15.5\",\"termlessRevision\":\"867f0663cfdc3705be05cd3158d9e023e6407c42\",\"loadedBinary\":{\"path\":\"/nix/store/qs0x6c64x54qlj4wsdz4v44jb4hrps9g-kitty-official-binary-0.51.1/bin/kitty\",\"sha256\":\"8fc6912dda2982021a4ab0281b4404dbd51534e546b0bab00cb4c0d2f3b1501a\"},\"provenance\":{\"sha256\":\"8fc6912dda2982021a4ab0281b4404dbd51534e546b0bab00cb4c0d2f3b1501a\",\"sourceCommit\":\"1dadc7931b7ccfa1b05d2fbe044e1c094e766862\",\"buildHash\":\"b94adcab288c8a2120ff61f40243992a1e05ae3a8e5703efa1137b99892a8302\",\"toolchain\":\"Nix /nix/store/qs0x6c64x54qlj4wsdz4v44jb4hrps9g-kitty-official-binary-0.51.1; narHash sha256-N3Z2AbbE9GbOZ+vbG5GiBeLdv8gzYA+Xaeno9BSn2F4=; source archive /nix/store/fbfd4860f1g4ifspw3bpdwjhd2qih828-kitty-0.51.1-x86_64.txz sha256 d309be978f017dbdcccae175d281092fefe7c8bc64478fa620581604ab0b53c0; kitty +runpy\",\"lockSha256\":\"8c3ef6ca08b2671fcc537a422c4f85a77a8b7fe7cbdcbdca6c8d8926aa49825a\"},\"adapterSources\":[{\"path\":\"packages/kitty/src/index.ts\",\"blobOid\":\"3f207f911646613cdc3d8b04f155f0686a96a077\"},{\"path\":\"packages/kitty/src/backend.ts\",\"blobOid\":\"43e56f69e3f103a1860be89c11d9608b082906cf\"},{\"path\":\"packages/kitty/src/diagnostics.ts\",\"blobOid\":\"9d01171cda9fab58b1b823bb63dc91a827deb8b1\"},{\"path\":\"packages/kitty/build/bridge.py\",\"blobOid\":\"e618273129ddf3ab94df514d661ff0832b7b7690\"},{\"path\":\"packages/kitty/build/layout.c\",\"blobOid\":\"f58c0e943ad60daf20d54360184e039e16ff3826\"},{\"path\":\"packages/kitty/build/native-mode-layout.json\",\"blobOid\":\"fa207e9738a883bcbaa8933cfcdcd8d8417efa4c\"},{\"path\":\"packages/kitty/build/native-mode-layout.receipt.json\",\"blobOid\":\"879e8c8d67f03be52055baa9eb7204d3eaf820e8\"}]},\"hostRecipes\":[]},\"extensions.kitty-keyboard.report-all-keys\":{\"member\":true,\"reason\":\"same-run CPR path control answered\",\"runtimeIdentity\":{\"kind\":\"native\",\"engineVersion\":\"0.51.1\",\"adapterVersion\":\"0.15.5\",\"termlessRevision\":\"867f0663cfdc3705be05cd3158d9e023e6407c42\",\"loadedBinary\":{\"path\":\"/nix/store/qs0x6c64x54qlj4wsdz4v44jb4hrps9g-kitty-official-binary-0.51.1/bin/kitty\",\"sha256\":\"8fc6912dda2982021a4ab0281b4404dbd51534e546b0bab00cb4c0d2f3b1501a\"},\"provenance\":{\"sha256\":\"8fc6912dda2982021a4ab0281b4404dbd51534e546b0bab00cb4c0d2f3b1501a\",\"sourceCommit\":\"1dadc7931b7ccfa1b05d2fbe044e1c094e766862\",\"buildHash\":\"b94adcab288c8a2120ff61f40243992a1e05ae3a8e5703efa1137b99892a8302\",\"toolchain\":\"Nix /nix/store/qs0x6c64x54qlj4wsdz4v44jb4hrps9g-kitty-official-binary-0.51.1; narHash sha256-N3Z2AbbE9GbOZ+vbG5GiBeLdv8gzYA+Xaeno9BSn2F4=; source archive /nix/store/fbfd4860f1g4ifspw3bpdwjhd2qih828-kitty-0.51.1-x86_64.txz sha256 d309be978f017dbdcccae175d281092fefe7c8bc64478fa620581604ab0b53c0; kitty +runpy\",\"lockSha256\":\"8c3ef6ca08b2671fcc537a422c4f85a77a8b7fe7cbdcbdca6c8d8926aa49825a\"},\"adapterSources\":[{\"path\":\"packages/kitty/src/index.ts\",\"blobOid\":\"3f207f911646613cdc3d8b04f155f0686a96a077\"},{\"path\":\"packages/kitty/src/backend.ts\",\"blobOid\":\"43e56f69e3f103a1860be89c11d9608b082906cf\"},{\"path\":\"packages/kitty/src/diagnostics.ts\",\"blobOid\":\"9d01171cda9fab58b1b823bb63dc91a827deb8b1\"},{\"path\":\"packages/kitty/build/bridge.py\",\"blobOid\":\"e618273129ddf3ab94df514d661ff0832b7b7690\"},{\"path\":\"packages/kitty/build/layout.c\",\"blobOid\":\"f58c0e943ad60daf20d54360184e039e16ff3826\"},{\"path\":\"packages/kitty/build/native-mode-layout.json\",\"blobOid\":\"fa207e9738a883bcbaa8933cfcdcd8d8417efa4c\"},{\"path\":\"packages/kitty/build/native-mode-layout.receipt.json\",\"blobOid\":\"879e8c8d67f03be52055baa9eb7204d3eaf820e8\"}]},\"hostRecipes\":[]},\"extensions.kitty-keyboard.report-text\":{\"member\":true,\"reason\":\"same-run CPR path control answered\",\"runtimeIdentity\":{\"kind\":\"native\",\"engineVersion\":\"0.51.1\",\"adapterVersion\":\"0.15.5\",\"termlessRevision\":\"867f0663cfdc3705be05cd3158d9e023e6407c42\",\"loadedBinary\":{\"path\":\"/nix/store/qs0x6c64x54qlj4wsdz4v44jb4hrps9g-kitty-official-binary-0.51.1/bin/kitty\",\"sha256\":\"8fc6912dda2982021a4ab0281b4404dbd51534e546b0bab00cb4c0d2f3b1501a\"},\"provenance\":{\"sha256\":\"8fc6912dda2982021a4ab0281b4404dbd51534e546b0bab00cb4c0d2f3b1501a\",\"sourceCommit\":\"1dadc7931b7ccfa1b05d2fbe044e1c094e766862\",\"buildHash\":\"b94adcab288c8a2120ff61f40243992a1e05ae3a8e5703efa1137b99892a8302\",\"toolchain\":\"Nix /nix/store/qs0x6c64x54qlj4wsdz4v44jb4hrps9g-kitty-official-binary-0.51.1; narHash sha256-N3Z2AbbE9GbOZ+vbG5GiBeLdv8gzYA+Xaeno9BSn2F4=; source archive /nix/store/fbfd4860f1g4ifspw3bpdwjhd2qih828-kitty-0.51.1-x86_64.txz sha256 d309be978f017dbdcccae175d281092fefe7c8bc64478fa620581604ab0b53c0; kitty +runpy\",\"lockSha256\":\"8c3ef6ca08b2671fcc537a422c4f85a77a8b7fe7cbdcbdca6c8d8926aa49825a\"},\"adapterSources\":[{\"path\":\"packages/kitty/src/index.ts\",\"blobOid\":\"3f207f911646613cdc3d8b04f155f0686a96a077\"},{\"path\":\"packages/kitty/src/backend.ts\",\"blobOid\":\"43e56f69e3f103a1860be89c11d9608b082906cf\"},{\"path\":\"packages/kitty/src/diagnostics.ts\",\"blobOid\":\"9d01171cda9fab58b1b823bb63dc91a827deb8b1\"},{\"path\":\"packages/kitty/build/bridge.py\",\"blobOid\":\"e618273129ddf3ab94df514d661ff0832b7b7690\"},{\"path\":\"packages/kitty/build/layout.c\",\"blobOid\":\"f58c0e943ad60daf20d54360184e039e16ff3826\"},{\"path\":\"packages/kitty/build/native-mode-layout.json\",\"blobOid\":\"fa207e9738a883bcbaa8933cfcdcd8d8417efa4c\"},{\"path\":\"packages/kitty/build/native-mode-layout.receipt.json\",\"blobOid\":\"879e8c8d67f03be52055baa9eb7204d3eaf820e8\"}]},\"hostRecipes\":[]},\"extensions.osc5-special-color\":{\"member\":true,\"reason\":\"same-run CPR path control answered\",\"runtimeIdentity\":{\"kind\":\"native\",\"engineVersion\":\"0.51.1\",\"adapterVersion\":\"0.15.5\",\"termlessRevision\":\"867f0663cfdc3705be05cd3158d9e023e6407c42\",\"loadedBinary\":{\"path\":\"/nix/store/qs0x6c64x54qlj4wsdz4v44jb4hrps9g-kitty-official-binary-0.51.1/bin/kitty\",\"sha256\":\"8fc6912dda2982021a4ab0281b4404dbd51534e546b0bab00cb4c0d2f3b1501a\"},\"provenance\":{\"sha256\":\"8fc6912dda2982021a4ab0281b4404dbd51534e546b0bab00cb4c0d2f3b1501a\",\"sourceCommit\":\"1dadc7931b7ccfa1b05d2fbe044e1c094e766862\",\"buildHash\":\"b94adcab288c8a2120ff61f40243992a1e05ae3a8e5703efa1137b99892a8302\",\"toolchain\":\"Nix /nix/store/qs0x6c64x54qlj4wsdz4v44jb4hrps9g-kitty-official-binary-0.51.1; narHash sha256-N3Z2AbbE9GbOZ+vbG5GiBeLdv8gzYA+Xaeno9BSn2F4=; source archive /nix/store/fbfd4860f1g4ifspw3bpdwjhd2qih828-kitty-0.51.1-x86_64.txz sha256 d309be978f017dbdcccae175d281092fefe7c8bc64478fa620581604ab0b53c0; kitty +runpy\",\"lockSha256\":\"8c3ef6ca08b2671fcc537a422c4f85a77a8b7fe7cbdcbdca6c8d8926aa49825a\"},\"adapterSources\":[{\"path\":\"packages/kitty/src/index.ts\",\"blobOid\":\"3f207f911646613cdc3d8b04f155f0686a96a077\"},{\"path\":\"packages/kitty/src/backend.ts\",\"blobOid\":\"43e56f69e3f103a1860be89c11d9608b082906cf\"},{\"path\":\"packages/kitty/src/diagnostics.ts\",\"blobOid\":\"9d01171cda9fab58b1b823bb63dc91a827deb8b1\"},{\"path\":\"packages/kitty/build/bridge.py\",\"blobOid\":\"e618273129ddf3ab94df514d661ff0832b7b7690\"},{\"path\":\"packages/kitty/build/layout.c\",\"blobOid\":\"f58c0e943ad60daf20d54360184e039e16ff3826\"},{\"path\":\"packages/kitty/build/native-mode-layout.json\",\"blobOid\":\"fa207e9738a883bcbaa8933cfcdcd8d8417efa4c\"},{\"path\":\"packages/kitty/build/native-mode-layout.receipt.json\",\"blobOid\":\"879e8c8d67f03be52055baa9eb7204d3eaf820e8\"}]},\"hostRecipes\":[]},\"modes.alt-scroll-1007\":{\"member\":true,\"reason\":\"same-run CPR path control answered\",\"runtimeIdentity\":{\"kind\":\"native\",\"engineVersion\":\"0.51.1\",\"adapterVersion\":\"0.15.5\",\"termlessRevision\":\"867f0663cfdc3705be05cd3158d9e023e6407c42\",\"loadedBinary\":{\"path\":\"/nix/store/qs0x6c64x54qlj4wsdz4v44jb4hrps9g-kitty-official-binary-0.51.1/bin/kitty\",\"sha256\":\"8fc6912dda2982021a4ab0281b4404dbd51534e546b0bab00cb4c0d2f3b1501a\"},\"provenance\":{\"sha256\":\"8fc6912dda2982021a4ab0281b4404dbd51534e546b0bab00cb4c0d2f3b1501a\",\"sourceCommit\":\"1dadc7931b7ccfa1b05d2fbe044e1c094e766862\",\"buildHash\":\"b94adcab288c8a2120ff61f40243992a1e05ae3a8e5703efa1137b99892a8302\",\"toolchain\":\"Nix /nix/store/qs0x6c64x54qlj4wsdz4v44jb4hrps9g-kitty-official-binary-0.51.1; narHash sha256-N3Z2AbbE9GbOZ+vbG5GiBeLdv8gzYA+Xaeno9BSn2F4=; source archive /nix/store/fbfd4860f1g4ifspw3bpdwjhd2qih828-kitty-0.51.1-x86_64.txz sha256 d309be978f017dbdcccae175d281092fefe7c8bc64478fa620581604ab0b53c0; kitty +runpy\",\"lockSha256\":\"8c3ef6ca08b2671fcc537a422c4f85a77a8b7fe7cbdcbdca6c8d8926aa49825a\"},\"adapterSources\":[{\"path\":\"packages/kitty/src/index.ts\",\"blobOid\":\"3f207f911646613cdc3d8b04f155f0686a96a077\"},{\"path\":\"packages/kitty/src/backend.ts\",\"blobOid\":\"43e56f69e3f103a1860be89c11d9608b082906cf\"},{\"path\":\"packages/kitty/src/diagnostics.ts\",\"blobOid\":\"9d01171cda9fab58b1b823bb63dc91a827deb8b1\"},{\"path\":\"packages/kitty/build/bridge.py\",\"blobOid\":\"e618273129ddf3ab94df514d661ff0832b7b7690\"},{\"path\":\"packages/kitty/build/layout.c\",\"blobOid\":\"f58c0e943ad60daf20d54360184e039e16ff3826\"},{\"path\":\"packages/kitty/build/native-mode-layout.json\",\"blobOid\":\"fa207e9738a883bcbaa8933cfcdcd8d8417efa4c\"},{\"path\":\"packages/kitty/build/native-mode-layout.receipt.json\",\"blobOid\":\"879e8c8d67f03be52055baa9eb7204d3eaf820e8\"}]},\"hostRecipes\":[]},\"input.csi-u\":{\"member\":true,\"reason\":\"same-run CPR path control answered\",\"runtimeIdentity\":{\"kind\":\"native\",\"engineVersion\":\"0.51.1\",\"adapterVersion\":\"0.15.5\",\"termlessRevision\":\"867f0663cfdc3705be05cd3158d9e023e6407c42\",\"loadedBinary\":{\"path\":\"/nix/store/qs0x6c64x54qlj4wsdz4v44jb4hrps9g-kitty-official-binary-0.51.1/bin/kitty\",\"sha256\":\"8fc6912dda2982021a4ab0281b4404dbd51534e546b0bab00cb4c0d2f3b1501a\"},\"provenance\":{\"sha256\":\"8fc6912dda2982021a4ab0281b4404dbd51534e546b0bab00cb4c0d2f3b1501a\",\"sourceCommit\":\"1dadc7931b7ccfa1b05d2fbe044e1c094e766862\",\"buildHash\":\"b94adcab288c8a2120ff61f40243992a1e05ae3a8e5703efa1137b99892a8302\",\"toolchain\":\"Nix /nix/store/qs0x6c64x54qlj4wsdz4v44jb4hrps9g-kitty-official-binary-0.51.1; narHash sha256-N3Z2AbbE9GbOZ+vbG5GiBeLdv8gzYA+Xaeno9BSn2F4=; source archive /nix/store/fbfd4860f1g4ifspw3bpdwjhd2qih828-kitty-0.51.1-x86_64.txz sha256 d309be978f017dbdcccae175d281092fefe7c8bc64478fa620581604ab0b53c0; kitty +runpy\",\"lockSha256\":\"8c3ef6ca08b2671fcc537a422c4f85a77a8b7fe7cbdcbdca6c8d8926aa49825a\"},\"adapterSources\":[{\"path\":\"packages/kitty/src/index.ts\",\"blobOid\":\"3f207f911646613cdc3d8b04f155f0686a96a077\"},{\"path\":\"packages/kitty/src/backend.ts\",\"blobOid\":\"43e56f69e3f103a1860be89c11d9608b082906cf\"},{\"path\":\"packages/kitty/src/diagnostics.ts\",\"blobOid\":\"9d01171cda9fab58b1b823bb63dc91a827deb8b1\"},{\"path\":\"packages/kitty/build/bridge.py\",\"blobOid\":\"e618273129ddf3ab94df514d661ff0832b7b7690\"},{\"path\":\"packages/kitty/build/layout.c\",\"blobOid\":\"f58c0e943ad60daf20d54360184e039e16ff3826\"},{\"path\":\"packages/kitty/build/native-mode-layout.json\",\"blobOid\":\"fa207e9738a883bcbaa8933cfcdcd8d8417efa4c\"},{\"path\":\"packages/kitty/build/native-mode-layout.receipt.json\",\"blobOid\":\"879e8c8d67f03be52055baa9eb7204d3eaf820e8\"}]},\"hostRecipes\":[]}}}",
+    "extensions.kitty-keyboard.callLog": "{\"calls\":[{\"args\":[\"\\u001b[?u\\u001b[c\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":0,\"path\":\"context.feedCapture\",\"timing\":{\"settledAtMs\":1798661595907,\"settledPerformanceMs\":3531.514848,\"startedAtMs\":1798661595658,\"startedPerformanceMs\":3282.912776},\"value\":\"\\u001b[?0u\\u001b[?62;52;c\"},{\"args\":[\"\\u001b[>1u\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":1,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661595907,\"settledPerformanceMs\":3531.839616,\"startedAtMs\":1798661595907,\"startedPerformanceMs\":3531.755967},\"value\":{\"kind\":\"undefined\"}},{\"args\":[\"\\u001b[?u\",{\"flags\":\"\",\"kind\":\"regexp\",\"value\":\"\\\\x1b\\\\[\\\\?(\\\\d+)u\"}],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":2,\"path\":\"context.queryWithSentinelOutcome\",\"timing\":{\"settledAtMs\":1798661596660,\"settledPerformanceMs\":4284.390731,\"startedAtMs\":1798661595907,\"startedPerformanceMs\":3531.885373},\"value\":{\"entries\":[[\"match\",{\"entries\":[],\"kind\":\"array\",\"values\":[\"\\u001b[?1u\",\"1\"]}],[\"raw\",\"\\u001b[?1u\\u001b[?62;52;c\"],[\"rawBase64\",\"G1s/MXUbWz82Mjs1Mjtj\"],[\"reason\",\"reply\"]],\"kind\":\"object\"}},{\"args\":[\"\\u001b[<u\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":3,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661596660,\"settledPerformanceMs\":4284.690822,\"startedAtMs\":1798661596660,\"startedPerformanceMs\":4284.645846},\"value\":{\"kind\":\"undefined\"}},{\"args\":[{\"entries\":[[\"key\",\"a\"]],\"kind\":\"object\"}],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":4,\"path\":\"context.encodeKey\",\"timing\":{\"settledAtMs\":1798661596863,\"settledPerformanceMs\":4487.937834,\"startedAtMs\":1798661596661,\"startedPerformanceMs\":4285.068961},\"value\":{\"kind\":\"bytes\",\"value\":\"YQ==\"}},{\"args\":[\"\\u001b[>1u\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":5,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661596864,\"settledPerformanceMs\":4488.255909,\"startedAtMs\":1798661596864,\"startedPerformanceMs\":4488.217045},\"value\":{\"kind\":\"undefined\"}},{\"args\":[{\"entries\":[[\"ctrl\",true],[\"key\",\"i\"]],\"kind\":\"object\"}],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":6,\"path\":\"context.encodeKey\",\"timing\":{\"settledAtMs\":1798661597076,\"settledPerformanceMs\":4700.891194,\"startedAtMs\":1798661596864,\"startedPerformanceMs\":4488.266108},\"value\":{\"kind\":\"bytes\",\"value\":\"G1sxMDU7NXU=\"}},{\"args\":[\"\\u001b[<u\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":7,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661597077,\"settledPerformanceMs\":4701.117003,\"startedAtMs\":1798661597077,\"startedPerformanceMs\":4701.087327},\"value\":{\"kind\":\"undefined\"}}],\"format\":\"viprobe.call-log\",\"root\":{\"entries\":[[\"backendName\",\"kitty\"],[\"capabilities\",{\"kind\":\"accessor\"}],[\"cols\",80],[\"encodeKey\",{\"kind\":\"function\"}],[\"encodeMouse\",{\"kind\":\"function\"}],[\"encodePaste\",{\"kind\":\"function\"}],[\"feed\",{\"kind\":\"function\"}],[\"feedCapture\",{\"kind\":\"function\"}],[\"getCell\",{\"kind\":\"function\"}],[\"getCellImageCount\",{\"kind\":\"undefined\"}],[\"getCellSemanticType\",{\"kind\":\"undefined\"}],[\"getClipboardState\",{\"kind\":\"function\"}],[\"getCursor\",{\"kind\":\"function\"}],[\"getCwd\",{\"kind\":\"function\"}],[\"getDefaultColors\",{\"kind\":\"undefined\"}],[\"getHyperlinkAt\",{\"kind\":\"function\"}],[\"getIconLabel\",{\"kind\":\"function\"}],[\"getMode\",{\"kind\":\"function\"}],[\"getMouseShape\",{\"kind\":\"undefined\"}],[\"getNotifications\",{\"kind\":\"function\"}],[\"getOsc777Payloads\",{\"kind\":\"function\"}],[\"getProgress\",{\"kind\":\"function\"}],[\"getReflowState\",{\"kind\":\"undefined\"}],[\"getScrollback\",{\"kind\":\"function\"}],[\"getSemanticMarks\",{\"kind\":\"function\"}],[\"getSixelImages\",{\"kind\":\"undefined\"}],[\"getText\",{\"kind\":\"function\"}],[\"getTitle\",{\"kind\":\"function\"}],[\"getToasts\",{\"kind\":\"undefined\"}],[\"getUnhandledSequences\",{\"kind\":\"function\"}],[\"kind\",\"live\"],[\"locale\",{\"kind\":\"function\"}],[\"nativeCellKeys\",{\"kind\":\"undefined\"}],[\"queryWithSentinelOutcome\",{\"kind\":\"function\"}],[\"randomUUID\",{\"kind\":\"function\"}],[\"reset\",{\"kind\":\"function\"}],[\"resize\",{\"kind\":\"function\"}],[\"runtimeIdentity\",{\"entries\":[[\"adapterSources\",{\"entries\":[],\"kind\":\"array\",\"values\":[{\"entries\":[[\"blobOid\",\"3f207f911646613cdc3d8b04f155f0686a96a077\"],[\"path\",\"packages/kitty/src/index.ts\"]],\"kind\":\"object\"},{\"entries\":[[\"blobOid\",\"43e56f69e3f103a1860be89c11d9608b082906cf\"],[\"path\",\"packages/kitty/src/backend.ts\"]],\"kind\":\"object\"},{\"entries\":[[\"blobOid\",\"9d01171cda9fab58b1b823bb63dc91a827deb8b1\"],[\"path\",\"packages/kitty/src/diagnostics.ts\"]],\"kind\":\"object\"},{\"entries\":[[\"blobOid\",\"e618273129ddf3ab94df514d661ff0832b7b7690\"],[\"path\",\"packages/kitty/build/bridge.py\"]],\"kind\":\"object\"},{\"entries\":[[\"blobOid\",\"f58c0e943ad60daf20d54360184e039e16ff3826\"],[\"path\",\"packages/kitty/build/layout.c\"]],\"kind\":\"object\"},{\"entries\":[[\"blobOid\",\"fa207e9738a883bcbaa8933cfcdcd8d8417efa4c\"],[\"path\",\"packages/kitty/build/native-mode-layout.json\"]],\"kind\":\"object\"},{\"entries\":[[\"blobOid\",\"879e8c8d67f03be52055baa9eb7204d3eaf820e8\"],[\"path\",\"packages/kitty/build/native-mode-layout.receipt.json\"]],\"kind\":\"object\"}]}],[\"adapterVersion\",\"0.15.5\"],[\"engineVersion\",\"0.51.1\"],[\"kind\",\"native\"],[\"loadedBinary\",{\"entries\":[[\"path\",\"/nix/store/qs0x6c64x54qlj4wsdz4v44jb4hrps9g-kitty-official-binary-0.51.1/bin/kitty\"],[\"sha256\",\"8fc6912dda2982021a4ab0281b4404dbd51534e546b0bab00cb4c0d2f3b1501a\"]],\"kind\":\"object\"}],[\"provenance\",{\"entries\":[[\"buildHash\",\"b94adcab288c8a2120ff61f40243992a1e05ae3a8e5703efa1137b99892a8302\"],[\"lockSha256\",\"8c3ef6ca08b2671fcc537a422c4f85a77a8b7fe7cbdcbdca6c8d8926aa49825a\"],[\"sha256\",\"8fc6912dda2982021a4ab0281b4404dbd51534e546b0bab00cb4c0d2f3b1501a\"],[\"sourceCommit\",\"1dadc7931b7ccfa1b05d2fbe044e1c094e766862\"],[\"toolchain\",\"Nix /nix/store/qs0x6c64x54qlj4wsdz4v44jb4hrps9g-kitty-official-binary-0.51.1; narHash sha256-N3Z2AbbE9GbOZ+vbG5GiBeLdv8gzYA+Xaeno9BSn2F4=; source archive /nix/store/fbfd4860f1g4ifspw3bpdwjhd2qih828-kitty-0.51.1-x86_64.txz sha256 d309be978f017dbdcccae175d281092fefe7c8bc64478fa620581604ab0b53c0; kitty +runpy\"]],\"kind\":\"object\"}],[\"termlessRevision\",\"867f0663cfdc3705be05cd3158d9e023e6407c42\"]],\"kind\":\"object\"}],[\"scrollViewport\",{\"kind\":\"function\"}]],\"kind\":\"object\"},\"version\":1}",
+    "collector.hostRecipes.extensions.kitty-keyboard": "{\"runId\":\"abdeae35-8794-4e3f-96d6-e1b60cc63e91\",\"captures\":[{\"query\":\"\\u001b[?u\\u001b[c\",\"response\":\"\\u001b[?0u\\u001b[?62;52;c\",\"error\":null},{\"query\":\"\\u001b[?u\",\"response\":\"\\u001b[?1u\",\"error\":null},{\"query\":\"\\u001b[c\",\"response\":\"\\u001b[?62;52;c\",\"error\":null}],\"causes\":[]}",
+    "extensions.kitty-keyboard": "{\"flags\":1,\"flagsReply\":\"\\u001b[?1u\\u001b[?62;52;c\",\"key\":\"ctrl+i\",\"control\":\"a\",\"press\":\"\\u001b[105;5u\",\"report\":\"\\u001b[105;5u\"}",
+    "collector.queryCaptures.extensions.kitty-keyboard": "{\"queries\":[{\"sequence\":\"\\u001b[?u\",\"reason\":\"reply\",\"matched\":true,\"empty\":false}],\"captures\":[{\"query\":\"\\u001b[?u\\u001b[c\",\"response\":\"\\u001b[?0u\\u001b[?62;52;c\",\"error\":null},{\"query\":\"\\u001b[?u\",\"response\":\"\\u001b[?1u\",\"error\":null},{\"query\":\"\\u001b[c\",\"response\":\"\\u001b[?62;52;c\",\"error\":null}]}",
+    "extensions.kitty-keyboard.disambiguate.callLog": "{\"calls\":[{\"args\":[\"\\u001b[?u\\u001b[c\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":0,\"path\":\"context.feedCapture\",\"timing\":{\"settledAtMs\":1798661597828,\"settledPerformanceMs\":5452.492052,\"startedAtMs\":1798661597678,\"startedPerformanceMs\":5302.11366},\"value\":\"\\u001b[?0u\\u001b[?62;52;c\"},{\"args\":[\"\\u001b[>1u\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":1,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661597828,\"settledPerformanceMs\":5452.653339,\"startedAtMs\":1798661597828,\"startedPerformanceMs\":5452.614785},\"value\":{\"kind\":\"undefined\"}},{\"args\":[\"\\u001b[?u\",{\"flags\":\"\",\"kind\":\"regexp\",\"value\":\"\\\\x1b\\\\[\\\\?(\\\\d+)u\"}],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":2,\"path\":\"context.queryWithSentinelOutcome\",\"timing\":{\"settledAtMs\":1798661598494,\"settledPerformanceMs\":6118.321139,\"startedAtMs\":1798661597828,\"startedPerformanceMs\":5452.666153},\"value\":{\"entries\":[[\"match\",{\"entries\":[],\"kind\":\"array\",\"values\":[\"\\u001b[?1u\",\"1\"]}],[\"raw\",\"\\u001b[?1u\\u001b[?62;52;c\"],[\"rawBase64\",\"G1s/MXUbWz82Mjs1Mjtj\"],[\"reason\",\"reply\"]],\"kind\":\"object\"}},{\"args\":[\"\\u001b[<u\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":3,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661598494,\"settledPerformanceMs\":6118.467928,\"startedAtMs\":1798661598494,\"startedPerformanceMs\":6118.437631},\"value\":{\"kind\":\"undefined\"}},{\"args\":[{\"entries\":[[\"key\",\"a\"]],\"kind\":\"object\"}],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":4,\"path\":\"context.encodeKey\",\"timing\":{\"settledAtMs\":1798661598719,\"settledPerformanceMs\":6343.678708,\"startedAtMs\":1798661598494,\"startedPerformanceMs\":6118.527311},\"value\":{\"kind\":\"bytes\",\"value\":\"YQ==\"}},{\"args\":[\"\\u001b[>1u\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":5,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661598719,\"settledPerformanceMs\":6343.969832,\"startedAtMs\":1798661598719,\"startedPerformanceMs\":6343.936058},\"value\":{\"kind\":\"undefined\"}},{\"args\":[{\"entries\":[[\"ctrl\",true],[\"key\",\"i\"]],\"kind\":\"object\"}],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":6,\"path\":\"context.encodeKey\",\"timing\":{\"settledAtMs\":1798661598920,\"settledPerformanceMs\":6544.519053,\"startedAtMs\":1798661598719,\"startedPerformanceMs\":6343.973419},\"value\":{\"kind\":\"bytes\",\"value\":\"G1sxMDU7NXU=\"}},{\"args\":[\"\\u001b[<u\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":7,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661598920,\"settledPerformanceMs\":6544.686612,\"startedAtMs\":1798661598920,\"startedPerformanceMs\":6544.643821},\"value\":{\"kind\":\"undefined\"}}],\"format\":\"viprobe.call-log\",\"root\":{\"entries\":[[\"backendName\",\"kitty\"],[\"capabilities\",{\"kind\":\"accessor\"}],[\"cols\",80],[\"encodeKey\",{\"kind\":\"function\"}],[\"encodeMouse\",{\"kind\":\"function\"}],[\"encodePaste\",{\"kind\":\"function\"}],[\"feed\",{\"kind\":\"function\"}],[\"feedCapture\",{\"kind\":\"function\"}],[\"getCell\",{\"kind\":\"function\"}],[\"getCellImageCount\",{\"kind\":\"undefined\"}],[\"getCellSemanticType\",{\"kind\":\"undefined\"}],[\"getClipboardState\",{\"kind\":\"function\"}],[\"getCursor\",{\"kind\":\"function\"}],[\"getCwd\",{\"kind\":\"function\"}],[\"getDefaultColors\",{\"kind\":\"undefined\"}],[\"getHyperlinkAt\",{\"kind\":\"function\"}],[\"getIconLabel\",{\"kind\":\"function\"}],[\"getMode\",{\"kind\":\"function\"}],[\"getMouseShape\",{\"kind\":\"undefined\"}],[\"getNotifications\",{\"kind\":\"function\"}],[\"getOsc777Payloads\",{\"kind\":\"function\"}],[\"getProgress\",{\"kind\":\"function\"}],[\"getReflowState\",{\"kind\":\"undefined\"}],[\"getScrollback\",{\"kind\":\"function\"}],[\"getSemanticMarks\",{\"kind\":\"function\"}],[\"getSixelImages\",{\"kind\":\"undefined\"}],[\"getText\",{\"kind\":\"function\"}],[\"getTitle\",{\"kind\":\"function\"}],[\"getToasts\",{\"kind\":\"undefined\"}],[\"getUnhandledSequences\",{\"kind\":\"function\"}],[\"kind\",\"live\"],[\"locale\",{\"kind\":\"function\"}],[\"nativeCellKeys\",{\"kind\":\"undefined\"}],[\"queryWithSentinelOutcome\",{\"kind\":\"function\"}],[\"randomUUID\",{\"kind\":\"function\"}],[\"reset\",{\"kind\":\"function\"}],[\"resize\",{\"kind\":\"function\"}],[\"runtimeIdentity\",{\"entries\":[[\"adapterSources\",{\"entries\":[],\"kind\":\"array\",\"values\":[{\"entries\":[[\"blobOid\",\"3f207f911646613cdc3d8b04f155f0686a96a077\"],[\"path\",\"packages/kitty/src/index.ts\"]],\"kind\":\"object\"},{\"entries\":[[\"blobOid\",\"43e56f69e3f103a1860be89c11d9608b082906cf\"],[\"path\",\"packages/kitty/src/backend.ts\"]],\"kind\":\"object\"},{\"entries\":[[\"blobOid\",\"9d01171cda9fab58b1b823bb63dc91a827deb8b1\"],[\"path\",\"packages/kitty/src/diagnostics.ts\"]],\"kind\":\"object\"},{\"entries\":[[\"blobOid\",\"e618273129ddf3ab94df514d661ff0832b7b7690\"],[\"path\",\"packages/kitty/build/bridge.py\"]],\"kind\":\"object\"},{\"entries\":[[\"blobOid\",\"f58c0e943ad60daf20d54360184e039e16ff3826\"],[\"path\",\"packages/kitty/build/layout.c\"]],\"kind\":\"object\"},{\"entries\":[[\"blobOid\",\"fa207e9738a883bcbaa8933cfcdcd8d8417efa4c\"],[\"path\",\"packages/kitty/build/native-mode-layout.json\"]],\"kind\":\"object\"},{\"entries\":[[\"blobOid\",\"879e8c8d67f03be52055baa9eb7204d3eaf820e8\"],[\"path\",\"packages/kitty/build/native-mode-layout.receipt.json\"]],\"kind\":\"object\"}]}],[\"adapterVersion\",\"0.15.5\"],[\"engineVersion\",\"0.51.1\"],[\"kind\",\"native\"],[\"loadedBinary\",{\"entries\":[[\"path\",\"/nix/store/qs0x6c64x54qlj4wsdz4v44jb4hrps9g-kitty-official-binary-0.51.1/bin/kitty\"],[\"sha256\",\"8fc6912dda2982021a4ab0281b4404dbd51534e546b0bab00cb4c0d2f3b1501a\"]],\"kind\":\"object\"}],[\"provenance\",{\"entries\":[[\"buildHash\",\"b94adcab288c8a2120ff61f40243992a1e05ae3a8e5703efa1137b99892a8302\"],[\"lockSha256\",\"8c3ef6ca08b2671fcc537a422c4f85a77a8b7fe7cbdcbdca6c8d8926aa49825a\"],[\"sha256\",\"8fc6912dda2982021a4ab0281b4404dbd51534e546b0bab00cb4c0d2f3b1501a\"],[\"sourceCommit\",\"1dadc7931b7ccfa1b05d2fbe044e1c094e766862\"],[\"toolchain\",\"Nix /nix/store/qs0x6c64x54qlj4wsdz4v44jb4hrps9g-kitty-official-binary-0.51.1; narHash sha256-N3Z2AbbE9GbOZ+vbG5GiBeLdv8gzYA+Xaeno9BSn2F4=; source archive /nix/store/fbfd4860f1g4ifspw3bpdwjhd2qih828-kitty-0.51.1-x86_64.txz sha256 d309be978f017dbdcccae175d281092fefe7c8bc64478fa620581604ab0b53c0; kitty +runpy\"]],\"kind\":\"object\"}],[\"termlessRevision\",\"867f0663cfdc3705be05cd3158d9e023e6407c42\"]],\"kind\":\"object\"}],[\"scrollViewport\",{\"kind\":\"function\"}]],\"kind\":\"object\"},\"version\":1}",
+    "collector.hostRecipes.extensions.kitty-keyboard.disambiguate": "{\"runId\":\"abdeae35-8794-4e3f-96d6-e1b60cc63e91\",\"captures\":[{\"query\":\"\\u001b[?u\\u001b[c\",\"response\":\"\\u001b[?0u\\u001b[?62;52;c\",\"error\":null},{\"query\":\"\\u001b[?u\",\"response\":\"\\u001b[?1u\",\"error\":null},{\"query\":\"\\u001b[c\",\"response\":\"\\u001b[?62;52;c\",\"error\":null}],\"causes\":[]}",
+    "extensions.kitty-keyboard.disambiguate": "{\"flags\":1,\"flagsReply\":\"\\u001b[?1u\\u001b[?62;52;c\",\"key\":\"ctrl+i\",\"control\":\"a\",\"press\":\"\\u001b[105;5u\",\"report\":\"\\u001b[105;5u\"}",
+    "collector.queryCaptures.extensions.kitty-keyboard.disambiguate": "{\"queries\":[{\"sequence\":\"\\u001b[?u\",\"reason\":\"reply\",\"matched\":true,\"empty\":false}],\"captures\":[{\"query\":\"\\u001b[?u\\u001b[c\",\"response\":\"\\u001b[?0u\\u001b[?62;52;c\",\"error\":null},{\"query\":\"\\u001b[?u\",\"response\":\"\\u001b[?1u\",\"error\":null},{\"query\":\"\\u001b[c\",\"response\":\"\\u001b[?62;52;c\",\"error\":null}]}",
+    "extensions.kitty-keyboard.report-events.callLog": "{\"calls\":[{\"args\":[\"\\u001b[?u\\u001b[c\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":0,\"path\":\"context.feedCapture\",\"timing\":{\"settledAtMs\":1798661599598,\"settledPerformanceMs\":7222.44783,\"startedAtMs\":1798661599442,\"startedPerformanceMs\":7066.214463},\"value\":\"\\u001b[?0u\\u001b[?62;52;c\"},{\"args\":[\"\\u001b[>3u\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":1,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661599598,\"settledPerformanceMs\":7222.556607,\"startedAtMs\":1798661599598,\"startedPerformanceMs\":7222.514367},\"value\":{\"kind\":\"undefined\"}},{\"args\":[\"\\u001b[?u\",{\"flags\":\"\",\"kind\":\"regexp\",\"value\":\"\\\\x1b\\\\[\\\\?(\\\\d+)u\"}],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":2,\"path\":\"context.queryWithSentinelOutcome\",\"timing\":{\"settledAtMs\":1798661600104,\"settledPerformanceMs\":7728.637393,\"startedAtMs\":1798661599598,\"startedPerformanceMs\":7222.572257},\"value\":{\"entries\":[[\"match\",{\"entries\":[],\"kind\":\"array\",\"values\":[\"\\u001b[?3u\",\"3\"]}],[\"raw\",\"\\u001b[?3u\\u001b[?62;52;c\"],[\"rawBase64\",\"G1s/M3UbWz82Mjs1Mjtj\"],[\"reason\",\"reply\"]],\"kind\":\"object\"}},{\"args\":[\"\\u001b[<u\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":3,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661600104,\"settledPerformanceMs\":7728.743595,\"startedAtMs\":1798661600104,\"startedPerformanceMs\":7728.717425},\"value\":{\"kind\":\"undefined\"}},{\"args\":[{\"entries\":[[\"key\",\"a\"]],\"kind\":\"object\"}],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":4,\"path\":\"context.encodeKey\",\"timing\":{\"settledAtMs\":1798661600298,\"settledPerformanceMs\":7923.011361,\"startedAtMs\":1798661600104,\"startedPerformanceMs\":7728.953645},\"value\":{\"kind\":\"bytes\",\"value\":\"YQ==\"}},{\"args\":[\"\\u001b[>3u\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":5,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661600299,\"settledPerformanceMs\":7923.164974,\"startedAtMs\":1798661600299,\"startedPerformanceMs\":7923.130578},\"value\":{\"kind\":\"undefined\"}},{\"args\":[{\"entries\":[[\"ctrl\",true],[\"key\",\"i\"]],\"kind\":\"object\"}],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":6,\"path\":\"context.encodeKey\",\"timing\":{\"settledAtMs\":1798661600475,\"settledPerformanceMs\":8099.74872,\"startedAtMs\":1798661600299,\"startedPerformanceMs\":7923.169192},\"value\":{\"kind\":\"bytes\",\"value\":\"G1sxMDU7NXU=\"}},{\"args\":[{\"entries\":[[\"action\",\"release\"],[\"ctrl\",true],[\"key\",\"i\"]],\"kind\":\"object\"}],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":7,\"path\":\"context.encodeKey\",\"timing\":{\"settledAtMs\":1798661600645,\"settledPerformanceMs\":8269.924902,\"startedAtMs\":1798661600475,\"startedPerformanceMs\":8099.789337},\"value\":{\"kind\":\"bytes\",\"value\":\"G1sxMDU7NTozdQ==\"}},{\"args\":[\"\\u001b[<u\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":8,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661600646,\"settledPerformanceMs\":8270.100576,\"startedAtMs\":1798661600646,\"startedPerformanceMs\":8270.072883},\"value\":{\"kind\":\"undefined\"}}],\"format\":\"viprobe.call-log\",\"root\":{\"entries\":[[\"backendName\",\"kitty\"],[\"capabilities\",{\"kind\":\"accessor\"}],[\"cols\",80],[\"encodeKey\",{\"kind\":\"function\"}],[\"encodeMouse\",{\"kind\":\"function\"}],[\"encodePaste\",{\"kind\":\"function\"}],[\"feed\",{\"kind\":\"function\"}],[\"feedCapture\",{\"kind\":\"function\"}],[\"getCell\",{\"kind\":\"function\"}],[\"getCellImageCount\",{\"kind\":\"undefined\"}],[\"getCellSemanticType\",{\"kind\":\"undefined\"}],[\"getClipboardState\",{\"kind\":\"function\"}],[\"getCursor\",{\"kind\":\"function\"}],[\"getCwd\",{\"kind\":\"function\"}],[\"getDefaultColors\",{\"kind\":\"undefined\"}],[\"getHyperlinkAt\",{\"kind\":\"function\"}],[\"getIconLabel\",{\"kind\":\"function\"}],[\"getMode\",{\"kind\":\"function\"}],[\"getMouseShape\",{\"kind\":\"undefined\"}],[\"getNotifications\",{\"kind\":\"function\"}],[\"getOsc777Payloads\",{\"kind\":\"function\"}],[\"getProgress\",{\"kind\":\"function\"}],[\"getReflowState\",{\"kind\":\"undefined\"}],[\"getScrollback\",{\"kind\":\"function\"}],[\"getSemanticMarks\",{\"kind\":\"function\"}],[\"getSixelImages\",{\"kind\":\"undefined\"}],[\"getText\",{\"kind\":\"function\"}],[\"getTitle\",{\"kind\":\"function\"}],[\"getToasts\",{\"kind\":\"undefined\"}],[\"getUnhandledSequences\",{\"kind\":\"function\"}],[\"kind\",\"live\"],[\"locale\",{\"kind\":\"function\"}],[\"nativeCellKeys\",{\"kind\":\"undefined\"}],[\"queryWithSentinelOutcome\",{\"kind\":\"function\"}],[\"randomUUID\",{\"kind\":\"function\"}],[\"reset\",{\"kind\":\"function\"}],[\"resize\",{\"kind\":\"function\"}],[\"runtimeIdentity\",{\"entries\":[[\"adapterSources\",{\"entries\":[],\"kind\":\"array\",\"values\":[{\"entries\":[[\"blobOid\",\"3f207f911646613cdc3d8b04f155f0686a96a077\"],[\"path\",\"packages/kitty/src/index.ts\"]],\"kind\":\"object\"},{\"entries\":[[\"blobOid\",\"43e56f69e3f103a1860be89c11d9608b082906cf\"],[\"path\",\"packages/kitty/src/backend.ts\"]],\"kind\":\"object\"},{\"entries\":[[\"blobOid\",\"9d01171cda9fab58b1b823bb63dc91a827deb8b1\"],[\"path\",\"packages/kitty/src/diagnostics.ts\"]],\"kind\":\"object\"},{\"entries\":[[\"blobOid\",\"e618273129ddf3ab94df514d661ff0832b7b7690\"],[\"path\",\"packages/kitty/build/bridge.py\"]],\"kind\":\"object\"},{\"entries\":[[\"blobOid\",\"f58c0e943ad60daf20d54360184e039e16ff3826\"],[\"path\",\"packages/kitty/build/layout.c\"]],\"kind\":\"object\"},{\"entries\":[[\"blobOid\",\"fa207e9738a883bcbaa8933cfcdcd8d8417efa4c\"],[\"path\",\"packages/kitty/build/native-mode-layout.json\"]],\"kind\":\"object\"},{\"entries\":[[\"blobOid\",\"879e8c8d67f03be52055baa9eb7204d3eaf820e8\"],[\"path\",\"packages/kitty/build/native-mode-layout.receipt.json\"]],\"kind\":\"object\"}]}],[\"adapterVersion\",\"0.15.5\"],[\"engineVersion\",\"0.51.1\"],[\"kind\",\"native\"],[\"loadedBinary\",{\"entries\":[[\"path\",\"/nix/store/qs0x6c64x54qlj4wsdz4v44jb4hrps9g-kitty-official-binary-0.51.1/bin/kitty\"],[\"sha256\",\"8fc6912dda2982021a4ab0281b4404dbd51534e546b0bab00cb4c0d2f3b1501a\"]],\"kind\":\"object\"}],[\"provenance\",{\"entries\":[[\"buildHash\",\"b94adcab288c8a2120ff61f40243992a1e05ae3a8e5703efa1137b99892a8302\"],[\"lockSha256\",\"8c3ef6ca08b2671fcc537a422c4f85a77a8b7fe7cbdcbdca6c8d8926aa49825a\"],[\"sha256\",\"8fc6912dda2982021a4ab0281b4404dbd51534e546b0bab00cb4c0d2f3b1501a\"],[\"sourceCommit\",\"1dadc7931b7ccfa1b05d2fbe044e1c094e766862\"],[\"toolchain\",\"Nix /nix/store/qs0x6c64x54qlj4wsdz4v44jb4hrps9g-kitty-official-binary-0.51.1; narHash sha256-N3Z2AbbE9GbOZ+vbG5GiBeLdv8gzYA+Xaeno9BSn2F4=; source archive /nix/store/fbfd4860f1g4ifspw3bpdwjhd2qih828-kitty-0.51.1-x86_64.txz sha256 d309be978f017dbdcccae175d281092fefe7c8bc64478fa620581604ab0b53c0; kitty +runpy\"]],\"kind\":\"object\"}],[\"termlessRevision\",\"867f0663cfdc3705be05cd3158d9e023e6407c42\"]],\"kind\":\"object\"}],[\"scrollViewport\",{\"kind\":\"function\"}]],\"kind\":\"object\"},\"version\":1}",
+    "collector.hostRecipes.extensions.kitty-keyboard.report-events": "{\"runId\":\"abdeae35-8794-4e3f-96d6-e1b60cc63e91\",\"captures\":[{\"query\":\"\\u001b[?u\\u001b[c\",\"response\":\"\\u001b[?0u\\u001b[?62;52;c\",\"error\":null},{\"query\":\"\\u001b[?u\",\"response\":\"\\u001b[?3u\",\"error\":null},{\"query\":\"\\u001b[c\",\"response\":\"\\u001b[?62;52;c\",\"error\":null}],\"causes\":[]}",
+    "extensions.kitty-keyboard.report-events": "{\"flags\":3,\"flagsReply\":\"\\u001b[?3u\\u001b[?62;52;c\",\"key\":\"ctrl+i\",\"control\":\"a\",\"press\":\"\\u001b[105;5u\",\"release\":\"\\u001b[105;5:3u\",\"report\":\"\\u001b[105;5u\\u001b[105;5:3u\"}",
+    "collector.queryCaptures.extensions.kitty-keyboard.report-events": "{\"queries\":[{\"sequence\":\"\\u001b[?u\",\"reason\":\"reply\",\"matched\":true,\"empty\":false}],\"captures\":[{\"query\":\"\\u001b[?u\\u001b[c\",\"response\":\"\\u001b[?0u\\u001b[?62;52;c\",\"error\":null},{\"query\":\"\\u001b[?u\",\"response\":\"\\u001b[?3u\",\"error\":null},{\"query\":\"\\u001b[c\",\"response\":\"\\u001b[?62;52;c\",\"error\":null}]}",
+    "extensions.kitty-keyboard.report-alternate.callLog": "{\"calls\":[{\"args\":[\"\\u001b[?u\\u001b[c\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":0,\"path\":\"context.feedCapture\",\"timing\":{\"settledAtMs\":1798661601528,\"settledPerformanceMs\":9152.844927,\"startedAtMs\":1798661601353,\"startedPerformanceMs\":8978.036367},\"value\":\"\\u001b[?0u\\u001b[?62;52;c\"},{\"args\":[\"\\u001b[>5u\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":1,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661601528,\"settledPerformanceMs\":9152.909029,\"startedAtMs\":1798661601528,\"startedPerformanceMs\":9152.880114},\"value\":{\"kind\":\"undefined\"}},{\"args\":[\"\\u001b[?u\",{\"flags\":\"\",\"kind\":\"regexp\",\"value\":\"\\\\x1b\\\\[\\\\?(\\\\d+)u\"}],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":2,\"path\":\"context.queryWithSentinelOutcome\",\"timing\":{\"settledAtMs\":1798661602090,\"settledPerformanceMs\":9714.536628,\"startedAtMs\":1798661601528,\"startedPerformanceMs\":9152.923667},\"value\":{\"entries\":[[\"match\",{\"entries\":[],\"kind\":\"array\",\"values\":[\"\\u001b[?5u\",\"5\"]}],[\"raw\",\"\\u001b[?5u\\u001b[?62;52;c\"],[\"rawBase64\",\"G1s/NXUbWz82Mjs1Mjtj\"],[\"reason\",\"reply\"]],\"kind\":\"object\"}},{\"args\":[\"\\u001b[<u\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":3,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661602090,\"settledPerformanceMs\":9714.651947,\"startedAtMs\":1798661602090,\"startedPerformanceMs\":9714.624625},\"value\":{\"kind\":\"undefined\"}},{\"args\":[{\"entries\":[[\"key\",\"a\"]],\"kind\":\"object\"}],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":4,\"path\":\"context.encodeKey\",\"timing\":{\"settledAtMs\":1798661602226,\"settledPerformanceMs\":9850.20148,\"startedAtMs\":1798661602090,\"startedPerformanceMs\":9714.673508},\"value\":{\"kind\":\"bytes\",\"value\":\"YQ==\"}},{\"args\":[\"\\u001b[>5u\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":5,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661602226,\"settledPerformanceMs\":9850.3016,\"startedAtMs\":1798661602226,\"startedPerformanceMs\":9850.267956},\"value\":{\"kind\":\"undefined\"}},{\"args\":[{\"entries\":[[\"ctrl\",true],[\"key\",\"D\"],[\"shift\",true]],\"kind\":\"object\"}],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":6,\"path\":\"context.encodeKey\",\"timing\":{\"settledAtMs\":1798661602382,\"settledPerformanceMs\":10006.299098,\"startedAtMs\":1798661602226,\"startedPerformanceMs\":9850.305528},\"value\":{\"kind\":\"bytes\",\"value\":\"G1sxMDA6Njg7NnU=\"}},{\"args\":[\"\\u001b[<u\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":7,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661602382,\"settledPerformanceMs\":10006.503437,\"startedAtMs\":1798661602382,\"startedPerformanceMs\":10006.474442},\"value\":{\"kind\":\"undefined\"}}],\"format\":\"viprobe.call-log\",\"root\":{\"entries\":[[\"backendName\",\"kitty\"],[\"capabilities\",{\"kind\":\"accessor\"}],[\"cols\",80],[\"encodeKey\",{\"kind\":\"function\"}],[\"encodeMouse\",{\"kind\":\"function\"}],[\"encodePaste\",{\"kind\":\"function\"}],[\"feed\",{\"kind\":\"function\"}],[\"feedCapture\",{\"kind\":\"function\"}],[\"getCell\",{\"kind\":\"function\"}],[\"getCellImageCount\",{\"kind\":\"undefined\"}],[\"getCellSemanticType\",{\"kind\":\"undefined\"}],[\"getClipboardState\",{\"kind\":\"function\"}],[\"getCursor\",{\"kind\":\"function\"}],[\"getCwd\",{\"kind\":\"function\"}],[\"getDefaultColors\",{\"kind\":\"undefined\"}],[\"getHyperlinkAt\",{\"kind\":\"function\"}],[\"getIconLabel\",{\"kind\":\"function\"}],[\"getMode\",{\"kind\":\"function\"}],[\"getMouseShape\",{\"kind\":\"undefined\"}],[\"getNotifications\",{\"kind\":\"function\"}],[\"getOsc777Payloads\",{\"kind\":\"function\"}],[\"getProgress\",{\"kind\":\"function\"}],[\"getReflowState\",{\"kind\":\"undefined\"}],[\"getScrollback\",{\"kind\":\"function\"}],[\"getSemanticMarks\",{\"kind\":\"function\"}],[\"getSixelImages\",{\"kind\":\"undefined\"}],[\"getText\",{\"kind\":\"function\"}],[\"getTitle\",{\"kind\":\"function\"}],[\"getToasts\",{\"kind\":\"undefined\"}],[\"getUnhandledSequences\",{\"kind\":\"function\"}],[\"kind\",\"live\"],[\"locale\",{\"kind\":\"function\"}],[\"nativeCellKeys\",{\"kind\":\"undefined\"}],[\"queryWithSentinelOutcome\",{\"kind\":\"function\"}],[\"randomUUID\",{\"kind\":\"function\"}],[\"reset\",{\"kind\":\"function\"}],[\"resize\",{\"kind\":\"function\"}],[\"runtimeIdentity\",{\"entries\":[[\"adapterSources\",{\"entries\":[],\"kind\":\"array\",\"values\":[{\"entries\":[[\"blobOid\",\"3f207f911646613cdc3d8b04f155f0686a96a077\"],[\"path\",\"packages/kitty/src/index.ts\"]],\"kind\":\"object\"},{\"entries\":[[\"blobOid\",\"43e56f69e3f103a1860be89c11d9608b082906cf\"],[\"path\",\"packages/kitty/src/backend.ts\"]],\"kind\":\"object\"},{\"entries\":[[\"blobOid\",\"9d01171cda9fab58b1b823bb63dc91a827deb8b1\"],[\"path\",\"packages/kitty/src/diagnostics.ts\"]],\"kind\":\"object\"},{\"entries\":[[\"blobOid\",\"e618273129ddf3ab94df514d661ff0832b7b7690\"],[\"path\",\"packages/kitty/build/bridge.py\"]],\"kind\":\"object\"},{\"entries\":[[\"blobOid\",\"f58c0e943ad60daf20d54360184e039e16ff3826\"],[\"path\",\"packages/kitty/build/layout.c\"]],\"kind\":\"object\"},{\"entries\":[[\"blobOid\",\"fa207e9738a883bcbaa8933cfcdcd8d8417efa4c\"],[\"path\",\"packages/kitty/build/native-mode-layout.json\"]],\"kind\":\"object\"},{\"entries\":[[\"blobOid\",\"879e8c8d67f03be52055baa9eb7204d3eaf820e8\"],[\"path\",\"packages/kitty/build/native-mode-layout.receipt.json\"]],\"kind\":\"object\"}]}],[\"adapterVersion\",\"0.15.5\"],[\"engineVersion\",\"0.51.1\"],[\"kind\",\"native\"],[\"loadedBinary\",{\"entries\":[[\"path\",\"/nix/store/qs0x6c64x54qlj4wsdz4v44jb4hrps9g-kitty-official-binary-0.51.1/bin/kitty\"],[\"sha256\",\"8fc6912dda2982021a4ab0281b4404dbd51534e546b0bab00cb4c0d2f3b1501a\"]],\"kind\":\"object\"}],[\"provenance\",{\"entries\":[[\"buildHash\",\"b94adcab288c8a2120ff61f40243992a1e05ae3a8e5703efa1137b99892a8302\"],[\"lockSha256\",\"8c3ef6ca08b2671fcc537a422c4f85a77a8b7fe7cbdcbdca6c8d8926aa49825a\"],[\"sha256\",\"8fc6912dda2982021a4ab0281b4404dbd51534e546b0bab00cb4c0d2f3b1501a\"],[\"sourceCommit\",\"1dadc7931b7ccfa1b05d2fbe044e1c094e766862\"],[\"toolchain\",\"Nix /nix/store/qs0x6c64x54qlj4wsdz4v44jb4hrps9g-kitty-official-binary-0.51.1; narHash sha256-N3Z2AbbE9GbOZ+vbG5GiBeLdv8gzYA+Xaeno9BSn2F4=; source archive /nix/store/fbfd4860f1g4ifspw3bpdwjhd2qih828-kitty-0.51.1-x86_64.txz sha256 d309be978f017dbdcccae175d281092fefe7c8bc64478fa620581604ab0b53c0; kitty +runpy\"]],\"kind\":\"object\"}],[\"termlessRevision\",\"867f0663cfdc3705be05cd3158d9e023e6407c42\"]],\"kind\":\"object\"}],[\"scrollViewport\",{\"kind\":\"function\"}]],\"kind\":\"object\"},\"version\":1}",
+    "collector.hostRecipes.extensions.kitty-keyboard.report-alternate": "{\"runId\":\"abdeae35-8794-4e3f-96d6-e1b60cc63e91\",\"captures\":[{\"query\":\"\\u001b[?u\\u001b[c\",\"response\":\"\\u001b[?0u\\u001b[?62;52;c\",\"error\":null},{\"query\":\"\\u001b[?u\",\"response\":\"\\u001b[?5u\",\"error\":null},{\"query\":\"\\u001b[c\",\"response\":\"\\u001b[?62;52;c\",\"error\":null}],\"causes\":[]}",
+    "extensions.kitty-keyboard.report-alternate": "{\"flags\":5,\"flagsReply\":\"\\u001b[?5u\\u001b[?62;52;c\",\"key\":\"ctrl+shift+d\",\"control\":\"a\",\"press\":\"\\u001b[100:68;6u\",\"report\":\"\\u001b[100:68;6u\"}",
+    "collector.queryCaptures.extensions.kitty-keyboard.report-alternate": "{\"queries\":[{\"sequence\":\"\\u001b[?u\",\"reason\":\"reply\",\"matched\":true,\"empty\":false}],\"captures\":[{\"query\":\"\\u001b[?u\\u001b[c\",\"response\":\"\\u001b[?0u\\u001b[?62;52;c\",\"error\":null},{\"query\":\"\\u001b[?u\",\"response\":\"\\u001b[?5u\",\"error\":null},{\"query\":\"\\u001b[c\",\"response\":\"\\u001b[?62;52;c\",\"error\":null}]}",
+    "extensions.kitty-keyboard.report-all-keys.callLog": "{\"calls\":[{\"args\":[\"\\u001b[?u\\u001b[c\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":0,\"path\":\"context.feedCapture\",\"timing\":{\"settledAtMs\":1798661602980,\"settledPerformanceMs\":10604.885201,\"startedAtMs\":1798661602830,\"startedPerformanceMs\":10454.999946},\"value\":\"\\u001b[?0u\\u001b[?62;52;c\"},{\"args\":[\"\\u001b[>9u\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":1,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661602980,\"settledPerformanceMs\":10604.967958,\"startedAtMs\":1798661602980,\"startedPerformanceMs\":10604.92694},\"value\":{\"kind\":\"undefined\"}},{\"args\":[\"\\u001b[?u\",{\"flags\":\"\",\"kind\":\"regexp\",\"value\":\"\\\\x1b\\\\[\\\\?(\\\\d+)u\"}],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":2,\"path\":\"context.queryWithSentinelOutcome\",\"timing\":{\"settledAtMs\":1798661603411,\"settledPerformanceMs\":11035.221865,\"startedAtMs\":1798661602981,\"startedPerformanceMs\":10605.434255},\"value\":{\"entries\":[[\"match\",{\"entries\":[],\"kind\":\"array\",\"values\":[\"\\u001b[?9u\",\"9\"]}],[\"raw\",\"\\u001b[?9u\\u001b[?62;52;c\"],[\"rawBase64\",\"G1s/OXUbWz82Mjs1Mjtj\"],[\"reason\",\"reply\"]],\"kind\":\"object\"}},{\"args\":[\"\\u001b[<u\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":3,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661603411,\"settledPerformanceMs\":11035.323609,\"startedAtMs\":1798661603411,\"startedPerformanceMs\":11035.288592},\"value\":{\"kind\":\"undefined\"}},{\"args\":[{\"entries\":[[\"key\",\"a\"]],\"kind\":\"object\"}],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":4,\"path\":\"context.encodeKey\",\"timing\":{\"settledAtMs\":1798661603563,\"settledPerformanceMs\":11187.900692,\"startedAtMs\":1798661603411,\"startedPerformanceMs\":11035.338357},\"value\":{\"kind\":\"bytes\",\"value\":\"YQ==\"}},{\"args\":[\"\\u001b[>9u\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":5,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661603563,\"settledPerformanceMs\":11187.999781,\"startedAtMs\":1798661603563,\"startedPerformanceMs\":11187.960186},\"value\":{\"kind\":\"undefined\"}},{\"args\":[{\"entries\":[[\"key\",\"a\"]],\"kind\":\"object\"}],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":6,\"path\":\"context.encodeKey\",\"timing\":{\"settledAtMs\":1798661603684,\"settledPerformanceMs\":11308.413961,\"startedAtMs\":1798661603563,\"startedPerformanceMs\":11188.003738},\"value\":{\"kind\":\"bytes\",\"value\":\"G1s5N3U=\"}},{\"args\":[\"\\u001b[<u\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":7,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661603684,\"settledPerformanceMs\":11308.610274,\"startedAtMs\":1798661603684,\"startedPerformanceMs\":11308.554227},\"value\":{\"kind\":\"undefined\"}}],\"format\":\"viprobe.call-log\",\"root\":{\"entries\":[[\"backendName\",\"kitty\"],[\"capabilities\",{\"kind\":\"accessor\"}],[\"cols\",80],[\"encodeKey\",{\"kind\":\"function\"}],[\"encodeMouse\",{\"kind\":\"function\"}],[\"encodePaste\",{\"kind\":\"function\"}],[\"feed\",{\"kind\":\"function\"}],[\"feedCapture\",{\"kind\":\"function\"}],[\"getCell\",{\"kind\":\"function\"}],[\"getCellImageCount\",{\"kind\":\"undefined\"}],[\"getCellSemanticType\",{\"kind\":\"undefined\"}],[\"getClipboardState\",{\"kind\":\"function\"}],[\"getCursor\",{\"kind\":\"function\"}],[\"getCwd\",{\"kind\":\"function\"}],[\"getDefaultColors\",{\"kind\":\"undefined\"}],[\"getHyperlinkAt\",{\"kind\":\"function\"}],[\"getIconLabel\",{\"kind\":\"function\"}],[\"getMode\",{\"kind\":\"function\"}],[\"getMouseShape\",{\"kind\":\"undefined\"}],[\"getNotifications\",{\"kind\":\"function\"}],[\"getOsc777Payloads\",{\"kind\":\"function\"}],[\"getProgress\",{\"kind\":\"function\"}],[\"getReflowState\",{\"kind\":\"undefined\"}],[\"getScrollback\",{\"kind\":\"function\"}],[\"getSemanticMarks\",{\"kind\":\"function\"}],[\"getSixelImages\",{\"kind\":\"undefined\"}],[\"getText\",{\"kind\":\"function\"}],[\"getTitle\",{\"kind\":\"function\"}],[\"getToasts\",{\"kind\":\"undefined\"}],[\"getUnhandledSequences\",{\"kind\":\"function\"}],[\"kind\",\"live\"],[\"locale\",{\"kind\":\"function\"}],[\"nativeCellKeys\",{\"kind\":\"undefined\"}],[\"queryWithSentinelOutcome\",{\"kind\":\"function\"}],[\"randomUUID\",{\"kind\":\"function\"}],[\"reset\",{\"kind\":\"function\"}],[\"resize\",{\"kind\":\"function\"}],[\"runtimeIdentity\",{\"entries\":[[\"adapterSources\",{\"entries\":[],\"kind\":\"array\",\"values\":[{\"entries\":[[\"blobOid\",\"3f207f911646613cdc3d8b04f155f0686a96a077\"],[\"path\",\"packages/kitty/src/index.ts\"]],\"kind\":\"object\"},{\"entries\":[[\"blobOid\",\"43e56f69e3f103a1860be89c11d9608b082906cf\"],[\"path\",\"packages/kitty/src/backend.ts\"]],\"kind\":\"object\"},{\"entries\":[[\"blobOid\",\"9d01171cda9fab58b1b823bb63dc91a827deb8b1\"],[\"path\",\"packages/kitty/src/diagnostics.ts\"]],\"kind\":\"object\"},{\"entries\":[[\"blobOid\",\"e618273129ddf3ab94df514d661ff0832b7b7690\"],[\"path\",\"packages/kitty/build/bridge.py\"]],\"kind\":\"object\"},{\"entries\":[[\"blobOid\",\"f58c0e943ad60daf20d54360184e039e16ff3826\"],[\"path\",\"packages/kitty/build/layout.c\"]],\"kind\":\"object\"},{\"entries\":[[\"blobOid\",\"fa207e9738a883bcbaa8933cfcdcd8d8417efa4c\"],[\"path\",\"packages/kitty/build/native-mode-layout.json\"]],\"kind\":\"object\"},{\"entries\":[[\"blobOid\",\"879e8c8d67f03be52055baa9eb7204d3eaf820e8\"],[\"path\",\"packages/kitty/build/native-mode-layout.receipt.json\"]],\"kind\":\"object\"}]}],[\"adapterVersion\",\"0.15.5\"],[\"engineVersion\",\"0.51.1\"],[\"kind\",\"native\"],[\"loadedBinary\",{\"entries\":[[\"path\",\"/nix/store/qs0x6c64x54qlj4wsdz4v44jb4hrps9g-kitty-official-binary-0.51.1/bin/kitty\"],[\"sha256\",\"8fc6912dda2982021a4ab0281b4404dbd51534e546b0bab00cb4c0d2f3b1501a\"]],\"kind\":\"object\"}],[\"provenance\",{\"entries\":[[\"buildHash\",\"b94adcab288c8a2120ff61f40243992a1e05ae3a8e5703efa1137b99892a8302\"],[\"lockSha256\",\"8c3ef6ca08b2671fcc537a422c4f85a77a8b7fe7cbdcbdca6c8d8926aa49825a\"],[\"sha256\",\"8fc6912dda2982021a4ab0281b4404dbd51534e546b0bab00cb4c0d2f3b1501a\"],[\"sourceCommit\",\"1dadc7931b7ccfa1b05d2fbe044e1c094e766862\"],[\"toolchain\",\"Nix /nix/store/qs0x6c64x54qlj4wsdz4v44jb4hrps9g-kitty-official-binary-0.51.1; narHash sha256-N3Z2AbbE9GbOZ+vbG5GiBeLdv8gzYA+Xaeno9BSn2F4=; source archive /nix/store/fbfd4860f1g4ifspw3bpdwjhd2qih828-kitty-0.51.1-x86_64.txz sha256 d309be978f017dbdcccae175d281092fefe7c8bc64478fa620581604ab0b53c0; kitty +runpy\"]],\"kind\":\"object\"}],[\"termlessRevision\",\"867f0663cfdc3705be05cd3158d9e023e6407c42\"]],\"kind\":\"object\"}],[\"scrollViewport\",{\"kind\":\"function\"}]],\"kind\":\"object\"},\"version\":1}",
+    "collector.hostRecipes.extensions.kitty-keyboard.report-all-keys": "{\"runId\":\"abdeae35-8794-4e3f-96d6-e1b60cc63e91\",\"captures\":[{\"query\":\"\\u001b[?u\\u001b[c\",\"response\":\"\\u001b[?0u\\u001b[?62;52;c\",\"error\":null},{\"query\":\"\\u001b[?u\",\"response\":\"\\u001b[?9u\",\"error\":null},{\"query\":\"\\u001b[c\",\"response\":\"\\u001b[?62;52;c\",\"error\":null}],\"causes\":[]}",
+    "extensions.kitty-keyboard.report-all-keys": "{\"flags\":9,\"flagsReply\":\"\\u001b[?9u\\u001b[?62;52;c\",\"key\":\"a\",\"control\":\"a\",\"press\":\"\\u001b[97u\",\"report\":\"\\u001b[97u\"}",
+    "collector.queryCaptures.extensions.kitty-keyboard.report-all-keys": "{\"queries\":[{\"sequence\":\"\\u001b[?u\",\"reason\":\"reply\",\"matched\":true,\"empty\":false}],\"captures\":[{\"query\":\"\\u001b[?u\\u001b[c\",\"response\":\"\\u001b[?0u\\u001b[?62;52;c\",\"error\":null},{\"query\":\"\\u001b[?u\",\"response\":\"\\u001b[?9u\",\"error\":null},{\"query\":\"\\u001b[c\",\"response\":\"\\u001b[?62;52;c\",\"error\":null}]}",
+    "extensions.kitty-keyboard.report-text.callLog": "{\"calls\":[{\"args\":[\"\\u001b[?u\\u001b[c\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":0,\"path\":\"context.feedCapture\",\"timing\":{\"settledAtMs\":1798661604417,\"settledPerformanceMs\":12041.151066,\"startedAtMs\":1798661604293,\"startedPerformanceMs\":11917.768621},\"value\":\"\\u001b[?0u\\u001b[?62;52;c\"},{\"args\":[\"\\u001b[>25u\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":1,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661604417,\"settledPerformanceMs\":12041.229655,\"startedAtMs\":1798661604417,\"startedPerformanceMs\":12041.195951},\"value\":{\"kind\":\"undefined\"}},{\"args\":[\"\\u001b[?u\",{\"flags\":\"\",\"kind\":\"regexp\",\"value\":\"\\\\x1b\\\\[\\\\?(\\\\d+)u\"}],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":2,\"path\":\"context.queryWithSentinelOutcome\",\"timing\":{\"settledAtMs\":1798661604805,\"settledPerformanceMs\":12429.359656,\"startedAtMs\":1798661604417,\"startedPerformanceMs\":12041.239073},\"value\":{\"entries\":[[\"match\",{\"entries\":[],\"kind\":\"array\",\"values\":[\"\\u001b[?25u\",\"25\"]}],[\"raw\",\"\\u001b[?25u\\u001b[?62;52;c\"],[\"rawBase64\",\"G1s/MjV1G1s/NjI7NTI7Yw==\"],[\"reason\",\"reply\"]],\"kind\":\"object\"}},{\"args\":[\"\\u001b[<u\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":3,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661604805,\"settledPerformanceMs\":12429.437805,\"startedAtMs\":1798661604805,\"startedPerformanceMs\":12429.413819},\"value\":{\"kind\":\"undefined\"}},{\"args\":[{\"entries\":[[\"key\",\"a\"]],\"kind\":\"object\"}],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":4,\"path\":\"context.encodeKey\",\"timing\":{\"settledAtMs\":1798661604919,\"settledPerformanceMs\":12543.292841,\"startedAtMs\":1798661604805,\"startedPerformanceMs\":12429.455939},\"value\":{\"kind\":\"bytes\",\"value\":\"YQ==\"}},{\"args\":[\"\\u001b[>25u\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":5,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661604919,\"settledPerformanceMs\":12543.366922,\"startedAtMs\":1798661604919,\"startedPerformanceMs\":12543.348076},\"value\":{\"kind\":\"undefined\"}},{\"args\":[{\"entries\":[[\"key\",\"a\"]],\"kind\":\"object\"}],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":6,\"path\":\"context.encodeKey\",\"timing\":{\"settledAtMs\":1798661605044,\"settledPerformanceMs\":12668.934863,\"startedAtMs\":1798661604919,\"startedPerformanceMs\":12543.370038},\"value\":{\"kind\":\"bytes\",\"value\":\"G1s5Nzs7OTd1\"}},{\"args\":[\"\\u001b[<u\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":7,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661605044,\"settledPerformanceMs\":12669.027098,\"startedAtMs\":1798661605044,\"startedPerformanceMs\":12669.007721},\"value\":{\"kind\":\"undefined\"}}],\"format\":\"viprobe.call-log\",\"root\":{\"entries\":[[\"backendName\",\"kitty\"],[\"capabilities\",{\"kind\":\"accessor\"}],[\"cols\",80],[\"encodeKey\",{\"kind\":\"function\"}],[\"encodeMouse\",{\"kind\":\"function\"}],[\"encodePaste\",{\"kind\":\"function\"}],[\"feed\",{\"kind\":\"function\"}],[\"feedCapture\",{\"kind\":\"function\"}],[\"getCell\",{\"kind\":\"function\"}],[\"getCellImageCount\",{\"kind\":\"undefined\"}],[\"getCellSemanticType\",{\"kind\":\"undefined\"}],[\"getClipboardState\",{\"kind\":\"function\"}],[\"getCursor\",{\"kind\":\"function\"}],[\"getCwd\",{\"kind\":\"function\"}],[\"getDefaultColors\",{\"kind\":\"undefined\"}],[\"getHyperlinkAt\",{\"kind\":\"function\"}],[\"getIconLabel\",{\"kind\":\"function\"}],[\"getMode\",{\"kind\":\"function\"}],[\"getMouseShape\",{\"kind\":\"undefined\"}],[\"getNotifications\",{\"kind\":\"function\"}],[\"getOsc777Payloads\",{\"kind\":\"function\"}],[\"getProgress\",{\"kind\":\"function\"}],[\"getReflowState\",{\"kind\":\"undefined\"}],[\"getScrollback\",{\"kind\":\"function\"}],[\"getSemanticMarks\",{\"kind\":\"function\"}],[\"getSixelImages\",{\"kind\":\"undefined\"}],[\"getText\",{\"kind\":\"function\"}],[\"getTitle\",{\"kind\":\"function\"}],[\"getToasts\",{\"kind\":\"undefined\"}],[\"getUnhandledSequences\",{\"kind\":\"function\"}],[\"kind\",\"live\"],[\"locale\",{\"kind\":\"function\"}],[\"nativeCellKeys\",{\"kind\":\"undefined\"}],[\"queryWithSentinelOutcome\",{\"kind\":\"function\"}],[\"randomUUID\",{\"kind\":\"function\"}],[\"reset\",{\"kind\":\"function\"}],[\"resize\",{\"kind\":\"function\"}],[\"runtimeIdentity\",{\"entries\":[[\"adapterSources\",{\"entries\":[],\"kind\":\"array\",\"values\":[{\"entries\":[[\"blobOid\",\"3f207f911646613cdc3d8b04f155f0686a96a077\"],[\"path\",\"packages/kitty/src/index.ts\"]],\"kind\":\"object\"},{\"entries\":[[\"blobOid\",\"43e56f69e3f103a1860be89c11d9608b082906cf\"],[\"path\",\"packages/kitty/src/backend.ts\"]],\"kind\":\"object\"},{\"entries\":[[\"blobOid\",\"9d01171cda9fab58b1b823bb63dc91a827deb8b1\"],[\"path\",\"packages/kitty/src/diagnostics.ts\"]],\"kind\":\"object\"},{\"entries\":[[\"blobOid\",\"e618273129ddf3ab94df514d661ff0832b7b7690\"],[\"path\",\"packages/kitty/build/bridge.py\"]],\"kind\":\"object\"},{\"entries\":[[\"blobOid\",\"f58c0e943ad60daf20d54360184e039e16ff3826\"],[\"path\",\"packages/kitty/build/layout.c\"]],\"kind\":\"object\"},{\"entries\":[[\"blobOid\",\"fa207e9738a883bcbaa8933cfcdcd8d8417efa4c\"],[\"path\",\"packages/kitty/build/native-mode-layout.json\"]],\"kind\":\"object\"},{\"entries\":[[\"blobOid\",\"879e8c8d67f03be52055baa9eb7204d3eaf820e8\"],[\"path\",\"packages/kitty/build/native-mode-layout.receipt.json\"]],\"kind\":\"object\"}]}],[\"adapterVersion\",\"0.15.5\"],[\"engineVersion\",\"0.51.1\"],[\"kind\",\"native\"],[\"loadedBinary\",{\"entries\":[[\"path\",\"/nix/store/qs0x6c64x54qlj4wsdz4v44jb4hrps9g-kitty-official-binary-0.51.1/bin/kitty\"],[\"sha256\",\"8fc6912dda2982021a4ab0281b4404dbd51534e546b0bab00cb4c0d2f3b1501a\"]],\"kind\":\"object\"}],[\"provenance\",{\"entries\":[[\"buildHash\",\"b94adcab288c8a2120ff61f40243992a1e05ae3a8e5703efa1137b99892a8302\"],[\"lockSha256\",\"8c3ef6ca08b2671fcc537a422c4f85a77a8b7fe7cbdcbdca6c8d8926aa49825a\"],[\"sha256\",\"8fc6912dda2982021a4ab0281b4404dbd51534e546b0bab00cb4c0d2f3b1501a\"],[\"sourceCommit\",\"1dadc7931b7ccfa1b05d2fbe044e1c094e766862\"],[\"toolchain\",\"Nix /nix/store/qs0x6c64x54qlj4wsdz4v44jb4hrps9g-kitty-official-binary-0.51.1; narHash sha256-N3Z2AbbE9GbOZ+vbG5GiBeLdv8gzYA+Xaeno9BSn2F4=; source archive /nix/store/fbfd4860f1g4ifspw3bpdwjhd2qih828-kitty-0.51.1-x86_64.txz sha256 d309be978f017dbdcccae175d281092fefe7c8bc64478fa620581604ab0b53c0; kitty +runpy\"]],\"kind\":\"object\"}],[\"termlessRevision\",\"867f0663cfdc3705be05cd3158d9e023e6407c42\"]],\"kind\":\"object\"}],[\"scrollViewport\",{\"kind\":\"function\"}]],\"kind\":\"object\"},\"version\":1}",
+    "collector.hostRecipes.extensions.kitty-keyboard.report-text": "{\"runId\":\"abdeae35-8794-4e3f-96d6-e1b60cc63e91\",\"captures\":[{\"query\":\"\\u001b[?u\\u001b[c\",\"response\":\"\\u001b[?0u\\u001b[?62;52;c\",\"error\":null},{\"query\":\"\\u001b[?u\",\"response\":\"\\u001b[?25u\",\"error\":null},{\"query\":\"\\u001b[c\",\"response\":\"\\u001b[?62;52;c\",\"error\":null}],\"causes\":[]}",
+    "extensions.kitty-keyboard.report-text": "{\"flags\":25,\"flagsReply\":\"\\u001b[?25u\\u001b[?62;52;c\",\"key\":\"a\",\"control\":\"a\",\"press\":\"\\u001b[97;;97u\",\"report\":\"\\u001b[97;;97u\"}",
+    "collector.queryCaptures.extensions.kitty-keyboard.report-text": "{\"queries\":[{\"sequence\":\"\\u001b[?u\",\"reason\":\"reply\",\"matched\":true,\"empty\":false}],\"captures\":[{\"query\":\"\\u001b[?u\\u001b[c\",\"response\":\"\\u001b[?0u\\u001b[?62;52;c\",\"error\":null},{\"query\":\"\\u001b[?u\",\"response\":\"\\u001b[?25u\",\"error\":null},{\"query\":\"\\u001b[c\",\"response\":\"\\u001b[?62;52;c\",\"error\":null}]}",
+    "extensions.osc5-special-color.callLog": "{\"calls\":[{\"args\":[],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":0,\"path\":\"context.getUnhandledSequences\",\"timing\":{\"settledAtMs\":1798661605369,\"settledPerformanceMs\":12993.693501,\"startedAtMs\":1798661605369,\"startedPerformanceMs\":12993.556651},\"value\":{\"entries\":[],\"kind\":\"array\",\"values\":[]}},{\"args\":[\"\\u001b]5;0;?\\u0007\",{\"flags\":\"i\",\"kind\":\"regexp\",\"value\":\"\\\\x1b\\\\]5;0;rgb:[0-9a-f]{1,4}\\\\/[0-9a-f]{1,4}\\\\/[0-9a-f]{1,4}(?:\\\\x07|\\\\x1b\\\\\\\\)\"}],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":1,\"path\":\"context.queryWithSentinelOutcome\",\"timing\":{\"settledAtMs\":1798661605592,\"settledPerformanceMs\":13216.092845,\"startedAtMs\":1798661605369,\"startedPerformanceMs\":12993.720954},\"value\":{\"entries\":[[\"match\",null],[\"raw\",\"\\u001b[?62;52;c\"],[\"rawBase64\",\"G1s/NjI7NTI7Yw==\"],[\"reason\",\"sentinel\"],[\"sentinel\",{\"entries\":[[\"atMs\",222],[\"graceMs\",250]],\"kind\":\"object\"}]],\"kind\":\"object\"}},{\"args\":[],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":2,\"path\":\"context.getUnhandledSequences\",\"timing\":{\"settledAtMs\":1798661605593,\"settledPerformanceMs\":13217.321541,\"startedAtMs\":1798661605592,\"startedPerformanceMs\":13217.004689},\"value\":{\"entries\":[],\"kind\":\"array\",\"values\":[{\"entries\":[[\"code\",\"5\"],[\"kind\",\"osc\"]],\"kind\":\"object\"},{\"entries\":[[\"code\",\"105\"],[\"kind\",\"osc\"]],\"kind\":\"object\"}]}},{\"args\":[\"\\u001b]2;terminfo-unhandled-report-control\\u0007\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":3,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661605593,\"settledPerformanceMs\":13217.380353,\"startedAtMs\":1798661605593,\"startedPerformanceMs\":13217.349605},\"value\":{\"kind\":\"undefined\"}},{\"args\":[],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":4,\"path\":\"context.getUnhandledSequences\",\"timing\":{\"settledAtMs\":1798661605713,\"settledPerformanceMs\":13337.453835,\"startedAtMs\":1798661605593,\"startedPerformanceMs\":13217.382618},\"value\":{\"entries\":[],\"kind\":\"array\",\"values\":[{\"entries\":[[\"code\",\"5\"],[\"kind\",\"osc\"]],\"kind\":\"object\"},{\"entries\":[[\"code\",\"105\"],[\"kind\",\"osc\"]],\"kind\":\"object\"}]}},{\"args\":[],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":5,\"path\":\"context.getTitle\",\"timing\":{\"settledAtMs\":1798661605713,\"settledPerformanceMs\":13337.607868,\"startedAtMs\":1798661605713,\"startedPerformanceMs\":13337.559637},\"value\":\"terminfo-unhandled-report-control\"},{\"args\":[],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":6,\"path\":\"context.getUnhandledSequences\",\"timing\":{\"settledAtMs\":1798661605713,\"settledPerformanceMs\":13337.879605,\"startedAtMs\":1798661605713,\"startedPerformanceMs\":13337.824681},\"value\":{\"entries\":[],\"kind\":\"array\",\"values\":[{\"entries\":[[\"code\",\"5\"],[\"kind\",\"osc\"]],\"kind\":\"object\"},{\"entries\":[[\"code\",\"105\"],[\"kind\",\"osc\"]],\"kind\":\"object\"}]}},{\"args\":[\"\\u001b]1234567;control\\u0007\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":7,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661605713,\"settledPerformanceMs\":13337.920112,\"startedAtMs\":1798661605713,\"startedPerformanceMs\":13337.895525},\"value\":{\"kind\":\"undefined\"}},{\"args\":[],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":8,\"path\":\"context.getUnhandledSequences\",\"timing\":{\"settledAtMs\":1798661605818,\"settledPerformanceMs\":13442.714207,\"startedAtMs\":1798661605713,\"startedPerformanceMs\":13337.921234},\"value\":{\"entries\":[],\"kind\":\"array\",\"values\":[{\"entries\":[[\"code\",\"5\"],[\"kind\",\"osc\"]],\"kind\":\"object\"},{\"entries\":[[\"code\",\"105\"],[\"kind\",\"osc\"]],\"kind\":\"object\"},{\"entries\":[[\"code\",\"1234567\"],[\"kind\",\"osc\"]],\"kind\":\"object\"}]}}],\"format\":\"viprobe.call-log\",\"root\":{\"entries\":[[\"backendName\",\"kitty\"],[\"capabilities\",{\"kind\":\"accessor\"}],[\"cols\",80],[\"encodeKey\",{\"kind\":\"function\"}],[\"encodeMouse\",{\"kind\":\"function\"}],[\"encodePaste\",{\"kind\":\"function\"}],[\"feed\",{\"kind\":\"function\"}],[\"feedCapture\",{\"kind\":\"function\"}],[\"getCell\",{\"kind\":\"function\"}],[\"getCellImageCount\",{\"kind\":\"undefined\"}],[\"getCellSemanticType\",{\"kind\":\"undefined\"}],[\"getClipboardState\",{\"kind\":\"function\"}],[\"getCursor\",{\"kind\":\"function\"}],[\"getCwd\",{\"kind\":\"function\"}],[\"getDefaultColors\",{\"kind\":\"undefined\"}],[\"getHyperlinkAt\",{\"kind\":\"function\"}],[\"getIconLabel\",{\"kind\":\"function\"}],[\"getMode\",{\"kind\":\"function\"}],[\"getMouseShape\",{\"kind\":\"undefined\"}],[\"getNotifications\",{\"kind\":\"function\"}],[\"getOsc777Payloads\",{\"kind\":\"function\"}],[\"getProgress\",{\"kind\":\"function\"}],[\"getReflowState\",{\"kind\":\"undefined\"}],[\"getScrollback\",{\"kind\":\"function\"}],[\"getSemanticMarks\",{\"kind\":\"function\"}],[\"getSixelImages\",{\"kind\":\"undefined\"}],[\"getText\",{\"kind\":\"function\"}],[\"getTitle\",{\"kind\":\"function\"}],[\"getToasts\",{\"kind\":\"undefined\"}],[\"getUnhandledSequences\",{\"kind\":\"function\"}],[\"kind\",\"live\"],[\"locale\",{\"kind\":\"function\"}],[\"nativeCellKeys\",{\"kind\":\"undefined\"}],[\"queryWithSentinelOutcome\",{\"kind\":\"function\"}],[\"randomUUID\",{\"kind\":\"function\"}],[\"reset\",{\"kind\":\"function\"}],[\"resize\",{\"kind\":\"function\"}],[\"runtimeIdentity\",{\"entries\":[[\"adapterSources\",{\"entries\":[],\"kind\":\"array\",\"values\":[{\"entries\":[[\"blobOid\",\"3f207f911646613cdc3d8b04f155f0686a96a077\"],[\"path\",\"packages/kitty/src/index.ts\"]],\"kind\":\"object\"},{\"entries\":[[\"blobOid\",\"43e56f69e3f103a1860be89c11d9608b082906cf\"],[\"path\",\"packages/kitty/src/backend.ts\"]],\"kind\":\"object\"},{\"entries\":[[\"blobOid\",\"9d01171cda9fab58b1b823bb63dc91a827deb8b1\"],[\"path\",\"packages/kitty/src/diagnostics.ts\"]],\"kind\":\"object\"},{\"entries\":[[\"blobOid\",\"e618273129ddf3ab94df514d661ff0832b7b7690\"],[\"path\",\"packages/kitty/build/bridge.py\"]],\"kind\":\"object\"},{\"entries\":[[\"blobOid\",\"f58c0e943ad60daf20d54360184e039e16ff3826\"],[\"path\",\"packages/kitty/build/layout.c\"]],\"kind\":\"object\"},{\"entries\":[[\"blobOid\",\"fa207e9738a883bcbaa8933cfcdcd8d8417efa4c\"],[\"path\",\"packages/kitty/build/native-mode-layout.json\"]],\"kind\":\"object\"},{\"entries\":[[\"blobOid\",\"879e8c8d67f03be52055baa9eb7204d3eaf820e8\"],[\"path\",\"packages/kitty/build/native-mode-layout.receipt.json\"]],\"kind\":\"object\"}]}],[\"adapterVersion\",\"0.15.5\"],[\"engineVersion\",\"0.51.1\"],[\"kind\",\"native\"],[\"loadedBinary\",{\"entries\":[[\"path\",\"/nix/store/qs0x6c64x54qlj4wsdz4v44jb4hrps9g-kitty-official-binary-0.51.1/bin/kitty\"],[\"sha256\",\"8fc6912dda2982021a4ab0281b4404dbd51534e546b0bab00cb4c0d2f3b1501a\"]],\"kind\":\"object\"}],[\"provenance\",{\"entries\":[[\"buildHash\",\"b94adcab288c8a2120ff61f40243992a1e05ae3a8e5703efa1137b99892a8302\"],[\"lockSha256\",\"8c3ef6ca08b2671fcc537a422c4f85a77a8b7fe7cbdcbdca6c8d8926aa49825a\"],[\"sha256\",\"8fc6912dda2982021a4ab0281b4404dbd51534e546b0bab00cb4c0d2f3b1501a\"],[\"sourceCommit\",\"1dadc7931b7ccfa1b05d2fbe044e1c094e766862\"],[\"toolchain\",\"Nix /nix/store/qs0x6c64x54qlj4wsdz4v44jb4hrps9g-kitty-official-binary-0.51.1; narHash sha256-N3Z2AbbE9GbOZ+vbG5GiBeLdv8gzYA+Xaeno9BSn2F4=; source archive /nix/store/fbfd4860f1g4ifspw3bpdwjhd2qih828-kitty-0.51.1-x86_64.txz sha256 d309be978f017dbdcccae175d281092fefe7c8bc64478fa620581604ab0b53c0; kitty +runpy\"]],\"kind\":\"object\"}],[\"termlessRevision\",\"867f0663cfdc3705be05cd3158d9e023e6407c42\"]],\"kind\":\"object\"}],[\"scrollViewport\",{\"kind\":\"function\"}]],\"kind\":\"object\"},\"version\":1}",
+    "collector.hostRecipes.extensions.osc5-special-color": "{\"runId\":\"abdeae35-8794-4e3f-96d6-e1b60cc63e91\",\"captures\":[{\"query\":\"\\u001b]5;0;?\\u0007\",\"response\":\"\",\"error\":null},{\"query\":\"\\u001b[c\",\"response\":\"\\u001b[?62;52;c\",\"error\":null}],\"causes\":[]}",
+    "extensions.osc5-special-color": "{\"evidence\":{\"sequence\":\"\\u001b]5;0;?\\u0007\",\"body\":\"{\\\"raw\\\":\\\"\\\\u001b[?62;52;c\\\"}\"},\"unhandled\":{\"control\":\"\\u001b]2;terminfo-unhandled-report-control\\u0007\",\"target\":[{\"kind\":\"osc\",\"code\":\"5\"},{\"kind\":\"osc\",\"code\":\"105\"}],\"added\":[{\"code\":\"5\",\"kind\":\"osc\"},{\"code\":\"105\",\"kind\":\"osc\"}],\"unknown\":{\"code\":\"1234567\",\"kind\":\"osc\"}}}",
+    "collector.queryCaptures.extensions.osc5-special-color": "{\"queries\":[{\"sequence\":\"\\u001b]5;0;?\\u0007\",\"reason\":\"sentinel\",\"matched\":false,\"empty\":true}],\"captures\":[{\"query\":\"\\u001b]5;0;?\\u0007\",\"response\":\"\",\"error\":null},{\"query\":\"\\u001b[c\",\"response\":\"\\u001b[?62;52;c\",\"error\":null}]}",
+    "modes.alt-scroll-1007.callLog": "{\"calls\":[{\"args\":[\"\\u001b[?1007h\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":0,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661606506,\"settledPerformanceMs\":14130.198516,\"startedAtMs\":1798661606506,\"startedPerformanceMs\":14130.164912},\"value\":{\"kind\":\"undefined\"}},{\"args\":[\"altScroll\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":1,\"path\":\"context.getMode\",\"timing\":{\"settledAtMs\":1798661606630,\"settledPerformanceMs\":14255.018023,\"startedAtMs\":1798661606506,\"startedPerformanceMs\":14130.203926},\"value\":null},{\"args\":[\"\\u001b[?1007$p\",{\"flags\":\"\",\"kind\":\"regexp\",\"value\":\"\\\\x1b\\\\[\\\\?1007;([0-4])\\\\$y\"}],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":2,\"path\":\"context.queryWithSentinelOutcome\",\"timing\":{\"settledAtMs\":1798661606881,\"settledPerformanceMs\":14505.536521,\"startedAtMs\":1798661606631,\"startedPerformanceMs\":14255.313676},\"value\":{\"entries\":[[\"match\",{\"entries\":[],\"kind\":\"array\",\"values\":[\"\\u001b[?1007;0$y\",\"0\"]}],[\"raw\",\"\\u001b[?1007;0$y\\u001b[?62;52;c\"],[\"rawBase64\",\"G1s/MTAwNzswJHkbWz82Mjs1Mjtj\"],[\"reason\",\"reply\"]],\"kind\":\"object\"}},{\"args\":[\"\\u001b[?1007l\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":3,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661606881,\"settledPerformanceMs\":14505.682739,\"startedAtMs\":1798661606881,\"startedPerformanceMs\":14505.64649},\"value\":{\"kind\":\"undefined\"}},{\"args\":[\"altScroll\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":4,\"path\":\"context.getMode\",\"timing\":{\"settledAtMs\":1798661607020,\"settledPerformanceMs\":14644.066331,\"startedAtMs\":1798661606881,\"startedPerformanceMs\":14505.688039},\"value\":null},{\"args\":[\"\\u001b[?1007$p\",{\"flags\":\"\",\"kind\":\"regexp\",\"value\":\"\\\\x1b\\\\[\\\\?1007;([0-4])\\\\$y\"}],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":5,\"path\":\"context.queryWithSentinelOutcome\",\"timing\":{\"settledAtMs\":1798661607348,\"settledPerformanceMs\":14972.22208,\"startedAtMs\":1798661607020,\"startedPerformanceMs\":14644.1184},\"value\":{\"entries\":[[\"match\",{\"entries\":[],\"kind\":\"array\",\"values\":[\"\\u001b[?1007;0$y\",\"0\"]}],[\"raw\",\"\\u001b[?1007;0$y\\u001b[?62;52;c\"],[\"rawBase64\",\"G1s/MTAwNzswJHkbWz82Mjs1Mjtj\"],[\"reason\",\"reply\"]],\"kind\":\"object\"}},{\"args\":[],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":6,\"path\":\"context.capabilities#get\",\"timing\":{\"settledAtMs\":1798661607348,\"settledPerformanceMs\":14972.896522,\"startedAtMs\":1798661607348,\"startedPerformanceMs\":14972.55909},\"value\":{\"entries\":[[\"extensions\",{\"kind\":\"set\",\"values\":[\"key-encoding\",\"mouse-encoding\",\"adapter-sources\",\"paste-encoding\",\"warnings\",\"hyperlinks\",\"semantic-command-end\",\"semantic-marks\",\"osc-metadata\"]}],[\"kittyGraphics\",true],[\"kittyKeyboard\",true],[\"name\",\"kitty\"],[\"osc8Hyperlinks\",true],[\"reflow\",true],[\"semanticPrompts\",false],[\"sixel\",false],[\"truecolor\",true],[\"unicode\",\"15.1\"],[\"version\",\"0.51.1\"]],\"kind\":\"object\"}},{\"args\":[\"mouse-encoding\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":7,\"path\":\"context.capabilities#get#6.result.extensions.has\",\"timing\":{\"settledAtMs\":1798661607348,\"settledPerformanceMs\":14972.950475,\"startedAtMs\":1798661607348,\"startedPerformanceMs\":14972.941498},\"value\":true},{\"args\":[\"\\u001b[HM\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":8,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661607348,\"settledPerformanceMs\":14972.983027,\"startedAtMs\":1798661607348,\"startedPerformanceMs\":14972.962157},\"value\":{\"kind\":\"undefined\"}},{\"args\":[],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":9,\"path\":\"context.getScrollback\",\"timing\":{\"settledAtMs\":1798661607534,\"settledPerformanceMs\":15158.353042,\"startedAtMs\":1798661607349,\"startedPerformanceMs\":14973.064552},\"value\":{\"entries\":[[\"screenLines\",24],[\"screenRows\",24],[\"totalLines\",24],[\"totalRows\",24],[\"viewportOffset\",0],[\"viewportTop\",0]],\"kind\":\"object\"}},{\"args\":[0,0],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":10,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661607534,\"settledPerformanceMs\":15158.727885,\"startedAtMs\":1798661607534,\"startedPerformanceMs\":15158.391936},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"M\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",null],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",null],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[\"\\u001b[?1049h\\u001b[?1007l\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":11,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661607534,\"settledPerformanceMs\":15158.812946,\"startedAtMs\":1798661607534,\"startedPerformanceMs\":15158.774203},\"value\":{\"kind\":\"undefined\"}},{\"args\":[],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":12,\"path\":\"context.getScrollback\",\"timing\":{\"settledAtMs\":1798661607693,\"settledPerformanceMs\":15317.542941,\"startedAtMs\":1798661607534,\"startedPerformanceMs\":15158.827184},\"value\":{\"entries\":[[\"screenLines\",24],[\"screenRows\",24],[\"totalLines\",24],[\"totalRows\",24],[\"viewportOffset\",0],[\"viewportTop\",0]],\"kind\":\"object\"}},{\"args\":[0,0],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":13,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661607693,\"settledPerformanceMs\":15317.676465,\"startedAtMs\":1798661607693,\"startedPerformanceMs\":15317.572667},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",null],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",null],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[\"\\u001b[HA\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":14,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661607693,\"settledPerformanceMs\":15317.728003,\"startedAtMs\":1798661607693,\"startedPerformanceMs\":15317.701342},\"value\":{\"kind\":\"undefined\"}},{\"args\":[],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":15,\"path\":\"context.getScrollback\",\"timing\":{\"settledAtMs\":1798661607845,\"settledPerformanceMs\":15469.433208,\"startedAtMs\":1798661607693,\"startedPerformanceMs\":15317.741859},\"value\":{\"entries\":[[\"screenLines\",24],[\"screenRows\",24],[\"totalLines\",24],[\"totalRows\",24],[\"viewportOffset\",0],[\"viewportTop\",0]],\"kind\":\"object\"}},{\"args\":[0,0],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":16,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661607845,\"settledPerformanceMs\":15469.58151,\"startedAtMs\":1798661607845,\"startedPerformanceMs\":15469.479887},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"A\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",null],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",null],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[\"\\u001b[?1000h\\u001b[?1006h\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":17,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661607845,\"settledPerformanceMs\":15469.642296,\"startedAtMs\":1798661607845,\"startedPerformanceMs\":15469.615134},\"value\":{\"kind\":\"undefined\"}},{\"args\":[{\"entries\":[[\"action\",\"press\"],[\"button\",\"wheelUp\"],[\"x\",4],[\"y\",2]],\"kind\":\"object\"}],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":18,\"path\":\"context.encodeMouse\",\"timing\":{\"settledAtMs\":1798661607988,\"settledPerformanceMs\":15612.89108,\"startedAtMs\":1798661607845,\"startedPerformanceMs\":15469.722859},\"value\":{\"kind\":\"bytes\",\"value\":\"G1s8NjQ7NTszTQ==\"}},{\"args\":[\"\\u001b[?1000l\\u001b[?1006l\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":19,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661607988,\"settledPerformanceMs\":15613.011269,\"startedAtMs\":1798661607988,\"startedPerformanceMs\":15612.976062},\"value\":{\"kind\":\"undefined\"}},{\"args\":[{\"entries\":[[\"action\",\"press\"],[\"button\",\"wheelUp\"],[\"x\",4],[\"y\",2]],\"kind\":\"object\"}],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":20,\"path\":\"context.encodeMouse\",\"timing\":{\"settledAtMs\":1798661608150,\"settledPerformanceMs\":15774.064641,\"startedAtMs\":1798661607988,\"startedPerformanceMs\":15613.019454},\"value\":null},{\"args\":[\"\\u001b[?1007h\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":21,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661608151,\"settledPerformanceMs\":15775.603157,\"startedAtMs\":1798661608150,\"startedPerformanceMs\":15774.105128},\"value\":{\"kind\":\"undefined\"}},{\"args\":[{\"entries\":[[\"action\",\"press\"],[\"button\",\"wheelUp\"],[\"x\",4],[\"y\",2]],\"kind\":\"object\"}],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":22,\"path\":\"context.encodeMouse\",\"timing\":{\"settledAtMs\":1798661608288,\"settledPerformanceMs\":15912.743545,\"startedAtMs\":1798661608151,\"startedPerformanceMs\":15775.618306},\"value\":null},{\"args\":[\"\\u001b[?1007l\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":23,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661608288,\"settledPerformanceMs\":15912.840499,\"startedAtMs\":1798661608288,\"startedPerformanceMs\":15912.784483},\"value\":{\"kind\":\"undefined\"}},{\"args\":[{\"entries\":[[\"action\",\"press\"],[\"button\",\"wheelUp\"],[\"x\",4],[\"y\",2]],\"kind\":\"object\"}],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":24,\"path\":\"context.encodeMouse\",\"timing\":{\"settledAtMs\":1798661608417,\"settledPerformanceMs\":16042.057369,\"startedAtMs\":1798661608288,\"startedPerformanceMs\":15912.845369},\"value\":null},{\"args\":[\"\\u001b[?1000l\\u001b[?1006l\\u001b[?1007l\\u001b[?1049l\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":25,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661608418,\"settledPerformanceMs\":16042.170274,\"startedAtMs\":1798661608418,\"startedPerformanceMs\":16042.111502},\"value\":{\"kind\":\"undefined\"}},{\"args\":[],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":26,\"path\":\"context.getScrollback\",\"timing\":{\"settledAtMs\":1798661608537,\"settledPerformanceMs\":16161.41536,\"startedAtMs\":1798661608418,\"startedPerformanceMs\":16042.202045},\"value\":{\"entries\":[[\"screenLines\",24],[\"screenRows\",24],[\"totalLines\",24],[\"totalRows\",24],[\"viewportOffset\",0],[\"viewportTop\",0]],\"kind\":\"object\"}},{\"args\":[0,0],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":27,\"path\":\"context.getCell\",\"timing\":{\"settledAtMs\":1798661608537,\"settledPerformanceMs\":16161.511704,\"startedAtMs\":1798661608537,\"startedPerformanceMs\":16161.449525},\"value\":{\"entries\":[[\"bg\",null],[\"blink\",false],[\"bold\",false],[\"char\",\"M\"],[\"continuation\",false],[\"dim\",false],[\"fg\",null],[\"hidden\",null],[\"hyperlink\",null],[\"inverse\",false],[\"italic\",false],[\"overline\",null],[\"strikethrough\",false],[\"underline\",false],[\"underlineColor\",null],[\"wide\",false]],\"kind\":\"object\"}},{\"args\":[],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":28,\"path\":\"context.getUnhandledSequences\",\"timing\":{\"settledAtMs\":1798661608537,\"settledPerformanceMs\":16161.87795,\"startedAtMs\":1798661608537,\"startedPerformanceMs\":16161.847823},\"value\":{\"entries\":[],\"kind\":\"array\",\"values\":[]}},{\"args\":[\"\\u001b[?7l\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":29,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661608537,\"settledPerformanceMs\":16161.906554,\"startedAtMs\":1798661608537,\"startedPerformanceMs\":16161.887819},\"value\":{\"kind\":\"undefined\"}},{\"args\":[],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":30,\"path\":\"context.getUnhandledSequences\",\"timing\":{\"settledAtMs\":1798661608686,\"settledPerformanceMs\":16310.895404,\"startedAtMs\":1798661608537,\"startedPerformanceMs\":16161.907396},\"value\":{\"entries\":[],\"kind\":\"array\",\"values\":[]}},{\"args\":[\"autoWrap\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":31,\"path\":\"context.getMode\",\"timing\":{\"settledAtMs\":1798661608687,\"settledPerformanceMs\":16311.148135,\"startedAtMs\":1798661608687,\"startedPerformanceMs\":16311.112337},\"value\":null},{\"args\":[\"\\u001b[?7h\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":32,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661608687,\"settledPerformanceMs\":16311.184594,\"startedAtMs\":1798661608687,\"startedPerformanceMs\":16311.153415},\"value\":{\"kind\":\"undefined\"}},{\"args\":[\"\\u001b[?1007l\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":33,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661608687,\"settledPerformanceMs\":16311.202248,\"startedAtMs\":1798661608687,\"startedPerformanceMs\":16311.196256},\"value\":{\"kind\":\"undefined\"}}],\"format\":\"viprobe.call-log\",\"root\":{\"entries\":[[\"backendName\",\"kitty\"],[\"capabilities\",{\"kind\":\"accessor\"}],[\"cols\",80],[\"encodeKey\",{\"kind\":\"function\"}],[\"encodeMouse\",{\"kind\":\"function\"}],[\"encodePaste\",{\"kind\":\"function\"}],[\"feed\",{\"kind\":\"function\"}],[\"feedCapture\",{\"kind\":\"function\"}],[\"getCell\",{\"kind\":\"function\"}],[\"getCellImageCount\",{\"kind\":\"undefined\"}],[\"getCellSemanticType\",{\"kind\":\"undefined\"}],[\"getClipboardState\",{\"kind\":\"function\"}],[\"getCursor\",{\"kind\":\"function\"}],[\"getCwd\",{\"kind\":\"function\"}],[\"getDefaultColors\",{\"kind\":\"undefined\"}],[\"getHyperlinkAt\",{\"kind\":\"function\"}],[\"getIconLabel\",{\"kind\":\"function\"}],[\"getMode\",{\"kind\":\"function\"}],[\"getMouseShape\",{\"kind\":\"undefined\"}],[\"getNotifications\",{\"kind\":\"function\"}],[\"getOsc777Payloads\",{\"kind\":\"function\"}],[\"getProgress\",{\"kind\":\"function\"}],[\"getReflowState\",{\"kind\":\"undefined\"}],[\"getScrollback\",{\"kind\":\"function\"}],[\"getSemanticMarks\",{\"kind\":\"function\"}],[\"getSixelImages\",{\"kind\":\"undefined\"}],[\"getText\",{\"kind\":\"function\"}],[\"getTitle\",{\"kind\":\"function\"}],[\"getToasts\",{\"kind\":\"undefined\"}],[\"getUnhandledSequences\",{\"kind\":\"function\"}],[\"kind\",\"live\"],[\"locale\",{\"kind\":\"function\"}],[\"nativeCellKeys\",{\"kind\":\"undefined\"}],[\"queryWithSentinelOutcome\",{\"kind\":\"function\"}],[\"randomUUID\",{\"kind\":\"function\"}],[\"reset\",{\"kind\":\"function\"}],[\"resize\",{\"kind\":\"function\"}],[\"runtimeIdentity\",{\"entries\":[[\"adapterSources\",{\"entries\":[],\"kind\":\"array\",\"values\":[{\"entries\":[[\"blobOid\",\"3f207f911646613cdc3d8b04f155f0686a96a077\"],[\"path\",\"packages/kitty/src/index.ts\"]],\"kind\":\"object\"},{\"entries\":[[\"blobOid\",\"43e56f69e3f103a1860be89c11d9608b082906cf\"],[\"path\",\"packages/kitty/src/backend.ts\"]],\"kind\":\"object\"},{\"entries\":[[\"blobOid\",\"9d01171cda9fab58b1b823bb63dc91a827deb8b1\"],[\"path\",\"packages/kitty/src/diagnostics.ts\"]],\"kind\":\"object\"},{\"entries\":[[\"blobOid\",\"e618273129ddf3ab94df514d661ff0832b7b7690\"],[\"path\",\"packages/kitty/build/bridge.py\"]],\"kind\":\"object\"},{\"entries\":[[\"blobOid\",\"f58c0e943ad60daf20d54360184e039e16ff3826\"],[\"path\",\"packages/kitty/build/layout.c\"]],\"kind\":\"object\"},{\"entries\":[[\"blobOid\",\"fa207e9738a883bcbaa8933cfcdcd8d8417efa4c\"],[\"path\",\"packages/kitty/build/native-mode-layout.json\"]],\"kind\":\"object\"},{\"entries\":[[\"blobOid\",\"879e8c8d67f03be52055baa9eb7204d3eaf820e8\"],[\"path\",\"packages/kitty/build/native-mode-layout.receipt.json\"]],\"kind\":\"object\"}]}],[\"adapterVersion\",\"0.15.5\"],[\"engineVersion\",\"0.51.1\"],[\"kind\",\"native\"],[\"loadedBinary\",{\"entries\":[[\"path\",\"/nix/store/qs0x6c64x54qlj4wsdz4v44jb4hrps9g-kitty-official-binary-0.51.1/bin/kitty\"],[\"sha256\",\"8fc6912dda2982021a4ab0281b4404dbd51534e546b0bab00cb4c0d2f3b1501a\"]],\"kind\":\"object\"}],[\"provenance\",{\"entries\":[[\"buildHash\",\"b94adcab288c8a2120ff61f40243992a1e05ae3a8e5703efa1137b99892a8302\"],[\"lockSha256\",\"8c3ef6ca08b2671fcc537a422c4f85a77a8b7fe7cbdcbdca6c8d8926aa49825a\"],[\"sha256\",\"8fc6912dda2982021a4ab0281b4404dbd51534e546b0bab00cb4c0d2f3b1501a\"],[\"sourceCommit\",\"1dadc7931b7ccfa1b05d2fbe044e1c094e766862\"],[\"toolchain\",\"Nix /nix/store/qs0x6c64x54qlj4wsdz4v44jb4hrps9g-kitty-official-binary-0.51.1; narHash sha256-N3Z2AbbE9GbOZ+vbG5GiBeLdv8gzYA+Xaeno9BSn2F4=; source archive /nix/store/fbfd4860f1g4ifspw3bpdwjhd2qih828-kitty-0.51.1-x86_64.txz sha256 d309be978f017dbdcccae175d281092fefe7c8bc64478fa620581604ab0b53c0; kitty +runpy\"]],\"kind\":\"object\"}],[\"termlessRevision\",\"867f0663cfdc3705be05cd3158d9e023e6407c42\"]],\"kind\":\"object\"}],[\"scrollViewport\",{\"kind\":\"function\"}]],\"kind\":\"object\"},\"version\":1}",
+    "collector.hostRecipes.modes.alt-scroll-1007": "{\"runId\":\"abdeae35-8794-4e3f-96d6-e1b60cc63e91\",\"captures\":[{\"query\":\"\\u001b[?1007$p\",\"response\":\"\\u001b[?1007;0$y\",\"error\":null},{\"query\":\"\\u001b[c\",\"response\":\"\\u001b[?62;52;c\",\"error\":null},{\"query\":\"\\u001b[?1007$p\",\"response\":\"\\u001b[?1007;0$y\",\"error\":null},{\"query\":\"\\u001b[c\",\"response\":\"\\u001b[?62;52;c\",\"error\":null}],\"causes\":[]}",
+    "modes.alt-scroll-1007": "{\"main\":\"M\",\"entered\":\"\",\"alternate\":\"A\",\"control\":\"\\u001b[<64;5;3M\",\"reset\":null,\"set\":null,\"again\":null,\"restored\":\"M\",\"mode\":\"{\\\"setReply\\\":\\\"\\\\u001b[?1007;0$y\\\\u001b[?62;52;c\\\",\\\"resetReply\\\":\\\"\\\\u001b[?1007;0$y\\\\u001b[?62;52;c\\\",\\\"setMode\\\":null,\\\"resetMode\\\":null}\"}",
+    "collector.queryCaptures.modes.alt-scroll-1007": "{\"queries\":[{\"sequence\":\"\\u001b[?1007$p\",\"reason\":\"reply\",\"matched\":true,\"empty\":false},{\"sequence\":\"\\u001b[?1007$p\",\"reason\":\"reply\",\"matched\":true,\"empty\":false}],\"captures\":[{\"query\":\"\\u001b[?1007$p\",\"response\":\"\\u001b[?1007;0$y\",\"error\":null},{\"query\":\"\\u001b[c\",\"response\":\"\\u001b[?62;52;c\",\"error\":null},{\"query\":\"\\u001b[?1007$p\",\"response\":\"\\u001b[?1007;0$y\",\"error\":null},{\"query\":\"\\u001b[c\",\"response\":\"\\u001b[?62;52;c\",\"error\":null}]}",
+    "input.csi-u.callLog": "{\"calls\":[{\"args\":[{\"entries\":[[\"key\",\"a\"]],\"kind\":\"object\"}],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":0,\"path\":\"context.encodeKey\",\"timing\":{\"settledAtMs\":1798661609562,\"settledPerformanceMs\":17186.588026,\"startedAtMs\":1798661609362,\"startedPerformanceMs\":16986.177228},\"value\":{\"kind\":\"bytes\",\"value\":\"YQ==\"}},{\"args\":[{\"entries\":[[\"ctrl\",true],[\"key\",\"i\"]],\"kind\":\"object\"}],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":1,\"path\":\"context.encodeKey\",\"timing\":{\"settledAtMs\":1798661609726,\"settledPerformanceMs\":17350.29724,\"startedAtMs\":1798661609562,\"startedPerformanceMs\":17186.629736},\"value\":{\"kind\":\"bytes\",\"value\":\"CQ==\"}},{\"args\":[\"\\u001b[>1u\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":2,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661609726,\"settledPerformanceMs\":17350.463806,\"startedAtMs\":1798661609726,\"startedPerformanceMs\":17350.420554},\"value\":{\"kind\":\"undefined\"}},{\"args\":[{\"entries\":[[\"ctrl\",true],[\"key\",\"i\"]],\"kind\":\"object\"}],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":3,\"path\":\"context.encodeKey\",\"timing\":{\"settledAtMs\":1798661609864,\"settledPerformanceMs\":17488.547958,\"startedAtMs\":1798661609726,\"startedPerformanceMs\":17350.467373},\"value\":{\"kind\":\"bytes\",\"value\":\"G1sxMDU7NXU=\"}},{\"args\":[\"\\u001b[<u\"],\"asynchronous\":false,\"callbacks\":[],\"finished\":true,\"id\":4,\"path\":\"context.feed\",\"timing\":{\"settledAtMs\":1798661609864,\"settledPerformanceMs\":17488.626458,\"startedAtMs\":1798661609864,\"startedPerformanceMs\":17488.60668},\"value\":{\"kind\":\"undefined\"}}],\"format\":\"viprobe.call-log\",\"root\":{\"entries\":[[\"backendName\",\"kitty\"],[\"capabilities\",{\"kind\":\"accessor\"}],[\"cols\",80],[\"encodeKey\",{\"kind\":\"function\"}],[\"encodeMouse\",{\"kind\":\"function\"}],[\"encodePaste\",{\"kind\":\"function\"}],[\"feed\",{\"kind\":\"function\"}],[\"feedCapture\",{\"kind\":\"function\"}],[\"getCell\",{\"kind\":\"function\"}],[\"getCellImageCount\",{\"kind\":\"undefined\"}],[\"getCellSemanticType\",{\"kind\":\"undefined\"}],[\"getClipboardState\",{\"kind\":\"function\"}],[\"getCursor\",{\"kind\":\"function\"}],[\"getCwd\",{\"kind\":\"function\"}],[\"getDefaultColors\",{\"kind\":\"undefined\"}],[\"getHyperlinkAt\",{\"kind\":\"function\"}],[\"getIconLabel\",{\"kind\":\"function\"}],[\"getMode\",{\"kind\":\"function\"}],[\"getMouseShape\",{\"kind\":\"undefined\"}],[\"getNotifications\",{\"kind\":\"function\"}],[\"getOsc777Payloads\",{\"kind\":\"function\"}],[\"getProgress\",{\"kind\":\"function\"}],[\"getReflowState\",{\"kind\":\"undefined\"}],[\"getScrollback\",{\"kind\":\"function\"}],[\"getSemanticMarks\",{\"kind\":\"function\"}],[\"getSixelImages\",{\"kind\":\"undefined\"}],[\"getText\",{\"kind\":\"function\"}],[\"getTitle\",{\"kind\":\"function\"}],[\"getToasts\",{\"kind\":\"undefined\"}],[\"getUnhandledSequences\",{\"kind\":\"function\"}],[\"kind\",\"live\"],[\"locale\",{\"kind\":\"function\"}],[\"nativeCellKeys\",{\"kind\":\"undefined\"}],[\"queryWithSentinelOutcome\",{\"kind\":\"function\"}],[\"randomUUID\",{\"kind\":\"function\"}],[\"reset\",{\"kind\":\"function\"}],[\"resize\",{\"kind\":\"function\"}],[\"runtimeIdentity\",{\"entries\":[[\"adapterSources\",{\"entries\":[],\"kind\":\"array\",\"values\":[{\"entries\":[[\"blobOid\",\"3f207f911646613cdc3d8b04f155f0686a96a077\"],[\"path\",\"packages/kitty/src/index.ts\"]],\"kind\":\"object\"},{\"entries\":[[\"blobOid\",\"43e56f69e3f103a1860be89c11d9608b082906cf\"],[\"path\",\"packages/kitty/src/backend.ts\"]],\"kind\":\"object\"},{\"entries\":[[\"blobOid\",\"9d01171cda9fab58b1b823bb63dc91a827deb8b1\"],[\"path\",\"packages/kitty/src/diagnostics.ts\"]],\"kind\":\"object\"},{\"entries\":[[\"blobOid\",\"e618273129ddf3ab94df514d661ff0832b7b7690\"],[\"path\",\"packages/kitty/build/bridge.py\"]],\"kind\":\"object\"},{\"entries\":[[\"blobOid\",\"f58c0e943ad60daf20d54360184e039e16ff3826\"],[\"path\",\"packages/kitty/build/layout.c\"]],\"kind\":\"object\"},{\"entries\":[[\"blobOid\",\"fa207e9738a883bcbaa8933cfcdcd8d8417efa4c\"],[\"path\",\"packages/kitty/build/native-mode-layout.json\"]],\"kind\":\"object\"},{\"entries\":[[\"blobOid\",\"879e8c8d67f03be52055baa9eb7204d3eaf820e8\"],[\"path\",\"packages/kitty/build/native-mode-layout.receipt.json\"]],\"kind\":\"object\"}]}],[\"adapterVersion\",\"0.15.5\"],[\"engineVersion\",\"0.51.1\"],[\"kind\",\"native\"],[\"loadedBinary\",{\"entries\":[[\"path\",\"/nix/store/qs0x6c64x54qlj4wsdz4v44jb4hrps9g-kitty-official-binary-0.51.1/bin/kitty\"],[\"sha256\",\"8fc6912dda2982021a4ab0281b4404dbd51534e546b0bab00cb4c0d2f3b1501a\"]],\"kind\":\"object\"}],[\"provenance\",{\"entries\":[[\"buildHash\",\"b94adcab288c8a2120ff61f40243992a1e05ae3a8e5703efa1137b99892a8302\"],[\"lockSha256\",\"8c3ef6ca08b2671fcc537a422c4f85a77a8b7fe7cbdcbdca6c8d8926aa49825a\"],[\"sha256\",\"8fc6912dda2982021a4ab0281b4404dbd51534e546b0bab00cb4c0d2f3b1501a\"],[\"sourceCommit\",\"1dadc7931b7ccfa1b05d2fbe044e1c094e766862\"],[\"toolchain\",\"Nix /nix/store/qs0x6c64x54qlj4wsdz4v44jb4hrps9g-kitty-official-binary-0.51.1; narHash sha256-N3Z2AbbE9GbOZ+vbG5GiBeLdv8gzYA+Xaeno9BSn2F4=; source archive /nix/store/fbfd4860f1g4ifspw3bpdwjhd2qih828-kitty-0.51.1-x86_64.txz sha256 d309be978f017dbdcccae175d281092fefe7c8bc64478fa620581604ab0b53c0; kitty +runpy\"]],\"kind\":\"object\"}],[\"termlessRevision\",\"867f0663cfdc3705be05cd3158d9e023e6407c42\"]],\"kind\":\"object\"}],[\"scrollViewport\",{\"kind\":\"function\"}]],\"kind\":\"object\"},\"version\":1}",
+    "collector.hostRecipes.input.csi-u": "{\"runId\":\"abdeae35-8794-4e3f-96d6-e1b60cc63e91\",\"captures\":[],\"causes\":[]}",
+    "input.csi-u": "{\"key\":\"ctrl+i\",\"control\":\"a\",\"command\":\"Kitty's\",\"report\":\"\\u001b[105;5u\"}",
+    "collector.queryCaptures.input.csi-u": "{\"queries\":[],\"captures\":[]}",
+    "collector.replyControl": "{\"answered\":true,\"captures\":[{\"query\":\"\\u001b[3;7H\\u001b[6n\",\"response\":\"\\u001b[3;7R\",\"error\":null}]}"
+  },
+  "assertions": [
+    {
+      "featureId": "extensions.kitty-keyboard",
+      "assertionType": "input_bytes",
+      "kind": "positive",
+      "expected": "ctrl+i sends CSI 105;5u under flags 1",
+      "observed": "{\"flags\":1,\"flagsReply\":\"\\u001b[?1u\\u001b[?62;52;c\",\"key\":\"ctrl+i\",\"control\":\"a\",\"press\":\"\\u001b[105;5u\",\"report\":\"\\u001b[105;5u\"}",
+      "action": "kitty-keyboard:ctrl+i",
+      "rawReplyRef": "extensions.kitty-keyboard"
+    },
+    {
+      "featureId": "extensions.kitty-keyboard.disambiguate",
+      "assertionType": "input_bytes",
+      "kind": "positive",
+      "expected": "ctrl+i sends CSI 105;5u under flags 1",
+      "observed": "{\"flags\":1,\"flagsReply\":\"\\u001b[?1u\\u001b[?62;52;c\",\"key\":\"ctrl+i\",\"control\":\"a\",\"press\":\"\\u001b[105;5u\",\"report\":\"\\u001b[105;5u\"}",
+      "action": "kitty-keyboard:ctrl+i",
+      "rawReplyRef": "extensions.kitty-keyboard.disambiguate"
+    },
+    {
+      "featureId": "extensions.kitty-keyboard.report-events",
+      "assertionType": "input_bytes",
+      "kind": "positive",
+      "expected": "ctrl+i sends CSI 105;5u followed by its release, CSI 105;1:3u or CSI 105;5:3u under flags 3",
+      "observed": "{\"flags\":3,\"flagsReply\":\"\\u001b[?3u\\u001b[?62;52;c\",\"key\":\"ctrl+i\",\"control\":\"a\",\"press\":\"\\u001b[105;5u\",\"release\":\"\\u001b[105;5:3u\",\"report\":\"\\u001b[105;5u\\u001b[105;5:3u\"}",
+      "action": "kitty-keyboard:ctrl+i",
+      "rawReplyRef": "extensions.kitty-keyboard.report-events"
+    },
+    {
+      "featureId": "extensions.kitty-keyboard.report-alternate",
+      "assertionType": "input_bytes",
+      "kind": "positive",
+      "expected": "ctrl+shift+d sends CSI 100:68;6u under flags 5",
+      "observed": "{\"flags\":5,\"flagsReply\":\"\\u001b[?5u\\u001b[?62;52;c\",\"key\":\"ctrl+shift+d\",\"control\":\"a\",\"press\":\"\\u001b[100:68;6u\",\"report\":\"\\u001b[100:68;6u\"}",
+      "action": "kitty-keyboard:ctrl+shift+d",
+      "rawReplyRef": "extensions.kitty-keyboard.report-alternate"
+    },
+    {
+      "featureId": "extensions.kitty-keyboard.report-all-keys",
+      "assertionType": "input_bytes",
+      "kind": "positive",
+      "expected": "a sends CSI 97u or CSI 97;1u under flags 9",
+      "observed": "{\"flags\":9,\"flagsReply\":\"\\u001b[?9u\\u001b[?62;52;c\",\"key\":\"a\",\"control\":\"a\",\"press\":\"\\u001b[97u\",\"report\":\"\\u001b[97u\"}",
+      "action": "kitty-keyboard:a",
+      "rawReplyRef": "extensions.kitty-keyboard.report-all-keys"
+    },
+    {
+      "featureId": "extensions.kitty-keyboard.report-text",
+      "assertionType": "input_bytes",
+      "kind": "positive",
+      "expected": "a sends CSI 97;;97u or CSI 97;1;97u under flags 25",
+      "observed": "{\"flags\":25,\"flagsReply\":\"\\u001b[?25u\\u001b[?62;52;c\",\"key\":\"a\",\"control\":\"a\",\"press\":\"\\u001b[97;;97u\",\"report\":\"\\u001b[97;;97u\"}",
+      "action": "kitty-keyboard:a",
+      "rawReplyRef": "extensions.kitty-keyboard.report-text"
+    },
+    {
+      "featureId": "extensions.osc5-special-color",
+      "assertionType": "buffer_state",
+      "kind": "negative",
+      "expected": "OSC 5, OSC 105: the library's own report carries this exact code, with both same-run controls qualified",
+      "observed": "{\"evidence\":{\"sequence\":\"\\u001b]5;0;?\\u0007\",\"body\":\"{\\\"raw\\\":\\\"\\\\u001b[?62;52;c\\\"}\"},\"unhandled\":{\"control\":\"\\u001b]2;terminfo-unhandled-report-control\\u0007\",\"target\":[{\"kind\":\"osc\",\"code\":\"5\"},{\"kind\":\"osc\",\"code\":\"105\"}],\"added\":[{\"code\":\"5\",\"kind\":\"osc\"},{\"code\":\"105\",\"kind\":\"osc\"}],\"unknown\":{\"code\":\"1234567\",\"kind\":\"osc\"}}}",
+      "rawReplyRef": "extensions.osc5-special-color",
+      "decidingCalls": {
+        "sent": 1,
+        "read": 2
+      }
+    },
+    {
+      "featureId": "input.csi-u",
+      "assertionType": "input_bytes",
+      "kind": "positive",
+      "expected": "The library encodes Ctrl+I as CSI 105;5u",
+      "observed": "{\"key\":\"ctrl+i\",\"control\":\"a\",\"command\":\"Kitty's\",\"report\":\"\\u001b[105;5u\"}",
+      "action": "csi-u:ctrl+i",
+      "rawReplyRef": "input.csi-u"
+    }
+  ],
+  "screenshotRefs": [],
+  "runtimeIdentity": {
+    "kind": "native",
+    "engineVersion": "0.51.1",
+    "adapterVersion": "0.15.5",
+    "termlessRevision": "867f0663cfdc3705be05cd3158d9e023e6407c42",
+    "loadedBinary": {
+      "path": "/nix/store/qs0x6c64x54qlj4wsdz4v44jb4hrps9g-kitty-official-binary-0.51.1/bin/kitty",
+      "sha256": "8fc6912dda2982021a4ab0281b4404dbd51534e546b0bab00cb4c0d2f3b1501a"
+    },
+    "provenance": {
+      "sha256": "8fc6912dda2982021a4ab0281b4404dbd51534e546b0bab00cb4c0d2f3b1501a",
+      "sourceCommit": "1dadc7931b7ccfa1b05d2fbe044e1c094e766862",
+      "buildHash": "b94adcab288c8a2120ff61f40243992a1e05ae3a8e5703efa1137b99892a8302",
+      "toolchain": "Nix /nix/store/qs0x6c64x54qlj4wsdz4v44jb4hrps9g-kitty-official-binary-0.51.1; narHash sha256-N3Z2AbbE9GbOZ+vbG5GiBeLdv8gzYA+Xaeno9BSn2F4=; source archive /nix/store/fbfd4860f1g4ifspw3bpdwjhd2qih828-kitty-0.51.1-x86_64.txz sha256 d309be978f017dbdcccae175d281092fefe7c8bc64478fa620581604ab0b53c0; kitty +runpy",
+      "lockSha256": "8c3ef6ca08b2671fcc537a422c4f85a77a8b7fe7cbdcbdca6c8d8926aa49825a"
+    },
+    "adapterSources": [
+      {
+        "path": "packages/kitty/src/index.ts",
+        "blobOid": "3f207f911646613cdc3d8b04f155f0686a96a077"
+      },
+      {
+        "path": "packages/kitty/src/backend.ts",
+        "blobOid": "43e56f69e3f103a1860be89c11d9608b082906cf"
+      },
+      {
+        "path": "packages/kitty/src/diagnostics.ts",
+        "blobOid": "9d01171cda9fab58b1b823bb63dc91a827deb8b1"
+      },
+      {
+        "path": "packages/kitty/build/bridge.py",
+        "blobOid": "e618273129ddf3ab94df514d661ff0832b7b7690"
+      },
+      {
+        "path": "packages/kitty/build/layout.c",
+        "blobOid": "f58c0e943ad60daf20d54360184e039e16ff3826"
+      },
+      {
+        "path": "packages/kitty/build/native-mode-layout.json",
+        "blobOid": "fa207e9738a883bcbaa8933cfcdcd8d8417efa4c"
+      },
+      {
+        "path": "packages/kitty/build/native-mode-layout.receipt.json",
+        "blobOid": "879e8c8d67f03be52055baa9eb7204d3eaf820e8"
+      }
+    ]
+  },
+  "subject": {
+    "kind": "lib",
+    "id": "kitty",
+    "version": "0.51.1",
+    "os": "linux",
+    "osVersion": "7.0.0-48-generic",
+    "outerTerminal": null,
+    "mux": null,
+    "config": "80x24 default Termless backend",
+    "permissions": null
+  },
+  "identity": "unverified",
+  "measuredAt": "2026-12-30T20:13:29.869Z",
+  "origin": {
+    "kind": "collector"
+  }
+}
