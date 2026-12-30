@@ -3598,8 +3598,8 @@ async function colorSchemeAbsence(ctx: TermProbeSource, ps: 0, state: object): P
 const COLOR_SCHEME_REPORT_MS = 2000
 
 /**
- * Mode 2031 on its effect (#34529): the desktop switches between light and dark, once with the mode off and twice with
- * it on. Yes needs both reports with the right value and none while the mode was off. No needs a terminal that sees each
+ * Mode 2031 on its effect (#34529): the desktop switches between light and dark, twice with the mode on, and once
+ * before and once after that with it off. Yes needs both reports with the right value and none while the mode was off. No needs a terminal that sees each
  * switch, by its own answer to `CSI ? 996 n`, and still reports nothing. Everything else stays open.
  */
 async function colorSchemeSwitch(
@@ -3614,23 +3614,24 @@ async function colorSchemeSwitch(
     const answer = await ctx.queryWithSentinelOutcome(COLOR_SCHEME_QUERY, COLOR_SCHEME_REPLY)
     return { scheme, expected: scheme === "dark" ? "1" : "2", report: report.raw, answer: value(answer.raw) }
   }
-  const seen = { ...state, off: await turn("dark"), on: [] as Awaited<ReturnType<typeof turn>>[] }
+  const off = await turn("dark")
+  const on: Awaited<ReturnType<typeof turn>>[] = []
   try {
     ctx.write("\x1b[?2031h")
-    seen.on.push(await turn("light"), await turn("dark"))
+    on.push(await turn("light"), await turn("dark"))
   } finally {
     ctx.write("\x1b[?2031l")
-    await switchTo("light")
   }
+  const seen = { ...state, off, on, offAgain: await turn("light") }
   const response = JSON.stringify(seen)
-  const quietOff = seen.off.report === ""
+  const quietOff = seen.off.report === "" && seen.offAgain.report === ""
   const reported = seen.on.every((step) => value(step.report) === step.expected)
-  const noticed = [seen.off, ...seen.on].every((step) => step.answer === step.expected)
+  const noticed = [seen.off, ...seen.on, seen.offAgain].every((step) => step.answer === step.expected)
   const silent = seen.on.every((step) => step.report === "")
   if (!quietOff || !(reported || (silent && noticed))) {
     return notTestedResult(
       !quietOff
-        ? "The terminal sent something at a light or dark switch before mode 2031 was on"
+        ? "The terminal sent something at a light or dark switch while mode 2031 was off"
         : silent
           ? "No report after a light or dark switch, and the terminal's own answer doesn't show that it saw the switch"
           : "The reports after a light or dark switch don't match the switches",

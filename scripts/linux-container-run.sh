@@ -1521,6 +1521,21 @@ if [[ "${1:-}" == "--inside" ]]; then
     grep -q 'uint32 2' /out/portal-setting.txt || {
       echo "The desktop portal does not say light at the start" >&2; cat /out/portal-setting.txt >&2; exit 2;
     }
+    # Kitty reports whether its own background is dark, and that follows the desktop only once its user has saved a dark
+    # and a light theme (https://sw.kovidgoyal.net/kitty/kittens/themes/, "Change color themes automatically"). It
+    # ignores both files under --config NONE, so this run starts it on a config folder of its own with an empty config.
+    if [[ "$target_id" == kitty ]]; then
+      [[ "${target_launch_args[0]} ${target_launch_args[1]}" == "--config NONE" && ! -e "$HOME/.config/kitty" ]] || {
+        echo "Kitty's config folder is not this run's own" >&2; exit 2;
+      }
+      mkdir -p "$HOME/.config/kitty"
+      : > "$HOME/.config/kitty/kitty.conf"
+      printf 'background #000000\nforeground #dddddd\n' > "$HOME/.config/kitty/dark-theme.auto.conf"
+      printf 'background #ffffff\nforeground #000000\n' > "$HOME/.config/kitty/light-theme.auto.conf"
+      cp "$HOME/.config/kitty/"*-theme.auto.conf /out/
+      target_launch_args=("${target_launch_args[@]:2}")
+      target_render_pin=dark-and-light-theme-files
+    fi
   fi
 
   # xterm's default paste (Shift+Insert) reads X11 PRIMARY, not CLIPBOARD (#32164, @cto a4ec8fe2), so an
