@@ -34,6 +34,7 @@ export interface User32Symbols {
   ClientToScreen: User32Symbol
   GetCursorPos: User32Symbol
   GetSystemMetrics: User32Symbol
+  SystemParametersInfoW: User32Symbol
   SendInput: User32Symbol
   SendMessageTimeoutW: User32HandleSymbol
   VkKeyScanW: User32Symbol
@@ -80,6 +81,9 @@ export const GUITHREADINFO_FOCUS_OFFSET = 16
 
 const INPUT_MOUSE = 0
 const INPUT_KEYBOARD = 1
+const SPI_GETCLIENTAREAANIMATION = 0x1042
+const SPI_SETCLIENTAREAANIMATION = 0x1043
+const SPIF_SENDCHANGE = 0x02
 const SM_XVIRTUALSCREEN = 76
 const SM_YVIRTUALSCREEN = 77
 const SM_CXVIRTUALSCREEN = 78
@@ -147,6 +151,8 @@ export function user32Declaration(types: {
     ClientToScreen: { args: [types.u64, types.ptr], returns: types.i32 },
     GetCursorPos: { args: [types.ptr], returns: types.i32 },
     GetSystemMetrics: { args: [types.i32], returns: types.i32 },
+    // uiAction UINT, uiParam UINT, pvParam PVOID, fWinIni UINT -> BOOL.
+    SystemParametersInfoW: { args: [types.u32, types.u32, types.ptr, types.u32], returns: types.i32 },
     // cInputs UINT, pInputs LPINPUT, cbSize int -> the count inserted (UINT).
     SendInput: { args: [types.u32, types.ptr, types.i32], returns: types.u32 },
     SendMessageTimeoutW: {
@@ -404,6 +410,20 @@ export function loadWin32InputOs(): Win32InputOs {
         ptr(result),
       )
       if (delivered === 0n) throw new Error(`WM_VSCROLL ${wParam} failed or timed out`)
+    },
+    animationEffects() {
+      const on = new Uint8Array(4)
+      if (user32.SystemParametersInfoW(num(SPI_GETCLIENTAREAANIMATION), num(0), ptr(on), num(0)) === 0) {
+        throw new Error(`reading Windows' animation effects failed (GetLastError ${kernel32.GetLastError()})`)
+      }
+      return new DataView(on.buffer).getInt32(0, true) !== 0
+    },
+    turnOnAnimationEffects() {
+      // For this action pvParam is the value itself, not an address. The notice makes the console read it again.
+      const on = 1 as never
+      if (user32.SystemParametersInfoW(num(SPI_SETCLIENTAREAANIMATION), num(0), on, num(SPIF_SENDCHANGE)) === 0) {
+        throw new Error(`switching on Windows' animation effects failed (GetLastError ${kernel32.GetLastError()})`)
+      }
     },
     openWindow() {
       // Named, so that both texts stay in memory until the call is over.

@@ -82,6 +82,10 @@ export interface Win32InputOs {
   resizeWindow?(hwnd: bigint, width: number, height: number): void
   /** A small window of this process's own, for the moment the console must not have the focus. */
   openWindow?(): { readonly hwnd: bigint; close(): void }
+  /** Windows' "Animation effects" switch. The classic console blinks text only while it is on. */
+  animationEffects?(): boolean
+  /** Switch them on for this Windows session and tell every window. Not kept in the user's profile. */
+  turnOnAnimationEffects?(): void
 }
 
 /** One UIA reading of the run's TermControl. */
