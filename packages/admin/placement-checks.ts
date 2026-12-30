@@ -14,13 +14,13 @@
  */
 import { spawnSync } from "node:child_process"
 import { writeFileSync } from "node:fs"
-import { isAbsolute, join, relative, resolve } from "node:path"
+import { basename, isAbsolute, join, relative, resolve } from "node:path"
 import type { ProbeSuiteManifest } from "@terminfo/probe-defs"
 import type { LoadedRun } from "@terminfo/run-parser"
 import { DECIDED_STATUSES } from "../../docs/data/app-cells.ts"
 import { compatibilitySubjects, loadCurrentResults } from "../../docs/data/current-results.ts"
-import { cellEntryHashes, suiteEntryHashes } from "../../docs/data/legacy-entry-hashes.ts"
-import { loadProjectionInputs, projectSelectedResults } from "../../docs/data/selected-results.ts"
+import { cellEntryHashes, suiteEntryHashes, type RunEntryHashes } from "../../docs/data/legacy-entry-hashes.ts"
+import { loadProjectionInputs, projectSelectedResults, withPlacedRun } from "../../docs/data/selected-results.ts"
 import { derivedSuiteManifest } from "./versions.ts"
 import {
   CONTENT_DIR,
@@ -88,38 +88,56 @@ function served(
   return null
 }
 
-/** The served cells of the run's subject, before and after placing it, compared cell by cell. */
-export async function placementDowngrades(run: LoadedRun, contentDir: string = CONTENT_DIR): Promise<DowngradeReport> {
-  // An explicit empty working set is never served from loadCurrentResults' per-process cache: a process that places
-  // more than one run (terminfo-remeasure's default, then its supplements; #37256) reads the corpus as the previous
-  // placement left it, not as the first read found it.
-  //
-  // #39566: the two projections share ONE corpus read. Explicit working evidence bypasses the per-process cache, so
-  // the old pair parsed the whole corpus twice per placement (180 s and two full parses measured 2026-11-29); the
-  // projection itself is a pure function of the parsed runs, so the parse is paid once and the before projection is
-  // dropped and collected before the after projection is built.
+/** Compares runs with what the site serves today, and with each other: see downgradeCheck. */
+export interface DowngradeCheck {
+  /** The served cells of the run's subject, before and after placing it, compared cell by cell. */
+  report(run: LoadedRun): DowngradeReport
+  /** Every later report counts this run as placed. Nothing is written. */
+  accept(prepared: PreparedRun): void
+}
+
+/**
+ * Read the corpus once, for however many runs are placed together. Reading it and checking its artifacts took 164 of
+ * the 167 s one placement cost (2026-12-30, 460 runs); the projection takes about a second and is a pure function of
+ * what was read. An accepted run enters those inputs where a new read would find it, so each run is compared exactly as
+ * if the runs before it had been placed one by one.
+ */
+export async function downgradeCheck(contentDir: string = CONTENT_DIR): Promise<DowngradeCheck> {
+  // Never loadCurrentResults' per-process cache: a process that places again (terminfo-remeasure's supplements after
+  // its default, #37256) must see the corpus as the previous placement left it.
   const currentManifest = await derivedSuiteManifest()
-  const inputs = loadProjectionInputs(contentDir, currentManifest.probeHash, { currentManifest })
-  const before = served({ projection: projectSelectedResults(inputs, { workingRuns: [] }) }, contentDir, run)
-  collectGarbage()
-  // #48382: the first run of a suite is checked before its suite file is written, so its own hashes come along.
   const { probeHash, catalogEntrySha256 } = currentManifest
-  const own =
-    catalogEntrySha256 && run.suiteId === probeHash
-      ? [[run.runId, { suiteId: run.suiteId, catalogEntrySha256 }] as const]
-      : []
-  const entryHashes = cellEntryHashes(suiteEntryHashes(contentDir), new Map(own))
-  const after = served(
-    { projection: projectSelectedResults({ ...inputs, entryHashes }, { workingRuns: [run] }) },
-    contentDir,
-    run,
-  )
-  const reasons = new Map((run.results ?? []).map((row) => [row.featureId, row.reason]))
+  let inputs = loadProjectionInputs(contentDir, probeHash, { currentManifest })
+  const declared = suiteEntryHashes(contentDir)
+  // #48382: a suite's first runs are checked before its suite file is written, so their own hashes come along.
+  const own = (run: LoadedRun): [string, RunEntryHashes][] =>
+    catalogEntrySha256 && run.suiteId === probeHash ? [[run.runId, { suiteId: run.suiteId, catalogEntrySha256 }]] : []
+  const accepted = new Map<string, RunEntryHashes>()
+  const project = (run: LoadedRun, workingRuns: LoadedRun[]) => {
+    const entryHashes = cellEntryHashes(declared, new Map([...accepted, ...workingRuns.flatMap(own)]))
+    return served({ projection: projectSelectedResults({ ...inputs, entryHashes }, { workingRuns }) }, contentDir, run)
+  }
   return {
-    subject: `${run.subject.kind}:${run.subject.id}@${run.subject.os ?? "unknown"}`,
-    before: before?.key ?? null,
-    after: after?.key ?? null,
-    ...compareServedCells(before?.cells, after?.cells, (featureId) => reasons.get(featureId)),
+    report(run) {
+      const before = project(run, [])
+      collectGarbage()
+      const after = project(run, [run])
+      const reasons = new Map((run.results ?? []).map((row) => [row.featureId, row.reason]))
+      return {
+        subject: `${run.subject.kind}:${run.subject.id}@${run.subject.os ?? "unknown"}`,
+        before: before?.key ?? null,
+        after: after?.key ?? null,
+        ...compareServedCells(before?.cells, after?.cells, (featureId) => reasons.get(featureId)),
+      }
+    },
+    accept({ loaded, destination, artifacts }) {
+      const bytes = new Map(artifacts.map((artifact) => [basename(artifact.destination), artifact.bytes]))
+      const texts = citedArtifacts(loaded).flatMap(({ kind, ref, name }): [string, Uint8Array][] =>
+        kind === "text-snapshot" ? [[ref, bytes.get(name)!]] : [],
+      )
+      inputs = withPlacedRun(inputs, { ...loaded, path: destination }, currentManifest, new Map(texts))
+      for (const [runId, hashes] of own(loaded)) accepted.set(runId, hashes)
+    },
   }
 }
 
@@ -208,24 +226,100 @@ export interface CheckedPlacement {
   accepted: AcceptDowngrades | null
 }
 
-/** Every factual check, then the downgrade check, then the write. A refusal writes nothing. */
+export interface PlacementOptions {
+  /** By run source, as given: how many of its downgrades are accepted, and why. */
+  accept?: ReadonlyMap<string, AcceptDowngrades>
+  /** Place the other runs when one is refused. Without it one refusal writes nothing at all. */
+  skipRefused?: boolean
+}
+
+export interface PlacementBatch {
+  placements: CheckedPlacement[]
+  refused: { source: string; error: Error }[]
+}
+
+/** A refusal with its run in front, once: most checks name the run themselves. */
+export function refusalLine({ source, error }: PlacementBatch["refused"][number]): string {
+  return error.message.startsWith(source) ? error.message : `${source}: ${error.message}`
+}
+
+function refuseAll(sources: readonly string[], refused: PlacementBatch["refused"]): never {
+  const [first] = refused
+  if (sources.length === 1 && first) throw first.error
+  throw new Error(
+    `${refused.length} of ${sources.length} runs refused; nothing was written.\n\n${refused.map(refusalLine).join("\n\n")}\n\n` +
+      "To place the others: --skip-refused. To accept downgrades here: --accept-downgrades <run>=<count> for each run.",
+    { cause: first?.error },
+  )
+}
+
+/**
+ * Every factual check of every run, then the downgrade check of each, then the writes. A refusal writes nothing, unless
+ * `skipRefused` leaves the refused runs out by name.
+ */
+export async function placeCheckedRuns(
+  sources: readonly string[],
+  trustedSuite: ProbeSuiteManifest,
+  contentDir: string = CONTENT_DIR,
+  { accept, skipRefused = false }: PlacementOptions = {},
+): Promise<PlacementBatch> {
+  const refused: PlacementBatch["refused"] = []
+  const orRefuse = async <T>(source: string, step: () => T | Promise<T>): Promise<T | undefined> => {
+    try {
+      return await step()
+    } catch (error) {
+      refused.push({ source, error: error instanceof Error ? error : new Error(String(error)) })
+      return undefined
+    }
+  }
+  const prepared: PreparedRun[] = []
+  for (const source of sources) {
+    const run = await orRefuse(source, async () => {
+      const one = await prepareCollectedRun(source, trustedSuite, contentDir)
+      // The second would refuse to overwrite the first, after the first is written.
+      if (prepared.some(({ destination }) => destination === one.destination)) {
+        throw new Error(`run ${one.loaded.runId} is given twice`)
+      }
+      return one
+    })
+    if (run) prepared.push(run)
+  }
+  // Before the corpus is read: that takes minutes.
+  if (refused.length > 0 && (!skipRefused || prepared.length === 0)) refuseAll(sources, refused)
+  const check = await downgradeCheck(contentDir)
+  const ready: Omit<CheckedPlacement, "written">[] = []
+  for (const run of prepared) {
+    const accepted = accept?.get(run.source)
+    const report = await orRefuse(run.source, () => {
+      const found = check.report(run.loaded)
+      checkDowngrades(run.source, found, accepted)
+      return found
+    })
+    if (!report) continue
+    ready.push({ prepared: run, report, accepted: accepted ?? null })
+    if (run !== prepared.at(-1)) check.accept(run)
+  }
+  if (refused.length > 0 && (!skipRefused || ready.length === 0)) refuseAll(sources, refused)
+  return { placements: ready.map((one) => ({ ...one, written: writePreparedRun(one.prepared) })), refused }
+}
+
+/** The one-run case, which the collectors use. */
 export async function placeCheckedRun(
   source: string,
   trustedSuite: ProbeSuiteManifest,
   contentDir: string = CONTENT_DIR,
   accept?: AcceptDowngrades,
 ): Promise<CheckedPlacement> {
-  const prepared = await prepareCollectedRun(source, trustedSuite, contentDir)
-  const report = await placementDowngrades(prepared.loaded, contentDir)
-  checkDowngrades(source, report, accept)
-  return { prepared, written: writePreparedRun(prepared), report, accepted: accept ?? null }
+  const options = accept && { accept: new Map([[source, accept]]) }
+  return (await placeCheckedRuns([source], trustedSuite, contentDir, options)).placements[0]!
 }
 
-function git(repoRoot: string, args: readonly string[], env?: NodeJS.ProcessEnv) {
+function git(repoRoot: string, args: readonly string[], env?: NodeJS.ProcessEnv, input?: string) {
   const result = spawnSync("git", args, {
     cwd: repoRoot,
     encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,
+    ...(input !== undefined && { input }),
     ...(env && { env: { ...process.env, ...env } }),
   })
   if (result.error) throw new Error(`git ${args[0]} in ${repoRoot} failed to start`, { cause: result.error })
@@ -234,6 +328,16 @@ function git(repoRoot: string, args: readonly string[], env?: NodeJS.ProcessEnv)
     throw new Error(`git ${args[0]} in ${repoRoot} ${outcome}: ${result.stderr.trim()}`)
   }
   return result.stdout
+}
+
+/** A corpus write belongs on an authoring branch: never on the default one, never on a detached HEAD. */
+export function assertAuthoringBranch(repoRoot: string): void {
+  const branch = git(repoRoot, ["branch", "--show-current"]).trim()
+  if (branch === "") throw new Error(`Cannot write corpus: HEAD is detached in ${repoRoot}; use an authoring branch`)
+  const origin = git(repoRoot, ["for-each-ref", "--format=%(symref:short)", "refs/remotes/origin/HEAD"]).trim()
+  if (branch === "main" || `origin/${branch}` === origin) {
+    throw new Error(`Cannot write corpus: HEAD is the default branch (${branch}); use an authoring branch`)
+  }
 }
 
 function repoRelative(repoRoot: string, path: string): string {
@@ -287,32 +391,48 @@ export function checkCitedInIndex(
   )
 }
 
-/** The commit message placement writes; the record of an accepted downgrade lives in git, not beside the run. */
-export function placementCommitMessage(placement: Pick<CheckedPlacement, "prepared" | "report" | "accepted">): string {
-  const { subject, runId } = placement.prepared.loaded
-  const lines = [
-    `data(terminfo): place ${subject.id} ${subject.version} ${subject.os ?? "unknown"} run ${runId}`,
-    "",
-    `Placed by terminfo place. ${placement.report.downgrades.length} downgrade(s), ${placement.report.flips.length} ` +
-      `changed decided value(s); ${DOWNGRADE_DEFINITION}.`,
-  ]
-  if (placement.report.downgrades.length > 0) {
-    lines.push(
-      "",
-      "Downgraded cells:",
-      ...placement.report.downgrades.map((c) => `- ${changeLine(c).replace(" ", ": ")}`),
-    )
+/** The changed cells of one placement, then the record of its accepted downgrades. */
+function placementDetails({ report, accepted }: Pick<CheckedPlacement, "report" | "accepted">): string[] {
+  const lines: string[] = []
+  if (report.downgrades.length > 0) {
+    lines.push("", "Downgraded cells:", ...report.downgrades.map((c) => `- ${changeLine(c).replace(" ", ": ")}`))
   }
-  if (placement.report.flips.length > 0) {
+  if (report.flips.length > 0) {
     lines.push("", "Changed decided values (listed, not refused):")
-    lines.push(...placement.report.flips.map((c) => `- ${c.featureId}: ${c.was} -> ${c.now}`))
+    lines.push(...report.flips.map((c) => `- ${c.featureId}: ${c.was} -> ${c.now}`))
   }
-  if (placement.accepted !== null && placement.report.downgrades.length > 0) {
+  if (accepted !== null && report.downgrades.length > 0) {
     lines.push(
       "",
-      `Accepted-Downgrades: ${placement.accepted.count}`,
-      `Downgrade-Reason: ${placement.accepted.reason.replace(/\s+/g, " ").trim()}`,
+      `Accepted-Downgrades: ${accepted.count}`,
+      `Downgrade-Reason: ${accepted.reason.replace(/\s+/g, " ").trim()}`,
     )
+  }
+  return lines
+}
+
+/** The commit message placement writes; the record of an accepted downgrade lives in git, not beside the run. */
+export function placementCommitMessage(
+  ...placements: readonly Pick<CheckedPlacement, "prepared" | "report" | "accepted">[]
+): string {
+  const named = placements.map((placement) => {
+    const { subject, runId } = placement.prepared.loaded
+    return { ...placement, name: `${subject.id} ${subject.version} ${subject.os ?? "unknown"} run ${runId}` }
+  })
+  const counts = (of: readonly Pick<CheckedPlacement, "report">[]) => {
+    const total = (key: "downgrades" | "flips") => of.reduce((sum, { report }) => sum + report[key].length, 0)
+    return `${total("downgrades")} downgrade(s), ${total("flips")} changed decided value(s)`
+  }
+  const [only, ...others] = named
+  const single = only !== undefined && others.length === 0
+  const lines = [
+    `data(terminfo): place ${single ? only.name : `${named.length} runs`}`,
+    "",
+    `Placed by terminfo place. ${counts(named)}; ${DOWNGRADE_DEFINITION}.`,
+  ]
+  for (const one of named) {
+    if (!single) lines.push("", `${one.name}: ${counts([one])}`)
+    lines.push(...placementDetails(one))
   }
   return lines.join("\n") + "\n"
 }
@@ -324,12 +444,19 @@ export function placementCommitMessage(placement: Pick<CheckedPlacement, "prepar
  */
 export function stagePlacement(
   repoRoot: string,
-  placement: CheckedPlacement,
-): { messageFile: string; command: string } {
-  const staged = placement.written.paths.map((path) => repoRelative(repoRoot, path))
-  git(repoRoot, ["add", "--", ...staged])
-  checkCitedInIndex(repoRoot, placement.prepared.contentDir, placement.prepared.loaded, staged)
+  ...placements: readonly CheckedPlacement[]
+): { messageFile: string; command: string; staged: number } {
+  const written = placements.flatMap((placement) => placement.written.paths)
+  const staged = [...new Set(written)].map((path) => repoRelative(repoRoot, path))
+  // Over stdin: the artifacts of many runs don't fit one command line.
+  git(
+    repoRoot,
+    ["--literal-pathspecs", "add", "--pathspec-from-file=-", "--pathspec-file-nul"],
+    undefined,
+    staged.join("\0"),
+  )
+  for (const { prepared } of placements) checkCitedInIndex(repoRoot, prepared.contentDir, prepared.loaded, staged)
   const messageFile = resolve(repoRoot, git(repoRoot, ["rev-parse", "--git-path", "terminfo-place-message"]).trim())
-  writeFileSync(messageFile, placementCommitMessage(placement))
-  return { messageFile, command: `git -C ${repoRoot} commit -F ${messageFile}` }
+  writeFileSync(messageFile, placementCommitMessage(...placements))
+  return { messageFile, command: `git -C ${repoRoot} commit -F ${messageFile}`, staged: staged.length }
 }

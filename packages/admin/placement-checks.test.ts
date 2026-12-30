@@ -14,7 +14,9 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, expect, test } from "vitest"
 import type { LoadedRun } from "@terminfo/run-parser"
+import { handlePlace } from "./src/place.ts"
 import {
+  assertAuthoringBranch,
   checkCitedInIndex,
   checkDowngrades,
   compareServedCells,
@@ -228,6 +230,50 @@ test("the commit message records an accepted downgrade as trailers and lists eve
 
   const clean = placementCommitMessage(placementOf(report(0), null))
   expect(clean).not.toMatch(/Accepted-Downgrades|Downgrade-Reason|Downgraded cells/)
+})
+
+test("the commit message for several runs gives the totals, then each run with its own cells and trailers", () => {
+  const flip = { featureId: "sgr.bold", was: "supported", now: "unsupported" }
+  const other = placementOf(report(0, [flip]), null)
+  const { loaded } = other.prepared
+  other.prepared = {
+    ...other.prepared,
+    loaded: { ...loaded, runId: "ffff", subject: { ...loaded.subject, id: "kitty" } },
+  }
+  const message = placementCommitMessage(placementOf(report(2), { count: 2, reason: "suite rework" }), other)
+  expect(message.split("\n")[0]).toBe("data(terminfo): place 2 runs")
+  expect(message).toContain("Placed by terminfo place. 2 downgrade(s), 1 changed decided value(s); ")
+  const [, warp, kitty] = message.split(/^(?=\w+ v1 macos run )/m)
+  expect(warp).toMatch(/^warp v1 macos run e2e953e124e6648be106e4d898790d18: 2 downgrade\(s\), 0 changed/)
+  expect(warp).toContain("- feature.1: supported -> probe-invalid")
+  expect(warp).toContain("Accepted-Downgrades: 2\nDowngrade-Reason: suite rework")
+  expect(kitty).toMatch(/^kitty v1 macos run ffff: 0 downgrade\(s\), 1 changed/)
+  expect(kitty).toContain("- sgr.bold: supported -> unsupported")
+  expect(kitty).not.toContain("Accepted-Downgrades")
+})
+
+test.each([
+  [["3"], "with several runs, say which: <run>=<count>"],
+  [["/c.json=3"], "/c.json is not one of the runs"],
+  [["/a.json=3", "/a.json=2"], "names /a.json twice"],
+  [["/a.json=three"], "takes a whole number, not three"],
+  [undefined, "--reason is the reason for --accept-downgrades"],
+])("several runs refuse the accepted counts %j before any work: %s", async (acceptDowngrades, refusal) => {
+  await expect(handlePlace(["/a.json", "/b.json"], { acceptDowngrades, reason: "why" })).rejects.toThrow(refusal)
+})
+
+test("placing needs an authoring branch: not main, not the remote's default, not a detached HEAD", () => {
+  const repo = scratchRepo()
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, encoding: "utf8" })
+  git("checkout", "-q", "-b", "task/one")
+  expect(() => assertAuthoringBranch(repo)).not.toThrow()
+  git("update-ref", "refs/remotes/origin/task/one", "HEAD")
+  git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/task/one")
+  expect(() => assertAuthoringBranch(repo)).toThrow(/default branch \(task\/one\)/)
+  git("branch", "-M", "main")
+  expect(() => assertAuthoringBranch(repo)).toThrow(/default branch \(main\)/)
+  git("checkout", "-q", "--detach")
+  expect(() => assertAuthoringBranch(repo)).toThrow(/HEAD is detached/)
 })
 
 /** A scratch repository with one committed file and an unrelated change, as a seat's tree usually has. */

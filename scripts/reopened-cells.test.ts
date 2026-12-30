@@ -20,7 +20,7 @@ import { projectResults } from "../docs/data/selected-results.ts"
 import { publicResults } from "../docs/data/public-results.ts"
 import { cellEntryHashes, suiteEntryHashes } from "../docs/data/legacy-entry-hashes.ts"
 import { CONTENT_DIR, readStoredRunText } from "../packages/admin/corpus-placement.ts"
-import { placementDowngrades } from "../packages/admin/placement-checks.ts"
+import { downgradeCheck } from "../packages/admin/placement-checks.ts"
 import { readSuiteManifestFile } from "../packages/admin/suite-manifest.ts"
 import { UNANSWERED_QUERY } from "./stored-exchange.fixture.ts"
 
@@ -295,7 +295,7 @@ describe("a row withdraws only answers to the question it names (#44175)", () =>
     const { probeHash } = byId(NEW_RUN)
     derived.manifest = readSuiteManifestFile(join(CONTENT_DIR, "suites", `${probeHash}.json`), probeHash!)
     try {
-      const report = await placementDowngrades(byId(NEW_RUN), dir)
+      const report = (await downgradeCheck(dir)).report(byId(NEW_RUN))
       expect(report.after).toContain("zellij")
     } finally {
       derived.manifest = undefined

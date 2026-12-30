@@ -1,6 +1,6 @@
 /** Stored selection and projection for terminal observations. */
 import { existsSync, readFileSync } from "node:fs"
-import { isAbsolute, join, resolve } from "node:path"
+import { basename, dirname, isAbsolute, join, resolve } from "node:path"
 import type { AnalysisProgressReporter } from "./analysis-progress.ts"
 import {
   aggregateCurrentResults,
@@ -1903,6 +1903,61 @@ export interface ProjectionInputs {
   exclusions: ReturnType<typeof loadArchivedExclusions>
 }
 
+/** Whether loadStoredRuns reaches the stored run at `path` before the one at `other`: apps, multiplexers, libraries. */
+function isStoredBefore(path: string, other: string): boolean {
+  const rank = (one: string) => ["probes-apps", "probes-mux", "probes-libs"].indexOf(basename(dirname(one)))
+  return rank(path) !== rank(other) ? rank(path) < rank(other) : basename(path) < basename(other)
+}
+
+/** What a projection keeps of one placed run, read from the corpus or just checked for it. */
+function placedRun(
+  contentDir: string,
+  run: LoadedRun,
+  readRaw: () => RunTraceFacts,
+  suite: ProbeSuiteManifest | undefined,
+  ruleRevision: string,
+): ProjectionRun {
+  const check = currentIdentityRuleCheck(run)
+  // #34719: an unverified run records no identity claim, so there is none to refuse; verified and disputed runs print.
+  if ("refused" in check && run.identity !== "unverified") {
+    console.error(`${run.path}: current identity rule refused (${check.refused}); no trace claim`)
+  }
+  const selectionCoversSuite = selectionCoversCohort(
+    readCollectorSelection(run.rawReplies),
+    suite?.probes[run.subject.kind],
+  )
+  return {
+    ...compactRun(run, readRaw),
+    readArtifact: createArtifactReader(contentDir, run.path, "screenshot"),
+    readTextArtifact: createArtifactReader(contentDir, run.path, "text-snapshot"),
+    ...(selectionCoversSuite !== undefined && { selectionCoversSuite }),
+    traceMemo: {},
+    ...("matched" in check && {
+      identityRuleCheck: { checkedAt: "build" as const, ...check.matched, ruleRevision },
+    }),
+  }
+}
+
+/**
+ * The same inputs once `run` is placed at its own path: what a new corpus read would find, without paying for one.
+ * `textSnapshots` holds the verified text artifacts the run cites.
+ */
+export function withPlacedRun(
+  inputs: ProjectionInputs,
+  run: LoadedRun,
+  suite: ProbeSuiteManifest,
+  textSnapshots: ReadonlyMap<string, Uint8Array>,
+): ProjectionInputs {
+  if (inputs.runs.some(({ runId }) => runId === run.runId)) return inputs
+  const placed = placedRun(inputs.contentDir, run, () => run, suite, identityRuleRevision())
+  const after = inputs.runs.findIndex((other) => isStoredBefore(run.path, other.path))
+  return {
+    ...inputs,
+    runs: inputs.runs.toSpliced(after === -1 ? inputs.runs.length : after, 0, placed),
+    textSnapshots: new Map([...inputs.textSnapshots, ...textSnapshots]),
+  }
+}
+
 /**
  * Read the corpus and everything a projection derives from it, WITHOUT projecting. A caller that needs the same
  * evidence under two working-run sets (placement's before/after downgrade comparison, #39566) loads once and calls
@@ -1947,26 +2002,8 @@ export function loadProjectionInputs(
   const runs = loadStoredRuns(
     contentDir,
     catalog,
-    (run, readRaw, suites): ProjectionRun => {
-      const check = currentIdentityRuleCheck(run)
-      // #34719: an unverified run records no identity claim, so there is none to refuse; verified and disputed runs print.
-      if ("refused" in check && run.identity !== "unverified") {
-        console.error(`${run.path}: current identity rule refused (${check.refused}); no trace claim`)
-      }
-      const selection = readCollectorSelection(run.rawReplies)
-      const cohort = run.probeHash === null ? undefined : suites.get(run.probeHash)?.probes[run.subject.kind]
-      const selectionCoversSuite = selectionCoversCohort(selection, cohort)
-      return {
-        ...compactRun(run, readRaw),
-        readArtifact: createArtifactReader(contentDir, run.path, "screenshot"),
-        readTextArtifact: createArtifactReader(contentDir, run.path, "text-snapshot"),
-        ...(selectionCoversSuite !== undefined && { selectionCoversSuite }),
-        traceMemo: {},
-        ...("matched" in check && {
-          identityRuleCheck: { checkedAt: "build" as const, ...check.matched, ruleRevision },
-        }),
-      }
-    },
+    (run, readRaw, suites) =>
+      placedRun(contentDir, run, readRaw, run.probeHash === null ? undefined : suites.get(run.probeHash), ruleRevision),
     (loaded, total) => options.progress?.tick(loaded, total),
   )
   if (resolve(contentDir) === PUBLISHED_CONTENT_DIR) assertRecognizedNotTestedRuleLive(runs)

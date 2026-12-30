@@ -183,17 +183,19 @@ program
 program
   .command("place")
   .description(
-    "Place a retained collected run into this checkout's corpus, stage exactly what it wrote and print the commit command",
+    "Place retained collected runs into this checkout's corpus, stage exactly what they wrote and print the one commit command",
   )
-  .argument("<run>", "The retained run JSON, with its artifacts/ directory beside it")
+  .argument("<runs...>", "The retained run JSON files, each with its artifacts/ directory beside it")
   .option(
     "--accept-downgrades <count>",
-    "Place a run that turns this exact number of served decided cells undecided (the refusal prints the number)",
+    "Place a run that turns this exact number of served decided cells undecided (the refusal prints the number); with several runs <run>=<count>, once for each",
+    (value: string, previous: string[] = []) => [...previous, value],
   )
   .option("--reason <text>", "Why the downgrades are accepted; recorded in the commit message")
-  .action(async (run: string, opts: { acceptDowngrades?: string; reason?: string }) => {
+  .option("--skip-refused", "With several runs: place the others when one is refused, instead of none")
+  .action(async (runs: string[], opts: { acceptDowngrades?: string[]; reason?: string; skipRefused?: boolean }) => {
     const { handlePlace } = await import("./place.ts")
-    await handlePlace(run, opts)
+    await handlePlace(runs, opts)
   })
 
 // ── submit ──
