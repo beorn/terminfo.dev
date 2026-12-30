@@ -910,7 +910,7 @@ export async function installWindowsInput(options: WindowsInputInstallOptions): 
     }
     clickRefusal = undefined
     try {
-      const moves = await proveMove(proving, terminal, grid)
+      const moves = await proveMove(proving, terminal, grid, "conhost")
       moveRefusal = undefined
       return `clicks proved: ${clicks}; moves proved: ${moves}`
     } catch (error) {

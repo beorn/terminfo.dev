@@ -194,7 +194,18 @@ test.each([null, "zz", "noise", "z"])("the console requires its own raw z echo, 
   expect(posted.map((event) => event.kind)).toEqual(Array(echo === "z" ? 4 : 2).fill("key"))
 })
 
-test.each(["both", "click only", "wrong cell", "covered"])("console pointer proof: %s", async (outcome) => {
+const pointerOutcomes = [
+  "both",
+  "lowercase motion",
+  "release only",
+  "wrong return cell",
+  "motion while off",
+  "click only",
+  "wrong cell",
+  "covered",
+  "covered during move",
+]
+test.each(pointerOutcomes)("console pointer proof: %s", async (outcome) => {
   const { options, state, posted, lost } = consoleFixture()
   let point = { x: 0, y: 0 }
   const send = options.os.sendInput
@@ -221,15 +232,25 @@ test.each(["both", "click only", "wrong cell", "covered"])("console pointer proo
   expect(posted).toHaveLength(2)
   if (!prove) throw new Error("missing console proof")
   if (outcome === "covered") state.atPoint = 789n
+  let beforeMove: number | undefined
+  const final = outcome === "both" ? "M" : "m"
+  const move = outcome === "release only" ? 0 : 35
   const reports = [
     "\x1b[<0;51;19M\x1b[<0;51;19m",
     outcome === "wrong cell" ? "\x1b[<0;51;19M\x1b[<0;51;19m" : "\x1b[<0;25;8M\x1b[<0;25;8m",
     "a",
-    outcome === "click only" ? "a" : "\x1b[<35;25;8Ma",
+    outcome === "click only" ? "a" : `\x1b[<${move};25;8${final}a`,
+    outcome === "wrong return cell" ? "\x1b[<35;25;8ma" : `\x1b[<35;51;19${final}a`,
+    outcome === "motion while off" ? "\x1b[<35;25;8ma" : "a",
   ]
   const fact = prove(
     {
-      write: () => {},
+      write: (text) => {
+        if (outcome === "covered during move" && text.includes("?1003h")) {
+          beforeMove = posted.length
+          state.atPoint = 789n
+        }
+      },
       queryCursorPosition: async () => ({ row: 1, col: 1 }),
       readInjected: async (_pattern, _timeout, post) => {
         await post()
@@ -239,10 +260,11 @@ test.each(["both", "click only", "wrong cell", "covered"])("console pointer proo
     },
     { origin: { x: 0, y: 0 }, cell: { width: 8, height: 16 }, cols: 100, rows: 30 },
   )
-  if (outcome === "covered") {
+  if (outcome === "covered" || outcome === "covered during move") {
     await expect(fact).rejects.toThrow(/covers/)
     expect(lost.signal.aborted).toBe(true)
-    expect(posted).toHaveLength(2)
+    if (outcome === "covered during move") expect(beforeMove).toBeGreaterThan(2)
+    expect(posted).toHaveLength(beforeMove ?? 2)
     return
   }
   const proof = await fact
@@ -258,9 +280,15 @@ test.each(["both", "click only", "wrong cell", "covered"])("console pointer proo
   }
   expect(proof).toContain("clicks proved")
   await input.injectClick(4)
-  if (outcome === "click only") await expect(input.injectMove!(200, 100)).rejects.toThrow(/move/)
-  else await input.injectMove!(200, 100)
-  expect(posted).toHaveLength(count + (outcome === "both" ? 3 : 2))
+  const moves = outcome === "both" || outcome === "lowercase motion"
+  if (moves) {
+    expect(reports).toEqual([])
+    expect(proof).toContain("moves proved")
+    await input.injectMove!(200, 100)
+  } else {
+    await expect(input.injectMove!(200, 100)).rejects.toThrow(/move/)
+  }
+  expect(posted).toHaveLength(count + (moves ? 3 : 2))
 })
 
 test("Windows Terminal still uses keyboard focus on its UI Automation control and refuses pointers", async () => {
