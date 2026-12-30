@@ -2280,7 +2280,7 @@
       "graded": "supported",
       "reason": "VS Code’s terminal, xterm.js, always gives the same answer for the text style, also with bold on. Our test asked without setting a style first",
       "reopenedOn": "2026-12-30",
-      "ruling": "@cto, asked 2026-12-30 08:41 PST by @cpo/term (1b56a525-9ba9-46c6-8f36-edfe1de63af3), issue 34529",
+      "ruling": "@cto 2026-12-30 08:40 PST (228d4cd8-aa7a-40b7-8edb-96766c5c0dd3), issue 34529; requested by @cpo/term (1b56a525-9ba9-46c6-8f36-edfe1de63af3)",
       "evidence": "every stored run answers ESC P 1 $ r 0 m and names its engine: xterm.js(6.1.0-beta.304), xterm.js(6.1.0-beta.337); the same line stands in xterm.js 6.1.0-beta.337, InputHandler.ts 3531: \"FIXME: report real SGR settings instead of 0m\" (read by @dev/37, 33b56762)",
       "exit": {
         "kind": "remeasured",
@@ -2348,7 +2348,7 @@
       "graded": "supported",
       "reason": "Cursor’s terminal, xterm.js, always gives the same answer for the text style, also with bold on. Our test asked without setting a style first",
       "reopenedOn": "2026-12-30",
-      "ruling": "@cto, asked 2026-12-30 08:41 PST by @cpo/term (1b56a525-9ba9-46c6-8f36-edfe1de63af3), issue 34529",
+      "ruling": "@cto 2026-12-30 08:40 PST (228d4cd8-aa7a-40b7-8edb-96766c5c0dd3), issue 34529; requested by @cpo/term (1b56a525-9ba9-46c6-8f36-edfe1de63af3)",
       "evidence": "every stored run answers ESC P 1 $ r 0 m and names its engine: xterm.js(6.1.0-beta.304); the same line stands in xterm.js 6.1.0-beta.337, InputHandler.ts 3531: \"FIXME: report real SGR settings instead of 0m\" (read by @dev/37, 33b56762)",
       "exit": {
         "kind": "remeasured",
