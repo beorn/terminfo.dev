@@ -366,9 +366,12 @@ decides nothing. A step without its proof is PROBE TODO.
 
 A flags reply shows only that a terminal stored a Kitty keyboard setting. The six Kitty
 keyboard rows and `input.csi-u` therefore decide by a key. `keyUnderKittyFlags` presses a
-plain a as the control, pushes the row's flags, presses the one key in `KITTY_KEY_CHECKS`
-that shows that setting's effect, and reads its bytes: the changed form is Supported, the
-old form is Unsupported, and a key that never arrives is PROBE TODO. A row's changed form
+plain a as the control, then the one key that shows that setting's effect, once before the
+row's flags and once under them, and reads its bytes: the changed form only under the flags
+is Supported, the old form under them is Unsupported. The changed form both times, or a key
+that never arrives under the flags, is PROBE TODO. Flag 1 is shown with Escape, because
+Ghostty sends `CSI 105;5u` for Ctrl+I without any command; the other keys are in
+`KITTY_KEY_CHECKS`. A row's changed form
 covers every right way to send its key, not one terminal's way: a modifier field written
 out as 1, and a release that names whichever modifiers were still held. A run with no key
 route records PROBE TODO with the reason "The terminal stored the setting; no key was
@@ -378,7 +381,9 @@ release may produce zero bytes. A refusal to deliver it cannot establish a negat
 If the app must encode the key or copy the flags to a separate encoder, the library
 row is Untestable. A flag the terminal does not store stays Unsupported without a key.
 
-`input.csi-u` also asks xterm's own way (#45888, @cto 48e073eb): Kitty's flags push is
+`input.csi-u` presses Ctrl+I before any command. A terminal that already sends CSI u is
+Supported, and the result names no command. Otherwise it also asks xterm's own way (#45888,
+@cto 48e073eb): Kitty's flags push is
 sent first, and when it brings a form other than CSI u the probe sends `CSI > 4 ; 1 f`
 (XTFMTKEYS formatOtherKeys 1) with `CSI > 4 ; 2 m` (modifyOtherKeys 2) and presses Ctrl+I
 again. A key that does not arrive ends the row with no result, and xterm's commands are not

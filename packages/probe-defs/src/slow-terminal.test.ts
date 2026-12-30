@@ -87,6 +87,9 @@ function terminal(kind: Terminal) {
         injectMove: async () => {
           if (on("1003")) arrived += "\x1b[<35;40;12M"
         },
+        injectDrag: async () => {
+          if (on("1002")) arrived += "\x1b[<32;40;12M"
+        },
         injectKey: async (key: string) => {
           const bytes = key === "Up" ? up() : key
           if (kind.keyDelayMs === undefined) arrived += bytes
