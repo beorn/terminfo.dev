@@ -3143,6 +3143,12 @@ describe("private finite daemon startup", () => {
       { arm: "windowsHosted", app: "alacritty", route: "pixels", retained: true, pid: true },
       { arm: "windowsHosted", app: "alacritty", route: "pixels", retained: true, pid: false },
       { arm: "windowsHosted", app: "windows-terminal", route: "pixels", retained: true, pid: true },
+      { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true },
+      { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true, input: "covered" },
+      { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true, input: "detached" },
+      { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true, input: "vt-off" },
+      { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true, input: "clicks" },
+      { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true, input: "vt-drift" },
       { arm: "terminalApp", app: "terminal-app", route: "absent", retained: false, pid: true },
       { arm: "darwinHosted", app: "iterm2", route: "absent", retained: false, pid: true },
       { arm: "darwinHosted", app: "wezterm", route: "absent", retained: false, pid: true, input: "installed" },
@@ -3201,6 +3207,15 @@ describe("private finite daemon startup", () => {
       const route = process.env.FIXTURE_ROUTE
       const retained = process.env.FIXTURE_RETAINED === "yes"
       const inputMode = process.env.FIXTURE_INPUT === "installed" ? "installed" : "real"
+      const detached = process.env.FIXTURE_INPUT === "detached"
+      const covered = detached || process.env.FIXTURE_INPUT === "covered"
+      const vtOff = process.env.FIXTURE_INPUT === "vt-off"
+      const vtDrift = process.env.FIXTURE_INPUT === "vt-drift"
+      let driftPath
+      const consoleClicks = process.env.FIXTURE_INPUT === "clicks"
+      const consoleKeys = covered || vtOff || vtDrift || consoleClicks
+      let modeReads = 0
+      let stopConsole, stopDraft, stopPicture = false
       const routeOwnInput = process.env.FIXTURE_ROUTE_INPUT === "yes"
       const pageKeys = process.env.FIXTURE_ROUTE_INPUT === "own-keys"
       const { HOSTED_PAGE_ROUTES } = await import("@terminfo/probe-defs")
@@ -3216,7 +3231,12 @@ describe("private finite daemon startup", () => {
       let installCalls = 0, installRoute = "none", installWindow
       const provedOn = []
       let announced
-      const clicksArm = arm === "darwinHosted" && inputMode === "installed" && route === "pixels"
+      const clicksArm = consoleClicks || (arm === "darwinHosted" && inputMode === "installed" && route === "pixels")
+      const prove = async (terminal, grid) => {
+        assert.equal(typeof terminal.readInjected, "function")
+        provedOn.push(grid)
+        return "clicks proved: fixture"
+      }
       const pressed = []
       const fixtureInput = { mechanism: "CGEvent", injectKey: async (keysym) => { pressed.push(keysym); if (leakedKey) process.stdin.emit("data", Buffer.from(leakedKey)) }, injectClick: async () => {} }
       const hostedClipboard = { profile: "default", config: null, permissions: "fixture", summary: "{}", pasteboard: "darwin", pasteboardApp: app, assertOwned: async () => {} }
@@ -3254,6 +3274,7 @@ describe("private finite daemon startup", () => {
           // The factory seam delegates only a supplied production dependency; this mock cannot
           // manufacture the serve-to-capture bridge that the regression asserts.
           ...(arm === "process" && { readTitle: options.readDarwinTitle }),
+          ...(app === "conhost" && { consoleWindow: String(0x301cc), readTitle: options.windowsHosted.readConsoleCaption }),
           geometryAtGrant: { status: "measured", rows: 24, cols: 80 },
           readGeometry: async () => ({ status: "measured", rows: 24, cols: 80 }),
           ...(arm !== "terminalApp" && { hostedAppId: app }),
@@ -3311,11 +3332,7 @@ describe("private finite daemon startup", () => {
           // #30723: only GitHub's Mac is handed the way to open clicks, and gets the grid this run measured.
           assert.equal(typeof options.pointer, arm === "darwinHosted" ? "function" : "undefined")
           options.resized?.({ width: 77, height: 30 })
-          options.pointer?.(async (terminal, grid) => {
-            assert.equal(typeof terminal.readInjected, "function")
-            provedOn.push(grid)
-            return "clicks proved: fixture"
-          })
+          options.pointer?.(prove)
           return fixtureInput
         }
       }))
@@ -3344,6 +3361,28 @@ describe("private finite daemon startup", () => {
           }
         }
       }))
+      if (app === "conhost") {
+        mock.module("./packages/terminfo.dev/src/windows-console-ffi.ts", () => ({
+          readConsoleInputMode: () => {
+            assert.ok(consoleKeys, "check stdin only for selected console input")
+            modeReads++
+            return (vtOff || vtDrift && modeReads === 2) ? 8 : 520
+          },
+        }))
+        const windowsInput = await import("./packages/terminfo.dev/src/windows-input.ts")
+        mock.module("./packages/terminfo.dev/src/windows-input.ts", () => ({ ...windowsInput,
+          installWindowsInput: async options => {
+            assert.ok(consoleKeys, "input must be off by default")
+            assert.equal(options.pid, 7991, "the owner of the captured window can differ from the app PID")
+            assert.equal(options.consoleWindow.hwnd, 0x301ccn)
+            stopConsole = options.consoleWindow.lost
+            assert.equal(typeof options.pointer, consoleClicks || vtOff ? "function" : "undefined")
+            options.pointer?.(prove)
+            if (consoleClicks) options.report("self-test ok")
+            return fixtureInput
+          }
+        }))
+      }
       mock.module("./packages/terminfo.dev/src/windows-capture.ts", () => ({
         createWindowsCapture: async (_directory, options) => {
           captureOwners++
@@ -3351,9 +3390,21 @@ describe("private finite daemon startup", () => {
           await options.assertTerminalOwned?.()
           return {
             windowId: "0x301cc",
+            ...(app === "conhost" && { consoleWindow: {
+              hwnd: options.consoleHwnd, ownerPid: 7991, readTitle: () => "console caption",
+              assertOwned() { if (detached && stopConsole?.signal.aborted) throw new Error("console detached") },
+            }}),
             writesDuringSettle: false,
             capture: async () => { pixelFrames++; throw new Error("pixel frame fixture") },
-            captureRaw: async () => { pixelFrames++; throw new Error("pixel frame fixture") }
+            captureRaw: async request => {
+              if (covered && request.featureId === "collector.consoleInputStopped") {
+                assert.ok(stopConsole.signal.aborted)
+                stopPicture = true
+                return { result: { frame: { ref: "own-window.png" } } }
+              }
+              pixelFrames++
+              throw new Error("pixel frame fixture")
+            }
           }
         }
       }))
@@ -3361,7 +3412,7 @@ describe("private finite daemon startup", () => {
         calibrateCaptureOrigin: async ({ pixelGeometry }) => {
           calibrations++
           calibratedAgainst = pixelGeometry
-          if (clicksArm) return { pixelGeometry, origin: { x: 1, y: 29 }, basis: "fixture", sentinel: { form: "basic", rgb: [170, 117, 159] } }
+          if (clicksArm || vtOff) return { pixelGeometry, origin: { x: 1, y: 29 }, basis: "fixture", sentinel: { form: "basic", rgb: [170, 117, 159] } }
           throw Object.assign(new Error("Capture calibration route fixture"), { name: "CaptureCalibrationRefused" })
         }
       }))
@@ -3369,6 +3420,25 @@ describe("private finite daemon startup", () => {
         runProbeBatch: async options => {
           capture = options.capture
           captureKind = options.captureKind ?? "absent"
+          if (app === "conhost") {
+            assert.equal(await options.ownedTerminal.readTitle(), "console caption")
+            assert.equal(options.input, covered || vtDrift || consoleClicks ? fixtureInput : undefined)
+            assert.equal(modeReads, consoleKeys ? 1 : 0)
+            if (vtDrift) {
+              driftPath = probeDraftPath(options.captureRunId)
+              const key = options.draft.results.find(row => row.featureId === "input.xtest-key")
+              key.status = "unsupported"
+              options.onCheckpoint({results: options.draft.results, rawReplies: {}, assertions: [], screenshotRefs: []})
+              const interim = await Bun.file(driftPath).json()
+              assert.equal(interim.results.find(row => row.featureId === "input.xtest-key").status, "probe-todo")
+            }
+            if (covered) {
+              stopDraft = options.draft
+              stopConsole.abort(new Error("console obscured"))
+              options.signal.throwIfAborted()
+              assert.fail("the batch did not stop")
+            }
+          }
           if (pageKeys) {
             await options.viewportScroll.press("pageUp")
             leakedKey = "\\x1b[5~"
@@ -3472,7 +3542,7 @@ describe("private finite daemon startup", () => {
           }
         }
       }))
-      const { collectProbeRun } = await import("./packages/terminfo.dev/src/serve.ts")
+      const { collectProbeRun, probeDraftPath } = await import("./packages/terminfo.dev/src/serve.ts")
       const collect = () => arm === "terminalApp"
         // The window and tab an owner assertion always names; input needs both (33587).
         ? collectProbeRun({ ids: ["device.xtversion"], terminalAppOwner: { windowId: 791, tabTty: "/dev/ttys004" } })
@@ -3485,7 +3555,24 @@ describe("private finite daemon startup", () => {
                 : { flag: "--run", value: launchRunId } },
               tty: "/dev/ttys004", intendedVersion: "1.4.0"
             } })
-          : collectProbeRun({ ids: ["device.xtversion"] })
+          : collectProbeRun({ ids: [consoleClicks || vtOff ? "input.xtest-click" : consoleKeys ? "input.xtest-key" : "device.xtversion"] })
+      if (vtDrift) {
+        await assert.rejects(collect(), /VT input changed/)
+        assert.equal(modeReads, 2)
+        const draft = await Bun.file(driftPath).json()
+        assert.equal(draft.results.find(row => row.featureId === "input.xtest-key").status, "probe-invalid")
+        assert.deepEqual(JSON.parse(draft.rawReplies["collector.consoleInputMode"]), { start: 520, end: 8 })
+        process.exit(0)
+      }
+      if (covered) {
+        await assert.rejects(collect(), /console obscured/)
+        assert.deepEqual(JSON.parse(stopDraft.rawReplies["collector.consoleInputMode"]), { start: 520, end: 520 })
+        assert.equal(stopPicture, !detached)
+        const evidence = stopDraft.rawReplies["collector.consoleInputStopped"]
+        if (detached) assert.match(evidence, /console detached/)
+        else assert.equal(evidence, "own-window.png")
+        process.exit(0)
+      }
       if (route === "title-install-refused") {
         await assert.rejects(collect(), /capture owner install refused/)
         await assert.rejects(nativeTitle(), /no installed capture owner/)
@@ -3512,6 +3599,10 @@ describe("private finite daemon startup", () => {
         process.exit(0)
       }
       const run = await collect()
+      if (vtOff) {
+        assert.deepEqual(JSON.parse(run.rawReplies["collector.consoleInputMode"]), { start: 8, end: 8 })
+        assert.match(run.rawReplies["collector.inputInstall"], /VT input is off/)
+      }
       if (arm === "process") await assert.rejects(nativeTitle(), /no installed capture owner/)
       if (app === "terminal-app" && retained && arm !== "process") {
         assert.match(run.rawReplies["collector.windowDisposal"], arm === "darwinHosted" ? /pending the hosted workflow's/ : /pending launcher/)
@@ -3555,6 +3646,9 @@ describe("private finite daemon startup", () => {
             FIXTURE_PLATFORM: platform ?? "",
             FIXTURE_OWNER_FAILS: ownerFails ? "yes" : "no",
             FIXTURE_INPUT: input ?? "",
+            TERMINFO_WINDOWS_INPUT: ["covered", "detached", "vt-off", "vt-drift", "clicks"].includes(input ?? "")
+              ? "conhost"
+              : "0",
             FIXTURE_ROUTE_INPUT: routeInput ?? "",
             FIXTURE_SIGNING: signing ? "yes" : "",
             TERMINFO_CAPTURE_DIRECTORY: retained ? join(home, "capture") : "",
@@ -3573,8 +3667,9 @@ describe("private finite daemon startup", () => {
       )
       const lines = stderrWithoutInputInstall(result.stderr)
       expect(result.status, result.stderr).toBe(0)
+      if (input === "covered" || input === "detached" || input === "vt-drift") return
       const windowsTextAbsent = !retained && arm === "windowsHosted" && app !== "alacritty"
-      expect(lines, result.stderr).toHaveLength(windowsTextAbsent ? 1 : 0)
+      expect(lines, result.stderr).toHaveLength(windowsTextAbsent || input === "vt-off" || input === "clicks" ? 1 : 0)
       // 33587: an owned Terminal.app run installs keyboard input too, so with a pid and no helper it
       // reaches the adapter and refuses there by name. A refused platform or owner stops the run first.
       if (retained && arm === "terminalApp" && pid && (route === "absent" || route === "text-cells")) {
@@ -3585,7 +3680,11 @@ describe("private finite daemon startup", () => {
       // @cto 75732b9d P2-3: hosted Windows input is off without the opt-in and says so. Since #30723 rev 2
       // (@cto 914b7e68) a hosted Darwin run installs keys-only input too, so a pid with no helper reaches the
       // adapter and refuses there by name; a run with no pid stops at capture first.
-      if (arm === "windowsHosted") {
+      if (arm === "windowsHosted" && input === "clicks") {
+        expect(result.stderr).toContain("collector.inputInstall clicks proved: fixture")
+      } else if (arm === "windowsHosted" && input === "vt-off") {
+        expect(result.stderr).toContain("collector.inputInstall refused: VT input is off (mode 8)")
+      } else if (arm === "windowsHosted") {
         expect(result.stderr.split("\n").filter((line) => line.includes("collector.inputInstall"))).toEqual(
           retained && !pid
             ? []

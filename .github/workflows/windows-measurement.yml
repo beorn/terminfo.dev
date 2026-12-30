@@ -19,10 +19,15 @@ on:
         required: false
         default: "{}"
       windows_input:
-        description: "Hosted SendInput, keys only, on the windows-terminal row only (#30723; qualified run 46158937517). Set false to switch it off"
+        description: "Hosted input. Windows Terminal uses keys only. Set false to switch off all input."
         type: boolean
         required: false
         default: true
+      conhost_input:
+        description: "Try input in the classic Windows console for an explicit selection of key and mouse tests only."
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -285,6 +290,7 @@ jobs:
         env:
           APP_ID: ${{ matrix.id }}
           WINDOWS_INPUT: ${{ inputs.windows_input }}
+          CONHOST_INPUT: ${{ inputs.conhost_input }}
         run: |
           set -euo pipefail
           OUT="$RUNNER_TEMP/measurement-artifacts"
@@ -342,9 +348,15 @@ jobs:
             *) echo "Unknown Windows collection app: $APP_ID" >&2; exit 1 ;;
           esac
 
-          # Hosted input is on by default (keys only, #30723); windows_input=false switches it off, and only Windows Terminal has a bound route.
+          # The collector checks the exact console test IDs again before installing input.
           WINDOWS_INPUT_FLAG=0
-          if [[ "$WINDOWS_INPUT" == true && "$APP_ID" == windows-terminal ]]; then WINDOWS_INPUT_FLAG=1; fi
+          if [[ "$WINDOWS_INPUT" == true && "$APP_ID" == windows-terminal ]]; then
+            WINDOWS_INPUT_FLAG=1
+          elif [[ "$WINDOWS_INPUT" == true && "$APP_ID" == conhost && "$CONHOST_INPUT" == true ]] &&
+            jq -e 'type == "array" and length > 0 and
+              all(.[]; type == "string" and (startswith("input.") or startswith("modes.")))' <<< "$PROBE_IDS" > /dev/null; then
+            WINDOWS_INPUT_FLAG=conhost
+          fi
 
           PROBE_IDS_ARGS=""
           if [[ "$PROBE_IDS" != null ]]; then

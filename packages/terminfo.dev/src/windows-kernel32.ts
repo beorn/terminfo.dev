@@ -31,6 +31,7 @@ export const INVALID_HANDLE_VALUE = 0xffffffffffffffffn
  * asks for and does not get is a `dlopen` failure, which is loud, never a missing member to test. */
 export interface Kernel32Symbols {
   CreateFileW: Kernel32HandleSymbol
+  GetStdHandle: Kernel32HandleSymbol
   GetConsoleScreenBufferInfo: Kernel32Symbol
   ReadConsoleOutputW: Kernel32Symbol
   GetConsoleMode: Kernel32Symbol
@@ -98,6 +99,7 @@ export function kernel32Declaration(types: {
       args: [types.ptr, types.u32, types.u32, types.ptr, types.u32, types.u32, types.u64],
       returns: types.u64,
     },
+    GetStdHandle: { args: [types.u32], returns: types.u64 },
     GetConsoleScreenBufferInfo: { args: [types.u64, types.ptr], returns: types.i32 },
     // HANDLE, PCHAR_INFO, COORD dwBufferSize, COORD dwBufferCoord, PSMALL_RECT lpReadRegion.
     // The two COORDs are passed BY VALUE, so they are u32 with X in the low half and Y in the high

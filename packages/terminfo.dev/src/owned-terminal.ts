@@ -3134,7 +3134,7 @@ export async function createOwnedTerminal(options: {
               featureId,
               write,
               gatedPrivateWrite(async () => {
-                if (!verifiedTerminalOwners.has(owner)) throw new Error("Pane ownership is no longer live")
+                if (!verifiedTerminalOwners.has(owner) || !clipboard) throw new Error("Pane ownership is no longer live")
                 await clipboard.assertOwned()
               }, out),
             )

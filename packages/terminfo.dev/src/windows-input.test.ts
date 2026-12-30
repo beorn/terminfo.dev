@@ -1,0 +1,313 @@
+/**
+ * @failure A console key or a click reaches an unrelated window after the captured window loses focus.
+ * @level l1
+ * @consumer Hosted Windows console input
+ * @testonly none
+ */
+import { expect, test } from "vitest"
+import { readConsoleInputMode } from "./windows-console-ffi.ts"
+import { INVALID_HANDLE_VALUE, kernel32Declaration, type Kernel32 } from "./windows-kernel32.ts"
+import {
+  conhostInputSelection,
+  createWindowsInputMechanism,
+  installWindowsInput,
+  type Win32InputOs,
+  type Win32InputEvent,
+  type WindowsInputInstallOptions,
+} from "./windows-input.ts"
+
+test("only an explicit selection of supported console actions can install input", () => {
+  expect(conhostInputSelection(undefined)).toBeUndefined()
+  expect(conhostInputSelection([])).toBeUndefined()
+  expect(conhostInputSelection(["input.xtest-key", "sgr.bold"])).toBeUndefined()
+  expect(conhostInputSelection(["input.xtest-key", "input.future"])).toBeUndefined()
+  expect(conhostInputSelection(["input.button-event-mouse"])).toBeUndefined()
+  expect(conhostInputSelection(["modes.focus-tracking"])).toBeUndefined()
+  expect(conhostInputSelection(["input.xtest-key", "modes.application-keypad"])).toBe("keys")
+  expect(conhostInputSelection(["input.xtest-key", "modes.mouse-all"])).toBe("pointer")
+})
+
+test("read the mode of stdin without opening, changing or closing a handle", () => {
+  expect(kernel32Declaration({ u32: "DWORD", u64: "HANDLE", i32: "int", ptr: "ptr" }).GetStdHandle).toEqual({
+    args: ["DWORD"],
+    returns: "HANDLE",
+  })
+  const handle = 0xf000000000000123n
+  const kernel = {
+    ptr: (bytes: Buffer) => bytes,
+    symbols: {
+      GetStdHandle: (id: number) => {
+        expect(id).toBe(4294967286)
+        return handle
+      },
+      GetConsoleMode: (input: bigint, mode: Buffer) => {
+        expect(input).toBe(handle)
+        mode.writeUInt32LE(0x208)
+        return 1
+      },
+      GetLastError: () => 6,
+    },
+  }
+  const read = () => readConsoleInputMode(kernel as unknown as Kernel32)
+  expect(read()).toBe(0x208)
+  kernel.symbols.GetConsoleMode = () => 0
+  expect(read).toThrow(/GetConsoleMode.*6/)
+  kernel.symbols.GetStdHandle = () => INVALID_HANDLE_VALUE
+  expect(read).toThrow(/GetStdHandle.*6/)
+  kernel.symbols.GetStdHandle = () => 0n
+  expect(read).toThrow(/stdin/)
+})
+
+function consoleFixture() {
+  const posted: Win32InputEvent[] = []
+  const client = { x: 20, y: 30, width: 800, height: 480 }
+  const owner = { pid: 42, hwnd: 123n }
+  const state = { foreground: owner.hwnd, focus: owner.hwnd, atPoint: owner.hwnd, stillOwned: true }
+  const os: Win32InputOs = {
+    desktops: () => ({ input: "Default", thread: "Default" }),
+    currentThreadId: () => 1,
+    lastError: () => 0,
+    integrityLevel: () => 0x2000,
+    foreground: () => ({ ...owner, hwnd: state.foreground, tid: 5 }),
+    focusedWindow: () => ({ ...owner, hwnd: state.focus }),
+    rootOf: (hwnd) => hwnd,
+    setForeground: () => {
+      throw new Error("must not steal focus")
+    },
+    attachThreadInput: () => false,
+    windowFrame: () => client,
+    clientFrame: () => client,
+    cursor: () => ({ x: 50, y: 70 }),
+    windowAt: () => state.atPoint,
+    virtualScreen: () => ({ x: 0, y: 0, width: 1280, height: 720 }),
+    keyScan: (key) => ({ vk: key.toUpperCase().charCodeAt(0), shiftState: 0 }),
+    scanCode: () => 44,
+    sendInput(events) {
+      posted.push(...events)
+      return events.length
+    },
+  }
+  const lost = new AbortController()
+  const options = {
+    os,
+    pid: owner.pid,
+    consoleWindow: {
+      hwnd: owner.hwnd,
+      lost,
+      assertOwned() {
+        if (!state.stillOwned) throw new Error("console changed")
+      },
+    },
+  }
+  return { options, state, posted, lost }
+}
+
+test("a captured console is checked again between pointer placement and click", async () => {
+  const { options, posted, state, lost } = consoleFixture()
+  const { mechanism } = createWindowsInputMechanism(options)
+  await mechanism.key("z")
+  await mechanism.moveTo(30, 40, { dragged: false, verifyPointer: true })
+  expect(posted.map((event) => event.kind)).toEqual(["key", "key", "mouse"])
+  state.atPoint = 456n
+  await expect(mechanism.click(1)).rejects.toThrow(/window/)
+  expect(lost.signal.aborted).toBe(true)
+  state.atPoint = options.consoleWindow.hwnd
+  await expect(mechanism.key("z")).rejects.toThrow(/window/)
+  expect(posted).toHaveLength(3)
+})
+
+test("the foreground thread can report a sign-extended console handle", async () => {
+  const { options, posted, state } = consoleFixture()
+  options.consoleWindow.hwnd = state.foreground = 0x8000007bn
+  state.atPoint = 0xffffffff8000007bn
+  options.os.focusedWindow = (tid) => (tid === 0 ? { hwnd: state.atPoint, pid: options.pid } : null)
+  const { mechanism } = createWindowsInputMechanism(options)
+  await mechanism.moveTo(30, 40, { dragged: false, verifyPointer: true })
+  await mechanism.click(1)
+  expect(posted).toHaveLength(3)
+})
+
+test.each(["foreground", "focus", "ownership", "covered point"])("a console stops on lost %s", async (which) => {
+  const { options, posted, state, lost } = consoleFixture()
+  const { mechanism } = createWindowsInputMechanism(options)
+  if (which === "foreground") state.foreground = 456n
+  if (which === "focus") state.focus = 456n
+  if (which === "ownership") state.stillOwned = false
+  if (which === "covered point") state.atPoint = 456n
+  await expect(mechanism.moveTo(30, 40, { dragged: false, verifyPointer: true })).rejects.toThrow(
+    /foreground|focus|console/,
+  )
+  expect(lost.signal.aborted).toBe(true)
+  await expect(mechanism.focus()).rejects.toThrow(lost.signal.reason)
+  expect(posted).toHaveLength(0)
+})
+
+test.each(["move", "click", "wheel"])("a wrong cursor position stops the console at %s", async (step) => {
+  const { options, posted, lost } = consoleFixture()
+  const { mechanism } = createWindowsInputMechanism(options)
+  const move = () => mechanism.moveTo(30, 40, { dragged: false, verifyPointer: true })
+  if (step !== "move") await move()
+  options.os.cursor = () => ({ x: 80, y: 90 })
+  await expect(step === "move" ? move() : mechanism.click(step === "click" ? 1 : 4)).rejects.toThrow(/pointer/)
+  expect(lost.signal.aborted).toBe(true)
+  expect(posted).toHaveLength(1)
+})
+
+test.each(["short", "throw", "covered", "failed release"])("console click stops after a %s insert", async (fault) => {
+  const { options, lost, state } = consoleFixture()
+  const { mechanism } = createWindowsInputMechanism(options)
+  await mechanism.moveTo(30, 40, { dragged: false, verifyPointer: true })
+  const attempts: number[][] = []
+  options.os.sendInput = (events) => {
+    attempts.push(events.map((event) => event.flags))
+    if (attempts.length === 1) {
+      if (fault === "covered") state.atPoint = 456n
+      if (fault === "throw") throw new Error("SendInput threw")
+      return 1
+    }
+    return fault === "failed release" ? 0 : events.length
+  }
+  await expect(mechanism.click(1)).rejects.toThrow(fault === "failed release" ? /released 0 of 1/ : /SendInput|window/)
+  expect(lost.signal.aborted).toBe(true)
+  await expect(mechanism.key("z")).rejects.toThrow()
+  expect(attempts).toEqual(fault === "covered" ? [[2, 4]] : [[2, 4], [4]])
+})
+
+test.each([null, "zz", "noise", "z"])("the console requires its own raw z echo, got %j", async (echo) => {
+  const { options, posted } = consoleFixture()
+  const installed = installWindowsInput({
+    ...options,
+    async selfTest(inject, mode) {
+      expect(mode).toBe("raw")
+      await inject()
+      return echo
+    },
+  })
+  if (echo !== "z") {
+    await expect(installed).rejects.toThrow(/not delivered to.*console/)
+  } else {
+    const keys = await installed
+    await expect(keys.injectClick(1)).rejects.toThrow(/refused/)
+    await expect(keys.injectDrag!(1)).rejects.toThrow(/refused/)
+    await keys.injectKey("a")
+  }
+  expect(posted.map((event) => event.kind)).toEqual(Array(echo === "z" ? 4 : 2).fill("key"))
+})
+
+const pointerOutcomes = [
+  "both",
+  "lowercase motion",
+  "release only",
+  "wrong return cell",
+  "motion while off",
+  "click only",
+  "wrong cell",
+  "covered",
+  "covered during move",
+]
+test.each(pointerOutcomes)("console pointer proof: %s", async (outcome) => {
+  const { options, state, posted, lost } = consoleFixture()
+  let point = { x: 0, y: 0 }
+  const send = options.os.sendInput
+  options.os.cursor = () => point
+  options.os.sendInput = (events) => {
+    const event = events[0]
+    if (event?.kind === "mouse" && event.flags & 1) {
+      point = { x: Math.round((event.dx * 1279) / 65535), y: Math.round((event.dy * 719) / 65535) }
+    }
+    return send(events)
+  }
+  let prove: Parameters<NonNullable<WindowsInputInstallOptions["pointer"]>>[0] | undefined
+  const input = await installWindowsInput({
+    ...options,
+    selfTest: async (post) => {
+      await post()
+      return "z"
+    },
+    pointer: (given) => {
+      prove = given
+    },
+  })
+  await expect(input.injectClick(1)).rejects.toThrow(/proof|proved/)
+  expect(posted).toHaveLength(2)
+  if (!prove) throw new Error("missing console proof")
+  if (outcome === "covered") state.atPoint = 789n
+  let beforeMove: number | undefined
+  const final = outcome === "both" ? "M" : "m"
+  const move = outcome === "release only" ? 0 : 35
+  const reports = [
+    "\x1b[<0;51;19M\x1b[<0;51;19m",
+    outcome === "wrong cell" ? "\x1b[<0;51;19M\x1b[<0;51;19m" : "\x1b[<0;25;8M\x1b[<0;25;8m",
+    "a",
+    outcome === "click only" ? "a" : `\x1b[<${move};25;8${final}a`,
+    outcome === "wrong return cell" ? "\x1b[<35;25;8ma" : `\x1b[<35;51;19${final}a`,
+    outcome === "motion while off" ? "\x1b[<35;25;8ma" : "a",
+  ]
+  const fact = prove(
+    {
+      write: (text) => {
+        if (outcome === "covered during move" && text.includes("?1003h")) {
+          beforeMove = posted.length
+          state.atPoint = 789n
+        }
+      },
+      queryCursorPosition: async () => ({ row: 1, col: 1 }),
+      readInjected: async (_pattern, _timeout, post) => {
+        await post()
+        const raw = reports.shift() ?? ""
+        return { match: null, reason: "reply", raw, rawBase64: btoa(raw) }
+      },
+    },
+    { origin: { x: 0, y: 0 }, cell: { width: 8, height: 16 }, cols: 100, rows: 30 },
+  )
+  if (outcome === "covered" || outcome === "covered during move") {
+    await expect(fact).rejects.toThrow(/covers/)
+    expect(lost.signal.aborted).toBe(true)
+    if (outcome === "covered during move") expect(beforeMove).toBeGreaterThan(2)
+    expect(posted).toHaveLength(beforeMove ?? 2)
+    return
+  }
+  const proof = await fact
+  const count = posted.length
+  await expect(input.injectDrag!(1)).rejects.toThrow(/drag/)
+  expect(posted).toHaveLength(count)
+  if (outcome === "wrong cell") {
+    expect(proof).toMatch(/arrived in cell/)
+    await expect(input.injectClick(4)).rejects.toThrow(/arrived in cell/)
+    await expect(input.injectMove!(200, 100)).rejects.toThrow()
+    expect(posted).toHaveLength(count)
+    return
+  }
+  expect(proof).toContain("clicks proved")
+  await input.injectClick(4)
+  const moves = outcome === "both" || outcome === "lowercase motion"
+  if (moves) {
+    expect(reports).toEqual([])
+    expect(proof).toContain("moves proved")
+    await input.injectMove!(200, 100)
+  } else {
+    await expect(input.injectMove!(200, 100)).rejects.toThrow(/move/)
+  }
+  expect(posted).toHaveLength(count + (moves ? 3 : 2))
+})
+
+test("Windows Terminal still uses keyboard focus on its UI Automation control and refuses pointers", async () => {
+  const { options, posted } = consoleFixture()
+  const { pid, os, consoleWindow } = options
+  let focused = true
+  const frame = os.clientFrame(consoleWindow.hwnd)!
+  const input = await installWindowsInput({
+    pid,
+    os,
+    readControl: () => ({ status: "read", topLevel: consoleWindow.hwnd, control: 0n, frame, window: frame, focused }),
+    async selfTest(inject) {
+      await inject()
+      return "z"
+    },
+  })
+  await expect(input.injectClick(1)).rejects.toThrow(/refused/)
+  await input.injectKey("a")
+  focused = false
+  await expect(input.injectKey("a")).rejects.toThrow(/TermControl/)
+  expect(posted.map((event) => event.kind)).toEqual(["key", "key", "key", "key"])
+})
