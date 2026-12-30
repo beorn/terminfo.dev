@@ -36,7 +36,6 @@ const inputDefinitions: ProbeDefinition[] = [
     libAssertionType: "input_bytes",
   },
 
-  // Negotiation only; actual key encoding requires an input-event observation.
   csiUProbe(),
 
   {
@@ -716,24 +715,53 @@ async function csiUByFlagsOrXterm(ctx: TermProbeSource): Promise<ProbeCallbackRe
   }
 }
 
-/**
- * #44175 A7: the row's claim is the fixterms (CSI u) key encoding, but the probe only asked the kitty
- * keyboard flags question — no key was ever pressed. Press Ctrl+I after a flags push and read the bytes.
- * A library row needs a controlled key press with a state-coupled encoder. This callback leaves that
- * measurement open and retains whether the adapter provides an encoder.
- */
+function libraryCsiU(ctx: LibProbeSource): ProbeCallbackResult {
+  const encode = ctx.encodeKey
+  if (!encode) {
+    const reason = NO_LIBRARY_KEY_ENCODER[ctx.backendName]
+    const state = { keyEncoderAvailable: false }
+    return reason
+      ? declaredUntestableResult("The app encodes the keys. " + reason, state)
+      : notTestedResult("No library key encoder was available in this run", state)
+  }
+  const check = KITTY_KEY_CHECKS[1]
+  const press = (event: LibKeyEvent) => String.fromCharCode(...encode.call(ctx, event))
+  const control = press({ key: "a" })
+  if (control !== "a") return notTestedResult("Plain a did not reach the library key encoder", { control })
+  const ctrlI = () => press({ key: "i", ctrl: true })
+  const action = "csi-u:ctrl+i"
+  const expected = "The library encodes Ctrl+I as CSI 105;5u after the Kitty or xterm commands"
+  let sentXterm = false
+  ctx.feed("\x1b[>1u")
+  try {
+    const kitty = ctrlI()
+    const key = { key: check.key, control }
+    if (check.changed.test(kitty))
+      return interactionResult(action, expected, { ...key, command: "Kitty's", report: kitty })
+    if (!kitty) return notTestedResult(KEY_AFTER_SETTING_MISSING, { ...key, report: kitty })
+    sentXterm = true
+    ctx.feed(FORMAT_OTHER_KEYS_1)
+    ctx.feed(MODIFY_OTHER_KEYS_2)
+    const report = ctrlI()
+    const observed = { ...key, kittyReport: kitty, report }
+    if (check.changed.test(report)) return interactionResult(action, expected, { ...observed, command: "xterm's" })
+    if (check.old.test(kitty) && check.old.test(report)) return unsupportedInteraction(action, expected, observed)
+    return notTestedResult(
+      report ? "The library returned an unrecognized key report" : KEY_AFTER_SETTING_MISSING,
+      observed,
+    )
+  } finally {
+    if (sentXterm) {
+      ctx.feed(MODIFY_OTHER_KEYS_RESET)
+      ctx.feed(FORMAT_OTHER_KEYS_RESET)
+    }
+    ctx.feed("\x1b[<u")
+  }
+}
+
 function csiUProbe(): ProbeDefinition {
   return {
-    ...probe(
-      "input.csi-u",
-      (ctx) =>
-        notTestedResult(
-          "CSI u needs a controlled key press after the keyboard-flags push; this library probe does not perform that check",
-          { keyEncoderAvailable: ctx.encodeKey !== undefined },
-        ),
-      csiUByFlagsOrXterm,
-      "input_bytes",
-    ),
+    ...probe("input.csi-u", libraryCsiU, csiUByFlagsOrXterm, "input_bytes"),
     libAssertionType: "input_bytes",
   }
 }

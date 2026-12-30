@@ -254,6 +254,37 @@ test("a failed plain a control stops the test before anything is pushed for the 
   expect(writes).toEqual(["\x1b[>25u", "\x1b[<u"])
 })
 
+test.each([
+  ["\x1b[105;5u", "\t", "supported"],
+  ["\t", "\x1b[105;5u", "supported"],
+  ["\t", "\x1b[27;5;105~", "unsupported"],
+  ["", "\x1b[105;5u", undefined],
+  ["\t", "", undefined],
+  ["\t", "?", undefined],
+] as const)("library CSI u checks Ctrl+I with Kitty %j and xterm %j", (kitty, xterm, outcome) => {
+  const writes: string[] = []
+  const read = (control: string) =>
+    definition("input.csi-u").lib({
+      ...inertLibProbeSource(),
+      feed(data) {
+        writes.push(data)
+      },
+      encodeKey(event) {
+        const key = event.key === "a" ? control : writes.at(-1) === "\x1b[>4;2m" ? xterm : kitty
+        if (event.key !== "a") expect(event).toMatchObject({ key: "i", ctrl: true })
+        return new TextEncoder().encode(key)
+      },
+    })
+  expect(read("").observation?.outcome).toBeUndefined()
+  expect(writes).toEqual([])
+  const result = read("a")
+  expect(result.observation?.outcome).toBe(outcome)
+  if (outcome) expect(result.assertions?.[0]?.assertionType).toBe("input_bytes")
+  expect(writes.at(-1)).toBe("\x1b[<u")
+  expect(writes.includes("\x1b[>4;1f")).toBe(kitty === "\t")
+  if (kitty === "\t") expect(writes.slice(-3)).toEqual(["\x1b[>4;0m", "\x1b[>4;0f", "\x1b[<u"])
+})
+
 test.each(ROWS)("$id: a library that stores the setting gets no result", ({ id }) => {
   const { lib } = definition(id)
   const stored = lib(libProbeSource(createSemanticSurface({ mutations: [] })))

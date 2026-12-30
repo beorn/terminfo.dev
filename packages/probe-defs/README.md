@@ -266,6 +266,13 @@ sent under Kitty's flags. The result names the command that brought the answer, 
 xterm's, and a terminal that still sends only `CSI 27 ; 5 ; 105 ~` stays
 Unsupported. The other Kitty keyboard rows keep Kitty's command only.
 
+For `input.csi-u`, the library's own key encoder receives plain a, then Ctrl+I under
+the same settings. CSI 105;5u shows that the encoder can send the key in this form,
+even if it already did so by default. Two old forms after a successful control show
+Unsupported. An absent or unrecognized key leaves the measurement open. Where the
+library takes bytes and the app encodes keys, the row is Untestable unless the parser
+itself reports all three commands as unhandled with a passing control.
+
 The default recorder leaves `FrameUnavailable` and coverage at PROBE TODO. Errors and
 diagnostics become PROBE INVALID. The callback can attach a validated explicit test to
 an inconclusive observation. A retained, fenced silence can decide Unsupported when a
