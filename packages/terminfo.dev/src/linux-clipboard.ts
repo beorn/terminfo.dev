@@ -782,10 +782,9 @@ export async function readOwnedPaneMarks(
       },
       async history() {
         if (!id) throw new Error("No owned herdr pane to read")
-        const read = JSON.parse(await action("read", id, "--source", "visible", "--format", "text"))?.result?.read
-        if (read?.pane_id !== id || typeof read.text !== "string" || read.truncated !== false)
-          throw new Error("Herdr did not return the whole visible text of its owned pane")
-        return read.text
+        // Herdr 0.9.5 prints the bare text here, not JSON like `pane list`; an unknown pane ends with exit code 1. It
+        // cuts the visible text only when --lines asks for it (print_read_response and read_terminal_snapshot).
+        return action("read", id, "--source", "visible", "--format", "text")
       },
     }
     if (featureId === "extensions.osc133-c" || featureId === "extensions.osc633-c") {
