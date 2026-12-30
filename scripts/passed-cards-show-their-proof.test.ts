@@ -641,10 +641,10 @@ describe("a passed card says what its picture can't show", () => {
       }).steps.find((step) => step.result)?.words
     const tail = "after CSI > 1 u and a plain-a delivery control"
     expect(pressed("input.csi-u", `OS CGEvent ctrl+i arrives as CSI 105;5u ${tail}`, "\x1b[105;5u")).toBe(
-      "Key ctrl+i, injected by the OS",
+      "Key Ctrl+I, injected by the OS",
     )
     expect(pressed("input.csi-u", "OS XTEST ctrl+i encodes as CSI 105;5u after a flags push", "\x1b[105;5u")).toBe(
-      "Key ctrl+i, injected by the OS",
+      "Key Ctrl+I, injected by the OS",
     )
     expect(
       pressed("input.modify-other-keys-3", "OS XTEST unmodified i report under modifyOtherKeys 3", "\x1b[27;1;105~"),

@@ -451,7 +451,7 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
       "ESC [ >1 u Turn on Kitty keyboard flags",
       "ESC [ >4;1 f Turn on the CSI u key format",
       "ESC [ >4;2 m Turn on modified key reports (level 2)",
-      " Key ctrl+i, injected by the OS",
+      " Key Ctrl+I, injected by the OS",
     ])
     const kitty = csiU(JSON.stringify({ command: "Kitty's", key: "ctrl+i", control: "a", report: "\x1b[105;5u" }))
     expect(kitty.received?.words).toBe("Ctrl+I sends its own code after Kitty’s command")
@@ -3270,7 +3270,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
     // The position read after the text decides it, so the ✓ sits there.
     expect(combining.steps.find((step) => step.result === "pass")?.words).toBe("Ask where the cursor is")
     const GHOSTTY = "probes-apps/ghostty-1.3.1-linux-633c90aa4d9d9915dbfa8bbb0e1bc68e.json"
-    expect(cardFor(GHOSTTY, "input.xtest-key").card.steps.at(-1)?.words).toBe("Key ctrl+a, injected by the OS")
+    expect(cardFor(GHOSTTY, "input.xtest-key").card.steps.at(-1)?.words).toBe("Key Ctrl+A, injected by the OS")
     expect(cardFor(GHOSTTY, "input.xtest-wheel").card.steps.at(-1)?.words).toBe("Mouse wheel up, injected by the OS")
     expect(cardFor(GHOSTTY, "input.x10-mouse").card.steps.at(-1)?.words).toBe("Mouse click, injected by the OS")
     const scrollback = cardFor(
@@ -3607,7 +3607,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
         "probes-apps/ghostty-1.3.1-linux-633c90aa4d9d9915dbfa8bbb0e1bc68e.json",
         "input.xtest-key",
       )
-      expect(card.steps.at(-1)?.words).toBe("Key ctrl+a, injected by the OS")
+      expect(card.steps.at(-1)?.words).toBe("Key Ctrl+A, injected by the OS")
       expect(card.expected?.words).toBe("Ctrl+A sends the Ctrl+A code")
     })
 

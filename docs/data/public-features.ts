@@ -40,6 +40,8 @@ const SPEC_CORRECTED: Readonly<Record<string, string>> = {
   "scrollback.scroll-up": XTERM_CSI,
   "scrollback.scroll-down": XTERM_CSI,
   "extensions.osc7-cwd": "https://iterm2.com/documentation-escape-codes.html",
+  // The command the test sends, ESC [ > 1 u, is Kitty's; the fixterms page doesn't have it.
+  "input.csi-u": "https://sw.kovidgoyal.net/kitty/keyboard-protocol/",
   "extensions.osc440-audio": MINTTY_CODES,
   "extensions.osc7770-font-size": MINTTY_CODES,
   "extensions.osc7777-font-window-size": MINTTY_CODES,

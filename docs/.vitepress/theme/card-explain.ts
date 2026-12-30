@@ -1957,7 +1957,7 @@ function readbackSourceLabel(featureId: string, assertionType?: string): string 
 }
 
 /**
- * An OS-injected input names the event and its route (#38790, @cpo/term de466ce4): "Key ctrl+a, injected by the OS".
+ * An OS-injected input names the event and its route (#38790, @cpo/term de466ce4): "Key Ctrl+A, injected by the OS".
  * The event comes from the run's own criterion: "OS XTEST ctrl+a report …", "OS CGEvent ctrl+i arrives as …" or "OS XTEST
  * unmodified i report …"; undefined when it names none.
  */
@@ -1989,7 +1989,9 @@ function injectedInputWords(criterion: string | undefined): string | undefined {
     return `Mouse wheel ${wheel === "4" ? "up" : wheel === "5" ? "down" : `button ${wheel}`}, injected by the OS`
   }
   if (/^(?:click|drag|move|motion)$/.test(event)) return `Mouse ${event}, injected by the OS`
-  return `Key ${event}, injected by the OS`
+  // One spelling with the result's words: "Ctrl+I" (@cpo/design 902c39ad). A key by itself stays as it is typed.
+  const chord = event.includes("+") ? event.replace(/(^|\+)([a-z])/g, (all) => all.toUpperCase()) : event
+  return `Key ${chord}, injected by the OS`
 }
 
 function inputProbeActionWords(featureId: string, criterion?: string): string {
@@ -6500,7 +6502,7 @@ function showRealReply(model: CardModel, input: BuildCardInput): CardModel {
 
 /** The key test's sentences name the key this run pressed; older runs pressed Ctrl+A. */
 function nameOwnKey(model: CardModel, featureId: string): CardModel {
-  const key = featureId === "input.xtest-key" && /^Key ctrl\+(\w), /.exec(model.steps.at(-1)?.words ?? "")?.[1]
+  const key = featureId === "input.xtest-key" && /^Key Ctrl\+(\w), /.exec(model.steps.at(-1)?.words ?? "")?.[1]
   if (!key) return model
   const own = (words: string) => words.replaceAll("Ctrl+E", `Ctrl+${key.toUpperCase()}`)
   const { expected, received, verdict } = model
