@@ -269,7 +269,9 @@ On Windows, the [capture writer](../terminfo.dev/src/capture-writer.ts) keeps an
 or mux result at PROBE TODO when the console host could have answered, filtered the
 commands, or redrawn the screen. The recorded observations remain with the result.
 A positive query reply attributed to the terminal can decide the result. The hold
-exempts `conhost`'s own measurements.
+exempts `conhost`'s own measurements. It also exempts an App result read from the
+terminal child's environment (`process_environment`) when the same reading found this
+run's launch marker: such a test sends the terminal nothing that the host could change.
 
 Classic conhost title tests read the visible caption of the captured console
 window. The reader checks the console handle and window owner before and
