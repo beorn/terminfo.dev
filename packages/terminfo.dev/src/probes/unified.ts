@@ -514,6 +514,12 @@ function claimsMeasurement(result: ProbeCallbackResult): boolean {
   return widened.observation !== undefined || (widened.assertions?.length ?? 0) > 0
 }
 
+/** The wait ended with no reply at all. A picture taken then shows why; it measures nothing. */
+function endedWithoutAnswer(result: ProbeCallbackResult): boolean {
+  const { observation, assertions } = result
+  return observation?.outcome === "inconclusive" && observation.reason === "no-response" && !assertions?.length
+}
+
 /** A refused claim keeps its own observation detail and assertion contents in the error text, never as a claim. */
 function refusedClaimEvidence(result: ProbeCallbackResult): string {
   const parts: string[] = []
@@ -2312,7 +2318,7 @@ async function runProbeBatchInRun(
           result.notTested.noObservable.trim().length > 0 &&
           onlyTodoTests
         : Boolean(result.tests?.length) && onlyTodoTests
-      if (declaration && claimsMeasurement(result)) {
+      if (declaration && claimsMeasurement(result) && !endedWithoutAnswer(result)) {
         batch.ungradedDiagnostics[probe.id] = {
           kind: "collector-error",
           name: "DeclaredUntestableCollision",

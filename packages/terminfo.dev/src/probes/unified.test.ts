@@ -33,6 +33,7 @@ import {
   type ProbeSuiteManifest,
   type CapturedRunDraft,
   type ProbeCallbackResult,
+  type Observation,
   type ObservationFrame,
   type TextQualification,
   type TermProbeSource,
@@ -272,20 +273,47 @@ describe("iTerm2 3.7.10 asks before a program may read the clipboard", () => {
   it.each(
     ids.flatMap((id) => [
       { id, answer: "no answer", status: "untestable" },
+      { id, answer: "another text", status: "probe-todo" },
       { id, answer: "the clipboard's text", status: "supported" },
     ]),
   )("$id with $answer is $status", async ({ id, answer, status }) => {
     verifiedBatchFixture()
     const probe = ALL_PROBES.find((candidate) => candidate.id === id)!
     const original = { term: probe.term, termWrites: probe.termWrites, termNeedsDisposable: probe.termNeedsDisposable }
-    const reason = "OSC 52 c query timed out without a DA1 fence"
+    // The three ends of the read as extensions.ts writes them; run 52852495780 ended with the first, picture included.
+    const open = (reason: string, observation: Pick<Observation, "reason" | "assertionType">): ProbeCallbackResult => ({
+      pass: false,
+      note: reason,
+      tests: [{ id: "criterion", status: "probe-todo", reason }],
+      observation: { outcome: "inconclusive", note: reason, ...observation },
+    })
+    const ends: Record<string, ProbeCallbackResult> = {
+      "no answer": open("OSC 52 c query timed out without a DA1 fence", {
+        reason: "no-response",
+        assertionType: "screenshot",
+      }),
+      "another text": open("OSC 52 reply carried a value other than the independently written nonce", {
+        reason: "insufficient-evidence",
+        assertionType: "query_reply",
+      }),
+      "the clipboard's text": {
+        pass: true,
+        response: "\x1b]52;c;dGVzdA==\x07",
+        observation: { outcome: "supported", assertionType: "query_reply" },
+        assertions: [
+          {
+            assertionType: "query_reply",
+            kind: "positive",
+            expected: "OSC 52 c returns the independently written nonce",
+            observed: "\x1b]52;c;dGVzdA==\x07",
+          },
+        ],
+      },
+    }
     try {
       probe.termWrites = "query"
       probe.termNeedsDisposable = undefined
-      probe.term = async () =>
-        answer === "no answer"
-          ? { pass: false, note: reason, tests: [{ id: "criterion", status: "probe-todo", reason }] }
-          : { pass: true, response: "\x1b]52;c;dGVzdA==\x07" }
+      probe.term = async () => ends[answer]!
       const batch = await runProbeBatch({
         ids: [id],
         subject: iterm,

@@ -299,6 +299,8 @@ A reason prepared for one App version in
 [`app-semantic-state.ts`](../terminfo.dev/src/app-semantic-state.ts) decides only when its entry
 names a review: the date and the exact build examined. Without one, a test that ends with no
 result, cut off at its time limit or without a reader, stays PROBE TODO with its own reason.
+A measurement always wins over such an entry, and so does a reply the test couldn't use. A wait that
+ended with no reply is no measurement, even when a picture was taken then.
 
 An App's own log decides a row in the same file (`reader: "report"`): a line that names the exact
 command as unhandled is Unsupported, if the same run's log also named a made-up command and the App
