@@ -386,14 +386,16 @@ describe("loadReopenedCells", () => {
   // Two rows are new the same day (#34529): a wheel report five lines off in Warp, and cmux's number pad, which our
   // test asked without switching mode 1035 off.
   // iTerm2’s pixel mouse row left the same day: a repaired run answers it.
-  // 77 = 2 multiplexer + 75 remeasured.
-  it("the committed file holds the 2 remaining multiplexer rows and 75 remeasured rows, all current (#34674 retired six tmux rows whose exit was met)", async () => {
+  // Fourteen rows are new the same day (#34529): Nos that rested only on "I don’t know this mode", and WezTerm’s old
+  // Yes for the cursor past the edge, which only asked for the position.
+  // 91 = 2 multiplexer + 89 remeasured.
+  it("the committed file holds the 2 remaining multiplexer rows and 89 remeasured rows, all current (#34674 retired six tmux rows whose exit was met)", async () => {
     const content = join(import.meta.dirname, "..", "content")
     const { loadFeatures } = await import("@terminfo/catalog")
     const all = loadReopenedCells(content, loadFeatures(content))
     const byRun = (row: ReopenedCell) => row.witnesses.every(({ assertionIndex }) => assertionIndex === undefined)
     const [rows, unmeasured] = [all.filter((row) => !byRun(row)), all.filter(byRun)]
-    expect(rows).toHaveLength(77)
+    expect(rows).toHaveLength(91)
     // #34529 (2026-12-30): 223 Untestable results no test decided: notes from the programs' source, or a test that couldn't see the effect.
     expect(new Set(unmeasured.map((row) => `${row.graded}/${row.exit.kind}`))).toEqual(
       new Set(["untestable/remeasured"]),
@@ -499,6 +501,20 @@ describe("loadReopenedCells", () => {
       "term/wezterm/linux/extensions.reflow",
       "term/warp/macos/input.xtest-wheel",
       "term/cmux/macos/modes.application-keypad",
+      "mux/tmux/linux/modes.decsclm",
+      "term/alacritty/linux/modes.decsclm",
+      "term/alacritty/linux/modes.reverse-video",
+      "term/alacritty/linux/modes.synchronized-output",
+      "term/alacritty/macos/modes.decsclm",
+      "term/com.microsoft.VSCode/macos/modes.decsclm",
+      "term/conhost/windows/modes.decsclm",
+      "term/conhost/windows/modes.synchronized-output",
+      "term/cursor/macos/modes.decsclm",
+      "term/kitty/linux/modes.decsclm",
+      "term/wezterm/linux/cursor.cup-boundaries",
+      "term/wezterm/linux/modes.decsclm",
+      "term/wezterm/macos/modes.decsclm",
+      "term/xterm/linux/modes.synchronized-output",
     ])
     const criterion = rows.filter((row) => row.exit.kind === "criterion-text")
     expect(criterion).toHaveLength(2)
@@ -585,6 +601,20 @@ describe("loadReopenedCells", () => {
       "wezterm/extensions.reflow",
       "warp/input.xtest-wheel",
       "cmux/modes.application-keypad",
+      "tmux/modes.decsclm",
+      "alacritty/modes.decsclm",
+      "alacritty/modes.reverse-video",
+      "alacritty/modes.synchronized-output",
+      "alacritty/modes.decsclm",
+      "com.microsoft.VSCode/modes.decsclm",
+      "conhost/modes.decsclm",
+      "conhost/modes.synchronized-output",
+      "cursor/modes.decsclm",
+      "kitty/modes.decsclm",
+      "wezterm/cursor.cup-boundaries",
+      "wezterm/modes.decsclm",
+      "wezterm/modes.decsclm",
+      "xterm/modes.synchronized-output",
     ])
     for (const row of rows) {
       expect(publicReopenedReason(row), cellLabel(row)).not.toMatch(/@|\b[0-9a-f]{7,}\b|#\d|\b\d{5}\b/)

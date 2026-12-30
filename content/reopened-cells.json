@@ -2465,6 +2465,376 @@
           "assertionIndex": 11
         }
       ]
+    },
+    {
+      "kind": "mux",
+      "id": "tmux",
+      "os": "linux",
+      "featureId": "modes.decsclm",
+      "graded": "unsupported",
+      "reason": "We only asked about this mode and didn’t watch how the text scrolls; it gets tested with pictures",
+      "reopenedOn": "2026-12-30",
+      "ruling": "@cto 2026-12-30 (8aae9f82, e32b2795), issue 34529; list by @dev/37 (6d84153a)",
+      "evidence": "the only ground was the answer 'I don't know this mode' (DECRPM 0)",
+      "exit": {
+        "kind": "remeasured",
+        "suiteIds": [
+          "194fb28a0abb",
+          "2ca71652b194",
+          "3a29b67b1bda",
+          "91038808c439",
+          "a09688a36b13",
+          "a99918053d08",
+          "b9579e53d31b",
+          "e499a03edda0"
+        ]
+      },
+      "witnesses": [
+        {
+          "runId": "08757da8748d40c2ffdd33992f95dfed",
+          "assertionIndex": 180
+        }
+      ]
+    },
+    {
+      "kind": "term",
+      "id": "alacritty",
+      "os": "linux",
+      "featureId": "modes.decsclm",
+      "graded": "unsupported",
+      "reason": "We only asked about this mode and didn’t watch how the text scrolls; it gets tested with pictures",
+      "reopenedOn": "2026-12-30",
+      "ruling": "@cto 2026-12-30 (8aae9f82, e32b2795), issue 34529; list by @dev/37 (6d84153a)",
+      "evidence": "the only ground was the answer 'I don't know this mode' (DECRPM 0)",
+      "exit": {
+        "kind": "remeasured",
+        "suiteIds": [
+          "3a29b67b1bda",
+          "6722b2437108",
+          "91038808c439",
+          "9da7e364260f",
+          "ab6246c539ac",
+          "b44483c4b149",
+          "b9579e53d31b",
+          "bd8cfc7bcfc3",
+          "cd5f6ddca739",
+          "d1dfc188ec70",
+          "de354c6e7853",
+          "def9e878f4e7",
+          "fb8ee8683af8"
+        ]
+      },
+      "witnesses": [
+        {
+          "runId": "adb37c28a743c9dc2638cb712fff889c",
+          "assertionIndex": 176
+        }
+      ]
+    },
+    {
+      "kind": "term",
+      "id": "alacritty",
+      "os": "linux",
+      "featureId": "modes.reverse-video",
+      "graded": "unsupported",
+      "reason": "We only asked about this mode and didn’t look at the screen; it gets tested with pictures",
+      "reopenedOn": "2026-12-30",
+      "ruling": "@cto 2026-12-30 (8aae9f82, e32b2795), issue 34529; list by @dev/37 (6d84153a)",
+      "evidence": "the only ground was the answer 'I don't know this mode' (DECRPM 0)",
+      "exit": {
+        "kind": "remeasured",
+        "suiteIds": ["de354c6e7853"]
+      },
+      "witnesses": [
+        {
+          "runId": "984b034da17ca52406e50e60a3b88bc4",
+          "assertionIndex": 146
+        }
+      ]
+    },
+    {
+      "kind": "term",
+      "id": "alacritty",
+      "os": "linux",
+      "featureId": "modes.synchronized-output",
+      "graded": "unsupported",
+      "reason": "We only asked about this mode and didn’t watch the drawing; it gets tested with pictures",
+      "reopenedOn": "2026-12-30",
+      "ruling": "@cto 2026-12-30 (8aae9f82, e32b2795), issue 34529; list by @dev/37 (6d84153a)",
+      "evidence": "the only ground was the answer 'I don't know this mode' (DECRPM 0)",
+      "exit": {
+        "kind": "remeasured",
+        "suiteIds": ["de354c6e7853"]
+      },
+      "witnesses": [
+        {
+          "runId": "984b034da17ca52406e50e60a3b88bc4",
+          "assertionIndex": 147
+        }
+      ]
+    },
+    {
+      "kind": "term",
+      "id": "alacritty",
+      "os": "macos",
+      "featureId": "modes.decsclm",
+      "graded": "unsupported",
+      "reason": "We only asked about this mode and didn’t watch how the text scrolls; it gets tested with pictures",
+      "reopenedOn": "2026-12-30",
+      "ruling": "@cto 2026-12-30 (8aae9f82, e32b2795), issue 34529; list by @dev/37 (6d84153a)",
+      "evidence": "the only ground was the answer 'I don't know this mode' (DECRPM 0)",
+      "exit": {
+        "kind": "remeasured",
+        "suiteIds": [
+          "2d098a3aad6f",
+          "3a29b67b1bda",
+          "67b2828ffcd7",
+          "7f3b2fe429a6",
+          "8a13490295be",
+          "a09688a36b13",
+          "acc2e2819744",
+          "b16dfe7de564",
+          "c160394125b9"
+        ]
+      },
+      "witnesses": [
+        {
+          "runId": "215ec14c345af72378dce1e8f0f43c26",
+          "assertionIndex": 156
+        }
+      ]
+    },
+    {
+      "kind": "term",
+      "id": "com.microsoft.VSCode",
+      "os": "macos",
+      "featureId": "modes.decsclm",
+      "graded": "unsupported",
+      "reason": "We only asked about this mode and didn’t watch how the text scrolls; it gets tested with pictures",
+      "reopenedOn": "2026-12-30",
+      "ruling": "@cto 2026-12-30 (8aae9f82, e32b2795), issue 34529; list by @dev/37 (6d84153a)",
+      "evidence": "the only ground was the answer 'I don't know this mode' (DECRPM 0)",
+      "exit": {
+        "kind": "remeasured",
+        "suiteIds": [
+          "33d157ab5e0a",
+          "3671743a134f",
+          "3a29b67b1bda",
+          "463b6af7a56d",
+          "7f3b2fe429a6",
+          "a09688a36b13",
+          "bcb324529aa8",
+          "c160394125b9",
+          "eddeab8ab928"
+        ]
+      },
+      "witnesses": [
+        {
+          "runId": "873938ddc8f45280b88bc09575072fb0",
+          "assertionIndex": 156
+        }
+      ]
+    },
+    {
+      "kind": "term",
+      "id": "conhost",
+      "os": "windows",
+      "featureId": "modes.decsclm",
+      "graded": "unsupported",
+      "reason": "We only asked about this mode and didn’t watch how the text scrolls; it gets tested with pictures",
+      "reopenedOn": "2026-12-30",
+      "ruling": "@cto 2026-12-30 (8aae9f82, e32b2795), issue 34529; list by @dev/37 (6d84153a)",
+      "evidence": "the only ground was the answer 'I don't know this mode' (DECRPM 0)",
+      "exit": {
+        "kind": "remeasured",
+        "suiteIds": ["2112362a640c"]
+      },
+      "witnesses": [
+        {
+          "runId": "1237d51b667c50bf3b83d979122d3464",
+          "assertionIndex": 105
+        }
+      ]
+    },
+    {
+      "kind": "term",
+      "id": "conhost",
+      "os": "windows",
+      "featureId": "modes.synchronized-output",
+      "graded": "unsupported",
+      "reason": "We only asked about this mode and didn’t watch the drawing; it gets tested with pictures",
+      "reopenedOn": "2026-12-30",
+      "ruling": "@cto 2026-12-30 (8aae9f82, e32b2795), issue 34529; list by @dev/37 (6d84153a)",
+      "evidence": "the only ground was the answer 'I don't know this mode' (DECRPM 0)",
+      "exit": {
+        "kind": "remeasured",
+        "suiteIds": ["2112362a640c"]
+      },
+      "witnesses": [
+        {
+          "runId": "1237d51b667c50bf3b83d979122d3464",
+          "assertionIndex": 103
+        }
+      ]
+    },
+    {
+      "kind": "term",
+      "id": "cursor",
+      "os": "macos",
+      "featureId": "modes.decsclm",
+      "graded": "unsupported",
+      "reason": "We only asked about this mode and didn’t watch how the text scrolls; it gets tested with pictures",
+      "reopenedOn": "2026-12-30",
+      "ruling": "@cto 2026-12-30 (8aae9f82, e32b2795), issue 34529; list by @dev/37 (6d84153a)",
+      "evidence": "the only ground was the answer 'I don't know this mode' (DECRPM 0)",
+      "exit": {
+        "kind": "remeasured",
+        "suiteIds": [
+          "33d157ab5e0a",
+          "3671743a134f",
+          "3a29b67b1bda",
+          "7f3b2fe429a6",
+          "a09688a36b13",
+          "a175feeede81",
+          "bcb324529aa8",
+          "c160394125b9",
+          "eddeab8ab928"
+        ]
+      },
+      "witnesses": [
+        {
+          "runId": "3f5bb794ee87d9e3c5c01423d8c870ed",
+          "assertionIndex": 156
+        }
+      ]
+    },
+    {
+      "kind": "term",
+      "id": "kitty",
+      "os": "linux",
+      "featureId": "modes.decsclm",
+      "graded": "unsupported",
+      "reason": "We only asked about this mode and didn’t watch how the text scrolls; it gets tested with pictures",
+      "reopenedOn": "2026-12-30",
+      "ruling": "@cto 2026-12-30 (8aae9f82, e32b2795), issue 34529; list by @dev/37 (6d84153a)",
+      "evidence": "the only ground was the answer 'I don't know this mode' (DECRPM 0)",
+      "exit": {
+        "kind": "remeasured",
+        "suiteIds": [
+          "194fb28a0abb",
+          "3a29b67b1bda",
+          "6722b2437108",
+          "7c7b609d47fa",
+          "ae523ba0a89c",
+          "b9579e53d31b",
+          "bd8cfc7bcfc3",
+          "d1dfc188ec70",
+          "de354c6e7853",
+          "def9e878f4e7"
+        ]
+      },
+      "witnesses": [
+        {
+          "runId": "9116c33b31028ce459d54f3614ad867f",
+          "assertionIndex": 200
+        }
+      ]
+    },
+    {
+      "kind": "term",
+      "id": "wezterm",
+      "os": "linux",
+      "featureId": "cursor.cup-boundaries",
+      "graded": "supported",
+      "reason": "We only asked where the cursor is and didn’t look where the next letter lands; it gets tested again",
+      "reopenedOn": "2026-12-30",
+      "ruling": "@cpo/term 2026-12-30, issue 34529; read by @dev/37 (6d84153a)",
+      "evidence": "the run asked for the position only; the newer test writes a letter past the edge",
+      "exit": {
+        "kind": "remeasured",
+        "suiteIds": ["3a29b67b1bda", "463b6af7a56d", "6722b2437108", "6e9b6e1cd76b", "885d8056854f"]
+      },
+      "witnesses": [
+        {
+          "runId": "3821f12fae1e73ab32d0f1d5f666966d",
+          "assertionIndex": 117
+        }
+      ]
+    },
+    {
+      "kind": "term",
+      "id": "wezterm",
+      "os": "linux",
+      "featureId": "modes.decsclm",
+      "graded": "unsupported",
+      "reason": "We only asked about this mode and didn’t watch how the text scrolls; it gets tested with pictures",
+      "reopenedOn": "2026-12-30",
+      "ruling": "@cto 2026-12-30 (8aae9f82, e32b2795), issue 34529; list by @dev/37 (6d84153a)",
+      "evidence": "the only ground was the answer 'I don't know this mode' (DECRPM 0)",
+      "exit": {
+        "kind": "remeasured",
+        "suiteIds": ["3a29b67b1bda", "463b6af7a56d", "6722b2437108", "6e9b6e1cd76b", "885d8056854f"]
+      },
+      "witnesses": [
+        {
+          "runId": "3821f12fae1e73ab32d0f1d5f666966d",
+          "assertionIndex": 197
+        }
+      ]
+    },
+    {
+      "kind": "term",
+      "id": "wezterm",
+      "os": "macos",
+      "featureId": "modes.decsclm",
+      "graded": "unsupported",
+      "reason": "We only asked about this mode and didn’t watch how the text scrolls; it gets tested with pictures",
+      "reopenedOn": "2026-12-30",
+      "ruling": "@cto 2026-12-30 (8aae9f82, e32b2795), issue 34529; list by @dev/37 (6d84153a)",
+      "evidence": "the only ground was the answer 'I don't know this mode' (DECRPM 0)",
+      "exit": {
+        "kind": "remeasured",
+        "suiteIds": [
+          "042076b293ed",
+          "3a29b67b1bda",
+          "463b6af7a56d",
+          "67b2828ffcd7",
+          "7f3b2fe429a6",
+          "a09688a36b13",
+          "a9fe4087ad83",
+          "acc2e2819744",
+          "b16dfe7de564",
+          "bcb324529aa8",
+          "eddeab8ab928"
+        ]
+      },
+      "witnesses": [
+        {
+          "runId": "9bbd68b1a96630c7fd0c9ae4c15c9e89",
+          "assertionIndex": 166
+        }
+      ]
+    },
+    {
+      "kind": "term",
+      "id": "xterm",
+      "os": "linux",
+      "featureId": "modes.synchronized-output",
+      "graded": "unsupported",
+      "reason": "We only asked about this mode and didn’t watch the drawing; it gets tested with pictures",
+      "reopenedOn": "2026-12-30",
+      "ruling": "@cto 2026-12-30 (8aae9f82, e32b2795), issue 34529; list by @dev/37 (6d84153a)",
+      "evidence": "the only ground was the answer 'I don't know this mode' (DECRPM 0)",
+      "exit": {
+        "kind": "remeasured",
+        "suiteIds": ["2ca71652b194", "3a29b67b1bda", "6722b2437108", "6e9b6e1cd76b", "b9579e53d31b"]
+      },
+      "witnesses": [
+        {
+          "runId": "feffe463d1d130621d7aca79756f9d86",
+          "assertionIndex": 167
+        }
+      ]
     }
   ],
   "unmeasured": [
