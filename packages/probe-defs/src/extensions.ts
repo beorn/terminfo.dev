@@ -2620,6 +2620,10 @@ async function osc22PointerAppCapture(ctx: TermProbeSource): Promise<ProbeCallba
         return pending(`${id}: made-up pointer name changed the baseline image`, true)
       }
       ctx.write("\x1b]22;crosshair\x07")
+      // An unchanged pointer says nothing about a command the terminal hasn't read yet.
+      if (!(await ctx.queryCursorPosition())) {
+        return pending(`${id}: no position answer after the crosshair command, so it may be unread`)
+      }
       const target = await captureStabilityPair(
         id,
         "screenshot",
