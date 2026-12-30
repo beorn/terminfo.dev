@@ -2497,7 +2497,14 @@ it.each([
   { forwarded: true, ownFrame: true, expected: "untestable" },
   { forwarded: false, ownFrame: true, expected: "unsupported" },
   { forwarded: true, ownFrame: false, expected: "probe-todo" },
-] as const)("attributes mux pixel negatives at the existing finalise site: $forwarded/$ownFrame", async (scenario) => {
+  { forwarded: false, ownFrame: true, colour: "38:2:221:221:221", expected: "unsupported" },
+  { forwarded: true, ownFrame: true, colour: "38:2:7:8:53", expected: "untestable" },
+  { forwarded: false, ownFrame: true, colour: "38:2:7:8:53", omitHandled: true, expected: "probe-todo" },
+  { forwarded: false, ownFrame: true, colour: "38;2;7;8;53", expected: "probe-todo" },
+  { forwarded: false, ownFrame: true, colour: "38:2:7:8", expected: "probe-todo" },
+  { forwarded: false, ownFrame: true, colour: "38:2:7:8:53;7", expected: "probe-todo" },
+  { forwarded: false, ownFrame: true, colour: "38:2:7:8:256", expected: "probe-todo" },
+] as const)("attributes mux pixel negatives at the existing finalise site (case %#)", async (scenario) => {
   verifiedBatchFixture()
   vi.spyOn(process.stdout, "write").mockReturnValue(true)
   const id = "sgr.underline.curly"
@@ -2514,7 +2521,12 @@ it.each([
   const logPath = join(directory, "daemon.log")
   writeFileSync(logPath, "")
   const runId = "a".repeat(32)
+  const target = "select_graphic_rendition 4:3\n"
+  const handled = "select_graphic_rendition 7\n"
+  const colour = "colour" in scenario ? `select_graphic_rendition ${scenario.colour}\n` : ""
   const native = readFileSync(new URL("../fixtures/kitty-mux-sgr.txt", import.meta.url), "utf8")
+    .replace(target, colour + (scenario.forwarded ? target : ""))
+    .replace(handled, "omitHandled" in scenario ? "" : handled)
   const writes = JSON.parse(readFileSync(new URL("../fixtures/kitty-mux-sgr.trace.json", import.meta.url), "utf8")) as {
     calls: Array<{ args: [string] }>
   }
@@ -2549,7 +2561,7 @@ it.each([
     delete definition.termNeedsGeometry
     definition.term = async (ctx) => {
       for (const call of writes.calls) ctx.write(call.args[0])
-      appendFileSync(logPath, scenario.forwarded ? native : native.replace("select_graphic_rendition 4:3\n", ""))
+      appendFileSync(logPath, native)
       const frames = [
         await ctx.capture!({ role: "control", label: "Prequalified plain sample" }),
         await ctx.capture!({ role: "target", label: "Prequalified pixel negative" }),
@@ -2614,11 +2626,16 @@ it.each([
       expect(batch.notTested.find((item) => item.featureId === id)).toBeUndefined()
     }
     if (scenario.expected === "unsupported") expect(result.reason).toMatch(/tmux.*did not forward/i)
+    if (scenario.expected === "probe-todo" && scenario.ownFrame) {
+      expect(result.reason).toContain(
+        "omitHandled" in scenario ? "handled control was not forwarded" : "Extended-colour",
+      )
+    }
     if (scenario.expected !== "probe-todo") {
       expect(JSON.parse(batch.rawReplies[`${id}.outerCommands`]!)).toMatchObject({
         status: "measured",
         targetSent: scenario.forwarded,
-        detail: { appended: scenario.forwarded ? native : native.replace("select_graphic_rendition 4:3\n", "") },
+        detail: { appended: native },
       })
       const retained = { ...asRun(batch), subject, intendedSubject: { kind: "mux", id: "tmux" } }
       const decoded = decodeCollectorDraft(
