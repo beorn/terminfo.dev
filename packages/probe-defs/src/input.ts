@@ -13,7 +13,6 @@ import {
   activeScreenRow,
   auditedAdapterSources,
   auditedKittyIdentity,
-  auditedLibvtermR1Sources,
   headlessDecrpmArm,
   declaredUntestableResult,
   decrpmResult,
@@ -1351,21 +1350,6 @@ export function libraryAltScroll1007(ctx: LibProbeSource): ProbeCallbackResult {
   const identity = ctx.runtimeIdentity
   const quiet = reset === null && set === null && again === null
   if (main !== "M" || trial.alternate !== "A" || restored !== "M") {
-    if (
-      quiet &&
-      main === "M" &&
-      trial.entered === "M" &&
-      trial.alternate === "A" &&
-      restored === "A" &&
-      ctx.backendName === "libvterm" &&
-      identity?.engineVersion === "0.3.3" &&
-      auditedLibvtermR1Sources(identity)
-    ) {
-      return declaredUntestableResult(
-        "Untestable (no setup): the wheel report worked, but both writes went to one screen. The app must enable libvterm’s alternate screen first.",
-        observed,
-      )
-    }
     return notTestedResult("The alternate screen did not preserve the main screen marker", observed)
   }
   const expected = "The wheel sends up arrows only when mode 1007 is on in the alternate screen"

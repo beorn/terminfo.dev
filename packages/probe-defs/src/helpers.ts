@@ -3690,10 +3690,23 @@ function modeStateReadback(ctx: LibProbeSource, number: number, key: string, pri
       const unknown = ctx.getCell(0, 2).char
       const qualified =
         ordinary === "A" && isBlank(initial) && after === "X" && unknown === "Y" && (isBlank(during) || during === "X")
+      const observed = { prior, ordinary, initial, during, after, unknown }
+      if (qualified && during === "X" && ctx.backendName === "wezterm") {
+        // tattoy-wezterm-term's terminalstate/mod.rs leaves both commands to the mux.
+        if (ctx.runtimeIdentity?.engineVersion !== "0.1.0-fork.5")
+          return notTestedResult(
+            "X appeared before release. Check which component handles mode 2026 in this version.",
+            observed,
+          )
+        return declaredUntestableResult(
+          "X appeared in the grid before release. WezTerm’s multiplexer holds the output before it reaches this library.",
+          observed,
+        )
+      }
       return parserStateResult(
         qualified ? isBlank(during) : null,
         expected,
-        { prior, ordinary, initial, during, after, unknown },
+        observed,
         !qualified
           ? "The ordinary write, release or unknown-mode control failed"
           : isBlank(during)

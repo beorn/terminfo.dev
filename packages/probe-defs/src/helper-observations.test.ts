@@ -45,12 +45,13 @@ function expectNoSamePathTodo(result: ProbeCallbackResult, id?: string, noObserv
 test.each(["libvterm", "wezterm"])("%s checks when X appears if mode 2026 never reports on", (backendName) => {
   const read = modesProbes.find((p) => p.id === "modes.synchronized-output")!.lib!
   const base = inertLibProbeSource()
-  function run(hold: boolean, control: boolean) {
+  function run(hold: boolean, control: boolean, version = "0.1.0-fork.5") {
     const cells = [" ", " ", " "]
     let pending = false
-    return read({
+    const result = read({
       ...base,
       backendName,
+      runtimeIdentity: { engineVersion: version } as LibProbeSource["runtimeIdentity"],
       feedCapture: () => (backendName === "wezterm" ? "\x1b[?2026;2$y" : "\x1b[?2026;0$y"),
       feed(text) {
         if (text.endsWith("A")) cells[0] = "A"
@@ -62,9 +63,11 @@ test.each(["libvterm", "wezterm"])("%s checks when X appears if mode 2026 never 
         if (control && text.endsWith("Y")) cells[2] = "Y"
       },
       getCell: (row, col) => ({ ...base.getCell(row, col), char: cells[col] ?? " " }),
-    }).observation?.outcome
+    })
+    return result.observation?.outcome ?? result.tests?.[0]?.status
   }
-  expect(run(false, true)).toBe("unsupported")
+  expect(run(false, true)).toBe(backendName === "wezterm" ? "untestable" : "unsupported")
+  if (backendName === "wezterm") expect(run(false, true, "unknown")).toBeUndefined()
   expect(run(true, true)).toBe("supported")
   expect(run(false, false)).toBe("inconclusive")
 })

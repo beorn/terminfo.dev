@@ -12,14 +12,14 @@ import { inertLibProbeSource } from "./testing/group-harness.ts"
 import { ADAPTER_SOURCE_AUDITS } from "./helpers.ts"
 import type { HeadlessRuntimeIdentity, TermProbeSource } from "./types.ts"
 
-function libraryWheel(bytes: (string | null)[], switches = true, xterm?: HeadlessRuntimeIdentity) {
+function libraryWheel(bytes: (string | null)[], switches = true, identity?: HeadlessRuntimeIdentity) {
   const base = inertLibProbeSource()
   const cells = [" ", " "]
   let screen = 0
   const result = ALL_PROBES.find((row) => row.id === "modes.alt-scroll-1007")!.lib!({
     ...base,
-    backendName: xterm ? "xterm" : "wezterm",
-    ...(xterm && { runtimeIdentity: xterm }),
+    backendName: identity?.engineVersion === "0.3.3" ? "libvterm" : identity ? "xterm" : "wezterm",
+    runtimeIdentity: identity,
     capabilities: { ...base.capabilities, extensions: new Set(["mouse-encoding"]) },
     feed: (text) => {
       if (switches && text.includes("\x1b[?1049h")) screen = 1
@@ -59,6 +59,21 @@ test("headless xterm leaves wheel fallback to the app only with a proven wheel, 
   expect(libraryWheel(quiet(), false, identity)).not.toBe("untestable")
   expect(libraryWheel(quiet(), true, { ...identity, adapterSources: [] })).not.toBe("untestable")
 })
+test("libvterm without an alternate screen leaves the wheel test open", () => {
+  const result = libraryWheel(["\x1b[<64;5;3M", null, null, null], false, {
+    kind: "js",
+    runtimeFormat: "wasm",
+    engineVersion: "0.3.3",
+    adapterVersion: "0.15.5",
+    termlessRevision: "a".repeat(40),
+    resolvedPath: "libvterm.js",
+    loadedBinary: { path: "libvterm.wasm", sha256: "0".repeat(64) },
+    integrity: { kind: "registry", lockIntegrity: "fixture" },
+    adapterSources: Object.entries(ADAPTER_SOURCE_AUDITS.libvtermR1).map(([path, blobOid]) => ({ path, blobOid })),
+  })
+  expect(result).toBeUndefined()
+})
+
 test("a library must accept the wheel and switch screens before its arrow bytes count", () => {
   const control = "\x1b[<64;5;3M"
   const up = "\x1b[A".repeat(3)
