@@ -521,6 +521,17 @@ const ADAPTER_SOURCE_SUCCESSORS: readonly AdapterUpdates[] = [
       "src/terminal/key-mapping.ts": "3e7191aaab30aae1781526628f7be09b96a59ab1",
     },
   },
+  // Termless 7c45fcd1: both name refused control sequences too, and Alacritty lists the events it sends.
+  {
+    alacritty0150: {
+      "packages/alacritty/src/backend.ts": "a68d293ca2516359b7582ac1225a4ffd20239fb3",
+      "packages/alacritty/native/src/lib.rs": "cfa0ff9a0e8acbc0a81db3774d3fad3a47f7ab05",
+    },
+    wezterm0150: {
+      "packages/wezterm/src/backend.ts": "c13768b31e5070ce781a2b69c00c06eb8e339478",
+      "packages/wezterm/native/src/lib.rs": "266a071740cf68ee46a6a3070fbcb7389fb908fd",
+    },
+  },
 ]
 
 export function auditedAdapterSources(
@@ -1097,18 +1108,23 @@ export function unhandledSequenceVerdict(
           })
     if (!matches) return undefined
     let unknown: UnhandledSequence | undefined
-    if (
+    // A made-up command beside it: the same report must name that one too. Alacritty and WezTerm write both to a log.
+    const madeUp =
       first.kind === "osc" &&
       (ctx.backendName === "alacritty" || ctx.backendName === "ghostty-native" || first.code === "5")
-    ) {
+        ? { feed: "\x1b]1234567;control\x07", kind: "osc", code: "1234567", label: "OSC 1234567" }
+        : first.kind === "csi" && (ctx.backendName === "alacritty" || ctx.backendName === "wezterm")
+          ? { feed: "\x1b[12345 ~", kind: "csi", code: " 12345~", label: "CSI 12345 SP ~" }
+          : undefined
+    if (madeUp) {
       const beforeUnknown = readReport().length
       if (reportFailed) return reportFailedResult()
-      ctx.feed("\x1b]1234567;control\x07")
+      ctx.feed(madeUp.feed)
       const afterUnknown = readReport()
       if (reportFailed) return reportFailedResult()
       unknown = afterUnknown[beforeUnknown]
-      if (afterUnknown.length !== beforeUnknown + 1 || unknown?.kind !== "osc" || unknown.code !== "1234567") {
-        return notTestedResult("The same parser did not report the made-up OSC 1234567", {
+      if (afterUnknown.length !== beforeUnknown + 1 || unknown?.kind !== madeUp.kind || unknown.code !== madeUp.code) {
+        return notTestedResult(`The same parser did not report the made-up ${madeUp.label}`, {
           ...evidence,
           added,
           afterUnknown,
@@ -2226,6 +2242,18 @@ const UNHANDLED_CSI_CELLS: ReadonlySet<string> = new Set([
  * exposed-but-uncalibrated observations retain their unresolved result.
  * sgr.underline-color-reset calls it directly for "59m" (@cto routes-32 section 1, 23:02 PST Nov 5 2026).
  */
+// Alacritty and native Ghostty record each unknown OSC code once. WezTerm and kitty rebuild the report from the whole log.
+// Take the baseline before the probe itself can send the target.
+export function reportBeforeTarget(ctx: LibProbeSource) {
+  if (!["alacritty", "ghostty-native", "wezterm", "kitty"].includes(ctx.backendName) || !ctx.getUnhandledSequences)
+    return undefined
+  try {
+    return ctx.getUnhandledSequences()
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : String(error) }
+  }
+}
+
 export function withUnhandledSgrReport(
   id: string,
   sequence: string,
@@ -2233,6 +2261,8 @@ export function withUnhandledSgrReport(
   target?: Parameters<typeof unhandledSequenceVerdict>[1],
 ): (ctx: LibProbeSource) => ProbeCallbackResult {
   return (ctx) => {
+    // Alacritty names a code once, and the body sends it.
+    const before = ctx.backendName === "alacritty" ? reportBeforeTarget(ctx) : undefined
     const result = body(ctx)
     if (reportsDecidedOutcome(result)) return result
     if (target !== undefined && result.notTested?.reason !== "no-semantic-observable") return result
@@ -2246,6 +2276,8 @@ export function withUnhandledSgrReport(
         cleanup: "\x1b[0m",
       },
       { sequence, ...(result.response !== undefined && { body: result.response }) },
+      undefined,
+      before,
     )
     if (!reported && target === undefined) return result
     const selected = reported ?? result
