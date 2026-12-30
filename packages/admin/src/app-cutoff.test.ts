@@ -1,14 +1,16 @@
 /**
  * @failure An owned-app probe cut off after admission throws away every finished row instead of retaining a
- *   placeable incomplete run that names its missing probe ids (#45040).
+ *   placeable incomplete run that names its missing probe ids (#45040); or a run whose collection failed by itself is
+ *   stored as merely cut off (#34529).
  * @level l1
  * @consumer The app collector's cut-off retention.
  * @testonly none
  */
 import { describe, expect, test, vi } from "vitest"
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { recordCollectionFailure, recordCollectorAttempt, type RunDraft } from "@terminfo/probe-defs"
 import { retainCutOffProbeRun } from "./app.ts"
 
 function cutOffDraft(): Record<string, unknown> {
@@ -99,6 +101,29 @@ describe("retainCutOffProbeRun (#45040)", () => {
     expect(run.results.find((row) => row.featureId === "device.env-primary")?.harnessOutcome).toBeUndefined()
     expect(run.results).toHaveLength(4)
     expect(errors.join("")).toContain("1 measured, 2 missing: sgr.italic, sgr.hidden")
+  })
+
+  test.each(["failed", "cancelled"] as const)("a collection that ended as %s", (result) => {
+    const outputDirectory = mkdtempSync(join(tmpdir(), "terminfo-cut-off-run-"))
+    const draftPath = join(outputDirectory, "0123456789abcdef0123456789abcdef.draft.json")
+    const draft = cutOffDraft() as unknown as RunDraft
+    const startedAt = "2026-12-13T20:00:00.000Z"
+    const error = "Capture window 4194314 no longer belongs to the terminal"
+    const ids = ["sgr.reset", "sgr.italic", "sgr.hidden"]
+    // Written the way the daemon writes it (serve.ts). It is "cancelled" when the client left.
+    recordCollectorAttempt(draft, { ids, startedAt, result, error })
+    if (result === "failed") recordCollectionFailure(draft, startedAt, error, ids)
+    writeFileSync(draftPath, JSON.stringify(draft))
+    const stderr = vi.spyOn(console, "error").mockImplementation(() => {})
+    let outcome: ReturnType<typeof retainCutOffProbeRun>
+    try {
+      outcome = retainCutOffProbeRun({ draftPath, outputDirectory, appId: "alacritty", version: "0.17.0" })
+    } finally {
+      stderr.mockRestore()
+    }
+    if (result === "cancelled") return expect(outcome.detail).toContain("(1 finished, 2 named missing)")
+    expect(outcome).toEqual({ retained: undefined, detail: `nothing retained: the collection failed: ${error}` })
+    expect(readdirSync(outputDirectory)).toEqual(["0123456789abcdef0123456789abcdef.draft.json"])
   })
 
   test("says nothing was retained when there is no draft, rather than failing to the old silent error", () => {
