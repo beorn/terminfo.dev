@@ -213,8 +213,8 @@ describe("a red result names the setting its program ships off (#45920 item 5)",
   })
 
   it("carries the sentence the documentation prints, and the day it was read, for every entry", () => {
-    expect(OFF_BY_DEFAULT.length).toBe(77)
-    expect(new Set(OFF_BY_DEFAULT.map((one) => one.page)).size).toBe(16)
+    expect(OFF_BY_DEFAULT.length).toBe(83)
+    expect(new Set(OFF_BY_DEFAULT.map((one) => one.page)).size).toBe(17)
     for (const entry of OFF_BY_DEFAULT) {
       expect(entry.quote.trim().length, `${entry.page} ${entry.feature}`).toBeGreaterThan(0)
       expect(entry.url, `${entry.page} ${entry.feature}`).toMatch(/^https:\/\//u)
@@ -308,8 +308,17 @@ describe("a red result names the setting its program ships off (#45920 item 5)",
     })
   })
 
-  it("leaves Screen out until its quote is read on the measured version's own page", () => {
-    expect(OFF_BY_DEFAULT.some((one) => one.page === "gnu-screen")).toBe(false)
+  it("names GNU Screen's two settings, read in the documentation that 5.0.3 itself ships", () => {
+    const screen = OFF_BY_DEFAULT.filter((one) => one.page === "gnu-screen")
+    expect(screen.map((one) => one.feature)).toEqual([
+      "modes.alt-screen.enter",
+      "modes.altscreen-47",
+      "modes.altscreen-1047",
+      "scrollback.alt-screen",
+      "sgr.fg.truecolor",
+      "sgr.bg.truecolor",
+    ])
+    expect(new Set(screen.flatMap((one) => one.versions.map((v) => v.version)))).toEqual(new Set(["5.0.3"]))
   })
 })
 

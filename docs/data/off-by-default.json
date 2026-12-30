@@ -1223,5 +1223,95 @@
   "readOn": "2026-12-28",
   "quote": ".{ .name = \"ignore_keypad_with_numlock\", .value = 1035, .default = true },",
   "appMust": "It’s a mode, so the app sends it itself, together with ESC =."
+ },
+ {
+  "page": "gnu-screen",
+  "program": "GNU Screen",
+  "feature": "modes.alt-screen.enter",
+  "setting": "altscreen on (.screenrc)",
+  "url": "https://www.gnu.org/software/screen/manual/screen.html",
+  "versions": [
+   {
+    "version": "5.0.3",
+    "os": "linux"
+   }
+  ],
+  "readOn": "2026-12-30",
+  "quote": "If set to on, \"alternate screen\" support is enabled in virtual terminals, just like in xterm. Initial setting is ‘off’."
+ },
+ {
+  "page": "gnu-screen",
+  "program": "GNU Screen",
+  "feature": "modes.altscreen-47",
+  "setting": "altscreen on (.screenrc)",
+  "url": "https://www.gnu.org/software/screen/manual/screen.html",
+  "versions": [
+   {
+    "version": "5.0.3",
+    "os": "linux"
+   }
+  ],
+  "readOn": "2026-12-30",
+  "quote": "If set to on, \"alternate screen\" support is enabled in virtual terminals, just like in xterm. Initial setting is ‘off’."
+ },
+ {
+  "page": "gnu-screen",
+  "program": "GNU Screen",
+  "feature": "modes.altscreen-1047",
+  "setting": "altscreen on (.screenrc)",
+  "url": "https://www.gnu.org/software/screen/manual/screen.html",
+  "versions": [
+   {
+    "version": "5.0.3",
+    "os": "linux"
+   }
+  ],
+  "readOn": "2026-12-30",
+  "quote": "If set to on, \"alternate screen\" support is enabled in virtual terminals, just like in xterm. Initial setting is ‘off’."
+ },
+ {
+  "page": "gnu-screen",
+  "program": "GNU Screen",
+  "feature": "scrollback.alt-screen",
+  "setting": "altscreen on (.screenrc)",
+  "url": "https://www.gnu.org/software/screen/manual/screen.html",
+  "versions": [
+   {
+    "version": "5.0.3",
+    "os": "linux"
+   }
+  ],
+  "readOn": "2026-12-30",
+  "quote": "If set to on, \"alternate screen\" support is enabled in virtual terminals, just like in xterm. Initial setting is ‘off’."
+ },
+ {
+  "page": "gnu-screen",
+  "program": "GNU Screen",
+  "feature": "sgr.fg.truecolor",
+  "setting": "truecolor on (.screenrc)",
+  "url": "https://git.savannah.gnu.org/cgit/screen.git/tree/src/doc/screen.1?h=v.5.0.3",
+  "versions": [
+   {
+    "version": "5.0.3",
+    "os": "linux"
+   }
+  ],
+  "readOn": "2026-12-30",
+  "quote": "Enables truecolor support. Currently autodetection of truecolor support cannot be done reliably, as such it's left to user to enable. Default is off."
+ },
+ {
+  "page": "gnu-screen",
+  "program": "GNU Screen",
+  "feature": "sgr.bg.truecolor",
+  "setting": "truecolor on (.screenrc)",
+  "url": "https://git.savannah.gnu.org/cgit/screen.git/tree/src/doc/screen.1?h=v.5.0.3",
+  "versions": [
+   {
+    "version": "5.0.3",
+    "os": "linux"
+   }
+  ],
+  "readOn": "2026-12-30",
+  "quote": "Enables truecolor support. Currently autodetection of truecolor support cannot be done reliably, as such it's left to user to enable. Default is off."
  }
 ]
