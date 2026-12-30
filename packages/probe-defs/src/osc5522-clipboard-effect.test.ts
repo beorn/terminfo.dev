@@ -21,6 +21,8 @@ interface FakeOptions {
   readonly readProfile?: { readonly profile: string; readonly setting: string }
   readonly launchProfile?: "default" | "allow" | "deny-read"
   readonly lateReply?: boolean
+  /** Takes every OSC 5522 command without a word. */
+  readonly deaf?: true
   readonly writeError?: string
   readonly readError?: string
   readonly osc52Silent?: boolean
@@ -49,7 +51,7 @@ function harness(options: FakeOptions = {}) {
 
   const respond = (sequence: string): string => {
     const scan = scanOsc5522(sequence)
-    if (scan.frames.length === 0) return ""
+    if (options.deaf || scan.frames.length === 0) return ""
     let out = ""
     for (const frame of scan.frames) {
       const type = frame.metadata.get("type")
@@ -238,6 +240,22 @@ test("a late Ps 2 reply is graded by the recognition rule and never writes throu
   expect(result.note).toMatch(/^Recognized; effect not tested: /u)
   expect(result.observation).toBeUndefined()
   expect(writes.some((write) => write.includes("]5522;"))).toBe(false)
+})
+
+// iTerm2 3.6.11 answers "always off" for every mode it has no line for, so that answer alone says nothing (#45888).
+test.each([
+  ["the text comes back", { ...allow }, "supported", undefined, true],
+  ["the write gets no answer", { deaf: true }, "unsupported", undefined, true],
+  ["the write is answered, but nothing may read", {}, undefined, "needs a clipboard read grant", true],
+  ["no clipboard to try it with", { withFixture: false }, undefined, "always off, and nothing tried it", false],
+  ["it says so too late", { ...allow, lateReply: true }, undefined, "always off, and nothing tried it", false],
+] as const)("mode 5522 is always off and %s", async (_name, options, expected, note, written) => {
+  const { ctx, writes, reads } = harness({ ...options, ps: "4" })
+  const result = await probe.term!(ctx)
+  expect(result.observation?.outcome).toBe(expected)
+  if (note) expect(result.note ?? result.tests?.[0]?.reason).toContain(note)
+  expect(writes.some((write) => write.includes("]5522;"))).toBe(written)
+  if (expected !== "supported") expect(reads()).toEqual({ osc52Reads: 0, osc5522Reads: 0 })
 })
 
 test("an allow launch that applies no read setting says so rather than naming the default profile", async () => {

@@ -76,13 +76,6 @@ export function decodeConsoleWindowRect(bytes: Uint8Array): ConsoleWindowRect {
   return { left, top, right, bottom }
 }
 
-/** Decode a CSBI read into the console's visible window. Pure, so the mapping is testable where
- * the console is not: the two geometries measured on the hosted runner are its fixtures. */
-export function decodeConsoleScreenBufferInfo(bytes: Uint8Array): ConsoleGeometry {
-  const { left, top, right, bottom } = decodeConsoleWindowRect(bytes)
-  return { cols: right - left + 1, rows: bottom - top + 1 }
-}
-
 /** This process's own console window handle — the identity a re-read is checked against. It is
  * stable inside one console and different for a different console (measured: 327766 twice, then
  * 328074 in the previous run), which is what makes a per-read change check meaningful. */

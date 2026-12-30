@@ -52,6 +52,7 @@ import {
   HEADLESS_OBSERVABLE_REVIEW,
   SEMANTIC_PROMPT_SOURCE_REVIEW,
   decrpmPs,
+  type DecrpmPs,
   decrpmReplyPattern,
   decrpmReading,
   decrpmResult,
@@ -668,8 +669,13 @@ function clipboardMismatchNote(replyName: string, text: string): string {
  * #48560 slice (c): write a nonce through OSC 5522 and read it back through OSC 52 and through OSC 5522. The
  * control writes a second, different nonce and reads it back through both. Only a read-granting (allow) run
  * reaches the effect; a default or deny-read run says so rather than guessing what a read would have answered.
+ * A write needs no read grant, so "always off" (Ps 4) is tried in every run: iTerm2 3.6.11 answers that for each mode
+ * it has no line for (#45888).
  */
-async function liveOsc5522ClipboardEffect(ctx: TermProbeSource, ps: 1 | 2 | 3): Promise<ProbeCallbackResult> {
+async function liveOsc5522ClipboardEffect(
+  ctx: TermProbeSource,
+  ps: Exclude<DecrpmPs, 0>,
+): Promise<ProbeCallbackResult> {
   if (!ctx.withClipboardFixture) {
     return noEffectRoute(ps, 5522, "the clipboard effect needs an OSC 5522 write read back through OSC 52 and OSC 5522")
   }
@@ -680,7 +686,8 @@ async function liveOsc5522ClipboardEffect(ctx: TermProbeSource, ps: 1 | 2 | 3): 
     )
   }
   return ctx.withClipboardFixture(async (fixture) => {
-    if (fixture.readProfile?.profile !== "allow") {
+    const noReadGrant = () => {
+      if (fixture.readProfile?.profile === "allow") return undefined
       const applied =
         fixture.readProfile !== undefined
           ? `this run applied the ${fixture.readProfile.profile} profile (${fixture.readProfile.setting})`
@@ -691,6 +698,8 @@ async function liveOsc5522ClipboardEffect(ctx: TermProbeSource, ps: 1 | 2 | 3): 
         `OSC 5522 clipboard effect needs a clipboard read grant; ${applied}, so a read can wait on a person or stay refused`,
       )
     }
+    const refusedBefore = ps === 4 ? undefined : noReadGrant()
+    if (refusedBefore) return refusedBefore
     if (fixture.realKeyEvent) {
       const refused = await realKeyEventBeforeWrite(ctx, fixture.realKeyEvent, "OSC 5522")
       if (refused) return refused
@@ -782,7 +791,18 @@ async function liveOsc5522ClipboardEffect(ctx: TermProbeSource, ps: 1 | 2 | 3): 
 
     const firstNonce = `terminfo-osc52-${sourceRandomUUID(ctx)}`
     const firstWrite = await writeThrough5522(firstNonce)
+    if (ps === 4 && firstWrite.kind === "incomplete") {
+      const next = await ctx.queryWithSentinelOutcome("\x1b[?5522$p", decrpmReplyPattern(5522))
+      if (replyFrame(next) !== null) {
+        return osc5522Unsupported(
+          "The terminal says mode 5522 is always off, and it answered our next question but not the OSC 5522 write",
+          "no write status",
+        )
+      }
+    }
     if (firstWrite.kind !== "done") return osc5522WriteFailure(firstWrite)
+    const refusedRead = noReadGrant()
+    if (refusedRead) return refusedRead
     const firstOsc5522 = await readThroughOsc5522(firstNonce, undefined)
     if (firstOsc5522) return firstOsc5522
     const firstOsc52 = await readThroughOsc52(firstNonce, undefined)
@@ -11218,12 +11238,13 @@ const extensionDefinitions: ProbeDefinition[] = [
         const matched = replyFrame(reply) !== null
         const window = readSentinelReply(reply.raw, decrpmReplyPattern(5522))
         const ps = matched ? decrpmPs(window.match?.[1]) : null
-        // #48560 slice (c): a recognized mode 5522 (Ps 1, 2 or 3, on time) is read for its clipboard effect.
+        // #48560 slice (c): a mode 5522 the terminal has an answer for (Ps 1 to 4, on time) is read for its clipboard effect.
         // A late reply (`sentinel` set, or the frame after the DA1 answer) is graded by the recognition rule only.
         const onTimeReply = reply.sentinel === undefined && window.kind !== "answered" && window.kind !== "unmatched"
-        if ((ps === 1 || ps === 2 || ps === 3) && onTimeReply) {
+        if (ps && onTimeReply) {
           return liveOsc5522ClipboardEffect(ctx, ps)
         }
+        if (ps === 4) return noEffectRoute(ps, 5522, "the answer came too late to try a write")
         return osc5522DetectionResult(reply)
       },
       "query_reply",

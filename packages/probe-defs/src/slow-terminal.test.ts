@@ -4,7 +4,7 @@
  *   stuck in application form reads as a result (#44175 row 4). A key or click that overtakes the switch written
  *   before it is prevented in one place, the collector (unified.test.ts, "the position question before a press").
  * @level l1
- * @consumer the app arms of input.x10-mouse, input.kitty-click-events and the eight mode tests that try an effect
+ * @consumer the app arms of input.x10-mouse, input.kitty-click-events and the nine mode tests that try an effect
  * @testonly none
  */
 import { expect, test } from "vitest"
@@ -164,6 +164,7 @@ test.each([
   ["modes.mouse-all", "1003"],
   ["modes.mouse-sgr", "1006"],
   ["modes.alt-screen.enter", "1049"],
+  ["modes.altscreen-1047", "1047"],
   ["modes.bracketed-paste", "2004"],
 ] as const)("%s says always off and nothing here can try ?%s: no result", async (id, lacks) => {
   const result = await run(id, { saysAlwaysOff: true, noInput: true, lacks })
