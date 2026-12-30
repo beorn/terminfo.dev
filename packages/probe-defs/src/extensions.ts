@@ -2201,15 +2201,19 @@ async function colorSetupAppCapture(
   fallback: ProbeCallbackResult,
   /** The row's own query exchange already set the text colour, and its reply cannot show whether that landed. */
   textColourSet = false,
+  stack?: "push" | "pop",
 ): Promise<ProbeCallbackResult> {
   if (!ctx.capture) raiseRefusedCapture(ctx, `${id}: the colour set needs a picture`)
   if (!ctx.capture || ctx.captureKind === "text-cells") return fallback
   const palette = setCode === 4
   const index = palette ? `${PALETTE_SAMPLE_INDEX};` : ""
-  const paint = `\x1b[0m\x1b[3;2H${palette ? `\x1b[38;5;${PALETTE_SAMPLE_INDEX}m` : ""}XX\x1b[0m`
-  const expected = "\x1b[0m\x1b[3;2H\x1b[38;5;12mXX\x1b[0m"
+  // Match the same-run stack crop so the starting sample rules out a pop to the default.
+  const left = stack ? 3 : 2
+  const at = `\x1b[0m\x1b[3;${left}H`
+  const paint = `${at}${palette ? `\x1b[38;5;${PALETTE_SAMPLE_INDEX}m` : ""}XX\x1b[0m`
+  const expected = `${at}\x1b[38;5;12mXX\x1b[0m`
   const spec = {
-    region: { top: 3, left: 2, bottom: 3, right: 3 },
+    region: { top: 3, left, bottom: 3, right: left + 1 },
     sentinel: { row: 1, col: 1 },
     cursorRow: 2,
     seed: paint,
@@ -2290,9 +2294,14 @@ async function colorSetupAppCapture(
       setup?.observation?.outcome === "supported" ||
       (setup?.observation?.outcome === "inconclusive" && (setup.observation.note ?? "").includes(THIRD_DISTINCT_FRAME))
     if (!setterChanged) return setup ?? fallback
+    const before = regionDigests(control).seed
+    if (stack && startsUntouched && before && !ctx.insideMultiplexer) {
+      const frames = [control, setup].flatMap((result) => result?.observation?.frames ?? [])
+      const decided = await colorStackPictures(ctx, id, stack, reset, before, frames)
+      if (decided) return decided
+    }
     // The reset rows decide from the sample painted again behind their reset, when that capture passed its own crop,
-    // stability and made-up OSC controls. The colour-stack rows send no push or pop here, so for them a changed setter
-    // stays Open.
+    // stability and made-up OSC controls.
     if (startsUntouched && id === `extensions.osc${resetCode}`) {
       const again = await paintAgain()
       const decided = resetPictureResult(
@@ -4231,6 +4240,79 @@ function colorStackProbe(ownSequence: typeof colorPush | typeof colorPop): Probe
   return (ctx) => unhandledOscReportResult(ctx, ownSequence, body(ctx))
 }
 
+// Paint after each change, not just after each pop. A console that ignores the intervening set
+// would otherwise look like a working stack. Use the same two fixtures as the query path.
+async function colorStackPictures(
+  ctx: TermProbeSource,
+  id: string,
+  operation: "push" | "pop",
+  reset: string,
+  before: string,
+  setupFrames: ObservationFrame[],
+): Promise<ProbeCallbackResult | null> {
+  const a = "\x1b]10;rgb:12/34/56\x07"
+  const b = "\x1b]10;rgb:ea/25/94\x07"
+  const c = "\x1b]10;rgb:2d/e0/31\x07"
+  const phases: SameRunPhase[] = [
+    { name: "A", sequence: a, sample: "XX" },
+    { name: "changedPop", sequence: colorPush + b, sample: "XX" },
+    { name: "pop", sequence: colorPop, sample: "XX", role: operation === "pop" ? "target" : "control" },
+    { name: "earlier", sequence: a, sample: "XX" },
+    { name: "B", sequence: b, sample: "XX" },
+    { name: "changedPush", sequence: colorPush + c, sample: "XX" },
+    { name: "push", sequence: colorPop, sample: "XX", role: operation === "push" ? "target" : "control" },
+    { name: "C", sequence: c, sample: "XX" },
+  ]
+  let pushed = false
+  const write = (text: string) => {
+    ctx.write(text)
+    if (text.includes(colorPush)) pushed = true
+    if (text.includes(colorPop)) pushed = false
+  }
+  const tracked: TermProbeSource = Object.create(ctx, { write: { value: write } })
+  try {
+    return await captureSameRunPhases(
+      tracked,
+      id,
+      2,
+      phases,
+      (run, note) => notTestedResult(note, { stability: run.stability }),
+      (run, digest) => {
+        const samples = Object.fromEntries(phases.map(({ name }) => [name, digest(name)]))
+        const { A, B, C, changedPop, changedPush } = samples
+        if (new Set([before, A, B, C]).size !== 4 || samples.earlier !== A || changedPop !== B || changedPush !== C) {
+          return notTestedResult(
+            "The pictures did not show three distinct non-default colours and both changes before pop",
+            samples,
+          )
+        }
+        const pop = samples.pop === A ? "restored" : samples.pop === B ? "persisted" : "other"
+        const push =
+          samples.push === B ? "restored" : samples.push === A ? "earlier" : samples.push === C ? "persisted" : "other"
+        const expected =
+          operation === "push" ? "OSC 30001 saves the current foreground" : "OSC 30101 restores the saved foreground"
+        const result = stackStateResult(
+          decideStackOperation(operation, pop, push),
+          expected,
+          { before, samples, pop, push },
+          "screenshot",
+        )
+        if (result.observation) {
+          result.observation.frames = [...setupFrames, ...run.frames]
+          result.observation.screenshotRef = run.measured.find(({ name }) => name === operation)!.capture.frame.ref
+        }
+        return result
+      },
+    )
+  } finally {
+    try {
+      if (pushed) ctx.write(colorPop)
+    } finally {
+      ctx.write(reset)
+    }
+  }
+}
+
 async function colorStackTermProbe(
   ctx: Parameters<NonNullable<ProbeDefinition["term"]>>[0],
   operation: "push" | "pop",
@@ -4248,6 +4330,8 @@ async function colorStackTermProbe(
         "Open: the text-colour query (OSC 10) got no answer, leaving saving and restoring colours unseen",
         { query: foregroundQuery, initialReadback: originalReply },
       ),
+      false,
+      operation,
     )
   }
   if (!before) return unansweredQuery(originalReply, "No original OSC 10 foreground reply; color stack was not changed")
@@ -11278,6 +11362,7 @@ const extensionDefinitions: ProbeDefinition[] = [
       (ctx) => colorStackTermProbe(ctx, "push"),
       "query_reply",
     ),
+    wallMs: 90_000,
     termNeedsGeometry: true,
     libHostRecipes: [{ recipe: "color-request", query: foregroundQuery, missing: ["foreground-rgb"] }],
   },
@@ -11290,6 +11375,7 @@ const extensionDefinitions: ProbeDefinition[] = [
       (ctx) => colorStackTermProbe(ctx, "pop"),
       "query_reply",
     ),
+    wallMs: 90_000,
     termNeedsGeometry: true,
     libHostRecipes: [{ recipe: "color-request", query: foregroundQuery, missing: ["foreground-rgb"] }],
   },

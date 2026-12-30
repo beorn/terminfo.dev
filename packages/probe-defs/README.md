@@ -137,6 +137,11 @@ The [region readback implementation](src/region-readback.ts) owns the frame rule
   exactly the second is Unsupported, anything else is no result (`resetPictureResult`). The set must
   show and the made-up OSC must not, and the row must not have set the colour before its first picture.
   Inside a multiplexer these pictures give no result, except OSC 112's Supported from the cursor cell.
+- When OSC 10 gives no reply but its setter changes the text, an app outside a multiplexer
+  can show OSC 30001 and 30101 in pictures. Three colours must differ from one another and
+  from the starting sample. Paint after each change and after each pop. Both fixtures must
+  show the intervening change before `decideStackOperation` can grade the two returns.
+  A failed reset after the test still rules out later pictures.
 - Qualify actual native observations separately from hermetic source tests.
 
 Geometry, masks, normalization, tolerance and fallback order are part of the route or
