@@ -308,8 +308,17 @@ describe("a red result names the setting its program ships off (#45920 item 5)",
     })
   })
 
+  // The site build checks the names against its data, four minutes in: "gnu-screen", Screen's address, stopped it there.
+  it("names each page as the site's data does, never by its address (#34529)", () => {
+    const read = (name: string) =>
+      JSON.parse(readFileSync(join(import.meta.dirname, "../content", name), "utf8")) as object
+    const named = new Set([...Object.keys(read("terminals.json")), ...Object.keys(read("frameworks.json")), "vs-code"])
+    const pages = new Set(OFF_BY_DEFAULT.map((one) => one.page))
+    expect([...pages].filter((page) => !named.has(page.replace(/^app-/, "")))).toEqual([])
+  })
+
   it("names GNU Screen's two settings, read in the documentation that 5.0.3 itself ships", () => {
-    const screen = OFF_BY_DEFAULT.filter((one) => one.page === "gnu-screen")
+    const screen = OFF_BY_DEFAULT.filter((one) => one.page === "screen")
     expect(screen.map((one) => one.feature)).toEqual([
       "modes.alt-screen.enter",
       "modes.altscreen-47",
