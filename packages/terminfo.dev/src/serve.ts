@@ -2564,7 +2564,6 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                 const { readTitle } = ownedTerminal
                 // The look decides no result, so what goes wrong in it is recorded and the tests still run.
                 const look = await lookAtConsoleTrace({
-                  file: probeDraftPath(captureRunId).replace(/\.draft\.json$/, ".console-trace"),
                   nonce: captureRunId,
                   ids: traced,
                   readTitle: async () => readTitle?.(),

@@ -3732,7 +3732,6 @@ describe("private finite daemon startup", () => {
         assert.equal(traceLooks.length, 1)
         assert.deepEqual(traceLooks[0].ids, ["extensions.osc133-a"])
         assert.equal(traceLooks[0].nonce, run.runId)
-        assert.ok(traceLooks[0].file.endsWith("/capture/" + run.runId + ".console-trace"))
         assert.equal(JSON.parse(run.rawReplies["collector.consoleTrace"]).note, traceSilent ? "Error: the console did not answer after the traced commands" : "fixture")
       } else {
         assert.deepEqual(traceLooks, [])
