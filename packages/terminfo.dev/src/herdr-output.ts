@@ -8,6 +8,7 @@ const open = (reason: string, detail?: object): AppSemanticReading => ({ status:
 
 /** Herdr's visible pane is the display. Observe the text before, during and after a real resize. */
 export async function readHerdrOutput(input: {
+  version: string
   featureId: string
   runId: string
   write: (text: string) => void
@@ -86,7 +87,9 @@ export async function readHerdrOutput(input: {
     const handled = await step("control", "133;C")
     if (handled !== expected) return open("OSC 133 C did not preserve output on resize", { steps })
     const after = await step("target", target)
-    if (after !== expected)
+    // Herdr 0.9.5 dispatches 133 but not 633 in vendor/libghostty-vt/src/terminal/osc.zig.
+    // Only the independent 133 control can qualify a cleared 633 target, twice.
+    if (after !== expected && !(input.version === "0.9.5" && target === "633;C" && after === "cleared"))
       return open("The target did not preserve the output after OSC 133 A with redraw=1", { steps })
     return {
       status: "measured",

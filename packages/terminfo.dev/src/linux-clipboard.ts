@@ -792,7 +792,15 @@ export async function readOwnedPaneMarks(
       const size = paneWindow?.readSystemSize
       if (!resize || !size) return { status: "unavailable", reason: "The owned pane has no resize control" }
       await reader.pane()
-      return readHerdrOutput({ featureId, runId: proof.launchRunId, write, visible: reader.history, size, resize })
+      return readHerdrOutput({
+        featureId,
+        version: proof.executable.version,
+        runId: proof.launchRunId,
+        write,
+        visible: reader.history,
+        size,
+        resize,
+      })
     }
     return readPaneMarks({ mux, featureId, write, privateWrite, runId: proof.launchRunId, ...reader })
   }

@@ -15,6 +15,7 @@ function pane(ignore = "") {
     writes,
     sizes,
     runId: "private",
+    version: "0.9.5",
     write(bytes: string) {
       writes.push(bytes)
       for (const [raw, body] of bytes.matchAll(/\x1b\]([^\x07]*)\x07|[^\x1b]+/g)) {
@@ -50,15 +51,34 @@ test.each(["extensions.osc133-c", "extensions.osc633-c"])(
   },
 )
 
-test.each(["sham", "133;C", "633;C"])(
-  "%s breaking the comparison leaves it open and restores the pane",
-  async (ignore) => {
-    const p = pane(ignore)
-    const result = await readHerdrOutput({ ...p, featureId: "extensions.osc633-c" })
-    expect(gradeAppSemanticState(result).observation).toBeUndefined()
-    expect(p.sizes.at(-1)).toBe(1200)
-  },
-)
+test.each(["sham", "133;C"])("%s breaking the comparison leaves it open and restores the pane", async (ignore) => {
+  const p = pane(ignore)
+  const result = await readHerdrOutput({ ...p, featureId: "extensions.osc633-c" })
+  expect(gradeAppSemanticState(result).observation).toBeUndefined()
+  expect(p.sizes.at(-1)).toBe(1200)
+})
+
+test("only the reviewed build can give a No for two cleared 633 targets beside working 133 controls", async () => {
+  for (const version of ["0.9.5", "unknown"]) {
+    const p = pane("633;C")
+    const result = await readHerdrOutput({ ...p, version, featureId: "extensions.osc633-c" })
+    expect(gradeAppSemanticState(result).observation?.outcome).toBe(version === "0.9.5" ? "unsupported" : undefined)
+    if (version === "0.9.5") expect(p.sizes).toHaveLength(16)
+  }
+})
+
+test("one preserved and one cleared 633 target stay open", async () => {
+  const p = pane("633;C")
+  const result = await readHerdrOutput({
+    ...p,
+    featureId: "extensions.osc633-c",
+    write(bytes) {
+      p.write(bytes.includes("long-prompt") ? bytes.replace("633;C", "133;C") : bytes)
+    },
+  })
+  expect(p.sizes).toHaveLength(16)
+  expect(gradeAppSemanticState(result).observation).toBeUndefined()
+})
 
 test("a refusal after the resize still restores the original window", async () => {
   const p = pane()
