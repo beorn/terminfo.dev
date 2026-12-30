@@ -192,6 +192,7 @@ async function skippedDecModeFallback(
       ? decrpmResult(decrpm, modeNum)
       : notTestedResult(
           `The terminal says mode ${String(modeNum)} is always off, and nothing tried it: ${missingEffect}`,
+          { decrpm },
         )
   }
   if (decrpm === 1 || decrpm === 2 || decrpm === 3) {
