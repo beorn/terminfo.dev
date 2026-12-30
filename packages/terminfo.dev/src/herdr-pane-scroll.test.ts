@@ -1,5 +1,5 @@
 import { expect, test } from "vitest"
-import { readHerdrPaneScroll, readZellijPaneScroll } from "./linux-clipboard.ts"
+import { muxTitleCommand, readHerdrPaneScroll, readZellijPaneScroll } from "./linux-clipboard.ts"
 
 // The shape measured on herdr 0.9.1 (#44175 12, @cpo-term): a session answer with one pane and its scroll block.
 const pane = (scroll: Record<string, unknown>) =>
@@ -74,6 +74,43 @@ const zellijPanes = (...rows: unknown[]) =>
     ...rows.map((pane_content_rows, id) => ({ id, is_plugin: false, pane_content_rows })),
   ])
 const dumped = (lines: number) => "line\n".repeat(lines)
+
+// @failure An OSC title test follows the launcher, a plugin or a second pane instead of the owned terminal.
+// @level l1
+// @consumer The OSC 2 setter and both XTWINOPS title stack rows.
+const ownPane = { session: "one", executable: { path: "/bin/mux" }, socketPath: "/tmp/one/contract_version_1/socket" }
+
+test("herdr reads the terminal title, including an unset title, from the session's only pane", () => {
+  const command = muxTitleCommand({ ...ownPane, mux: "herdr" })!
+  expect(command.file).toBe(ownPane.executable.path)
+  expect(command.args).toEqual(["--session", "one", "pane", "list"])
+  const read = (...panes: unknown[]) => command.fromList!(JSON.stringify({ result: { panes } }))
+  const pane = { pane_id: "w6:p2TA", title: "window" }
+  expect(read({ ...pane, terminal_title: "  Mine  " })).toBe("  Mine  ")
+  expect(read(pane)).toBe("")
+  expect(() => read({ ...pane, terminal_title: null })).toThrow(/title/)
+  expect(() => read({})).toThrow(/pane/)
+  expect(() => read(pane, pane)).toThrow(/lists 2 panes/)
+  expect(() => command.fromList!('{"error":{"code":"lost"}}')).toThrow(/refused: lost/)
+})
+
+test("Zellij uses the owned socket directory and the only terminal pane, skipping plugins", () => {
+  const command = muxTitleCommand({ ...ownPane, mux: "zellij" })!
+  expect(command.file).toBe(ownPane.executable.path)
+  expect(command.env).toEqual({ ZELLIJ_SOCKET_DIR: "/tmp/one" })
+  expect(command.args).toEqual(["--session", "one", "action", "list-panes", "--json", "--all"])
+  const plugin = { id: 0, is_plugin: true, title: "plugin" }
+  const pane = { id: 0, is_plugin: false, title: "mine" }
+  const read = (...panes: unknown[]) => command.fromList!(JSON.stringify([plugin, ...panes]))
+  expect(read(pane)).toBe("mine")
+  expect(() => read()).toThrow(/0 terminal panes/)
+  expect(() => read(pane, pane)).toThrow(/2 terminal panes/)
+  expect(() => read(pane, { title: "unknown" })).toThrow(/identify/)
+  expect(() => read({ ...pane, id: -1 })).toThrow(/valid id/)
+  expect(() => read({ ...pane, title: undefined })).toThrow(/title/)
+  expect(() => read({ ...pane, title: "unsafe\x07" })).toThrow(/title/)
+  expect(() => command.fromList!("missing")).toThrow(/not JSON/)
+})
 
 // @failure A Zellij run has no line count, so its ED3 and three scrollback rows stay without a result, or it counts the
 // screen's own rows, a plugin's row or a joined line as history.
