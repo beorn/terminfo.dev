@@ -2,7 +2,9 @@ import type { LibProbeSource, ProbeCallbackResult, ProbeDefinition } from "./typ
 import { captureRegionCallbackResult, type RegionReadback } from "./region-readback.ts"
 import { RESET_FAMILY_CAPTURE } from "./reset-family-capture.ts"
 import {
+  decrpmPs,
   decrpmReading,
+  decrpmReplyPattern,
   HEADLESS_OBSERVABLE_REVIEW,
   notTestedResult,
   parserStateResult,
@@ -17,6 +19,7 @@ import {
   sgrReadbackDecision,
   type DecrpmPs,
 } from "./helpers.ts"
+import { DECIDED_ON } from "./deciding-calls.ts"
 import { raiseRefusedCapture } from "./refused-capture.ts"
 
 /** The boolean styles reset.sgr seeds and grades; underline and colour have their own cell fields. */
@@ -394,18 +397,16 @@ export const resetProbes: ProbeDefinition[] = [
               tests: [{ id: "criterion", status: "probe-todo", reason }],
             }
           }
-          const readUp = async () =>
-            (
-              await readInput(/^(?:\x1b(?:\[|O)A)?a$/, 1000, async () => {
-                await input.injectKey("Up")
-                await input.injectKey("a")
-              })
-            )?.[0]
+          const readUp = () =>
+            readInput(/^(?:\x1b(?:\[|O)A)?a$/, 1000, async () => {
+              await input.injectKey("Up")
+              await input.injectKey("a")
+            })
           try {
             ctx.write("\x1b[?1l")
-            const control = await readUp()
+            const control = (await readUp())?.[0]
             ctx.write("\x1b[?1h")
-            const enabled = await readUp()
+            const enabled = (await readUp())?.[0]
             if (control !== "\x1b[Aa" || enabled !== "\x1bOAa") {
               return {
                 ...methodUnavailable(
@@ -415,9 +416,10 @@ export const resetProbes: ProbeDefinition[] = [
               }
             }
             ctx.write("\x1b[!p")
-            const after = await readUp()
+            const read = await readUp()
+            const after = read?.[0]
             const response = JSON.stringify({ before, control, enabled, after })
-            if (after !== "\x1b[Aa" && after !== "\x1bOAa") {
+            if (!read || (after !== "\x1b[Aa" && after !== "\x1bOAa")) {
               return {
                 ...methodUnavailable(
                   "Soft-reset target did not read an Up encoding followed by its plain-a delivery control",
@@ -447,6 +449,7 @@ export const resetProbes: ProbeDefinition[] = [
                   expected:
                     "DECSTR returns the qualified SS3 Up encoding to normal CSI Up; injected plain a still arrives",
                   observed: response,
+                  [DECIDED_ON]: { sent: "\x1b[!p", read },
                 },
               ],
             }
@@ -459,11 +462,12 @@ export const resetProbes: ProbeDefinition[] = [
         try {
           const enabled = await queryDecrpm(ctx, 1)
           ctx.write("\x1b[!p") // DECSTR — soft reset
-          const after = await queryDecrpm(ctx, 1)
+          const reply = await ctx.queryWithSentinel("\x1b[?1$p", decrpmReplyPattern(1))
+          const after = decrpmPs(reply?.[1])
           // The stored readings keep the Ps (#30557 r2).
           const reading = (ps: DecrpmPs | null) => (ps === null ? null : decrpmReading(ps))
           const measured = { before: reading(before), enabled: reading(enabled), after: reading(after) }
-          if (!(enabled === 1 || enabled === 3) || after === null || after === 0) {
+          if (!(enabled === 1 || enabled === 3) || !reply || after === null || after === 0) {
             return {
               pass: false,
               response: JSON.stringify(measured),
@@ -489,6 +493,7 @@ export const resetProbes: ProbeDefinition[] = [
                 kind: pass ? "positive" : "negative",
                 expected: "DECSTR resets previously enabled DECCKM mode 1",
                 observed: JSON.stringify(measured),
+                [DECIDED_ON]: { sent: "\x1b[!p", read: reply },
               },
             ],
           }
