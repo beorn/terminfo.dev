@@ -1838,6 +1838,8 @@ export interface InputFixture {
   injectClick(button: 1 | 4 | 5, position?: { x: number; y: number }): Promise<void>
   /** Resize the owned disposable window, returning its previous pixel size. */
   resizeWindow?(width: number, height: number): Promise<{ width: number; height: number }>
+  /** Hides the app's own side bar, or shows it again, with the app's own key. Only where the screen is too narrow. */
+  toggleSideBar?(): Promise<void>
   /** Buttonless motion in owned-window pixels; absent adapters stay click-only. */
   injectMove?(x: number, y: number): Promise<void>
   /**

@@ -3047,7 +3047,7 @@ it("a verified disposable receipt runs the reset exchange and records its kind a
   const path = join(directory, "host-measured.json")
   writeFileSync(path, bytes)
   process.env.TERMINFO_DISPOSABLE_RECEIPT = path
-  // Background reset isolates disposable authority from the foreground pixel fallback's geometry.
+  // An app that answers the color questions. The measured size is for the pictures of one that doesn't.
   const replies = [
     "\x1b]11;rgb:0000/0000/0000\x07\x1b[?62;c",
     "\x1b]11;rgb:aa/bb/cc\x07\x1b[?62;c",
@@ -3063,6 +3063,7 @@ it("a verified disposable receipt runs the reset exchange and records its kind a
   const batch = await runProbeBatch({
     ids: ["extensions.osc111-reset-bg"],
     subject: { kind: "term", id: "kitty", os: "linux" },
+    ownedTerminal: geometryOwner(measured(24, 80)),
   })
   expect(batch.observations).toMatchObject([
     { featureId: "extensions.osc111-reset-bg", outcome: "supported", assertionType: "query_reply" },
@@ -3139,13 +3140,14 @@ it("names the absent app receipt on a hosted Linux collection", async () => {
 })
 
 it("authorizes write probes and records receipt kind and digest when disposable-only receipt is presented", async () => {
+  verifiedBatchFixture()
   const directory = mkdtempSync(join(tmpdir(), "terminfo-disposable-receipts-"))
   receiptDirectories.push(directory)
   const bytes = JSON.stringify(validContainerReceipt())
   const path = join(directory, "host-measured.json")
   writeFileSync(path, bytes)
   process.env.TERMINFO_DISPOSABLE_RECEIPT = path
-  // Background reset isolates disposable authority from the foreground pixel fallback's geometry.
+  // An app that answers the color questions. The measured size is for the pictures of one that doesn't.
   const replies = [
     "\x1b]11;rgb:0000/0000/0000\x07\x1b[?62;c",
     "\x1b]11;rgb:aa/bb/cc\x07\x1b[?62;c",
@@ -3161,6 +3163,7 @@ it("authorizes write probes and records receipt kind and digest when disposable-
   const batch = await runProbeBatch({
     ids: ["extensions.osc111-reset-bg"],
     subject: { kind: "term", id: "kitty", os: "linux" },
+    ownedTerminal: geometryOwner(measured(24, 80)),
   })
   expect(batch.observations).toMatchObject([
     { featureId: "extensions.osc111-reset-bg", outcome: "supported", assertionType: "query_reply" },

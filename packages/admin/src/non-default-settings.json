@@ -13,5 +13,17 @@
       "extensions.kitty-keyboard.report-text",
       "input.csi-u"
     ]
+  },
+  "iterm2-clear-history": {
+    "setting": "PreventEscapeSequenceFromClearingHistory",
+    "value": "0",
+    "default": "asks-first",
+    "features": ["erase.screen.scrollback"]
+  },
+  "cmux-clipboard-read": {
+    "setting": "clipboard-read",
+    "value": "allow",
+    "default": "asks-first",
+    "features": ["extensions.osc52-read", "extensions.osc52-clipboard"]
   }
 }
