@@ -28,6 +28,11 @@ on:
         type: boolean
         required: false
         default: false
+      conhost_clipboard:
+        description: "Try the classic Windows console's clipboard tests, by name and alone. Empties the machine's clipboard first."
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -81,6 +86,17 @@ jobs:
               "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/contents/$source?ref=$GITHUB_SHA"
           done
           node --experimental-strip-types "$APPARATUS/scripts/hosted-runner-receipt.ts" start "$OUT/job-start.json"
+
+      # A fresh machine may already hold something. From here on the collector refuses whatever it didn't put there itself.
+      - name: Empty the clipboard once for the console's clipboard tests
+        if: matrix.id == 'conhost' && inputs.conhost_clipboard
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Add-Type -AssemblyName System.Windows.Forms
+          [System.Windows.Forms.Clipboard]::Clear()
+          $left = [System.Windows.Forms.Clipboard]::GetDataObject()
+          if ($null -ne $left -and $left.GetFormats().Count -ne 0) { throw 'The clipboard is not empty after it was emptied' }
 
       - name: Configure git to preserve LF line endings
         run: git config --global core.autocrlf false
@@ -242,7 +258,8 @@ jobs:
             wezterm)
               WEZTERM_VERSION="20240203-110809-5046fc22"
               WEZTERM_DIR="$RUNNER_TEMP/wezterm"
-              WEZTERM_ARCHIVE="$RUNNER_TEMP/measurement-artifacts/WezTerm-windows-$WEZTERM_VERSION.zip"
+              # Beside the artifact folder, not in it: every run would hand over these 103 MB again.
+              WEZTERM_ARCHIVE="$RUNNER_TEMP/WezTerm-windows-$WEZTERM_VERSION.zip"
               WEZTERM_URL="https://github.com/wezterm/wezterm/releases/download/$WEZTERM_VERSION/WezTerm-windows-$WEZTERM_VERSION.zip"
               WEZTERM_EXPECTED_SHA256="57e5d03b585303d81e8b8e96d1230362852eb39aca92b3b29c7a42cfb82f9ac4"
               if [ -e "$WEZTERM_DIR" ]; then
@@ -291,6 +308,7 @@ jobs:
           APP_ID: ${{ matrix.id }}
           WINDOWS_INPUT: ${{ inputs.windows_input }}
           CONHOST_INPUT: ${{ inputs.conhost_input }}
+          CONHOST_CLIPBOARD: ${{ inputs.conhost_clipboard }}
         run: |
           set -euo pipefail
           OUT="$RUNNER_TEMP/measurement-artifacts"
@@ -332,7 +350,7 @@ jobs:
             wezterm)
               APP_DIR="$(cygpath -w "$RUNNER_TEMP/wezterm")"
               WIN_EXECUTABLE="$(cygpath -w "$RUNNER_TEMP/wezterm/wezterm-gui.exe")"
-              WIN_SOURCE_ARTIFACT="$(cygpath -w "$OUT/WezTerm-windows-20240203-110809-5046fc22.zip")"
+              WIN_SOURCE_ARTIFACT="$(cygpath -w "$RUNNER_TEMP/WezTerm-windows-20240203-110809-5046fc22.zip")"
               ;;
             conhost)
               APP_DIR='C:\Windows\System32'
@@ -352,9 +370,15 @@ jobs:
           WINDOWS_INPUT_FLAG=0
           if [[ "$WINDOWS_INPUT" == true && "$APP_ID" == windows-terminal ]]; then
             WINDOWS_INPUT_FLAG=1
+          elif [[ "$WINDOWS_INPUT" == true && "$APP_ID" == conhost && "$CONHOST_CLIPBOARD" == true ]] &&
+            jq -e 'type == "array" and length > 0 and
+              all(.[]; . == "extensions.clipboard-paste" or . == "extensions.osc52-clipboard" or
+                . == "extensions.osc52-read" or . == "extensions.osc52-write" or
+                . == "modes.bracketed-paste")' <<< "$PROBE_IDS" > /dev/null; then
+            WINDOWS_INPUT_FLAG=conhost-clipboard
           elif [[ "$WINDOWS_INPUT" == true && "$APP_ID" == conhost && "$CONHOST_INPUT" == true ]] &&
             jq -e 'type == "array" and length > 0 and
-              (all(.[]; type == "string" and (startswith("input.") or startswith("modes."))) or
+              (all(.[]; type == "string" and (startswith("input.") or startswith("modes.") or . == "sgr.blink")) or
                all(.[]; . == "erase.screen.scrollback" or . == "extensions.osc720-scroll-up" or
                  . == "scrollback.accumulate" or . == "scrollback.alt-screen" or
                  . == "scrollback.total-lines" or . == "scrollback.viewport-hold-output"))' <<< "$PROBE_IDS" > /dev/null; then
@@ -415,6 +439,11 @@ jobs:
           exit \$exitCode
           PS1
 
+          # The app starts without these two variables, so what its child finds in them comes from the app. The marker
+          # proves that the child got its environment through this launch.
+          unset TERM_FEATURES OSC7577_TOKEN
+          TERMINFO_TERM_FEATURES_LAUNCH="$(node --experimental-strip-types "$APPARATUS/scripts/hosted-runner-receipt.ts" run-id "$OUT/job-start.json")"
+          export TERMINFO_TERM_FEATURES_LAUNCH
           case "$APP_ID" in
             windows-terminal)
               APP_ARGV=("$RUNNER_TEMP/windows-terminal/WindowsTerminal.exe" -d "$WIN_OUT" powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$WIN_COMMAND")
