@@ -90,6 +90,8 @@ function asLibrary(id: string, backend: TerminalBackend) {
 const text = (part: string) => expect.stringContaining(part) as unknown
 const ASKED = "queryWithSentinelOutcome"
 const AT = "queryCursorPosition"
+const WIDTH = "measureRenderedWidth"
+const FAMILY = "\u{1F468}\u200D\u{1F469}\u200D\u{1F467}"
 
 type Calls = [command: unknown, reading: string, later: number]
 type Row = readonly [Library, id: string, ...Calls]
@@ -178,6 +180,14 @@ test.each<Row>([
   ["xtermjs", "input.pixel-mouse", "\x1b[?1016h", "readInput", 1],
   ["xtermjs", "input.kitty-click-events", text("\x1b]133;A;click_events=1"), "readInput", 1],
   ["xtermjs", "extensions.osc720-scroll-up", "\x1b]720;3\x07", "picture: After OSC 720", 2],
+  // The sample's own width, not the one of the two letters measured before it.
+  ["xtermjs", "text.wide.emoji", "\u{1f389}", WIDTH, 0],
+  ["xtermjs", "text.wide.cjk", "\u4e2d", WIDTH, 0],
+  ["xtermjs", "text.combining", "e\u0301", WIDTH, 0],
+  ["xtermjs", "text.wide.emoji-vs16", "\u263A\uFE0F", WIDTH, 0],
+  ["xtermjs", "text.wide.emoji-zwj", FAMILY, WIDTH, 0],
+  ["xtermjs", "unicode.grapheme-cursor", FAMILY, WIDTH, 0],
+  ["xtermjs", "unicode.east-asian-ambiguous", "●", WIDTH, 0],
 ])("%s as an app, %s: the command and the reading that decided it", async (library, id, ...calls) => {
   expect(await asApp(id, await LIBRARIES[library]())).toMatchObject({ calls })
 })
@@ -228,6 +238,9 @@ const OSC21 = "\x1b]21;foreground=?\x1b\\"
 test.each<readonly [id: string, "supported" | "unsupported", () => TerminalBackend, ...Calls]>([
   // The stop at column 9 still works; only the feature's own one is ignored.
   ["text.hts", "unsupported", () => xterm("\x1b[1;6H\x1bH", "\x1b[1;6H"), "\x1b[1;6H\x1bH\x1b[1;1H", AT, 2],
+  // The stops are looked at again after these two, but the command's own reading decides.
+  ["text.cht", "unsupported", () => xterm("\x1b[2I"), "\x1b[2I", AT, 1],
+  ["text.cbt", "unsupported", () => xterm("\x1b[Z"), "\x1b[Z", AT, 1],
   ["input.x10-mouse", "unsupported", () => xterm("\x1b[?9h"), "\x1b[?9h", "readInput", 1],
   ["input.pixel-mouse", "unsupported", () => xterm("\x1b[?1016h"), "\x1b[?1016h", "readInput", 1],
   ["modes.application-keypad", "unsupported", () => xterm("\x1b="), "\x1b=", "readInput", 1],
@@ -249,6 +262,19 @@ test.each<readonly [id: string, "supported" | "unsupported", () => TerminalBacke
     "readInput",
     3,
   ],
+  ["text.wide.emoji", "unsupported", () => xterm("\u{1f389}", "x"), "\u{1f389}", WIDTH, 0],
+  ["text.wide.emoji-zwj", "supported", () => xterm(FAMILY, "\u4e2d"), FAMILY, WIDTH, 0],
+  // A selector on its own takes no cell here, so the emoji's width settles it alone.
+  [
+    "text.wide.emoji-vs16",
+    "supported",
+    () => hearing(xterm("\uFE0F"), "\u263A\uFE0F", "\u4e2d"),
+    "\u263A\uFE0F",
+    WIDTH,
+    0,
+  ],
+  // The selector takes a cell of its own, which shows behind a character that is already wide.
+  ["text.wide.emoji-vs16", "unsupported", () => xterm(/\uFE0F/g, "x"), "\u4E16\uFE0F", WIDTH, 0],
   // Without a mode report, a key decides the soft reset.
   ["reset.soft", "supported", () => xterm("\x1b[?1$p"), "\x1b[!p", "readInput", 1],
   ["extensions.osc720-scroll-up", "supported", () => xterm(OSC720, scrollsUp), OSC720, "picture: After OSC 720", 2],
@@ -266,6 +292,8 @@ test.each<readonly [id: string, "supported" | "unsupported", () => TerminalBacke
 
 test.each<readonly [id: string, () => TerminalBackend, ...Calls]>([
   ["modes.xtrestore", () => xterm("\x1b[?7r", "\x1b[?7l"), "\x1b[?7r", "getCell", 5],
+  ["text.cht", () => xterm("\x1b[2I"), "\x1b[2I", "getCursor", 1],
+  ["text.cbt", () => xterm("\x1b[Z"), "\x1b[Z", "getCursor", 1],
   ["sgr.fg.standard", () => withDefaultColor(xterm(/\x1b\[3\dm/g)), "C\x1b[31mX\x1b[34mY", "getCell", 3],
 ])("a library without %s", async (id, terminal, ...calls) => {
   expect(await asLibrary(id, terminal())).toEqual({ answer: "unsupported", calls })

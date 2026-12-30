@@ -71,7 +71,6 @@ import {
   methodUnavailable,
   readOwnedTitleOrUnavailable,
   cancelReplyFailure,
-  cleanupReading,
   callbackReading,
   withCleanupDetail,
   reviewResult,
@@ -94,6 +93,7 @@ import {
   tooSmall,
   unmeasuredCellResult,
   stackStateResult,
+  titleResetUnseen,
   decideStackOperation,
   reportsDecidedOutcome,
   unhandledSequenceVerdict,
@@ -10118,20 +10118,17 @@ const extensionDefinitions: ProbeDefinition[] = [
           throw error
         } finally {
           ctx.write(`\x1b]2;${before}\x07`)
-          state.restored = (
-            await settledTitle(
-              read,
-              before,
-              readings.at(-1) ?? before,
-              rereads.includes(TITLE_SETTLE_REREADS) ? 0 : undefined,
-            )
-          ).value
+          // A reader that showed both controls gets the full wait for our reset, also after a target it never showed:
+          // that reset decides whether the reader still works. Without the controls one missed budget is enough.
+          const controlled = readings[0] === values[0] && readings[1] === values[1]
+          const inert = !controlled && rereads.includes(TITLE_SETTLE_REREADS)
+          state.restored = (await settledTitle(read, before, [...values, ...readings], inert ? 0 : undefined)).value
           if (state.restored !== before) {
             // A cleanup failure is recorded on the reading, or on the error already propagating, never in place of
             // either. `result` is undefined here only because the try threw; a plain return added inside that try
             // would leave neither, so this branch names that invariant instead of assuming it.
             const cleanup = `Owned title restoration mismatch: ${JSON.stringify(state)}`
-            if (result) result = cleanupReading(result, cleanup)
+            if (result) result = titleResetUnseen(result, cleanup, state)
             else if (failure !== undefined) throw withCleanupDetail(failure, cleanup)
             else {
               throw withCleanupDetail(
@@ -10576,7 +10573,7 @@ const extensionDefinitions: ProbeDefinition[] = [
               // either. `result` is undefined here only because the try threw; a plain return added inside that try
               // would leave neither, so this branch names that invariant instead of assuming it.
               const cleanup = `OSC 7 title restoration mismatch: ${JSON.stringify(state)}`
-              if (result) result = cleanupReading(result, cleanup)
+              if (result) result = titleResetUnseen(result, cleanup, state)
               else if (failure !== undefined) throw withCleanupDetail(failure, cleanup)
               else {
                 throw withCleanupDetail(

@@ -190,17 +190,8 @@ async function skippedDecModeFallback(
   options: { xtestKind?: string } = {},
 ): Promise<ProbeCallbackResult> {
   const decrpm = await queryDecrpm(ctx, modeNum)
-  if (decrpm === 4) {
-    return OFF_IN_SOURCE[ctx.backendName ?? ""]?.includes(modeNum)
-      ? decrpmResult(decrpm, modeNum)
-      : notTestedResult(
-          `The terminal says mode ${String(modeNum)} is always off, and nothing tried it: ${missingEffect}`,
-          { decrpm },
-        )
-  }
-  if (decrpm === 1 || decrpm === 2 || decrpm === 3) {
-    return noEffectRoute(decrpm, modeNum, missingEffect)
-  }
+  if (decrpm === 4 && OFF_IN_SOURCE[ctx.backendName ?? ""]?.includes(modeNum)) return decrpmResult(decrpm, modeNum)
+  if (decrpm) return noEffectRoute(decrpm, modeNum, missingEffect)
   return xtestCoverage(options.xtestKind, inputMechanism(ctx))
 }
 

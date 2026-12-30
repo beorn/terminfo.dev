@@ -698,6 +698,19 @@ export function cleanupReading(result: ProbeCallbackResult, cleanup: string): Pr
   return { ...carried, note: carried.note ? `${carried.note}; ${cleanup}` : cleanup }
 }
 
+/**
+ * A title test's reading when our own reset of the title was not read back. The same reader shows the reset and the
+ * tested title, so a title that "didn't change" may only mean that the reader stopped (iTerm2 3.7.10, run 823c87e6):
+ * Unsupported becomes no result. A title that did change was seen, so Supported stays and carries the note.
+ */
+export function titleResetUnseen(result: ProbeCallbackResult, cleanup: string, state: object): ProbeCallbackResult {
+  if (result.observation?.outcome !== "unsupported") return cleanupReading(result, cleanup)
+  return notTestedResult(
+    `Open: the title never went back to the one from before the test, so our reader may have stopped, and an unchanged title doesn't decide the result. ${cleanup}`,
+    state,
+  )
+}
+
 /** The reading a callback produced. Reaching a callback's return without one is a bug in its control flow. */
 export function callbackReading(result: ProbeCallbackResult | undefined): ProbeCallbackResult {
   if (result === undefined) throw new Error("A probe callback reached its return without a reading")
@@ -4031,7 +4044,8 @@ export function recognizedNotTestedResult(detail: string, state: object): NotTes
 
 /**
  * A context with no route to a mode's effect (#38772). When the terminal said it knows the mode (Ps 1, 2 or 3),
- * the cell is a recognized PROBE TODO, never Supported; otherwise it stays the open probe it was.
+ * the cell is a recognized PROBE TODO, never Supported; otherwise it stays the open probe it was. "Always off" (Ps 4)
+ * decides nothing here either: iTerm2 3.7.10 says it of a mode it can do (#45888, @cto b265a4eb).
  */
 export function noEffectRoute(
   ps: DecrpmPs | null,
@@ -4043,6 +4057,11 @@ export function noEffectRoute(
     const reading =
       query === "DECRPM" ? decrpmEffectNote(ps, modeNum) : `${query} mode ${modeNum} returned ${decrpmReading(ps)}`
     return recognizedNotTestedResult(`${reading}, and ${missing}`, { decrpm: decrpmReading(ps) })
+  }
+  if (ps === 4) {
+    return notTestedResult(`The terminal says mode ${modeNum} is always off, and nothing tried it: ${missing}`, {
+      decrpm: ps,
+    })
   }
   return methodUnavailable(`${decrpmEffectNote(ps, modeNum)}; ${missing}`)
 }

@@ -1795,11 +1795,17 @@ it("grades a sentinel-only checksum request only when the DA1 asked alone before
       "no usable checksum reply; the DA1 asked alone just before request 1 got no lone DA1 answer within 2000 ms; the DA1 written with the request did answer",
   })
 })
-it("takes the DA1 baseline before each graded request, so a silent second request is judged by its own", async () => {
-  const second = await runChecksum([DA1_REPLY, DA1_REPLY, DA1_REPLY], [checksum("\x1bP1!~014F\x1b\\")])
+// The first request was answered, so the terminal can send checksums: silence on the second is no No (#34529).
+it("takes the DA1 baseline before each graded request, and a silent second request leaves nothing to compare", async () => {
+  const first = checksum("\x1bP1!~014F\x1b\\")
+  const second = await runChecksum([DA1_REPLY, DA1_REPLY, DA1_REPLY], [first])
   expect(second.order).toEqual(['alone "\\u001b[c"', "request", 'alone "\\u001b[c"', "request", 'alone "\\u001b[c"'])
   expect(JSON.parse(second.result.response as string)).toMatchObject({ request: 2 })
-  expect(record(second.result)).toMatchObject({ status: "unsupported" })
+  const reason = "request 1 got its checksum and request 2 got no answer, so there are no two checksums to compare"
+  expect(record(second.result)).toMatchObject({ status: "probe-invalid", reason })
+  const sentinelOnly = { reason: "reply", raw: DA1_REPLY, match: null, sentinel: { atMs: 12, graceMs: 250 } }
+  const answeredDa1 = await runChecksum([DA1_REPLY, DA1_REPLY], [first, sentinelOnly])
+  expect(record(answeredDa1.result)).toMatchObject({ status: "probe-invalid", reason })
 
   const working = await runChecksum(
     [DA1_REPLY, DA1_REPLY],
