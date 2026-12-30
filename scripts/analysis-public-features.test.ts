@@ -132,7 +132,8 @@ describe("the generated analysis covers the public catalogue only", () => {
     const warning = vi.spyOn(console, "warn").mockImplementation((message: unknown) => warnings.push(String(message)))
     const analysis = await generateAnalysis()
     warning.mockRestore()
-    expect(analysis["reset/backend-reset-method"]?.analysis).toContain(
+    expect(analysis["reset/backend-reset-method"]).toBeUndefined()
+    expect(analysis["reset/ris-full-reset"]?.analysis).toContain(
       "1 supported · 0 unsupported · 0 untestable · 0 no result yet",
     )
     expect(warnings.filter((line) => !/^Warning: Terminal .+ has no stored current runs$/.test(line))).toEqual([])

@@ -19,6 +19,10 @@ import "./bar-rows.css"
 export default {
   extends: DefaultTheme,
   enhanceApp({ app }) {
+    // Existing links to a row in a matrix keep the terminal, filters and comparison.
+    if (typeof window !== "undefined" && window.location.hash === "#feature-reset-method") {
+      window.history.replaceState(window.history.state, "", "#feature-reset-ris")
+    }
     app.component("ResultEvidenceCell", ResultEvidenceCell)
     app.component("DelegatedMatrix", DelegatedMatrix)
     app.component("MatrixBody", MatrixBody)

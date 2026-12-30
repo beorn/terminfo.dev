@@ -4,6 +4,7 @@
  * @consumer VitePress local search on terminfo.dev
  * @testonly none
  */
+import { readFileSync } from "node:fs"
 import { createRequire } from "node:module"
 import { resolve } from "node:path"
 import { describe, expect, it, test } from "vitest"
@@ -35,7 +36,12 @@ test("feature names and common control spellings lead to their own pages", async
     index.add({ id: route, title: section.titles[0], titles: [], text: section.text })
     queries.set(feature.name, route)
   }
-  expect(queries.size).toBe(269)
+  expect(queries.size).toBe(268)
+  expect(queries.get("Full reset (RIS)")).toBe("/reset/ris-full-reset")
+  expect(queries.has("Backend reset() method")).toBe(false)
+  expect(readFileSync(resolve("docs/public/_redirects"), "utf8")).toMatch(
+    /^\/reset\/backend-reset-method\s+\/reset\/ris-full-reset\s+301$/m,
+  )
   for (const query of ["autowrap", "auto-wrap", "auto wrap", "CSI ? 7 h", "ESC [ ? 7"]) {
     queries.set(query, "/modes/decawm-auto-wrap")
   }

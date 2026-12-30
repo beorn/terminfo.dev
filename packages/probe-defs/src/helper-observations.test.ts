@@ -11,7 +11,6 @@ import {
   declaredUntestableResult,
   notTestedResult,
   parserStateResult,
-  recordExecutedProbe,
   NO_SAME_PATH_CONTROL,
   sgrProbe,
   sgrCaptureFrames,
@@ -177,7 +176,7 @@ test("XTGETTCAP reads a color capability when the terminal name is absent", () =
   )
 })
 
-test("app resets require measured effects and declare the backend-only reset method Untestable", async () => {
+test("app resets require measured effects", async () => {
   const find = (id: string) => {
     const definition = resetProbes.find((entry) => entry.id === id)
     if (!definition?.term) throw new Error(`Missing ${id} app callback`)
@@ -250,31 +249,6 @@ test("app resets require measured effects and declare the backend-only reset met
     }),
   )
   expect(permanentWrites.at(-1)).toBe("\x1b[?1l")
-
-  const methodWrites: string[] = []
-  const method = await find("reset.method")(terminal({ write: (sequence) => methodWrites.push(sequence) }))
-  expect(method.observation).toBeUndefined()
-  expect(method).toMatchObject({
-    tests: [
-      expect.objectContaining({
-        status: "untestable",
-        reason:
-          "Untestable (no way): reset.method is a method of the Termless backend, not a terminal sequence, and a running terminal has no such method to call. The terminal's own reset is measured by reset.ris.",
-      }),
-    ],
-  })
-  expect(methodWrites).toEqual([])
-  const recorded = recordExecutedProbe({
-    featureId: "reset.method",
-    attempt: { scope: "probe", startedAt: "2026-11-06T22:00:00.000Z" },
-    coverage: method.notTested && { featureId: "reset.method", rawReplyRef: "reset.method", ...method.notTested },
-    assertions: [],
-    tests: method.tests,
-    criterionBranch: method.criterionBranch,
-    rawReplyRef: "reset.method",
-  })
-  expect(recorded.status).toBe("untestable")
-  expect(recorded.tests[0]?.attempt.scope).toBe("probe")
 })
 
 // #30701 (@cto ruling C): the headless reset arms grade what the cells and modes expose. An adapter

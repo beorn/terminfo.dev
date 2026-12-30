@@ -2061,7 +2061,6 @@ export function createSemanticSurface(options: SemanticSurfaceOptions = {}): Sem
       return null
     },
     reset() {
-      if (mutations.has("reset-method-noop")) return
       softReset()
       clear()
     },

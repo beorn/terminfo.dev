@@ -1609,10 +1609,6 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     expected: "The extra character starts the next row while auto-wrap is on",
     yes: "The character wrapped to the next row.",
   },
-  "reset.method": {
-    expected: "After reset(), the text is gone and the cursor is at the top left",
-    yes: "The reset cleared the text and left the cursor at the top left.",
-  },
   "reset.ris": {
     sides: {
       app: { expected: "The cursor is back at the top left", yes: "The cursor went back to the top left." },

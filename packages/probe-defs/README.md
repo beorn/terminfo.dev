@@ -210,8 +210,7 @@ On Windows, the [capture writer](../terminfo.dev/src/capture-writer.ts) keeps an
 or mux result at PROBE TODO when the console host could have answered, filtered the
 commands, or redrawn the screen. The recorded observations remain with the result.
 A positive query reply attributed to the terminal can decide the result. The hold
-exempts `conhost`'s own measurements and the backend-only `reset.method`, which is
-Untestable in apps and muxes on every OS.
+exempts `conhost`'s own measurements.
 
 For the App colour reset route, only an unchanged measured setup qualifies for the
 **Untestable (no setup)** declaration. The callback retains the attempted set and its
