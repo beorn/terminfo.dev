@@ -1508,6 +1508,28 @@ function pasteRebinding(args: readonly string[]): string | null {
   return result.status === 0 ? result.stdout.trim() : null
 }
 
+it("limits Ghostty PRIMARY to direct default 1.4.0 shell mark reads", () => {
+  const source = readFileSync(launcher, "utf8")
+  const start = source.indexOf('  if [[ "$target_id" == xterm || ( "$target_id" == ghostty')
+  const guard = source.slice(start, source.indexOf("    primary_path=", start))
+  const owns = (id: string, version = "1.4.0", profile = "default", mux = "", app = "ghostty") => {
+    const result = spawnSync("bash", ["-uc", guard + "echo yes; else echo no; fi"], {
+      env: { target_id: app, target_version: version, TERMINFO_CLIPBOARD_PROFILE: profile,
+        TERMINFO_MUX_KIND: mux, selected_ids: JSON.stringify(["sgr.bold", "extensions." + id]) },
+      encoding: "utf8",
+    })
+    expect(result.status, result.stderr).toBe(0)
+    return result.stdout.trim()
+  }
+  for (const mark of ["a", "b", "c", "p"]) expect(owns("osc133-" + mark)).toBe("yes")
+  expect(owns("osc133-d")).toBe("no")
+  expect(owns("osc633-p")).toBe("no")
+  expect(owns("osc133-a", "1.3.1")).toBe("no")
+  expect(owns("osc133-a", "1.4.0", "allow")).toBe("no")
+  expect(owns("osc133-a", "1.4.0", "default", "tmux")).toBe("no")
+  expect(owns("clipboard-paste", "411", "default", "", "xterm")).toBe("yes")
+})
+
 // #32164 (@cto 8b9eb7c0): an xterm run owns PRIMARY for Shift+Insert, so the launcher refuses any argument that
 // could rebind that paste. The default launch and 33119's read-allowed -xrm must pass the same check they run under.
 describe("xterm paste route launch arguments", () => {

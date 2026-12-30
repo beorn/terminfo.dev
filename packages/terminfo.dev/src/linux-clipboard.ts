@@ -62,7 +62,7 @@ interface ClipboardReceipt {
     baselinePath: string
     baselineSha256: string
     initialReadSha256: string
-    /** X11 PRIMARY, owned by a second helper only when a paste route reads it (xterm Shift+Insert, #32164). */
+    /** X11 PRIMARY, owned by a second helper for paste or selection readback. */
     primary?: { helperPid: number; baselinePath: string; baselineSha256: string; initialReadSha256: string }
   }
   config: string
@@ -150,6 +150,7 @@ export interface ClipboardAdapter {
   ): Promise<ProbeCallbackResult>
   /** The same transaction over X11 PRIMARY; present only when the receipt owns a PRIMARY baseline. */
   withPrimaryFixture?: ClipboardAdapter["withClipboardFixture"]
+  readonly primaryWindow?: { runId: string; display: string; windowId: string }
   dispose(): Promise<void>
 }
 
@@ -2162,7 +2163,10 @@ export async function createLinuxClipboardAdapter(
       },
     }),
     withClipboardFixture,
-    ...(withPrimaryFixture && { withPrimaryFixture }),
+    ...(withPrimaryFixture && {
+      withPrimaryFixture,
+      primaryWindow: { runId: receipt.runId, display: receipt.display.name, windowId: receipt.terminal.windowId },
+    }),
     async dispose() {
       await Promise.all(
         [...children].map(
