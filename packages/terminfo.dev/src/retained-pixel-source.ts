@@ -8,7 +8,7 @@ import {
   type RetainedCropPixels,
   type RetainedPixelSource,
 } from "@terminfo/probe-defs"
-import { decodeRetainedPngBytes } from "./retained-png.ts"
+import { decodePngBytes } from "./png-decode.ts"
 import { renderingAxes } from "./rendering-axes.ts"
 
 /**
@@ -63,7 +63,7 @@ export function createRetainedPixelSource(directory: string): RetainedPixelSourc
           throw new RetainedPixelRefusal("png-digest-mismatch", `retained ${stem}.png hashes to ${actual}`)
         }
         try {
-          frame = decodeRetainedPngBytes(bytes, `${stem}.png`)
+          frame = decodePngBytes(bytes, `${stem}.png`)
         } catch (error) {
           throw new RetainedPixelRefusal(
             "png-undecodable",

@@ -24,9 +24,3 @@ export const APP_BUNDLE_IDS = {
   // Read from the app bundle on codimac (CFBundleIdentifier, Rex 1.0.0 build 2275, #41973).
   rex: "com.superlogical.rex",
 } as const satisfies Record<string, string>
-
-/** The bundle id for `id`, or undefined when the table has no row — never a fallback string. */
-export function appBundleId(id: string): string | undefined {
-  // A bare index would answer the inherited "toString" with a function; Object.hasOwn says what this means.
-  return Object.hasOwn(APP_BUNDLE_IDS, id) ? (APP_BUNDLE_IDS as Record<string, string>)[id] : undefined
-}

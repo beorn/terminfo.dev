@@ -16,7 +16,7 @@ import { setTimeout as sleep } from "node:timers/promises"
 import { prepareCliLaunch } from "./app.ts"
 import { tabbyQualificationProfile } from "./windows-tabby-profile.ts"
 import { createProbeRun } from "../../terminfo.dev/src/daemon-client.ts"
-import { decodeRetainedPngBytes } from "../../terminfo.dev/src/retained-png.ts"
+import { decodePngBytes } from "../../terminfo.dev/src/png-decode.ts"
 import {
   queryWindowsProcessExecutablePath,
   readWindowsProcessTable,
@@ -403,7 +403,7 @@ async function qualify(appId: AppId, executable: string, out: string): Promise<v
         await readReceipt(join(run.directory, `capture-${id}.json`), 10_000, checkCaptureWorker)
         checkWindow()
         const bytes = readFileSync(file)
-        const frame = decodeRetainedPngBytes(bytes, file)
+        const frame = decodePngBytes(bytes, file)
         const expectedPixels = matchingPixels(frame.rgba, expected)
         const otherPixels = matchingPixels(frame.rgba, other)
         if (
@@ -433,8 +433,8 @@ async function qualify(appId: AppId, executable: string, out: string): Promise<v
     const [before, after] = frames
     if (!before || !after) throw new Error(`Expected both ${appId} frame receipts`)
     if (before.sha256 === after.sha256) throw new Error("The two frames contain identical bytes")
-    const beforePixels = decodeRetainedPngBytes(readFileSync(join(out, "before.png")), "before.png").rgba
-    const afterPixels = decodeRetainedPngBytes(readFileSync(join(out, "after.png")), "after.png").rgba
+    const beforePixels = decodePngBytes(readFileSync(join(out, "before.png")), "before.png").rgba
+    const afterPixels = decodePngBytes(readFileSync(join(out, "after.png")), "after.png").rgba
     const afterView = new DataView(afterPixels.buffer, afterPixels.byteOffset, afterPixels.byteLength)
     const changedMarkerPixels = matchingPixels(beforePixels, colors.before, (i) => hasColor(afterView, i, colors.after))
     if (changedMarkerPixels < requiredPixels) {
