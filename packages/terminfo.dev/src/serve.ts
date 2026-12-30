@@ -1134,7 +1134,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
     let captureInstallationRefusal: string | undefined
     let input: InputFixture | undefined
     let disposeDarwinInputHelper: (() => void) | undefined
-    /** Set by a hosted Mac's key install; opens clicks once this run's text grid is measured (#30723). */
+    /** A hosted pointer proof requires this run's measured text grid. */
     let proveClicks: Parameters<NonNullable<DarwinInputOptions["pointer"]>>[0] | undefined
     let darwinInputBuildEvidence: string | undefined
     let darwinInputGrantEvidence: string | undefined
@@ -1728,7 +1728,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
           if (prove && textOrigin) {
             proveClicks = undefined
             const { readInjected } = probeSource
-            if (!readInjected) throw new Error("a hosted Mac run has no reader for its own clicks")
+            if (!readInjected) throw new Error("a hosted run has no reader for its own clicks")
             const { cellWidth, cellHeight, textWidth, textHeight } = textOrigin.pixelGeometry
             const fact = await prove(
               {
@@ -1965,6 +1965,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
         return await installWindowsInput({
           pid,
           ...(consoleWindow && consoleStop && { consoleWindow: { ...consoleWindow, lost: consoleStop } }),
+          ...(consoleWindow && consoleSelection === "pointer" && { pointer: (prove) => (proveClicks = prove) }),
           selfTest: echoSelfTest(consoleWindow ? /^z$/ : /z/),
           report: (fact) => {
             inputInstallFact = `installed: ${fact}`
@@ -2358,6 +2359,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
           draft.rawReplies[key] = JSON.stringify({ start })
           if (!(start & vt)) {
             input = undefined
+            proveClicks = undefined
             inputInstallFact = `refused: VT input is off (mode ${start}). ${inputInstallFact ?? ""}`.trim()
             process.stderr.write(`collector.inputInstall ${inputInstallFact}\n`)
           }

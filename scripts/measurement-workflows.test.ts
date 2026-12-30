@@ -2536,6 +2536,7 @@ test.each([
   { input: "true", app: "alacritty", expected: "0" },
   { input: "true", app: "wezterm", expected: "0" },
   { input: "true", app: "conhost", expected: "0" },
+  { input: "true", app: "conhost", probes: '["input.xtest-click"]', expected: "0" },
   { input: "true", app: "conhost", optIn: "true", probes: '["input.xtest-click"]', expected: "conhost" },
   { input: "true", app: "conhost", optIn: "true", probes: "null", expected: "0" },
   { input: "true", app: "conhost", optIn: "true", probes: "[]", expected: "0" },

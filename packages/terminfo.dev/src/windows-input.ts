@@ -29,7 +29,16 @@
  * Out of scope here (plan section 4): no first-existing-process fallback, no SendInput after a failed
  * focus, no second focus ladder, no app-level IPC substitute, no ad-hoc download.
  */
-import { createInjectedInput, type InputButton, type InputMechanism, type OwnedFrame } from "./input-fixture.ts"
+import {
+  createInjectedInput,
+  provePointer,
+  proveMove,
+  type PointerTerminal,
+  type PointerGrid,
+  type InputButton,
+  type InputMechanism,
+  type OwnedFrame,
+} from "./input-fixture.ts"
 import { POINTER_NOT_QUALIFIED, type InputFixture } from "@terminfo/probe-defs"
 import { classifyPowerShellReply, runPowerShell, type PowerShellReply } from "./windows-terminal-text.ts"
 
@@ -835,6 +844,8 @@ export function windowsKeysOnly(mechanism: InputMechanism, delivered: () => bool
 export type WindowsSelfTestRead = "raw" | "cooked"
 
 export interface WindowsInputInstallOptions {
+  /** Only a selected classic console job may request proof after grid calibration. */
+  readonly pointer?: (prove: (terminal: PointerTerminal, grid: PointerGrid) => Promise<string>) => void
   /** The process Windows names as the bound window's owner. */
   readonly pid: number
   readonly consoleWindow?: ConsoleInputWindow
@@ -881,5 +892,50 @@ export async function installWindowsInput(options: WindowsInputInstallOptions): 
     `windows input installed (keys only until this context's hosted qualification gives a pointer witness): ` +
       `pid ${options.pid}, ${binding.evidence}, self-test echoed ${JSON.stringify(echoed)}`,
   )
-  return input
+  const consoleWindow = options.consoleWindow
+  if (!consoleWindow || !options.pointer) return input
+
+  // Only the shared proof can use the pointer before the run has witnessed delivery.
+  const proving = createWindowsInput(mechanism)
+  let clickRefusal: string | undefined = "this run has not proved a click"
+  let moveRefusal: string | undefined = "this run has not proved a move"
+  options.pointer(async (terminal, grid) => {
+    let clicks: string
+    try {
+      clicks = await provePointer(proving, terminal, grid)
+    } catch (error) {
+      consoleWindow.lost.signal.throwIfAborted()
+      clickRefusal = `clicks refused: ${String(error)}`
+      return clickRefusal
+    }
+    clickRefusal = undefined
+    try {
+      const moves = await proveMove(proving, terminal, grid)
+      moveRefusal = undefined
+      return `clicks proved: ${clicks}; moves proved: ${moves}`
+    } catch (error) {
+      consoleWindow.lost.signal.throwIfAborted()
+      moveRefusal = `moves refused: ${String(error)}`
+      return `clicks proved: ${clicks}; ${moveRefusal}`
+    }
+  })
+  const refuse = (reason: string): never => {
+    throw new WindowsInputRefused(`${POINTER_NOT_QUALIFIED}: ${reason}`)
+  }
+  return {
+    ...input,
+    async injectClick(button, position) {
+      if (clickRefusal) return refuse(clickRefusal)
+      return proving.injectClick(button, position)
+    },
+    async injectMove(x, y) {
+      if (clickRefusal) return refuse(clickRefusal)
+      if (moveRefusal) return refuse(moveRefusal)
+      if (!proving.injectMove) return refuse("no console pointer movement")
+      return proving.injectMove(x, y)
+    },
+    async injectDrag() {
+      return refuse("a drag needs a single post for press and release")
+    },
+  }
 }

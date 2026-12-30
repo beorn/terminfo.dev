@@ -13,6 +13,7 @@ import {
   installWindowsInput,
   type Win32InputOs,
   type Win32InputEvent,
+  type WindowsInputInstallOptions,
 } from "./windows-input.ts"
 
 test("only an explicit selection of supported console actions can install input", () => {
@@ -191,6 +192,75 @@ test.each([null, "zz", "noise", "z"])("the console requires its own raw z echo, 
     await keys.injectKey("a")
   }
   expect(posted.map((event) => event.kind)).toEqual(Array(echo === "z" ? 4 : 2).fill("key"))
+})
+
+test.each(["both", "click only", "wrong cell", "covered"])("console pointer proof: %s", async (outcome) => {
+  const { options, state, posted, lost } = consoleFixture()
+  let point = { x: 0, y: 0 }
+  const send = options.os.sendInput
+  options.os.cursor = () => point
+  options.os.sendInput = (events) => {
+    const event = events[0]
+    if (event?.kind === "mouse" && event.flags & 1) {
+      point = { x: Math.round((event.dx * 1279) / 65535), y: Math.round((event.dy * 719) / 65535) }
+    }
+    return send(events)
+  }
+  let prove: Parameters<NonNullable<WindowsInputInstallOptions["pointer"]>>[0] | undefined
+  const input = await installWindowsInput({
+    ...options,
+    selfTest: async (post) => {
+      await post()
+      return "z"
+    },
+    pointer: (given) => {
+      prove = given
+    },
+  })
+  await expect(input.injectClick(1)).rejects.toThrow(/proof|proved/)
+  expect(posted).toHaveLength(2)
+  if (!prove) throw new Error("missing console proof")
+  if (outcome === "covered") state.atPoint = 789n
+  const reports = [
+    "\x1b[<0;51;19M\x1b[<0;51;19m",
+    outcome === "wrong cell" ? "\x1b[<0;51;19M\x1b[<0;51;19m" : "\x1b[<0;25;8M\x1b[<0;25;8m",
+    "a",
+    outcome === "click only" ? "a" : "\x1b[<35;25;8Ma",
+  ]
+  const fact = prove(
+    {
+      write: () => {},
+      queryCursorPosition: async () => ({ row: 1, col: 1 }),
+      readInjected: async (_pattern, _timeout, post) => {
+        await post()
+        const raw = reports.shift() ?? ""
+        return { match: null, reason: "reply", raw, rawBase64: btoa(raw) }
+      },
+    },
+    { origin: { x: 0, y: 0 }, cell: { width: 8, height: 16 }, cols: 100, rows: 30 },
+  )
+  if (outcome === "covered") {
+    await expect(fact).rejects.toThrow(/covers/)
+    expect(lost.signal.aborted).toBe(true)
+    expect(posted).toHaveLength(2)
+    return
+  }
+  const proof = await fact
+  const count = posted.length
+  await expect(input.injectDrag!(1)).rejects.toThrow(/drag/)
+  expect(posted).toHaveLength(count)
+  if (outcome === "wrong cell") {
+    expect(proof).toMatch(/arrived in cell/)
+    await expect(input.injectClick(4)).rejects.toThrow(/arrived in cell/)
+    await expect(input.injectMove!(200, 100)).rejects.toThrow()
+    expect(posted).toHaveLength(count)
+    return
+  }
+  expect(proof).toContain("clicks proved")
+  await input.injectClick(4)
+  if (outcome === "click only") await expect(input.injectMove!(200, 100)).rejects.toThrow(/move/)
+  else await input.injectMove!(200, 100)
+  expect(posted).toHaveLength(count + (outcome === "both" ? 3 : 2))
 })
 
 test("Windows Terminal still uses keyboard focus on its UI Automation control and refuses pointers", async () => {
