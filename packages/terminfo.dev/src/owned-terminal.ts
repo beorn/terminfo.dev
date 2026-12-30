@@ -58,6 +58,7 @@ import {
   clipboardReadDefault,
   createLinuxClipboardAdapter,
   isClipboardApp,
+  readZellijPaneMarks,
   type LinuxClipboardAdapter,
 } from "./linux-clipboard.ts"
 import { readLinuxKittyScrollback } from "./linux-kitty-text.ts"
@@ -3037,6 +3038,16 @@ export async function createOwnedTerminal(options: {
         async readAppSemanticState(featureId: string, write: (text: string) => void) {
           if (!verifiedTerminalOwners.has(owner)) {
             return { status: "invalid" as const, reason: "App semantic read has no live owned terminal" }
+          }
+          if (
+            linux &&
+            clipboard &&
+            muxAttachmentProof?.platform === "linux" &&
+            muxAttachmentProof.mux === "zellij" &&
+            ITERM_PROMPT_FEATURES.has(featureId)
+          ) {
+            await owner.readGeometry()
+            return readZellijPaneMarks(muxAttachmentProof, clipboard, featureId, write)
           }
           // 34905: cmux 0.65.2 on macOS reads cwd through its owned control-socket workspace.current current_directory.
           if (binding.platform === "darwin" && ownedAppId === "cmux") {
