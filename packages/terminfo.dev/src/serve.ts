@@ -39,6 +39,7 @@ import {
   recordCollectionFailure,
   recordCollectorSelection,
   recordCollectorAttempt,
+  TRACED_COMMANDS,
   collectorIds,
   resolveProbeIds,
   type ProbeSuiteManifest,
@@ -54,6 +55,7 @@ import {
   LINUX_GHOSTTY_1_4_VIEWPORT_ROUTE,
   LINUX_KITTY_HOLD_ROUTE,
 } from "@terminfo/probe-defs"
+import type { ConsoleTraceLook } from "./windows-console-trace.ts"
 import { CLIPBOARD_READ_ALLOWED_KEY, clipboardConfigAgrees, parseXtermReadAllowedReply } from "./clipboard-config.ts"
 import { readThroughSentinel, SentinelPaintWiderThanCell } from "./sentinel-read.ts"
 import { createPrePaintMeter, withPrePaintReading } from "./pre-paint-meter.ts"
@@ -2559,23 +2561,25 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
               // row is handed an adapter that can only throw: every probe takes its own no-capture branch,
               // names the refusal in its row, and the suite completes (28785). Only a timeout aborts.
               if (preflightPixelCapture) await preflightPixelCapture()
-              const { lookAtConsoleTrace, TRACED_COMMANDS } = await import("./windows-console-trace.ts")
-              const traced = selectedIds.filter((id) => Object.hasOwn(TRACED_COMMANDS, id))
+              const { lookAtConsoleTrace, parserTraceReading } = await import("./windows-console-trace.ts")
+              const traced = [...new Set(selectedIds.flatMap((id) => TRACED_COMMANDS[id] ?? []))]
+              let readParserTrace: TermProbeSource["readParserTrace"]
               // Only the hosted receipt names this app id, so no machine that stays is ever traced.
               if (options.ids && traced.length > 0 && ownedTerminal?.hostedAppId === "conhost") {
                 const { readTitle } = ownedTerminal
-                // The look decides no result, so what goes wrong in it is recorded and the tests still run.
-                const look = await lookAtConsoleTrace({
+                // What goes wrong in the look is recorded, the tests still run, and no result comes from it.
+                const look: ConsoleTraceLook = await lookAtConsoleTrace({
                   nonce: captureRunId,
-                  ids: traced,
+                  commands: traced,
                   readTitle: async () => readTitle?.(),
                   // The console answers in order, so a reply says that it has read everything before the question.
                   send: async (output) => {
                     const reply = await queryWithSentinelOutcome(`${output}\x1b[6n`, /\x1b\[\d+;\d+R/, 2000)
                     if (!reply.match) throw new Error("the console did not answer after the traced commands")
                   },
-                }).catch((error: unknown) => ({ note: String(error) }))
+                }).catch((error: unknown) => ({ steps: {}, note: String(error) }))
                 draft.rawReplies["collector.consoleTrace"] = JSON.stringify(look)
+                readParserTrace = async (commands) => parserTraceReading(look, commands)
                 checkpoint()
               }
               const sessionBus = terminal.os === "linux" ? readSessionBus() : undefined
@@ -2658,6 +2662,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                 ...(input && { input }),
                 ...(viewportScroll && { viewportScroll }),
                 ...(ownedTerminal && { ownedTerminal }),
+                ...(readParserTrace && { readParserTrace }),
                 ...(ownedTerminal?.observeWrite && { onWrite: ownedTerminal.observeWrite.bind(ownedTerminal) }),
                 ...(geometryCorroboration && { geometryCorroboration }),
                 ...(prepareCapture && { prepareCapture }),

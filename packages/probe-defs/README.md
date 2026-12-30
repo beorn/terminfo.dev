@@ -304,6 +304,15 @@ command as unhandled is Unsupported, if the same run's log also named a made-up 
 applied a title. Silence about the command decides nothing. On Linux, WezTerm and Alacritty are
 launched with that log turned on.
 
+The classic Windows console decides the OSC rows in [`console-facts.ts`](src/console-facts.ts) from its own
+parser's trace, which the collector records before the tests, on GitHub's machines only. A command is Unsupported
+when the trace reports it as not handled both with BEL and with `ESC \`, if the same trace reports a window title
+as handled (and Windows then shows that title) and a made-up command as not handled. "Handled" is never a Yes. A row
+whose effect the run saw stays open against such a report.
+
+A window on Windows has one title and no icon name. There OSC 0 is Supported when it sets the title. OSC 1 is
+Unsupported when it changes the title; if it leaves the title alone, the row is open until the trace decides.
+
 On Windows, the [capture writer](../terminfo.dev/src/capture-writer.ts) keeps an app
 or mux result at PROBE TODO when the console host could have answered, filtered the
 commands, or redrawn the screen. The recorded observations remain with the result.

@@ -6,7 +6,7 @@
  * @reach fs-walk vendor/terminfo.dev/.github/workflows/macos-measurement.yml vendor/terminfo.dev/.github/workflows/windows-measurement.yml
  * @testonly none
  */
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { basename, dirname, join, matchesGlob } from "node:path"
 import { runInNewContext } from "node:vm"
@@ -253,11 +253,15 @@ test("a setting is turned on only for its own app and tests, and the collector g
   const home = mkdtempSync(join(tmpdir(), "tf-run-setting-"))
   try {
     mkdirSync(join(home, ".config/ghostty"), { recursive: true })
-    mkdirSync(join(home, "packages/admin"), { recursive: true })
-    symlinkSync(join(root, "packages/admin/src"), join(home, "packages/admin/src"))
-    writeFileSync(join(home, ".config/ghostty/config"), "font-size = 12\nclipboard-read = allow\n")
-    const bash = (input: string, env: Record<string, string> = {}) =>
-      spawnSync("/bin/bash", ["-eu"], {
+    mkdirSync(join(home, "packages/admin/src"), { recursive: true })
+    const settings = JSON.parse(readFileSync(join(root, "packages/admin/src/non-default-settings.json"), "utf8"))
+    // A setting somebody declared without giving this workflow a way to switch it on.
+    settings["iterm2-undeclared-here"] = settings["iterm2-clear-history"]
+    writeFileSync(join(home, "packages/admin/src/non-default-settings.json"), JSON.stringify(settings))
+    const store = join(home, ".config/ghostty/config")
+    writeFileSync(store, "font-size = 12\nclipboard-read = allow\n")
+    const bash = (input: string, env: Record<string, string> = {}, flags = "-eu") =>
+      spawnSync("/bin/bash", [flags], {
         input,
         encoding: "utf8",
         env: { PATH: process.env.PATH, HOME: home, OUT: home, APPARATUS: home, ...env },
@@ -277,6 +281,13 @@ test("a setting is turned on only for its own app and tests, and the collector g
       default: "asks-first",
       launchEvidence: "clipboard-read = allow",
     })
+    // The app's store holds no such line, or another value: the record names what was read, and the collector refuses
+    // it. The collector's script runs without -e, so nothing earlier stops it.
+    for (const held of ["font-size = 12\n", "clipboard-read = ask\n"]) {
+      writeFileSync(store, held)
+      const { stdout } = bash(cmux.stdout, {}, "-u")
+      expect(() => parseNonDefaultSetting(JSON.parse(stdout), "run")).toThrow(/launchEvidence/)
+    }
     expect(run("iterm2-clear-history", "iterm2", erase).stdout).toContain("defaults read com.googlecode.iterm2")
     for (const args of [
       ["", "warp", null],
@@ -295,6 +306,9 @@ test("a setting is turned on only for its own app and tests, and the collector g
     ] as const) {
       expect(run(setting, app, ids && [...ids]).stderr).toContain("launch refused")
     }
+    const unswitched = run("iterm2-undeclared-here", "iterm2", erase)
+    expect(unswitched.stderr).toContain("has no way to switch it on here; launch refused")
+    expect(unswitched.status).toBe(1)
   } finally {
     rmSync(home, { recursive: true, force: true })
   }

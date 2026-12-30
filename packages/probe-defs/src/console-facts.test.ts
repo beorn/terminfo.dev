@@ -1,0 +1,139 @@
+/**
+ * @failure The console's trace makes a No out of a run whose controls failed, whose two endings differ or whose event is
+ *   missing, or a Yes out of an "OK"; or OSC 0 and OSC 1 are graded from a title that never obeyed OSC 2.
+ * @level l1
+ * @consumer the live half of the OSC rows, on Windows.
+ * @testonly none
+ */
+import { describe, expect, test } from "vitest"
+import { gradeParserTrace, NOT_HANDLED, ONE_WINDOW_TITLE, withConsoleFacts } from "./console-facts.ts"
+import { notTestedResult, parserStateResult } from "./helpers.ts"
+import { ALL_PROBES } from "./index.ts"
+import type { ParserTraceReading, ProbeCallbackResult, ProbeDefinition, TermProbeSource } from "./types.ts"
+
+type Read = Exclude<ParserTraceReading, { unavailable: string }>
+const good: Read = {
+  known: { body: "2;t", bel: "OK", st: "OK", effect: true },
+  unknown: { body: "7779;n", bel: "FAIL", st: "FAIL" },
+  commands: [{ body: "133;A", bel: "FAIL", st: "FAIL" }],
+}
+const outcome = (result: ProbeCallbackResult) => result.observation?.outcome ?? "open"
+
+test("a command the console reports as not handled is Unsupported, in the card's words", () => {
+  const result = gradeParserTrace(good)
+  expect(outcome(result)).toBe("unsupported")
+  expect(result.note).toBe(NOT_HANDLED)
+})
+
+const openReadings: [string, ParserTraceReading, RegExp][] = [
+  ["no trace", { unavailable: "no trace of the console's parser: x" }, /no trace/],
+  ["the known command failed", { ...good, known: { ...good.known, st: "FAIL" } }, /known command/],
+  ["the known command is missing", { ...good, known: { body: "2;t", effect: true } }, /known command/],
+  ["the known command had no effect", { ...good, known: { ...good.known, effect: false } }, /in effect/],
+  ["the made-up command is OK", { ...good, unknown: { body: "7779;n", bel: "OK", st: "OK" } }, /made-up/],
+  ["the made-up command is OK once", { ...good, unknown: { body: "7779;n", bel: "FAIL", st: "OK" } }, /made-up/],
+  ["the made-up command is missing", { ...good, unknown: { body: "7779;n" } }, /made-up/],
+  ["the command is OK", { ...good, commands: [{ body: "8;;", bel: "OK", st: "OK" }] }, /handles OSC 8/],
+  ["the endings differ", { ...good, commands: [{ body: "7;x", bel: "FAIL", st: "OK" }] }, /FAIL .* BEL and OK/],
+  ["one ending is missing", { ...good, commands: [{ body: "7;x", bel: "FAIL" }] }, /lacks OSC 7/],
+  ["one of a group is missing", { ...good, commands: [...good.commands, { body: "133;B" }] }, /lacks OSC 133;B/],
+  ["nothing was sent", { ...good, commands: [] }, /no command/],
+]
+test.each(openReadings)("stays open when %s", (_name, reading, reason) => {
+  const result = gradeParserTrace(reading)
+  expect(outcome(result)).toBe("open")
+  expect(result.note).toMatch(reason)
+})
+
+describe("beside the row's own test", () => {
+  const run = (own: ProbeCallbackResult, reading: ParserTraceReading = good) => {
+    const row = { id: "extensions.osc133-a", term: async () => own } as unknown as ProbeDefinition
+    const readParserTrace = async (commands: readonly string[]) => {
+      expect(commands).toEqual(["133;A"])
+      return reading
+    }
+    return withConsoleFacts(row).term!({ readParserTrace } as unknown as TermProbeSource)
+  }
+  const own = notTestedResult("nothing found", {})
+
+  test("the trace decides a row it left open, and says why it can't", async () => {
+    expect(outcome(await run(own))).toBe("unsupported")
+    expect((await run(own, { ...good, commands: [{ body: "133;A" }] })).note).toMatch(/lacks/)
+    expect(await run(own, { unavailable: "x" })).toBe(own)
+  })
+
+  test("a picture that could not be read leaves the row to the trace, and stays when the trace can't decide", async () => {
+    const unread = {
+      ...own,
+      observation: { outcome: "error", reason: "capture-failed" },
+    } as unknown as ProbeCallbackResult
+    expect(outcome(await run(unread))).toBe("unsupported")
+    expect(await run(unread, { ...good, commands: [{ body: "133;A" }] })).toBe(unread)
+  })
+
+  test("a seen effect keeps the row open against a FAIL, and stands against anything else", async () => {
+    const yes = parserStateResult(true, "effect", {})
+    const conflict = await run(yes)
+    expect(outcome(conflict)).toBe("open")
+    expect(conflict.note).toMatch(/saw the command work/)
+    expect(await run(yes, { ...good, commands: [{ body: "133;A", bel: "OK", st: "OK" }] })).toBe(yes)
+    const no = parserStateResult(false, "effect", {})
+    expect(await run(no)).toBe(no)
+  })
+})
+
+describe("OSC 0 and OSC 1 where a window has one title", () => {
+  /** `sets` are the commands that set this window's title; `restores` is false once it stops obeying after them. */
+  async function run(id: string, sets: string[], reading?: ParserTraceReading, restores = true) {
+    let title = "the shell's own"
+    const writes: string[] = []
+    const result = await ALL_PROBES.find((probe) => probe.id === id)!.term!({
+      oneWindowTitle: ONE_WINDOW_TITLE,
+      titleRereads: 1,
+      readTitle: async () => title,
+      write(text: string) {
+        const [, code, value] = /^\x1b\](\d+);(.*)\x07$/.exec(text)!
+        writes.push(code!)
+        if (sets.includes(code!) && (restores || writes.length < 4)) title = value!
+      },
+      ...(reading && { readParserTrace: async () => reading }),
+    } as unknown as TermProbeSource)
+    return { outcome: outcome(result), note: result.note, title, writes, response: result.response }
+  }
+  const osc0 = "extensions.osc0-icon-title"
+  const osc1 = "extensions.osc1-icon"
+
+  test("OSC 0 that sets the title is a Yes, and names the document", async () => {
+    const seen = await run(osc0, ["0", "2"])
+    expect(seen).toMatchObject({ outcome: "supported", title: "the shell's own", writes: ["2", "7999", "0", "2"] })
+    expect(seen.note).toBe("Windows has one title per window and no icon name.")
+    expect(seen.response).toContain("learn.microsoft.com")
+    expect(await run(osc0, ["2"])).toMatchObject({ outcome: "unsupported" })
+  })
+
+  test("OSC 1 that sets the title is a No", async () => {
+    expect(await run(osc1, ["1", "2"])).toMatchObject({
+      outcome: "unsupported",
+      note: "The command changes the window title instead.",
+      title: "the shell's own",
+    })
+  })
+
+  test("OSC 1 that leaves the title alone is open, until the trace calls it not handled", async () => {
+    expect(await run(osc1, ["2"])).toMatchObject({
+      outcome: "open",
+      note: expect.stringMatching(/left the window title/),
+    })
+    expect(await run(osc1, ["2"], good)).toMatchObject({ outcome: "unsupported", note: NOT_HANDLED })
+  })
+
+  test.each([osc0, osc1])("%s decides nothing without its controls or without the title put back", async (id) => {
+    expect(await run(id, [])).toMatchObject({ outcome: "open", note: expect.stringMatching(/controls/) })
+    expect(await run(id, ["0", "1", "2", "7999"])).toMatchObject({
+      outcome: "open",
+      note: expect.stringMatching(/controls/),
+    })
+    const stuck = await run(id, ["0", "1", "2"], undefined, false)
+    expect(stuck).toMatchObject({ outcome: "open", note: expect.stringMatching(/not put back/) })
+  })
+})
