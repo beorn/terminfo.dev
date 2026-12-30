@@ -144,11 +144,15 @@ function showForTrigger(trigger: HTMLButtonElement, pin: boolean): void {
   const featureId = trigger.dataset.mcF
   const backendName = trigger.dataset.mcB
   if (!featureId || !backendName || typeof window === "undefined") return
-  const resolved = props.resolveCell(featureId, backendName)
-  if (!resolved) return
-
   cancelOpenTimer()
   keepPreview()
+  if (active.value && activeTrigger === trigger) {
+    // It already stands: a click keeps it open, where it is.
+    if (pin) previewPinned.value = true
+    return
+  }
+  const resolved = props.resolveCell(featureId, backendName)
+  if (!resolved) return
 
   if (activeTrigger && activeTrigger !== trigger) {
     setTriggerExpanded(activeTrigger, false)
@@ -317,6 +321,7 @@ onBeforeUnmount(() => {
           :version="active.version"
           :cell="active.cell"
           @close="closePreview"
+          @unfold="repositionPreview"
         />
       </div>
     </Teleport>

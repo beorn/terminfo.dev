@@ -163,7 +163,7 @@ function place(anchor?: HTMLElement | null) {
   popCoords.value = { left, top, flipped, maxHeight }
 }
 
-function onViewportChange() {
+function onViewportChange(event: Event) {
   if (!open.value) return
   const box = root.value?.getBoundingClientRect()
   if (!box || box.bottom < 0 || box.top > window.innerHeight) {
@@ -171,7 +171,9 @@ function onViewportChange() {
     return
   }
   place()
-  if (activeFeatureId.value) void nextTick(() => updateDetailPlacement())
+  if (!activeFeatureId.value) return
+  if (event.type === "resize") placeDetail()
+  else void nextTick(updateDetailPlacement)
 }
 
 /** The pane is placed anew for another row, or when the reader unfolds something in it; else it stays (#34529). */
@@ -586,7 +588,6 @@ onBeforeUnmount(close)
           :aria-label="`${activeItem.name} result for ${label}`"
           aria-live="polite"
           @mouseenter="stay"
-          @click="placeDetail()"
           @toggle.capture="placeDetail()"
         >
           <ResultEvidenceCell
@@ -599,6 +600,7 @@ onBeforeUnmount(close)
             :cell="activeCell"
             :title-href="activeItem.href"
             @title="onSelectItem(activeItem, $event)"
+            @unfold="placeDetail()"
           />
         </div>
       </div>

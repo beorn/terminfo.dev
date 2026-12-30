@@ -111,6 +111,8 @@ const props = withDefaults(
 const emit = defineEmits<{
   close: []
   title: [event: MouseEvent]
+  /** The reader opened or closed "Technical details": the frame around this card may place itself again. */
+  unfold: []
 }>()
 
 /** A terminal's results; a single run's facts carry no results and no page. */
@@ -863,7 +865,7 @@ function invalidateEvidence(): void {
 
 function toggleDetails(): void {
   detailsOpen.value = !detailsOpen.value
-  if (!props.inline) repositionPreview()
+  emit("unfold")
 }
 
 /** The run file this card reads, or nothing where the card is complete without one. */
@@ -1024,6 +1026,8 @@ function showPreview(pin = false): void {
   if (!trigger.value || typeof window === "undefined") return
   registerActivePopover(hidePreview)
   if (pin) previewPinned.value = true
+  // A click on the badge of a card that already stands keeps it open, where it is.
+  if (previewVisible.value) return
   previewVisible.value = true
   previewPosition.value = {}
   document.addEventListener("pointerdown", outsidePreview)
@@ -1649,6 +1653,7 @@ onBeforeUnmount(() => {
           :cell="cell"
           :system-in-head="systemInHead"
           @close="closePreview"
+          @unfold="repositionPreview"
         />
         <!-- #45920 (@cpo/term 2026-12-25): the systems whose result the line does not show stand below the card, after
              its title and result, never above it and never the line's own system again. -->
