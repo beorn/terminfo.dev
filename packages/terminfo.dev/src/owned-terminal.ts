@@ -753,11 +753,12 @@ export function hostedViewportKeys(subject: {
     return {
       viewportKeys: {
         route: editor ?? HOSTED_PAGE_ROUTES.iterm2,
+        // iTerm2 hands plain Home and End to the program; its key map (DefaultGlobalKeyMap.plist) scrolls with these.
         keys: {
-          pageUp: "Page_Up",
-          pageDown: "Page_Down",
-          top: editor ? "cmd+Home" : "Home",
-          bottom: editor ? "cmd+End" : "End",
+          pageUp: editor ? "Page_Up" : "shift+Page_Up",
+          pageDown: editor ? "Page_Down" : "shift+Page_Down",
+          top: "cmd+Home",
+          bottom: "cmd+End",
         },
       },
     }
