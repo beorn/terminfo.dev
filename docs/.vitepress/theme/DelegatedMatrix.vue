@@ -4,6 +4,7 @@ import type { PublicContextSummary, PublicRunMetadata } from "../../data/public-
 import { clearActivePopover, HOVER_CLOSE_GRACE_MS, HOVER_OPEN_DELAY_MS, registerActivePopover } from "./bar-layout"
 import type { MatrixCellValue } from "./matrix-cells"
 import ResultEvidenceCell from "./ResultEvidenceCell.vue"
+import { fetchAhead, traceOf } from "./trace-documents"
 
 export interface DelegatedMatrixTarget {
   readonly featureId: string
@@ -77,6 +78,8 @@ function containerBounds(trigger: HTMLButtonElement): { left: number; right: num
   return { left: 8, right: window.innerWidth - 8 }
 }
 
+let placedTop: number | undefined
+
 function positionPreview(): void {
   if (!active.value || !activeTrigger || !preview.value) return
   const box = activeTrigger.getBoundingClientRect()
@@ -87,8 +90,15 @@ function positionPreview(): void {
   const below = box.bottom + 8
   const above = box.top - height - 8
   const preferred = below + height <= window.innerHeight - 8 ? below : above
-  const top = Math.max(8, Math.min(preferred, window.innerHeight - height - 8))
+  // Once it stands it stays: only a card that no longer fits the window moves up.
+  const top = Math.max(8, Math.min(placedTop ?? preferred, window.innerHeight - height - 8))
+  placedTop = top
   previewPosition.value = { ...previewPosition.value, left: `${left}px`, top: `${top}px`, width: `${width}px` }
+}
+
+function replacePreview(): void {
+  placedTop = undefined
+  repositionPreview()
 }
 
 function repositionPreview(): void {
@@ -156,13 +166,14 @@ function showForTrigger(trigger: HTMLButtonElement, pin: boolean): void {
   setTriggerExpanded(trigger, true)
   if (pin) previewPinned.value = true
   active.value = { ...resolved, backendName }
+  placedTop = undefined
 
   const bounds = containerBounds(trigger)
   previewPosition.value = { width: `${Math.min(540, bounds.right - bounds.left)}px` }
   document.addEventListener("pointerdown", outsidePreview)
   document.addEventListener("keydown", onDocKeydown)
   document.addEventListener("terminfo:close-previews", hidePreview)
-  window.addEventListener("resize", repositionPreview)
+  window.addEventListener("resize", replacePreview)
   repositionPreview()
 }
 
@@ -205,7 +216,7 @@ function hidePreview(): void {
     document.removeEventListener("terminfo:close-previews", hidePreview)
   }
   if (typeof window !== "undefined") {
-    window.removeEventListener("resize", repositionPreview)
+    window.removeEventListener("resize", replacePreview)
   }
   setTriggerExpanded(activeTrigger, false)
   activeTrigger = null
@@ -224,6 +235,8 @@ function onPointerOver(event: PointerEvent): void {
   if (pendingTrigger === trigger && openTimer !== undefined) return
   cancelOpenTimer()
   pendingTrigger = trigger
+  const { mcF: featureId, mcB: backendName } = trigger.dataset
+  if (featureId && backendName) fetchAhead(traceOf(props.resolveCell(featureId, backendName)?.version, featureId))
   openTimer = setTimeout(() => {
     openTimer = undefined
     pendingTrigger = null

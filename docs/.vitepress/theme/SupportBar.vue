@@ -26,6 +26,7 @@ import {
   type DetailPaneSide,
 } from "./bar-layout.ts"
 import ResultEvidenceCell from "./ResultEvidenceCell.vue"
+import { fetchAhead, traceOf } from "./trace-documents.ts"
 import { systemName } from "./row-facts.ts"
 import { barNames, barSubject } from "./bar-names.ts"
 import ResultList, { type ResultItem } from "./ResultList.vue"
@@ -278,6 +279,8 @@ function openPopover(id: CategoryId, pin: boolean, anchor?: HTMLElement | null) 
   }
   registerActivePopover(closeFromCoordinator)
   open.value = true
+  // The list is open, its cards come next.
+  for (const item of items.value) fetchAhead(traceOf(props.version, item.id))
   document.dispatchEvent(new CustomEvent("terminfo:close-previews"))
   document.addEventListener("pointerdown", onOutside, true)
   document.addEventListener("keydown", onDocKeydown, true)

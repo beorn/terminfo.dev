@@ -53,8 +53,7 @@ import { isMeasuredSoon } from "./row-facts"
 import { screenBackground, type ScreenBackground } from "./screen-background"
 import { fitCodeLayout, type CodeNeed, type CodeSize, type CodeFit } from "./code-fit"
 import ResultSteps from "./ResultSteps.vue"
-
-const verifiedTraceDocuments = new Map<string, { parsed: unknown; actualSha256: string }>()
+import { fetchAhead, fetchWhenIdle, forgetIdleRuns, readyTrace, traceDocument } from "./trace-documents"
 
 const props = withDefaults(
   defineProps<{
@@ -139,11 +138,9 @@ const previewVisible = ref(false)
 const previewPinned = ref(false)
 const previewPosition = ref<Record<string, string>>({})
 const cellTrace = ref<LoadedCellTrace | null>(null)
-const evidenceLoading = ref(false)
 const evidenceError = ref<string | null>(null)
 const detailsOpen = ref(false)
 let evidenceRequest = 0
-let evidenceController: AbortController | null = null
 const id = useId()
 const tooltipId = `${id}-preview`
 
@@ -851,10 +848,7 @@ const evidenceIdentity = computed(() =>
 
 function invalidateEvidence(): void {
   evidenceRequest += 1
-  evidenceController?.abort()
-  evidenceController = null
   cellTrace.value = null
-  evidenceLoading.value = false
   evidenceError.value = null
   detailsOpen.value = false
 }
@@ -864,84 +858,38 @@ function toggleDetails(): void {
   if (!props.inline) repositionPreview()
 }
 
-async function verifiedBytes(
-  url: string,
-  sha256: string,
-  signal: AbortSignal,
-  failureMessage = "evidence failed its receipt",
-): Promise<ArrayBuffer> {
-  if (!/^[0-9a-f]{64}$/.test(sha256)) throw new Error(failureMessage)
-  const [resourcePath] = url.split("#")
-  if (!resourcePath) throw new Error("Invalid evidence URL")
-  const response = await fetch(withBase(resourcePath), { signal })
-  if (!response.ok) throw new Error(`Evidence request returned HTTP ${response.status}`)
-  const bytes = await response.arrayBuffer()
-  if (!globalThis.crypto?.subtle) throw new Error("SHA-256 verification is unavailable in this browser")
-  const digest = await globalThis.crypto.subtle.digest("SHA-256", bytes)
-  const actualSha256 = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("")
-  if (actualSha256 !== sha256) throw new Error(failureMessage)
-  return bytes
-}
+/** The run file this card reads, or nothing where the card is complete without one. */
+const traceReceipt = computed(() => {
+  const cell = props.cell
+  if (blank.value || !cell || ("declared" in cell && cell.declared) || isAppOnly.value) return undefined
+  if (isOuterAbsent.value || isDerivedParts.value) return undefined
+  return sourceRun.value?.trace
+})
+/** Until the run file is here the card shows only its head: nothing it says later replaces what already stood there. */
+const waiting = computed(() => Boolean(traceReceipt.value) && !cellTrace.value && !evidenceError.value)
 
 async function loadEvidence(): Promise<void> {
-  if (evidenceLoading.value || cellTrace.value) return
+  const receipt = traceReceipt.value
   const version = sourceRun.value
   const cell = props.cell
-  if (!version || !cell || ("declared" in cell && cell.declared) || isAppOnly.value) return
-  if (isOuterAbsent.value || isDerivedParts.value) return
-  const traceReceipt = version.trace
-  if (!traceReceipt) {
-    if (!props.inline) repositionPreview()
-    return
-  }
-  const identity = evidenceIdentity.value
+  if (!receipt || !version || !cell || cellTrace.value) return
   const request = ++evidenceRequest
-  const controller = new AbortController()
-  evidenceController = controller
-  evidenceLoading.value = true
-  evidenceError.value = null
-  cellTrace.value = null
   try {
     if ("chain" in cell && (cell.chain.runId !== version.runId || cell.chain.runSha256 !== version.sha256)) {
       throw new Error("Result and run identities disagree")
     }
-    const cacheKey = `${traceReceipt.url}#${traceReceipt.sha256}`
-    let cached = verifiedTraceDocuments.get(cacheKey)
-    if (cached === undefined) {
-      const bytes = await verifiedBytes(
-        traceReceipt.url,
-        traceReceipt.sha256,
-        controller.signal,
-        "trace failed its receipt",
-      )
-      const digest = await globalThis.crypto.subtle.digest("SHA-256", bytes)
-      const actualSha256 = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("")
-      const parsed: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes))
-      cached = { parsed, actualSha256 }
-      verifiedTraceDocuments.set(cacheKey, cached)
-    }
-    const loaded = readCellTrace(cached.parsed, {
+    const document = readyTrace(receipt) ?? (await traceDocument(receipt))
+    if (request !== evidenceRequest) return
+    cellTrace.value = readCellTrace(document.parsed, {
       schemaVersion: version.schemaVersion,
       runId: version.runId,
       runSha256: version.sha256,
       featureId: sourceFeatureId.value,
-      expectedSha256: traceReceipt.sha256,
-      actualSha256: cached.actualSha256,
+      expectedSha256: receipt.sha256,
+      actualSha256: document.actualSha256,
     })
-    if (request !== evidenceRequest || (!props.inline && !previewVisible.value) || identity !== evidenceIdentity.value)
-      return
-    cellTrace.value = loaded
-    if (!props.inline) repositionPreview()
   } catch (error) {
-    if (request !== evidenceRequest || (!props.inline && !previewVisible.value) || identity !== evidenceIdentity.value)
-      return
-    evidenceError.value = error instanceof Error ? error.message : String(error)
-    if (!props.inline) repositionPreview()
-  } finally {
-    if (request === evidenceRequest) {
-      evidenceLoading.value = false
-      evidenceController = null
-    }
+    if (request === evidenceRequest) evidenceError.value = error instanceof Error ? error.message : String(error)
   }
 }
 
@@ -979,6 +927,7 @@ function keepPreview(): void {
 
 function scheduleOpenPreview(): void {
   keepPreview()
+  fetchAhead(traceReceipt.value)
   if (previewVisible.value) return
   cancelOpenTimer()
   previewOpenTimer = setTimeout(() => {
@@ -1007,6 +956,8 @@ function containerBounds(): { left: number; right: number } {
   return { left: 8, right: window.innerWidth - 8 }
 }
 
+let placedTop: number | undefined
+
 function positionPreview(): void {
   if (!previewVisible.value || !trigger.value || !preview.value) return
   const box = trigger.value.getBoundingClientRect()
@@ -1024,7 +975,9 @@ function positionPreview(): void {
   const below = box.bottom + 8
   const above = box.top - height - 8
   const preferred = beside !== undefined ? box.top : below + height <= window.innerHeight - 8 ? below : above
-  const top = Math.max(8, Math.min(preferred, window.innerHeight - height - 8))
+  // Once it stands it stays: only a card that no longer fits the window moves up.
+  const top = Math.max(8, Math.min(placedTop ?? preferred, window.innerHeight - height - 8))
+  placedTop = top
   previewPosition.value = { ...previewPosition.value, left: `${left}px`, top: `${top}px`, width: `${width}px` }
 }
 
@@ -1034,6 +987,11 @@ watch(preview, (box, _old, onCleanup) => {
   observer.observe(box)
   onCleanup(() => observer.disconnect())
 })
+
+function replacePreview(): void {
+  placedTop = undefined
+  repositionPreview()
+}
 
 function repositionPreview(): void {
   keepPreview()
@@ -1063,12 +1021,13 @@ function showPreview(pin = false): void {
   registerActivePopover(hidePreview)
   if (pin) previewPinned.value = true
   previewVisible.value = true
+  placedTop = undefined
   const bounds = containerBounds()
   previewPosition.value = { width: `${Math.min(PREVIEW_WIDTH, bounds.right - bounds.left)}px` }
   document.addEventListener("pointerdown", outsidePreview)
   document.addEventListener("keydown", onDocKeydown)
   document.addEventListener("terminfo:close-previews", hidePreview)
-  window.addEventListener("resize", repositionPreview)
+  window.addEventListener("resize", replacePreview)
   repositionPreview()
 }
 
@@ -1141,7 +1100,7 @@ function hidePreview(): void {
   document.removeEventListener("pointerdown", outsidePreview)
   document.removeEventListener("keydown", onDocKeydown)
   document.removeEventListener("terminfo:close-previews", hidePreview)
-  window.removeEventListener("resize", repositionPreview)
+  window.removeEventListener("resize", replacePreview)
   keepPreview()
   previewVisible.value = false
   previewPinned.value = false
@@ -1149,7 +1108,8 @@ function hidePreview(): void {
 }
 
 onMounted(() => {
-  if (props.inline && !blank.value) void loadEvidence()
+  if (props.inline) void loadEvidence()
+  else fetchWhenIdle(traceReceipt.value)
   fitCodes()
   void document.fonts?.ready.then(() => fitCodes())
 })
@@ -1157,7 +1117,7 @@ onMounted(() => {
 watch(evidenceIdentity, () => {
   if (props.inline) {
     invalidateEvidence()
-    if (!blank.value) void loadEvidence()
+    void loadEvidence()
     return
   }
   hidePreview()
@@ -1167,6 +1127,7 @@ watch(evidenceIdentity, () => {
 onBeforeUnmount(() => {
   hidePreview()
   invalidateEvidence()
+  forgetIdleRuns()
   codeObserver?.disconnect()
   codeProbe?.remove()
   codeProbe = undefined
@@ -1201,219 +1162,280 @@ onBeforeUnmount(() => {
       <span v-for="detail in whoDetails" :key="detail">· {{ detail }}</span>
     </div>
 
-    <p v-if="profileNote" class="rc-profile">{{ secondProfileSentence(profileNote) }}</p>
-    <p v-else-if="testedWith" class="rc-tested">{{ testedWith }}</p>
-
-    <p v-if="carriedNote" class="rc-carried">{{ carriedNote }}</p>
-
-    <!-- #45920 item 5 (@cpo/term's sheet): a red result says which setting its program ships off, in the program's own
-         documentation's words. The result stays Unsupported: we measure the settings a program ships with. -->
-    <p v-if="osc99OtherForm" class="rc-said">{{ osc99OtherForm }}</p>
-    <p v-if="sourceNote" class="rc-said">{{ sourceNote }}</p>
-
-    <p v-if="offByDefault" class="rc-off-by-default">
-      {{ capitalizeFirst(offByDefault.note) }}. {{ offByDefault.whoNamesIt }} names the setting:
-      <a :href="offByDefault.url" target="_blank" rel="noopener" :title="`Read on ${offByDefault.readOn}`">{{
-        offByDefault.setting
-      }}</a
-      >. {{ offByDefault.tried }}
-    </p>
-
-    <!-- The mark and the sentence are two spans with a margin between them, so the line carries its own words. -->
-    <p v-if="carriesStopgap" class="rc-stopgap-line" :aria-label="`${NO_RESULT_STOPGAP}: ${stopgapSentence}`">
-      <span class="rc-stopgap">{{ NO_RESULT_STOPGAP }}</span>
-      <!-- #45920 (@cpo/term 25 Dec): on a card with no result the sentence stands in the body, under the mark, so it is
-           said once there and the mark stays the mark. A cell the contexts disagree on keeps its words beside the mark. -->
-      <span v-if="!blank" class="rc-stopgap-words">&#32;{{ stopgapSentence }}</span>
-    </p>
-
-    <!-- #45920 (@cpo/term 15:54Z): a card that has a reason says the reason, and the standing sentence is NOT repeated
-         above it; a card with no reason keeps the one sentence that means it. -->
-    <template v-if="blank || isUntestable || isDiffers || isAppOnly">
-      <p v-if="blank && !blankReason" class="rc-answer">{{ stopgapSentence }}</p>
-      <p v-if="!blank || blankReason" class="rc-answer">{{ blankReason }}</p>
-    </template>
-    <p v-else-if="derived" class="rc-answer">
-      Unsupported because
-      <a v-if="derivedParentHref" :href="derivedParentHref" class="rc-parent-link">{{ derivedParentName }}</a>
-      <span v-else>{{ derivedParentName || "its required parent feature" }}</span>
-      is unsupported here.
-    </p>
-    <template v-else-if="isDerivedParts">
-      <ol class="rc-run">
-        <li v-for="(step, index) in cardModel.steps" :key="step.num" class="rc-run-st">
-          <span
-            v-if="step.result"
-            class="rc-run-mark"
-            :class="`rc-run-mark--${step.result}`"
-            role="img"
-            :aria-label="step.result === 'pass' ? 'Passed' : 'Failed'"
-            >{{ step.result === "pass" ? "✓" : "✕" }}</span
-          >
-          <span v-else class="rc-run-mark">{{ step.num }}</span>
-          <span class="rc-run-w">
-            <a v-if="derivedPartLinks[index]?.href" :href="derivedPartLinks[index].href" class="rc-parent-link">{{
-              step.words
-            }}</a>
-            <template v-else>{{ step.words }}</template>
-          </span>
-        </li>
-      </ol>
-      <p class="rc-answer">{{ cardModel.closing }}</p>
-    </template>
-
+    <p v-if="waiting" class="rc-muted rc-waiting">Loading…</p>
     <template v-else>
-      <span v-if="evidenceLoading" class="rc-muted">Loading recorded evidence…</span>
+      <p v-if="profileNote" class="rc-profile">{{ secondProfileSentence(profileNote) }}</p>
+      <p v-else-if="testedWith" class="rc-tested">{{ testedWith }}</p>
 
-      <ol v-if="stepLines.length > 0" class="rc-run">
-        <template v-for="({ step, fold, cmp }, line) in stepLines" :key="cmp ? 'cmp' : (step?.num ?? `fold-${line}`)">
-          <li v-if="cmp" class="rc-cmp-row" role="presentation">
-            <div
-              :ref="bindCmp"
-              class="rc-cmp"
-              :class="[
-                `rc-cmp--${cardModel.verdict.tone}`,
-                { 'rc-cmp--stacked': codeFit.stacked, 'rc-cmp--one': oneBox },
-              ]"
+      <p v-if="carriedNote" class="rc-carried">{{ carriedNote }}</p>
+
+      <!-- #45920 item 5 (@cpo/term's sheet): a red result says which setting its program ships off, in the program's own
+         documentation's words. The result stays Unsupported: we measure the settings a program ships with. -->
+      <p v-if="osc99OtherForm" class="rc-said">{{ osc99OtherForm }}</p>
+      <p v-if="sourceNote" class="rc-said">{{ sourceNote }}</p>
+
+      <p v-if="offByDefault" class="rc-off-by-default">
+        {{ capitalizeFirst(offByDefault.note) }}. {{ offByDefault.whoNamesIt }} names the setting:
+        <a :href="offByDefault.url" target="_blank" rel="noopener" :title="`Read on ${offByDefault.readOn}`">{{
+          offByDefault.setting
+        }}</a
+        >. {{ offByDefault.tried }}
+      </p>
+
+      <!-- The mark and the sentence are two spans with a margin between them, so the line carries its own words. -->
+      <p v-if="carriesStopgap" class="rc-stopgap-line" :aria-label="`${NO_RESULT_STOPGAP}: ${stopgapSentence}`">
+        <span class="rc-stopgap">{{ NO_RESULT_STOPGAP }}</span>
+        <!-- #45920 (@cpo/term 25 Dec): on a card with no result the sentence stands in the body, under the mark, so it is
+           said once there and the mark stays the mark. A cell the contexts disagree on keeps its words beside the mark. -->
+        <span v-if="!blank" class="rc-stopgap-words">&#32;{{ stopgapSentence }}</span>
+      </p>
+
+      <!-- #45920 (@cpo/term 15:54Z): a card that has a reason says the reason, and the standing sentence is NOT repeated
+         above it; a card with no reason keeps the one sentence that means it. -->
+      <template v-if="blank || isUntestable || isDiffers || isAppOnly">
+        <p v-if="blank && !blankReason" class="rc-answer">{{ stopgapSentence }}</p>
+        <p v-if="!blank || blankReason" class="rc-answer">{{ blankReason }}</p>
+      </template>
+      <p v-else-if="derived" class="rc-answer">
+        Unsupported because
+        <a v-if="derivedParentHref" :href="derivedParentHref" class="rc-parent-link">{{ derivedParentName }}</a>
+        <span v-else>{{ derivedParentName || "its required parent feature" }}</span>
+        is unsupported here.
+      </p>
+      <template v-else-if="isDerivedParts">
+        <ol class="rc-run">
+          <li v-for="(step, index) in cardModel.steps" :key="step.num" class="rc-run-st">
+            <span
+              v-if="step.result"
+              class="rc-run-mark"
+              :class="`rc-run-mark--${step.result}`"
+              role="img"
+              :aria-label="step.result === 'pass' ? 'Passed' : 'Failed'"
+              >{{ step.result === "pass" ? "✓" : "✕" }}</span
             >
-              <div v-if="!oneBox" class="rc-half">
-                <div class="rc-lbl">Expected</div>
-                <p class="rc-w">{{ keepCodes(card.expected.words) }}</p>
-                <div
-                  v-if="showStrips && expectedShown"
-                  class="rc-strip"
-                  :class="{ 'rc-strip--zoom': expectedZoom, 'rc-strip--light': expectedCapture && screen?.light }"
-                  :style="expectedCapture && screen ? { background: screen.color } : undefined"
-                  :role="expectedZoom ? 'button' : undefined"
-                  :tabindex="expectedZoom ? 0 : undefined"
-                  :aria-label="
-                    expectedZoom ? `Enlarge the expected picture for ${featureName} in ${shortName}` : undefined
-                  "
-                  :title="expectedZoom ? 'Click to enlarge' : undefined"
-                  @click="expectedZoom ? openFullShot() : undefined"
-                  @keydown.enter.prevent="expectedZoom ? openFullShot() : undefined"
-                  @keydown.space.prevent="expectedZoom ? openFullShot() : undefined"
-                >
-                  <img
-                    v-if="expectedCapture"
-                    :src="withBase(expectedCapture.url)"
-                    :width="expectedCapture.width"
-                    :height="expectedCapture.height"
-                    :style="pictureStyle(expectedCapture)"
-                    alt="Expected terminal rendering"
-                  />
-                  <span
-                    v-else-if="expectedSpecimen"
-                    class="rc-line rc-line--fit"
-                    :style="[expectedSpecimen.style, { '--rc-chars': expectedSpecimen.text.length }]"
-                    >{{ expectedSpecimen.text }}</span
+            <span v-else class="rc-run-mark">{{ step.num }}</span>
+            <span class="rc-run-w">
+              <a v-if="derivedPartLinks[index]?.href" :href="derivedPartLinks[index].href" class="rc-parent-link">{{
+                step.words
+              }}</a>
+              <template v-else>{{ step.words }}</template>
+            </span>
+          </li>
+        </ol>
+        <p class="rc-answer">{{ cardModel.closing }}</p>
+      </template>
+
+      <template v-else>
+        <ol v-if="stepLines.length > 0" class="rc-run">
+          <template v-for="({ step, fold, cmp }, line) in stepLines" :key="cmp ? 'cmp' : (step?.num ?? `fold-${line}`)">
+            <li v-if="cmp" class="rc-cmp-row" role="presentation">
+              <div
+                :ref="bindCmp"
+                class="rc-cmp"
+                :class="[
+                  `rc-cmp--${cardModel.verdict.tone}`,
+                  { 'rc-cmp--stacked': codeFit.stacked, 'rc-cmp--one': oneBox },
+                ]"
+              >
+                <div v-if="!oneBox" class="rc-half">
+                  <div class="rc-lbl">Expected</div>
+                  <p class="rc-w">{{ keepCodes(card.expected.words) }}</p>
+                  <div
+                    v-if="showStrips && expectedShown"
+                    class="rc-strip"
+                    :class="{ 'rc-strip--zoom': expectedZoom, 'rc-strip--light': expectedCapture && screen?.light }"
+                    :style="expectedCapture && screen ? { background: screen.color } : undefined"
+                    :role="expectedZoom ? 'button' : undefined"
+                    :tabindex="expectedZoom ? 0 : undefined"
+                    :aria-label="
+                      expectedZoom ? `Enlarge the expected picture for ${featureName} in ${shortName}` : undefined
+                    "
+                    :title="expectedZoom ? 'Click to enlarge' : undefined"
+                    @click="expectedZoom ? openFullShot() : undefined"
+                    @keydown.enter.prevent="expectedZoom ? openFullShot() : undefined"
+                    @keydown.space.prevent="expectedZoom ? openFullShot() : undefined"
                   >
-                  <img
-                    v-else-if="expectedIllustration"
-                    :src="expectedIllustration"
-                    alt="Illustrative expected Unicode cells"
-                  />
-                  <code
-                    v-else-if="card.expected.code"
-                    :ref="bindExpectedCode"
-                    class="rc-line"
-                    :style="{ fontSize: `${codeFit.size}px` }"
-                    :title="card.expected.fullCode || undefined"
-                    >{{ pieces(card.expected)[0]
-                    }}<mark v-if="card.expected.differs">{{ pieces(card.expected)[1] }}</mark
-                    >{{ pieces(card.expected)[2] }}</code
+                    <img
+                      v-if="expectedCapture"
+                      :src="withBase(expectedCapture.url)"
+                      :width="expectedCapture.width"
+                      :height="expectedCapture.height"
+                      :style="pictureStyle(expectedCapture)"
+                      alt="Expected terminal rendering"
+                    />
+                    <span
+                      v-else-if="expectedSpecimen"
+                      class="rc-line rc-line--fit"
+                      :style="[expectedSpecimen.style, { '--rc-chars': expectedSpecimen.text.length }]"
+                      >{{ expectedSpecimen.text }}</span
+                    >
+                    <img
+                      v-else-if="expectedIllustration"
+                      :src="expectedIllustration"
+                      alt="Illustrative expected Unicode cells"
+                    />
+                    <code
+                      v-else-if="card.expected.code"
+                      :ref="bindExpectedCode"
+                      class="rc-line"
+                      :style="{ fontSize: `${codeFit.size}px` }"
+                      :title="card.expected.fullCode || undefined"
+                      >{{ pieces(card.expected)[0]
+                      }}<mark v-if="card.expected.differs">{{ pieces(card.expected)[1] }}</mark
+                      >{{ pieces(card.expected)[2] }}</code
+                    >
+                    <span v-if="card.expected.codeNote" class="rc-none rc-code-note">{{ card.expected.codeNote }}</span>
+                  </div>
+                </div>
+                <div class="rc-half rc-half--actual">
+                  <div class="rc-lbl">{{ oneBox ? "As expected" : "Actual" }}</div>
+                  <p
+                    v-if="evidenceError || card.actual.words"
+                    class="rc-w"
+                    :class="{ 'rc-w--log': card.actual.isLog && !evidenceError }"
                   >
-                  <span v-if="card.expected.codeNote" class="rc-none rc-code-note">{{ card.expected.codeNote }}</span>
+                    {{ evidenceError || keepCodes(card.actual.words) }}
+                  </p>
+                  <p v-if="card.actual.value" class="rc-val" :title="card.actual.value">
+                    {{ keepCodes(card.actual.value) }}
+                  </p>
+                  <div
+                    v-if="showStrips"
+                    class="rc-strip"
+                    :class="{ 'rc-strip--zoom': actualZoom, 'rc-strip--light': captures?.observed && screen?.light }"
+                    :style="captures?.observed && screen ? { background: screen.color } : undefined"
+                    :role="actualZoom ? 'button' : undefined"
+                    :tabindex="actualZoom ? 0 : undefined"
+                    :aria-label="actualZoom ? `Enlarge the ${shortName} picture for ${featureName}` : undefined"
+                    :title="actualZoom ? 'Click to enlarge' : undefined"
+                    @click="actualZoom ? openFullShot() : undefined"
+                    @keydown.enter.prevent="actualZoom ? openFullShot() : undefined"
+                    @keydown.space.prevent="actualZoom ? openFullShot() : undefined"
+                  >
+                    <img
+                      v-if="captures?.observed"
+                      :src="withBase(captures.observed.url)"
+                      :width="captures.observed.width"
+                      :height="captures.observed.height"
+                      :style="pictureStyle(captures.observed)"
+                      :alt="`${shortName} screen crop${captures.regionText ? ` (${captures.regionText})` : ''}`"
+                    />
+                    <pre v-else-if="captures?.textCells" class="rc-textcells">{{ captures.textCells }}</pre>
+                    <pre v-else-if="stateText" class="rc-textcells">{{ stateText }}</pre>
+                    <code
+                      v-else-if="card.actual.code && !card.actual.codeMuted"
+                      :ref="bindActualCode"
+                      class="rc-line"
+                      :style="{ fontSize: `${codeFit.size}px` }"
+                      :title="card.actual.fullCode || undefined"
+                      >{{ pieces(card.actual)[0] }}<mark v-if="card.actual.differs">{{ pieces(card.actual)[1] }}</mark
+                      >{{ pieces(card.actual)[2] }}</code
+                    >
+                    <span v-else-if="!card.actual.codeNote" class="rc-none">No answer</span>
+                    <span v-if="card.actual.codeNote" class="rc-none rc-code-note">{{ card.actual.codeNote }}</span>
+                  </div>
                 </div>
               </div>
-              <div class="rc-half rc-half--actual">
-                <div class="rc-lbl">{{ oneBox ? "As expected" : "Actual" }}</div>
-                <p
-                  v-if="evidenceError || card.actual.words"
-                  class="rc-w"
-                  :class="{ 'rc-w--log': card.actual.isLog && !evidenceError }"
+            </li>
+            <li v-else class="rc-run-st">
+              <button v-if="fold" type="button" class="rc-run-prep" @click="allSteps = true">{{ fold }} ⌄</button>
+              <template v-if="step">
+                <!-- #45888: no ✓ here. A run doesn't store which step decided a pass, and the guess was wrong on one in five. -->
+                <span v-if="step.result === 'fail'" class="rc-run-mark rc-run-mark--fail" role="img" aria-label="Failed"
+                  >✕</span
                 >
-                  {{ evidenceError || keepCodes(card.actual.words) }}
-                </p>
-                <p v-if="card.actual.value" class="rc-val" :title="card.actual.value">
-                  {{ keepCodes(card.actual.value) }}
-                </p>
-                <div
-                  v-if="showStrips"
-                  class="rc-strip"
-                  :class="{ 'rc-strip--zoom': actualZoom, 'rc-strip--light': captures?.observed && screen?.light }"
-                  :style="captures?.observed && screen ? { background: screen.color } : undefined"
-                  :role="actualZoom ? 'button' : undefined"
-                  :tabindex="actualZoom ? 0 : undefined"
-                  :aria-label="actualZoom ? `Enlarge the ${shortName} picture for ${featureName}` : undefined"
-                  :title="actualZoom ? 'Click to enlarge' : undefined"
-                  @click="actualZoom ? openFullShot() : undefined"
-                  @keydown.enter.prevent="actualZoom ? openFullShot() : undefined"
-                  @keydown.space.prevent="actualZoom ? openFullShot() : undefined"
+                <span v-else class="rc-run-mark">{{ step.num }}</span>
+                <span class="rc-run-w">{{ keepCodes(withoutCode(step.words.split(" → ")[0]!)) }}</span>
+                <code v-if="cardStepCode(step).code" :class="{ 'rc-run-long': cardStepCode(step).ownLine }"
+                  >{{ cardStepCode(step).code
+                  }}<span v-if="cardStepCode(step).size" class="rc-run-size"> {{ cardStepCode(step).size }}</span></code
                 >
-                  <img
-                    v-if="captures?.observed"
-                    :src="withBase(captures.observed.url)"
-                    :width="captures.observed.width"
-                    :height="captures.observed.height"
-                    :style="pictureStyle(captures.observed)"
-                    :alt="`${shortName} screen crop${captures.regionText ? ` (${captures.regionText})` : ''}`"
-                  />
-                  <pre v-else-if="captures?.textCells" class="rc-textcells">{{ captures.textCells }}</pre>
-                  <pre v-else-if="stateText" class="rc-textcells">{{ stateText }}</pre>
-                  <code
-                    v-else-if="card.actual.code && !card.actual.codeMuted"
-                    :ref="bindActualCode"
-                    class="rc-line"
-                    :style="{ fontSize: `${codeFit.size}px` }"
-                    :title="card.actual.fullCode || undefined"
-                    >{{ pieces(card.actual)[0] }}<mark v-if="card.actual.differs">{{ pieces(card.actual)[1] }}</mark
-                    >{{ pieces(card.actual)[2] }}</code
-                  >
-                  <span v-else-if="!card.actual.codeNote" class="rc-none">No answer</span>
-                  <span v-if="card.actual.codeNote" class="rc-none rc-code-note">{{ card.actual.codeNote }}</span>
-                </div>
-              </div>
-            </div>
-          </li>
-          <li v-else class="rc-run-st">
-            <button v-if="fold" type="button" class="rc-run-prep" @click="allSteps = true">{{ fold }} ⌄</button>
-            <template v-if="step">
-              <!-- #45888: no ✓ here. A run doesn't store which step decided a pass, and the guess was wrong on one in five. -->
-              <span v-if="step.result === 'fail'" class="rc-run-mark rc-run-mark--fail" role="img" aria-label="Failed"
-                >✕</span
-              >
-              <span v-else class="rc-run-mark">{{ step.num }}</span>
-              <span class="rc-run-w">{{ keepCodes(withoutCode(step.words.split(" → ")[0]!)) }}</span>
-              <code v-if="cardStepCode(step).code" :class="{ 'rc-run-long': cardStepCode(step).ownLine }"
-                >{{ cardStepCode(step).code
-                }}<span v-if="cardStepCode(step).size" class="rc-run-size"> {{ cardStepCode(step).size }}</span></code
-              >
-              <span v-if="step.note && step !== listeningStep" class="rc-run-note">{{ step.note }}</span>
-              <span v-else-if="step.words.includes(' → ')" class="rc-run-note">{{
-                `Answer: ${step.words.split(" → ").slice(1).join(", ")}`
-              }}</span>
-              <span v-else-if="step === judgedStep && answered" class="rc-run-note">{{ answered }}</span>
-            </template>
-          </li>
-        </template>
-      </ol>
-
-      <div class="rc-end">
-        <span>
-          <template v-if="testedDate">
-            <template v-if="testedMethod"
-              >Tested by <a :href="withBase('/how-it-works/how-we-measure')">{{ testedMethod }}</a> ·
-              {{ testedDay }}</template
-            >
-            <template v-else>Tested {{ testedDay }}</template>
+                <span v-if="step.note && step !== listeningStep" class="rc-run-note">{{ step.note }}</span>
+                <span v-else-if="step.words.includes(' → ')" class="rc-run-note">{{
+                  `Answer: ${step.words.split(" → ").slice(1).join(", ")}`
+                }}</span>
+                <span v-else-if="step === judgedStep && answered" class="rc-run-note">{{ answered }}</span>
+              </template>
+            </li>
           </template>
-        </span>
-        <button v-if="hasDetails" type="button" class="rc-dl" :aria-expanded="detailsOpen" @click="toggleDetails">
-          Technical details {{ detailsOpen ? "⌃" : "⌄" }}
-        </button>
+        </ol>
+
+        <div class="rc-end">
+          <span>
+            <template v-if="testedDate">
+              <template v-if="testedMethod"
+                >Tested by <a :href="withBase('/how-it-works/how-we-measure')">{{ testedMethod }}</a> ·
+                {{ testedDay }}</template
+              >
+              <template v-else>Tested {{ testedDay }}</template>
+            </template>
+          </span>
+          <button v-if="hasDetails" type="button" class="rc-dl" :aria-expanded="detailsOpen" @click="toggleDetails">
+            Technical details {{ detailsOpen ? "⌃" : "⌄" }}
+          </button>
+          <span class="rc-end-links">
+            <a class="rc-end-link" :href="wrongResultHref" target="_blank" rel="noopener">Wrong result?</a>
+            <a v-if="selfRun" class="rc-end-link" :href="withBase('/contribute')" title="npx terminfo.dev test"
+              >Run it yourself</a
+            >
+            <a v-else class="rc-end-link" :href="withBase('/how-it-works/how-we-measure')">How we test</a>
+          </span>
+        </div>
+
+        <p v-if="detailsOpen && cardModel.stepsNote" class="rc-muted rc-steps-note">{{ cardModel.stepsNote }}</p>
+
+        <div v-if="hasDetails && detailsOpen" class="rc-details-body">
+          <p v-if="listeningNote" class="rc-muted">{{ listeningNote }}</p>
+          <div v-for="step in longCodes" :key="step.num" class="rc-bytes">
+            <span class="rc-bytes-label">{{ keepCodes(withoutCode(step.words)) }}</span>
+            <pre>{{ step.fullCode || step.codeMuted || step.code }}</pre>
+          </div>
+          <p v-if="showJoinedGrades" class="result-evidence__contexts">{{ joinedGrades }}</p>
+          <p v-if="methodDetailsText" class="rc-muted">{{ methodDetailsText }}</p>
+          <div v-if="captures?.full" class="rc-detail-sec">
+            <div class="rc-detail-row">
+              <span class="rc-bytes-label">Full terminal screenshot</span>
+              <button type="button" class="rc-link-btn" @click="openFullShot">Enlarge ›</button>
+            </div>
+            <span v-if="captures.regionText" class="rc-muted">Read region: {{ captures.regionText }}</span>
+            <img
+              class="rc-fullshot-thumb"
+              :src="withBase(captures.full.url)"
+              :alt="`${shortName} full terminal grid screenshot`"
+              @click="openFullShot"
+            />
+          </div>
+          <div v-if="readBack" class="rc-bytes">
+            <span class="rc-bytes-label">What we read back</span>
+            <p class="rc-val-full">{{ keepCodes(readBack) }}</p>
+          </div>
+          <ResultSteps v-if="stepTable" :rows="stepTable.rows" />
+          <div v-if="sentFromTrace" class="rc-bytes">
+            <span class="rc-bytes-label">{{ sentLabel }}</span>
+            <pre>{{ sentFromTrace }}</pre>
+          </div>
+          <div v-if="askedBytes" class="rc-bytes">
+            <span class="rc-bytes-label">Questions we asked</span>
+            <pre>{{ askedBytes }}</pre>
+          </div>
+          <div v-if="replyBytes?.full" class="rc-bytes">
+            <span class="rc-bytes-label">Replies to our questions</span>
+            <pre>{{ replyBytes.full }}</pre>
+          </div>
+          <div v-if="parserStatePre" class="rc-bytes">
+            <span class="rc-bytes-label">Parser state</span>
+            <pre>{{ parserStatePre }}</pre>
+          </div>
+          <span v-if="evidenceError" role="alert">Evidence error: {{ evidenceError }}</span>
+          <span v-if="detailsEnvironment" class="rc-muted">{{ detailsEnvironment }}</span>
+        </div>
+      </template>
+
+      <!-- #45920 (@cpo/term 25 Dec): a card with no result gets a foot too, and it offers the one thing a reader can do
+         about it — run the test themselves. It never offers "Wrong result?", because there is no result to fault. It
+         stands beside the other cards' feet, outside the steps chain, so a blank card reaches it. -->
+      <div v-if="blank" class="rc-end rc-end--blank">
         <span class="rc-end-links">
-          <a class="rc-end-link" :href="wrongResultHref" target="_blank" rel="noopener">Wrong result?</a>
           <a v-if="selfRun" class="rc-end-link" :href="withBase('/contribute')" title="npx terminfo.dev test"
             >Run it yourself</a
           >
@@ -1421,177 +1443,117 @@ onBeforeUnmount(() => {
         </span>
       </div>
 
-      <p v-if="detailsOpen && cardModel.stepsNote" class="rc-muted rc-steps-note">{{ cardModel.stepsNote }}</p>
-
-      <div v-if="hasDetails && detailsOpen" class="rc-details-body">
-        <p v-if="listeningNote" class="rc-muted">{{ listeningNote }}</p>
-        <div v-for="step in longCodes" :key="step.num" class="rc-bytes">
-          <span class="rc-bytes-label">{{ keepCodes(withoutCode(step.words)) }}</span>
-          <pre>{{ step.fullCode || step.codeMuted || step.code }}</pre>
-        </div>
-        <p v-if="showJoinedGrades" class="result-evidence__contexts">{{ joinedGrades }}</p>
-        <p v-if="methodDetailsText" class="rc-muted">{{ methodDetailsText }}</p>
-        <div v-if="captures?.full" class="rc-detail-sec">
-          <div class="rc-detail-row">
-            <span class="rc-bytes-label">Full terminal screenshot</span>
-            <button type="button" class="rc-link-btn" @click="openFullShot">Enlarge ›</button>
+      <details v-if="!cardModel.measured && !blank && hasDetails" class="rc-details">
+        <summary class="rc-foot rc-end">
+          <span>
+            <template v-if="testedDate">
+              <template v-if="testedMethod"
+                >Tested by <a :href="withBase('/how-it-works/how-we-measure')">{{ testedMethod }}</a> ·
+                {{ testedDay }}</template
+              >
+              <template v-else>Tested {{ testedDay }}</template>
+            </template>
+          </span>
+          <span class="rc-dl">Technical details ⌄</span>
+        </summary>
+        <div class="rc-details-body">
+          <p v-if="showJoinedGrades" class="result-evidence__contexts">{{ joinedGrades }}</p>
+          <p v-if="methodDetailsText" class="rc-muted">{{ methodDetailsText }}</p>
+          <div v-if="captures?.full" class="rc-detail-sec">
+            <div class="rc-detail-row">
+              <span class="rc-bytes-label">Full terminal screenshot</span>
+              <button type="button" class="rc-link-btn" @click="openFullShot">Enlarge ›</button>
+            </div>
+            <span v-if="captures.regionText" class="rc-muted">Read region: {{ captures.regionText }}</span>
+            <img
+              class="rc-fullshot-thumb"
+              :src="withBase(captures.full.url)"
+              :alt="`${shortName} full terminal grid screenshot`"
+              @click="openFullShot"
+            />
           </div>
-          <span v-if="captures.regionText" class="rc-muted">Read region: {{ captures.regionText }}</span>
-          <img
-            class="rc-fullshot-thumb"
-            :src="withBase(captures.full.url)"
-            :alt="`${shortName} full terminal grid screenshot`"
-            @click="openFullShot"
-          />
+          <div v-if="readBack" class="rc-bytes">
+            <span class="rc-bytes-label">What we read back</span>
+            <p class="rc-val-full">{{ keepCodes(readBack) }}</p>
+          </div>
+          <ResultSteps v-if="stepTable" :rows="stepTable.rows" />
+          <div v-if="sentFromTrace" class="rc-bytes">
+            <span class="rc-bytes-label">{{ sentLabel }}</span>
+            <pre>{{ sentFromTrace }}</pre>
+          </div>
+          <div v-if="askedBytes" class="rc-bytes">
+            <span class="rc-bytes-label">Questions we asked</span>
+            <pre>{{ askedBytes }}</pre>
+          </div>
+          <div v-if="replyBytes?.full" class="rc-bytes">
+            <span class="rc-bytes-label">Replies to our questions</span>
+            <pre>{{ replyBytes.full }}</pre>
+          </div>
+          <div v-if="parserStatePre" class="rc-bytes">
+            <span class="rc-bytes-label">Parser state</span>
+            <pre>{{ parserStatePre }}</pre>
+          </div>
+          <span v-if="evidenceError" role="alert">Evidence error: {{ evidenceError }}</span>
+          <span v-if="detailsEnvironment" class="rc-muted">{{ detailsEnvironment }}</span>
         </div>
-        <div v-if="readBack" class="rc-bytes">
-          <span class="rc-bytes-label">What we read back</span>
-          <p class="rc-val-full">{{ keepCodes(readBack) }}</p>
-        </div>
-        <ResultSteps v-if="stepTable" :rows="stepTable.rows" />
-        <div v-if="sentFromTrace" class="rc-bytes">
-          <span class="rc-bytes-label">{{ sentLabel }}</span>
-          <pre>{{ sentFromTrace }}</pre>
-        </div>
-        <div v-if="askedBytes" class="rc-bytes">
-          <span class="rc-bytes-label">Questions we asked</span>
-          <pre>{{ askedBytes }}</pre>
-        </div>
-        <div v-if="replyBytes?.full" class="rc-bytes">
-          <span class="rc-bytes-label">Replies to our questions</span>
-          <pre>{{ replyBytes.full }}</pre>
-        </div>
-        <div v-if="parserStatePre" class="rc-bytes">
-          <span class="rc-bytes-label">Parser state</span>
-          <pre>{{ parserStatePre }}</pre>
-        </div>
-        <span v-if="evidenceError" role="alert">Evidence error: {{ evidenceError }}</span>
-        <span v-if="detailsEnvironment" class="rc-muted">{{ detailsEnvironment }}</span>
-      </div>
-    </template>
+      </details>
 
-    <!-- #45920 (@cpo/term 25 Dec): a card with no result gets a foot too, and it offers the one thing a reader can do
-         about it — run the test themselves. It never offers "Wrong result?", because there is no result to fault. It
-         stands beside the other cards' feet, outside the steps chain, so a blank card reaches it. -->
-    <div v-if="blank" class="rc-end rc-end--blank">
-      <span class="rc-end-links">
-        <a v-if="selfRun" class="rc-end-link" :href="withBase('/contribute')" title="npx terminfo.dev test"
-          >Run it yourself</a
+      <Teleport to="body">
+        <dialog
+          v-if="captures?.observed || captures?.full"
+          ref="fullShotDialog"
+          class="rc-fullshot-dialog"
+          @click.self="closeFullShot"
         >
-        <a v-else class="rc-end-link" :href="withBase('/how-it-works/how-we-measure')">How we test</a>
-      </span>
-    </div>
-
-    <details v-if="!cardModel.measured && !blank && hasDetails" class="rc-details">
-      <summary class="rc-foot rc-end">
-        <span>
-          <template v-if="testedDate">
-            <template v-if="testedMethod"
-              >Tested by <a :href="withBase('/how-it-works/how-we-measure')">{{ testedMethod }}</a> ·
-              {{ testedDay }}</template
-            >
-            <template v-else>Tested {{ testedDay }}</template>
+          <div class="rc-fullshot-head">
+            <strong>{{ shortName }} — {{ featureName }}</strong>
+            <button type="button" class="rc-close-mini" aria-label="Close screenshot" @click="closeFullShot">×</button>
+          </div>
+          <div v-if="captures?.observed" class="rc-zoom-grid" :class="{ 'rc-zoom-grid--single': !hasExpectedPicture }">
+            <div v-if="hasExpectedPicture" class="rc-zoom-pane">
+              <span class="rc-bytes-label">Expected</span>
+              <div class="rc-term rc-term--enlarged">
+                <img
+                  v-if="expectedCapture"
+                  :src="withBase(expectedCapture.url)"
+                  :width="expectedCapture.width"
+                  :height="expectedCapture.height"
+                  alt="Expected terminal rendering (enlarged)"
+                />
+                <span v-else-if="expectedSpecimen" :style="expectedSpecimen.style">{{ expectedSpecimen.text }}</span>
+                <img
+                  v-else-if="expectedIllustration"
+                  :src="expectedIllustration"
+                  alt="Illustrative expected Unicode cells"
+                />
+              </div>
+            </div>
+            <div class="rc-zoom-pane">
+              <span class="rc-bytes-label">Actual</span>
+              <div class="rc-term rc-term--enlarged">
+                <img
+                  :src="withBase(captures.observed.url)"
+                  :width="captures.observed.width"
+                  :height="captures.observed.height"
+                  :alt="`${shortName} screen crop (enlarged)`"
+                />
+              </div>
+            </div>
+          </div>
+          <template v-if="captures?.full">
+            <p v-if="captures.regionText" class="rc-muted">
+              Whole terminal cell grid (window chrome excluded). Read region: {{ captures.regionText }}.
+            </p>
+            <img
+              :src="withBase(captures.full.url)"
+              :width="captures.full.width"
+              :height="captures.full.height"
+              :alt="`${shortName} terminal cell grid screenshot`"
+            />
           </template>
-        </span>
-        <span class="rc-dl">Technical details ⌄</span>
-      </summary>
-      <div class="rc-details-body">
-        <p v-if="showJoinedGrades" class="result-evidence__contexts">{{ joinedGrades }}</p>
-        <p v-if="methodDetailsText" class="rc-muted">{{ methodDetailsText }}</p>
-        <div v-if="captures?.full" class="rc-detail-sec">
-          <div class="rc-detail-row">
-            <span class="rc-bytes-label">Full terminal screenshot</span>
-            <button type="button" class="rc-link-btn" @click="openFullShot">Enlarge ›</button>
-          </div>
-          <span v-if="captures.regionText" class="rc-muted">Read region: {{ captures.regionText }}</span>
-          <img
-            class="rc-fullshot-thumb"
-            :src="withBase(captures.full.url)"
-            :alt="`${shortName} full terminal grid screenshot`"
-            @click="openFullShot"
-          />
-        </div>
-        <div v-if="readBack" class="rc-bytes">
-          <span class="rc-bytes-label">What we read back</span>
-          <p class="rc-val-full">{{ keepCodes(readBack) }}</p>
-        </div>
-        <ResultSteps v-if="stepTable" :rows="stepTable.rows" />
-        <div v-if="sentFromTrace" class="rc-bytes">
-          <span class="rc-bytes-label">{{ sentLabel }}</span>
-          <pre>{{ sentFromTrace }}</pre>
-        </div>
-        <div v-if="askedBytes" class="rc-bytes">
-          <span class="rc-bytes-label">Questions we asked</span>
-          <pre>{{ askedBytes }}</pre>
-        </div>
-        <div v-if="replyBytes?.full" class="rc-bytes">
-          <span class="rc-bytes-label">Replies to our questions</span>
-          <pre>{{ replyBytes.full }}</pre>
-        </div>
-        <div v-if="parserStatePre" class="rc-bytes">
-          <span class="rc-bytes-label">Parser state</span>
-          <pre>{{ parserStatePre }}</pre>
-        </div>
-        <span v-if="evidenceError" role="alert">Evidence error: {{ evidenceError }}</span>
-        <span v-if="detailsEnvironment" class="rc-muted">{{ detailsEnvironment }}</span>
-      </div>
-    </details>
-
-    <Teleport to="body">
-      <dialog
-        v-if="captures?.observed || captures?.full"
-        ref="fullShotDialog"
-        class="rc-fullshot-dialog"
-        @click.self="closeFullShot"
-      >
-        <div class="rc-fullshot-head">
-          <strong>{{ shortName }} — {{ featureName }}</strong>
-          <button type="button" class="rc-close-mini" aria-label="Close screenshot" @click="closeFullShot">×</button>
-        </div>
-        <div v-if="captures?.observed" class="rc-zoom-grid" :class="{ 'rc-zoom-grid--single': !hasExpectedPicture }">
-          <div v-if="hasExpectedPicture" class="rc-zoom-pane">
-            <span class="rc-bytes-label">Expected</span>
-            <div class="rc-term rc-term--enlarged">
-              <img
-                v-if="expectedCapture"
-                :src="withBase(expectedCapture.url)"
-                :width="expectedCapture.width"
-                :height="expectedCapture.height"
-                alt="Expected terminal rendering (enlarged)"
-              />
-              <span v-else-if="expectedSpecimen" :style="expectedSpecimen.style">{{ expectedSpecimen.text }}</span>
-              <img
-                v-else-if="expectedIllustration"
-                :src="expectedIllustration"
-                alt="Illustrative expected Unicode cells"
-              />
-            </div>
-          </div>
-          <div class="rc-zoom-pane">
-            <span class="rc-bytes-label">Actual</span>
-            <div class="rc-term rc-term--enlarged">
-              <img
-                :src="withBase(captures.observed.url)"
-                :width="captures.observed.width"
-                :height="captures.observed.height"
-                :alt="`${shortName} screen crop (enlarged)`"
-              />
-            </div>
-          </div>
-        </div>
-        <template v-if="captures?.full">
-          <p v-if="captures.regionText" class="rc-muted">
-            Whole terminal cell grid (window chrome excluded). Read region: {{ captures.regionText }}.
-          </p>
-          <img
-            :src="withBase(captures.full.url)"
-            :width="captures.full.width"
-            :height="captures.full.height"
-            :alt="`${shortName} terminal cell grid screenshot`"
-          />
-        </template>
-      </dialog>
-    </Teleport>
+        </dialog>
+      </Teleport>
+    </template>
   </div>
 
   <span v-else class="result-evidence" :class="`result-evidence--${display}`">
