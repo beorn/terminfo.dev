@@ -1208,7 +1208,8 @@ export async function utf8Mouse1005(ctx: TermProbeSource): Promise<ProbeCallback
               }
               return { read: { text: "", bytes: [] as number[] }, matched: null, attempts }
             }
-            const ordinary = await sgrClickControl({ x: 400, y: 300 })
+            const near = { x: 400, y: 300 }
+            const ordinary = await sgrClickControl(near)
             observed.ordinaryControl = ordinary.read
             observed.ordinaryAttempts = ordinary.attempts
             const ordinaryX = Number(ordinary.matched?.[1])
@@ -1227,9 +1228,9 @@ export async function utf8Mouse1005(ctx: TermProbeSource): Promise<ProbeCallback
               y: 120,
             }
             observed.far = far
-            const click = () =>
+            const click = (at = far) =>
               injected(/^[\s\S]*a$/, 1000, async () => {
-                await input.injectClick(1, far)
+                await input.injectClick(1, at)
                 await input.injectKey("a")
               })
             const sensitive = await sgrClickControl(far)
@@ -1249,17 +1250,22 @@ export async function utf8Mouse1005(ctx: TermProbeSource): Promise<ProbeCallback
             const enabled = await click()
             ctx.write("\x1b[?1005l")
             const reset = await click()
-            ctx.write("\x1b[?1000l")
-            const trackingReset = await click()
-            Object.assign(observed, { enabled, reset, trackingReset })
-            const encoded = (utf8: boolean) => {
-              const coords = utf8
-                ? [...new TextEncoder().encode(String.fromCharCode(x + 32, y + 32))]
-                : [x + 32, y + 32]
-              return [27, 91, 77, 32, ...coords, 27, 91, 77, 35, ...coords, 97]
-            }
             const same = (actual: number[], expected: number[]) =>
               actual.length === expected.length && actual.every((byte, i) => byte === expected[i])
+            const encoded = (utf8: boolean, [col, row] = [x, y]) => {
+              const coords = utf8
+                ? [...new TextEncoder().encode(String.fromCharCode(col + 32, row + 32))]
+                : [col + 32, row + 32]
+              return [27, 91, 77, 32, ...coords, 27, 91, 77, 35, ...coords, 97]
+            }
+            // The classic Windows console sends the old form only up to column 95 and is silent past it. A click at the
+            // ordinary spot then has to show that clicks are still reported, in the old form.
+            const resetNear = same(reset.bytes, [97]) ? await click(near) : undefined
+            ctx.write("\x1b[?1000l")
+            const trackingReset = await click()
+            Object.assign(observed, { enabled, reset, ...(resetNear && { resetNear }), trackingReset })
+            const oldFormStopsBefore =
+              resetNear !== undefined && same(resetNear.bytes, encoded(false, [ordinaryX, ordinaryY]))
             const expected =
               "same-position UTF8 bytes only with 1005 set, legacy bytes with it reset, and a key without tracking"
             // A terminal that reports this very click in SGR form and says nothing under 1005 or with it off (Warp).
@@ -1267,7 +1273,7 @@ export async function utf8Mouse1005(ctx: TermProbeSource): Promise<ProbeCallback
             if (silent && !ctx.insideMultiplexer) {
               return unsupportedInteraction("utf8-mouse-1005", expected, observed)
             }
-            if (!same(trackingReset.bytes, [97]) || !same(reset.bytes, encoded(false))) {
+            if (!same(trackingReset.bytes, [97]) || !(oldFormStopsBefore || same(reset.bytes, encoded(false)))) {
               return invalidInteraction("UTF8 mouse reset coordinate/key or tracking-reset control failed", observed)
             }
             if (same(enabled.bytes, encoded(true))) return interactionResult("utf8-mouse-1005", expected, observed)
