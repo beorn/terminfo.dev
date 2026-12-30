@@ -1906,6 +1906,8 @@ export type OuterCommandRead =
       target: string
       targetSent: boolean
       outer: { app: string; version: string }
+      /** What the multiplexer passed on after the target, besides drawing the printed text (#34529). */
+      passedOn?: "title" | "title-by-setting" | "nothing"
       /** Custody of the retained window: the bytes this read kept, never the row's evidence by itself. */
       trace?: { sha256: string; lines: number; window: { offset: number; endOffset?: number } }
       detail: object
@@ -1913,16 +1915,12 @@ export type OuterCommandRead =
   | {
       status: "unavailable"
       reason: string
-      /**
-       * Whether this run's mux config forwards a title to the outer terminal at all. `false` (the empty default tmux
-       * config) means no forwarding control can reach the record, so a row that needs one is untestable here, not
-       * probe-invalid (@cto 33919 condition 2). Absent when the reader cannot tell.
-       */
+      /** Whether this run's mux config forwards a title to the outer terminal. Absent when the reader cannot tell. */
       titlesForwarded?: boolean
-      /** The record was read and carried no forwarding-control line; only a config that forwards no title explains it. */
-      noForwardingControl?: boolean
       /** The reader is not made for this run's outer terminal or its version, so nothing was read: not tested. */
       noReader?: boolean
+      /** The log lacks the printed text, or any command passed on beside it: it can't show a gap, so not tested. */
+      noPrintedControl?: boolean
       detail?: object
     }
 
@@ -1995,6 +1993,8 @@ export interface TermProbeSource {
    * paths of their own; this says only that another terminal stands behind the one that answers.
    */
   insideMultiplexer?: true
+  /** This row's outer command log is ready to read: a multiplexer run in the Kitty the reader is made for (#34529). */
+  outerCommandLog?: true
   /**
    * The run subject's own id as the collector measured it ("wezterm", "xterm", …): the name an app-only rule may
    * read. Absent on a run whose subject names no app.

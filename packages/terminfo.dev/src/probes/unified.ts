@@ -1475,7 +1475,7 @@ async function runProbeBatchInRun(
     const directLinuxPasteRoute = isDirectLinuxApp ? LINUX_PASTE_ROUTES[options.subject?.id ?? ""] : undefined
     const isVerifiedLinuxMux =
       options.subject?.kind === "mux" &&
-      (options.subject.id === "tmux" || options.subject.id === "screen") &&
+      ["tmux", "screen", "zellij", "herdr"].includes(options.subject.id) &&
       options.subject.os === "linux" &&
       disposable?.declaredTarget?.kind === "mux" &&
       disposable.declaredTarget.id === options.subject.id &&
@@ -1547,7 +1547,7 @@ async function runProbeBatchInRun(
       // that window is the run's own and ends with the machine.
       const allowDisposablePasteSetup =
         paste &&
-        ((isVerifiedLinuxMux && options.subject?.id === "screen") ||
+        ((isVerifiedLinuxMux && (options.subject?.id === "screen" || options.subject?.id === "zellij")) ||
           (directPasteboard && clipboard.pasteboard === "darwin" && clipboard.pasteRoute !== undefined))
       const keyRoute =
         !paste || clipboard.pasteboard
@@ -2036,6 +2036,7 @@ async function runProbeBatchInRun(
             proof: muxProof?.platform === "linux" ? muxProof : undefined,
           })
         : undefined
+    if (outerCommands?.status === "ready") probeSource.outerCommandLog = true
     // 34693: this row's own held-viewport reader, after any renewal above and only on a settled grid; it reads
     // THIS source's viewport route and records into THIS row's captures.
     if (heldViewportReaderFor && !captureGeometryRefusal && probeSource.viewportScroll) {

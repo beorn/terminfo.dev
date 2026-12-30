@@ -18,11 +18,12 @@ import { withAppSemanticObservation } from "./app-semantic-state.ts"
 import { programResumeProbes } from "./program-resume.ts"
 import { programStatusProbes } from "./program-status.ts"
 import {
+  MUX_OUTER_LOG_ROWS,
   MUX_OUTER_NO_READER,
   MUX_OUTER_ROWS,
-  muxTitleControlNonce,
-  muxTitleControlWrite,
+  muxOuterProof,
   withMuxOuterRows,
+  writeMuxOuterRow,
 } from "./mux-outer-rows.ts"
 import {
   inputMechanism,
@@ -8272,7 +8273,7 @@ export const OSC22_READ_METHOD_UNAVAILABLE =
 export const OSC22_NO_CONTROL_REPLY =
   "Open: neither this run's control nor the OSC 22 selected-shape query was answered, so nothing here shows the terminal was reading this session at all; with no observation the row is not decided."
 /** A multiplexer stays open by design: the pointer is the outer terminal's (@cto a7fb82cc). */
-export function osc22SilentMultiplexer(_mux: "tmux" | "screen"): string {
+export function osc22SilentMultiplexer(): string {
   return "Open by design only for a run with no command record from the outer terminal: without that record nothing shows what the multiplexer sent."
 }
 /** The answer to the shape query. In an app the answer to the end marker follows it. */
@@ -8288,8 +8289,6 @@ export const OSC22_SHAPE_REPLY = /^\x1b\]22;([a-z0-9_-]+)(?:\x07|\x1b\\)/u
  */
 export const OSC22_MUX_OUTER_BRANCH = "osc22-mux-outer-command"
 export const OSC22_MUX_TARGET_WRITE = "\x1b]22;pointer\x1b\\"
-/** One implementation, shared with the mux outer-record rows (mux-outer-rows.ts): never a second nonce path. */
-export const osc22MuxControlWrite = muxTitleControlWrite
 /** @cpo/term 10077051 reasons (1)-(3), verbatim. */
 export const OSC22_MUX_NOT_SENT =
   "The multiplexer did not send OSC 22 to the outer terminal; its forwarding control arrived, so the path was open."
@@ -8298,19 +8297,12 @@ export function osc22MuxSent(outer: string): string {
 }
 export const OSC22_MUX_NO_RECORD =
   "No command record from the outer terminal, or the forwarding control is missing from it, so what the multiplexer sent was not read."
-/**
- * The declared untestable reason for a run whose mux config forwards no title (the empty default tmux config):
- * no forwarding control can appear, so the record can never decide this row there (@cto 33919 condition 2).
- */
-export const OSC22_MUX_NO_CONTROL_DEFAULT =
-  "No forwarding control reaches the outer record under the default config, so what the multiplexer sent for OSC 22 was not read."
 
 /**
  * Grades only the outer command reading; a missing control or record arrives as `unavailable`. Three outcomes:
  * the target line means the multiplexer forwarded it (Open); a measured record with the control and no target is
- * the criterion's Unsupported; an unmeasured record is declared untestable only when this run's config forwards no
- * title AND a missing forwarding control is why it was unread, and probe-invalid with the reader's own reason
- * otherwise. The decided negative asserts on the outer command record
+ * the criterion's Unsupported; a record without the controls is not tested, and any other unmeasured one is
+ * probe-invalid with the reader's own reason. The decided negative asserts on the outer command record
  * (`buffer_state`, the kind every outer-record grade in this package uses), never on query bytes this arm
  * never asks for (@cto 33920).
  */
@@ -8324,18 +8316,18 @@ export function osc22MuxGrade(read: OuterCommandRead): ProbeCallbackResult {
   })
   if (read.status !== "measured") {
     if (read.noReader) return open("probe-todo", MUX_OUTER_NO_READER)
-    if (read.titlesForwarded === false && read.noForwardingControl === true) {
-      return declaredUntestableResult(OSC22_MUX_NO_CONTROL_DEFAULT, state)
-    }
+    if (read.noPrintedControl) return open("probe-todo", read.reason)
     return open("probe-invalid", OSC22_MUX_NO_RECORD + " " + read.reason)
   }
   if (read.targetSent) return open("probe-todo", osc22MuxSent(`${read.outer.app} ${read.outer.version}`))
   return {
     ...parserStateResult(
       false,
-      `the outer terminal's command record shows the forwarding control arriving after the target write and no ${read.target} line`,
+      `the outer terminal's command record shows ${muxOuterProof(read)}, and no ${read.target} line`,
       state,
-      OSC22_MUX_NOT_SENT,
+      read.passedOn === undefined
+        ? OSC22_MUX_NOT_SENT
+        : `The multiplexer did not send OSC 22 to the outer terminal; its command record shows ${muxOuterProof(read)}.`,
     ),
     criterionBranch: OSC22_MUX_OUTER_BRANCH,
   }
@@ -11584,15 +11576,16 @@ const extensionDefinitions: ProbeDefinition[] = [
         return osc22QueryResult(controlShape, evidence)
       },
       async (ctx) => {
-        if (ctx.mux !== undefined) {
-          const controlWrite = osc22MuxControlWrite(muxTitleControlNonce(ctx))
-          // Target first, control second: the control's arrival after it is what makes a missing target line mean
+        if (ctx.mux !== undefined || ctx.outerCommandLog) {
+          // Target first, controls second: their arrival after it is what makes a missing target line mean
           // the multiplexer did not forward the target (@cto 33919 condition 3, 33920 condition 2).
-          ctx.write(OSC22_MUX_TARGET_WRITE)
-          ctx.write(controlWrite)
+          const controlWrite = writeMuxOuterRow(ctx, OSC22_MUX_TARGET_WRITE)
           // The collector's outer command read grades this branch; without it the cell stays open.
           return {
-            ...notTestedResult(osc22SilentMultiplexer(ctx.mux), { controlWrite, targetWrite: OSC22_MUX_TARGET_WRITE }),
+            ...notTestedResult(osc22SilentMultiplexer(), {
+              controlWrite,
+              targetWrite: OSC22_MUX_TARGET_WRITE,
+            }),
             criterionBranch: OSC22_MUX_OUTER_BRANCH,
           }
         }
@@ -11615,7 +11608,7 @@ const extensionDefinitions: ProbeDefinition[] = [
               ? controlAnswered
                 ? OSC22_READ_METHOD_UNAVAILABLE
                 : OSC22_NO_CONTROL_REPLY
-              : osc22SilentMultiplexer(ctx.mux)
+              : osc22SilentMultiplexer()
           return {
             ...notTestedResult(reason, { control: { raw: control.raw, reason: control.reason }, query, initial }),
             note: `No initial OSC 22 selected-shape reply; control ${controlAnswered ? "answered" : "unanswered"}; shape untouched, visible pointer not read; ${reason}`,
@@ -11987,7 +11980,8 @@ const extensionDefinitions: ProbeDefinition[] = [
 
 export const extensionsProbes: ProbeDefinition[] = extensionDefinitions
   .map(withAppSemanticObservation)
-  .map(withMuxOuterRows(MUX_OUTER_ROWS))
+  .map(withMuxOuterRows(MUX_OUTER_ROWS, (ctx) => ctx.mux === "tmux" || ctx.mux === "screen"))
+  .map(withMuxOuterRows(MUX_OUTER_LOG_ROWS, (ctx) => ctx.outerCommandLog === true))
 
 // Operator D2 / CTO Nov 5 11:16: these exact feeds and normalized codes were
 // measured on the audited real addon. Delivery effects and OSC52 read are not negatives.

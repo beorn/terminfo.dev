@@ -14,7 +14,7 @@
  */
 import { sourceRandomUUID } from "./source-clock.ts"
 import type { OuterCommandRead, ProbeCallbackResult, ProbeDefinition, TermProbeSource } from "./types.ts"
-import { declaredUntestableResult, parserStateResult } from "./helpers.ts"
+import { parserStateResult } from "./helpers.ts"
 
 /**
  * The DA1 window control the gate's direct run qualified. `editing.decrqcra`'s arm still writes it, and the qualified
@@ -27,8 +27,7 @@ export const MUX_OUTER_ROW_CONTROL_WRITE = "\u001b[c"
  * The one forwarding control both outer-record arms share: an OSC 2 title carrying this invocation's nonce. The
  * callback writes the row's target FIRST and this control second, so everything the multiplexer forwarded before the
  * control is already in the record and a missing target line is a real negative (@cto 33919 condition 3, 60c52bf0).
- * tmux forwards it only with `set-titles` on. Default tmux can still be tested with a printed control for
- * OSC 701, 702, 776 and 7770.
+ * tmux forwards it only with `set-titles` on; the printed text beside it reaches the record there too.
  */
 export const MUX_TITLE_CONTROL_WRITE = /^\u001b\]2;(tdv-title-[0-9a-f]{24})\u001b\\$/
 export function muxTitleControlWrite(nonce: string): string {
@@ -38,6 +37,29 @@ export function muxTitleControlNonce(ctx: Pick<TermProbeSource, "randomUUID">): 
   return sourceRandomUUID(ctx).replaceAll("-", "").slice(0, 24)
 }
 
+/**
+ * A text of this invocation's own, written between the target and the title control (#34529). Every multiplexer draws
+ * its pane's text in the outer terminal, also one that forwards no title (tmux as delivered), so the text shows that
+ * the outer log reaches past the target. Its color comes from its name: a multiplexer redraws only cells that changed,
+ * and a new color changes them all. No reset stands before it: the text wears the style the target has just set.
+ */
+export const MUX_PRINTED_CONTROL_WRITE = /^\u001b\[1;1H\u001b\[2K\u001b\[38;5;\d+m(tdv-title-[0-9a-f]{24})\u001b\[0m$/
+export function muxPrintedControlWrite(nonce: string): string {
+  const name = `tdv-title-${nonce}`
+  const color = 16 + (Number.parseInt(nonce.slice(-2), 16) % 216)
+  return `\u001b[1;1H\u001b[2K\u001b[38;5;${color}m${name}\u001b[0m`
+}
+
+/** The row's target, then the printed text, then the title. Returns the title write. */
+export function writeMuxOuterRow(ctx: Pick<TermProbeSource, "randomUUID" | "write">, target: string): string {
+  const nonce = muxTitleControlNonce(ctx)
+  const title = muxTitleControlWrite(nonce)
+  ctx.write(target)
+  ctx.write(muxPrintedControlWrite(nonce))
+  ctx.write(title)
+  return title
+}
+
 export type MuxOuterRow = {
   /** The criterion branch the mux arm returns; the collector reads the outer record for exactly this branch. */
   branch: string
@@ -45,8 +67,6 @@ export type MuxOuterRow = {
   label: string
   /** The target bytes the probe sends, verbatim, in the words the criterion uses. */
   write: string
-  /** Default tmux can pass a printed control even when it does not forward titles. */
-  waitForPrintedControl?: true
 }
 
 export const MUX_OUTER_ROWS: Readonly<Record<string, MuxOuterRow>> = {
@@ -59,25 +79,68 @@ export const MUX_OUTER_ROWS: Readonly<Record<string, MuxOuterRow>> = {
     branch: "osc701-mux-outer-command",
     label: "OSC 701",
     write: "\u001b]701;?\u0007",
-    waitForPrintedControl: true,
   },
   "extensions.osc702-version": {
     branch: "osc702-mux-outer-command",
     label: "OSC 702",
     write: "\u001b]702;?\u0007",
-    waitForPrintedControl: true,
   },
   "extensions.osc776-cell-size": {
     branch: "osc776-mux-outer-command",
     label: "OSC 776",
     write: "\u001b]776;?\u0007",
-    waitForPrintedControl: true,
   },
   "extensions.osc7770-font-size": {
     branch: "osc7770-mux-outer-command",
     label: "OSC 7770",
     write: "\u001b]7770;?\u0007",
-    waitForPrintedControl: true,
+  },
+}
+
+/**
+ * Commands a multiplexer passes on or drops, and answers neither way (#34529). Only a run whose collector can read the
+ * outer log takes these arms (`ctx.outerCommandLog`); every other run keeps the row's own callback.
+ */
+export const MUX_OUTER_LOG_ROWS: Readonly<Record<string, MuxOuterRow>> = {
+  "extensions.osc9-progress": {
+    branch: "osc9-progress-mux-outer-command",
+    label: "OSC 9;4",
+    write: "\u001b]9;4;1;50\u0007",
+  },
+  "extensions.osc113-reset-pointer-fg": {
+    branch: "osc113-mux-outer-command",
+    label: "OSC 113",
+    write: "\u001b]113\u0007",
+  },
+  "extensions.osc114-reset-pointer-bg": {
+    branch: "osc114-mux-outer-command",
+    label: "OSC 114",
+    write: "\u001b]114\u0007",
+  },
+  "extensions.osc176-app-id": {
+    branch: "osc176-mux-outer-command",
+    label: "OSC 176",
+    write: "\u001b]176;terminfo-test\u0007",
+  },
+  "extensions.osc440-audio": {
+    branch: "osc440-mux-outer-command",
+    label: "OSC 440",
+    write: "\u001b]440;bell.wav\u0007",
+  },
+  "extensions.osc666-termprop": {
+    branch: "osc666-mux-outer-command",
+    label: "OSC 666",
+    write: "\u001b]666;test-prop=value\u0007",
+  },
+  "extensions.osc710-font-normal": {
+    branch: "osc710-mux-outer-command",
+    label: "OSC 710",
+    write: "\u001b]710;monospace\u0007",
+  },
+  "extensions.osc3008-context": {
+    branch: "osc3008-mux-outer-command",
+    label: "OSC 3008",
+    write: "\u001b]3008;start=terminfo-probe;type=command\u0007",
   },
 }
 
@@ -238,12 +301,14 @@ export const MUX_OUTER_NO_RECORD =
 export const MUX_OUTER_NO_READER =
   "This test can't read the command record of this run's outer terminal, so what the multiplexer sent was not read."
 
-/**
- * The declared untestable reason for a run whose mux config forwards no title (the empty default tmux config): no
- * forwarding control can appear, so the record can never decide these rows there (@cto 60c52bf0, 33919 condition 2).
- */
-export function muxOuterNoControlDefault(label: string): string {
-  return `No forwarding control reaches the outer record under the default config, so what the multiplexer sent for ${label} was not read.`
+/** What a decided No says beside "no such line": the way was open, or only the text shows the order. */
+export function muxOuterProof(read: Extract<OuterCommandRead, { status: "measured" }>): string {
+  if (read.passedOn === "title") return "the text printed right after it and the window title, passed on the same way"
+  if (read.passedOn === "title-by-setting")
+    return "the text printed right after it and the window title, which this multiplexer shows because a setting asks for it"
+  if (read.passedOn === "nothing")
+    return "the text printed right after it, although this multiplexer passed nothing else on in this run"
+  return "the forwarding control arriving after the row's write"
 }
 
 function outerTrace(
@@ -256,9 +321,9 @@ function outerTrace(
 
 /**
  * Grades the outer command reading alone. A target line means the multiplexer forwarded the row's bytes, which is
- * all this reader knows — whether the outer terminal applied the feature is not read here. Control present and no
- * target line is the criterion's Unsupported. A missing title control uses the row's default-tmux rule. Other
- * unmeasured reads are probe-invalid with the reader's own reason.
+ * all this reader knows — whether the outer terminal applied the feature is not read here. Controls present and no
+ * target line is the criterion's Unsupported. A log without the controls is not tested. Other unmeasured reads are
+ * probe-invalid with the reader's own reason.
  */
 export function muxOuterRowGrade(row: MuxOuterRow) {
   return (read: OuterCommandRead): ProbeCallbackResult => {
@@ -271,12 +336,7 @@ export function muxOuterRowGrade(row: MuxOuterRow) {
     })
     if (read.status !== "measured") {
       if (read.noReader) return open("probe-todo", MUX_OUTER_NO_READER)
-      if (read.titlesForwarded === false && read.noForwardingControl === true) {
-        if (row.waitForPrintedControl) {
-          return open("probe-todo", `This run lacks a printed control through the same tmux pane for ${row.label}.`)
-        }
-        return declaredUntestableResult(muxOuterNoControlDefault(row.label), state)
-      }
+      if (read.noPrintedControl) return open("probe-todo", read.reason)
       return open("probe-invalid", `${MUX_OUTER_NO_RECORD} ${read.reason}`)
     }
     const outer = `${read.outer.app} ${read.outer.version}`
@@ -293,20 +353,20 @@ export function muxOuterRowGrade(row: MuxOuterRow) {
     return {
       ...parserStateResult(
         false,
-        `the outer terminal's command record shows the forwarding control arriving after the row's write and no ${row.label} line`,
+        `the outer terminal's command record shows ${muxOuterProof(read)}, and no ${row.label} line`,
         state,
-        `Unsupported: the multiplexer did not forward ${row.label}: the outer terminal's command record shows the forwarding control arriving after the row's write and no ${row.label} line in that invocation's window (${trace.lines} lines; trace sha256 ${trace.sha256}).`,
+        `Unsupported: the multiplexer did not forward ${row.label}: the outer terminal's command record shows ${muxOuterProof(read)}, and no ${row.label} line in that invocation's window (${trace.lines} lines; trace sha256 ${trace.sha256}).`,
       ),
       criterionBranch: row.branch,
     }
   }
 }
 
-/** A mux arm for one row: send the target, then the shared title control, and let the collector read the outer record. */
+/** A mux arm for one row: send the target, then the two shared controls, and let the collector read the outer record. */
 export function withMuxOuterRows(
   rows: Readonly<Record<string, MuxOuterRow>>,
-  /** The multiplexers whose subject takes the arm; every other subject keeps the row's own callback. */
-  muxes: readonly string[] = ["tmux", "screen"],
+  /** Which runs take the arm; every other subject keeps the row's own callback. */
+  takes: (ctx: TermProbeSource) => boolean,
 ): (definition: ProbeDefinition) => ProbeDefinition {
   return (definition) => {
     const row = rows[definition.id]
@@ -315,9 +375,8 @@ export function withMuxOuterRows(
     return {
       ...definition,
       term: async (ctx) => {
-        if (ctx.mux === undefined || ctx.mux === null || !muxes.includes(ctx.mux)) return term(ctx)
-        ctx.write(row.write)
-        ctx.write(muxTitleControlWrite(muxTitleControlNonce(ctx)))
+        if (!takes(ctx)) return term(ctx)
+        writeMuxOuterRow(ctx, row.write)
         return {
           pass: false,
           criterionBranch: row.branch,

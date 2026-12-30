@@ -5,6 +5,10 @@
  * @consumer the results tmux and GNU Screen read from the outer terminal's command record.
  * @testonly none
  */
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { createCallLog, snapshotCallLog, withCallLog } from "viprobe"
 import { afterEach, expect, test, vi } from "vitest"
 import { ALL_PROBES, MUX_OUTER_ROWS } from "@terminfo/probe-defs"
 import { beginMuxSgrCommandRead } from "./app-semantic-state.ts"
@@ -35,3 +39,87 @@ test.each(ROWS)("%s stays invalid where the run itself is wrong", (id) => {
   // The reader is made for this Kitty, but the run has no owned launch to show.
   expect(graded(id, "kitty", { id: "kitty", version: "0.51.1" }), "no owned launch").toBe("probe-invalid")
 })
+
+const RUN = "b".repeat(32)
+const VERSIONS = { tmux: "3.8a", screen: "5.0.3", zellij: "0.46.1", herdr: "0.9.5" } as const
+
+/** Runs a row's own arm in this multiplexer, answers with these lines of Kitty's log, and grades what the reader saw. */
+async function decided(mux: keyof typeof VERSIONS, featureId: string, lines: (name: string) => string[]) {
+  const definition = ALL_PROBES.find((probe) => probe.id === featureId)!
+  const log = createCallLog()
+  const context = {
+    mux: mux === "tmux" || mux === "screen" ? mux : undefined,
+    insideMultiplexer: true,
+    outerCommandLog: true,
+    randomUUID: () => "01234567-89ab-cdef-0123-456789abcdef",
+    write: () => {},
+  }
+  const recorded = withCallLog(context, { mode: "record", log })
+  await (definition.term as (ctx: unknown) => Promise<unknown>)(recorded.context)
+  recorded.finish()
+  const directory = mkdtempSync(join(tmpdir(), "outer-reader-"))
+  try {
+    const capture = join(directory, "artifacts")
+    mkdirSync(capture)
+    writeFileSync(join(directory, "daemon.log"), "")
+    vi.stubEnv("TERMINFO_CAPTURE_DIRECTORY", capture)
+    vi.stubEnv("TERMINFO_RUN_ID", RUN)
+    vi.stubEnv("TERMINFO_MUX_KIND", mux)
+    vi.stubEnv("TERMINFO_TARGET_ID", "kitty")
+    vi.stubEnv("TERMINFO_TARGET_VERSION", "0.51.1")
+    const read = beginMuxSgrCommandRead({
+      featureId,
+      subject: { kind: "mux", id: mux, version: VERSIONS[mux], os: "linux", outerTerminal: "kitty", config: "empty" },
+      proof: { platform: "linux", mux, launchRunId: RUN, collector: { pid: process.pid } } as never,
+    })
+    if (read.status !== "ready") throw new Error(read.reason)
+    writeFileSync(join(directory, "daemon.log"), [...lines("tdv-title-0123456789abcdef01234567"), ""].join("\n"))
+    const reading = await read.read(JSON.stringify(snapshotCallLog(log)))
+    const result = definition.outerCommands!.grade(reading as never)
+    return `${result.observation?.outcome ?? result.tests?.[0]?.status}: ${result.tests?.[0]?.reason ?? result.note}`
+  } finally {
+    rmSync(directory, { recursive: true })
+  }
+}
+
+// The forms are those of Kitty 0.51.1's own log: Zellij pads its text and puts its session in front of the title (run
+// c3745ce3); the refusals and the progress line stand in the bare run 0b7017ee.
+const zellijText = (name: string) => `draw ${name}${" ".repeat(20)}`
+const zellijTitle = (name: string) => `set_title terminfo-${"c".repeat(32)} | ${name}`
+const herdrTitle = (name: string) => `set_title 1c14a07f53a0: terminfo-${"c".repeat(32)} | ${name}`
+
+// @failure A multiplexer that drops a command stays open because it forwards no title, or a gap in the log reads as a
+//   No although nothing shows that the way was open (#34529).
+test(
+  "a multiplexer's No needs the printed text and one command passed on the same way",
+  { timeout: 20_000 },
+  async () => {
+    const app = "extensions.osc176-app-id"
+    const refused = "[13.706] [PARSE ERROR] Unknown OSC escape code: 176;terminfo-test"
+    const cases = [
+      [decided("zellij", app, (n) => [zellijText(n), zellijTitle(n)]), /^unsupported.*and the window title/],
+      [decided("screen", app, (n) => [`draw ${n}`, `set_title ${n}`]), /^unsupported.*and the window title/],
+      [
+        decided("herdr", "extensions.osc440-audio", (n) => [herdrTitle(n), `draw ${n}`]),
+        /^unsupported.*a setting asks for it/,
+      ],
+      [decided("tmux", "extensions.osc701-locale", (n) => [`draw ${n}`]), /^unsupported.*passed nothing else on/],
+      [decided("tmux", "extensions.osc22-pointer", (n) => [`draw ${n}`]), /^unsupported.*passed nothing else on/],
+      [decided("herdr", app, (n) => [`draw ${n}`]), /^probe-todo.*not the title sent with it/],
+      [decided("zellij", app, (n) => [zellijText(n)]), /^probe-todo.*not the title sent with it/],
+      [decided("zellij", app, (n) => [zellijTitle(n)]), /^probe-todo.*doesn't show the text/],
+      [decided("zellij", app, (n) => [refused, zellijText(n), zellijTitle(n)]), /^probe-todo.*reached the outer/],
+      [decided("zellij", app, (n) => [zellijText(n), zellijTitle(n), refused]), /^probe-todo.*reached the outer/],
+      [
+        decided("zellij", "extensions.osc9-progress", (n) => [
+          "desktop_notify 9 4;1;50",
+          zellijText(n),
+          zellijTitle(n),
+        ]),
+        /^probe-todo.*reached the outer/,
+      ],
+    ] as const
+    const results = await Promise.all(cases.map(([result]) => result))
+    results.forEach((result, at) => expect(result, `case ${at}`).toMatch(cases[at]![1]))
+  },
+)

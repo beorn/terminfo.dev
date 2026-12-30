@@ -858,6 +858,12 @@ enabled = false
 [ui.sound]
 enabled = false
 EOF
+      # #34529: the outer log needs one command that Herdr writes out beside the pane's text. As delivered it writes no
+      # pane title and no link (its manual: links go out only without mouse capture). This setting adds the pane's title
+      # to Herdr's own. It is a means of seeing in the log and decides nothing, so it is set under Kitty only.
+      if [[ "${TERMINFO_TARGET_ID:-}" == kitty ]]; then
+        sed -i '/^\[ui\]$/a window_title = "{hostname}: {workspace} | {terminal_title}"' "$mux_config"
+      fi
       unset TERM_PROGRAM TERM_PROGRAM_VERSION
       export XDG_CONFIG_HOME="$HOME/.config" HERDR_CONFIG_PATH="$mux_config"
       # herdr.sock is the API socket the CLI verbs use; an attached client connects to herdr-client.sock, so that is

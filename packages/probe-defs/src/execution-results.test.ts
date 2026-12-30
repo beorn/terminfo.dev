@@ -951,6 +951,9 @@ it.each([
   const callback = await modesProbes.find((item) => item.id === "modes.decsclm")!.term!(source as TermProbeSource)
   expect(callback.observation?.outcome ?? callback.tests?.[0]?.status).toBe(expected)
   if (behavior === "jump, key arrives") expect(callback.note).toContain("the status answer names this command")
+  // The record names the focus whether or not the app claims the mode.
+  if (behavior === "jump at limit") expect(callback.response).toContain(`"focus":"a key reached the window"`)
+  if (behavior === "jump" && ps === 0) expect(callback.response).toContain(`"focus":"this run cannot press a key`)
   if (behavior === "always smooth") expect(callback.note).toContain("trial 1, mode off")
   if (expected !== "probe-todo" && ps !== 4) expect(trials).toBe(3)
   if (expected === "unsupported" && ps === 4) expect(callback.observation?.assertionType).toBe("query_reply")
