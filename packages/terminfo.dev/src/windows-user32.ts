@@ -28,6 +28,8 @@ export interface User32Symbols {
   AttachThreadInput: User32Symbol
   GetClientRect: User32Symbol
   SetWindowPos: User32Symbol
+  CreateWindowExW: User32HandleSymbol
+  DestroyWindow: User32Symbol
   GetWindowRect: User32Symbol
   ClientToScreen: User32Symbol
   GetCursorPos: User32Symbol
@@ -86,6 +88,8 @@ const SWP_NOMOVE = 0x0002
 const SWP_NOZORDER = 0x0004
 const SWP_NOACTIVATE = 0x0010
 const SWP_ASYNCWINDOWPOS = 0x4000
+const WS_POPUP_VISIBLE = 0x90000000
+const WS_EX_TOOLWINDOW = 0x80
 const GA_ROOT = 2
 const UOI_NAME = 2
 const DESKTOP_READOBJECTS = 0x0001
@@ -116,6 +120,25 @@ export function user32Declaration(types: {
     // idAttach DWORD, idAttachTo DWORD, fAttach BOOL -> BOOL.
     AttachThreadInput: { args: [types.u32, types.u32, types.i32], returns: types.i32 },
     GetClientRect: { args: [types.u64, types.ptr], returns: types.i32 },
+    // ExStyle, class name, window name, style, x, y, width, height, parent, menu, instance, param -> HWND.
+    CreateWindowExW: {
+      args: [
+        types.u32,
+        types.ptr,
+        types.ptr,
+        types.u32,
+        types.i32,
+        types.i32,
+        types.i32,
+        types.i32,
+        types.u64,
+        types.u64,
+        types.u64,
+        types.u64,
+      ],
+      returns: types.u64,
+    },
+    DestroyWindow: { args: [types.u64], returns: types.i32 },
     SetWindowPos: {
       args: [types.u64, types.u64, types.i32, types.i32, types.i32, types.i32, types.u32],
       returns: types.i32,
@@ -381,6 +404,33 @@ export function loadWin32InputOs(): Win32InputOs {
         ptr(result),
       )
       if (delivered === 0n) throw new Error(`WM_VSCROLL ${wParam} failed or timed out`)
+    },
+    openWindow() {
+      const text = (value: string) => ptr(Buffer.from(`${value}\0`, "utf16le"))
+      const none = handle(0n)
+      const hwnd = user32.CreateWindowExW(
+        num(WS_EX_TOOLWINDOW),
+        text("STATIC"),
+        text("terminfo focus test"),
+        num(WS_POPUP_VISIBLE),
+        num(0),
+        num(0),
+        num(64),
+        num(32),
+        none,
+        none,
+        none,
+        none,
+      )
+      if (hwnd === 0n) throw new Error(`CreateWindowExW failed (GetLastError ${kernel32.GetLastError()})`)
+      return {
+        hwnd,
+        close() {
+          if (user32.DestroyWindow(handle(hwnd)) === 0) {
+            throw new Error(`DestroyWindow failed (GetLastError ${kernel32.GetLastError()})`)
+          }
+        },
+      }
     },
     resizeWindow(hwnd, width, height) {
       // Size only: no move, no change of order, no activation, and no waiting for a window that hangs.

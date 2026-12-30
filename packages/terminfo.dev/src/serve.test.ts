@@ -3413,8 +3413,8 @@ describe("private finite daemon startup", () => {
             assert.equal(options.consoleWindow.hwnd, 0x301ccn)
             return { injectKey: async (step) => pressed.push(step) }
           },
-          consoleResizeInput(options) {
-            assert.ok(!consoleScroll && !consoleClipboard, "only key and click runs may resize their window")
+          consoleWindowInput(options) {
+            assert.ok(!consoleScroll && !consoleClipboard, "only key and click runs may resize or leave their window")
             assert.equal(options.pid, 7991)
             assert.equal(options.consoleWindow.hwnd, 0x301ccn)
             assert.equal(options.consoleWindow.lost, stopConsole, "a failed resize must stop this run")

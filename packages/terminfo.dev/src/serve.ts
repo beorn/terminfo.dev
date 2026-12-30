@@ -126,9 +126,9 @@ import type { ConsoleCellRead } from "./windows-console-cells.ts"
 import type { OwnedConsole } from "./windows-clipboard.ts"
 import {
   conhostInputSelection,
-  consoleResizeInput,
   consoleScrollInput,
   consoleStep,
+  consoleWindowInput,
   installWindowsInput,
   WINDOWS_INPUT_ENV,
 } from "./windows-input.ts"
@@ -2020,7 +2020,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
         if ((consoleSelection === "keys" || consoleSelection === "pointer") && consoleWindow && consoleStop) {
           const { loadWin32InputOs } = await import("./windows-user32.ts")
           const owned = { ...consoleWindow, lost: consoleStop }
-          return { ...installed, ...consoleResizeInput({ pid, os: loadWin32InputOs(), consoleWindow: owned }) }
+          return { ...installed, ...consoleWindowInput({ pid, os: loadWin32InputOs(), consoleWindow: owned }) }
         }
         return installed
       } catch (error) {
