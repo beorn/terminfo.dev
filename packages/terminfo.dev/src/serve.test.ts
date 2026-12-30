@@ -3152,6 +3152,9 @@ describe("private finite daemon startup", () => {
       { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true, input: "other-build" },
       { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true, input: "clipboard" },
       { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true, input: "full-clipboard" },
+      { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true, input: "unlisted" },
+      { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true, input: "clipboard-unlisted" },
+      { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true, input: "clipboard-mixed" },
       { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true, input: "vt-drift" },
       { arm: "terminalApp", app: "terminal-app", route: "absent", retained: false, pid: true },
       { arm: "darwinHosted", app: "iterm2", route: "absent", retained: false, pid: true },
@@ -3220,8 +3223,14 @@ describe("private finite daemon startup", () => {
       const consoleScroll = process.env.FIXTURE_INPUT === "scroll"
       const otherBuild = process.env.FIXTURE_INPUT === "other-build"
       const consoleClipboard = process.env.FIXTURE_INPUT === "clipboard"
-      // The same tests with the switch for keys: nobody has emptied this machine's clipboard.
-      const fullClipboard = process.env.FIXTURE_INPUT === "full-clipboard"
+      // Selections the collector itself must refuse, before it opens anything: the workflow only passes them on.
+      const refusedNames = {
+        // The clipboard tests with the switch for keys: nobody has emptied this machine's clipboard.
+        "full-clipboard": ["extensions.clipboard-paste"],
+        unlisted: ["input.xtest-key", "sgr.bold"],
+        "clipboard-unlisted": ["sgr.bold"],
+        "clipboard-mixed": ["extensions.clipboard-paste", "input.xtest-key"],
+      }[process.env.FIXTURE_INPUT]
       const consoleKeys = covered || vtOff || vtDrift || consoleClicks || consoleScroll || otherBuild || consoleClipboard
       let modeReads = 0
       let stopConsole, stopDraft, stopPicture = false
@@ -3627,7 +3636,7 @@ describe("private finite daemon startup", () => {
                 : { flag: "--run", value: launchRunId } },
               tty: "/dev/ttys004", intendedVersion: "1.4.0"
             } })
-          : collectProbeRun({ ids: [consoleClipboard || fullClipboard ? "extensions.clipboard-paste" : consoleScroll || otherBuild ? "scrollback.total-lines" : consoleClicks || vtOff ? "input.xtest-click" : consoleKeys ? "input.xtest-key" : "device.xtversion"] })
+          : collectProbeRun({ ids: refusedNames ?? [consoleClipboard ? "extensions.clipboard-paste" : consoleScroll || otherBuild ? "scrollback.total-lines" : consoleClicks || vtOff ? "input.xtest-click" : consoleKeys ? "input.xtest-key" : "device.xtversion"] })
       if (vtDrift) {
         await assert.rejects(collect(), /VT input changed/)
         assert.equal(modeReads, 2)
@@ -3727,9 +3736,10 @@ describe("private finite daemon startup", () => {
               "scroll",
               "other-build",
               "full-clipboard",
+              "unlisted",
             ].includes(input ?? "")
               ? "conhost"
-              : input === "clipboard"
+              : input?.startsWith("clipboard")
                 ? "conhost-clipboard"
                 : "0",
             FIXTURE_ROUTE_INPUT: routeInput ?? "",
@@ -3752,7 +3762,10 @@ describe("private finite daemon startup", () => {
       expect(result.status, result.stderr).toBe(0)
       if (input === "covered" || input === "detached" || input === "vt-drift") return
       const windowsTextAbsent = !retained && arm === "windowsHosted" && app !== "alacritty"
-      const consoleNotice = ["vt-off", "clicks", "scroll", "other-build", "full-clipboard"].includes(input ?? "")
+      const refusedSelection = ["full-clipboard", "unlisted", "clipboard-unlisted", "clipboard-mixed"].includes(
+        input ?? "",
+      )
+      const consoleNotice = refusedSelection || ["vt-off", "clicks", "scroll", "other-build"].includes(input ?? "")
       expect(lines, result.stderr).toHaveLength(windowsTextAbsent || consoleNotice ? 1 : 0)
       // 33587: an owned Terminal.app run installs keyboard input too, so with a pid and no helper it
       // reaches the adapter and refuses there by name. A refused platform or owner stops the run first.
@@ -3772,7 +3785,7 @@ describe("private finite daemon startup", () => {
         expect(result.stderr).toContain("collector.inputInstall refused: scrolling needs the owned console on build")
       } else if (arm === "windowsHosted" && input === "clipboard") {
         expect(result.stderr).not.toContain("collector.inputInstall")
-      } else if (arm === "windowsHosted" && input === "full-clipboard") {
+      } else if (arm === "windowsHosted" && refusedSelection) {
         expect(result.stderr).toContain(
           "collector.inputInstall refused: classic console input needs its captured window",
         )
