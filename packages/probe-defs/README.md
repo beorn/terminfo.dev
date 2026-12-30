@@ -124,6 +124,10 @@ pixel calibration, TTY and clipboard controls, mux boundaries, and native qualif
 The [region readback implementation](src/region-readback.ts) owns the frame rules.
 
 - Tie reads and writes to the verified terminal, pane or child in this run.
+- For both paste tests the collector supplies the selection, the reviewed action and
+  its label. An app's own clipboard must match the operating system and app in the run.
+  Require the plain-key control and raw, framed, raw paste reads. Keep a missing
+  action or an incomplete frame open.
 - Keep a measured declaration that an observation is unavailable separate from a failed
   attempt to reach a reader.
 - Retain the reason for a failed control, missing read, unqualified route or

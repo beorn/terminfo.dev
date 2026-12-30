@@ -23,7 +23,7 @@ import {
   muxTitleControlWrite,
   withMuxOuterRows,
 } from "./mux-outer-rows.ts"
-import { KITTY_KEY_CHECKS, KITTY_STORED_NO_KEY, keyUnderKittyFlags } from "./input.ts"
+import { inputMechanism, KITTY_KEY_CHECKS, KITTY_STORED_NO_KEY, keyUnderKittyFlags } from "./input.ts"
 import type {
   CaptureRequest,
   ProbeDefinition,
@@ -7098,7 +7098,7 @@ function headlessClipboardPaste(ctx: LibProbeSource): ProbeCallbackResult {
 
 /**
  * OS selection → app through the App's default paste action. The collector chooses the route (the selection that
- * action reads and its key; xterm's Shift+Insert reads PRIMARY), so the probe stays blind to which App it runs in.
+ * action reads and how to trigger it), so the probe stays blind to which App it runs in.
  * Distinct from OSC 52 (app → clipboard) and DECRPM 2004.
  */
 async function clipboardPaste(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
@@ -7115,14 +7115,15 @@ async function clipboardPaste(ctx: TermProbeSource): Promise<ProbeCallbackResult
   return ctx.withClipboardFixture(async (fixture) => {
     const route = fixture.paste
     if (!route) return notTestedResult("a reviewed default paste route for this App", { paste: false })
-    const action = `clipboard-paste:${route.selection}:${route.key}`
+    const mechanism = inputMechanism(ctx)
+    const action = `clipboard-paste:${route.selection}:${route.label}`
     const incomingMode = await ctx.queryMode(2004)
     const blindDisposableReset = incomingMode === null && fixture.disposableSession === true
     if (!blindDisposableReset && incomingMode !== "set" && incomingMode !== "reset") {
       return notTestedResult("DECRPM 2004 readback for incoming paste-mode restoration", { incomingMode })
     }
     const control = (await readInput(/^a/, 1000, () => input.injectKey("a")))?.[0]
-    if (!control) throw new Error("XTEST delivery control failed: plain a did not reach the app")
+    if (!control) throw new Error(`${mechanism} delivery control failed: plain a did not reach the app`)
     const nonce = `terminfo-paste-${sourceRandomUUID(ctx)}`
     await fixture.writeText(nonce)
     const readPaste = async (enabled: boolean): Promise<string | null> => {
@@ -7133,7 +7134,7 @@ async function clipboardPaste(ctx: TermProbeSource): Promise<ProbeCallbackResult
       const arrival = enabled
         ? new RegExp(`\\x1b\\[200~${escapeRegex(nonce)}\\x1b\\[201~|(?<!\\x1b\\[200~)${escapeRegex(nonce)}`)
         : new RegExp(`\\x1b\\[200~[\\s\\S]*?\\x1b\\[201~|${escapeRegex(nonce)}`)
-      return (await readInput(arrival, 1000, () => input.injectKey(route.key)))?.[0] ?? null
+      return (await readInput(arrival, 1000, () => route.press()))?.[0] ?? null
     }
     let failed = false
     let primary: unknown
@@ -7141,14 +7142,14 @@ async function clipboardPaste(ctx: TermProbeSource): Promise<ProbeCallbackResult
       const reset = await readPaste(false)
       if (reset === null) {
         throw new Error(
-          `XTEST ${route.selection} paste ${route.key} did not reach the app after a successful delivery control`,
+          `${mechanism} ${route.selection} paste ${route.label} did not reach the app after a successful delivery control`,
         )
       }
       const report = await readPaste(true)
       const resetAgain = await readPaste(false)
       if (resetAgain === null) {
         throw new Error(
-          `XTEST ${route.selection} paste ${route.key} did not reach the app after a successful delivery control`,
+          `${mechanism} ${route.selection} paste ${route.label} did not reach the app after a successful delivery control`,
         )
       }
       if (report === null) {
@@ -7170,7 +7171,7 @@ async function clipboardPaste(ctx: TermProbeSource): Promise<ProbeCallbackResult
       const observed = {
         mode: "clipboard-paste",
         selection: route.selection,
-        key: route.key,
+        key: route.label,
         binding: route.binding,
         control,
         reset,
@@ -7181,7 +7182,7 @@ async function clipboardPaste(ctx: TermProbeSource): Promise<ProbeCallbackResult
       const blindModeNote = blindDisposableReset
         ? "DECRPM 2004 returned null; mode 2004 was set blind on the verified disposable session and restored with CSI ? 2004 l"
         : undefined
-      const expected = `OS XTEST ${route.key} paste of ${route.selection} nonce as CSI 200~nonce201~ after plain-a delivery control`
+      const expected = `OS ${mechanism} ${route.label} paste of ${route.selection} nonce as CSI 200~nonce201~ after plain-a delivery control`
       const encoding = new RegExp(`\\x1b\\[200~${escapeRegex(nonce)}\\x1b\\[201~`)
       if (encoding.test(report)) {
         return {

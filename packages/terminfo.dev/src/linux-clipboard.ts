@@ -8,6 +8,7 @@ import type {
   AppSemanticReading,
   ClipboardFixture,
   LinuxMuxAttachmentProof,
+  PasteRoute,
   ProbeCallbackResult,
   TermProbeSource,
 } from "@terminfo/probe-defs"
@@ -102,16 +103,15 @@ export interface ClipboardTraceEvent {
   xTimeMs?: [number, number]
 }
 
-export interface LinuxClipboardAdapter {
+export interface ClipboardAdapter {
   readonly getScrollback?: TermProbeSource["getScrollback"]
   readonly resetScrollback?: TermProbeSource["resetScrollback"]
-  /** Set only by the hosted Darwin pasteboard. Linux receipts leave it absent. */
-  readonly pasteboard?: "darwin"
+  /** Hosted apps bind their own clipboard. Linux receipts leave this absent. */
+  readonly pasteboard?: "darwin" | "windows"
+  readonly pasteRoute?: PasteRoute
   /**
-   * The app this pasteboard belongs to, as the receipt's launched executable resolves it
-   * (`HOSTED_DARWIN_EXECUTABLE`). A FIELD, because a gate that binds a fixture to a run must not
-   * read the human sentence in `summary` (#31741, @cto a6f2b5fd: matched by field, never by parsing
-   * that sentence). Set only by the hosted Darwin pasteboard; Linux leaves it absent.
+   * The measured app from the launch receipt. Match this field directly, without
+   * parsing the human-readable `summary`. Linux leaves it absent.
    */
   readonly pasteboardApp?: string
   readonly config: string | null
@@ -149,7 +149,7 @@ export interface LinuxClipboardAdapter {
     verify: () => Promise<void>,
   ): Promise<ProbeCallbackResult>
   /** The same transaction over X11 PRIMARY; present only when the receipt owns a PRIMARY baseline. */
-  withPrimaryFixture?: LinuxClipboardAdapter["withClipboardFixture"]
+  withPrimaryFixture?: ClipboardAdapter["withClipboardFixture"]
   dispose(): Promise<void>
 }
 
@@ -387,7 +387,7 @@ export function createClipboardTransaction(
       restore(before: readonly string[]): Promise<void>
     }
   },
-): LinuxClipboardAdapter["withClipboardFixture"] {
+): ClipboardAdapter["withClipboardFixture"] {
   let busy = false
   const described = (text: string): string => {
     if (options?.foreignReadDigest === "absent") {
@@ -1502,7 +1502,7 @@ export async function createLinuxClipboardAdapter(
   executable: LiveExecutable,
   captureRunId?: string,
   rows?: number | (() => Promise<number | undefined>),
-): Promise<LinuxClipboardAdapter> {
+): Promise<ClipboardAdapter> {
   if (process.platform !== "linux") throw new Error("Owned clipboard fixture requires Linux")
   const receiptBytes = readFileSync(ownedReceipt(receiptPath))
   const receipt = parseLinuxClipboardReceipt(JSON.parse(receiptBytes.toString("utf8")) as unknown)
@@ -1820,7 +1820,7 @@ export async function createLinuxClipboardAdapter(
       : { file: "xdotool", args: ["getwindowname", receipt.terminal.windowId] }
   const progressCommand = receipt.target?.kind === "mux" ? muxProgressCommand(receipt.target) : undefined
   let screenRead = 0
-  const adapter: LinuxClipboardAdapter = {
+  const adapter: ClipboardAdapter = {
     profile: receipt.profile,
     config: receipt.config,
     ...(readAllowedInForce !== undefined && { readAllowedInForce }),

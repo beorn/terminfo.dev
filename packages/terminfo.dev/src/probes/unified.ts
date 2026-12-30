@@ -73,7 +73,7 @@ import {
   type TTYTraceEvent,
   type TTYTraceScope,
 } from "../tty.ts"
-import type { ClipboardTraceEvent, LinuxClipboardAdapter } from "../linux-clipboard.ts"
+import type { ClipboardTraceEvent, ClipboardAdapter } from "../linux-clipboard.ts"
 import { createNotificationObserver, sendTerminalSideControl } from "../linux-notification.ts"
 import { qualifyNotificationDefaults, qualifyOuterTerminalRecord } from "../notification-defaults.ts"
 import { createCallLog, readCallLog, withCallLog } from "viprobe"
@@ -538,18 +538,19 @@ const PASTE_PROBE_IDS: ReadonlySet<string> = new Set(["extensions.clipboard-past
 
 /** Why this run's recording pasteboard did not admit a clipboard row (#31741). */
 function clipboardGateRefusal(
-  clipboard: Pick<LinuxClipboardAdapter, "pasteboard" | "pasteboardApp" | "profile" | "muxAttachmentProof"> | undefined,
+  clipboard: Pick<ClipboardAdapter, "pasteboard" | "pasteboardApp" | "profile" | "muxAttachmentProof"> | undefined,
   subject: { kind: "term" | "lib" | "mux"; id: string; os: string } | undefined,
 ): string {
   if (!clipboard) return "this run records no clipboard fixture"
   if (!subject) return "this run records a clipboard fixture but declares no subject to bind it to"
-  if (clipboard.pasteboard === "darwin") {
+  if (clipboard.pasteboard) {
+    const platform = clipboard.pasteboard === "darwin" ? "Darwin" : "Windows"
     const app = clipboard.pasteboardApp
     if (app !== subject.id) {
-      return `this run's Darwin pasteboard belongs to ${app === undefined ? "no recorded app" : JSON.stringify(app)}, not to the run subject ${JSON.stringify(subject.id)}`
+      return `this run's ${platform} pasteboard belongs to ${app === undefined ? "no recorded app" : JSON.stringify(app)}, not to the run subject ${JSON.stringify(subject.id)}`
     }
     if (subject.kind !== "term") {
-      return `this run's Darwin pasteboard is bound to ${JSON.stringify(subject.id)} but the subject is a ${subject.kind}, and only an owned app takes a direct pasteboard route`
+      return `this run's ${platform} pasteboard is bound to ${JSON.stringify(subject.id)} but the subject is a ${subject.kind}, and only an owned app takes a direct pasteboard route`
     }
   }
   return `this run's clipboard fixture (${JSON.stringify(clipboard.profile)} profile${clipboard.muxAttachmentProof ? `, mux ${clipboard.muxAttachmentProof.mux}` : ""}) does not admit this subject`
@@ -560,34 +561,34 @@ function clipboardGateRefusal(
  * Each route is evidence: the App's own source or manual, at the pinned version, binds the key to paste that
  * selection, and the owned launch passes no config or resource that rebinds it (#32164).
  */
-const LINUX_PASTE_ROUTES: Readonly<Record<string, PasteRoute>> = {
+const LINUX_PASTE_ROUTES: Readonly<Record<string, Omit<PasteRoute, "press">>> = {
   kitty: {
     selection: "clipboard",
-    key: "ctrl+shift+v",
+    label: "ctrl+shift+v",
     binding:
       "kitty 0.49.2 (tag v0.49.2): kitty/options/definition.py:3811 maps kitty_mod+v to paste_from_clipboard, and kitty_mod defaults to ctrl+shift (definition.py:3648-3651)",
   },
   ghostty: {
     selection: "clipboard",
-    key: "ctrl+shift+v",
+    label: "ctrl+shift+v",
     binding:
       "ghostty 1.4.0 (tag v1.4.0): src/config/Config.zig:6698-6716 binds ctrl+shift+v to paste_from_clipboard on Linux",
   },
   alacritty: {
     selection: "clipboard",
-    key: "ctrl+shift+v",
+    label: "ctrl+shift+v",
     binding:
       "alacritty 0.17.0 (tag v0.17.0): alacritty/src/config/bindings.rs:544-549 binds Ctrl+Shift+V to Paste (CLIPBOARD)",
   },
   wezterm: {
     selection: "clipboard",
-    key: "ctrl+shift+v",
+    label: "ctrl+shift+v",
     binding:
       "wezterm 0-unstable-2026-10-10 (rev e2a98e1b8af1): wezterm-gui/src/commands.rs:665-670 declares PasteFrom(Clipboard) on SUPER+v and :126-131 derives CTRL+SHIFT+v from it; docs default-keys.md:19",
   },
   xterm: {
     selection: "primary",
-    key: "shift+Insert",
+    label: "shift+Insert",
     binding:
       "xterm 411 (xterm-411.tgz SHA256 969be283): charproc.c:15024, in VTInitTranslations, binds Shift<KeyPress>Insert to insert-selection(SELECT, CUT_BUFFER0); SELECT is PRIMARY under the default selectToClipboard false (xterm.man:5458)",
   },
@@ -1457,19 +1458,27 @@ async function runProbeBatchInRun(
     // proof over a receipt-format change: the adapter that owns this run's pasteboard is built from the
     // receipt's launched executable and now carries that app's id, so the gate matches the FIELD and a
     // pasteboard built for app A cannot admit a run of app B.
-    const isDirectDarwinApp =
-      clipboard?.pasteboard === "darwin" &&
+    const directPasteboard =
       options.subject?.kind === "term" &&
-      options.subject.os === "macos" &&
+      ((clipboard?.pasteboard === "darwin" && options.subject.os === "macos") ||
+        (clipboard?.pasteboard === "windows" &&
+          options.subject.os === "windows" &&
+          options.subject.id === "conhost")) &&
       clipboard.pasteboardApp === options.subject.id &&
-      !clipboard.muxAttachmentProof
+      !clipboard.muxAttachmentProof &&
+      !options.ownedTerminal?.muxAttachmentProof
+    const paste = PASTE_PROBE_IDS.has(probe.id)
     // A paste route only where it is reviewed: the direct App's own, or Kitty's for a mux — and for a mux only when
     // the terminal AROUND it is Kitty, because Kitty's key is what the route presses. From the launcher's row 20 the
     // outer may also be WezTerm or xterm, where that key is not bound; #44175 11 keeps those runs "not tested"
     // rather than letting a newer invalid attempt withdraw the good Kitty result.
     const muxPasteOutsideKitty =
       isVerifiedLinuxMux && PASTE_PROBE_IDS.has(probe.id) && options.subject?.outerTerminal !== "kitty"
-    if (muxPasteOutsideKitty) {
+    if (clipboard?.pasteboard && !directPasteboard) {
+      probeSource.clipboardFixtureRefusal = clipboardGateRefusal(clipboard, options.subject)
+    } else if (directPasteboard && paste && !clipboard.pasteRoute) {
+      probeSource.clipboardFixtureRefusal = "This app has no reviewed default paste action"
+    } else if (muxPasteOutsideKitty) {
       probeSource.clipboardFixtureRefusal =
         `This ${options.subject?.id ?? "mux"} ran inside a terminal whose paste key this test doesn't know, ` +
         "so pasting wasn't tested"
@@ -1483,8 +1492,9 @@ async function runProbeBatchInRun(
         // prompt, and the row stays open (#44175, @cto 145a7517).
         (isDirectLinuxApp && probe.id === "extensions.osc52-read" && clipboard.readDefault?.posture === "deny") ||
         (directLinuxPasteRoute && PASTE_PROBE_IDS.has(probe.id)) ||
-        (isDirectDarwinApp &&
-          (probe.id === "extensions.osc52-write" ||
+        (directPasteboard &&
+          (paste ||
+            probe.id === "extensions.osc52-write" ||
             probe.id === "extensions.osc52-read" ||
             probe.id === "extensions.osc52-clipboard")) ||
         (isVerifiedLinuxMux &&
@@ -1500,12 +1510,24 @@ async function runProbeBatchInRun(
         (probe.id === "extensions.clipboard-paste" || probe.id === "modes.bracketed-paste") &&
         isVerifiedLinuxMux &&
         options.subject?.id === "screen"
-      const pasteRoute =
-        !PASTE_PROBE_IDS.has(probe.id) || clipboard.pasteboard === "darwin"
+      const keyRoute =
+        !paste || clipboard.pasteboard
           ? undefined
           : isVerifiedLinuxMux
-            ? options.subject?.outerTerminal === "kitty" ? LINUX_PASTE_ROUTES.kitty : undefined
+            ? options.subject?.outerTerminal === "kitty"
+              ? LINUX_PASTE_ROUTES.kitty
+              : undefined
             : LINUX_PASTE_ROUTES[options.subject?.id ?? ""]
+      const ownedRoute = paste && directPasteboard ? clipboard.pasteRoute : undefined
+      const pasteRoute: PasteRoute | undefined = ownedRoute
+        ? { ...ownedRoute, press: () => withTTYOperation(() => ownedRoute.press(), out, verify) }
+        : keyRoute && {
+            ...keyRoute,
+            press: async () => {
+              if (!probeSource.input) throw new Error("This paste key has no owned input route")
+              await probeSource.input.injectKey(keyRoute.label)
+            },
+          }
       const missingPrimary = (): Promise<never> =>
         Promise.reject(new Error("Owned PRIMARY selection is absent from this run's clipboard receipt"))
       const transaction: typeof clipboard.withClipboardFixture =
@@ -1528,11 +1550,9 @@ async function runProbeBatchInRun(
       // named a thing the same artifact records as present. Say what the gate actually found instead.
       probeSource.clipboardFixtureRefusal = clipboardGateRefusal(clipboard, options.subject)
     }
-    if (options.subject?.os === "macos" || options.subject?.os === "linux") {
-      // #31741 item 4: the row names the mechanism this platform's owned route drives — CGEvent on a
-      // Mac (darwin-input.ts), XTEST on X11 — never the other platform's name.
-      probeSource.inputMechanism = options.subject.os === "macos" ? "CGEvent" : "XTEST"
-    }
+    if (options.subject?.os === "windows") probeSource.inputMechanism = "SendInput"
+    if (options.subject?.os === "macos") probeSource.inputMechanism = "CGEvent"
+    if (options.subject?.os === "linux") probeSource.inputMechanism = "XTEST"
     if (options.input) {
       const input = options.input
       const injectMove = input.injectMove?.bind(input)
