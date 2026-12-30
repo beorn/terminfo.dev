@@ -274,8 +274,9 @@ const MOVING_DRAGS = 3
 /**
  * The other way a failed `proveMove` can end: the app knows mode 1003 and reports drags with it alone, but nothing when
  * the pointer moves without a button. Warp drops the movement of most drags, so a few silent moves prove little: ten
- * drags and ten moves take turns, each with a plain key behind it. At least three drags must report movement and no
- * move may report anything. Every move ends in another cell than the pointer stood in, and the helper refuses one after
+ * drags and ten moves take turns. A drag is posted alone, as in `proveDrag`: with a key right behind it Warp reported
+ * no movement at all. A plain key follows every move and shows that the app was reading. At least three drags must
+ * report movement and no move may report anything. Every move ends in another cell than the pointer stood in, and the helper refuses one after
  * which the system has the pointer anywhere else. A drag under 1002 must report movement too.
  */
 export async function proveUnreportedMoves(
@@ -287,18 +288,11 @@ export async function proveUnreportedMoves(
   if (!injectMove) throw new Error("this route has no move")
   if (!injectDrag) throw new Error("this route has no drag")
   const { from, to } = dragPoints(grid)
-  const step = async (post: () => Promise<void>) =>
-    (
-      await terminal.readInjected(/a$/, 2000, async () => {
-        await post()
-        await input.injectKey("a")
-      })
-    ).raw
-  /** Whether a drag reported movement; anything but a press, that movement, a release and the key ends the proof. */
+  /** Whether a drag reported movement; anything but a press, that movement and a release ends the proof. */
   const dragMoves = async (): Promise<boolean> => {
-    const raw = await step(() => injectDrag(1))
-    const report = /^\x1b\[<0;(\d+);(\d+)M((?:\x1b\[<32;\d+;\d+M)*)\x1b\[<0;(\d+);(\d+)ma$/.exec(raw)
-    if (!report) throw new Error(`a drag and the key a came back as ${JSON.stringify(raw)}`)
+    const { raw } = await terminal.readInjected(/\x1b\[<0;\d+;\d+m$/, 2000, () => injectDrag(1))
+    const report = /^\x1b\[<0;(\d+);(\d+)M((?:\x1b\[<32;\d+;\d+M)*)\x1b\[<0;(\d+);(\d+)m$/.exec(raw)
+    if (!report) throw new Error(`a drag came back as ${JSON.stringify(raw)}`)
     landed("a press", from, report[1]!, report[2]!)
     landed("its release", to, report[4]!, report[5]!)
     return report[3] !== ""
@@ -315,7 +309,10 @@ export async function proveUnreportedMoves(
     for (let turn = 0; turn < TURNS; turn++) {
       if (await dragMoves()) moving++
       const { x, y } = targets[turn % targets.length]!
-      const raw = await step(() => injectMove(x, y))
+      const { raw } = await terminal.readInjected(/a$/, 2000, async () => {
+        await injectMove(x, y)
+        await input.injectKey("a")
+      })
       if (raw !== "a") throw new Error(`a move to ${x},${y} and the key a came back as ${JSON.stringify(raw)}`)
     }
     if (moving < MOVING_DRAGS) {
@@ -330,7 +327,7 @@ export async function proveUnreportedMoves(
       if (++held > TURNS) throw new Error(`none of ${TURNS} drags reported movement under mode 1002`)
     }
     return (
-      `with mode 1003 alone, ${TURNS} drags and ${TURNS} moves took turns, each with the key a behind it: ${moving} drags ` +
+      `with mode 1003 alone, ${TURNS} drags and ${TURNS} moves took turns, each move with the key a behind it: ${moving} drags ` +
       `reported movement, no move did; the moves ended at ${targets.map(({ x, y }) => `${x},${y}`).join(" and ")} in turn; ` +
       `under 1002 a drag reported movement at try ${held}`
     )

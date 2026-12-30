@@ -192,6 +192,7 @@ describe("clicks on a hosted Mac open only after this run proved one (#30723)", 
           arrived += `\x1b[<0;${cellAt(pointer)}M\x1b[<0;${cellAt(pointer)}m`
         },
         key: async (keys) => {
+          reached.push(`key:${keys}`)
           arrived += keys
         },
         ...(faults.drag && {
@@ -314,14 +315,15 @@ describe("clicks on a hosted Mac open only after this run proved one (#30723)", 
     const mac = await hosted(warp)
     expect(mac.input.unreportedMoves!()).toBeUndefined()
     expect(await mac.prove()).toContain(
-      "moves unreported: with mode 1003 alone, 10 drags and 10 moves took turns, each with the key a behind it: " +
+      "moves unreported: with mode 1003 alone, 10 drags and 10 moves took turns, each move with the key a behind it: " +
         "10 drags reported movement, no move did; the moves ended at 400,300 and 137,139 in turn; " +
         "under 1002 a drag reported movement at try 1",
     )
-    // A drag first moves to its start, which is one silent move more.
+    // A drag first moves to its start, which is one silent move more. Only a move has a key behind it.
     const drag = ["move:400,300", "drag:400-450"]
-    expect(mac.reached.filter((step) => /^(?:drag|move):/.test(step)).slice(-32)).toEqual([
-      ...Array.from({ length: 5 }, () => [...drag, "move:400,300", ...drag, "move:137,139"]).flat(),
+    const turn = [...drag, "move:400,300", "key:a", ...drag, "move:137,139", "key:a"]
+    expect(mac.reached.filter((step) => /^(?:drag|move|key):/.test(step)).slice(-42)).toEqual([
+      ...Array.from({ length: 5 }, () => turn).flat(),
       ...drag,
     ])
     const from = mac.reached.length
@@ -353,9 +355,9 @@ describe("clicks on a hosted Mac open only after this run proved one (#30723)", 
       { loudMoves: [22] },
       'a move to 137,139 and the key a came back as "\\u001b[<35;20;7Ma"',
     ],
-    ["with a drag's first move reported", { loudMoves: [21] }, 'a drag and the key a came back as "\\u001b[<35;58;16M'],
+    ["with a drag's first move reported", { loudMoves: [21] }, 'a drag came back as "\\u001b[<35;58;16M'],
     ["of another app", { appName: "cmux" }, "drags proved"],
-    ["followed by a lost drag", { dragStops: true }, 'a drag and the key a came back as "a"'],
+    ["followed by a lost drag", { dragStops: true }, 'a drag came back as ""'],
     ["with the pointer elsewhere", { pointerElsewhere: true }, "the pointer stands at 1,1"],
     ["with a drag that lands beside its aim", { drag: "beside" }, "its release at 450,300"],
     ["without a drag", { drag: undefined }, "drags refused"],
