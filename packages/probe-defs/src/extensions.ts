@@ -2349,17 +2349,17 @@ async function colorSetupAppCapture(
   }
 }
 
-/** Two names: the alias most systems map, and a font every Mac and Windows installs that is no terminal's default. */
+/** Two names: the alias most systems map, and a font every Mac has that is no terminal's default. Windows is asked. */
 const FONT_MESSAGE_NAMES = ["monospace", "Courier New"]
 const FONT_STAYED =
-  "Text drawn after OSC 710 with two installed fonts looks exactly as before. The same picture shows bold text differently."
+  "Text drawn after OSC 710 asked for monospace and Courier New looks exactly as before. The same picture shows bold text differently."
 const FONT_CHANGED = "Text drawn after OSC 710 looks different. A made-up command with the same fonts changed nothing."
 
 /** The same text drawn before and after the font message. Bold text proves that the picture would show other letters. */
 async function fontMessageApp(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
   const id = "extensions.osc710-font-normal"
   const open = unmeasuredStateEffect("OSC 710 font selection")
-  // The font names are only known to be installed on a Mac and on Windows; around a multiplexer another program draws.
+  // Around a multiplexer another program draws.
   const fontsInstalled = ctx.inputMechanism === "CGEvent" || ctx.inputMechanism === "SendInput"
   if (!fontsInstalled || ctx.insideMultiplexer) return open
   if (!ctx.capture) raiseRefusedCapture(ctx, `${id}: the font change needs a picture`)
@@ -2385,6 +2385,7 @@ async function fontMessageApp(ctx: TermProbeSource): Promise<ProbeCallbackResult
       control,
     })
   }
+  const installed = ctx.inputMechanism === "SendInput" ? await ctx.installedFont?.("Courier New") : true
   const target = await drawnAfter(710)
   const drawn = regionDigests(target)
   const frames = target?.observation?.frames
@@ -2394,6 +2395,14 @@ async function fontMessageApp(ctx: TermProbeSource): Promise<ProbeCallbackResult
   }
   const changed = drawn.after !== drawn.seed
   if (changed) ctx.refuseLaterCaptures?.(`${id} changed the font and cannot put it back`)
+  if (!changed && installed !== true) {
+    return notTestedResult(
+      installed === false
+        ? "Courier New isn't installed here, so the unchanged text decides nothing"
+        : "Could not find out whether Courier New is installed here, so the unchanged text decides nothing",
+      { control, target },
+    )
+  }
   const note = changed ? FONT_CHANGED : FONT_STAYED
   const response = JSON.stringify({ fonts: FONT_MESSAGE_NAMES, control: quiet, drawn })
   return {
@@ -7081,10 +7090,16 @@ async function liveClipboardProbe(
           pass: false,
           response,
           note,
-          observation: { outcome: "unsupported", assertionType: "query_reply", frames: pictures.frames, note },
+          observation: {
+            outcome: "unsupported",
+            assertionType: "screenshot",
+            frames: pictures.frames,
+            screenshotRef: pictures.frames.at(-1)!.ref,
+            note,
+          },
           assertions: [
             {
-              assertionType: "query_reply" as const,
+              assertionType: "screenshot" as const,
               kind: "negative" as const,
               expected: "OSC 52 c returns the independently written payload, or the terminal asks the person first",
               observed: response,
@@ -9680,6 +9695,9 @@ const extensionDefinitions: ProbeDefinition[] = [
         const growRow2 = "G2-Z"
         const growSoft = growRow1 + growRow2
         if (resetHistory) observed.growSeedHistory = await resetHistory()
+        // iTerm2 keeps its history through CSI 3 J until the person allows it, and fills the row a rejoined line frees
+        // with the last line of it. A blank line up there makes that row blank, not the text of an earlier row.
+        else ctx.write(`\x1b[0m\x1b[2J\x1b[H${"\r\n".repeat(initial.rows)}`)
         ctx.write(`\x1b[?7h\x1b[0m\x1b[2J\x1b[3J\x1b[H${growSoft}\r\nHARD-a\r\nHARD-b\r\n`)
         const growSeedCpr = await ctx.queryCursorPosition()
         observed.growSeedCpr = growSeedCpr
@@ -9722,15 +9740,12 @@ const extensionDefinitions: ProbeDefinition[] = [
           return todoResult("No cursor-position reply after painting main-grow ref reflowed")
         }
         const growReflowed = await grab("control", "main-grow ref reflowed", growCells)
-        // A mux that keeps the last hard row anchored inserts one blank row above the rejoined line.
-        let growReflowedAnchored: ObservationFrame | undefined
-        if (mux) {
-          ctx.write(`\x1b[?7h\x1b[0m\x1b[2J\x1b[3J\x1b[H\r\n${growSoft}\r\nHARD-a\r\nHARD-b\r\n`)
-          if (!(await ctx.queryCursorPosition())) {
-            return todoResult("No cursor-position reply after painting main-grow ref reflowed one row lower")
-          }
-          growReflowedAnchored = await grab("control", "main-grow ref reflowed one row lower", growCells)
+        // A mux or an app that keeps the last hard row anchored shows one blank row above the rejoined line.
+        ctx.write(`\x1b[?7h\x1b[0m\x1b[2J\x1b[3J\x1b[H\r\n${growSoft}\r\nHARD-a\r\nHARD-b\r\n`)
+        if (!(await ctx.queryCursorPosition())) {
+          return todoResult("No cursor-position reply after painting main-grow ref reflowed one row lower")
         }
+        const growReflowedAnchored = await grab("control", "main-grow ref reflowed one row lower", growCells)
         ctx.write(`\x1b[?7h\x1b[0m\x1b[2J\x1b[3J\x1b[H${growRow1}\r\n${growRow2}\r\nHARD-a\r\nHARD-b\r\n`)
         if (!(await ctx.queryCursorPosition())) {
           return todoResult("No cursor-position reply after painting main-grow ref preserved")
@@ -9743,7 +9758,7 @@ const extensionDefinitions: ProbeDefinition[] = [
         const growClipped = await grab("control", "main-grow ref clipped", growCells)
         const growRefs = {
           reflowed: growReflowed,
-          ...(growReflowedAnchored && { "reflowed one row lower": growReflowedAnchored }),
+          "reflowed one row lower": growReflowedAnchored,
           preserved: growPreserved,
           clipped: growClipped,
         }

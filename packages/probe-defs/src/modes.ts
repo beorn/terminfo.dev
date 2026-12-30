@@ -3252,6 +3252,8 @@ const modeDefinitions: ProbeDefinition[] = [
   {
     ...probe("modes.alt-scroll-1007", libraryAltScroll1007, altScroll1007, "input_bytes"),
     termNeedsDisposable: true,
+    // Up to 21 wheel notches, about 1.6 s each on a hosted Mac.
+    wallMs: 60_000,
   },
 
   // ?1005 — UTF-8 mouse encoding (legacy)

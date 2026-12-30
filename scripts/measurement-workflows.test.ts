@@ -8,7 +8,7 @@
  */
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { basename, dirname, join } from "node:path"
+import { basename, dirname, join, matchesGlob } from "node:path"
 import { runInNewContext } from "node:vm"
 import { createHash } from "node:crypto"
 import { spawnSync, type SpawnSyncReturns } from "node:child_process"
@@ -1701,6 +1701,20 @@ childBoundary.spawn = (file, args, options) => {
   } finally {
     rmSync(directory, { recursive: true, force: true })
   }
+})
+
+test("a Mac run hands over its records and pictures, never the installer it downloaded", () => {
+  const workflow = parse(readFileSync(join(root, ".github/workflows/macos-measurement.yml"), "utf8"))
+  const steps = workflow.jobs["measure-macos"].steps as { uses?: string; with?: Record<string, string> }[]
+  const upload = steps.find((step) => step.uses?.startsWith("actions/upload-artifact@"))
+  const [folder, ...left] = upload!.with!.path!.replaceAll("${{ runner.temp }}", "/runner").trim().split("\n")
+  expect(folder).toBe("/runner/measurement-artifacts")
+  const stays = (name: string) => left.some((line) => matchesGlob(folder + "/" + name, line.slice(1)))
+  expect(left.every((line) => line.startsWith("!"))).toBe(true)
+  const installers = ["Warp.dmg", "cmux.dmg", "Ghostty.dmg", "WezTerm-macos-20240203-110809-5046fc22.zip"]
+  expect(installers.filter((name) => !stays(name))).toEqual([])
+  const records = ["run.json", "warp-installer.json", "editor-installer.json", "collector.log", "artifacts/a.png"]
+  expect(records.filter(stays)).toEqual([])
 })
 
 // Archive installation is irreversible within this job: changed downloaded bytes must never reach ditto.

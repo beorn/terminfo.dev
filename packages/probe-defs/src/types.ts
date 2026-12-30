@@ -2202,6 +2202,8 @@ export interface TermProbeSource {
    * installed, so a row never names another platform's mechanism (#31741 item 4).
    */
   inputMechanism?: string
+  /** Whether the machine has a font family installed; undefined when that could not be read. */
+  installedFont?: (family: string) => Promise<boolean | undefined>
   /** Read unsolicited stdin. `inject` runs after the stdin listener is attached. */
   readInput?: (pattern: RegExp, timeoutMs?: number, inject?: () => Promise<void>) => Promise<string[] | null>
   /** Like readInput, but returns the raw bytes. The listener is armed before inject runs. */

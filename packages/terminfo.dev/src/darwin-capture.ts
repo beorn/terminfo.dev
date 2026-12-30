@@ -339,15 +339,9 @@ export async function createDarwinCapture(
     expectedWindowId,
     windowSelection,
     windowTitleToken,
-    ownedHost,
     onRetained,
   }: {
     appPid: number
-    /**
-     * An owned Mac (codimac, 33587) whose console shows other people's apps: capture is window-only,
-     * so a refused window image never falls back to a region of the screen (@cto 730017b6).
-     */
-    ownedHost?: boolean
     /** The launch receipt window id this run owns, when the caller already resolved it. */
     expectedWindowId?: number
     /** PID-only routes that cannot prove one launch window require a unique visible owned window. */
@@ -503,7 +497,7 @@ export async function createDarwinCapture(
       }
       return attempt
     }
-    const fail = (summary: string, attempt: ScreencaptureAttempt, refused?: ScreencaptureAttempt): never => {
+    const fail = (summary: string, attempt: ScreencaptureAttempt): never => {
       const captureContext = {
         measuredAppPid: appPid,
         selectedWindow: { ...window, ...installed.observations },
@@ -511,10 +505,7 @@ export async function createDarwinCapture(
         ownedWindows: preCapture.ownedWindows,
       }
       const cause = attempt.cause
-      const error = new Error(
-        `${summary}: ${JSON.stringify({ captureContext, ...describe(attempt), ...(refused ? { refusedWindowCapture: describe(refused) } : {}) })}`,
-        { cause },
-      )
+      const error = new Error(`${summary}: ${JSON.stringify({ captureContext, ...describe(attempt) })}`, { cause })
       error.name = attempt.stdout === undefined ? "DarwinCaptureCommandFailed" : "DarwinCaptureOutputMissing"
       if (cause instanceof Error && "captureCommand" in cause) {
         Object.assign(error, { captureCommand: cause.captureCommand })
@@ -522,30 +513,17 @@ export async function createDarwinCapture(
       throw error
     }
     const imageStart = performance.now()
-    const first = await run(windowArgs)
-    // The window server refuses an image of a window it holds no backing store for (an Electron window
-    // under the macOS 26 VM compositor, 30390); its point bounds are still on screen, so capture those.
-    const refused =
-      first.bytes === undefined && first.stdout === undefined && first.stderr.toString().includes(WINDOW_IMAGE_REFUSAL)
-        ? first
-        : undefined
-    if (refused && ownedHost) {
-      fail(
-        "Darwin window server refused image of the selected window, and an owned host never captures a " +
-          "screen region instead: its bounds can include other apps' windows (@cto 730017b6)",
-        refused,
-      )
-    }
-    const { x, y, width, height } = window.bounds
-    const producing = refused ? await run(["-x", "-R", `${x},${y},${width},${height}`, "-t", "png"]) : first
+    const producing = await run(windowArgs)
+    // The window server can refuse the image of a window it holds no backing store for (an Electron window under the
+    // macOS 26 VM compositor, 30390). A piece of the screen in its place could show another window, on any Mac.
+    const refused = producing.stdout === undefined && producing.stderr.toString().includes(WINDOW_IMAGE_REFUSAL)
     const bytes =
       producing.bytes ??
       fail(
         refused
-          ? "Darwin window server refused image of the selected window and the region capture of its bounds failed"
+          ? "Darwin window server refused the image of the selected window, and no screen region is taken in its place"
           : "Darwin screenshot capture failed",
         producing,
-        refused,
       )
     const imageMs = Math.round(performance.now() - imageStart)
     const capturedAt = Date.now()
@@ -575,8 +553,7 @@ export async function createDarwinCapture(
       ownedWindows: preCapture.ownedWindows,
       measuredAppPid: appPid,
       scale: 1,
-      // Disjoint elapsed acquisition steps for this frame; image includes both attempts
-      // when the existing region fallback runs. Installation and conversion are separate.
+      // Disjoint elapsed acquisition steps for this frame. Installation and conversion are separate.
       censusMs,
       // Inner JXA includes imports, CG enumeration and projection; the outer residual also
       // contains process/transport/serialization work and is not an isolated startup measurement.
@@ -587,14 +564,6 @@ export async function createDarwinCapture(
       // The converter's wall time for this frame: extent query plus decode (#34549).
       convertMs,
       captureCommand: [producing.file, ...producing.args.slice(0, -1)],
-      ...(refused
-        ? {
-            refusedWindowCapture: {
-              captureCommand: [refused.file, ...refused.args.slice(0, -1)],
-              stderr: refused.stderr.toString(),
-            },
-          }
-        : {}),
     }
     const source = { bytes, format: "png" as const, width: decoded.width, height: decoded.height, capturedAt }
     return { source, png, decoded, trace }

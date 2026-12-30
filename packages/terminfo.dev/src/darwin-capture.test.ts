@@ -19,6 +19,7 @@ let photographed: string[] = []
 /** Runs while the picture is being taken, after every check that comes before it. */
 let duringPicture = () => {}
 let directory = ""
+let refusesImage = false
 
 const { finishCapture } = vi.hoisted(() => ({
   finishCapture: vi.fn(async ({ trace }: { trace: unknown }) => ({ trace })),
@@ -27,9 +28,19 @@ const { finishCapture } = vi.hoisted(() => ({
 vi.mock("./capture-core.ts", async (original) => ({
   ...(await original<typeof import("./capture-core.ts")>()),
   converterIdentity: async () => "fixture",
-  command: async (file: string, args: string[]) => {
+  command: async (
+    file: string,
+    args: string[],
+    _input: unknown,
+    _deadline: unknown,
+    stderr?: (out: Buffer) => void,
+  ) => {
     if (file.endsWith("screencapture")) {
       photographed.push(args[args.indexOf("-l") + 1]!)
+      if (refusesImage && args.includes("-l")) {
+        stderr?.(Buffer.from("could not create image from window"))
+        throw new Error("exit 1")
+      }
       writeFileSync(args.at(-1)!, "png")
       duringPicture()
       return Buffer.alloc(0)
@@ -46,6 +57,7 @@ vi.mock("./capture-core.ts", async (original) => ({
 }))
 
 beforeEach(() => {
+  refusesImage = false
   onScreen = own
   photographed = []
   duringPicture = () => {}
@@ -67,6 +79,13 @@ test("a picture after the run's own resize shows the new size, and the old one a
   onScreen = { ...onScreen, width: 560 }
   capture.ownResize({ width: 560, height: 425 })
   expect((await picture(capture)).result).toMatchObject({ trace: { window: { bounds: { width: 560 } } } })
+})
+
+test("a refused window picture stays a named failure, never a piece of the screen", async () => {
+  const capture = await install()
+  refusesImage = true
+  await expect(picture(capture)).rejects.toThrow("no screen region is taken in its place")
+  expect(photographed).toEqual(["791"])
 })
 
 test.each([

@@ -359,11 +359,21 @@ export async function readThroughSentinel<T>(input: {
    *
    * A change inside the compared cells is the text this read waits for (often one counter digit) and does not count.
    * Unseen are a lone character with nothing beside it, and a wiped character whose only neighbour is compared: this
-   * read is right then, a later one that compares the wiped cell may not be. The sentinel's own blended edge reaches
-   * CELL_EDGE_TOLERANCE_PX into the neighbour.
+   * read is right then, a later one that compares the wiped cell may not be. The sentinel's own edge reaches
+   * CELL_EDGE_TOLERANCE_PX into each neighbour, the one above and below too: Cursor draws its text one pixel higher
+   * after a resize (Mac run 52827137470), and the lower cell of the pair then stood in the cell beside the upper one.
    */
   const refuseIfTextWasCovered = (frame: CapturedFrame) => {
     const { a, b } = pair()
+    const paint = [a, b].map(cellRect)
+    const painted = (px: number, py: number) =>
+      paint.some(
+        ({ x, y, width, height }) =>
+          px >= x - CELL_EDGE_TOLERANCE_PX &&
+          px < x + width + CELL_EDGE_TOLERANCE_PX &&
+          py >= y - CELL_EDGE_TOLERANCE_PX &&
+          py < y + height + CELL_EDGE_TOLERANCE_PX,
+      )
     const covered = [a, b].filter((cell) => {
       const { x, y, width, height } = cellRect(cell)
       const outside = (col: number) =>
@@ -371,12 +381,13 @@ export async function readThroughSentinel<T>(input: {
         col <= grid.cols &&
         !input.regions.some((r) => cell.row >= r.top && cell.row <= r.bottom && col >= r.left && col <= r.right)
       const sides = [
-        ...(outside(cell.col - 1) ? [{ from: x - width, to: x - CELL_EDGE_TOLERANCE_PX }] : []),
-        ...(outside(cell.col + 1) ? [{ from: x + width + CELL_EDGE_TOLERANCE_PX, to: x + 2 * width }] : []),
+        ...(outside(cell.col - 1) ? [{ from: x - width, to: x }] : []),
+        ...(outside(cell.col + 1) ? [{ from: x + width, to: x + 2 * width }] : []),
       ]
       for (const { from, to } of sides) {
         for (let py = Math.round(y); py < Math.min(frame.height, Math.round(y + height)); py++) {
           for (let px = Math.round(from); px < Math.min(frame.width, Math.round(to)); px++) {
+            if (painted(px, py)) continue
             const at = (py * frame.width + px) * 4
             if ([0, 1, 2].some((channel) => before.rgba[at + channel] !== frame.rgba[at + channel])) return true
           }

@@ -17,6 +17,7 @@ function read(
   after: typeof TOO_EARLY | (typeof TOO_EARLY)[],
   regions: CaptureCells[],
   before: (typeof TOO_EARLY)[] = [TOO_EARLY],
+  reading = { x: 0, y: 0 },
 ) {
   const writes: string[] = []
   const afters = [after].flat()
@@ -32,7 +33,7 @@ function read(
     label: "charsets.utf8",
     sentinel: { form: "basic", rgb: [136, 23, 152] },
     regions,
-    reading: { x: 0, y: 0 },
+    reading,
     cell: { width: 8, height: 16 },
     deadline: Date.now() + 5_000,
   })
@@ -93,4 +94,10 @@ test("keeps the read whose sentinel lies on empty cells, although the earlier pi
   const { result, writes } = read(picture("sentinel-on-empty"), [TEXT_ROW])
   await expect(result).resolves.toMatchObject({ origin: { x: 0, y: 0 }, changedOutside: 174 })
   expect(writes[0]).toContain("\x1b[2;1H")
+})
+
+test("keeps the read after the text moved up a pixel, when only the pair's lower cell reaches beside the upper one", async () => {
+  // The reading says the text begins at y 1, the picture draws it at y 0: Cursor on a Mac after a resize.
+  const { result } = read(picture("sentinel-on-empty"), [TEXT_ROW], [TOO_EARLY], { x: 0, y: 1 })
+  await expect(result).resolves.toMatchObject({ origin: { x: 0, y: 0 } })
 })

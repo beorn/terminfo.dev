@@ -2154,7 +2154,7 @@ function runDarwinProcessCaptureFixture(ownerPid: number | undefined, processOwn
     mock.module("./packages/terminfo.dev/src/darwin-capture.ts", () => ({
       createDarwinCapture: async (_directory, options) => {
         appPids.push(options.appPid)
-        captureOptions.push({ expectedWindowId: options.expectedWindowId ?? null, ownedHost: options.ownedHost })
+        captureOptions.push({ expectedWindowId: options.expectedWindowId ?? null })
         const refuse = async () => { throw new Error("capture must retain the calibration refusal") }
         // Keys-only input names the window this install selected (#30723 rev 2), so the census is real here too.
         return {
@@ -2333,12 +2333,12 @@ describe("private finite daemon startup", () => {
   })
 
   // 33845: the owned iTerm2 arm pins the capture to the CG window its owner census proved new, as
-  // Terminal.app pins its asserted window, and stays window-only on the owned host.
+  // Terminal.app pins its asserted window.
   it("pins the owned iTerm2 capture to its asserted CG window on the owned host", () => {
     const { observed } = runDarwinProcessCaptureFixture(4242, { provider: "iterm2", windowId: 41 })
-    expect(observed).toMatchObject({ appPids: [4242], captureOptions: [{ expectedWindowId: 41, ownedHost: true }] })
+    expect(observed).toMatchObject({ appPids: [4242], captureOptions: [{ expectedWindowId: 41 }] })
     const other = runDarwinProcessCaptureFixture(4242, { provider: "kitty" })
-    expect(other.observed).toMatchObject({ captureOptions: [{ expectedWindowId: null, ownedHost: true }] })
+    expect(other.observed).toMatchObject({ captureOptions: [{ expectedWindowId: null }] })
   })
 
   it("refuses an owned-process capture by name when the verified owner reports no pid", () => {
@@ -3364,7 +3364,6 @@ describe("private finite daemon startup", () => {
           assert.equal(markerWritten, warpOwner, "Only verified Warp writes the title before capture installation")
           if (arm === "terminalApp") {
             assert.equal(options.expectedWindowId, 791, "Pixels must come from the asserted Terminal.app window")
-            assert.equal(options.ownedHost, true, "An owned Mac must retain window-only capture")
           }
           return {
             installCensus: {

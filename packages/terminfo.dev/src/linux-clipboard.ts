@@ -1267,7 +1267,7 @@ export const CLIPBOARD_ALLOW_ARGS: Readonly<Record<ClipboardApp, readonly string
 export const CLIPBOARD_READ_DEFAULTS: Readonly<
   Partial<
     Record<
-      ClipboardApp,
+      ClipboardApp | "warp",
       readonly { readonly posture: "ask" | "deny" | "absent"; readonly version: string; readonly source: string }[]
     >
   >
@@ -1317,6 +1317,18 @@ export const CLIPBOARD_READ_DEFAULTS: Readonly<
         "GetChecksum,GetIconTitle,GetSelection,GetWinTitle,SetSelection,SetXprop",
     },
   ],
+  // Warp says it in a banner over the text of the program that asked, and that banner covers the picture test's marks.
+  // The setting came with v0.2026.05.20.09.21: https://docs.warp.dev/changelog/2026/
+  warp: [
+    {
+      posture: "deny",
+      version: "v0.2026.12.09.08.19.stable_01",
+      source:
+        'Warp v0.2026.12.09.08.19.stable_01 shows a banner after the read: "A terminal program tried to read your ' +
+        'clipboard. This is disabled by default for security reasons, to protect against malicious software." Its ' +
+        'button is "Allow clipboard reads and writes"',
+    },
+  ],
   // #34932 (@cto scope ruling Nov 18), #38127: Linux WezTerm audited builds live in wezterm-linux-reviewed.ts.
   wezterm: [
     ...WEZTERM_LINUX_CLIPBOARD_READ_DEFAULTS,
@@ -1348,14 +1360,14 @@ export const CLIPBOARD_NO_READ_SETTING: Readonly<Partial<Record<ClipboardApp, st
  * not that none exists.
  */
 export function clipboardReadDefault(
-  app: ClipboardApp,
+  app: ClipboardApp | "warp",
   profile: "default" | "allow" | "deny-read",
   measuredVersion: string | undefined,
 ): {
   readDefault?: { readonly posture: "ask" | "deny" | "absent"; readonly source: string }
   readDefaultRefusal?: string
 } {
-  if (profile !== "default" && !(profile === "allow" && CLIPBOARD_NO_READ_SETTING[app] !== undefined)) return {}
+  if (profile !== "default" && !(profile === "allow" && app !== "warp" && CLIPBOARD_NO_READ_SETTING[app])) return {}
   const cited = CLIPBOARD_READ_DEFAULTS[app]
   if (!cited || cited.length === 0) return {}
   const own = cited.find((citation) => citation.version === measuredVersion)

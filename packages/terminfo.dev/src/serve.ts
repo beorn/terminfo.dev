@@ -2068,8 +2068,6 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
         expectedWindowId: terminal.expectedWindowId,
         windowSelection: terminal.captureWindowSelection ?? "unique",
         ...(windowTitleToken !== undefined && { windowTitleToken }),
-        // Only a hosted runner's disposable VM may fall back to a region capture.
-        ownedHost: kind !== "darwinHosted",
         // The title callback shares this exact owner. Hosted declaration refusals are checked by
         // OwnedTerminal before calling it, so those subjects never request a title census.
         onRetained,
