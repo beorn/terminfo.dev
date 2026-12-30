@@ -2560,6 +2560,7 @@ async function syncOutputRenderedHold(ctx: TermProbeSource, snapshot: DecrpmPs |
           ? `no measured width (calibrated text width ${String(raster?.textWidth)} px over cell width ${String(raster?.cellWidth)} px)`
           : undefined
   if (missing !== undefined || !capture || !sentinel || cols === undefined) {
+    if (snapshot === 4) return decrpmResult(snapshot, 2026)
     return open(`synchronized-output rendered hold unmeasured: this run offers ${missing}, so the hold cannot be read`)
   }
   const cell = { row: 1, col: cols }
@@ -2579,7 +2580,7 @@ async function syncOutputRenderedHold(ctx: TermProbeSource, snapshot: DecrpmPs |
     located: CaptureLocated | null
   }[] = []
   const evidence = { snapshot, cell, rgb: sentinel.rgb, form: sentinel.form, writes, reads }
-  const checkEarlyPaint = !ctx.mux && !ctx.insideMultiplexer && (snapshot === null || snapshot === 0 || snapshot === 4)
+  const checkEarlyPaint = !ctx.mux && !ctx.insideMultiplexer && (snapshot === null || snapshot === 0)
   type Read = { frame: ObservationFrame; requestedMs: number; returnedMs: number; located: CaptureLocated | null }
   type HoldMeasure =
     | { kind: "held"; held: Read; control: Read; controlAt: number; heldAt: number }
@@ -2701,6 +2702,13 @@ async function syncOutputRenderedHold(ctx: TermProbeSource, snapshot: DecrpmPs |
   const afterRestore = await queryDecrpm(ctx, 2026)
   const restored = await until("restored", false, restoredAt)
   const response = { ...evidence, afterRestore }
+  if (snapshot === 4) {
+    if (afterRestore !== snapshot) return open("The mode 2026 reply changed after reset", response)
+    if (measured.kind === "held") {
+      return open("The picture shows a hold but the terminal reports mode 2026 permanently reset", response)
+    }
+    return { ...decrpmResult(snapshot, 2026), response: JSON.stringify(response) }
+  }
   if (measured.kind === "unresolved") {
     return open(`synchronized-output rendered hold unresolved: ${measured.reason}`, response)
   }
@@ -2718,9 +2726,6 @@ async function syncOutputRenderedHold(ctx: TermProbeSource, snapshot: DecrpmPs |
     )
   }
   if (typeof restored === "string") return open(`synchronized-output restoration unproven: ${restored}`, response)
-  if (snapshot === 4 && measured.kind === "held") {
-    return open("The picture shows a hold but the terminal reports mode 2026 permanently reset", response)
-  }
   if (earlyPaintMs.length > 0) {
     if (
       earlyPaintMs.length !== 3 ||
@@ -3165,20 +3170,28 @@ async function scrollCadence(ctx: TermProbeSource, snapshot: DecrpmPs | null): P
   const raster = ctx.captureGeometry?.geometry
   const frames: ObservationFrame[] = []
   const samples: { label: string; ref: string; afterMs: number; y?: number }[] = []
-  let afterSet: DecrpmPs | null = null
+  let afterSet: DecrpmPs | null | undefined
+  let sawMotion = false
   const evidence = () => JSON.stringify({ snapshot, afterSet, samples })
-  const open = (reason: string): ProbeCallbackResult => ({
-    pass: false,
-    note: reason,
-    response: evidence(),
-    tests: [{ id: "criterion", status: "probe-todo", reason }],
-  })
+  // Late or missing pictures cannot invalidate a permanent refusal. Even a single
+  // intermediate position during a nine-line scroll, or a changed reply, contradicts it.
+  const unresolved = (reason: string): ProbeCallbackResult => {
+    if (snapshot === 4 && !sawMotion && (afterSet === undefined || afterSet === snapshot)) {
+      return { ...decrpmResult(snapshot, 4), response: evidence() }
+    }
+    return {
+      pass: false,
+      note: reason,
+      response: evidence(),
+      tests: [{ id: "criterion", status: "probe-todo", reason }],
+    }
+  }
   if (!capture || ctx.captureKind === "text-cells" || !sentinel || !raster || ctx.mux || ctx.insideMultiplexer) {
-    return open("Measuring scroll cadence needs calibrated pictures of the app's own window")
+    return unresolved("Measuring scroll cadence needs calibrated pictures of the app's own window")
   }
   const rows = raster.textHeight / raster.cellHeight
   if (!Number.isSafeInteger(rows) || rows < 10 || !(raster.cellHeight > 0))
-    return open("No room to follow nine lines of scrolling")
+    return unresolved("No room to follow nine lines of scrolling")
   const paint = `\x1b[2J\x1b[${rows};1H${CALIBRATION_SOLID_PAINT[sentinel.form]}\x1b[0m\r`
   let validTimes = true
   const shot = async (label: string, role: "control" | "target", sent?: number) => {
@@ -3205,10 +3218,10 @@ async function scrollCadence(ctx: TermProbeSource, snapshot: DecrpmPs | null): P
   try {
     ctx.write(`\x1b[?25l\x1b[0m${off}\x1b[2J`)
     if ((await shot("blank", "control")).frame.located !== null)
-      return open("The marker colour was already visible or could not be located")
+      return unresolved("The marker colour was already visible or could not be located")
     ctx.write(paint)
     const first = (await shot("marker at bottom", "control")).frame.located
-    if (!first || first.pixels <= 0) return open("The painted marker did not appear")
+    if (!first || first.pixels <= 0) return unresolved("The painted marker did not appear")
     const distance = (frame: ObservationFrame) => {
       const mark = frame.located
       if (
@@ -3227,7 +3240,7 @@ async function scrollCadence(ctx: TermProbeSource, snapshot: DecrpmPs | null): P
     ] as const) {
       ctx.write("\n".repeat(lines))
       if (distance((await shot(`paced control at ${expected} lines`, "control")).frame) !== expected) {
-        return open(`The paced control did not show the marker ${expected} lines up`)
+        return unresolved(`The paced control did not show the marker ${expected} lines up`)
       }
     }
     const motion: boolean[] = []
@@ -3238,7 +3251,7 @@ async function scrollCadence(ctx: TermProbeSource, snapshot: DecrpmPs | null): P
         if (trial === 1 && enabled) afterSet = await queryDecrpm(ctx, 4)
         ctx.write(paint)
         if (distance((await shot(`${label}: bottom`, "control")).frame) !== 0)
-          return open(`${label}: the marker did not return to the bottom`)
+          return unresolved(`${label}: the marker did not return to the bottom`)
         const sent = sourceNow(ctx)
         ctx.write("\n".repeat(9))
         let previous = 0
@@ -3246,15 +3259,17 @@ async function scrollCadence(ctx: TermProbeSource, snapshot: DecrpmPs | null): P
         for (;;) {
           const { frame, afterMs } = await shot(`${label}: scroll`, enabled ? "target" : "control", sent)
           const moved = distance(frame)
+          if (validTimes && moved > 0 && moved < 9) sawMotion = true
           if (!validTimes || !Number.isFinite(moved) || moved < previous || moved > 9 || afterMs > 2000) {
-            return open(`${label}: the marker or picture time was inconsistent`)
+            return unresolved(`${label}: the marker or picture time was inconsistent`)
           }
           if (moved === 9) {
             if (!intermediate && afterMs > 250)
-              return open(`${label}: the full jump was visible only after ${afterMs} ms`)
+              return unresolved(`${label}: the full jump was visible only after ${afterMs} ms`)
             break
           }
-          if (!enabled || moved === 0) return open(`${label}: the scroll did not show a clear jump or progression`)
+          if (!enabled || moved === 0)
+            return unresolved(`${label}: the scroll did not show a clear jump or progression`)
           intermediate = true
           previous = moved
         }
@@ -3262,11 +3277,11 @@ async function scrollCadence(ctx: TermProbeSource, snapshot: DecrpmPs | null): P
       }
     }
     const smooth = motion.every(Boolean)
-    if (smooth && (snapshot === 4 || afterSet === 4)) {
-      return open("The pictures show smooth scrolling but the terminal reports mode 4 permanently reset")
+    if (snapshot === 4 || afterSet === 4) {
+      return unresolved("The pictures or replies disagree with the permanently reset report for mode 4")
     }
     if (!smooth && (motion.some(Boolean) || [snapshot, afterSet].some((ps) => ps === 1 || ps === 2 || ps === 3))) {
-      return open("The pictures or mode reports disagree about smooth scrolling")
+      return unresolved("The pictures or mode reports disagree about smooth scrolling")
     }
     const note = smooth
       ? "Only with mode 4 on did all three scrolls show intermediate positions."
@@ -3355,16 +3370,11 @@ export function decrpmModeProbe(
     async term(ctx) {
       if (!verifySet) return decrpmResult(await queryDecrpm(ctx, modeNum), modeNum)
       const snapshot = await queryDecrpm(ctx, modeNum)
-      // A permanently reset reply denies the ability to enable the mode. Where there are
-      // pictures, check them too so that a contradiction can never become a verdict.
-      if (snapshot === 4 && (modeNum === 4 || modeNum === 2026)) {
-        const pictures = ctx.capture && ctx.captureKind !== "text-cells" && ctx.captureGeometry?.sentinel
-        if (!pictures || ctx.mux || ctx.insideMultiplexer || (modeNum === 2026 && !ctx.syncOutputRenderedHold)) {
-          return { ...decrpmResult(snapshot, modeNum), response: JSON.stringify({ snapshot }) }
-        }
-      }
       if (modeNum === 4) return scrollCadence(ctx, snapshot)
       if (modeNum === 2026) {
+        if (snapshot === 4 && (ctx.mux || ctx.insideMultiplexer || !ctx.syncOutputRenderedHold)) {
+          return { ...decrpmResult(snapshot, modeNum), response: JSON.stringify({ snapshot }) }
+        }
         if (snapshot === 2 && ctx.syncOutputFlushMs !== undefined) {
           return syncOutputHeldWindow(ctx, ctx.syncOutputFlushMs)
         }

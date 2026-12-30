@@ -9801,6 +9801,8 @@ describe("34961: the rendered hold runs on the collector's own probe source", ()
   it.each([
     [0, 100, "normal", "unsupported"],
     [4, 100, "normal", "unsupported"],
+    [4, 320, "normal", "unsupported"],
+    [4, 100, "changed reply", "probe-todo"],
     [0, 100, "silent", "unsupported"],
     [2, 100, "normal", "probe-todo"],
     [0, 101, "normal", "probe-todo"],
@@ -9819,13 +9821,13 @@ describe("34961: the rendered hold runs on the collector's own probe source", ()
       source.captureDuringSettle = true
       if (behavior === "silent") source.queryWithSentinel = async () => null
       if (behavior === "changed reply") {
-        source.queryWithSentinel = async (_, pattern) => pattern.exec(`\x1b[?2026;${targets === 0 ? 0 : 2}$y`)
+        source.queryWithSentinel = async (_, pattern) => pattern.exec(`\x1b[?2026;${targets === 0 ? ps : 2}$y`)
       }
       source.write = (text) => write(text.replace("\x1b[?2026h", ""))
       source.capture = async (request) => {
         const frame = await capture(request)
         const slow = behavior === "late control" && request.label.endsWith(" control") && targets === 2
-        const delay = request.role === "target" && ++targets === 3 ? last : slow ? 101 : 70
+        const delay = request.role === "target" && ++targets === (ps === 4 ? 1 : 3) ? last : slow ? 101 : 70
         const capturedAt = clock + (request.settleMs ?? 150) + delay
         clock = capturedAt + 130
         if (behavior === "changed baseline" && targets === 2 && request.label.endsWith(" cleared")) {
@@ -9835,7 +9837,8 @@ describe("34961: the rendered hold runs on the collector's own probe source", ()
       }
       const result = await definition().term!(source)
       expect(result.observation?.outcome ?? result.tests?.[0]?.status).toBe(expected)
-      if (ps !== 2) expect(targets).toBe(3)
+      if (ps === 4 && expected === "unsupported") expect(result.observation?.assertionType).toBe("query_reply")
+      if (ps === 0) expect(targets).toBe(3)
       expect(writes.at(-1)).toContain("\x1b[?2026l")
     },
   )

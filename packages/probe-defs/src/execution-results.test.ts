@@ -805,6 +805,10 @@ it.each([
   ["jump", 2, "probe-todo"],
   ["jump", 0, "unsupported"],
   ["jump", 4, "unsupported"],
+  ["late third", 4, "unsupported"],
+  ["missing marker", 4, "unsupported"],
+  ["mixed", 4, "probe-todo"],
+  ["changed reply", 4, "probe-todo"],
   ["jump", null, "unsupported"],
   ["jump at limit", 0, "unsupported"],
   ["mixed", 0, "probe-todo"],
@@ -814,6 +818,7 @@ it.each([
   ["late third", 0, "probe-todo"],
   ["no movement", 0, "probe-todo"],
   ["always smooth", 0, "probe-todo"],
+  ["always smooth", 4, "probe-todo"],
 ] as const)("measures DECSCLM scroll cadence (%s, report %s)", async (behavior, ps, expected) => {
   let clock = 0
   let smooth = false
@@ -828,13 +833,15 @@ it.each([
       source: "measured by complete raster calibration",
       sentinel: { form: "basic", rgb: [181, 0, 181] },
     },
-    queryWithSentinel: async (_, pattern) =>
-      ps === null ? null : pattern.exec(`\x1b[?4;${ps === 2 && smooth ? 1 : ps}$y`),
+    queryWithSentinel: async (_, pattern) => {
+      const reported = behavior === "changed reply" && smooth ? 0 : ps === 2 && smooth ? 1 : ps
+      return reported === null ? null : pattern.exec(`\x1b[?4;${reported}$y`)
+    },
     write: (text) => {
       if (text.includes("\x1b[?4h")) smooth = true
       if (text.includes("\x1b[?4l")) smooth = false
       if (text.includes("\x1b[2J")) row = -1
-      if (text.includes("\x1b[45m ")) row = 23
+      if (text.includes("\x1b[45m ") && behavior !== "missing marker") row = 23
       const lines = text.split("\n").length - 1
       if (lines === 9 && smooth) trials++
       if (behavior !== "no movement") remaining += lines
@@ -863,7 +870,8 @@ it.each([
   const callback = await modesProbes.find((item) => item.id === "modes.decsclm")!.term!(source as TermProbeSource)
   expect(callback.observation?.outcome ?? callback.tests?.[0]?.status).toBe(expected)
   if (behavior === "always smooth") expect(callback.note).toContain("trial 1, mode off")
-  if (expected !== "probe-todo") expect(trials).toBe(3)
+  if (expected !== "probe-todo" && ps !== 4) expect(trials).toBe(3)
+  if (expected === "unsupported" && ps === 4) expect(callback.observation?.assertionType).toBe("query_reply")
   expect(smooth).toBe(false)
 })
 
