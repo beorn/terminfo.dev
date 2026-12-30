@@ -169,6 +169,12 @@ A matching or mismatching DECRQSS reply stays in the record. Without a deciding
 screenshot from that run, the result stays at `probe-todo`. Libraries use the two
 foreground cell samples.
 
+For app and mux SGR pictures, brighter ink can demonstrate bold when the strokes
+and background stay the same and contrast increases. For inverse, the more frequent colour wins a
+tie in distance from the background. A regular underline with three pixels of ink
+and one of space counts as dashed only when a dotted sample in that capture
+shows shorter marks. [SGR picture readers](src/sgr-attribute-pixels.ts)
+
 Library SGR decisions describe the measured cells. See the
 [contributor guide](../../docs/contribute.md#what-a-probe-can-establish) for the boundary
 between cell state and rendered pixels.
@@ -217,6 +223,12 @@ commands, or redrawn the screen. The recorded observations remain with the resul
 A positive query reply attributed to the terminal can decide the result. The hold
 exempts `conhost`'s own measurements and the backend-only `reset.method`, which is
 Untestable in apps and muxes on every OS.
+
+Classic conhost title tests read the visible caption of the captured console
+window. The reader checks the console handle and window owner before and
+after each read. It compares the first caption with the internal console
+title for diagnostics. The visible caption decides the title checks.
+An icon name needs separate evidence.
 
 For the App colour reset route, only an unchanged measured setup qualifies for the
 **Untestable (no setup)** declaration. The callback retains the attempted set and its

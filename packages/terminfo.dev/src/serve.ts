@@ -2003,6 +2003,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
         terminal.viewportKeys ? String(darwinCapture.installCensus.window.id) : undefined,
       )
     }
+    let consoleWindow: Awaited<ReturnType<typeof createWindowsCapture>>["consoleWindow"]
     const installWindowsCapture = async (terminal: OwnedTerminal) => {
       if (!captureDirectory) {
         captureInstallationRefusal = `Verified ${kind} screenshot capture requires TERMINFO_CAPTURE_DIRECTORY to retain its evidence`
@@ -2018,6 +2019,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
         },
         onRetained,
       })
+      consoleWindow = windowsCapture.consoleWindow
       installPixelCapture(windowsCapture, undefined, undefined, windowsCapture.windowId)
     }
     if (captureDirectory && process.platform === "linux") {
@@ -2182,7 +2184,16 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
           captureRunId,
           out,
           expectedLaunchRunId: process.env.TERMINFO_RUN_ID ?? "",
-          windowsHosted: { receiptPath: hostedReceipt },
+          windowsHosted: {
+            receiptPath: hostedReceipt,
+            ...(captureDirectory &&
+              terminal.name === "conhost" && {
+                async readConsoleCaption() {
+                  if (!consoleWindow) throw new Error("Windows title read has no owned console window")
+                  return consoleWindow.readTitle()
+                },
+              }),
+          },
         })
         assertHostedIdentity(terminal.name, ownedTerminal, "Windows")
         if (["alacritty", "conhost", "windows-terminal"].includes(ownedTerminal.hostedAppId ?? "")) {
