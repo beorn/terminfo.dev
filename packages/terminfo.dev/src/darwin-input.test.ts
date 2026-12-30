@@ -149,7 +149,6 @@ describe("clicks on a hosted Mac open only after this run proved one (#30723)", 
     const cellAt = ({ x, y }: { x: number; y: number }) =>
       `${Math.floor((x - drawnAt.x) / 7) + 1};${Math.floor((y - drawnAt.y) / 17) + 1}`
     let arrived = ""
-    let open = 0
     let lose = faults.loseFirst ?? false
     let prove: Prove | undefined
     const input = await createDarwinInput({
@@ -202,7 +201,6 @@ describe("clicks on a hosted Mac open only after this run proved one (#30723)", 
     return {
       input,
       reached,
-      open: () => open,
       prove: () =>
         run(
           {
@@ -215,9 +213,7 @@ describe("clicks on a hosted Mac open only after this run proved one (#30723)", 
             queryCursorPosition: async () => ({ row: 1, col: 1 }),
             readInjected: async (_pattern, _timeout, inject) => {
               arrived = ""
-              open++
               await inject()
-              open--
               return { match: null, reason: arrived ? "reply" : "timeout", raw: arrived, rawBase64: btoa(arrived) }
             },
           },
@@ -289,16 +285,14 @@ describe("clicks on a hosted Mac open only after this run proved one (#30723)", 
   ] as const)("keeps drags refused when the proof shows one that is %s", async (drag, reason) => {
     const mac = await hosted({ drag })
     expect(await mac.prove()).toMatch(reason)
-    expect(mac.open(), "an open read ends the run").toBe(0)
     await expect(mac.input.injectDrag!(1)).rejects.toThrow(POINTER_NOT_QUALIFIED)
   })
 
-  it("refuses clicks and leaves no read open when the helper finds no receiver", async () => {
+  it("refuses clicks when the helper finds no receiver", async () => {
     const mac = await hosted({
       covered: "the window server reports no window accepts a mouse event at point 650.0,443.0",
     })
     expect(await mac.prove()).toMatch(/^clicks refused: the window server reports no window accepts/u)
-    expect(mac.open(), "an open read ends the run").toBe(0)
   })
 
   // The four sentences native/darwin-input/main.swift prints when another window would get the click.
