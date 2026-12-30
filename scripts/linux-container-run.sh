@@ -1160,7 +1160,10 @@ if [[ "${1:-}" == "--inside" ]]; then
       target_xtversion_mode=record
       ;;
     alacritty)
-      target_launch_args=(--option 'font.normal.family="JetBrains Mono"')
+      # Alacritty's log names each OSC its parser has no handler for, and app-semantic-state.ts reads those lines
+      # from daemon.log. They are Debug lines of the parser's crate, so the launch asks for both (#34529).
+      target_launch_args=(-vv --option 'font.normal.family="JetBrains Mono"')
+      export ALACRITTY_EXTRA_LOG_TARGETS=vte
       target_command_lead=(-e)
       # Measured 2026-10-07: alacritty resolves the run user from USER/HOME/SHELL before its passwd
       # fallback, and refuses with `pw not found` only when that lookup fails. No passwd entry for

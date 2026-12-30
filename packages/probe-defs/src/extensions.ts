@@ -2919,6 +2919,14 @@ async function wholeWindowOscAppCapture(
       for (let more = 1; shot.pixelsDigest !== baseline && more < 5; more += 1) shot = await shoot(`${label} ${more}`)
       return shot
     }
+    // The other way round: Kitty 0.51.1 on Linux had not drawn its progress yet when the only picture was taken 0.2 s
+    // after the command (run 94e94517), and six other runs saw it. Five pictures at most look for the change.
+    const untilChanged = async (label: string) => {
+      let shot = await shoot(label, "target")
+      for (let more = 1; shot.pixelsDigest === baseline && more < 5; more += 1)
+        shot = await shoot(`${label} ${more}`, "target")
+      return shot
+    }
     // The ordinary Linux settle alone exceeds a 50 ms flash. Test the same
     // short read on a visible write before trusting a flat first sample.
     const paintStart = early ? sourceNow(ctx) : undefined
@@ -2952,7 +2960,10 @@ async function wholeWindowOscAppCapture(
     for (const offset of kind === "flash" ? [0, 250, 500, 750, 1000, 1250, 1500, 1750, FLASH_SAMPLE_MS] : [0]) {
       const wait = start + offset - sourceNow(ctx)
       if (wait > 0) await kittyWait(wait)
-      targets.push(await shoot(`effect sample +${offset}ms`, "target", compare, early && offset === 0))
+      const label = `effect sample +${offset}ms`
+      targets.push(
+        kind === "progress" ? await untilChanged(label) : await shoot(label, "target", compare, early && offset === 0),
+      )
     }
     if (tolerance !== undefined) {
       const firstCapturedAt = targets[0]?.frame.capturedAt
@@ -3037,7 +3048,7 @@ async function wholeWindowOscAppCapture(
         const sample = await captureStabilityPair(
           id,
           "screenshot",
-          () => shoot(`${phase} first`, "target"),
+          () => untilChanged(`${phase} first`),
           () => shoot(`${phase} second`, "target"),
         )
         ctx.write(clear)
