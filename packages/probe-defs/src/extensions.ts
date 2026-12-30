@@ -2749,12 +2749,19 @@ async function wholeWindowOscAppCapture(
   if (!ctx.capture || ctx.captureKind === "text-cells" || ctx.rows < 3 || ctx.cols < 3) return fallback
   const capture = ctx.capture
   const frames: ObservationFrame[] = []
+  const early = kind === "flash" && ctx.captureDuringSettle && !ctx.mux && !ctx.insideMultiplexer
   const shoot = async (
     label: string,
     role: "control" | "target" = "control",
     windowComparison?: CaptureRequest["windowComparison"],
+    immediate = false,
   ) => {
-    const frame = await capture({ role, label: `${id}: ${label}`, ...(windowComparison && { windowComparison }) })
+    const frame = await capture({
+      role,
+      label: `${id}: ${label}`,
+      ...(windowComparison && { windowComparison }),
+      ...(immediate && { settleMs: 0 }),
+    })
     const digest = frameDigests(frame).whole
     if (frame.kind === "text-cells" || !digest) {
       throw new Error(`${id}: whole-window pixel capture returned no pixel digest`)
@@ -2802,8 +2809,12 @@ async function wholeWindowOscAppCapture(
       for (let more = 1; shot.pixelsDigest !== baseline && more < 5; more += 1) shot = await shoot(`${label} ${more}`)
       return shot
     }
+    // The ordinary Linux settle alone exceeds a 50 ms flash. Test the same
+    // short read on a visible write before trusting a flat first sample.
+    const paintStart = early ? sourceNow(ctx) : undefined
     ctx.write("\x1b[2;2HX")
-    const painted = await shoot("plain paint sensitivity")
+    const painted = await shoot("plain paint sensitivity", "control", undefined, early)
+    const paintMs = paintStart === undefined ? undefined : painted.frame.capturedAt - paintStart
     ctx.write("\x1b[2;2H \x1b[H")
     const restored = await shoot("plain paint restored")
     // A top-level unknown OSC for both kinds (34624, @cto 34624-cmux-ruling-1024): OSC 9;99999 is a text notification,
@@ -2831,12 +2842,12 @@ async function wholeWindowOscAppCapture(
     for (const offset of kind === "flash" ? [0, 250, 500, 750, 1000, 1250, 1500, 1750, FLASH_SAMPLE_MS] : [0]) {
       const wait = start + offset - sourceNow(ctx)
       if (wait > 0) await kittyWait(wait)
-      targets.push(await shoot(`effect sample +${offset}ms`, "target", compare))
+      targets.push(await shoot(`effect sample +${offset}ms`, "target", compare, early && offset === 0))
     }
     if (tolerance !== undefined) {
       const firstCapturedAt = targets[0]?.frame.capturedAt
       const firstSampleMs = firstCapturedAt === undefined ? null : firstCapturedAt - start
-      const measurements = { ...state(), tolerance, firstSampleMs }
+      const measurements = { ...state(), tolerance, firstSampleMs, paintMs }
       const slowCapture = `OSC 555 capture too slow to observe a ${FLASH_FIRST_FRAME_DEADLINE_MS} ms flash`
       const samples = targets
         .map(({ frame }) => ({
@@ -2870,6 +2881,9 @@ async function wholeWindowOscAppCapture(
         )
       }
       const supported = firstChange >= 0
+      if (!supported && paintMs !== undefined && !(paintMs >= 0 && paintMs <= FLASH_FIRST_FRAME_DEADLINE_MS)) {
+        return flashTodo("OSC 555 plain paint was not witnessed within 50 ms", evidence)
+      }
       if (!supported && firstSample.ms > FLASH_FIRST_FRAME_DEADLINE_MS) {
         return flashTodo(slowCapture, evidence)
       }

@@ -1,4 +1,12 @@
-import type { AssertionType, ProbeDefinition, ProbeCallbackResult, LibProbeSource } from "./types.ts"
+import type {
+  AssertionType,
+  ProbeDefinition,
+  ProbeCallbackResult,
+  LibProbeSource,
+  ObservationFrame,
+  TermProbeSource,
+} from "./types.ts"
+import { beginCaptureLifecycle, endCaptureLifecycle } from "./region-readback.ts"
 import {
   activeScreenRow,
   isBlank,
@@ -337,6 +345,98 @@ type DeclaredWidthSample = {
 /** Why an app's flag row is not graded (#38772, @cpo/term 448f3c70). */
 const FLAGS_NEED_SCREENSHOT =
   "Flag drawing needs a screenshot route: a cursor advance of two cannot tell one flag from two narrow letters"
+
+/** Two flags share their first scalar. Separate letters keep the same first cell
+ * when the second is overwritten. One double-width drawing clears both cells.
+ * Compare both halves in the same frame so a missing glyph cannot pass by width. */
+async function flagDrawing(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
+  const capture = ctx.capture
+  const geometry = ctx.captureGeometry?.geometry
+  if (!capture || !geometry || ctx.captureKind === "text-cells") return notTestedResult(FLAGS_NEED_SCREENSHOT, {})
+  const refusal = tooSmall(ctx, 4, 10) ?? (await utf8DecodingRefusal(ctx, "text.wide.emoji-flags"))
+  if (refusal) return refusal
+  const frames: ObservationFrame[] = []
+  const cells = { top: 2, left: 3, bottom: 2, right: 3 }
+  const controlCells = { ...cells, left: 4, right: 4 }
+  const shot = async (label: string, role: ObservationFrame["role"]) => {
+    const frame = await capture({ label, role, cells, controlCells, pixelGeometry: geometry })
+    frames.push(frame)
+    return { left: frame.regionDigest, right: frame.controlRegionDigest, ref: frame.ref }
+  }
+  const home = "\x1b[2;3H"
+  const draw = async (label: string, text: string, role: ObservationFrame["role"]) => {
+    ctx.write(home + "    " + home + text)
+    const cursor = await ctx.queryCursorPosition()
+    const before = await shot(label, role)
+    ctx.write("\x1b[2;4H ")
+    const after = await shot(label + ", column two overwritten", role)
+    return { cursor, before, after }
+  }
+  beginCaptureLifecycle(ctx)
+  try {
+    ctx.write(home + "    ")
+    const blank = await shot("Empty pair", "control")
+    const letters = await draw("Two letters", "AB", "control")
+    const wide = await draw("Wide character", "中", "control")
+    const us = await draw("US flag", "\u{1F1FA}\u{1F1F8}", "target")
+    const ua = await draw("UA flag", "\u{1F1FA}\u{1F1E6}", "target")
+    const evidence = { blank, letters, wide, us, ua }
+    const open = (reason: string) => notTestedResult(reason, evidence)
+    const origin = frames[0]?.regionRectangle
+    const sameCell = (rect: ObservationFrame["regionRectangle"], offset: number) =>
+      origin &&
+      rect &&
+      rect.y === origin.y &&
+      rect.x === origin.x + offset &&
+      rect.width === geometry.cellWidth &&
+      rect.height === geometry.cellHeight
+    if (
+      !frames.every(
+        (f) =>
+          f.regionDigest &&
+          f.controlRegionDigest &&
+          sameCell(f.regionRectangle, 0) &&
+          sameCell(f.controlRegionRectangle, geometry.cellWidth),
+      )
+    )
+      return open("The flag comparison needs the same two measured cell rectangles throughout")
+    const visiblePair = (pair: typeof letters) =>
+      pair.cursor?.row === 2 &&
+      pair.cursor.col === 5 &&
+      pair.before.left !== blank.left &&
+      pair.before.right !== blank.right
+    const cleared = (pair: typeof letters) => pair.after.left === blank.left && pair.after.right === blank.right
+    const split = (pair: typeof letters) => pair.after.left === pair.before.left && pair.after.right === blank.right
+    if (!visiblePair(letters) || !split(letters) || !visiblePair(wide) || !cleared(wide))
+      return open("Overwriting the second column did not distinguish two letters from a wide character")
+    if (!visiblePair(us) || !visiblePair(ua) || us.before.right === ua.before.right)
+      return open("Two distinct flag drawings spanning two columns were not visible")
+    const joined = cleared(us) && cleared(ua) && us.before.left !== ua.before.left
+    const separate = split(us) && split(ua) && us.before.left === ua.before.left
+    if (!joined && !separate) return open("The two flag drawings did not agree on a single or split character")
+    const response = JSON.stringify(evidence)
+    return {
+      pass: joined,
+      response,
+      observation: {
+        outcome: joined ? "supported" : "unsupported",
+        assertionType: "screenshot",
+        frames,
+        screenshotRef: us.before.ref,
+      },
+      assertions: [
+        {
+          assertionType: "screenshot",
+          kind: joined ? "positive" : "negative",
+          expected: "Each flag is a single drawing across two columns. Overwriting its second column clears both.",
+          observed: response,
+        },
+      ],
+    }
+  } finally {
+    endCaptureLifecycle(ctx)
+  }
+}
 
 /** Why a sample whose base is already wide alone proves nothing about the selector after it. */
 const WIDE_BASE_REASON =
@@ -1610,9 +1710,10 @@ export const textProbes: ProbeDefinition[] = [
     ...probe(
       "text.wide.emoji-flags",
       (ctx) => emojiWidthResult(ctx, { sample: "\u{1F1FA}\u{1F1F8}", maxColumns: 4, oneCell: true }),
-      // #44175: the App needs an image comparison to certify one flag glyph.
-      () => Promise.resolve(notTestedResult(FLAGS_NEED_SCREENSHOT, {})),
+      flagDrawing,
+      "screenshot",
     ),
+    termNeedsGeometry: true,
   },
 
   {

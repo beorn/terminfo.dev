@@ -214,6 +214,7 @@ async function blinkCapture(ctx: TermProbeSource, fixture: SgrCaptureFixture): P
   const plainCells = { top: 1, left: col, bottom: 1, right: col + sample.length - 1 }
   const paintCells = { top: 2, left: col, bottom: 2, right: col + sample.length - 1 }
   const geometry = ctx.captureGeometry?.geometry
+  const scheduled = ctx.captureDuringSettle && !ctx.mux && !ctx.insideMultiplexer
   const shoot = (
     role: "control" | "target",
     label: string,
@@ -227,6 +228,9 @@ async function blinkCapture(ctx: TermProbeSource, fixture: SgrCaptureFixture): P
             role,
             label,
             cells,
+            // Only the timed pair has its own schedule. Static text and the separate
+            // repaint control keep their normal settle. Grade the actual frame times.
+            ...(scheduled && role === "target" && controlCells && { settleMs: 0 }),
             ...(controlCells ? { controlCells } : {}),
             ...(keepClear !== undefined && keepClear.length > 0 ? { keepClear } : {}),
             pixelGeometry: geometry,
