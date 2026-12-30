@@ -334,18 +334,33 @@ export const unicodeProbes: ProbeDefinition[] = [
         }
         try {
           ctx.write("\x1b[3g\x1b[1;9H\x1bH\x1b[1;1H\x1b[2K")
-          ctx.write("A\tB")
+          ctx.write("A")
+          const letter = await ctx.queryCursorPosition()
+          if (!letter) {
+            return replyFailure(
+              "no parsable cursor position reply; the public projection returned null and retained no bytes",
+            )
+          }
+          ctx.write("\tB")
           const pos = await ctx.queryCursorPosition()
           if (!pos) {
             return replyFailure(
               "no parsable cursor position reply; the public projection returned null and retained no bytes",
             )
           }
+          const measured = { letter, pos }
+          // The control: "A" alone ends at 1;2 and "B" moves on from there, whatever the tab does. Positions that don't
+          // fit the two letters answer something else, so they decide nothing about the tab (#34529).
+          if (letter.row !== 1 || letter.col !== 2 || pos.row !== 1 || pos.col <= letter.col) {
+            return notTestedResult("The cursor positions around the tab do not fit the two letters written", measured)
+          }
           const pass = pos.col === 10
           return {
             pass,
             response: JSON.stringify(pos),
-            note: pass ? undefined : `cursor at col ${pos.col}, expected 10 (A + tab to 9 + B)`,
+            note: pass
+              ? undefined
+              : `cursor at col ${pos.col}, expected 10 (A + tab to 9 + B); A alone ended at col ${letter.col}`,
             observation: { outcome: pass ? "supported" : "unsupported", assertionType: "query_reply" },
             assertions: [
               {

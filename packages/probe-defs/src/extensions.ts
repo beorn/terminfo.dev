@@ -4661,14 +4661,11 @@ async function osc720ScrollUpApp(ctx: TermProbeSource): Promise<ProbeCallbackRes
     return notTestedResult(OSC720_SCREEN_OPEN, { reading })
   }
   if (ctx.mux === "tmux") return osc720ScrollUpTmux(ctx)
-  // The subject app itself has no permitted read of its pane (#31741, @cto 20b9ffed): the wheel arm
-  // below reads the viewport it moved, and this app cannot report where that viewport went.
-  // An applicable viewport route (34313) is our missing held-frame reader, not the app's absence: TODO first.
+  // An applicable viewport route (34313) is our missing held-frame reader: TODO first.
   const heldReader = heldViewportReader(ctx)
   if (heldReader) return heldOsc720(ctx, heldReader)
   const heldTodo = heldViewportReadTodo(ctx)
   if (heldTodo) return heldTodo
-  if (ctx.scrollbackUnavailable) return declaredUntestableResult(ctx.scrollbackUnavailable, {})
 
   const capture = ctx.capture
   const input = ctx.input

@@ -56,7 +56,7 @@ import { DECIDED_ON } from "../../../probe-defs/src/deciding-calls.ts"
 import { parseRun, parseSuiteManifest, decodeCollectorDraft } from "@terminfo/run-parser"
 import * as terminalOwnership from "../owned-terminal.ts"
 import { verifyTerminalIdentity } from "../identity-guard.ts"
-import { measureUtf8Decoding, withTTYOperation, writeTTY } from "../tty.ts"
+import { ANSWER_STILL_OWED, measureUtf8Decoding, withTTYOperation, writeTTY } from "../tty.ts"
 import {
   captureAdapterEligible,
   createTermProbeSource,
@@ -1641,26 +1641,33 @@ function answerPosition(sequence: string | Uint8Array) {
   if (Buffer.from(sequence).toString("utf8") === "\x1b[6n") process.stdin.emit("data", Buffer.from("\x1b[1;1R"))
 }
 
+/** The status question the reader sends behind an unanswered one (#34529). Every measured app answers it. */
+function answerStatus(sequence: string | Uint8Array) {
+  if (Buffer.from(sequence).toString("utf8") === "\x1b[5n") process.stdin.emit("data", Buffer.from("\x1b[0n"))
+}
+
+// @failure Alacritty's four history rows read Untestable from a fixed sentence that nobody had reviewed (#34529).
 it.each([
-  ["com.microsoft.VSCode", "1.147.0", "probe-todo"],
-  ["cursor", "3.32.4", "probe-todo"],
-  ["cursor", "3.32.3", "untestable"],
-] as const)("grades the missing OSC 720 observer for %s %s as %s", async (id, version, status) => {
+  ["linux", () => terminalOwnership.linuxScrollbackArm({}, undefined, "alacritty")],
+  ["macos", () => terminalOwnership.hostedDarwinAppFromExecutablePath("/fixture/Alacritty")],
+] as const)("leaves the history rows open for an app without a pane read on %s", async (os, arm) => {
   verifiedBatchFixture()
-  const osc720 = "extensions.osc720-scroll-up"
-  const otherRows = ["scrollback.accumulate", "scrollback.total-lines", "erase.screen.scrollback"]
-  const reason = "no pane read on this app"
+  const ids = [
+    "extensions.osc720-scroll-up",
+    "scrollback.accumulate",
+    "scrollback.total-lines",
+    "erase.screen.scrollback",
+  ]
   const batch = await runProbeBatch({
-    ids: [osc720, ...otherRows],
-    subject: { kind: "term", id, os: "macos", version },
-    ownedTerminal: { ...geometryOwner(measured(24, 80)), scrollbackUnavailable: reason },
+    ids,
+    subject: { kind: "term", id: "alacritty", os, version: "0.17.0" },
+    ownedTerminal: { ...geometryOwner(measured(24, 80)), ...arm() },
   })
-  expect(batch.results.find((row) => row.featureId === osc720)).toMatchObject({ status })
-  expect(JSON.parse(batch.rawReplies[osc720]!)).toMatchObject({ writes: [], queries: [], events: [] })
-  expect(batch.observations).toEqual([])
-  for (const featureId of otherRows) {
-    expect(batch.results.find((row) => row.featureId === featureId)).toMatchObject({ status: "untestable", reason })
+  for (const id of ids) {
+    const row = batch.results.find(({ featureId }) => featureId === id)
+    expect(row, id).toMatchObject({ status: "probe-todo", reason: "no pane read on this app" })
   }
+  expect(batch.observations).toEqual([])
 })
 
 it.each(["Cursor", "Code"])("leaves hosted macOS editor scrollback To do without a viewport reader for %s", async (executable) => {
@@ -1695,7 +1702,7 @@ it("carries the owner's viewport route into every history row ahead of the decla
   const batch = await runProbeBatch({
     ids,
     subject: { kind: "term", id: "alacritty", os: "darwin" },
-    ownedTerminal: { ...geometryOwner(measured(24, 80)), scrollbackUnavailable: "no pane read on this app" },
+    ownedTerminal: { ...geometryOwner(measured(24, 80)), scrollbackProbeTodo: "no pane read on this app" },
     viewportScroll: { route: "hosted alacritty 0.17.0 fixture route", press: async (step) => void pressed.push(step) },
   })
   const rows = batch.results.filter((result) => ids.includes(result.featureId))
@@ -1855,7 +1862,7 @@ it("lets the geometry refusal win over the no-pane-read declaration when geometr
   const batch = await runProbeBatch({
     ids: ["extensions.osc720-scroll-up"],
     subject: { kind: "term", id: "cursor", os: "darwin" },
-    ownedTerminal: { ...geometryOwner(noGeometry), scrollbackUnavailable: "no pane read on this app" },
+    ownedTerminal: { ...geometryOwner(noGeometry), scrollbackProbeTodo: "no pane read on this app" },
   })
   const row = batch.results.find((result) => result.featureId === "extensions.osc720-scroll-up")
   expect(row?.status).toBe("probe-todo")
@@ -1999,9 +2006,9 @@ describe("the position question before a press", () => {
     let mute = false
     const presses: string[] = []
     process.stdout.write = ((chunk: string | Uint8Array) => {
-      if (Buffer.from(chunk).toString("utf8") === "\x1b[6n" && !mute) {
-        process.stdin.emit("data", Buffer.from("\x1b[1;1R"))
-      }
+      const text = Buffer.from(chunk).toString("utf8")
+      if (!mute && text === "\x1b[6n") process.stdin.emit("data", Buffer.from("\x1b[1;1R"))
+      if (!mute && text === "\x1b[5n") process.stdin.emit("data", Buffer.from("\x1b[0n"))
       return true
     }) as typeof process.stdout.write
     const input = {
@@ -4471,6 +4478,7 @@ it("grades cursor.shape and cursor.reverse-wrap when each declares its measured-
       const reply = replies.shift()
       if (reply) process.stdin.emit("data", Buffer.from(reply))
     }
+    answerStatus(text)
     return true
   }) as typeof process.stdout.write
   const geometry = { cellWidth: 8, cellHeight: 16, textWidth: 640, textHeight: 384 }
@@ -6340,6 +6348,7 @@ it("retains SGR capture source shape and pixel-geometry refusal for strict offli
     if (value.includes("\x1bP$qm")) {
       process.stdin.emit("data", Buffer.from(`\x1bP1$r${sgrState}m\x1b\\\x1b[?1;2c`))
     }
+    answerStatus(value)
     return true
   }) as typeof process.stdout.write
   const capture = vi.fn(async () => {
@@ -8246,6 +8255,7 @@ it.each([25, 7].flatMap((missing) => ["reply", "malformed", "timeout"].map((diag
       const index = plain.indexOf(text)
       if (index >= 0 && raw[index]) process.stdin.emit("data", Buffer.from(raw[index]!))
       if (text === "\x1b[c") process.stdin.emit("data", Buffer.from(da1))
+      answerStatus(text)
       return true
     }) as typeof process.stdout.write)
     const capture = vi.fn(async () => {
@@ -8270,12 +8280,18 @@ it.each([25, 7].flatMap((missing) => ["reply", "malformed", "timeout"].map((diag
         queries: [
           { sequence: "\x1b[?25$p\x1b[c" },
           { sequence: "\x1b[?7$p\x1b[c" },
-          ...plain.map((sequence, index) => ({
-            sequence,
-            raw: raw[index],
-            rawBase64: Buffer.from(raw[index]!).toString("base64"),
-            reason: diagnostic === "reply" ? "reply" : "timeout",
-          })),
+          ...plain.flatMap((sequence, index) => [
+            // The first question got no usable answer, so the status question goes out before the second.
+            ...(index === 1 && diagnostic !== "reply"
+              ? [{ sequence: "\x1b[5n", raw: "\x1b[0n", reason: "reply" }]
+              : []),
+            {
+              sequence,
+              raw: raw[index],
+              rawBase64: Buffer.from(raw[index]!).toString("base64"),
+              reason: diagnostic === "reply" ? "reply" : "timeout",
+            },
+          ]),
         ],
       })
       if (diagnostic !== "reply") {
@@ -8614,6 +8630,7 @@ it.each([
     if ((id === "cursor.shape" || id === "modes.alt-screen.exit") && bytes === "\x1b[6n") {
       process.stdin.emit("data", Buffer.from(cursorReply))
     }
+    answerStatus(bytes)
     if (/^\x1b\[\d+;\d+H.$/.test(bytes)) witness = bytes.slice(-1)
     return true
   }) as typeof process.stdout.write
@@ -10477,5 +10494,95 @@ describe("OSC 8 app link read", () => {
     const none = await arm(source([null, null, null, null, null, null]))
     expect(none.notTested?.noObservable).toBe(NO_SAME_PATH_CONTROL)
     expect((await arm(source())).tests?.[0]?.status).toBe("probe-todo")
+  })
+})
+
+// @failure A question that ran out of time left its answer owed, and the next row read that late answer as its own:
+//   unicode.tab-stops read Unsupported because the wide-character row before it had stalled (#34529).
+// @level l1
+// @consumer runProbeBatch -> the owed answer in tty.ts -> the next row's grade
+describe("a row after an answer that came too late", () => {
+  const WIDE = "unicode.wrap-boundary"
+  const TABS = "unicode.tab-stops"
+  /** What the two rows ask in turn: the edge, the wrapped letters, the wide character; the letter, the tab. */
+  const POSITIONS = ["\x1b[1;80R", "\x1b[2;2R", "\x1b[2;3R", "\x1b[1;2R", "\x1b[1;10R"]
+
+  /** Keeps quiet from question `stall` on: for good, or until something else is asked, and then answers in order. */
+  function stallingTerminal(positions: readonly string[], stall: number, wakes: boolean) {
+    const asked: string[] = []
+    const left = [...positions]
+    const waiting: string[] = []
+    process.stdout.write = ((chunk: string | Uint8Array) => {
+      const sent = Buffer.from(chunk).toString("utf8")
+      const answer =
+        sent === "\x1b[6n" ? left.shift() : { "\x1b[5n": "\x1b[0n", "\x1b[c": "\x1b[?62;4c" }[sent as "\x1b[c"]
+      if (answer === undefined) return true
+      asked.push(sent)
+      waiting.push(answer)
+      const quiet = asked.length === stall + 1 || (asked.length > stall && !wakes)
+      if (!quiet) for (const late of waiting.splice(0)) process.stdin.emit("data", Buffer.from(late))
+      return true
+    }) as typeof process.stdout.write
+    return asked
+  }
+
+  async function run(ids: string[]) {
+    verifiedBatchFixture()
+    vi.mocked(measureUtf8Decoding).mockResolvedValue("utf8")
+    vi.useFakeTimers()
+    try {
+      const [batch] = await Promise.all([
+        runProbeBatch({
+          ids,
+          subject: { kind: "term", id: "xterm", version: "414", os: "linux" },
+          ownedTerminal: geometryOwner(measured(24, 80)),
+        }),
+        vi.runAllTimersAsync(),
+      ])
+      return { batch, row: (id: string) => batch.results.find(({ featureId }) => featureId === id)! }
+    } finally {
+      vi.useRealTimers()
+      vi.mocked(measureUtf8Decoding).mockRestore()
+    }
+  }
+
+  it("is graded from its own answer once the late one has come", async () => {
+    const asked = stallingTerminal(POSITIONS, 2, true)
+    const { batch, row } = await run([WIDE, TABS])
+    expect(["supported", "unsupported"]).not.toContain(row(WIDE).status)
+    expect(row(TABS).status).toBe("supported")
+    expect(asked).toEqual(["\x1b[6n", "\x1b[6n", "\x1b[6n", "\x1b[5n", "\x1b[6n", "\x1b[6n"])
+    const trace = JSON.parse(batch.rawReplies[TABS]!) as { queries: { sequence: string; raw: string }[] }
+    expect(trace.queries[0]).toMatchObject({ sequence: "\x1b[5n", raw: "\x1b[2;3R\x1b[0n" })
+  })
+
+  it("stays open while the late one has not come", async () => {
+    const asked = stallingTerminal(POSITIONS, 2, false)
+    const { batch, row } = await run([WIDE, TABS])
+    expect(row(TABS)).toMatchObject({ status: "probe-todo", reason: ANSWER_STILL_OWED })
+    expect(batch.assertions.filter(({ featureId }) => featureId === TABS)).toEqual([])
+    expect(asked).toEqual(["\x1b[6n", "\x1b[6n", "\x1b[6n", "\x1b[5n"])
+  })
+
+  it("is graded from its own answer after a row that ran out of its whole time", async () => {
+    const wide = ALL_PROBES.find((probe) => probe.id === WIDE)!
+    const { wallMs } = wide
+    try {
+      wide.wallMs = 80
+      stallingTerminal(POSITIONS, 2, true)
+      const { row } = await run([WIDE, TABS])
+      expect(row(WIDE)).toMatchObject({ status: "probe-todo", reason: "Probe exceeded 80ms" })
+      expect(row(TABS).status).toBe("supported")
+    } finally {
+      if (wallMs === undefined) delete wide.wallMs
+      else wide.wallMs = wallMs
+    }
+  })
+
+  it("keeps the late answer out of the text the identity check reads", async () => {
+    stallingTerminal(["\x1b[5;10R"], 0, true)
+    const { batch, row } = await run(["cursor.move.back", "device.primary-da"])
+    expect(row("device.primary-da").status).toBe("supported")
+    expect(batch.rawReplies["device.primary-da"]).toBe("\x1b[?62;4c")
   })
 })
