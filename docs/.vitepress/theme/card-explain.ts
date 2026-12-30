@@ -97,7 +97,7 @@ const DYNAMIC_COLORS: Readonly<Record<string, string>> = {
   "10": "text color",
   "11": "background color",
   "12": "cursor color",
-  "13": "mouse pointer’s text color",
+  "13": "mouse pointer’s foreground color",
   "14": "mouse pointer’s background color",
   "15": "Tektronix text color",
   "16": "Tektronix background color",
@@ -199,7 +199,9 @@ function markWhereSeen(
     )
     if (after < 0) return [...steps]
     const rows = steps.map((step, index) => (index === at ? unmarked : step))
-    const drawn = steps[after + 1]?.words === "Print text" ? 1 : 0
+    // A library's click comes once its mouse modes are off again: only the prompt mark can report it.
+    const off = steps.findIndex((step, i) => i > after && i <= after + 3 && step.code === "ESC [ ?1006 l")
+    const drawn = off > 0 ? off - after : steps[after + 1]?.words === "Print text" ? 1 : 0
     // The reflow test prints at the smaller width and looks after it has widened the window.
     const widths = featureId === "extensions.reflow" ? twoWidths(events) : undefined
     rows.splice(after + 1 + drawn, 0, {
@@ -1105,7 +1107,10 @@ export function explainSentCommand(
   if (/^\x1b\[=0?c$/.test(raw)) return { words: "Ask for the tertiary terminal ID (DA3)", fallback: false }
   const decsca = /^\x1b\[(\d*)"q$/.exec(raw)
   if (decsca) {
-    return { words: decsca[1] === "1" ? "Protect cells from selective erase" : "Unprotect cells", fallback: false }
+    return {
+      words: decsca[1] === "1" ? "Protect the next text from selective erase" : "Stop protecting new text",
+      fallback: false,
+    }
   }
   const decsace = /^\x1b\[(\d*)\*x$/.exec(raw)
   // Ps 2 is the rectangle; 0 and 1 change every cell from the first position through to the last.
@@ -1255,6 +1260,8 @@ export function explainSentCommand(
       return { words: arg === "?" ? `Ask for the ${which}` : `Set the ${which}`, fallback: false }
     }
     if (/^1(?:04|10|11|12|13|14|15|16|17|18|19)$/.test(code)) {
+      // Without a number OSC 104 resets every color, not one (XTerm Control Sequences, Ps = 104).
+      if (code === "104" && arg === "") return { words: "Reset all palette colors (OSC 104)", fallback: false }
       const which = code === "104" ? "palette color" : DYNAMIC_COLORS[code.slice(1)]!
       return { words: `Reset the ${which} (OSC ${code})`, fallback: false }
     }
@@ -1617,11 +1624,15 @@ function describeCellRun(cells: readonly string[]): string {
   while (start < cells.length && margin(cells[start]!)) start++
   let end = cells.length
   while (end > start && margin(cells[end - 1]!)) end--
-  return cells
-    .slice(start, end)
-    .map((c) => (c === "" ? " " : c))
-    .join("")
+  return (
+    cells
+      .slice(start, end)
+      // The second half of a wide character is stored as no text too, but no blank stands there.
+      .map((c, at, row) => (c === "" ? (WIDE.test(row[at - 1] ?? "") ? "" : " ") : c))
+      .join("")
+  )
 }
+const WIDE = /^(?:[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\uff00-\uff60]|\p{Emoji_Presentation})/u
 
 /** A stored grid of text cells (one string per cell), or undefined for any other shape. */
 function cellRows(value: unknown): string[][] | undefined {
@@ -2182,6 +2193,9 @@ function untestableNoReadbackWords(featureId: string, exchange?: ExchangeInput):
   if (featureId === "extensions.osc555-flash") {
     return "The terminal doesn’t answer this command, and we couldn’t see whether the screen flashed."
   }
+  if (/^extensions\.osc1\d\d-reset-/.test(featureId)) {
+    return "Our test couldn’t change the color here, so it can’t see whether the reset works."
+  }
   const mode = recognizedModeFromQuery(exchange)
   if (mode !== undefined) return `The terminal recognized mode ${mode}. This run could not verify its effect.`
   return "The terminal doesn’t answer this command, so our test can’t see whether it worked."
@@ -2302,7 +2316,7 @@ function untestableCauseExplanation(
     case "lib-no-paste-encoder":
       return "The library doesn’t turn pastes into codes; the app that uses it does."
     case "lib-no-key-encoder":
-      return "The library doesn’t turn keys into codes; the app that uses it does."
+      return "The library has no function that turns keys into the codes of this mode; the app that uses it does that."
     case "lib-key-encoder-no-mode":
       return "The library can turn keys into codes, but its function for that has no option for this mode."
     case "lib-marks-no-end":
@@ -2322,7 +2336,7 @@ function untestableCauseExplanation(
     case "lib-no-viewport":
       return "The library has no view that could scroll or stay in place."
     case "lib-headless-package":
-      return "The headless package leaves this to the app. xterm.js in a browser answers by itself."
+      return "The headless package leaves this to the app. xterm.js in a browser handles it by itself."
     case "lib-headless-package-allowed":
       return "The headless package leaves this to the app. xterm.js in a browser answers by itself once the app allows it."
     case "lib-asks-app":
@@ -2350,7 +2364,7 @@ function untestableCauseExplanation(
     case "outer-terminal-unsupported":
       return "The outer terminal did not support this feature, so the multiplexer’s own handling could not be isolated."
     case "mux-or-outer-no-change":
-      return "No visible change reached the screen, and it could have been dropped by either the multiplexer or its outer terminal."
+      return "Even the plain color change our test starts with didn’t reach the screen. Either the multiplexer or its outer terminal could have dropped it."
     case "no-readback-surface":
       return subjectKind === "lib"
         ? "The library has no function that shows our test whether this command worked."
@@ -4158,7 +4172,11 @@ export function modeKnowledgeSentence(featureId: string): string | undefined {
 function commandName(featureId: string, declaredSequence: string | undefined): string | undefined {
   if (COMMAND_NAMES[featureId]) return COMMAND_NAMES[featureId]
   const sequence = declaredSequence?.split(" → ")[0]?.replace(/^ESC \[/, "CSI") ?? ""
-  const osc = /^ESC \] (\d+)/.exec(sequence)?.[1]
+  // A shell mark is one letter of its command, and 9;4 one number: a library asked for one says nothing about the others.
+  const part = /^extensions\.(?:semantic-prompts|osc-633-vscode)$/.test(featureId)
+    ? /^ESC \] (\d+)/
+    : /^ESC \] (\d+(?: ; (?:[A-Z]\b|4\b))?)/
+  const osc = part.exec(sequence)?.[1]?.replaceAll(" ", "")
   const mode = /^CSI \? (\d+) h/.exec(sequence)?.[1]
   const style = /^CSI (\d[\d:–]*) m$/.exec(sequence)?.[1]
   return osc
@@ -7455,7 +7473,7 @@ export function osc0IconTitleNamesItsFailure(
     : "The window title changes, but the icon name is cleared"
   return {
     ...model,
-    expected: { ...expected, words: "The window title and the icon name both become the test text" },
+    expected: { ...expected, words: "The window title becomes the test text, and the icon name changes too" },
     received: { ...received, words },
     verdict: { tone: "no", text: `${words}.` },
     closing: `${words}.`,
@@ -8457,7 +8475,7 @@ const PASSED_PICTURE_SAYS: Readonly<
   },
   "editing.repeat-char": {
     sent: /AX   Z\x1b\[2;1H\x1b\[1;2HX\x1b\[3b/,
-    says: "“X” was printed once and repeated 3 times",
+    says: "The row was “AX   Z” before",
   },
   "editing.sl": {
     sent: /ABCDEFGHI\x1b\[2;1HJKLMNOPQR\x1b\[3;1H\x1b\[1;1H\x1b\[2 @/,
@@ -8528,7 +8546,7 @@ const PASSED_PICTURE_SAYS: Readonly<
   },
   "reset.sgr": {
     sent: /\x1b\[1;3;4;7;31m\x1b\[3;5HYY.*\x1b\[0m\x1b\[3;5HYY/s,
-    says: "\u201CYY\u201D was bold, italic, underlined, reversed and red before",
+    says: "\u201CYY\u201D was bold, italic, underlined and reversed, with the color red, before",
   },
   "sgr.reset": {
     sent: /\x1b\[1;3;7m\x1b\[3;5HYY.*\x1b\[0m\x1b\[3;5HYY/s,
@@ -9580,14 +9598,22 @@ export function buildCardModel(input: BuildCardInput): CardModel {
     storedWords(input, joined),
     storedChecks(input),
   )
-  const named = stepsSayWhatTheyDo(judged, input.featureId, input.subjectKind)
+  const named = expectedEndsLikeTheReply(stepsSayWhatTheyDo(judged, input.featureId, input.subjectKind))
   return shortListSaysSo(withoutUnmadeClick(named, storedChecks(input)), input.exchange)
+}
+
+/** A reply may end with BEL or ST; the example under Expected ends like the reply beside it, or that reads as a difference. */
+function expectedEndsLikeTheReply(model: CardModel): CardModel {
+  const { expected, received } = model
+  if (!expected?.code?.endsWith(" BEL") || !received?.code?.endsWith(" ESC \\")) return model
+  return { ...model, expected: { ...expected, code: expected.code.replace(/ BEL$/, " ESC \\") } }
 }
 
 /** A library that reports the prompt mark itself as unknown was never clicked. */
 function withoutUnmadeClick(model: CardModel, checks: string): CardModel {
   if (!/library's own report carries this exact code/.test(checks)) return model
-  const steps = model.steps.filter((step) => step.code || step.words !== "Click inside the marked prompt")
+  const { words } = UNSENT_ACTION["input.kitty-click-events"]!
+  const steps = model.steps.filter((step) => step.code || step.words !== words)
   return steps.length === model.steps.length ? model : { ...model, steps }
 }
 

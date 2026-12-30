@@ -191,3 +191,86 @@ describe("the bytes under Technical details", () => {
     expect(askedApart(old)).toBe("ESC [ 6 n")
   })
 })
+
+describe("the complete reading of Dec 29 (#45888): a card claims no more than its run saw", () => {
+  const unknown = (writes: readonly string[]): Stored => ({
+    status: "unsupported",
+    assertionType: "buffer_state",
+    declaredSequence: "ESC ] 133 ; C BEL",
+    parserState: {
+      unhandled: {
+        control: "\x1b]2;x\x07",
+        target: { kind: "osc", code: "133" },
+        added: [{ kind: "osc", code: "133" }],
+      },
+    },
+    writes,
+  })
+
+  it("names the one shell mark a library was asked for, not all of OSC 133", () => {
+    const mark = card("extensions.osc133-c", unknown(["\x1b]2;x\x07", "\x1b]133;C\x07"]))
+    expect([mark.expected?.words, mark.received?.words?.split(".")[0]]).toEqual([
+      "The library handles OSC 133;C",
+      "The library doesn’t handle OSC 133;C",
+    ])
+  })
+
+  it("shows no click where the library reported the prompt mark itself as unknown", () => {
+    const stored = {
+      ...unknown(["\x1b]2;x\x07", "\x1b]133;A;click_events=1\x07"]),
+      declaredSequence: "ESC ] 133 ; A ; click_events=1 BEL",
+    }
+    const steps = (expected: string) =>
+      buildCardModel({
+        status: "unsupported",
+        featureId: "input.kitty-click-events",
+        featureName: "click",
+        shortSubjectName: "library",
+        subjectKind: "lib",
+        assertionType: stored.assertionType,
+        declaredSequence: stored.declaredSequence,
+        expectedSentence: "",
+        traceEvidence: [],
+        exchange: {
+          ...stored,
+          evidence: [],
+          assertions: [{ kind: "negative", expected, observed: JSON.stringify(stored.parserState) }],
+          withheldReply: false,
+        },
+        parserState: stored.parserState,
+      } as never).steps.map((step) => step.words)
+    expect(steps("OSC 133: the library's own report carries this exact code")).not.toContain("Click inside the prompt")
+    expect(steps("Click inside a prompt marked click_events=1 reports a mouse click")).toContain(
+      "Click inside the prompt",
+    )
+  })
+
+  it("puts a library's click after its mouse modes are off again", () => {
+    const words = card("input.kitty-click-events", {
+      status: "unsupported",
+      assertionType: "input_bytes",
+      declaredSequence: "ESC ] 133 ; A ; click_events=1 BEL",
+      parserState: { report: null },
+      writes: [
+        "\x1b[?1000h\x1b[?1006h",
+        "\x1b[3;1H\x1b]133;A;click_events=1\x07$    ",
+        "\x1b[?1000l\x1b[?1006l",
+        "\x1b]133;B\x07",
+      ],
+    }).steps.map((step) => step.words)
+    expect(words.indexOf("Click inside the prompt")).toBe(words.indexOf("Turn off SGR mouse mode") + 1)
+  })
+
+  it("prints no blank for the second half of a wide character, and keeps an erased cell's", () => {
+    const after = (cells: readonly string[]) =>
+      card("charsets.utf8", {
+        status: "supported",
+        assertionType: "buffer_state",
+        declaredSequence: "é世",
+        parserState: { before: [["A", "x", "y", " ", "Z"]], after: [cells] },
+        writes: ["Axy Z", "\x1b[1;2Hé", "\x1b[1;3H世"],
+      }).received?.value
+    expect(after(["A", "é", "世", "", "Z"])).toContain("“Aé世Z”")
+    expect(after(["A", "é", "b", "", "Z"])).toContain("“Aéb Z”")
+  })
+})

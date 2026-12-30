@@ -65,7 +65,7 @@
   },
   "sgr.underline.color": {
     "app": [
-      "The line has the chosen color"
+      "The line’s color changes with our command"
     ],
     "lib": [
       "The library stores the chosen line color"
@@ -73,7 +73,7 @@
   },
   "sgr.underline-color-indexed": {
     "app": [
-      "The line has the chosen color"
+      "The line’s color changes with our command"
     ],
     "lib": [
       "The library stores the chosen line color"
@@ -81,7 +81,7 @@
   },
   "sgr.underline-color-rgb": {
     "app": [
-      "The line has the chosen color"
+      "The line’s color changes with our command"
     ],
     "lib": [
       "The library stores the chosen line color"
@@ -153,7 +153,7 @@
   },
   "sgr.fg.bright": {
     "app": [
-      "The text is bright red"
+      "The text color isn’t the default or normal red"
     ],
     "lib": [
       "The text has the bright color"
@@ -161,7 +161,7 @@
   },
   "sgr.bg.bright": {
     "app": [
-      "The background is bright red"
+      "The background isn’t the default or normal red"
     ],
     "lib": [
       "The cells have the bright backgrounds"
@@ -185,7 +185,7 @@
   },
   "sgr.fg.256": {
     "app": [
-      "The text has color 67 of the 256 colors"
+      "The text has a color of its own, not the default or gray"
     ],
     "lib": [
       "The text has color 173 of the 256 colors"
@@ -193,7 +193,7 @@
   },
   "sgr.bg.256": {
     "app": [
-      "The background has color 67 of the 256 colors"
+      "The background has a color of its own, not the default or gray"
     ],
     "lib": [
       "The background has color 173 of the 256 colors"
@@ -201,7 +201,7 @@
   },
   "sgr.fg.truecolor": {
     "app": [
-      "The 24-bit color is kept, not rounded to the nearest palette color"
+      "The color isn’t rounded to the nearest of the 256 colors"
     ],
     "lib": [
       "Both letters have the exact color we sent"
@@ -209,7 +209,7 @@
   },
   "sgr.bg.truecolor": {
     "app": [
-      "The 24-bit color is kept, not rounded to the nearest palette color"
+      "The color isn’t rounded to the nearest of the 256 colors"
     ],
     "lib": [
       "Both cells have the exact color we sent"
@@ -449,10 +449,10 @@
   },
   "erase.line.all": {
     "app": [
-      "The whole line is empty"
+      "The test text is gone from the whole line"
     ],
     "lib": [
-      "The whole line is empty"
+      "The test text is gone from the whole line"
     ]
   },
   "erase.screen.above": {
@@ -473,10 +473,10 @@
   },
   "erase.screen.below": {
     "app": [
-      "The screen is empty from the cursor down"
+      "The test text is gone from the cursor down"
     ],
     "lib": [
-      "The screen is empty from the cursor down"
+      "The test text is gone from the cursor down"
     ]
   },
   "erase.screen.scrollback": {
@@ -771,7 +771,7 @@
   },
   "modes.reverse-video": {
     "app": [
-      "The text and background colors are swapped"
+      "Empty cells look like reversed text"
     ],
     "lib": [
       "The library knows reverse video (mode 5)"
@@ -940,10 +940,10 @@
   },
   "scrollback.decstbm-reset": {
     "app": [
-      "The whole screen scrolls again"
+      "The rows outside the old region scroll again"
     ],
     "lib": [
-      "The whole screen scrolls again"
+      "The rows outside the old region scroll again"
     ]
   },
   "scrollback.viewport-hold-output": {
@@ -990,10 +990,10 @@
   },
   "extensions.osc0-icon-title": {
     "app": [
-      "The window title and the icon name both become the test text"
+      "The window title becomes the test text, and the icon name changes too"
     ],
     "lib": [
-      "The window title and the icon name both become the test text"
+      "The window title becomes the test text, and the icon name changes too"
     ]
   },
   "extensions.osc52-clipboard": {
@@ -1132,10 +1132,10 @@
   },
   "extensions.osc7577-silent": {
     "app": [
-      "Nothing appears on the screen"
+      "The command prints nothing"
     ],
     "lib": [
-      "Nothing appears on the screen"
+      "The command prints nothing"
     ]
   },
   "extensions.osc88-silent": {
@@ -1162,7 +1162,7 @@
   },
   "extensions.truecolor": {
     "app": [
-      "The 24-bit color is kept, not rounded to the nearest palette color"
+      "The color isn’t rounded to the nearest of the 256 colors"
     ],
     "lib": [
       "Both letters have the exact color we sent"
@@ -1210,7 +1210,7 @@
   },
   "text.wide.emoji-flags": {
     "lib": [
-      "The emoji is two columns wide"
+      "The flag is one character, two columns wide"
     ]
   },
   "text.wide.emoji-vs16": {
@@ -1388,7 +1388,7 @@
   },
   "reset.decaln": {
     "app": [
-      "The rows we check are full of E"
+      "All the cells we check show an E"
     ],
     "lib": [
       "The first cell shows an E"
@@ -1428,10 +1428,10 @@
   },
   "device.primary-da": {
     "app": [
-      "The terminal answers with the terminal’s options"
+      "The terminal answers with its terminal type"
     ],
     "lib": [
-      "The library answers with the terminal’s options"
+      "The library answers with its terminal type"
     ]
   },
   "device.status-report": {
@@ -1480,7 +1480,8 @@
       "The terminal answers with the state of mode 2026"
     ],
     "lib": [
-      "The library answers with the state of mode 7"
+      "The library answers with the state of mode 7",
+      "The library answers with the state of mode 2026"
     ]
   },
   "device.xtversion": {
@@ -1498,18 +1499,18 @@
   },
   "device.xtwinops-14": {
     "app": [
-      "The terminal answers with the text area in pixels"
+      "The terminal answers with the height and width of the text area"
     ],
     "lib": [
-      "The library answers with the text area in pixels"
+      "The library answers with the height and width of the text area"
     ]
   },
   "device.xtwinops-16": {
     "app": [
-      "The terminal answers with the cell size in pixels"
+      "The terminal answers with the height and width of a cell"
     ],
     "lib": [
-      "The library answers with the cell size in pixels"
+      "The library answers with the height and width of a cell"
     ]
   },
   "device.xtwinops-18": {
@@ -1953,7 +1954,7 @@
   },
   "extensions.osc702-version": {
     "lib": [
-      "The library answers with its version"
+      "The library answers with a version"
     ]
   },
   "extensions.osc720-scroll-up": {

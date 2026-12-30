@@ -3140,12 +3140,12 @@ describe("card-explain #38777 — command under test, deciding values, library s
       },
     })
     expect(model.expected).toEqual(
-      expect.objectContaining({ words: "The window title and the icon name both become the test text" }),
+      expect.objectContaining({ words: "The window title becomes the test text, and the icon name changes too" }),
     )
     expect(model.received).toEqual(
-      expect.objectContaining({ words: "The window title changes, the icon name doesn’t" }),
+      expect.objectContaining({ words: "The window title changes, but the icon name is cleared" }),
     )
-    expect(model.closing).toBe("The window title changes, the icon name doesn’t.")
+    expect(model.closing).toBe("The window title changes, but the icon name is cleared.")
   })
 
   // #45920 (@cpo/term e2011ee3 item 2): two of osc0-icon-title's four stored page reds set the window title TO the test
@@ -3173,7 +3173,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
       }),
     )
     expect(titled.expected).toEqual(
-      expect.objectContaining({ words: "The window title and the icon name both become the test text" }),
+      expect.objectContaining({ words: "The window title becomes the test text, and the icon name changes too" }),
     )
     expect(titled.received).toEqual(
       expect.objectContaining({ words: "The window title changes, but the icon name stays empty" }),
@@ -4406,7 +4406,7 @@ describe("classifyUntestableCause #39485 — specific causes for every untestabl
       rawReason:
         "Untestable (headless package): @xterm/headless 6.0.0 raises a color event and answers nothing itself.",
       expectedCause: "lib-headless-package",
-      expectedText: /leaves this to the app\. xterm\.js in a browser answers by itself\./,
+      expectedText: /leaves this to the app\. xterm\.js in a browser handles it by itself\./,
     },
     {
       label: "xterm.js headless: size answered in a browser once allowed",
@@ -4457,7 +4457,8 @@ describe("classifyUntestableCause #39485 — specific causes for every untestabl
       rawReason:
         "vterm.js exports createVtermScreen and its Screen byte parser and state readers, and no key-event-to-byte encoder",
       expectedCause: "lib-no-key-encoder",
-      expectedText: /^The library doesn’t turn keys into codes; the app that uses it does\.$/,
+      expectedText:
+        /^The library has no function that turns keys into the codes of this mode; the app that uses it does that\.$/,
     },
     {
       label: "library without a paste encoder",

@@ -61,7 +61,7 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     no: "The bold text kept its default color",
   },
   "extensions.osc701-locale": { asked: "the locale" },
-  "extensions.osc702-version": { asked: "its version" },
+  "extensions.osc702-version": { asked: "a version" },
   "extensions.osc776-cell-size": { asked: "the cell size" },
   "extensions.osc7770-font-size": { asked: "the font size" },
   // D3 (@cpo/term, repairs-1225-2 part D, 25 Dec): OSC 7777's query answers with the font size (content/features.json),
@@ -321,7 +321,7 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     yes: "The cursor moved two columns.",
     no: "The emoji isn’t two columns wide",
   },
-  "device.xtwinops-16": { asked: "the cell size in pixels", yes: "The terminal answered with the cell size." },
+  "device.xtwinops-16": { asked: "the height and width of a cell", yes: "The terminal answered with the cell size." },
   "device.xtwinops-22": {
     expected: "The saved title is back",
     yes: "The saved title came back.",
@@ -396,9 +396,9 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
   "modes.reverse-video": {
     sides: {
       app: {
-        expected: "The text and background colors are swapped",
+        expected: "Empty cells look like reversed text",
         yes: "The colors were swapped.",
-        no: "The colors aren’t swapped",
+        no: "Empty cells don’t look like reversed text",
       },
       lib: {
         expected: "The terminal knows reverse video (mode 5)",
@@ -544,7 +544,10 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     yes: "The alternate screen was shown.",
     no: "The second screen doesn’t appear",
   },
-  "device.xtwinops-14": { asked: "the text area in pixels", yes: "The terminal answered with the text area." },
+  "device.xtwinops-14": {
+    asked: "the height and width of the text area",
+    yes: "The terminal answered with the text area.",
+  },
   "extensions.iterm2-images": {
     expected: "The image is on screen",
     yes: "The image was drawn.",
@@ -653,9 +656,18 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
   },
   // F14 (@cpo/term, repairs-1225-3): the run stored each scalar in its own cell, so the card names the split.
   "text.wide.emoji-flags": {
-    expected: "The emoji is two columns wide",
-    yes: "The flag took two columns.",
-    no: "The flag splits into two one-column letters",
+    sides: {
+      app: {
+        expected: "The flag takes two columns",
+        yes: "The flag took two columns.",
+        no: "The flag doesn’t take two columns",
+      },
+      lib: {
+        expected: "The flag is one character, two columns wide",
+        yes: "The flag took two columns.",
+        no: "The flag splits into two one-column letters",
+      },
+    },
   },
   "cursor.shape": {
     expected: "The cursor has the chosen shape",
@@ -826,9 +838,9 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
   "sgr.underline-color-rgb": {
     sides: {
       app: {
-        expected: "The line has the chosen color",
-        yes: "The line has the chosen color.",
-        no: "The line doesn’t have the chosen color",
+        expected: "The line’s color changes with our command",
+        yes: "The line’s color changed.",
+        no: "The line’s color doesn’t change",
       },
       lib: {
         expected: "The library stores the chosen line color",
@@ -840,9 +852,9 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
   "sgr.underline.color": {
     sides: {
       app: {
-        expected: "The line has the chosen color",
-        yes: "The line has the chosen color.",
-        no: "The line doesn’t have the chosen color",
+        expected: "The line’s color changes with our command",
+        yes: "The line’s color changed.",
+        no: "The line’s color doesn’t change",
       },
       lib: {
         expected: "The library stores the chosen line color",
@@ -932,9 +944,9 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     },
   },
   "extensions.osc7577-silent": {
-    expected: "Nothing appears on the screen",
+    expected: "The command prints nothing",
     yes: "Nothing was printed.",
-    no: "Something appears on the screen",
+    no: "The command prints something",
   },
   "extensions.osc8": { expected: "The link is recorded under the text", yes: "The link was recorded." },
   "extensions.osc9-progress": { expected: "The progress is recorded", yes: "The progress was recorded." },
@@ -957,9 +969,9 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
   "sgr.underline-color-indexed": {
     sides: {
       app: {
-        expected: "The line has the chosen color",
-        yes: "The line has the chosen color.",
-        no: "The line doesn’t have the chosen color",
+        expected: "The line’s color changes with our command",
+        yes: "The line’s color changed.",
+        no: "The line’s color doesn’t change",
       },
       lib: {
         expected: "The library stores the chosen line color",
@@ -1012,14 +1024,14 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
   "extensions.truecolor": {
     sides: {
       app: {
-        expected: "The 24-bit color is kept, not rounded to the nearest palette color",
-        yes: "The 24-bit color was kept.",
-        no: "The 24-bit color isn’t kept",
+        expected: "The color isn’t rounded to the nearest of the 256 colors",
+        yes: "The color wasn’t rounded.",
+        no: "The color is rounded or missing",
       },
       mux: {
-        expected: "The 24-bit color is kept, not rounded to the nearest palette color",
-        yes: "The 24-bit color was kept.",
-        no: "The 24-bit color isn’t kept",
+        expected: "The color isn’t rounded to the nearest of the 256 colors",
+        yes: "The color wasn’t rounded.",
+        no: "The color is rounded or missing",
       },
       lib: {
         expected: "Both letters have the exact color we sent",
@@ -1055,9 +1067,9 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
   "reset.decaln": {
     sides: {
       app: {
-        expected: "The rows we check are full of E",
-        yes: "The rows we check were full of E.",
-        no: "The rows we check aren’t full of E",
+        expected: "All the cells we check show an E",
+        yes: "All the cells we check showed an E.",
+        no: "Not all the cells we check show an E",
       },
       lib: {
         expected: "The first cell shows an E",
@@ -1079,14 +1091,14 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
   "sgr.bg.truecolor": {
     sides: {
       app: {
-        expected: "The 24-bit color is kept, not rounded to the nearest palette color",
-        yes: "The 24-bit color was kept.",
-        no: "The 24-bit color isn’t kept",
+        expected: "The color isn’t rounded to the nearest of the 256 colors",
+        yes: "The color wasn’t rounded.",
+        no: "The color is rounded or missing",
       },
       mux: {
-        expected: "The 24-bit color is kept, not rounded to the nearest palette color",
-        yes: "The 24-bit color was kept.",
-        no: "The 24-bit color isn’t kept",
+        expected: "The color isn’t rounded to the nearest of the 256 colors",
+        yes: "The color wasn’t rounded.",
+        no: "The color is rounded or missing",
       },
       lib: {
         expected: "Both cells have the exact color we sent",
@@ -1108,14 +1120,14 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
   "sgr.fg.truecolor": {
     sides: {
       app: {
-        expected: "The 24-bit color is kept, not rounded to the nearest palette color",
-        yes: "The 24-bit color was kept.",
-        no: "The 24-bit color isn’t kept",
+        expected: "The color isn’t rounded to the nearest of the 256 colors",
+        yes: "The color wasn’t rounded.",
+        no: "The color is rounded or missing",
       },
       mux: {
-        expected: "The 24-bit color is kept, not rounded to the nearest palette color",
-        yes: "The 24-bit color was kept.",
-        no: "The 24-bit color isn’t kept",
+        expected: "The color isn’t rounded to the nearest of the 256 colors",
+        yes: "The color wasn’t rounded.",
+        no: "The color is rounded or missing",
       },
       lib: {
         expected: "Both letters have the exact color we sent",
@@ -1258,16 +1270,26 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     no: "The scroll history doesn’t grow",
   },
   "sgr.bg.256": {
-    expected: "The background has color {n} of the 256 colors",
-    yes: "The cell got the color.",
-    no: "The background doesn’t have color {n}",
+    // An app is seen only on its screen: the color differs from the default and from gray, never which one it is.
+    sides: {
+      app: {
+        expected: "The background has a color of its own, not the default or gray",
+        yes: "The background got a color of its own.",
+        no: "The background doesn’t get a color of its own",
+      },
+      lib: {
+        expected: "The background has color {n} of the 256 colors",
+        yes: "The cell got the color.",
+        no: "The background doesn’t have color {n}",
+      },
+    },
   },
   "sgr.bg.bright": {
     sides: {
       app: {
-        expected: "The background is bright red",
-        yes: "The background was bright red.",
-        no: "The background isn’t bright red",
+        expected: "The background isn’t the default or normal red",
+        yes: "The background had a color of its own.",
+        no: "The background has no color of its own",
       },
       lib: {
         expected: "The cells have the bright backgrounds",
@@ -1295,14 +1317,28 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     },
   },
   "sgr.fg.256": {
-    expected: "The text has color {n} of the 256 colors",
-    yes: "The cell got the color.",
-    no: "The text doesn’t have color {n}",
+    // An app is seen only on its screen: the color differs from the default and from gray, never which one it is.
+    sides: {
+      app: {
+        expected: "The text has a color of its own, not the default or gray",
+        yes: "The text got a color of its own.",
+        no: "The text doesn’t get a color of its own",
+      },
+      lib: {
+        expected: "The text has color {n} of the 256 colors",
+        yes: "The cell got the color.",
+        no: "The text doesn’t have color {n}",
+      },
+    },
   },
   "sgr.fg.bright": {
     // An app is asked for one color; a library for two, and its line names both.
     sides: {
-      app: { expected: "The text is bright red", yes: "The text was bright red.", no: "The text isn’t bright red" },
+      app: {
+        expected: "The text color isn’t the default or normal red",
+        yes: "The text had a color of its own.",
+        no: "The text has no color of its own",
+      },
       lib: { expected: "The text has the bright color", yes: "The text got the bright color." },
     },
   },
@@ -1357,7 +1393,7 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
   },
   "cursor.hide": { expected: "The cursor is hidden", yes: "The cursor was hidden.", no: "The cursor is still visible" },
   "cursor.position-report": { asked: "the cursor position", yes: "The terminal answered with the position." },
-  "device.primary-da": { asked: "the terminal’s options", yes: "The terminal answered with its options." },
+  "device.primary-da": { asked: "its terminal type", yes: "The terminal answered with its terminal type." },
   "device.status-report": {
     expected: "The terminal answers that it’s ready",
     yes: "The terminal answered that it is ready.",
@@ -1450,7 +1486,7 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     expected: "The text at the cursor is erased, the text above it stays",
     yes: "The text at the cursor was erased.",
   },
-  "erase.line.all": { expected: "The whole line is empty", yes: "The line was erased." },
+  "erase.line.all": { expected: "The test text is gone from the whole line", yes: "The line was erased." },
   "erase.line.left": {
     expected: "The line is empty up to and including the cursor",
     yes: "The part before the cursor was erased.",
@@ -1461,7 +1497,7 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
   },
   "erase.screen.all": { expected: "The whole screen is empty", yes: "The screen was erased." },
   "erase.screen.below": {
-    expected: "The screen is empty from the cursor down",
+    expected: "The test text is gone from the cursor down",
     yes: "The part below the cursor was erased.",
   },
   "extensions.osc88-silent": {
@@ -1473,9 +1509,9 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
   "reset.sgr": { expected: "The text looks plain again", yes: "The styles were reset." },
   "scrollback.decstbm": { expected: "The region scrolls, the rows above it stay", yes: "The region scrolled." },
   "scrollback.decstbm-reset": {
-    expected: "The whole screen scrolls again",
+    expected: "The rows outside the old region scroll again",
     yes: "The region was reset.",
-    no: "The whole screen doesn’t scroll again",
+    no: "The rows outside the old region don’t scroll again",
   },
   "scrollback.reverse-index": {
     expected: "A blank line at the top; the other lines move down",
