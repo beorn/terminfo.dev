@@ -2529,32 +2529,43 @@ test("the direct-binary arms launch under the TERM_FEATURES marker helper, which
 })
 
 // 30723 (@cto 505d8c89, 43d2e5ed): hosted Windows input is on by default since its keys-only route qualified (run
-// 46158937517), and only the windows-terminal row gets it; the input stays as the off switch. serve.ts installs SendInput
-// only when TERMINFO_WINDOWS_INPUT is exactly "1", so a switched-off dispatch, or an alacritty/wezterm row, writes "0".
+// 46158937517). The classic console needs a separate opt-in and a selection of input tests.
 test.each([
   { input: "false", app: "windows-terminal", expected: "0" },
   { input: "true", app: "windows-terminal", expected: "1" },
   { input: "true", app: "alacritty", expected: "0" },
   { input: "true", app: "wezterm", expected: "0" },
-])("Windows input opt-in $input on $app writes TERMINFO_WINDOWS_INPUT=$expected", ({ input, app, expected }) => {
-  const workflow = parse(readFileSync(join(root, ".github/workflows/windows-measurement.yml"), "utf8"))
-  const declared = workflow.on.workflow_dispatch.inputs.windows_input
-  expect(declared, "windows_input is a dispatch input").toBeDefined()
-  expect(declared.type).toBe("boolean")
-  expect(declared.default).toBe(true)
-  const step = workflow.jobs["measure-windows"].steps.find((s: { id?: string }) => s.id === "collect")
-  expect(step.env.WINDOWS_INPUT).toBe("${{ inputs.windows_input }}")
-  const collect = step.run as string
-  const select = collect.match(/WINDOWS_INPUT_FLAG=0\n[^\n]*\n/)
-  expect(select, "the collect step selects the Windows input flag").not.toBeNull()
-  const run = spawnSync("bash", ["-c", `set -euo pipefail\n${select![0]}printf %s "$WINDOWS_INPUT_FLAG"`], {
-    env: { PATH: process.env.PATH ?? "", WINDOWS_INPUT: input, APP_ID: app },
-    encoding: "utf8",
-  })
-  expect(run.stderr).toBe("")
-  expect(run.stdout).toBe(expected)
-  expect(collect).toContain('\\$env:TERMINFO_WINDOWS_INPUT = "$WINDOWS_INPUT_FLAG"')
-})
+  { input: "true", app: "conhost", expected: "0" },
+  { input: "true", app: "conhost", optIn: "true", probes: '["input.xtest-click"]', expected: "conhost" },
+  { input: "true", app: "conhost", optIn: "true", probes: "null", expected: "0" },
+  { input: "true", app: "conhost", optIn: "true", probes: "[]", expected: "0" },
+  { input: "true", app: "conhost", optIn: "true", probes: '[["input.xtest-key"]]', expected: "0" },
+  { input: "true", app: "conhost", optIn: "true", probes: '["input.xtest-key","sgr.bold"]', expected: "0" },
+  { input: "false", app: "conhost", optIn: "true", probes: '["input.xtest-key"]', expected: "0" },
+])(
+  "Windows input opt-in $input on $app with $probes writes TERMINFO_WINDOWS_INPUT=$expected",
+  ({ input, app, expected, optIn = "false", probes = "null" }) => {
+    const workflow = parse(readFileSync(join(root, ".github/workflows/windows-measurement.yml"), "utf8"))
+    const declared = workflow.on.workflow_dispatch.inputs.windows_input
+    expect(declared, "windows_input is a dispatch input").toBeDefined()
+    expect(declared.type).toBe("boolean")
+    expect(declared.default).toBe(true)
+    const step = workflow.jobs["measure-windows"].steps.find((s: { id?: string }) => s.id === "collect")
+    expect(step.env.WINDOWS_INPUT).toBe("${{ inputs.windows_input }}")
+    expect(workflow.on.workflow_dispatch.inputs.conhost_input.default).toBe(false)
+    expect(step.env.CONHOST_INPUT).toBe("${{ inputs.conhost_input }}")
+    const collect = step.run as string
+    const select = collect.match(/WINDOWS_INPUT_FLAG=0\n[\s\S]*?(?=\n\s*PROBE_IDS_ARGS=)/)
+    expect(select, "the collect step selects the Windows input flag").not.toBeNull()
+    const run = spawnSync("bash", ["-c", `set -euo pipefail\n${select![0]}\nprintf %s "$WINDOWS_INPUT_FLAG"`], {
+      env: { PATH: process.env.PATH ?? "", WINDOWS_INPUT: input, CONHOST_INPUT: optIn, APP_ID: app, PROBE_IDS: probes },
+      encoding: "utf8",
+    })
+    expect(run.stderr).toBe("")
+    expect(run.stdout).toBe(expected)
+    expect(collect).toContain('\\$env:TERMINFO_WINDOWS_INPUT = "$WINDOWS_INPUT_FLAG"')
+  },
+)
 
 // #30723 (@cpo/term, runs L, M, N and O): the key helper is still the collector's -- it compiles it inside the run's
 // capture directory from the staged source, because a preset binary would skip the helper's pid and key-window proof --
