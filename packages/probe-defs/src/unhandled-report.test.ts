@@ -1119,6 +1119,35 @@ describe("vt100-rust controlled reports at the ALL_PROBES consumer", () => {
     }
   })
 
+  test("vt100 0.18.1 reports the scroll speed without its space, like a made-up command beside it", () => {
+    const read = (...lost: [match: RegExp, code: string][]) =>
+      definition("modes.decsscls").lib!({
+        ...source("\x1b[9 p", "csi", "9p"),
+        ...reportingSource({ records: lost.map(([match, code]) => ({ match, code: { kind: "csi", code } })) }),
+        backendName: "vt100-rust",
+        runtimeIdentity: {
+          ...identity,
+          engineVersion: "0.18.1",
+          loadedBinary: {
+            ...identity.loadedBinary,
+            sha256: "b17c063866c4bb91ad7be9e97843dcfa2e8db5d822b7cf1b1508a5c9e89fca8f",
+          },
+          provenance: {
+            ...identity.provenance,
+            lockSha256: "456265508405c99fa14696707aca4e48b7dc2162c86300058a969b967c61713d",
+          },
+          adapterSources: identity.adapterSources!.map((file) =>
+            file.path.endsWith("backend.ts") ? { ...file, blobOid: "3c2e50ae43f2621d80d400a53486dcb7bec4418f" } : file,
+          ),
+        },
+      }).observation?.outcome
+    const speed: [RegExp, string] = [/\x1b\[9 p/, "9p"]
+    expect(read(speed, [/\x1b\[12345 ~/, "12345~"])).toBe("unsupported")
+    expect(read(speed), "nothing shows that the report loses a space").not.toBe("unsupported")
+    expect(read(speed, [/\x1b\[12345 ~/, " 12345~"]), "this report keeps it").not.toBe("unsupported")
+    expect(read([/\x1b\[12345 ~/, "12345~"])).not.toBe("unsupported")
+  })
+
   test("a decided reply survives the report and reader-owned OSC cells stay outside declarations", () => {
     const target = source("\x1b[6n", "csi", "6n", {
       feedCapture: () => "\x1b[3;5R",

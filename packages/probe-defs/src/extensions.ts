@@ -13158,9 +13158,12 @@ export function withD2LibraryObservation(definition: ProbeDefinition): ProbeDefi
       if (vt100Audited && vt100Reason) {
         return declaredUntestableResult(vt100Reason, { backend: ctx.backendName, runtimeIdentity: ctx.runtimeIdentity })
       }
-      // The 0.18.1 callback drops the space from an unhandled CSI 9 SP p.
-      const vt100Report =
-        vt100Audited && (!vt100Rust0181 || definition.id !== "modes.decsscls") ? vt100Target : undefined
+      // The 0.18.1 callback drops the space from an unhandled CSI 9 SP p; a made-up command beside it loses its own.
+      const vt100Report = !vt100Audited
+        ? undefined
+        : vt100Rust0181 && definition.id === "modes.decsscls" && vt100Target
+          ? { ...vt100Target, code: { kind: "csi" as const, code: "9p" } }
+          : vt100Target
       const hostEffectReport = appJob && ["vt100", "vt220", "ghostty"].includes(ctx.backendName)
       const ghosttyCsiReport =
         ctx.backendName === "ghostty" &&

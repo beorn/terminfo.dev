@@ -1115,7 +1115,9 @@ export function unhandledSequenceVerdict(
         ? { feed: "\x1b]1234567;control\x07", kind: "osc", code: "1234567", label: "OSC 1234567" }
         : first.kind === "csi" && (ctx.backendName === "alacritty" || ctx.backendName === "wezterm")
           ? { feed: "\x1b[12345 ~", kind: "csi", code: " 12345~", label: "CSI 12345 SP ~" }
-          : undefined
+          : ctx.backendName === "vt100-rust" && first.code === "9p"
+            ? { feed: "\x1b[12345 ~", kind: "csi", code: "12345~", label: "CSI 12345 SP ~" }
+            : undefined
     if (madeUp) {
       const beforeUnknown = readReport().length
       if (reportFailed) return reportFailedResult()
