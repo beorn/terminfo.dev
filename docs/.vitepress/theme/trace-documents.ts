@@ -19,18 +19,39 @@ const ready = new Map<string, TraceDocument>()
 let idleRuns = new Set<string>()
 /** A terminal's page shows one to four runs, a feature's page some thirty: there only the badge you go to is fetched. */
 const IDLE_RUNS = 4
-/** A download that hangs ends as a failure, so the card shows what it has and the next opening tries again. */
-const FETCH_LIMIT_MS = 20_000
+/** A download that stands still this long ends as a failure, and the next opening tries again. A slow one may finish. */
+const STILL_LIMIT_MS = 20_000
 
 const keyOf = (receipt: TraceReceipt) => `${receipt.url}#${receipt.sha256}`
+
+async function download(path: string): Promise<ArrayBuffer> {
+  const stop = new AbortController()
+  let limit: ReturnType<typeof setTimeout> | undefined
+  const alive = () => {
+    clearTimeout(limit)
+    limit = setTimeout(() => stop.abort(new Error("the download stood still")), STILL_LIMIT_MS)
+  }
+  alive()
+  try {
+    const response = await fetch(withBase(path), { signal: stop.signal })
+    if (!response.ok) throw new Error(`Evidence request returned HTTP ${response.status}`)
+    const parts: Uint8Array<ArrayBuffer>[] = []
+    const reader = response.body?.getReader()
+    for (let next = await reader?.read(); next && !next.done; next = await reader?.read()) {
+      alive()
+      parts.push(next.value)
+    }
+    return await new Blob(parts).arrayBuffer()
+  } finally {
+    clearTimeout(limit)
+  }
+}
 
 async function verified({ url, sha256 }: TraceReceipt): Promise<TraceDocument> {
   if (!/^[0-9a-f]{64}$/.test(sha256)) throw new Error("trace failed its receipt")
   const [resourcePath] = url.split("#")
   if (!resourcePath) throw new Error("Invalid evidence URL")
-  const response = await fetch(withBase(resourcePath), { signal: AbortSignal.timeout(FETCH_LIMIT_MS) })
-  if (!response.ok) throw new Error(`Evidence request returned HTTP ${response.status}`)
-  const bytes = await response.arrayBuffer()
+  const bytes = await download(resourcePath)
   if (!globalThis.crypto?.subtle) throw new Error("SHA-256 verification is unavailable in this browser")
   const digest = await globalThis.crypto.subtle.digest("SHA-256", bytes)
   const actualSha256 = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("")

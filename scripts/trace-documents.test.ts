@@ -84,26 +84,45 @@ describe("a card's evidence is there before the card opens", () => {
 
   test("a download that hangs ends as a failure, and the next opening tries again", async () => {
     vi.useFakeTimers()
-    vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
-      const limit = new AbortController()
-      setTimeout(() => limit.abort(), ms)
-      return limit.signal
-    })
     const answer = vi.fn(
       (_url: string, options?: { signal?: AbortSignal }) =>
         new Promise<Response>((_done, fail) =>
-          options?.signal?.addEventListener("abort", () => fail(new Error("aborted"))),
+          options?.signal?.addEventListener("abort", () => fail(options.signal!.reason)),
         ),
     )
     vi.stubGlobal("fetch", answer)
     const { receipt } = run("hangs")
     const first = traceDocument(receipt).catch((error: Error) => error.message)
     await vi.advanceTimersByTimeAsync(60_000)
-    expect(await first).toBe("aborted")
+    expect(await first).toBe("the download stood still")
     traceDocument(receipt).catch(() => undefined)
     expect(answer).toHaveBeenCalledTimes(2)
     vi.useRealTimers()
-    vi.restoreAllMocks()
+  })
+
+  test("a slow download that keeps coming may take longer than the limit", async () => {
+    vi.useFakeTimers()
+    const { body, receipt } = run("slow")
+    const bytes = new TextEncoder().encode(body)
+    vi.stubGlobal("fetch", async (_url: string, options: { signal: AbortSignal }) => {
+      let sent = 0
+      const slow = new ReadableStream<Uint8Array>({
+        start(line) {
+          options.signal.addEventListener("abort", () => line.error(options.signal.reason))
+          const next = () => {
+            if (sent === bytes.length) return line.close()
+            line.enqueue(bytes.slice(sent, ++sent))
+            setTimeout(next, 15_000)
+          }
+          setTimeout(next, 15_000)
+        },
+      })
+      return new Response(slow)
+    })
+    const document = traceDocument(receipt).catch((error: Error) => error)
+    await vi.advanceTimersByTimeAsync(15_000 * (bytes.length + 2))
+    expect(await document).toMatchObject({ parsed: { name: "slow" } })
+    vi.useRealTimers()
   })
 
   test("a terminal's result names the run it came from", () => {
@@ -121,7 +140,9 @@ describe("a card's evidence is there before the card opens", () => {
 test("until its run is here a card says nothing it would have to take back", () => {
   const card = readFileSync(join(import.meta.dirname, "../docs/.vitepress/theme/ResultEvidenceCell.vue"), "utf8")
   const inline = card.slice(card.indexOf("<template>"), card.indexOf('<span v-else class="result-evidence"'))
-  const [head, rest] = inline.split(/<p v-if="waiting"[^>]*>Loading…<\/p>\s*<template v-else>/)
+  const [head, failed, rest] = inline.split(
+    /<p v-if="waiting"[^>]*>Loading…<\/p>\s*(<!--.*?-->\s*<p v-else-if="evidenceError"[^>]*>[^{]*?<\/p>)\s*<template v-else>/s,
+  )
   expect(rest, "the waiting line stands alone, everything else is its other half").toBeDefined()
   expect([...head!.matchAll(/class="(rc-[a-z-]+)/g)].map((m) => m[1])).toEqual([
     "rc-card",
@@ -134,5 +155,7 @@ test("until its run is here a card says nothing it would have to take back", () 
     "rc-who",
     "rc-who-name",
   ])
+  expect(failed).toContain("didn’t load")
+  expect(rest, "our own loading error is never the test's result").not.toContain("evidenceError")
   expect(rest!.trimEnd().endsWith("</template>\n  </div>"), "nothing follows the other half").toBe(true)
 })

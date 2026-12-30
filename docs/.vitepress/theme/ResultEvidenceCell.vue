@@ -203,8 +203,8 @@ const carriesStopgap = computed(() =>
 )
 const stopgapSentence = computed(() => stopgap(NO_RESULT_STOPGAP).sentence)
 const noResultSentenceOf = computed(() => blankResultSentence(props.version, props.featureId))
-/** What stands under the mark: the cell's own reason (or the error that replaced it), when the card has one. */
-const blankReason = computed(() => evidenceError.value || cardModel.value.closing)
+/** What stands under the mark: the cell's own reason, when the card has one. */
+const blankReason = computed(() => cardModel.value.closing)
 const blankTitle = computed(() => noResultSentenceOf.value ?? status.value.title)
 const isUntestable = computed(() => effectiveStatus.value === "untestable")
 const isDiffers = computed(() => effectiveStatus.value === DIFFERS_BY_CONTEXT)
@@ -786,7 +786,6 @@ const hasDetails = computed(() =>
     showJoinedGrades.value ||
     detailsEnvironment.value ||
     readBack.value ||
-    evidenceError.value ||
     longCodes.value.length > 0,
   ),
 )
@@ -1169,6 +1168,10 @@ onBeforeUnmount(() => {
     </div>
 
     <p v-if="waiting" class="rc-muted rc-waiting">Loading…</p>
+    <!-- Our own loading error never stands where the test's result belongs. -->
+    <p v-else-if="evidenceError" class="rc-said" role="alert" :title="evidenceError">
+      The details of this result didn’t load. Close the card and open it again to retry.
+    </p>
     <template v-else>
       <p v-if="profileNote" class="rc-profile">{{ secondProfileSentence(profileNote) }}</p>
       <p v-else-if="testedWith" class="rc-tested">{{ testedWith }}</p>
@@ -1295,12 +1298,8 @@ onBeforeUnmount(() => {
                 </div>
                 <div class="rc-half rc-half--actual">
                   <div class="rc-lbl">{{ oneBox ? "As expected" : "Actual" }}</div>
-                  <p
-                    v-if="evidenceError || card.actual.words"
-                    class="rc-w"
-                    :class="{ 'rc-w--log': card.actual.isLog && !evidenceError }"
-                  >
-                    {{ evidenceError || keepCodes(card.actual.words) }}
+                  <p v-if="card.actual.words" class="rc-w" :class="{ 'rc-w--log': card.actual.isLog }">
+                    {{ keepCodes(card.actual.words) }}
                   </p>
                   <p v-if="card.actual.value" class="rc-val" :title="card.actual.value">
                     {{ keepCodes(card.actual.value) }}
@@ -1432,7 +1431,6 @@ onBeforeUnmount(() => {
             <span class="rc-bytes-label">Parser state</span>
             <pre>{{ parserStatePre }}</pre>
           </div>
-          <span v-if="evidenceError" role="alert">Evidence error: {{ evidenceError }}</span>
           <span v-if="detailsEnvironment" class="rc-muted">{{ detailsEnvironment }}</span>
         </div>
       </template>
@@ -1499,7 +1497,6 @@ onBeforeUnmount(() => {
             <span class="rc-bytes-label">Parser state</span>
             <pre>{{ parserStatePre }}</pre>
           </div>
-          <span v-if="evidenceError" role="alert">Evidence error: {{ evidenceError }}</span>
           <span v-if="detailsEnvironment" class="rc-muted">{{ detailsEnvironment }}</span>
         </div>
       </details>
