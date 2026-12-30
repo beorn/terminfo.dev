@@ -164,8 +164,8 @@ A matching or mismatching DECRQSS reply stays in the record. Without a deciding
 screenshot from that run, the result stays at `probe-todo`. Libraries use the two
 foreground cell samples.
 
-For app and mux SGR pictures, a brighter foreground on unchanged strokes and
-background can demonstrate bold. For inverse, the more frequent colour wins a
+For app and mux SGR pictures, brighter ink can demonstrate bold when the strokes
+and background stay the same and contrast increases. For inverse, the more frequent colour wins a
 tie in distance from the background. A regular underline with three pixels of ink
 and one of space counts as dashed only when a dotted sample in that capture
 shows shorter marks. [SGR picture readers](src/sgr-attribute-pixels.ts)

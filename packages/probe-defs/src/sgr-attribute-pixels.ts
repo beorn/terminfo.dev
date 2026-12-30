@@ -443,6 +443,7 @@ export const boldPixels: SgrPixelPredicate = (reading) => {
   if (
     noLine &&
     plain.background === target.background &&
+    target.contrast > plain.contrast &&
     plain.width === target.width &&
     plain.height === target.height &&
     plain.inkCount > 0 &&

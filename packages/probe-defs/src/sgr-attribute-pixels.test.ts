@@ -60,6 +60,14 @@ test("bold can brighten the same strokes, but a colour fringe or a shifted glyph
   expect(read("001100", 242).status).toBe("probe-todo")
 })
 
+test("brighter strokes against white are fainter, so they cannot prove bold", () => {
+  const onWhite = (ink: number) => sgrPixelsOf(pixelFrame(["122111", "121111"], 255, ink), 1, true)!
+  const plain = onWhite(60)
+  const target = onWhite(120)
+  const verdict = boldPixels({ plain, target, unchanged: false, sameAs: () => false, reference: () => null })
+  expect(verdict.status, verdict.note).toBe("probe-todo")
+})
+
 test("three pixels on and one off count as dashes only beside a distinct dotted underline", () => {
   const line = (pattern: string) =>
     sgrPixelsOf(pixelFrame(["01100000", "00100000", "00000000", pattern].map((row) => row.repeat(5))), 5)!
