@@ -23,7 +23,7 @@ import {
   muxTitleControlWrite,
   withMuxOuterRows,
 } from "./mux-outer-rows.ts"
-import { KITTY_KEY_CHECKS, KITTY_STORED_NO_KEY, keyUnderKittyFlags } from "./input.ts"
+import { KITTY_KEY_CHECKS, KITTY_STORED_NO_KEY, keyUnderKittyFlags, libraryKeyUnderFlags } from "./input.ts"
 import type {
   CaptureRequest,
   ProbeDefinition,
@@ -4814,8 +4814,7 @@ function kittyInconclusive(
  * requested flags, query, and check one bit. The detection step never pushes, so a pre-detection return pops nothing.
  *
  * #44175 row 9 (@cto ef86f327): a stored bit shows only that the terminal stored the setting. An app then presses
- * the setting's key and its bytes decide (keyUnderKittyFlags). A library, and an app run with no key route, get no
- * result. A bit that is not stored stays Unsupported without a key.
+ * the setting's key and a library encodes it. A bit that is not stored stays Unsupported without a key.
  */
 export function kittyKeyboardFlagProbe(
   id: string,
@@ -4834,9 +4833,14 @@ export function kittyKeyboardFlagProbe(
   return {
     ...flags,
     termAssertionType: "input_bytes",
+    libAssertionType: {
+      when: (ctx) => typeof ctx.getUnhandledSequences === "function",
+      then: ["query_reply", "input_bytes", "buffer_state"],
+      otherwise: ["query_reply", "input_bytes"],
+    },
     lib: (ctx) => {
       const stored = lib(ctx)
-      return isStored(stored) ? storedNoKey(stored) : stored
+      return isStored(stored) ? libraryKeyUnderFlags(ctx, KITTY_KEY_CHECKS[pushValue], stored) : stored
     },
     term: async (ctx) => {
       const stored = await term(ctx)

@@ -1646,6 +1646,7 @@ export interface TerminalQueryOutcome {
 /** Library key-event input; the collector translates only these named fields. */
 export interface LibKeyEvent {
   key: string
+  action?: "press" | "release"
   shift?: boolean
   ctrl?: boolean
   alt?: boolean

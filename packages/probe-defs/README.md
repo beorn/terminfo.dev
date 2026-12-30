@@ -254,9 +254,11 @@ old form is Unsupported, and a key that never arrives is PROBE TODO. A row's cha
 covers every right way to send its key, not one terminal's way: a modifier field written
 out as 1, and a release that names whichever modifiers were still held. A run with no key
 route records PROBE TODO with the reason "The terminal stored the setting; no key was
-pressed." and the host gap `no-owned-input-route`. A library records the same reason
-without a host gap, because it has no keyboard. A flag the terminal does not store stays
-Unsupported without a key.
+pressed." and the host gap `no-owned-input-route`. A library uses its own encoder after
+the flags reply. The events test records the press and release separately. A delivered
+release may produce zero bytes. A refusal to deliver it cannot establish a negative.
+If the app must encode the key or copy the flags to a separate encoder, the library
+row is Untestable. A flag the terminal does not store stays Unsupported without a key.
 
 `input.csi-u` also asks xterm's own way (#45888, @cto 48e073eb): Kitty's flags push is
 sent first, and when it brings a form other than CSI u the probe sends `CSI > 4 ; 1 f`
