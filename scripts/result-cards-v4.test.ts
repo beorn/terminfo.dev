@@ -5011,7 +5011,7 @@ describe("a library's stored reply (#45888)", () => {
   })
 })
 
-describe("every measured card with steps marks a step ✓ or ✕ (rule 2, #45920)", () => {
+describe("every measured card with steps knows the step its result stands under (rule 2, #45920)", () => {
   // The build prints "Cards with steps but no ✓ or ✕ on a step: 0 of N"; this test holds that count at zero over the
   // published traces themselves, so a regression fails the suite and not just the build log. Slow: it builds every
   // measured card from every sealed run.

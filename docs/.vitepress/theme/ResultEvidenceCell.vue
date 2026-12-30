@@ -1377,13 +1377,9 @@ onBeforeUnmount(() => {
           <li v-else class="rc-run-st">
             <button v-if="fold" type="button" class="rc-run-prep" @click="allSteps = true">{{ fold }} ⌄</button>
             <template v-if="step">
-              <span
-                v-if="step.result"
-                class="rc-run-mark"
-                :class="`rc-run-mark--${step.result}`"
-                role="img"
-                :aria-label="step.result === 'pass' ? 'Passed' : 'Failed'"
-                >{{ step.result === "pass" ? "✓" : "✕" }}</span
+              <!-- #45888: no ✓ here. A run doesn't store which step decided a pass, and the guess was wrong on one in five. -->
+              <span v-if="step.result === 'fail'" class="rc-run-mark rc-run-mark--fail" role="img" aria-label="Failed"
+                >✕</span
               >
               <span v-else class="rc-run-mark">{{ step.num }}</span>
               <span class="rc-run-w">{{ keepCodes(withoutCode(step.words.split(" → ")[0]!)) }}</span>
