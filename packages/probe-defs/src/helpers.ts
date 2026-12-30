@@ -1855,7 +1855,7 @@ export async function sgrReadbackDecision(
   sequence: string,
   readback: SgrReadback,
   setup?: { sequence: string; baseline: SgrReadback; readback: SgrReadback },
-  independentCapture?: () => Promise<ProbeCallbackResult | null>,
+  independentCapture?: () => ReturnType<SgrCapture>,
 ): Promise<ProbeCallbackResult | null> {
   const observed: Record<string, string> = {}
   const captureReadback = async (reply: Record<string, string>, phase: "setup" | "visual") => {
@@ -1901,7 +1901,10 @@ export async function sgrReadbackDecision(
             independentCapture
           ) {
             const captured = await captureReadback(observed, "setup")
-            if (captured) return captured
+            if (captured) {
+              const { effectSeen: _, ...picture } = captured
+              return picture
+            }
           }
           const colourSetup = sgrColourEncoding(setup.sequence)
           const target = `SGR ${sequence.slice(2, -1)}`
@@ -1944,12 +1947,44 @@ export async function sgrReadbackDecision(
       (result.notTested || result.observation?.outcome === "supported" || result.observation?.outcome === "unsupported")
     ) {
       const captured = await captureReadback(reply, "visual")
-      if (captured) return sgrCaptureReplyConflict(id, reply, result.observation?.outcome, captured) ?? captured
+      if (captured) {
+        const { effectSeen, ...picture } = captured
+        const conflict = sgrCaptureReplyConflict(id, reply, result.observation?.outcome, picture)
+        if (!conflict) return picture
+        if (!effectSeen || picture.observation?.outcome !== "unsupported") return conflict
+        const unreached = await keyMissesWindow(ctx)
+        return unreached ? withNote(conflict, unreached) : withNote(picture, CLAIM_WITHOUT_EFFECT)
+      }
     }
     return result
   } finally {
     ctx.write("\x1b[0m")
   }
+}
+
+/**
+ * A status answer may name a command that shows nothing (Ghostty 1.4.0 stores blinking and keeps the text
+ * still). Its pictures then decide No, if the same reading saw such an effect elsewhere in the run and a key pressed
+ * after the pictures arrived, so the window was in front with the focus (#34529).
+ */
+export const CLAIM_WITHOUT_EFFECT = "the status answer names this command, and a key reached the window"
+
+/** Why a key pressed now does not prove that the app's window has the focus; undefined when the key arrived. */
+export async function keyMissesWindow(ctx: TermProbeSource): Promise<string | undefined> {
+  const { input, readInput } = ctx
+  if (!input || !readInput) return "this run cannot press a key to prove the window's focus"
+  try {
+    const key = (await readInput(/^a$/, 1000, () => input.injectKey("a")))?.[0]
+    return key === "a" ? undefined : "a key pressed after the pictures did not arrive"
+  } catch (error) {
+    return `a key pressed after the pictures failed: ${String(error)}`
+  }
+}
+
+function withNote(result: ProbeCallbackResult, addition: string): ProbeCallbackResult {
+  const note = [result.note, addition].filter(Boolean).join("; ")
+  if (!result.observation) return { ...result, note }
+  return { ...result, note, observation: { ...result.observation, note } }
 }
 
 /** Outcomes that decide a row, as opposed to a reading that leaves it open. */
@@ -1960,7 +1995,7 @@ const SGR_DECIDED_OUTCOMES = new Set<ObservationOutcome>(["supported", "unsuppor
  * outcomes is a fact about the PROBE, not a tie to break. The capture is the paint row's deciding
  * assertion (a58ca2b5) and the report is retained beside it, so neither decides the row and the
  * result grades PROBE CONFLICT. Agreement, a report that names nothing, or a report that could not
- * be established leave the capture deciding, exactly as before.
+ * be established leave the capture deciding, exactly as before. {@link CLAIM_WITHOUT_EFFECT} is the one exception.
  */
 function sgrCaptureReplyConflict(
   id: string,
@@ -2123,8 +2158,12 @@ export type SgrCaptureFixture = Readonly<{ sequence: string; sample: string; row
  * A probe-owned pixel capture, for an attribute one control/target pair cannot show (sgr.blink, #31812).
  * Null says this run has no owned pixel capture, so the caller's existing capture path stays in force
  * (#39295: the same-run attribute arms fall back to the two-shot frames capture on a text-cells run).
+ * `effectSeen`: the same reading saw an effect of this kind in this run, which {@link CLAIM_WITHOUT_EFFECT} needs.
  */
-export type SgrCapture = (ctx: TermProbeSource, fixture: SgrCaptureFixture) => Promise<ProbeCallbackResult | null>
+export type SgrCapture = (
+  ctx: TermProbeSource,
+  fixture: SgrCaptureFixture,
+) => Promise<(ProbeCallbackResult & { effectSeen?: boolean }) | null>
 
 // These checked public types do not expose the null attribute. A matching engine version binds
 // the audit. The approved hidden/overline no-observable arms declare no way; other entries remain
@@ -2431,7 +2470,10 @@ export function sgrProbe(
         if (decided) return decided
       }
       const captured = await captureResult()
-      if (captured) return captured
+      if (captured) {
+        const { effectSeen: _, ...picture } = captured
+        return picture
+      }
       ctx.write("\x1b[1;1H\x1b[2K") // clear line
       ctx.write(sequence + "X\x1b[0m")
       const pos = await ctx.queryCursorPosition()
@@ -3418,12 +3460,14 @@ async function scrollCadence(ctx: TermProbeSource, snapshot: DecrpmPs | null): P
     if (snapshot === 4 || afterSet === 4) {
       return unresolved("The pictures or replies disagree with the permanently reset report for mode 4")
     }
-    if (!smooth && (motion.some(Boolean) || [snapshot, afterSet].some((ps) => ps === 1 || ps === 2 || ps === 3))) {
-      return unresolved("The pictures or mode reports disagree about smooth scrolling")
-    }
+    if (!smooth && motion.some(Boolean)) return unresolved("The pictures disagree about smooth scrolling")
+    const claimed = !smooth && [snapshot, afterSet].some((ps) => ps === 1 || ps === 2 || ps === 3)
+    const unreached = claimed ? await keyMissesWindow(ctx) : undefined
+    if (unreached) return unresolved(`The text jumped, but the app answers that it knows mode 4; ${unreached}`)
     const note = smooth
       ? "Only with mode 4 on did all three scrolls show intermediate positions."
-      : "The text jumped, with the mode on just as without it. All nine lines moved within 250 ms in all three pairs."
+      : "The text jumped, with the mode on just as without it. All nine lines moved within 250 ms in all three pairs." +
+        (claimed ? ` Yet ${CLAIM_WITHOUT_EFFECT}.` : "")
     const observed = evidence()
     return {
       pass: smooth,

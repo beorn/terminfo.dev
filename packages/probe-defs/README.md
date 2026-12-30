@@ -207,6 +207,23 @@ A matching or mismatching DECRQSS reply stays in the record. Without a deciding
 screenshot from that run, the result stays at `probe-todo`. Libraries use the two
 foreground cell samples.
 
+An App may answer that it knows a command and still show no effect. Its pictures then
+decide Unsupported for `modes.decsclm`, `sgr.blink` and the line styles, under two
+conditions in the same run. The same reading saw such an effect: our own paced scroll,
+our own text switched on and off, or a single underline. A key pressed after the
+pictures arrived, so the window had the focus. Without either, the result stays open.
+Two equal runs and the App's own documentation are checked before such a No is placed.
+
+Silence under mode 1003 decides Unsupported only after the same row has seen the pointer
+move: with a button held, mode 1002 must report the movement. A click proves only the
+button. Without that movement the row stays open on every system.
+
+A No for `extensions.font-ligatures` needs a font with ligatures. Alacritty names it in
+its launch arguments. On Linux xterm gets JetBrains Mono only in a run of that test alone.
+
+SGR 2 on black text can look unchanged because black cannot get darker. `sgr.faint`
+then takes its samples again in light text on black and decides by those.
+
 For app and mux SGR pictures, brighter ink can demonstrate bold when the strokes
 and background stay the same and contrast increases. For inverse, the more frequent colour wins a
 tie in distance from the background. A regular underline with three pixels of ink
@@ -278,7 +295,9 @@ On Windows, the [capture writer](../terminfo.dev/src/capture-writer.ts) keeps an
 or mux result at PROBE TODO when the console host could have answered, filtered the
 commands, or redrawn the screen. The recorded observations remain with the result.
 A positive query reply attributed to the terminal can decide the result. The hold
-exempts `conhost`'s own measurements.
+exempts `conhost`'s own measurements. It also exempts an App result read from the
+terminal child's environment (`process_environment`) when the same reading found this
+run's launch marker: such a test sends the terminal nothing that the host could change.
 
 Classic conhost title tests read the visible caption of the captured console
 window. The reader checks the console handle and window owner before and

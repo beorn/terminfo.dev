@@ -15,8 +15,10 @@ import {
   keysOnlyMechanism,
   parseHelperAccess,
   POINTER_OVER_OTHER_WINDOW,
+  viewportScrollRoute,
   WINDOW_SIZE_LOST,
 } from "./darwin-input.ts"
+import { uniqueRowShift, cropRows } from "./held-viewport.ts"
 import type { InputMechanism } from "./input-fixture.ts"
 
 const spy = () => {
@@ -443,5 +445,34 @@ describe("window size and window switching on a hosted Mac (#34529, @cto 1fefd87
     ["the helper refuses at once", "echo Accessibility is missing >&2; exit 1", /Accessibility is missing/u],
   ])("is no round trip when %s", async (_name, away, reason) => {
     await expect((await helped({ away })).focusRoundTrip!()).rejects.toThrow(reason)
+  })
+})
+
+describe("reading a scrolled view", () => {
+  it("empties the history with the program's own key, after the steps before it", async () => {
+    const posted: string[] = []
+    const keys = { pageUp: "up", pageDown: "down", top: "top", bottom: "bottom" }
+    const input = { injectKey: async (key: string) => void posted.push(key) }
+    const route = viewportScrollRoute({ route: "r", keys, clearHistory: "cmd+shift+k" }, { input })
+    const up = route.press("pageUp")
+    await route.clearHistory!()
+    await up
+    expect(posted).toEqual(["up", "cmd+shift+k"])
+    expect(viewportScrollRoute({ route: "r", keys }, { input }).clearHistory).toBeUndefined()
+  })
+
+  it("matches rows although the window's rounded corner cuts into the last one", () => {
+    const [cols, rows] = [6, 4]
+    /** One pixel per cell; the lower left pixel is half clear, as under a rounded corner. */
+    const picture = (first: number) => {
+      const rgba = new Uint8Array(cols * rows * 4).fill(255)
+      for (let row = 0; row < rows; row++) rgba[(row * cols + 3) * 4] = first + row
+      rgba[(rows - 1) * cols * 4 + 3] = 164
+      return { rgba, width: cols, height: rows }
+    }
+    const grid = { origin: { x: 0, y: 0 }, cell: { width: 1, height: 1 }, cols, rows, window: "w" }
+    const cut = (first: number) => cropRows(picture(first), grid).rows
+    expect(uniqueRowShift(cut(12), cut(10))).toBe(2)
+    expect(uniqueRowShift(cut(12), cut(30))).toContain("0 whole-row shifts")
   })
 })

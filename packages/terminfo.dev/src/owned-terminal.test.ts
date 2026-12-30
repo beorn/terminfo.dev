@@ -15,6 +15,7 @@ import {
   LINUX_WEZTERM_HOLD_ROUTE,
 } from "@terminfo/probe-defs"
 import {
+  childTerminalName,
   createOwnedTerminal,
   hostedViewportKeys,
   gatedPrivateWrite,
@@ -25,6 +26,7 @@ import {
   parseTerminalAppOwner,
   requireHostedDarwinAppAncestor,
 } from "./owned-terminal.ts"
+import { readTerminalChildEnvironment } from "./terminal-child-environment.ts"
 import { withRunSignal } from "./tty.ts"
 import { itermPromptTargetReviewed } from "./app-semantic-state.ts"
 
@@ -208,6 +210,17 @@ test.each([
   expect(linuxViewportKeys({ ...subject, targetVersion: targetVersion + "-other" })).toBeUndefined()
 })
 
+test("a child-environment reading names its Windows console, never an empty or another system's device", () => {
+  const consoleIdentity = "197068"
+  const tty = childTerminalName({ platform: "windows", consoleIdentity })
+  expect(tty).toBe("console=197068")
+  const runId = "a".repeat(32)
+  const env = { TERMINFO_TERM_FEATURES_LAUNCH: runId, TERMINFO_RUN_ID: runId }
+  const child = readTerminalChildEnvironment(env, runId, 1412, tty)
+  expect(child.termFeatures).toMatchObject({ status: "measured", present: false, pid: 1412, tty })
+  expect(child.programResumeToken).toMatchObject({ status: "measured", present: false, pid: 1412, tty })
+})
+
 test("bind the Windows scrollbar to this conhost build and its own unmultiplexed run", () => {
   const subject = {
     hostedAppId: "conhost",
@@ -252,6 +265,7 @@ test.each([
   }
   const viewport = hostedViewportKeys(subject)!.viewportKeys
   expect(viewport.keys).toEqual({ pageUp, pageDown, top: "cmd+Home", bottom: "cmd+End" })
+  expect(viewport.clearHistory).toBe(hostedAppId === "iterm2" ? "cmd+shift+k" : undefined)
   expect(viewport.route).toContain(targetVersion)
   for (const id of [
     "scrollback.accumulate",

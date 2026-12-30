@@ -42,6 +42,10 @@ function setup() {
       whileOpen()
       return { formats: state.formats, owner: state.owner, text: state.text }
     },
+    holder() {
+      whileOpen()
+      return `${state.formats} formats from ${state.owner}`
+    },
     replace(text) {
       whileOpen()
       put(text)
@@ -138,7 +142,7 @@ test.each(["entry", "read", "paste", "restore", "dispose"])(
 test("a copied picture at the start and our own text in another window's hands are both refused", async () => {
   const picture = setup()
   picture.put(null, 0n, 1)
-  await expect(picture.run(async () => passed)).rejects.toThrow(/occupied or changed/)
+  await expect(picture.run(async () => passed)).rejects.toThrow(/expected an empty one, found 1 formats from 0$/)
   expect(picture.state.writes).toBe(0)
 
   const copied = setup()
@@ -147,7 +151,7 @@ test("a copied picture at the start and our own text in another window's hands a
     await fixture.readText()
     return passed
   })
-  await expect(result).rejects.toThrow(/occupied or changed/)
+  await expect(result).rejects.toThrow(/expected our own test text, found 4 formats from 1911$/)
 })
 
 test("OSC 52 text that arrives late is put away, but it never replaces another test's text", async () => {
@@ -159,6 +163,14 @@ test("OSC 52 text that arrives late is put away, but it never replaces another t
     return passed
   })
   expect(state.text).toBe(baseline)
+  // A test's own paste text is never something the console may put there.
+  const pasted = setup()
+  const misplaced = pasted.run(async (fixture) => {
+    pasted.put(paste, consoleWindow)
+    await fixture.readText()
+    return passed
+  })
+  await expect(misplaced).rejects.toThrow(/occupied or changed/)
   const replaced = run(async (fixture) => {
     await fixture.writeText(paste)
     put(osc, consoleWindow)
@@ -222,14 +234,16 @@ test("lost window stops paste and cleanup", async () => {
 })
 
 /** user32 and kernel32 as far as these calls need them, refusing every argument that doesn't fit its declared type. */
-function win32() {
+function win32(programOf?: (pid: number) => string) {
   const blocks = new Map<bigint, Uint8Array>()
   const place = (bytes: Uint8Array) => {
     const address = BigInt(blocks.size + 1) * 0x10000n
     blocks.set(address, bytes)
     return address
   }
-  const state = { open: false, text: 0n, owner: 0x55n, error: 0, sent: [] as unknown[] }
+  const state = { open: false, text: 0n, owner: 0x55n, error: 0, sent: [] as unknown[], formats: [] as number[] }
+  const write = (text: unknown, value: string) =>
+    (blocks.get(BigInt(text as number)) as Buffer).write(value, "utf16le") / 2
   const menus: Record<string, [text: string, id: number, submenu: bigint][]> = {
     "7": [["&Edit", 0xffffffff, 8n]],
     "8": [["&Paste\tCtrl-V", PASTE, 0n]],
@@ -241,6 +255,10 @@ function win32() {
     EmptyClipboard: () => ((state.text = 0n), (state.owner = 0n), state.open ? 1 : 0),
     CountClipboardFormats: () => (state.text ? 4 : 0),
     GetClipboardOwner: () => state.owner,
+    EnumClipboardFormats: (after) => state.formats[state.formats.indexOf(after) + 1] ?? 0,
+    GetClipboardFormatNameW: (format, text) => write(text, format === 0xc009 ? "DataObject" : ""),
+    GetClassNameW: (hwnd, text) => write(text, hwnd === 0x55n ? "CLIPBRDWNDCLASS" : ""),
+    GetWindowThreadProcessId: (_hwnd, pid) => (blocks.get(BigInt(pid)) as Buffer).writeUInt32LE(4242),
     GetClipboardData: (format) => (format === 13 ? state.text : 0n),
     SetClipboardData: (format, memory) => (state.error || format !== 13 ? 0n : (state.text = memory)),
     GetSystemMenu: (hwnd, revert) => (hwnd === consoleWindow && revert === 0 ? 7n : 0n),
@@ -280,7 +298,7 @@ function win32() {
       ),
     }),
   }
-  return { os: loadWin32ClipboardOs(ffi), state, blocks }
+  return { os: loadWin32ClipboardOs(ffi, programOf), state, blocks }
 }
 
 test("the native calls write a text, read it back without what follows it, and empty the clipboard", () => {
@@ -305,6 +323,23 @@ test("a long foreign text is not copied, and a refused write names its error and
   expect(() => os.replace(osc)).toThrow("SetClipboardData failed (GetLastError 1418)")
   // One block for the text's own bytes stays in this fake; the clipboard's block is gone.
   expect(blocks.size).toBe(before + 1)
+})
+
+test("a refusal can name the formats and the program behind them, but not what they hold", () => {
+  const { os, state } = win32((pid) => {
+    if (pid !== 4242 || state.error) throw new Error("no such process")
+    return "C:\\Windows\\System32\\svchost.exe"
+  })
+  os.open()
+  os.replace(osc)
+  state.formats = [13, 0xc009]
+  state.owner = 0x55n
+  const found = '4 formats (13, "DataObject") from window class "CLIPBRDWNDCLASS" of pid 4242'
+  expect(os.holder()).toBe(`${found} (svchost.exe)`)
+  state.error = 5
+  expect(os.holder()).toBe(`${found} (no such process)`)
+  state.owner = 0n
+  expect(os.holder()).toBe('4 formats (13, "DataObject") from no window')
 })
 
 test("Edit > Paste is found in the window's own menu and sent to that window", () => {

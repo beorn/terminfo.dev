@@ -946,9 +946,9 @@ export async function createDarwinInput(options: DarwinInputOptions): Promise<In
   }
 }
 
-/** The window size and the focus round trip of a hosted Mac, each checked by what the window server says. */
-function windowSteps(
-  mechanism: DarwinInputMechanism,
+/** The window size and the focus round trip on a hosted Mac or Windows, each checked by what the system says. */
+export function windowSteps(
+  mechanism: Pick<DarwinInputMechanism, "geometry" | "focus" | "resize" | "away">,
   ownedWindowId: string,
   resized?: DarwinInputOptions["resized"],
 ): Pick<InputFixture, "focusRoundTrip" | "resizeWindow"> {
@@ -999,7 +999,11 @@ function windowSteps(
  * reports an apparatus TODO instead of losing the route and falling back to the app's declaration.
  */
 export function viewportScrollRoute(
-  viewport: { readonly route: string; readonly keys: Readonly<Record<ViewportStep, string>> },
+  viewport: {
+    readonly route: string
+    readonly keys: Readonly<Record<ViewportStep, string>>
+    readonly clearHistory?: string
+  },
   installed: { readonly input: Pick<InputFixture, "injectKey"> } | { readonly refusal: string },
 ): ViewportScroll {
   if ("refusal" in installed) {
@@ -1010,6 +1014,7 @@ export function viewportScrollRoute(
     }
   }
   const input = installed.input
+  const clearKey = viewport.clearHistory
   // 34645 (@cto e1cfff79 items 2-3): the route owns every step it dispatched. Steps run one after another, a
   // hold is recorded as held BEFORE it is dispatched (a post can land and its helper still fail), and the bottom
   // clears it only when it settles with no hold dispatched after it.
@@ -1064,5 +1069,14 @@ export function viewportScrollRoute(
       await dispatch("bottom")
       return "bottom-pressed"
     },
+    ...(clearKey !== undefined && {
+      clearHistory() {
+        const refused = abandonedRow("clear the history")
+        if (refused) return Promise.reject(refused)
+        const run = last.then(() => input.injectKey(clearKey))
+        last = run.catch(() => {})
+        return run
+      },
+    }),
   }
 }

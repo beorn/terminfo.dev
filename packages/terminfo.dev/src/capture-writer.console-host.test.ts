@@ -143,6 +143,43 @@ test("the console host's own results and other systems keep their status", () =>
   )
 })
 
+const marker = "141c6469408b4453590acd184c3a04e1"
+const environment = { status: "measured", present: false, value: "", runId: marker, launchMarker: marker }
+const fromEnvironment = (reading: object, assertionType = "process_environment", kind: "term" | "mux" = "term") =>
+  settled(
+    draft(
+      "wezterm",
+      "windows",
+      {
+        ...unsupported,
+        featureId: "device.term-features",
+        assertionType: assertionType as ProbeResult["assertionType"],
+        rawReplyRef: "read",
+      },
+      { read: JSON.stringify(reading) },
+      kind,
+    ),
+  ).status
+
+test("what the child's own environment shows counts on Windows when this run's marker was in the same reading", () => {
+  expect(fromEnvironment(environment)).toBe("unsupported")
+})
+
+test.each([
+  ["no marker", { ...environment, launchMarker: undefined }],
+  ["another run's marker", { ...environment, launchMarker: "f".repeat(32) }],
+  ["neither marker nor run", { ...environment, launchMarker: undefined, runId: undefined }],
+  ["an empty marker", { ...environment, launchMarker: "", runId: "" }],
+  ["no reading", { ...environment, status: "unavailable" }],
+])("an environment result with %s stays To do on Windows", (_case, reading) => {
+  expect(fromEnvironment(reading)).toBe("probe-todo")
+})
+
+test("the marker excuses neither a result read from the screen nor one inside a multiplexer", () => {
+  expect(fromEnvironment(environment, "screenshot")).toBe("probe-todo")
+  expect(fromEnvironment(environment, "process_environment", "mux")).toBe("probe-todo")
+})
+
 test("a console host under the shell is named when the terminal has no direct host child", () => {
   const table = [
     { pid: 100, ppid: 1, comm: "mintty.exe" },

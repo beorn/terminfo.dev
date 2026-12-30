@@ -128,6 +128,7 @@ import {
   conhostInputSelection,
   consoleScrollInput,
   consoleStep,
+  consoleWindowInput,
   installWindowsInput,
   WINDOWS_INPUT_ENV,
 } from "./windows-input.ts"
@@ -478,7 +479,8 @@ export function readOuterColourControl(
   }
 }
 
-function qualifiedAlacrittyLigatureFont(font: string | undefined): string | undefined {
+/** The font a launch named and the font control proved to have ligatures, for the Apps that name it on their command line. */
+function launchedLigatureFont(font: string | undefined): string | undefined {
   if (!font) return undefined
   try {
     const receipt = JSON.parse(font) as {
@@ -495,7 +497,9 @@ function qualifiedAlacrittyLigatureFont(font: string | undefined): string | unde
     if (
       !Array.isArray(launch.args) ||
       !launch.args.some(
-        (arg, index, args) => arg === "--option" && args[index + 1] === `font.normal.family="${requestedFamily}"`,
+        (arg, index, args) =>
+          (arg === "--option" && args[index + 1] === `font.normal.family="${requestedFamily}"`) ||
+          (arg === "-fa" && args[index + 1] === requestedFamily),
       )
     )
       return undefined
@@ -503,7 +507,7 @@ function qualifiedAlacrittyLigatureFont(font: string | undefined): string | unde
     return `${requestedFamily} (${source.sha256})`
   } catch (error) {
     process.stderr.write(
-      `Alacritty ligature font receipt could not be read: ${error instanceof Error ? error.message : String(error)}\n`,
+      `Ligature font receipt could not be read: ${error instanceof Error ? error.message : String(error)}\n`,
     )
     return undefined
   }
@@ -2016,6 +2020,11 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
             step: consoleStep({ pid, os: loadWin32InputOs(), consoleWindow: { ...consoleWindow, lost: consoleStop } }),
           }
         }
+        if ((consoleSelection === "keys" || consoleSelection === "pointer") && consoleWindow && consoleStop) {
+          const { loadWin32InputOs } = await import("./windows-user32.ts")
+          const owned = { ...consoleWindow, lost: consoleStop }
+          return { ...installed, ...consoleWindowInput({ pid, os: loadWin32InputOs(), consoleWindow: owned }) }
+        }
         return installed
       } catch (error) {
         consoleStop?.signal.throwIfAborted()
@@ -2534,10 +2543,10 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                 provenancePath &&
                 !muxSubject &&
                 terminal.os === "linux" &&
-                terminal.name === "alacritty" &&
+                (terminal.name === "alacritty" || terminal.name === "xterm") &&
                 fontVersion !== "unknown" &&
                 selectedIds.includes("extensions.font-ligatures")
-                  ? qualifiedAlacrittyLigatureFont(
+                  ? launchedLigatureFont(
                       parseRunProvenance(
                         provenanceSource,
                         { ...appSubject, version: fontVersion },

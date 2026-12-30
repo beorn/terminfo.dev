@@ -283,7 +283,7 @@ test("a Page Up heard as program input returns to the bottom before any held pic
   expect(result.note).toContain("Page Up reached the program")
 })
 
-/** Cursor lays a hint over the view the first time a key scrolls it, and takes it away after ten seconds. */
+/** Cursor lays a hint over the view the first time a key scrolls it, and takes it away after about fourteen seconds. */
 test.each([
   ["cursor", 1, "supported", 2],
   ["cursor", 9, "probe-todo", 2],
@@ -313,7 +313,7 @@ test.each([
             frames: [bottom!],
           }
     const ended = heldAccumulate(source, heldViewportReader(source)!)
-    await vi.advanceTimersByTimeAsync(10_900)
+    await vi.advanceTimersByTimeAsync(15_900)
     expect(pressed).toBe(1)
     await vi.advanceTimersByTimeAsync(200)
     const result = await ended
@@ -323,6 +323,29 @@ test.each([
   } finally {
     vi.useRealTimers()
   }
+})
+
+/** iTerm2 keeps its history through RIS and CSI 3 J until the person allows it; Cmd+Shift+K empties it. */
+test.each([
+  [heldTotalLines, true, "supported"],
+  [heldTotalLines, false, "probe-todo"],
+  [heldAltScreen, true, "supported"],
+  [heldAltScreen, false, "probe-todo"],
+] as const)("%o over a history CSI 3 J leaves alone, own command %s: %s", async (row, command, status) => {
+  const { source, history } = terminal("separate")
+  const { write } = source
+  source.write = (text) => {
+    const kept = text.startsWith("\x1bc\x1b[3J") ? [...history, "written before this row"] : undefined
+    write(text)
+    if (kept) history.push(...kept)
+  }
+  source.viewportScroll = {
+    route: ROUTE,
+    press: async () => {},
+    ...(command && { clearHistory: async () => void (history.length = 0) }),
+  }
+  const result = await row(source, heldViewportReader(source)!)
+  expect(result.tests?.[0]?.status).toBe(status)
 })
 
 /** Every sha256 the assertion cites has to be a frame of the observation, or run-parser rejects the whole run. */

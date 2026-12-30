@@ -751,6 +751,7 @@ it.each([
   "inconclusive",
   "source-capable",
   "qualified Alacritty",
+  "qualified xterm",
   "Alacritty missing family",
 ])("retains %s font proof and its named TODO reason in final Linux visual evidence", (proofState) => {
   home = mkdtempSync(join(tmpdir(), "terminfo-serve-linux-origin-"))
@@ -777,14 +778,16 @@ it.each([
     const digest = seed => createHash("sha256").update(seed).digest("hex")
     // Synthetic receipt bytes exercise custody, not a claim about installed fonts or HarfBuzz.
     const fixtureCase = process.env.FONT_CONTROL_PROOF_STATE
+    const xterm = fixtureCase === "qualified xterm"
     const alacritty = fixtureCase === "qualified Alacritty" || fixtureCase === "Alacritty missing family"
-    const app = alacritty ? "alacritty" : "kitty", version = alacritty ? "0.17.0" : "0.49.2"
-    const proofState = alacritty ? "source-capable" : fixtureCase
+    const [app, version] = alacritty ? ["alacritty", "0.17.0"] : xterm ? ["xterm", "414"] : ["kitty", "0.49.2"]
+    const proofState = alacritty || xterm ? "source-capable" : fixtureCase
     const fontReceipt = proofState === "absent" ? "DejaVu Sans Mono | /fixture/dejavu.ttf" : JSON.stringify({
       fixture: "synthetic font-source receipt", proofState, reason: "synthetic source-control state",
       requestedFamily: "JetBrains Mono", face: "/fixture/JetBrainsMono-Regular.ttf",
       sample: "!= -> => <= ==", launch: { path: "/fixture/mono.ttf", matched: "/fixture/mono.ttf",
-        args: fixtureCase === "Alacritty missing family" ? [] : ["--option", 'font.normal.family="JetBrains Mono"'] },
+        args: fixtureCase === "Alacritty missing family" ? [] : xterm ? ["-fa", "JetBrains Mono"]
+          : ["--option", 'font.normal.family="JetBrains Mono"'] },
       source: { path: "/fixture/JetBrainsMono-Regular.ttf", sha256: digest("fixture font bytes") },
       harfbuzz: { version: "fixture", text: "!= -> => <= ==", featuresOn: "liga=1,calt=1",
         featuresOff: "liga=0,calt=0", on: "fixture substituted clusters", off: "fixture separate clusters" } })
@@ -866,7 +869,7 @@ it.each([
       return readingAt(grantedReadings.length + 1)
     } }))
     mock.module("./packages/terminfo.dev/src/probes/unified.ts", () => ({ ...unified, runProbeBatch: async options => {
-      assert.equal(options.qualifiedLigatureFont, fixtureCase === "qualified Alacritty"
+      assert.equal(options.qualifiedLigatureFont, fixtureCase === "qualified Alacritty" || xterm
         ? "JetBrains Mono (" + digest("fixture font bytes") + ")" : undefined)
       assert.equal(typeof options.prepareCapture, "function", "Linux serve installation must prepare capture before probe callbacks")
       source = { kind: "live", rows: 24, cols: 80 }
@@ -3247,6 +3250,7 @@ describe("private finite daemon startup", () => {
         return "clicks proved: fixture"
       }
       const pressed = []
+      const resizeConsole = async () => ({ width: 77, height: 30 })
       const fixtureInput = { mechanism: "CGEvent", injectKey: async (keysym) => { pressed.push(keysym); if (leakedKey) process.stdin.emit("data", Buffer.from(leakedKey)) }, injectClick: async () => {} }
       const hostedClipboard = { profile: "default", config: null, permissions: "fixture", summary: "{}", pasteboard: "darwin", pasteboardApp: app, assertOwned: async () => {} }
       const routeOwnKeys = { injectKey: async () => {} }
@@ -3389,7 +3393,7 @@ describe("private finite daemon startup", () => {
         const windowsInput = await import("./packages/terminfo.dev/src/windows-input.ts")
         mock.module("./packages/terminfo.dev/src/windows-user32.ts", () => ({
           loadWin32InputOs: () => {
-            assert.ok(consoleScroll || consoleClipboard)
+            assert.ok(consoleKeys)
             return {}
           },
           loadWin32ClipboardOs: () => {
@@ -3399,6 +3403,7 @@ describe("private finite daemon startup", () => {
               open: () => true,
               close: () => {},
               content: () => ({ formats: text === null ? 0 : 1, owner: 0n, text }),
+              holder: () => "fixture",
               replace: next => { text = next },
               windowMenu: hwnd => hwnd === 0x301ccn ? [{ text: "&Edit", id: 0, submenu: 1n }] : [],
               menuItems: () => [{ text: "&Paste\tCtrl-V", id: 65521, submenu: 0n }],
@@ -3410,6 +3415,14 @@ describe("private finite daemon startup", () => {
           consoleScrollInput(options) {
             assert.equal(options.consoleWindow.hwnd, 0x301ccn)
             return { injectKey: async (step) => pressed.push(step) }
+          },
+          consoleWindowInput(options) {
+            assert.ok(!consoleScroll && !consoleClipboard, "only key and click runs may resize or leave their window")
+            assert.equal(options.pid, 7991)
+            assert.equal(options.consoleWindow.hwnd, 0x301ccn)
+            assert.equal(options.consoleWindow.lost, stopConsole, "a failed resize must stop this run")
+            options.consoleWindow.resized({ width: 77, height: 30 })
+            return { resizeWindow: resizeConsole }
           },
           consoleStep(options) {
             assert.equal(options.pid, 7991)
@@ -3437,6 +3450,7 @@ describe("private finite daemon startup", () => {
             windowId: "0x301cc",
             ...(app === "conhost" && { consoleWindow: {
               hwnd: options.consoleHwnd, ownerPid: 7991, readTitle: () => "console caption",
+              resized: size => { announced = size.width },
               assertOwned() { if (detached && stopConsole?.signal.aborted) throw new Error("console detached") },
             }}),
             writesDuringSettle: false,
@@ -3467,7 +3481,9 @@ describe("private finite daemon startup", () => {
           captureKind = options.captureKind ?? "absent"
           if (app === "conhost") {
             assert.equal(await options.ownedTerminal.readTitle(), "console caption")
-            assert.equal(options.input, covered || vtDrift || consoleClicks || consoleClipboard ? fixtureInput : undefined)
+            const resizes = covered || vtDrift || consoleClicks
+            assert.deepEqual(options.input, resizes ? { ...fixtureInput, resizeWindow: resizeConsole } : consoleClipboard ? fixtureInput : undefined)
+            if (resizes) assert.equal(announced, 77, "the pictures must be told the new size")
             if (consoleClipboard) {
               const { clipboard } = options.ownedTerminal
               await clipboard.assertOwned()

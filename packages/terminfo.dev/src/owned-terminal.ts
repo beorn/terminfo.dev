@@ -506,6 +506,8 @@ export interface OwnedTerminal {
   readonly viewportKeys?: {
     readonly route: string
     readonly keys: Readonly<Record<ViewportStep, string>>
+    /** The key of the program's own command that empties the history, where CSI 3 J leaves it alone. */
+    readonly clearHistory?: string
     /**
      * Present when the route performs its steps itself instead of pressing keys: hosted Ghostty 1.4.0's
      * AppleScript `perform action` on the owned TTY's terminal (#37249). serve.ts then installs no key input.
@@ -747,6 +749,8 @@ export function hostedViewportKeys(subject: {
           top: "cmd+Home",
           bottom: "cmd+End",
         },
+        // Edit > Clear Scrollback Buffer.
+        ...(!editor && { clearHistory: "cmd+shift+k" }),
       },
     }
   }
@@ -1509,6 +1513,14 @@ function windowsHostedOutput(out: NodeJS.WriteStream, consoleIdentity: string): 
   }
   return { platform: "windows", consoleIdentity }
 }
+
+/** What a child-environment reading names as its terminal: the measured device, or on Windows the console window. */
+export const childTerminalName = (binding: OutputBinding): string =>
+  binding.platform === "linux"
+    ? `tty_nr=${binding.controllingTtyNr};fd=${binding.selectedFd};rdev=${binding.outputRdev}`
+    : binding.platform === "darwin"
+      ? binding.controllingTty
+      : `console=${binding.consoleIdentity}`
 
 const geometrySource = (binding: OutputBinding): OwnedTerminal["geometrySource"] =>
   binding.platform === "linux"
@@ -2894,17 +2906,11 @@ export async function createOwnedTerminal(options: {
           }
           // Reuses this owner's device check; geometry need not be measurable to bind the TTY.
           await owner.readGeometry()
-          const tty =
-            binding.platform === "linux"
-              ? `tty_nr=${binding.controllingTtyNr};fd=${binding.selectedFd};rdev=${binding.outputRdev}`
-              : binding.platform === "darwin"
-                ? binding.controllingTty
-                : `console=${binding.consoleIdentity}`
           return readTerminalChildEnvironment(
             process.env,
             expectedLaunchRunId,
             process.pid,
-            tty,
+            childTerminalName(binding),
             muxAttachmentProof ? OSC7577_MUX_SENTINEL_TOKEN : undefined,
           )[key]
         }

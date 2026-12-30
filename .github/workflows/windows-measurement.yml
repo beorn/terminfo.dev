@@ -378,7 +378,7 @@ jobs:
             WINDOWS_INPUT_FLAG=conhost-clipboard
           elif [[ "$WINDOWS_INPUT" == true && "$APP_ID" == conhost && "$CONHOST_INPUT" == true ]] &&
             jq -e 'type == "array" and length > 0 and
-              (all(.[]; type == "string" and (startswith("input.") or startswith("modes.") or . == "sgr.blink")) or
+              (all(.[]; type == "string" and (startswith("input.") or startswith("modes.") or . == "sgr.blink" or . == "extensions.reflow")) or
                all(.[]; . == "erase.screen.scrollback" or . == "extensions.osc720-scroll-up" or
                  . == "scrollback.accumulate" or . == "scrollback.alt-screen" or
                  . == "scrollback.total-lines" or . == "scrollback.viewport-hold-output"))' <<< "$PROBE_IDS" > /dev/null; then
