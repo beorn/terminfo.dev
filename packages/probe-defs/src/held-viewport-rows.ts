@@ -276,9 +276,43 @@ async function heldRow(
   }
   const fixture = new Fixture(ctx, sourceRandomUUID(ctx).replaceAll("-", "").slice(0, 4))
   try {
+    // Listening for a leaked key is itself a TTY operation. Complete it before
+    // the two raw crops and bind the hold to this reader's original bottom.
+    const read: ReadHeldViewport = async (hold, name, bottom) => {
+      if (
+        hold === "already-held" ||
+        (reader.route !== LINUX_KITTY_HOLD_ROUTE && reader.route !== LINUX_WEZTERM_HOLD_ROUTE)
+      )
+        return reader.read(hold, name, bottom)
+      const route = ctx.viewportScroll
+      if (!route?.returnToBottom || !route.adoptHold) {
+        return {
+          status: "unavailable",
+          reason: "route-missing",
+          detail: "key hold needs owned restoration",
+          frames: [],
+          restored: "not-held",
+        }
+      }
+      const initial = await reader.reference(name + ": bottom before the key")
+      if (initial.status !== "reference") return { ...initial, frames: [], restored: "not-held" }
+      try {
+        await route.press(hold)
+      } catch (cause) {
+        const detail = cause instanceof Error ? cause.message : String(cause)
+        return {
+          status: "unavailable",
+          reason: "route-rejected",
+          detail,
+          frames: [initial.frame],
+          restored: await route.returnToBottom(),
+        }
+      }
+      return reader.read("already-held", name, initial.frame)
+    }
     const bracket = async (name: string, hold: Hold, bottom?: HeldViewportFrame): Promise<Bracket> => ({
       name,
-      reading: await reader.read(hold, `${label}: ${name}`, bottom),
+      reading: await read(hold, `${label}: ${name}`, bottom),
       length: fixture.lines.length,
       history: fixture.history,
     })
