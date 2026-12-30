@@ -267,49 +267,86 @@ export async function proveMove(
   }
 }
 
+/** How many drags and moves take turns, and how many of those drags must report movement before silence says anything. */
+const TURNS = 10
+const MOVING_DRAGS = 3
+
 /**
- * The other way a failed `proveMove` can end: the app knows mode 1003 and reports a drag with it alone, but nothing
- * when the pointer moves without a button. The drag is seen before and after the silent moves, so the window was
- * listening all the while; the helper refuses a move after which the system has the pointer anywhere else. Warp has
- * dropped the movement of a drag it reported a second earlier, so each drag has three tries and the record counts them.
+ * The other way a failed `proveMove` can end: the app knows mode 1003 and reports drags with it alone, but nothing when
+ * the pointer moves without a button. Warp drops the movement of most drags, so a few silent moves prove little: ten
+ * drags and ten moves take turns, each with a plain key behind it. At least three drags must report movement and no
+ * move may report anything. Every move ends in another cell than the pointer stood in, and the helper refuses one after
+ * which the system has the pointer anywhere else. A drag under 1002 must report movement too.
  */
 export async function proveUnreportedMoves(
   input: Pick<InputFixture, "injectKey" | "injectMove" | "injectDrag">,
   terminal: PointerTerminal,
   grid: PointerGrid,
 ): Promise<string> {
-  const { injectMove } = input
-  const { click, release } = grid.aim ?? DEFAULT_AIM
+  const { injectMove, injectDrag } = input
   if (!injectMove) throw new Error("this route has no move")
-  const drag = async () => {
-    for (let tries = 1; ; tries++) {
-      try {
-        return { tries, seen: await proveDrag(input, terminal, grid) }
-      } catch (error) {
-        if (tries === 3) throw error
-      }
-    }
+  if (!injectDrag) throw new Error("this route has no drag")
+  const { from, to } = dragPoints(grid)
+  const step = async (post: () => Promise<void>) =>
+    (
+      await terminal.readInjected(/a$/, 2000, async () => {
+        await post()
+        await input.injectKey("a")
+      })
+    ).raw
+  /** Whether a drag reported movement; anything but a press, that movement, a release and the key ends the proof. */
+  const dragMoves = async (): Promise<boolean> => {
+    const raw = await step(() => injectDrag(1))
+    const report = /^\x1b\[<0;(\d+);(\d+)M((?:\x1b\[<32;\d+;\d+M)*)\x1b\[<0;(\d+);(\d+)ma$/.exec(raw)
+    if (!report) throw new Error(`a drag and the key a came back as ${JSON.stringify(raw)}`)
+    landed("a press", from, report[1]!, report[2]!)
+    landed("its release", to, report[4]!, report[5]!)
+    return report[3] !== ""
   }
-  const before = await drag()
+  // A drag leaves the pointer at its release, so neither point is where it stands, nor where the last move ended.
+  const targets = proofPoints(grid)
+  if (new Set([...targets, to].map(({ column, row }) => `${column},${row}`)).size !== targets.length + 1) {
+    throw new Error("the moves and the drag's release need different cells")
+  }
+  let moving = 0
   try {
     terminal.write("\x1b[?1003h\x1b[?1006h")
     await applied(terminal)
-    for (const { x, y } of [click, release]) {
-      const { raw } = await terminal.readInjected(/a$/, 2000, async () => {
-        await injectMove(x, y)
-        await input.injectKey("a")
-      })
+    for (let turn = 0; turn < TURNS; turn++) {
+      if (await dragMoves()) moving++
+      const { x, y } = targets[turn % targets.length]!
+      const raw = await step(() => injectMove(x, y))
       if (raw !== "a") throw new Error(`a move to ${x},${y} and the key a came back as ${JSON.stringify(raw)}`)
     }
+    if (moving < MOVING_DRAGS) {
+      throw new Error(
+        `${moving} of ${TURNS} drags reported movement with mode 1003 alone, and ${MOVING_DRAGS} are needed`,
+      )
+    }
+    terminal.write("\x1b[?1003l\x1b[?1002h")
+    await applied(terminal)
+    let held = 1
+    while (!(await dragMoves())) {
+      if (++held > TURNS) throw new Error(`none of ${TURNS} drags reported movement under mode 1002`)
+    }
+    return (
+      `with mode 1003 alone, ${TURNS} drags and ${TURNS} moves took turns, each with the key a behind it: ${moving} drags ` +
+      `reported movement, no move did; the moves ended at ${targets.map(({ x, y }) => `${x},${y}`).join(" and ")} in turn; ` +
+      `under 1002 a drag reported movement at try ${held}`
+    )
   } finally {
-    terminal.write("\x1b[?1006l\x1b[?1003l")
+    terminal.write("\x1b[?1006l\x1b[?1002l\x1b[?1003l")
   }
-  const after = await drag()
-  return (
-    `with mode 1003 alone, the pointer reached ${click.x},${click.y} and ` +
-    `${release.x},${release.y} and only the key a came back; a drag between the two was reported before (try ${before.tries}) and after ` +
-    `(try ${after.tries}): ${after.seen}`
-  )
+}
+
+/** Where a drag begins and where it ends, with the cells they are aimed at. */
+function dragPoints(grid: PointerGrid): { from: ProofPoint; to: ProofPoint } {
+  const from = proofPoints(grid)[0]!
+  const { release } = grid.aim ?? DEFAULT_AIM
+  return {
+    from,
+    to: { ...release, column: Math.floor((release.x - grid.origin.x) / grid.cell.width) + 1, row: from.row },
+  }
 }
 
 /**
@@ -324,10 +361,7 @@ export async function proveDrag(
 ): Promise<string> {
   const { injectDrag } = input
   if (!injectDrag) throw new Error("this route has no drag")
-  const from = proofPoints(grid)[0]!
-  const { release } = grid.aim ?? DEFAULT_AIM
-  const column = Math.floor((release.x - grid.origin.x) / grid.cell.width) + 1
-  const to = { ...release, column, row: from.row }
+  const { from, to } = dragPoints(grid)
   try {
     terminal.write("\x1b[?1003h\x1b[?1006h")
     await applied(terminal)

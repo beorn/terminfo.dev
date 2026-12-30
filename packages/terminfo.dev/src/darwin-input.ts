@@ -929,7 +929,7 @@ export async function createDarwinInput(options: DarwinInputOptions): Promise<In
         : "drags refused: this mechanism has no drag in one post"
       let silence = ""
       const { injectMove } = proving
-      if (REPORTS_ONLY_DRAGS.has(options.appName) && injectMove && unproved.move && !unproved.drag) {
+      if (REPORTS_ONLY_DRAGS.has(options.appName) && injectMove && unproved.move) {
         try {
           const evidence = await proveUnreportedMoves(proving, terminal, grid)
           unreported = { evidence, move: injectMove }
