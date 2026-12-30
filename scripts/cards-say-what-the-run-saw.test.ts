@@ -273,4 +273,42 @@ describe("the complete reading of Dec 29 (#45888): a card claims no more than it
     expect(after(["A", "é", "世", "", "Z"])).toContain("“Aé世Z”")
     expect(after(["A", "é", "b", "", "Z"])).toContain("“Aéb Z”")
   })
+
+  it("reads a character's width from the answer right after it, not after the letter that follows", () => {
+    const ask = (reply: string) => ({
+      kind: "query",
+      sequence: "\x1b[6n",
+      reason: "reply",
+      match: [reply, ...(reply.match(/\d+/g) ?? [])],
+    })
+    const put = (sequence: string) => ({ kind: "write", sequence })
+    const events = [
+      ...[put("\x1b[2;1H"), ask("\x1b[2;1R"), put("\x1b[1;1HA"), ask("\x1b[1;2R")],
+      ...[put("\x1b[1;1H中"), ask("\x1b[1;3R"), put("A"), ask("\x1b[1;4R"), put("\x1b8")],
+    ]
+    const width = card(
+      "text.wide.cjk",
+      {
+        status: "supported",
+        assertionType: "query_reply",
+        declaredSequence: "中",
+        parserState: undefined,
+        writes: [],
+        observed: "",
+      },
+      {
+        subjectKind: "term",
+        declaredSequence: undefined,
+        exchange: {
+          events,
+          evidence: [],
+          assertions: [{ kind: "positive", expected: "中 occupies two columns after ASCII calibration" }],
+          withheldReply: false,
+        },
+      },
+    )
+    const decided = width.steps.findIndex((step) => step.result !== undefined)
+    expect(width.steps[decided - 1]?.code).toBe("中")
+    expect(width.received?.code).toContain("1;3")
+  })
 })

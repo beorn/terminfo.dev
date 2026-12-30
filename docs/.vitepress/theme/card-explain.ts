@@ -9599,8 +9599,46 @@ export function buildCardModel(input: BuildCardInput): CardModel {
     storedWords(input, joined),
     storedChecks(input),
   )
-  const named = expectedEndsLikeTheReply(stepsSayWhatTheyDo(judged, input.featureId, input.subjectKind))
+  const named = theWidthIsReadAtTheSample(
+    expectedEndsLikeTheReply(stepsSayWhatTheyDo(judged, input.featureId, input.subjectKind)),
+    input.featureId,
+  )
   return shortListSaysSo(withoutUnmadeClick(named, storedChecks(input)), input.exchange)
+}
+
+/** The width tests judge the answer right after the character; the "A" and the question after it only prove that the terminal went on. */
+function theWidthIsReadAtTheSample(model: CardModel, featureId: string | undefined): CardModel {
+  if (!featureId?.startsWith("text.wide.")) return model
+  const { steps, expected, received } = model
+  const late = steps.findIndex((step) => step.result !== undefined)
+  const [asked, letter] = [steps[late - 2], steps[late - 1]]
+  const column = /^Ask where the cursor is → “At 1;(\d+)”$/.exec(asked?.words ?? "")?.[1]
+  if (steps[late]?.words !== "Ask where the cursor is" || letter?.words !== "Print text" || letter.code !== "A")
+    return model
+  const after = Number(column) + 1
+  if (!column || !received?.code || !new RegExp(`\\[ 1;${after} R$`).test(received.code)) return model
+  // Both sides stood one letter further right.
+  const back = <T extends { code?: string; value?: string }>(side: T): T => ({
+    ...side,
+    code: side.code?.replace(
+      /(\[ 1;)(\d+)( R)$/,
+      (_, a: string, n: string, b: string) => a + String(Number(n) - 1) + b,
+    ),
+    value: side.value?.replace(`row 1, column ${after}`, `row 1, column ${column}`),
+  })
+  const { result, underTest, words, ...rest } = steps[late]!
+  return {
+    ...model,
+    expected: expected && back(expected),
+    received: back(received),
+    steps: steps.map((step, index) =>
+      index === late - 2
+        ? { ...step, words, result, ...(underTest ? { underTest } : {}) }
+        : index === late
+          ? { ...rest, words: `${words} → “At 1;${after}”` }
+          : step,
+    ),
+  }
 }
 
 /** A reply may end with BEL or ST; the example under Expected ends like the reply beside it, or that reads as a difference. */

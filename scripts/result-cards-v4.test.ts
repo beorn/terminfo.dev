@@ -1076,7 +1076,7 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
         "Cursor-position replies showed all reports left the cursor in place.",
       ],
     })
-    expect(osc7501Silent.received?.words).toBe("Nothing appears on the screen")
+    expect(osc7501Silent.received?.words).toBe("The command prints nothing")
     expect(
       validateMeasuredCard(osc7501Silent, "osc7501-silent", {
         featureId: "extensions.osc7501-silent",
@@ -3243,7 +3243,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
   it("#38790: a screen card's Expected names the region or the criterion, never 'Screen shows <title>'", () => {
     const XTERM = "probes-apps/xterm-411-linux-9905a004f5250013a413d73fb7e5011a.json"
     const expectedWords = (featureId: string) => cardFor(XTERM, featureId).card.expected?.words
-    expect(expectedWords("erase.screen.all")).toBe("The whole screen is empty")
+    expect(expectedWords("erase.screen.all")).toBe("The test text is gone from the screen")
     expect(expectedWords("modes.xtpushcolors")).toBe("The saved color is back")
     expect(expectedWords("sgr.reset")).toBe("The text looks plain again")
     for (const featureId of ["erase.screen.all", "modes.xtpushcolors", "sgr.reset"]) {

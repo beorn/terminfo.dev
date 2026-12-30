@@ -1017,9 +1017,9 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     no: "The animation doesn’t play",
   },
   "extensions.osc7501-silent": {
-    expected: "Nothing appears on the screen",
+    expected: "The command prints nothing",
     yes: "Nothing was printed.",
-    no: "Something appears on the screen",
+    no: "The command prints something",
   },
   "extensions.truecolor": {
     sides: {
@@ -1302,7 +1302,11 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
   "sgr.bg.standard": {
     // An app is asked for one color; a library for two, and its line names both.
     sides: {
-      app: { expected: "The background is red", yes: "The background was red.", no: "The background isn’t red" },
+      app: {
+        expected: "The background has a color of its own, not the default or green",
+        yes: "The background got a color of its own.",
+        no: "The background has no color of its own",
+      },
       lib: { expected: "The cell has the standard background", yes: "The cell got the color." },
     },
   },
@@ -1346,7 +1350,11 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
   "sgr.fg.standard": {
     // An app is asked for one color; a library for two, and its line names both.
     sides: {
-      app: { expected: "The text is red", yes: "The text was red.", no: "The text isn’t red" },
+      app: {
+        expected: "The text has a color of its own, not the default or green",
+        yes: "The text got a color of its own.",
+        no: "The text has no color of its own",
+      },
       lib: { expected: "The cell has the standard text color", yes: "The cell got the color." },
     },
   },
@@ -1437,8 +1445,8 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     sides: {
       app: { expected: "Bold is removed, italic stays", yes: "Bold was turned off.", no: "Bold is still on" },
       lib: {
-        expected: "The text is neither bold nor faint, the other styles stay",
-        yes: "Neither bold nor faint is left.",
+        expected: "The text isn’t bold any more, the other styles stay",
+        yes: "Bold was turned off.",
         no: "Bold is still on",
       },
     },
@@ -1492,18 +1500,18 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     yes: "The part before the cursor was erased.",
   },
   "erase.line.right": {
-    expected: "The line is empty from the cursor on",
+    expected: "The test text is gone from the cursor on",
     yes: "The part after the cursor was erased.",
   },
-  "erase.screen.all": { expected: "The whole screen is empty", yes: "The screen was erased." },
+  "erase.screen.all": { expected: "The test text is gone from the screen", yes: "The screen was erased." },
   "erase.screen.below": {
     expected: "The test text is gone from the cursor down",
     yes: "The part below the cursor was erased.",
   },
   "extensions.osc88-silent": {
-    expected: "Nothing appears on the screen",
+    expected: "The command prints nothing",
     yes: "Nothing was printed.",
-    no: "Something appears on the screen",
+    no: "The command prints something",
   },
   "modes.alt-screen.exit": { expected: "The main screen is back with its text", yes: "The main screen came back." },
   "reset.sgr": { expected: "The text looks plain again", yes: "The styles were reset." },
@@ -1969,6 +1977,11 @@ export const UNANSWERED_ROWS: Readonly<Record<string, string>> = {
 
 /** The command a library says it doesn't handle, where the feature's own sequence gives no short name. */
 export const COMMAND_NAMES: Readonly<Record<string, string>> = {
+  // The library was asked for one of the eight colors, and its report names that one.
+  "sgr.fg.standard": "SGR 31",
+  "sgr.bg.standard": "SGR 41",
+  "sgr.fg.bright": "SGR 91",
+  "sgr.bg.bright": "SGR 101",
   "device.decrpm": "CSI ? 7 $ p",
   "device.xtreportcolors": "CSI # R",
   "editing.decrqcra": "checksum requests (DECRQCRA)",

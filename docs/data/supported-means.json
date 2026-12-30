@@ -137,7 +137,7 @@
   },
   "sgr.fg.standard": {
     "app": [
-      "The text is red"
+      "The text has a color of its own, not the default or green"
     ],
     "lib": [
       "The cell has the standard text color"
@@ -145,7 +145,7 @@
   },
   "sgr.bg.standard": {
     "app": [
-      "The background is red"
+      "The background has a color of its own, not the default or green"
     ],
     "lib": [
       "The cell has the standard background"
@@ -220,7 +220,7 @@
       "Bold is removed, italic stays"
     ],
     "lib": [
-      "The text is neither bold nor faint, the other styles stay"
+      "The text isn’t bold any more, the other styles stay"
     ]
   },
   "sgr.selective-reset.underline": {
@@ -433,10 +433,10 @@
   },
   "erase.line.right": {
     "app": [
-      "The line is empty from the cursor on"
+      "The test text is gone from the cursor on"
     ],
     "lib": [
-      "The line is empty from the cursor on"
+      "The test text is gone from the cursor on"
     ]
   },
   "erase.line.left": {
@@ -465,10 +465,10 @@
   },
   "erase.screen.all": {
     "app": [
-      "The whole screen is empty"
+      "The test text is gone from the screen"
     ],
     "lib": [
-      "The whole screen is empty"
+      "The test text is gone from the screen"
     ]
   },
   "erase.screen.below": {
@@ -1140,10 +1140,10 @@
   },
   "extensions.osc88-silent": {
     "app": [
-      "Nothing appears on the screen"
+      "The command prints nothing"
     ],
     "lib": [
-      "Nothing appears on the screen"
+      "The command prints nothing"
     ]
   },
   "extensions.notifications": {
@@ -1891,10 +1891,10 @@
   },
   "extensions.osc7501-silent": {
     "app": [
-      "Nothing appears on the screen"
+      "The command prints nothing"
     ],
     "lib": [
-      "Nothing appears on the screen"
+      "The command prints nothing"
     ]
   },
   "extensions.osc113-reset-pointer-fg": {
