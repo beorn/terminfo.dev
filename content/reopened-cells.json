@@ -2407,6 +2407,43 @@
           "assertionIndex": 165
         }
       ]
+    },
+    {
+      "kind": "term",
+      "id": "wezterm",
+      "os": "linux",
+      "featureId": "extensions.reflow",
+      "graded": "unsupported",
+      "reason": "Our check was wrong for a window that gets wider: it printed the line already broken instead of letting the window break it. Newer runs use the repaired one",
+      "reopenedOn": "2026-12-30",
+      "ruling": "@cto 2026-12-30 09:14 PST (7d09740e-de76-4787-9335-3da121e89038), issue 34529: \"Now joined = our test was wrong, and then the same goes for every other app that has this split\"",
+      "evidence": "all five runs hold the same split, shrink reflowed and grow preserved. Run e8cc9a4f6e0823a5ca0577c40e93985d of 0-unstable-2026-12-10 holds that split too, and beside it one line printed in one piece: narrowed it breaks, widened it is one line again, twice, with equal pictures (test repaired in 8807b5174c)",
+      "exit": {
+        "kind": "remeasured",
+        "suiteIds": ["3a29b67b1bda", "463b6af7a56d", "6722b2437108", "6e9b6e1cd76b", "885d8056854f"]
+      },
+      "witnesses": [
+        {
+          "runId": "0a2dda31ce8560ccad58658c4f5eeb82",
+          "assertionIndex": 10
+        },
+        {
+          "runId": "1b5b35ecb719d1e0ea0ea426f63a92e1",
+          "assertionIndex": 13
+        },
+        {
+          "runId": "a60913e4ce907e298720b56dbfaef0ba",
+          "assertionIndex": 14
+        },
+        {
+          "runId": "186b73311b6bc9ab7ef95bad6b055ac1",
+          "assertionIndex": 14
+        },
+        {
+          "runId": "3821f12fae1e73ab32d0f1d5f666966d",
+          "assertionIndex": 14
+        }
+      ]
     }
   ]
 }
