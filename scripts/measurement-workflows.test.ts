@@ -6,9 +6,9 @@
  * @reach fs-walk vendor/terminfo.dev/.github/workflows/macos-measurement.yml vendor/terminfo.dev/.github/workflows/windows-measurement.yml
  * @testonly none
  */
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { basename, dirname, join } from "node:path"
+import { basename, dirname, join, matchesGlob } from "node:path"
 import { runInNewContext } from "node:vm"
 import { createHash } from "node:crypto"
 import { spawnSync, type SpawnSyncReturns } from "node:child_process"
@@ -16,6 +16,7 @@ import { parse, stringify } from "yaml"
 import { shellQuote } from "../packages/terminfo.dev/src/daemon-client.ts"
 import { prepareCliLaunch } from "../packages/admin/src/app.ts"
 import { censusDarwinWindows } from "../packages/terminfo.dev/src/darwin-capture.ts"
+import { parseNonDefaultSetting } from "../packages/run-parser/src/index.ts"
 import { expect, test } from "vitest"
 
 // The workflow snippets this file executes call Bun.* APIs, so every child and shim must be Bun. Under
@@ -240,6 +241,65 @@ test("iTerm2's keypad setting reaches its profile only when the run asks for it"
   }
 })
 
+// #34529: a run with a setting on may hold only the tests that setting is for, and names it with the line read back.
+test("a setting is turned on only for its own app and tests, and the collector gets it as read back", () => {
+  const workflow = parse(readFileSync(join(root, ".github/workflows/macos-measurement.yml"), "utf8"))
+  const steps = workflow.jobs["measure-macos"].steps as { run?: string }[]
+  const launch = steps.map((step) => step.run ?? "").find((run) => run.includes('SETTING_STORE=""'))!
+  const between = (from: string, to: string) =>
+    launch.slice(launch.indexOf(from), launch.indexOf(to, launch.indexOf(from)))
+  const choose = between('SETTING_STORE=""', 'cat > "$COMMAND_PATH"')
+  const handOver = between("if [ -n '${SETTING_STORE:+set}' ]", "printf 'phase=entry")
+  const home = mkdtempSync(join(tmpdir(), "tf-run-setting-"))
+  try {
+    mkdirSync(join(home, ".config/ghostty"), { recursive: true })
+    mkdirSync(join(home, "packages/admin"), { recursive: true })
+    symlinkSync(join(root, "packages/admin/src"), join(home, "packages/admin/src"))
+    writeFileSync(join(home, ".config/ghostty/config"), "font-size = 12\nclipboard-read = allow\n")
+    const bash = (input: string, env: Record<string, string> = {}) =>
+      spawnSync("/bin/bash", ["-eu"], {
+        input,
+        encoding: "utf8",
+        env: { PATH: process.env.PATH, HOME: home, OUT: home, APPARATUS: home, ...env },
+      })
+    const run = (setting: string, app: string, ids: string[] | null) =>
+      bash(`${choose}\ncat <<SCRIPT\n${handOver}\nprintenv TERMINFO_NON_DEFAULT_SETTING || echo none\nSCRIPT\n`, {
+        RUN_SETTING: setting,
+        APP_ID: app,
+        PROBE_IDS: JSON.stringify(ids),
+      })
+    const read = ["extensions.osc52-read"]
+    const erase = ["erase.screen.scrollback"]
+    const cmux = run("cmux-clipboard-read", "cmux", read)
+    expect(cmux.status, cmux.stderr).toBe(0)
+    expect(parseNonDefaultSetting(JSON.parse(bash(cmux.stdout).stdout), "run")).toMatchObject({
+      setting: "clipboard-read",
+      default: "asks-first",
+      launchEvidence: "clipboard-read = allow",
+    })
+    expect(run("iterm2-clear-history", "iterm2", erase).stdout).toContain("defaults read com.googlecode.iterm2")
+    for (const args of [
+      ["", "warp", null],
+      ["iterm2-clear-asks", "iterm2", erase],
+    ] as const) {
+      const plain = run(args[0], args[1], args[2] && [...args[2]])
+      expect(plain.status, plain.stderr).toBe(0)
+      expect(bash(plain.stdout).stdout).toBe("none\n")
+    }
+    for (const [setting, app, ids] of [
+      ["cmux-clipboard-read", "iterm2", read],
+      ["cmux-clipboard-read", "cmux", [...read, ...erase]],
+      ["cmux-clipboard-read", "cmux", null],
+      ["cmux-anything", "cmux", read],
+      ["iterm2-clear-asks", "iterm2", read],
+    ] as const) {
+      expect(run(setting, app, ids && [...ids]).stderr).toContain("launch refused")
+    }
+  } finally {
+    rmSync(home, { recursive: true, force: true })
+  }
+})
+
 // 34567: timeout-minutes went from 35 to 70, but the collect step kept its own JOB_LIMIT_S=35*60 and flushed
 // cursor and VS Code at ~31.6 min (run 44112785444). The poll budget is the job wall, counted from the first step.
 test("the hosted collector's poll budget is the job wall, measured from job start", () => {
@@ -434,7 +494,12 @@ test("spent iTerm consent action is absent from the workflow", () => {
   expect(workflow).not.toContain("iterm_consent_check")
 })
 
-test.each(["1", "0"])("iTerm API preference readback %s controls launch after the existing checks", (readback) => {
+test.each([
+  ["1", "", "true"],
+  ["0", "", undefined],
+  ["1", "iterm2-clear-history", "false"],
+  ["1", "iterm2-clear-asks", undefined],
+])("iTerm API preference readback %s controls launch, with the setting %j", (readback, asked, refusesClear) => {
   const workflow = parse(readFileSync(join(root, ".github/workflows/macos-measurement.yml"), "utf8"))
   const collect = workflow.jobs["measure-macos"].steps.find((step: { id?: string }) => step.id === "collect").run
   const script = collect.match(/<<'ITERM_STARTUP'\n([\s\S]*?)\n\s*ITERM_STARTUP/u)?.[1]
@@ -445,6 +510,7 @@ test.each(["1", "0"])("iTerm API preference readback %s controls launch after th
       Buffer,
       process: {
         argv: ["node", "-", "/Applications/iTerm.app", "--command=fixture", "0123456789abcdef0123456789abcdef"],
+        env: { RUN_SETTING: asked },
         stdout: { write() {} },
       },
       require: () => ({
@@ -472,6 +538,9 @@ test.each(["1", "0"])("iTerm API preference readback %s controls launch after th
   if (!first) throw new Error("API preference write absent")
   expect(calls.findIndex(({ file }) => file.endsWith("pgrep"))).toBeLessThan(calls.indexOf(first))
   expect(calls.some(({ file }) => file.endsWith("/open"))).toBe(readback === "1")
+  expect(calls.find(({ args }) => args.includes("PreventEscapeSequenceFromClearingHistory"))?.args.at(-1)).toBe(
+    refusesClear,
+  )
   if (readback === "1") {
     // #38933 (@cto c743635d): the one open carries both marker variables, right after a second pgrep.
     expect(calls.at(-2)?.file).toBe("/usr/bin/pgrep")
@@ -523,7 +592,7 @@ test.each([
       mkdirSync(dirname(binary), { recursive: true })
       writeFileSync(
         binary,
-        `#!/usr/bin/env node\nif (process.argv[2] === '--version') console.log('fixture 1.0'); else { require('node:fs').writeFileSync(process.env.INVOKED, JSON.stringify(process.argv.slice(1))); require('node:fs').writeFileSync(process.env.INVOKED + '.env', JSON.stringify({ marker: process.env.TERMINFO_TERM_FEATURES_LAUNCH ?? null, runId: process.env.TERMINFO_RUN_ID ?? null, termFeatures: process.env.TERM_FEATURES ?? null })) }\n`,
+        `#!/usr/bin/env node\nif (process.argv[2] === '--version') console.log('fixture 1.0'); else { require('node:fs').writeFileSync(process.env.INVOKED, JSON.stringify(process.argv.slice(1))); require('node:fs').writeFileSync(process.env.INVOKED + '.env', JSON.stringify({ marker: process.env.TERMINFO_TERM_FEATURES_LAUNCH ?? null, runId: process.env.TERMINFO_RUN_ID ?? null, termFeatures: process.env.TERM_FEATURES ?? null, token: process.env.OSC7577_TOKEN ?? null })) }\n`,
         { mode: 0o755 },
       )
     }
@@ -531,10 +600,12 @@ test.each([
     // receipt run-id read and the already-running check stubbed, so the launched binary must inherit the marker.
     const helper = os === "macos" ? /^term_features_launch_env\(\) \{\n[\s\S]*?\n\}\n/mu.exec(collect)?.[0] : ""
     if (os === "macos") expect(helper, "the launch step defines the marker helper").toBeDefined()
-    const stubs =
-      os === "macos"
-        ? `node() { if [ "$3" = run-id ]; then echo ${MARKER}; else command node "$@"; fi; }\npgrep() { return 1; }\n${helper}`
-        : ""
+    // On Windows the lines right before the launch prepare the environment for every app.
+    const prepare = /^unset TERM_FEATURES [\s\S]*?\nexport TERMINFO_TERM_FEATURES_LAUNCH\n/mu.exec(collect)?.[0]
+    if (os === "windows") expect(prepare, "the launch step prepares the marker").toBeDefined()
+    const stubs = `node() { if [ "$3" = run-id ]; then echo ${MARKER}; else command node "$@"; fi; }\n${
+      os === "macos" ? `pgrep() { return 1; }\n${helper}` : prepare
+    }`
     const result = spawnSync("/bin/bash", ["-e", "-c", `cygpath() { printf '%s' "$2"; };\n${stubs}${arm![1]}\nwait`], {
       encoding: "utf8",
       env: {
@@ -546,6 +617,7 @@ test.each([
         OUT: out,
         INVOKED: launched,
         TERM_FEATURES: "inherited-from-runner",
+        OSC7577_TOKEN: "inherited-from-runner",
         WIN_OUT: "C:\\run with spaces",
         WIN_COMMAND: "C:\\run with spaces\\serve.ps1",
         COMMAND_PATH: join(directory, "serve with spaces.command"),
@@ -555,14 +627,16 @@ test.each([
     const actual = JSON.parse(readFileSync(launched, "utf8"))
     expect(actual).toEqual(expect.arrayContaining([expect.any(String)]))
     expect(JSON.parse(readFileSync(join(out, "app-argv.json"), "utf8"))).toEqual(actual)
-    if (os === "macos" && app !== "alacritty") {
+    if (os === "windows" || app !== "alacritty") {
       expect(
         JSON.parse(readFileSync(`${launched}.env`, "utf8")),
-        "the app inherits this run's marker, TERM_FEATURES removed",
+        "the app inherits this run's marker, both variables removed",
       ).toEqual({
         marker: MARKER,
-        runId: MARKER,
+        // On Windows the collector's own script sets the run ID, from the receipt.
+        runId: os === "macos" ? MARKER : null,
         termFeatures: null,
+        token: null,
       })
     }
   } finally {
@@ -1698,6 +1772,20 @@ childBoundary.spawn = (file, args, options) => {
   }
 })
 
+test("a Mac run hands over its records and pictures, never the installer it downloaded", () => {
+  const workflow = parse(readFileSync(join(root, ".github/workflows/macos-measurement.yml"), "utf8"))
+  const steps = workflow.jobs["measure-macos"].steps as { uses?: string; with?: Record<string, string> }[]
+  const upload = steps.find((step) => step.uses?.startsWith("actions/upload-artifact@"))
+  const [folder, ...left] = upload!.with!.path!.replaceAll("${{ runner.temp }}", "/runner").trim().split("\n")
+  expect(folder).toBe("/runner/measurement-artifacts")
+  const stays = (name: string) => left.some((line) => matchesGlob(folder + "/" + name, line.slice(1)))
+  expect(left.every((line) => line.startsWith("!"))).toBe(true)
+  const installers = ["Warp.dmg", "cmux.dmg", "Ghostty.dmg", "WezTerm-macos-20240203-110809-5046fc22.zip"]
+  expect(installers.filter((name) => !stays(name))).toEqual([])
+  const records = ["run.json", "warp-installer.json", "editor-installer.json", "collector.log", "artifacts/a.png"]
+  expect(records.filter(stays)).toEqual([])
+})
+
 // Archive installation is irreversible within this job: changed downloaded bytes must never reach ditto.
 test("hosted editor installer reports both digests before installing altered archive bytes", async () => {
   const workflow = readFileSync(join(root, ".github/workflows/macos-measurement.yml"), "utf8")
@@ -2563,33 +2651,23 @@ test("the direct-binary arms launch under the TERM_FEATURES marker helper, which
 })
 
 // 30723 (@cto 505d8c89, 43d2e5ed): hosted Windows input is on by default since its keys-only route qualified (run
-// 46158937517). The classic console needs a separate opt-in and a selection of input tests.
+// 46158937517). The classic console needs a separate switch. The workflow passes the switch on and names no test;
+// serve.test.ts proves that the collector refuses a selection that isn't on its own list.
 test.each([
   { input: "false", app: "windows-terminal", expected: "0" },
   { input: "true", app: "windows-terminal", expected: "1" },
-  { input: "true", app: "alacritty", expected: "0" },
-  { input: "true", app: "wezterm", expected: "0" },
+  { input: "true", app: "windows-terminal", optIn: "true", clipboard: "true", expected: "1" },
+  { input: "true", app: "alacritty", optIn: "true", expected: "0" },
+  { input: "true", app: "wezterm", clipboard: "true", expected: "0" },
   { input: "true", app: "conhost", expected: "0" },
-  { input: "true", app: "conhost", probes: '["input.xtest-click"]', expected: "0" },
-  { input: "true", app: "conhost", optIn: "true", probes: '["input.xtest-click"]', expected: "conhost" },
-  { input: "true", app: "conhost", probes: '["scrollback.total-lines"]', expected: "0" },
-  { input: "true", app: "conhost", optIn: "true", probes: '["scrollback.total-lines"]', expected: "conhost" },
-  { input: "true", app: "conhost", optIn: "true", probes: '["scrollback.future"]', expected: "0" },
-  {
-    input: "true",
-    app: "conhost",
-    optIn: "true",
-    probes: '["scrollback.total-lines","input.xtest-key"]',
-    expected: "0",
-  },
-  { input: "true", app: "conhost", optIn: "true", probes: "null", expected: "0" },
-  { input: "true", app: "conhost", optIn: "true", probes: "[]", expected: "0" },
-  { input: "true", app: "conhost", optIn: "true", probes: '[["input.xtest-key"]]', expected: "0" },
-  { input: "true", app: "conhost", optIn: "true", probes: '["input.xtest-key","sgr.bold"]', expected: "0" },
-  { input: "false", app: "conhost", optIn: "true", probes: '["input.xtest-key"]', expected: "0" },
+  { input: "true", app: "conhost", optIn: "true", expected: "conhost" },
+  { input: "false", app: "conhost", optIn: "true", expected: "0" },
+  { input: "true", app: "conhost", clipboard: "true", expected: "conhost-clipboard" },
+  { input: "true", app: "conhost", optIn: "true", clipboard: "true", expected: "conhost-clipboard" },
+  { input: "false", app: "conhost", clipboard: "true", expected: "0" },
 ])(
-  "Windows input opt-in $input on $app with $probes writes TERMINFO_WINDOWS_INPUT=$expected",
-  ({ input, app, expected, optIn = "false", probes = "null" }) => {
+  "Windows input $input on $app (keys $optIn, clipboard $clipboard) writes TERMINFO_WINDOWS_INPUT=$expected",
+  ({ input, app, expected, optIn = "false", clipboard = "false" }) => {
     const workflow = parse(readFileSync(join(root, ".github/workflows/windows-measurement.yml"), "utf8"))
     const declared = workflow.on.workflow_dispatch.inputs.windows_input
     expect(declared, "windows_input is a dispatch input").toBeDefined()
@@ -2599,11 +2677,19 @@ test.each([
     expect(step.env.WINDOWS_INPUT).toBe("${{ inputs.windows_input }}")
     expect(workflow.on.workflow_dispatch.inputs.conhost_input.default).toBe(false)
     expect(step.env.CONHOST_INPUT).toBe("${{ inputs.conhost_input }}")
+    expect(workflow.on.workflow_dispatch.inputs.conhost_clipboard.default).toBe(false)
+    expect(step.env.CONHOST_CLIPBOARD).toBe("${{ inputs.conhost_clipboard }}")
     const collect = step.run as string
     const select = collect.match(/WINDOWS_INPUT_FLAG=0\n[\s\S]*?(?=\n\s*PROBE_IDS_ARGS=)/)
     expect(select, "the collect step selects the Windows input flag").not.toBeNull()
     const run = spawnSync("bash", ["-c", `set -euo pipefail\n${select![0]}\nprintf %s "$WINDOWS_INPUT_FLAG"`], {
-      env: { PATH: process.env.PATH ?? "", WINDOWS_INPUT: input, CONHOST_INPUT: optIn, APP_ID: app, PROBE_IDS: probes },
+      env: {
+        PATH: process.env.PATH ?? "",
+        WINDOWS_INPUT: input,
+        CONHOST_INPUT: optIn,
+        CONHOST_CLIPBOARD: clipboard,
+        APP_ID: app,
+      },
       encoding: "utf8",
     })
     expect(run.stderr).toBe("")
@@ -2611,6 +2697,62 @@ test.each([
     expect(collect).toContain('\\$env:TERMINFO_WINDOWS_INPUT = "$WINDOWS_INPUT_FLAG"')
   },
 )
+
+test("one script prepares Windows, right after the job's first sample and before the console opens", () => {
+  const workflow = parse(readFileSync(join(root, ".github/workflows/windows-measurement.yml"), "utf8"))
+  const steps = workflow.jobs["measure-windows"].steps as { id?: string; if?: string; run?: string; shell?: string }[]
+  const calls = steps.filter((step) => step.run?.includes('prepare-windows-console.ps1"'))
+  expect(calls.map((step) => steps.indexOf(step))).toEqual([1])
+  expect(calls[0]).toMatchObject({ shell: "powershell" })
+  expect(calls[0]!.if).toBeUndefined()
+  for (const given of [
+    "-App $env:APP_ID",
+    "-ProbeIds $env:PROBE_IDS",
+    "-ConsoleInput ($env:CONHOST_INPUT",
+    "-ConsoleClipboard ($env:CONHOST_CLIPBOARD",
+  ]) {
+    expect(calls[0]!.run).toContain(given)
+  }
+  // It runs before the checkout, so the first step has to fetch it.
+  expect(steps[0]!.run).toMatch(/for source in [^;]*scripts\/prepare-windows-console\.ps1 /u)
+  expect(steps.filter((step) => /user32|SystemParametersInfo|Clipboard\]/u.test(step.run ?? ""))).toEqual([])
+})
+
+test("the script does each thing only for the console tests that need it", () => {
+  const script = readFileSync(join(root, "scripts/prepare-windows-console.ps1"), "utf8")
+  expect(script).toMatch(/^[\n\x20-\x7e]*$/u)
+  // PowerShell ends such a text only where its closing mark starts the line.
+  expect(script.match(/@'$/gmu)).toHaveLength(2)
+  expect(script.match(/^'@$/gmu)).toHaveLength(2)
+  const [before, emptying, switching] = [
+    script.slice(0, script.indexOf("\nif ($ConsoleClipboard) {")),
+    script.slice(
+      script.indexOf("\nif ($ConsoleClipboard) {"),
+      script.indexOf("\nif ($ConsoleInput -and $tests -ccontains 'sgr.blink') {"),
+    ),
+    script.slice(script.indexOf("\nif ($ConsoleInput -and $tests -ccontains 'sgr.blink') {")),
+  ]
+  expect(before).toContain("\nif ($App -cne 'conhost') { return }\n")
+  expect(before).not.toContain("Win32")
+  expect(emptying).toContain("::EmptyClipboard()")
+  expect(emptying).not.toContain("0x1043")
+  // Run 52842385276: .NET's own call left "DataObject" and "Ole Private Data" behind, and the collector refused them.
+  expect(script).not.toMatch(/\]::(Clear|SetDataObject)\(/u)
+  expect(switching).toContain("::Write(0x1043, 0, [IntPtr]1, 2)")
+  expect(switching).not.toContain("EmptyClipboard")
+  expect(switching).toContain("TERMINFO_ANIMATION_EFFECTS_FOUND=$(")
+})
+
+test("WezTerm's zip is checked and hashed, but not handed over with every run", () => {
+  const workflow = parse(readFileSync(join(root, ".github/workflows/windows-measurement.yml"), "utf8"))
+  const steps = workflow.jobs["measure-windows"].steps as { id?: string; run?: string }[]
+  const script = steps.map((step) => step.run ?? "").join("\n")
+  const version = /WEZTERM_VERSION="([^"]+)"/u.exec(script)?.[1]
+  const downloaded = /WEZTERM_ARCHIVE="([^"]+)"/u.exec(script)?.[1]?.replace("$WEZTERM_VERSION", version!)
+  const hashed = /WIN_SOURCE_ARTIFACT="\$\(cygpath -w "([^"]*WezTerm[^"]*)"\)"/u.exec(script)?.[1]
+  expect(downloaded).toMatch(/^\$RUNNER_TEMP\/[^/]+\.zip$/u)
+  expect(hashed).toBe(downloaded)
+})
 
 // #30723 (@cpo/term, runs L, M, N and O): the key helper is still the collector's -- it compiles it inside the run's
 // capture directory from the staged source, because a preset binary would skip the helper's pid and key-window proof --

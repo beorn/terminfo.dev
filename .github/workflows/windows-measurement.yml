@@ -28,6 +28,11 @@ on:
         type: boolean
         required: false
         default: false
+      conhost_clipboard:
+        description: "Try the classic Windows console's clipboard tests, by name and alone. Empties the machine's clipboard first."
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -73,7 +78,7 @@ jobs:
           # shares exactly the parser run-parser validates with; a second copy is the drift this
           # extraction exists to prevent (28216).
           mkdir -p "$APPARATUS/scripts" "$APPARATUS/packages/terminfo.dev/src" "$APPARATUS/packages/run-parser/src" "$APPARATUS/packages/admin/src" "$OUT"
-          for source in scripts/hosted-runner-receipt.ts packages/terminfo.dev/src/disposable-receipt.ts packages/run-parser/src/app-launch.ts packages/admin/src/non-default-settings.json; do
+          for source in scripts/hosted-runner-receipt.ts scripts/prepare-windows-console.ps1 packages/terminfo.dev/src/disposable-receipt.ts packages/run-parser/src/app-launch.ts packages/admin/src/non-default-settings.json; do
             curl --fail --silent --show-error \
               -H "Authorization: Bearer $GH_TOKEN" \
               -H 'Accept: application/vnd.github.raw+json' \
@@ -81,6 +86,16 @@ jobs:
               "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/contents/$source?ref=$GITHUB_SHA"
           done
           node --experimental-strip-types "$APPARATUS/scripts/hosted-runner-receipt.ts" start "$OUT/job-start.json"
+
+      - name: Prepare Windows for the console's chosen tests
+        shell: powershell
+        env:
+          APP_ID: ${{ matrix.id }}
+          CONHOST_INPUT: ${{ inputs.conhost_input }}
+          CONHOST_CLIPBOARD: ${{ inputs.conhost_clipboard }}
+        run: |
+          & "$env:RUNNER_TEMP\hosted-apparatus\scripts\prepare-windows-console.ps1" -App $env:APP_ID -ProbeIds $env:PROBE_IDS `
+            -ConsoleInput ($env:CONHOST_INPUT -ceq 'true') -ConsoleClipboard ($env:CONHOST_CLIPBOARD -ceq 'true')
 
       - name: Configure git to preserve LF line endings
         run: git config --global core.autocrlf false
@@ -242,7 +257,8 @@ jobs:
             wezterm)
               WEZTERM_VERSION="20240203-110809-5046fc22"
               WEZTERM_DIR="$RUNNER_TEMP/wezterm"
-              WEZTERM_ARCHIVE="$RUNNER_TEMP/measurement-artifacts/WezTerm-windows-$WEZTERM_VERSION.zip"
+              # Beside the artifact folder, not in it: every run would hand over these 103 MB again.
+              WEZTERM_ARCHIVE="$RUNNER_TEMP/WezTerm-windows-$WEZTERM_VERSION.zip"
               WEZTERM_URL="https://github.com/wezterm/wezterm/releases/download/$WEZTERM_VERSION/WezTerm-windows-$WEZTERM_VERSION.zip"
               WEZTERM_EXPECTED_SHA256="57e5d03b585303d81e8b8e96d1230362852eb39aca92b3b29c7a42cfb82f9ac4"
               if [ -e "$WEZTERM_DIR" ]; then
@@ -291,6 +307,7 @@ jobs:
           APP_ID: ${{ matrix.id }}
           WINDOWS_INPUT: ${{ inputs.windows_input }}
           CONHOST_INPUT: ${{ inputs.conhost_input }}
+          CONHOST_CLIPBOARD: ${{ inputs.conhost_clipboard }}
         run: |
           set -euo pipefail
           OUT="$RUNNER_TEMP/measurement-artifacts"
@@ -332,7 +349,7 @@ jobs:
             wezterm)
               APP_DIR="$(cygpath -w "$RUNNER_TEMP/wezterm")"
               WIN_EXECUTABLE="$(cygpath -w "$RUNNER_TEMP/wezterm/wezterm-gui.exe")"
-              WIN_SOURCE_ARTIFACT="$(cygpath -w "$OUT/WezTerm-windows-20240203-110809-5046fc22.zip")"
+              WIN_SOURCE_ARTIFACT="$(cygpath -w "$RUNNER_TEMP/WezTerm-windows-20240203-110809-5046fc22.zip")"
               ;;
             conhost)
               APP_DIR='C:\Windows\System32'
@@ -348,17 +365,20 @@ jobs:
             *) echo "Unknown Windows collection app: $APP_ID" >&2; exit 1 ;;
           esac
 
-          # The collector checks the exact console test IDs again before installing input.
+          # The switches only. The collector alone knows which console tests may use input, and refuses any other
+          # selection before it installs anything (conhostInputSelection in windows-input.ts).
           WINDOWS_INPUT_FLAG=0
-          if [[ "$WINDOWS_INPUT" == true && "$APP_ID" == windows-terminal ]]; then
-            WINDOWS_INPUT_FLAG=1
-          elif [[ "$WINDOWS_INPUT" == true && "$APP_ID" == conhost && "$CONHOST_INPUT" == true ]] &&
-            jq -e 'type == "array" and length > 0 and
-              (all(.[]; type == "string" and (startswith("input.") or startswith("modes."))) or
-               all(.[]; . == "erase.screen.scrollback" or . == "extensions.osc720-scroll-up" or
-                 . == "scrollback.accumulate" or . == "scrollback.alt-screen" or
-                 . == "scrollback.total-lines" or . == "scrollback.viewport-hold-output"))' <<< "$PROBE_IDS" > /dev/null; then
-            WINDOWS_INPUT_FLAG=conhost
+          if [[ "$WINDOWS_INPUT" == true ]]; then
+            case "$APP_ID" in
+              windows-terminal) WINDOWS_INPUT_FLAG=1 ;;
+              conhost)
+                if [[ "$CONHOST_CLIPBOARD" == true ]]; then
+                  WINDOWS_INPUT_FLAG=conhost-clipboard
+                elif [[ "$CONHOST_INPUT" == true ]]; then
+                  WINDOWS_INPUT_FLAG=conhost
+                fi
+                ;;
+            esac
           fi
 
           PROBE_IDS_ARGS=""
@@ -415,6 +435,11 @@ jobs:
           exit \$exitCode
           PS1
 
+          # The app starts without these two variables, so what its child finds in them comes from the app. The marker
+          # proves that the child got its environment through this launch.
+          unset TERM_FEATURES OSC7577_TOKEN
+          TERMINFO_TERM_FEATURES_LAUNCH="$(node --experimental-strip-types "$APPARATUS/scripts/hosted-runner-receipt.ts" run-id "$OUT/job-start.json")"
+          export TERMINFO_TERM_FEATURES_LAUNCH
           case "$APP_ID" in
             windows-terminal)
               APP_ARGV=("$RUNNER_TEMP/windows-terminal/WindowsTerminal.exe" -d "$WIN_OUT" powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$WIN_COMMAND")
