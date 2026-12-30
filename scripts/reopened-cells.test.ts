@@ -377,12 +377,14 @@ describe("loadReopenedCells", () => {
   // holds the same-run record of what was passed on, and a reading by hand found Screen itself silent.
   // Three app rows are new on Dec 28 (#45888, @cto 61e21c04): our older checks were wrong and newer runs use repaired ones.
   // Two rows are new on Dec 30 (#45888, @cto b265a4eb): a mode answer we never tried, and a click the library leaves to its app.
-  // 71 = 2 multiplexer + 69 remeasured.
-  it("the committed file holds the 2 remaining multiplexer rows and 69 remeasured rows, all current (#34674 retired six tmux rows whose exit was met)", async () => {
+  // Four rows are new the same day (#34529): the text style xterm.js always answers the same, there, in VS Code and in
+  // Cursor, and our own code counted as WezTerm’s library’s.
+  // 75 = 2 multiplexer + 73 remeasured.
+  it("the committed file holds the 2 remaining multiplexer rows and 73 remeasured rows, all current (#34674 retired six tmux rows whose exit was met)", async () => {
     const content = join(import.meta.dirname, "..", "content")
     const { loadFeatures } = await import("@terminfo/catalog")
     const rows = loadReopenedCells(content, loadFeatures(content))
-    expect(rows).toHaveLength(71)
+    expect(rows).toHaveLength(75)
     // The set, not only the count: a wrong swap keeps the row count, one kind, one os and one reason, so the count
     // alone would stay green while the file names different cells (@dev/11 carve-out on the 34674 GO).
     expect(rows.map((row) => `${row.kind}/${row.id}/${row.os}/${row.featureId}`)).toEqual([
@@ -457,6 +459,10 @@ describe("loadReopenedCells", () => {
       "lib/kitty/linux/extensions.osc52-clipboard",
       "term/iterm2/macos/input.pixel-mouse",
       "lib/ghostty-native/linux/input.kitty-click-events",
+      "lib/xtermjs/linux/device.decrqss",
+      "lib/wezterm/linux/reset.method",
+      "term/com.microsoft.VSCode/macos/device.decrqss",
+      "term/cursor/macos/device.decrqss",
     ])
     const criterion = rows.filter((row) => row.exit.kind === "criterion-text")
     expect(criterion).toHaveLength(2)
@@ -537,6 +543,10 @@ describe("loadReopenedCells", () => {
       "kitty/extensions.osc52-clipboard",
       "iterm2/input.pixel-mouse",
       "ghostty-native/input.kitty-click-events",
+      "xtermjs/device.decrqss",
+      "wezterm/reset.method",
+      "com.microsoft.VSCode/device.decrqss",
+      "cursor/device.decrqss",
     ])
     for (const row of rows) {
       expect(publicReopenedReason(row), cellLabel(row)).not.toMatch(/@|\b[0-9a-f]{7,}\b|#\d|\b\d{5}\b/)

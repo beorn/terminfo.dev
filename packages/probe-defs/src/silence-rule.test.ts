@@ -310,7 +310,7 @@ test.each([
         await inject()
         return { match: null, reason: arrived ? "reply" : "timeout", raw: arrived, rawBase64: btoa(arrived) }
       },
-    } as TermProbeSource)
+    } as unknown as TermProbeSource)
     const outcome = result.observation?.outcome
     if (expected === "not decided") expect(["supported", "unsupported"]).not.toContain(outcome)
     else expect(outcome).toBe(expected)
@@ -345,7 +345,7 @@ test.each([
       const match = pattern.exec(arrived)
       return match ? [...match] : null
     },
-  } as TermProbeSource)
+  } as unknown as TermProbeSource)
   const outcome = result.observation?.outcome
   if (expected === "not decided") expect(["supported", "unsupported"]).not.toContain(outcome)
   else expect(outcome).toBe(expected)

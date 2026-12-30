@@ -430,7 +430,7 @@ export async function createDarwinCapture(
     ...installedCensus,
     takenAt: new Date().toISOString(),
   }
-  const { window } = installed
+  let { window } = installed
   await converterIdentity()
   mkdirSync(directory, { recursive: true, mode: 0o700 })
   const assertOwned = async (step: "window census" | "restore confirmation") => {
@@ -440,9 +440,14 @@ export async function createDarwinCapture(
     }
     return current
   }
+  /** The size the run's own resize step proved. Place, owner and id still have to be the installed ones. */
+  const ownResize = (size: { width: number; height: number }): void => {
+    window = {
+      ...window,
+      bounds: { ...window.bounds, width: Math.round(size.width), height: Math.round(size.height) },
+    }
+  }
   const windowArgs = ["-l", String(window.id), "-o", "-x", "-t", "png"]
-  const { x, y, width, height } = window.bounds
-  const regionArgs = ["-x", "-R", `${x},${y},${width},${height}`, "-t", "png"]
   const describe = (attempt: ScreencaptureAttempt) => {
     const cause = attempt.cause
     return {
@@ -531,7 +536,8 @@ export async function createDarwinCapture(
         refused,
       )
     }
-    const producing = refused ? await run(regionArgs) : first
+    const { x, y, width, height } = window.bounds
+    const producing = refused ? await run(["-x", "-R", `${x},${y},${width},${height}`, "-t", "png"]) : first
     const bytes =
       producing.bytes ??
       fail(
@@ -625,7 +631,7 @@ export async function createDarwinCapture(
     }
     return current.name.value
   }
-  return { capture, captureRaw, installCensus, readTitle, writesDuringSettle: false }
+  return { capture, captureRaw, installCensus, readTitle, ownResize, writesDuringSettle: false }
 }
 
 /**

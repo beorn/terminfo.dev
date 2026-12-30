@@ -854,6 +854,23 @@
   "withSetting": "no result"
  },
  {
+  "page": "vterm",
+  "program": "vterm.js",
+  "feature": "extensions.kitty-graphics.transmit",
+  "setting": "kittyGraphicsImages: true",
+  "appMust": "Your app must draw the images or pass them on; the setting only tells programs that it does.",
+  "url": "https://unpkg.com/vterm.js@0.17.1/dist/index.d.mts",
+  "versions": [
+   {
+    "version": "0.17.1",
+    "os": "linux"
+   }
+  ],
+  "readOn": "2026-12-27",
+  "quote": "The embedder renders or relays kitty graphics images, so this screen may claim them: graphics queries answer OK and the kittyGraphics mode is true. Default false — this screen stores no image, so it refuses queries and reports no capability",
+  "withSetting": "no result"
+ },
+ {
   "page": "wezterm",
   "program": "WezTerm",
   "feature": "device.xtwinops-21",

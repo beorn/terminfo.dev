@@ -3234,6 +3234,7 @@ describe("private finite daemon startup", () => {
       let reads = 0, drains = 0
       let installCalls = 0, installRoute = "none", installWindow
       const provedOn = []
+      let announced
       const clicksArm = consoleClicks || (arm === "darwinHosted" && inputMode === "installed" && route === "pixels")
       const prove = async (terminal, grid) => {
         assert.equal(typeof terminal.readInjected, "function")
@@ -3335,6 +3336,7 @@ describe("private finite daemon startup", () => {
           options.report?.("keys only, CGEvent, self-test ok")
           // #30723: only GitHub's Mac is handed the way to open clicks, and gets the grid this run measured.
           assert.equal(typeof options.pointer, arm === "darwinHosted" ? "function" : "undefined")
+          options.resized?.({ width: 77, height: 30 })
           options.pointer?.(prove)
           return fixtureInput
         }
@@ -3359,6 +3361,7 @@ describe("private finite daemon startup", () => {
               takenAt: "2026-12-23T23:00:00.000Z",
             },
             readTitle: async () => "fresh installed title " + titleReads++,
+            ownResize: size => { announced = size.width },
             captureRaw: async () => { pixelFrames++; throw new Error("pixel frame fixture") }
           }
         }
@@ -3500,6 +3503,8 @@ describe("private finite daemon startup", () => {
             assert.match(options.captureGeometryRefusal, /screenshot capture requires TERMINFO_CAPTURE_DIRECTORY/)
             assert.equal(reads, 0, "Missing pixel retention must not select text")
           }
+          // #34529: a resize of the run's own window reaches the owner of its pictures, on the hosted Mac alone.
+          if (inputMode === "installed" && retained) assert.equal(announced, arm === "darwinHosted" ? 77 : undefined)
           if (arm === "darwinHosted") {
             // #34529: the tests read the owner's adapter; it carries Command-V only for a reviewed app with proven keys.
             const paste = options.ownedTerminal.clipboard.pasteRoute
