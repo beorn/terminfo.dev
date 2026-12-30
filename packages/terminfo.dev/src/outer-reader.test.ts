@@ -86,7 +86,7 @@ async function decided(mux: keyof typeof VERSIONS, featureId: string, lines: (na
 // c3745ce3); the refusals and the progress line stand in the bare run 0b7017ee.
 const zellijText = (name: string) => `draw ${name}${" ".repeat(20)}`
 const zellijTitle = (name: string) => `set_title terminfo-${"c".repeat(32)} | ${name}`
-const link = (name: string) => `set_active_hyperlink None https://terminfo.dev/${name}`
+const herdrTitle = (name: string) => `set_title 1c14a07f53a0: terminfo-${"c".repeat(32)} | ${name}`
 
 // @failure A multiplexer that drops a command stays open because it forwards no title, or a gap in the log reads as a
 //   No although nothing shows that the way was open (#34529).
@@ -99,11 +99,14 @@ test(
     const cases = [
       [decided("zellij", app, (n) => [zellijText(n), zellijTitle(n)]), /^unsupported.*and the window title/],
       [decided("screen", app, (n) => [`draw ${n}`, `set_title ${n}`]), /^unsupported.*and the window title/],
-      [decided("herdr", "extensions.osc440-audio", (n) => [link(n), `draw ${n}`]), /^unsupported.*that text's link/],
+      [
+        decided("herdr", "extensions.osc440-audio", (n) => [herdrTitle(n), `draw ${n}`]),
+        /^unsupported.*a setting asks for it/,
+      ],
       [decided("tmux", "extensions.osc701-locale", (n) => [`draw ${n}`]), /^unsupported.*passed nothing else on/],
       [decided("tmux", "extensions.osc22-pointer", (n) => [`draw ${n}`]), /^unsupported.*passed nothing else on/],
-      [decided("herdr", app, (n) => [`draw ${n}`]), /^probe-todo.*neither the title nor the link/],
-      [decided("zellij", app, (n) => [zellijText(n)]), /^probe-todo.*neither the title nor the link/],
+      [decided("herdr", app, (n) => [`draw ${n}`]), /^probe-todo.*not the title sent with it/],
+      [decided("zellij", app, (n) => [zellijText(n)]), /^probe-todo.*not the title sent with it/],
       [decided("zellij", app, (n) => [zellijTitle(n)]), /^probe-todo.*doesn't show the text/],
       [decided("zellij", app, (n) => [refused, zellijText(n), zellijTitle(n)]), /^probe-todo.*reached the outer/],
       [decided("zellij", app, (n) => [zellijText(n), zellijTitle(n), refused]), /^probe-todo.*reached the outer/],

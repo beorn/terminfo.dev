@@ -1539,7 +1539,7 @@ async function runProbeBatchInRun(
       // that window is the run's own and ends with the machine.
       const allowDisposablePasteSetup =
         paste &&
-        ((isVerifiedLinuxMux && options.subject?.id === "screen") ||
+        ((isVerifiedLinuxMux && (options.subject?.id === "screen" || options.subject?.id === "zellij")) ||
           (directPasteboard && clipboard.pasteboard === "darwin" && clipboard.pasteRoute !== undefined))
       const keyRoute =
         !paste || clipboard.pasteboard

@@ -39,17 +39,15 @@ export function muxTitleControlNonce(ctx: Pick<TermProbeSource, "randomUUID">): 
 
 /**
  * A text of this invocation's own, written between the target and the title control (#34529). Every multiplexer draws
- * its pane's text in the outer terminal, also one that forwards no title (tmux as delivered, Herdr), so the text shows
- * that the outer log reaches past the target. Its color comes from its name: a multiplexer redraws only cells that
- * changed, and a new color changes them all. It is a link, because a link is what Herdr passes on where the others
- * pass the title. No reset stands before it: the text wears the style the target has just set.
+ * its pane's text in the outer terminal, also one that forwards no title (tmux as delivered), so the text shows that
+ * the outer log reaches past the target. Its color comes from its name: a multiplexer redraws only cells that changed,
+ * and a new color changes them all. No reset stands before it: the text wears the style the target has just set.
  */
-export const MUX_PRINTED_CONTROL_WRITE =
-  /^\u001b\[1;1H\u001b\[2K\u001b\[38;5;\d+m\u001b\]8;;https:\/\/terminfo\.dev\/(tdv-title-[0-9a-f]{24})\u001b\\\1\u001b\]8;;\u001b\\\u001b\[0m$/
+export const MUX_PRINTED_CONTROL_WRITE = /^\u001b\[1;1H\u001b\[2K\u001b\[38;5;\d+m(tdv-title-[0-9a-f]{24})\u001b\[0m$/
 export function muxPrintedControlWrite(nonce: string): string {
   const name = `tdv-title-${nonce}`
   const color = 16 + (Number.parseInt(nonce.slice(-2), 16) % 216)
-  return `\u001b[1;1H\u001b[2K\u001b[38;5;${color}m\u001b]8;;https://terminfo.dev/${name}\u001b\\${name}\u001b]8;;\u001b\\\u001b[0m`
+  return `\u001b[1;1H\u001b[2K\u001b[38;5;${color}m${name}\u001b[0m`
 }
 
 /** The row's target, then the printed text, then the title. Returns the title write. */
@@ -306,7 +304,8 @@ export const MUX_OUTER_NO_READER =
 /** What a decided No says beside "no such line": the way was open, or only the text shows the order. */
 export function muxOuterProof(read: Extract<OuterCommandRead, { status: "measured" }>): string {
   if (read.passedOn === "title") return "the text printed right after it and the window title, passed on the same way"
-  if (read.passedOn === "link") return "the text printed right after it and that text's link, passed on the same way"
+  if (read.passedOn === "title-by-setting")
+    return "the text printed right after it and the window title, which this multiplexer shows because a setting asks for it"
   if (read.passedOn === "nothing")
     return "the text printed right after it, although this multiplexer passed nothing else on in this run"
   return "the forwarding control arriving after the row's write"

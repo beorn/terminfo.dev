@@ -5600,6 +5600,8 @@ const defaultClipboardCases: Array<{
       featureId,
       subject: { kind: "mux" as const, id, os: "linux", outerTerminal: "kitty" },
       attachedMux: id,
+      // Zellij answers nothing about mode 2004 (run f6a218a1), so there it is set blind, as for Screen.
+      nullMode2004: id === "zellij",
       eligible: true,
     })),
   ),

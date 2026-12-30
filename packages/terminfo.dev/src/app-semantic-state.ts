@@ -1484,7 +1484,7 @@ type OuterCommandPlan = {
     /** A row whose grade needs more than target-sent (reverse video, #33630) reads these from the measured read. */
     findings?: Readonly<Record<string, boolean>>
     /** What came through beside the printed text (#34529). */
-    passedOn?: "title" | "link" | "nothing"
+    passedOn?: "title" | "title-by-setting" | "nothing"
   }
 }
 
@@ -1492,7 +1492,7 @@ type OuterCommandPlan = {
 type OuterCommandMatcher = {
   label: string
   artifact: string
-  /** `passesNothing`: tmux without set-titles, which passes neither the title nor a link on. */
+  /** `passesNothing`: tmux without set-titles, which passes no title on. */
   plan(writes: readonly string[], passesNothing: boolean): OuterCommandPlan
 }
 
@@ -1557,8 +1557,8 @@ class NoOuterReader extends Error {}
  * One target, then two controls that carry this invocation's name, as whole lines of the outer log (#34529): a printed
  * text and the window title. The callback writes the target FIRST (@cto 33919 condition 3), so once the text is drawn
  * everything passed on before it is in the log too. A No needs the text, plus one command passed on the same way: the
- * title (Screen, Zellij, tmux with set-titles) or the text's link (Herdr). tmux as delivered passes neither, and the
- * reading says so. A target line anywhere in the window means it was passed on, however late it came.
+ * title. Herdr shows it only because the launcher's setting asks for it, and tmux as delivered passes none; the reading
+ * says both. A target line anywhere in the window means it was passed on, however late it came.
  */
 function controlTargetMatcher(spec: {
   label: string
@@ -1589,27 +1589,26 @@ function controlTargetMatcher(spec: {
       if (!writes.slice(0, at).includes(spec.target.write)) {
         throw new Error(`Outer ${spec.label} trace has no target write before its printed text`)
       }
-      // Zellij puts its session's name in front of the title.
-      const title = new RegExp(`^set_title (?:\\S+ \\| )?${nonce}$`)
-      const link = new RegExp(`^set_active_hyperlink .*https://terminfo\\.dev/${nonce}$`)
+      // Zellij puts its session's name in front of the title, Herdr its host and its workspace.
+      const title = new RegExp(`^set_title (?:(\\S+: )?\\S+ \\| )?${nonce}$`)
       return {
         nonce,
         window: "deadline",
         scan(text) {
           const unknown: string[] = []
-          const seen: { control?: number; title?: number; link?: number; target?: number } = {}
+          const seen: { control?: number; title?: number; titleBySetting?: number; target?: number } = {}
           for (const match of text.matchAll(/([^\n]*)\n/g)) {
             const line = match[1] ?? ""
+            const titled = title.exec(line)
             if (line.startsWith("draw ") && line.slice(5).trim() === nonce) seen.control ??= match.index
-            else if (title.test(line)) seen.title ??= match.index
-            else if (link.test(line)) seen.link ??= match.index
+            else if (titled) seen[titled[1] === undefined ? "title" : "titleBySetting"] ??= match.index
             else if (isTargetLine(line)) seen.target ??= match.index
             else unknown.push(line)
           }
           return { commands: seen, start: seen.target ?? seen.control, unknown: named(unknown) }
         },
         decide(scan) {
-          const seen = scan.commands as { control?: number; title?: number; link?: number; target?: number }
+          const seen = scan.commands as { control?: number; title?: number; titleBySetting?: number; target?: number }
           // A target passed on in another form (terminator, parameter, name) is not "did not send"
           // (@cto 18d11184). For an exact line the command word is its tokens before the value; a pattern row
           // names its own other form.
@@ -1620,7 +1619,8 @@ function controlTargetMatcher(spec: {
           if (seen.target === undefined && other !== undefined) {
             throw new Error(`Outer command record has ${targetName} in another form than the target line: ${other}`)
           }
-          const passedOn = seen.title !== undefined ? "title" : seen.link !== undefined ? "link" : "nothing"
+          const passedOn =
+            seen.title !== undefined ? "title" : seen.titleBySetting !== undefined ? "title-by-setting" : "nothing"
           if (seen.target === undefined && seen.control === undefined) {
             throw new NoPrintedControl(
               `The outer terminal's log doesn't show the text printed after ${spec.label}, so a missing ${spec.label} says nothing`,
@@ -1628,7 +1628,7 @@ function controlTargetMatcher(spec: {
           }
           if (seen.target === undefined && passedOn === "nothing" && !passesNothing) {
             throw new NoPrintedControl(
-              `The outer terminal's log shows the text printed after ${spec.label}, but neither the title nor the link that this multiplexer passes on, so a missing ${spec.label} says nothing`,
+              `The outer terminal's log shows the text printed after ${spec.label}, but not the title sent with it, so a missing ${spec.label} says nothing`,
             )
           }
           return { target: targetLine ?? spec.label, targetSent: seen.target !== undefined, passedOn }
@@ -1859,7 +1859,7 @@ export function hasOuterCommandMatcher(featureId: string): boolean {
  */
 function muxForwardsTitle(mux: string | undefined, config: string | null | undefined): boolean | undefined {
   if (mux === undefined) return undefined
-  // Herdr writes its own host and workspace names into the title (src/config/model.rs:1225).
+  // As delivered Herdr writes only its own host and workspace names there (src/config/model.rs:1225).
   if (mux === "herdr") return false
   if (mux !== "tmux") return true
   if (config === null || config === undefined) return undefined
