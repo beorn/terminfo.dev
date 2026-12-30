@@ -687,6 +687,38 @@ async function liveOsc5522ClipboardEffect(
     )
   }
   return ctx.withClipboardFixture(async (fixture) => {
+    // As shipped, where the documentation says the app asks first: ask once and keep the picture. Nothing answers the
+    // question, so the row stays open whatever comes back (#34529).
+    if (ps !== 4 && !fixture.readProfile && fixture.readDefault?.posture === "ask" && ctx.capture) {
+      const text = `terminfo-osc52-${sourceRandomUUID(ctx)}`
+      const write = await readInjected(OSC5522_WRITE_REPLY_PATTERN, OSC5522_REPLY_TIMEOUT_MS, async () => {
+        ctx.write(osc5522WriteFrames(text))
+      })
+      const written = decodeOsc5522WriteReply(write.raw)
+      if (written.kind !== "done") return osc5522WriteFailure(written)
+      const read = await readInjected(OSC5522_READ_REPLY_PATTERN, OSC5522_REPLY_TIMEOUT_MS, async () => {
+        ctx.write(osc5522ReadRequest())
+      })
+      if (read.raw !== "") {
+        return osc5522ProbeTodo(
+          "with no clipboard setting the terminal answered the OSC 5522 read itself, though its documentation says it asks first",
+        )
+      }
+      const frame = await ctx.capture({ role: "target", label: "After an OSC 5522 read with no clipboard setting" })
+      const reason = "the OSC 5522 write was accepted; the read got no reply, and the documented default asks the user"
+      return {
+        pass: false,
+        note: reason,
+        tests: [{ id: "criterion", status: "probe-todo", reason }],
+        observation: {
+          outcome: "inconclusive",
+          reason: "no-response",
+          assertionType: "screenshot",
+          screenshotRef: frame.ref,
+          note: `${reason}; the picture shows the window at that moment, and this run answers no question`,
+        },
+      }
+    }
     const noReadGrant = () => {
       if (fixture.readProfile?.profile === "allow") return undefined
       const applied =
