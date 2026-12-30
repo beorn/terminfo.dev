@@ -8,7 +8,8 @@
  */
 import { expect, test } from "vitest"
 import { gradeIconNameReading } from "./app-semantic-state.ts"
-import type { AppSemanticReading } from "./types.ts"
+import { ALL_PROBES, DECIDED_ON } from "./index.ts"
+import type { AppSemanticReading, TermProbeSource } from "./types.ts"
 
 const OSC1 = "extensions.osc1-icon"
 
@@ -48,4 +49,14 @@ test("a title that became B is Unsupported, as today", () => {
 test("no icon name before, B after and the title still A is Supported, as WezTerm reads today", () => {
   const result = gradeIconNameReading(OSC1, reading(["A", null], ["A", "B"]))
   expect(result.observation?.outcome).toBe("supported")
+})
+
+// #48558: the owned reader sends the command and reads the state in one call, so its reading names both.
+test("the check of an app-state reading hands over that very reading, and no text it sent", async () => {
+  const seen = reading(["A", null], ["B", null])
+  const context = { readAppSemanticState: async () => seen, write: () => {} } as unknown as TermProbeSource
+  const result = await ALL_PROBES.find(({ id }) => id === OSC1)!.term!(context)
+  expect(result.assertions).toHaveLength(1)
+  expect(result.assertions?.[0]?.[DECIDED_ON]).toEqual({ read: seen })
+  expect(result.assertions?.[0]?.[DECIDED_ON]?.read).toBe(seen)
 })

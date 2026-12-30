@@ -7,8 +7,83 @@
  */
 import { expect, test } from "vitest"
 import { altScroll1007 } from "./input.ts"
-import type { TermProbeSource } from "./types.ts"
+import { ALL_PROBES } from "./index.ts"
+import { inertLibProbeSource } from "./testing/group-harness.ts"
+import { ADAPTER_SOURCE_AUDITS } from "./helpers.ts"
+import type { HeadlessRuntimeIdentity, TermProbeSource } from "./types.ts"
 
+function libraryWheel(bytes: (string | null)[], switches = true, identity?: HeadlessRuntimeIdentity) {
+  const base = inertLibProbeSource()
+  const cells = [" ", " "]
+  let screen = 0
+  const result = ALL_PROBES.find((row) => row.id === "modes.alt-scroll-1007")!.lib!({
+    ...base,
+    backendName: identity?.engineVersion === "0.3.3" ? "libvterm" : identity ? "xterm" : "wezterm",
+    runtimeIdentity: identity,
+    capabilities: { ...base.capabilities, extensions: new Set(["mouse-encoding"]) },
+    feed: (text) => {
+      if (switches && text.includes("\x1b[?1049h")) screen = 1
+      if (text.includes("\x1b[?1049l")) screen = 0
+      const marker = /\x1b\[H([MA])/.exec(text)?.[1]
+      if (marker) cells[screen] = marker
+    },
+    getCell: () => ({ ...base.getCell(0, 0), char: cells[screen]! }),
+    encodeMouse: (event) => {
+      expect(event).toEqual({ x: 4, y: 2, button: "wheelUp", action: "press" })
+      const next = bytes.shift()
+      return next ? new TextEncoder().encode(next) : null
+    },
+  })
+  expect(screen).toBe(0)
+  if (result.observation?.outcome === "supported" || result.observation?.outcome === "unsupported") {
+    expect(result.assertions?.[0]?.action).toBe("alt-scroll-1007:4")
+  }
+  return result.observation?.outcome ?? result.tests?.[0]?.status
+}
+test("headless xterm leaves wheel fallback to the app only with a proven wheel, alternate screen and reviewed reader", () => {
+  const identity: HeadlessRuntimeIdentity = {
+    kind: "js",
+    runtimeFormat: "js",
+    engineVersion: "6.0.0",
+    resolvedPath: "xterm-headless.js",
+    adapterVersion: "0.15.1",
+    termlessRevision: "a".repeat(40),
+    integrity: {
+      kind: "registry",
+      lockIntegrity: "sha512-5Yj1QINYCyzrZtf8OFIHi47iQtI+0qYFPHmouEfG8dHNxbZ9Tb9YGSuLcsEwj9Z+OL75GJqPyJbyoFer80a2Hw==",
+    },
+    adapterSources: Object.entries(ADAPTER_SOURCE_AUDITS.xtermjsR0151).map(([path, blobOid]) => ({ path, blobOid })),
+  }
+  const quiet = () => ["\x1b[<64;5;3M", null, null, null]
+  expect(libraryWheel(quiet(), true, identity)).toBe("untestable")
+  expect(libraryWheel(quiet(), false, identity)).not.toBe("untestable")
+  expect(libraryWheel(quiet(), true, { ...identity, adapterSources: [] })).not.toBe("untestable")
+})
+test("libvterm without an alternate screen leaves the wheel test open", () => {
+  const result = libraryWheel(["\x1b[<64;5;3M", null, null, null], false, {
+    kind: "js",
+    runtimeFormat: "wasm",
+    engineVersion: "0.3.3",
+    adapterVersion: "0.15.5",
+    termlessRevision: "a".repeat(40),
+    resolvedPath: "libvterm.js",
+    loadedBinary: { path: "libvterm.wasm", sha256: "0".repeat(64) },
+    integrity: { kind: "registry", lockIntegrity: "fixture" },
+    adapterSources: Object.entries(ADAPTER_SOURCE_AUDITS.libvtermR1).map(([path, blobOid]) => ({ path, blobOid })),
+  })
+  expect(result).toBeUndefined()
+})
+
+test("a library must accept the wheel and switch screens before its arrow bytes count", () => {
+  const control = "\x1b[<64;5;3M"
+  const up = "\x1b[A".repeat(3)
+  expect(libraryWheel([control, null, up, null])).toBe("supported")
+  expect(libraryWheel([control, up, up, up])).toBe("unsupported")
+  expect(libraryWheel([null, up, up, up])).toBeUndefined()
+  expect(libraryWheel([control, up, up, up], false)).toBeUndefined()
+  expect(libraryWheel([control, null, null, null])).toBeUndefined()
+  expect(libraryWheel([control, null, up, up])).toBeUndefined()
+})
 const report = (button: number, at = "40;12") => `\x1b[<${button};${at}M`
 
 /** Replies arm by arm, in the probe's own order: the wheel with mouse modes, then 1007 off, on and off again. */

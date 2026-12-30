@@ -245,6 +245,13 @@ try {
       config:"--config NONE",permissions:"clipboard: read=default,write=default"}),{mode:0o600})
   }
   const factory=()=>createLinuxClipboardAdapter(receiptPath,launch,{path:exe("kitty"),sha256:hash("kitty-bytes")},capture,24)
+  // A recorded scrollbar override without the matching live Kitty option
+  // must never qualify a capture, even if the window owner matches.
+  initialize("tmux","valid")
+  const mismatched = JSON.parse(real.readFileSync(receiptPath, "utf8"))
+  mismatched.config += " -o scrollbar=never"
+  real.writeFileSync(receiptPath, JSON.stringify(mismatched))
+  await nodeAssert.rejects(factory(), /Kitty scrollbar setting differs from the recorded launch/)
   // #32164: an xterm paste route reads X11 PRIMARY. Its own baseline is owned, written, restored and verified on
   // PRIMARY alone, and CLIPBOARD stays untouched; a receipt without it exposes no PRIMARY transaction at all.
   initialize("tmux","valid",true)

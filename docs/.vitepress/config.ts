@@ -323,7 +323,7 @@ export default async () => {
   return defineConfig({
     title: "Terminfo.dev",
     description:
-      "Can your terminal do that? Look up 269 features (colors, links, images, mouse, keys) and see which terminals support each, tested in the terminal itself.",
+      "Can your terminal do that? Look up 268 features (colors, links, images, mouse, keys) and see which terminals support each, tested in the terminal itself.",
     cleanUrls: true,
     // 28268 AC4: `TERMINFO_SITE_OUT_DIR` moves the build output and the incremental cache out of the source tree so a
     // build can run from a read-only hab landing; unset, VitePress's own defaults are used unchanged.
@@ -368,7 +368,7 @@ export default async () => {
           name: "Terminfo.dev",
           url: "https://terminfo.dev",
           description:
-            "Can your terminal do that? Look up 269 features (colors, links, images, mouse, keys) and see which terminals support each, tested in the terminal itself.",
+            "Can your terminal do that? Look up 268 features (colors, links, images, mouse, keys) and see which terminals support each, tested in the terminal itself.",
         }),
       ],
       ...(buildMetadata.context === "local"

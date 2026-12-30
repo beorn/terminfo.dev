@@ -1,4 +1,5 @@
 import type { Cell } from "@termless/core/io"
+import type { DECIDED_ON } from "./deciding-calls.ts"
 
 /** A mode readback; null means this source does not expose the requested state. */
 export type ModeState = boolean | null
@@ -77,7 +78,7 @@ export interface MeasuredProbeCallbackResult extends ProbeExecutionTests {
   response?: string
   /** The explicit measured result. Never promoted from pass. */
   observation: Omit<Observation, "featureId" | "rawReplyRef">
-  assertions?: Array<Omit<ProbeAssertion, "featureId" | "rawReplyRef">>
+  assertions?: CallbackAssertion[]
   notTested?: never
 }
 
@@ -1213,6 +1214,30 @@ export interface ColourSiblingSeparationWitness {
   }
 }
 
+/**
+ * The two recorded calls a check was decided on (#48558, @cto 59fc1651): the one that sent the command and the one that
+ * read its effect, by the `id` each has in the call log its `rawReplyRef` names (`callLogKey`). One call that did both
+ * stands there twice. Only the collector writes it, from the replayed log. Absent when the run does not prove which
+ * calls decided: a reader then names no step.
+ */
+export interface DecidingCalls {
+  sent: number
+  read: number
+}
+
+/**
+ * What a verdict compared, as the code that writes it holds it: the value a context call returned, or an object inside
+ * it, and the exact text it sent for that. Leave `sent` out when the reading call asked its own question. Never an id:
+ * the collector finds the two calls itself (`withDecidingCalls`).
+ */
+export interface DecidedOn {
+  read: object | string
+  sent?: string
+}
+
+/** A callback's check: the stored one before the collector binds it to its feature, its reply and its deciding calls. */
+export type CallbackAssertion = Omit<ProbeAssertion, "featureId" | "rawReplyRef"> & { [DECIDED_ON]?: DecidedOn }
+
 export interface ProbeAssertion {
   featureId: string
   kind: "positive" | "negative"
@@ -1226,6 +1251,7 @@ export interface ProbeAssertion {
   note?: string
   /** Structured proof for one negative branch. Absent on every other assertion. */
   witness?: ProbeWitness
+  decidingCalls?: DecidingCalls
 }
 
 export type UngradedDiagnostic =
@@ -1549,7 +1575,12 @@ export interface LibProbeSource {
   getCursor(): { x: number; y: number; visible: boolean | null; style: string | null }
   getMode(mode: string): ModeState
   getText(): string
-  getScrollback(): { viewportOffset: number; totalLines: number; screenLines: number }
+  getScrollback(): {
+    viewportOffset: number
+    totalLines: number
+    screenLines: number
+    alternateRows?: number | undefined
+  }
   /**
    * Viewport scroll control, present only when the adapter can drive the backend's documented
    * `scrollViewport(delta)`. Both directions are needed to qualify a viewport observation: backends
@@ -1646,6 +1677,7 @@ export interface TerminalQueryOutcome {
 /** Library key-event input; the collector translates only these named fields. */
 export interface LibKeyEvent {
   key: string
+  action?: "press" | "release"
   shift?: boolean
   ctrl?: boolean
   alt?: boolean

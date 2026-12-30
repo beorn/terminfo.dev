@@ -31,6 +31,7 @@ import type {
 import { evidenceRuntimeIdentity } from "./runtime-identity.ts"
 import { raiseRefusedCapture } from "./refused-capture.ts"
 import { CALIBRATION_SOLID_PAINT } from "./calibrated-capture-geometry.ts"
+import { DECIDED_ON, decidedOn } from "./deciding-calls.ts"
 import { sourceNow } from "./source-clock.ts"
 
 /** Translate a screen row into the absolute buffer retained by the library source. */
@@ -444,7 +445,8 @@ export const ADAPTER_SOURCE_AUDITS = {
  * Termless c7678e53, read 2026-12-29: Ghostty native and vt100 (Rust) start as shipped too, so what only the adapter adds
  * is gone (vt100: mouse reports, notifications, the current folder, the history); Kitty only words a refusal differently.
  */
-const ADAPTER_SOURCE_SUCCESSORS: Partial<Record<keyof typeof ADAPTER_SOURCE_AUDITS, Readonly<Record<string, string>>>> =
+type AdapterUpdates = Partial<Record<keyof typeof ADAPTER_SOURCE_AUDITS, Readonly<Record<string, string>>>>
+const ADAPTER_SOURCE_SUCCESSORS: readonly AdapterUpdates[] = [
   {
     xtermjsR0151: { "packages/xtermjs/src/backend.ts": "9b74928b1bf49050d74a11efb72205268631fc46" },
     vtermClipboardWrites: { "packages/vterm/src/backend.ts": "a2d8ba73693b7fe99e4959fc018df6ff3fc9c759" },
@@ -468,18 +470,62 @@ const ADAPTER_SOURCE_SUCCESSORS: Partial<Record<keyof typeof ADAPTER_SOURCE_AUDI
       "packages/wezterm/src/backend.ts": "d9f0672d0e1bb1771d9465f70d8098e82a948daa",
       "packages/wezterm/native/src/lib.rs": "67deaf12f63fd9bd937d5621f669d7a48b698e38",
     },
-  }
+  },
+  // Compare each complete build separately. A bridge from one build paired with another's
+  // backend is not an audited adapter. Key events now carry press/release, and Kitty forwards
+  // shifted capitals. Alacritty advertises the existing OSC report. Ghostty-web still refuses
+  // asShipped because the bundled runtime includes patches.
+  {
+    ghosttyR0151: { "packages/ghostty/src/backend.ts": "e4fc6ded987eecf2de2d7b2ff22dfcffc28a138c" },
+    ghosttyNativeVt110R0151: {
+      "packages/ghostty-native/src/backend.ts": "479973288aae3a120ccd2143b2aba2c5e8c382b6",
+    },
+    kitty0152: {
+      "packages/kitty/src/backend.ts": "43e56f69e3f103a1860be89c11d9608b082906cf",
+      "packages/kitty/build/bridge.py": "e618273129ddf3ab94df514d661ff0832b7b7690",
+    },
+    libvtermClipboardWrites: {
+      "packages/libvterm/src/backend.ts": "7655ac8ece18bd22b562b925deeca9f389e34018",
+      "src/terminal/key-mapping.ts": "3e7191aaab30aae1781526628f7be09b96a59ab1",
+    },
+    alacritty0150: {
+      "packages/alacritty/src/backend.ts": "3cf1381c6c99a7bbd021a950b2c1ce7410b85572",
+      "packages/alacritty/native/src/lib.rs": "cb69abceb921b5e8db24f474f8d9bd1600033cc4",
+    },
+    wezterm0150: {
+      "packages/wezterm/src/backend.ts": "c13768b31e5070ce781a2b69c00c06eb8e339478",
+      "packages/wezterm/native/src/lib.rs": "bf57a1ee66b72ae83b06435e881dd95af9de03e0",
+    },
+  },
+  // The as-shipped reset calls the library directly. Neither adapter changes its OSC readers.
+  {
+    xtermjsR0151: { "packages/xtermjs/src/backend.ts": "3b06d1a42071f62ef15d049f64a1e7eb3aa9b6fb" },
+    libvtermClipboardWrites: {
+      "packages/libvterm/src/backend.ts": "55e08dac73e495a7e4f742630a92296c3804c459",
+      "src/terminal/key-mapping.ts": "3e7191aaab30aae1781526628f7be09b96a59ab1",
+    },
+  },
+  // Reads DECSCUSR from xterm.js private modes. The host callbacks and OSC readers are unchanged.
+  { xtermjsR0151: { "packages/xtermjs/src/backend.ts": "c2207b6d8c15aceb3355fc5e7e732e394aaee878" } },
+  // xterm.js reports its public alternate buffer length alongside the active row count.
+  { xtermjsR0151: { "packages/xtermjs/src/backend.ts": "7e93aabda440843df0bce7175733f6d9c60b4e2f" } },
+]
 
 export function auditedAdapterSources(
   identity: LibProbeSource["runtimeIdentity"],
   engine: keyof typeof ADAPTER_SOURCE_AUDITS,
 ): boolean {
   const audited: Readonly<Record<string, string>> = ADAPTER_SOURCE_AUDITS[engine]
-  const successor = ADAPTER_SOURCE_SUCCESSORS[engine]
   const sources = evidenceRuntimeIdentity(identity)?.adapterSources
   const matches = (blobs: Readonly<Record<string, string>>) =>
     sources?.length === Object.keys(blobs).length && sources.every((source) => blobs[source.path] === source.blobOid)
-  return matches(audited) || (successor !== undefined && matches({ ...audited, ...successor }))
+  return (
+    matches(audited) ||
+    ADAPTER_SOURCE_SUCCESSORS.some((updates) => {
+      const successor = updates[engine]
+      return successor !== undefined && matches({ ...audited, ...successor })
+    })
+  )
 }
 
 /**
@@ -985,8 +1031,9 @@ export function unhandledSequenceVerdict(
     /** Called only when the primary control's own entry proves the engine handles none of this path. */
     readonly arm: () => { readonly feed: string; readonly applied: () => boolean; readonly cleanup?: string }
   },
-  preFed?: readonly UnhandledSequence[],
+  preFed?: readonly UnhandledSequence[] | { readonly error: string },
 ): ProbeCallbackResult | undefined {
+  if (preFed && "error" in preFed) return notTestedResult(UNHANDLED_REPORT_THROWS, { ...evidence, error: preFed.error })
   const codes = target.code !== undefined ? [target.code] : target.codes
   const first = codes[0]
   if (first === undefined) return undefined
@@ -1010,7 +1057,12 @@ export function unhandledSequenceVerdict(
   const label = codes
     .map((code) => `${code.kind === "osc" ? "OSC" : /^[\d:;]+m$/.test(code.code) ? "SGR" : "CSI"} ${code.code}`)
     .join(", ")
-  const graded = (added: readonly UnhandledSequence[], controlFeed: string): ProbeCallbackResult | undefined => {
+  const graded = (
+    report: readonly UnhandledSequence[],
+    baseline: readonly UnhandledSequence[],
+    controlFeed: string,
+  ): ProbeCallbackResult | undefined => {
+    const added = report.slice(baseline.length)
     const matches =
       target.code !== undefined
         ? added.length > 0 && added.every((actual) => actual.kind === first.kind && actual.code === first.code)
@@ -1020,11 +1072,33 @@ export function unhandledSequenceVerdict(
             return actual !== undefined && actual.kind === code.kind && actual.code === code.code
           })
     if (!matches) return undefined
-    return parserStateResult(
-      false,
-      `${label}: the library's own report carries this exact code, with both same-run controls qualified`,
-      { evidence, unhandled: { control: controlFeed, target: target.code ?? target.codes, added } },
-      UNHANDLED_SEQUENCE_REASON,
+    let unknown: UnhandledSequence | undefined
+    if (
+      first.kind === "osc" &&
+      (ctx.backendName === "alacritty" || ctx.backendName === "ghostty-native" || first.code === "5")
+    ) {
+      const beforeUnknown = readReport().length
+      if (reportFailed) return reportFailedResult()
+      ctx.feed("\x1b]1234567;control\x07")
+      const afterUnknown = readReport()
+      if (reportFailed) return reportFailedResult()
+      unknown = afterUnknown[beforeUnknown]
+      if (afterUnknown.length !== beforeUnknown + 1 || unknown?.kind !== "osc" || unknown.code !== "1234567") {
+        return notTestedResult("The same parser did not report the made-up OSC 1234567", {
+          ...evidence,
+          added,
+          afterUnknown,
+        })
+      }
+    }
+    return decidedOn(
+      { sent: target.feed, read: report },
+      parserStateResult(
+        false,
+        `${label}: the library's own report carries this exact code, with both same-run controls qualified`,
+        { evidence, unhandled: { control: controlFeed, target: target.code ?? target.codes, added, unknown } },
+        UNHANDLED_SEQUENCE_REASON,
+      ),
     )
   }
   if (preFed !== undefined) {
@@ -1042,7 +1116,7 @@ export function unhandledSequenceVerdict(
     feedCleanup(control.cleanup)
     if (reportFailed) return reportFailedResult()
     if (afterControl.length !== targetRead.length || !controlApplied) return undefined
-    return graded(targetRead.slice(preFed.length), control.feed)
+    return graded(targetRead, preFed, control.feed)
   }
   const before = readReport()
   if (reportFailed) return reportFailedResult()
@@ -1089,7 +1163,7 @@ export function unhandledSequenceVerdict(
     }
   })()
   if (reportFailed) return reportFailedResult()
-  return graded(afterTarget.slice(qualifying.baseline.length), qualifying.feed)
+  return graded(afterTarget, qualifying.baseline, qualifying.feed)
 }
 
 /**
@@ -2114,6 +2188,7 @@ export function sgrProbe(
       const targetInput = sequence + "X"
       ctx.feed(targetInput)
       const cell = ctx.getCell(0, 0)
+      const fromCell = (result: ProbeCallbackResult) => decidedOn({ sent: targetInput, read: cell }, result)
       if (cell.char === "X") {
         const noObservable = noObservableWhen?.(cell)
         if (noObservable) {
@@ -2138,7 +2213,7 @@ export function sgrProbe(
         const state = { ...cell, control, input: { target: targetInput, control: controlInput } }
         // A positive effect witnesses its own reader. A negative needs the same-run control,
         // and a nullable attribute is missing readback even when the control works (#32318).
-        if (measured) return parserStateResult(true, `${id}: attribute applied to the rendered X cell`, state)
+        if (measured) return fromCell(parserStateResult(true, `${id}: attribute applied to the rendered X cell`, state))
         if (check(cell) === null) {
           const field = id === "sgr.faint" ? "dim" : id.slice("sgr.".length)
           const prerequisite =
@@ -2219,11 +2294,13 @@ export function sgrProbe(
               styleControl.char === "D" &&
               styleControl.underline === false
             ) {
-              return parserStateResult(
-                false,
-                `${id}: the colon form left X plain with a qualified single underline control`,
-                styleState,
-                `${ctx.backendName}: ordinary SGR 4 sets the public underline flag; this colon form leaves it off and the cell has no style field`,
+              return fromCell(
+                parserStateResult(
+                  false,
+                  `${id}: the colon form left X plain with a qualified single underline control`,
+                  styleState,
+                  `${ctx.backendName}: ordinary SGR 4 sets the public underline flag; this colon form leaves it off and the cell has no style field`,
+                ),
               )
             }
             return notTestedResult(
@@ -2233,28 +2310,34 @@ export function sgrProbe(
               styleState,
             )
           }
-          return parserStateResult(
-            false,
-            `${id}: attribute applied to the rendered X cell with qualified single and ${style} underline style readers`,
-            styleState,
+          return fromCell(
+            parserStateResult(
+              false,
+              `${id}: attribute applied to the rendered X cell with qualified single and ${style} underline style readers`,
+              styleState,
+            ),
           )
         }
-        return parserStateResult(
-          false,
-          `${id}: attribute applied to the rendered X cell with a qualified bold reader`,
-          state,
+        return fromCell(
+          parserStateResult(
+            false,
+            `${id}: attribute applied to the rendered X cell with a qualified bold reader`,
+            state,
+          ),
         )
       }
-      return parserStateResult(
-        measured ? true : null,
-        `${id}: attribute applied to the rendered X cell`,
-        cell,
-        cell.char !== "X"
-          ? "No rendered X cell to evaluate"
-          : measured || sourceReviewReason !== undefined
-            ? undefined
-            : "Cell readback cannot distinguish unsupported styling from unreported attributes or collapsed styles, so it cannot decide a negative",
-        cell.char === "X" && !measured ? sourceReviewReason : undefined,
+      return fromCell(
+        parserStateResult(
+          measured ? true : null,
+          `${id}: attribute applied to the rendered X cell`,
+          cell,
+          cell.char !== "X"
+            ? "No rendered X cell to evaluate"
+            : measured || sourceReviewReason !== undefined
+              ? undefined
+              : "Cell readback cannot distinguish unsupported styling from unreported attributes or collapsed styles, so it cannot decide a negative",
+          cell.char === "X" && !measured ? sourceReviewReason : undefined,
+        ),
       )
     },
     async term(ctx) {
@@ -2405,10 +2488,13 @@ export function cursorProbe(
       }
       ctx.feed(move)
       const final = ctx.getCursor()
-      return parserStateResult(
-        final.x === expected.col && final.y === expected.row,
-        `cursor row=${expected.row}, col=${expected.col} (0-based) after ${JSON.stringify(move)}`,
-        { origin, setup: setupPosition, final },
+      return decidedOn(
+        { sent: move, read: final },
+        parserStateResult(
+          final.x === expected.col && final.y === expected.row,
+          `cursor row=${expected.row}, col=${expected.col} (0-based) after ${JSON.stringify(move)}`,
+          { origin, setup: setupPosition, final },
+        ),
       )
     },
     async term(ctx) {
@@ -2490,6 +2576,7 @@ export function cursorProbe(
             kind: pass ? "positive" : "negative",
             expected: `cursor row=${expected.row + 1}, col=${expected.col + 1} after ${JSON.stringify(move)}`,
             observed: response,
+            [DECIDED_ON]: { sent: move, read: final },
           },
         ],
       }
@@ -3342,7 +3429,13 @@ async function colorSchemeAbsence(ctx: TermProbeSource, ps: 0, state: object): P
     // The observation keeps this row's sentence (the card's words) while the assertion keeps the sentinel's own measured
     // text, so a reader can see both what was decided and when the answer came.
     const marked = silent.observation
-    return { ...silent, response, note, ...(marked === undefined ? {} : { observation: { ...marked, note } }) }
+    // The mode's 0 and this silence decide together, so the check names neither question as the deciding one (#48558).
+    return decidedOn(undefined, {
+      ...silent,
+      response,
+      note,
+      ...(marked === undefined ? {} : { observation: { ...marked, note } }),
+    })
   }
   return notTestedResult(
     scheme.match
@@ -3572,9 +3665,11 @@ export function headlessDecrpmArm(
   return (ctx) => {
     // Retain the existing reader's same-path DA1 control where the collector has proved delivery.
     // Transport responsiveness does not replace this criterion's own DECRPM reply.
-    const capture = () =>
-      ctx.queryWithSentinelOutcome?.(`\x1b[?${modeNum}$p`, decrpmReplyPattern(modeNum)).raw ??
+    const ask = () =>
+      ctx.queryWithSentinelOutcome?.(`\x1b[?${modeNum}$p`, decrpmReplyPattern(modeNum)) ??
       ctx.feedCapture(`\x1b[?${modeNum}$p`)
+    const text = (answer: ReturnType<typeof ask>) => (typeof answer === "string" ? answer : answer.raw)
+    const capture = () => text(ask())
     if (args[2]?.requireReadback === true && modeName !== undefined) {
       // The strict overload requires a mode key; the name is display-only, never an engine selector.
       const key = modeName
@@ -3594,7 +3689,12 @@ export function headlessDecrpmArm(
         const setPs = decrpmPs(decrpmReplyPattern(modeNum).exec(setReply)?.[1])
         const resetPs = decrpmPs(decrpmReplyPattern(modeNum).exec(resetReply)?.[1])
         if (modeNum === 2026 || modeNum === 1007) {
-          if (modeNum === 2026 && ctx.backendName === "alacritty") return modeStateReadback(ctx, modeNum, key, state)
+          if (
+            modeNum === 2026 &&
+            (ctx.backendName === "alacritty" ||
+              ((ctx.backendName === "libvterm" || ctx.backendName === "wezterm") && (setPs !== 1 || resetPs !== 2)))
+          )
+            return modeStateReadback(ctx, modeNum, key, state)
           const facet = modeNum === 2026 ? "buffered output hold and release" : "wheel-to-cursor-key translation"
           const note = `Mode ${modeNum} returned ${setPs ?? "no reply"} after set and ${resetPs ?? "no reply"} after reset. The ${facet} remains unmeasured.`
           return setPs === 1 && resetPs === 2
@@ -3747,7 +3847,8 @@ export function headlessDecrpmArm(
     // query they do not have, and the order no longer changes the reading. Reading first still keeps the
     // context independent of how any engine treats an unknown query.
     const mode = modeName === undefined ? undefined : ctx.getMode(modeName)
-    const reply = capture()
+    const answer = ask()
+    const reply = text(answer)
     const state = modeName === undefined ? { reply } : { reply, mode }
     ctx.feed(`\x1b[?${modeNum}l`)
     const ps = decrpmPs(decrpmReplyPattern(modeNum).exec(reply)?.[1])
@@ -3759,13 +3860,13 @@ export function headlessDecrpmArm(
         "Open: our test received no usable reply to the mode query (DECRPM), and this run has no qualified control for that reply, so it cannot tell whether the mode works.",
       )
     }
-    return { ...decrpmResult(ps, modeNum), response: JSON.stringify(state) }
+    return decidedOn({ read: answer }, { ...decrpmResult(ps, modeNum), response: JSON.stringify(state) })
   }
 }
 
 /** The opted-in state criterion applies only after the existing DECRPM reader found no reply. */
 function modeStateReadback(ctx: LibProbeSource, number: number, key: string, prior: object): ProbeCallbackResult {
-  if (number === 2026 && ctx.backendName === "alacritty") {
+  if (number === 2026) {
     const expected = "synchronized output defers X until reset; ordinary and unknown-mode writes appear immediately"
     try {
       ctx.feed("\x1b[?2026l\x1b[1;1H\x1b[2KA")
@@ -3779,16 +3880,31 @@ function modeStateReadback(ctx: LibProbeSource, number: number, key: string, pri
       const unknown = ctx.getCell(0, 2).char
       const qualified =
         ordinary === "A" && isBlank(initial) && after === "X" && unknown === "Y" && (isBlank(during) || during === "X")
+      const observed = { prior, ordinary, initial, during, after, unknown }
+      if (qualified && during === "X" && ctx.backendName === "wezterm") {
+        // tattoy-wezterm-term's terminalstate/mod.rs leaves both commands to the mux.
+        if (ctx.runtimeIdentity?.engineVersion !== "0.1.0-fork.5")
+          return notTestedResult(
+            "X appeared before release. Check which component handles mode 2026 in this version.",
+            observed,
+          )
+        return declaredUntestableResult(
+          "X appeared in the grid before release. WezTerm’s multiplexer holds the output before it reaches this library.",
+          observed,
+        )
+      }
       return parserStateResult(
         qualified ? isBlank(during) : null,
         expected,
-        { prior, ordinary, initial, during, after, unknown },
-        qualified
-          ? "buffered effect measured; rendered tearing unmeasured"
-          : "ordinary output, reset or unknown-mode control did not qualify",
+        observed,
+        !qualified
+          ? "The ordinary write, release or unknown-mode control failed"
+          : isBlank(during)
+            ? "The library held X until release. This checks its grid only."
+            : "X appeared in the library grid before release. The app may still defer painting.",
       )
     } finally {
-      ctx.feed("\x1b[?2026l")
+      ctx.feed("\x1b[?9999l\x1b[?2026l")
     }
   }
   const otherKey =
@@ -4528,7 +4644,8 @@ export function sentinelNegativeResult(
       ? "no reply at control; no grace wait"
       : `no reply through the ${String(sentinel.graceMs)} ms window`
   const observed = `${cpr ? "CPR brackets" : "DA1"} answered at +${String(sentinel.atMs)}ms; ${silence}`
-  return fencedSilenceResult(raw, observed, expected, observed)
+  // The query that got no answer sent itself: the sentinel's own reading is its one call.
+  return decidedOn({ read: sentinel }, fencedSilenceResult(raw, observed, expected, observed))
 }
 
 /**

@@ -11,7 +11,6 @@ import {
   declaredUntestableResult,
   notTestedResult,
   parserStateResult,
-  recordExecutedProbe,
   NO_SAME_PATH_CONTROL,
   sgrProbe,
   sgrCaptureFrames,
@@ -22,6 +21,7 @@ import {
 import { sgrProbes } from "./sgr.ts"
 import { resetProbes } from "./reset.ts"
 import { modesProbes } from "./modes.ts"
+import { inertLibProbeSource } from "./testing/group-harness.ts"
 import { deviceProbes } from "./device.ts"
 import type { TermProbeSource, LibProbeSource, ProbeCallbackResult } from "./types.ts"
 
@@ -41,6 +41,36 @@ function expectNoSamePathTodo(result: ProbeCallbackResult, id?: string, noObserv
   expect(result.observation, id).toBeUndefined()
   expect(result.assertions, id).toBeUndefined()
 }
+
+test.each(["libvterm", "wezterm"])("%s checks when X appears if mode 2026 never reports on", (backendName) => {
+  const read = modesProbes.find((p) => p.id === "modes.synchronized-output")!.lib!
+  const base = inertLibProbeSource()
+  function run(hold: boolean, control: boolean, version = "0.1.0-fork.5") {
+    const cells = [" ", " ", " "]
+    let pending = false
+    const result = read({
+      ...base,
+      backendName,
+      runtimeIdentity: { engineVersion: version } as LibProbeSource["runtimeIdentity"],
+      feedCapture: () => (backendName === "wezterm" ? "\x1b[?2026;2$y" : "\x1b[?2026;0$y"),
+      feed(text) {
+        if (text.endsWith("A")) cells[0] = "A"
+        if (text.endsWith("X")) {
+          pending = hold
+          if (!hold) cells[1] = "X"
+        }
+        if (pending && text.includes("\x1b[?2026l")) cells[1] = "X"
+        if (control && text.endsWith("Y")) cells[2] = "Y"
+      },
+      getCell: (row, col) => ({ ...base.getCell(row, col), char: cells[col] ?? " " }),
+    })
+    return result.observation?.outcome ?? result.tests?.[0]?.status
+  }
+  expect(run(false, true)).toBe(backendName === "wezterm" ? "untestable" : "unsupported")
+  if (backendName === "wezterm") expect(run(false, true, "unknown")).toBeUndefined()
+  expect(run(true, true)).toBe("supported")
+  expect(run(false, false)).toBe("inconclusive")
+})
 
 test("a received cursor cannot measure changed cells and retains a named TODO", () => {
   const result = unmeasuredCellResult({ row: 2, col: 3 }, "changed cells")
@@ -177,7 +207,7 @@ test("XTGETTCAP reads a color capability when the terminal name is absent", () =
   )
 })
 
-test("app resets require measured effects and declare the backend-only reset method Untestable", async () => {
+test("app resets require measured effects", async () => {
   const find = (id: string) => {
     const definition = resetProbes.find((entry) => entry.id === id)
     if (!definition?.term) throw new Error(`Missing ${id} app callback`)
@@ -250,31 +280,6 @@ test("app resets require measured effects and declare the backend-only reset met
     }),
   )
   expect(permanentWrites.at(-1)).toBe("\x1b[?1l")
-
-  const methodWrites: string[] = []
-  const method = await find("reset.method")(terminal({ write: (sequence) => methodWrites.push(sequence) }))
-  expect(method.observation).toBeUndefined()
-  expect(method).toMatchObject({
-    tests: [
-      expect.objectContaining({
-        status: "untestable",
-        reason:
-          "Untestable (no way): reset.method is a method of the Termless backend, not a terminal sequence, and a running terminal has no such method to call. The terminal's own reset is measured by reset.ris.",
-      }),
-    ],
-  })
-  expect(methodWrites).toEqual([])
-  const recorded = recordExecutedProbe({
-    featureId: "reset.method",
-    attempt: { scope: "probe", startedAt: "2026-11-06T22:00:00.000Z" },
-    coverage: method.notTested && { featureId: "reset.method", rawReplyRef: "reset.method", ...method.notTested },
-    assertions: [],
-    tests: method.tests,
-    criterionBranch: method.criterionBranch,
-    rawReplyRef: "reset.method",
-  })
-  expect(recorded.status).toBe("untestable")
-  expect(recorded.tests[0]?.attempt.scope).toBe("probe")
 })
 
 // #30701 (@cto ruling C): the headless reset arms grade what the cells and modes expose. An adapter

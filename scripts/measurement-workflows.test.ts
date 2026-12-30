@@ -206,6 +206,40 @@ test("hosted Mac scripts parse and keep command-substitution comments compatible
   expect(checkedBodies).toBeGreaterThan(0)
 })
 
+// #34529: iTerm2 ships its keypad setting off, so only a run that asks for it by name may carry it.
+test("iTerm2's keypad setting reaches its profile only when the run asks for it", () => {
+  const workflow = parse(readFileSync(join(root, ".github/workflows/macos-measurement.yml"), "utf8"))
+  expect(workflow.on.workflow_dispatch.inputs.iterm_keypad_allowed).toMatchObject({ type: "boolean", default: false })
+  const steps = workflow.jobs["measure-macos"].steps as { run?: string }[]
+  const launch = steps.map((step) => step.run ?? "").find((run) => run.includes("iterm_profiles="))!
+  const arm = launch.slice(
+    launch.indexOf("iterm_profiles="),
+    launch.indexOf("if ! term_features_launch_env", launch.indexOf("iterm_profiles=")),
+  )
+  const home = mkdtempSync(join(tmpdir(), "tf-iterm-keypad-"))
+  try {
+    const profileFor = (asked: string) => {
+      const run = spawnSync("/bin/bash", ["-euo", "pipefail"], {
+        input: arm,
+        encoding: "utf8",
+        env: {
+          PATH: process.env.PATH,
+          HOME: home,
+          OUT: home,
+          GITHUB_OUTPUT: join(home, "output"),
+          ITERM_KEYPAD_ALLOWED: asked,
+        },
+      })
+      expect(run.status, run.stderr).toBe(0)
+      return JSON.parse(readFileSync(join(home, "iterm2-dynamic-profile.json"), "utf8")).Profiles[0]
+    }
+    expect(profileFor("false")).not.toHaveProperty("Application Keypad Allowed")
+    expect(profileFor("true")).toEqual({ ...profileFor("false"), "Application Keypad Allowed": true })
+  } finally {
+    rmSync(home, { recursive: true, force: true })
+  }
+})
+
 // 34567: timeout-minutes went from 35 to 70, but the collect step kept its own JOB_LIMIT_S=35*60 and flushed
 // cursor and VS Code at ~31.6 min (run 44112785444). The poll budget is the job wall, counted from the first step.
 test("the hosted collector's poll budget is the job wall, measured from job start", () => {

@@ -1,6 +1,32 @@
 import { spawn } from "node:child_process"
 import { randomUUID } from "node:crypto"
+import type { PasteRoute } from "@terminfo/probe-defs"
 import { clipboardReadDefault, createClipboardTransaction, type ClipboardAdapter } from "./linux-clipboard.ts"
+
+/** Where each app itself binds Command-V to its Paste, read in its own source or manual (#34529). */
+const DARWIN_PASTE_BINDINGS: Readonly<Record<string, string>> = {
+  iterm2:
+    'iTerm2 3.7.10 (tag v3.7.10): sources/MainMenu/Base.lproj/MainMenu.xib:607 gives the menu item "Paste" the key "v"',
+  "terminal-app":
+    'Apple, Terminal User Guide, keyboard shortcuts: "Paste | Command-V" (support.apple.com/guide/terminal/trmlshtcts)',
+  warp: 'Warp manual, keyboard shortcuts, macOS: "⌘+V | Paste | terminal:paste" (docs.warp.dev/getting-started/keyboard-shortcuts)',
+  cmux: 'cmux README, keyboard shortcuts, Terminal: "⌘ V | Paste"; ghostty 1.4.0 src/config/Config.zig:6698-6716 binds super+v to paste_from_clipboard on macOS',
+  "com.microsoft.VSCode":
+    "VS Code 1.151.0: terminal.clipboard.contribution.ts:324-337 binds CtrlCmd+V to workbench.action.terminal.paste while the terminal has the focus",
+  cursor:
+    "Built on VS Code, whose terminal.clipboard.contribution.ts:324-337 (1.151.0) binds CtrlCmd+V to workbench.action.terminal.paste while the terminal has the focus",
+}
+
+/** The app's own paste key on a rented Mac, pressed through the run's proven key input. */
+export function darwinPasteRoute(
+  appId: string | undefined,
+  injectKey: (keysym: string) => Promise<void>,
+): PasteRoute | undefined {
+  const binding = appId === undefined ? undefined : DARWIN_PASTE_BINDINGS[appId]
+  return binding === undefined
+    ? undefined
+    : { selection: "clipboard", label: "cmd+v", binding, press: () => injectKey("cmd+v") }
+}
 
 export type DarwinCommand = (file: string, args: string[], stdin?: string) => Promise<string>
 

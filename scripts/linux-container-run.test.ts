@@ -46,7 +46,14 @@ import { MUX_PROFILE_CONFIG_FILES } from "../packages/terminfo.dev/src/disposabl
 const launcher = fileURLToPath(new URL("./linux-container-run.sh", import.meta.url))
 let dir: string
 
-function launchArgs(app: string, ids?: string[], version = "1.4.0", profile = "default"): string[] {
+function launchArgs(
+  app: string,
+  ids?: string[],
+  version = "1.4.0",
+  profile = "default",
+  preset = "current",
+  mux = "",
+): string[] {
   const source = readFileSync(launcher, "utf8")
   const marker = `\n    ${app})`
   const start = source.indexOf(marker)
@@ -64,6 +71,7 @@ function launchArgs(app: string, ids?: string[], version = "1.4.0", profile = "d
         `source ${JSON.stringify(launcher)}`,
         `target_id=${app}`,
         `target_version=${version}`,
+        `target_preset=${preset}`,
         body,
         'printf "%s\\0" "${target_launch_args[@]}"',
       ].join("\n"),
@@ -73,7 +81,8 @@ function launchArgs(app: string, ids?: string[], version = "1.4.0", profile = "d
       env: {
         ...process.env,
         HOME: dir,
-        TERMINFO_MUX_KIND: "",
+        TERMINFO_MUX_KIND: mux,
+        TERMINFO_RUN_ID: "a".repeat(32),
         TERMINFO_PROBE_IDS: JSON.stringify(ids ?? null),
         TERMINFO_CLIPBOARD_PROFILE: profile,
       },
@@ -1499,6 +1508,28 @@ function pasteRebinding(args: readonly string[]): string | null {
   return result.status === 0 ? result.stdout.trim() : null
 }
 
+it("limits Ghostty PRIMARY to direct default 1.4.0 shell mark reads", () => {
+  const source = readFileSync(launcher, "utf8")
+  const start = source.indexOf('  if [[ "$target_id" == xterm || ( "$target_id" == ghostty')
+  const guard = source.slice(start, source.indexOf("    primary_path=", start))
+  const owns = (id: string, version = "1.4.0", profile = "default", mux = "", app = "ghostty") => {
+    const result = spawnSync("bash", ["-uc", guard + "echo yes; else echo no; fi"], {
+      env: { target_id: app, target_version: version, TERMINFO_CLIPBOARD_PROFILE: profile,
+        TERMINFO_MUX_KIND: mux, selected_ids: JSON.stringify(["sgr.bold", "extensions." + id]) },
+      encoding: "utf8",
+    })
+    expect(result.status, result.stderr).toBe(0)
+    return result.stdout.trim()
+  }
+  for (const mark of ["a", "b", "c", "p"]) expect(owns("osc133-" + mark)).toBe("yes")
+  expect(owns("osc133-d")).toBe("no")
+  expect(owns("osc633-p")).toBe("no")
+  expect(owns("osc133-a", "1.3.1")).toBe("no")
+  expect(owns("osc133-a", "1.4.0", "allow")).toBe("no")
+  expect(owns("osc133-a", "1.4.0", "default", "tmux")).toBe("no")
+  expect(owns("clipboard-paste", "411", "default", "", "xterm")).toBe("yes")
+})
+
 // #32164 (@cto 8b9eb7c0): an xterm run owns PRIMARY for Shift+Insert, so the launcher refuses any argument that
 // could rebind that paste. The default launch and 33119's read-allowed -xrm must pass the same check they run under.
 describe("xterm paste route launch arguments", () => {
@@ -1978,6 +2009,23 @@ describe("xterm rendering is pinned AND RECORDED so a repaint is byte-exact (#28
     expect(source).toContain("--arg render ")
     expect(source).toMatch(/context:"linux-x86_64-xvfb-llvmpipe"[^\n]*render:\$render/)
   })
+})
+
+/**
+ * @failure Kitty's overlay obscures held rows or is disabled in an unrelated launch.
+ * @level l1
+ * @consumer The Linux Kitty launcher.
+ */
+it("hides Kitty's scrollbar only for the direct held-output measurement", () => {
+  const ids = ["scrollback.viewport-hold-output"]
+  const plain = launchArgs("kitty", [], "0.51.1")
+  expect(plain).not.toContain("scrollbar=never")
+  expect(launchArgs("kitty", ids, "0.51.1")).toEqual([...plain, "-o", "scrollbar=never"])
+  expect(launchArgs("kitty", [...ids, "sgr.bold"], "0.51.1")).toEqual(plain)
+  expect(launchArgs("kitty", ids, "0.51.2")).toEqual(plain)
+  expect(launchArgs("kitty", ids, "0.51.1", "allow")).toEqual(plain)
+  expect(launchArgs("kitty", ids, "0.51.1", "default", "baseline")).toEqual(plain)
+  expect(launchArgs("kitty", ids, "0.51.1", "default", "current", "tmux")).not.toContain("scrollbar=never")
 })
 
 /**

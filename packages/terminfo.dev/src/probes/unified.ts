@@ -20,6 +20,8 @@ import {
   finalizeVisualResult,
   fontLigatureMuxCoverage,
   withReplyFailureEvidence,
+  storedAssertion,
+  withDecidingCalls,
   declaredUntestableResult,
   isEditorOsc720ObserverGap,
   type ProbeResult,
@@ -74,10 +76,12 @@ import {
   type TTYTraceScope,
 } from "../tty.ts"
 import type { ClipboardTraceEvent, ClipboardAdapter } from "../linux-clipboard.ts"
+import { readGhosttyMarks } from "../ghostty-shell-marks.ts"
 import { createNotificationObserver, sendTerminalSideControl } from "../linux-notification.ts"
 import { qualifyNotificationDefaults, qualifyOuterTerminalRecord } from "../notification-defaults.ts"
 import { createCallLog, readCallLog, withCallLog } from "viprobe"
 import { CAPTURE_BINDING_SUFFIX, captureBinding } from "@terminfo/probe-defs"
+import { qualifyMuxKeypad } from "../mux-keypad.ts"
 import {
   ownedTerminalVerifiedFor,
   viewportRouteApplies,
@@ -87,7 +91,7 @@ import {
 } from "../owned-terminal.ts"
 import { bindReceiptToRun, readDisposableReceipt, type DisposableReceipt } from "../disposable-receipt.ts"
 import { beginMuxSgrCommandRead, hasOuterCommandMatcher, XTERM_LINUX_BUILDS } from "../app-semantic-state.ts"
-import { POINTER_OVER_OTHER_WINDOW } from "../darwin-input.ts"
+import { POINTER_OVER_OTHER_WINDOW, WINDOW_SIZE_LOST } from "../darwin-input.ts"
 import { ROW_TIMING_KEY, rowTimingReply, type RowTiming } from "@terminfo/run-parser"
 
 /**
@@ -1506,10 +1510,12 @@ async function runProbeBatchInRun(
     ) {
       // #33058: Screen answers no 2004 mode report, so bracketed paste is decided by the same disposable
       // paste read as clipboard-paste (@cto d0e1a960).
+      // Terminal.app and Warp answer none either (#34529). Only a rented Mac's adapter carries a Mac paste route, so
+      // that window is the run's own and ends with the machine.
       const allowDisposablePasteSetup =
-        (probe.id === "extensions.clipboard-paste" || probe.id === "modes.bracketed-paste") &&
-        isVerifiedLinuxMux &&
-        options.subject?.id === "screen"
+        paste &&
+        ((isVerifiedLinuxMux && options.subject?.id === "screen") ||
+          (directPasteboard && clipboard.pasteboard === "darwin" && clipboard.pasteRoute !== undefined))
       const keyRoute =
         !paste || clipboard.pasteboard
           ? undefined
@@ -1880,6 +1886,27 @@ async function runProbeBatchInRun(
       if (captureGeometryRefusal) probeSource.captureGeometryRefusal = captureGeometryRefusal
       if (captureGeometryRefusal) probeSource.capture = undefined
     }
+    const primaryWindow = clipboard?.primaryWindow
+    const primary = clipboard?.withPrimaryFixture
+    if (
+      isDirectLinuxApp &&
+      options.subject?.id === "ghostty" && options.subject.version === "1.4.0" &&
+      !options.ownedTerminal?.muxAttachmentProof &&
+      clipboard?.profile === "default" && verify && primary && primaryWindow &&
+      primaryWindow.runId === options.captureRunId &&
+      /^extensions\.osc133-[abcp]$/.test(probe.id)
+    ) {
+      probeSource.readAppSemanticState = async (featureId, write) => {
+        appSemanticRead = true
+        let reading: Awaited<ReturnType<typeof readGhosttyMarks>> | undefined
+        await primary(async (fixture) => {
+          reading = await readGhosttyMarks(featureId, primaryWindow, probeSource, write, fixture, verify)
+          return { pass: reading.status === "measured" }
+        }, (event) => clipboardEvents.push(event), verify)
+        if (!reading) throw new Error("No Ghostty PRIMARY selection reading")
+        return reading
+      }
+    }
     probeSource.refuseLaterCaptures = (reason) => {
       captureGeometryRefusal = reason
       textColourLeftBehind = true
@@ -2156,10 +2183,21 @@ async function runProbeBatchInRun(
         })
         const replayedValue = await callback(replaySession.context)
         replaySession.finish()
-        result = JSON.parse(JSON.stringify(replayedValue)) as ProbeCallbackResult
+        result = JSON.parse(
+          JSON.stringify(withDecidingCalls(replayedValue, replaySession.locate)),
+        ) as ProbeCallbackResult
       }
       if (result === undefined) {
         throw new Error(`No replay or harness result produced for ${probe.id}`)
+      }
+      if (probe.id === "modes.application-keypad" && subject?.kind === "mux" && subject.os === "linux") {
+        result = qualifyMuxKeypad(
+          result,
+          subject,
+          ownsTerminal && muxProof?.platform === "linux" && muxProof.mux === subject.id
+            ? options.colourControl
+            : undefined,
+        )
       }
       result = withReplyFailureEvidence(probe.id, result, {
         producer: "TTY",
@@ -2384,18 +2422,18 @@ async function runProbeBatchInRun(
             : {}),
           ...(rawReplyRef ? { rawReplyRef } : {}),
         })
-        for (const { witness, ...assertion } of result.assertions ?? []) {
-          batch.assertions.push({
-            featureId: probe.id,
-            ...assertion,
-            // A resized row is re-labelled resized-capture, so a branch's witness no longer stands for it (#33054).
-            ...(resized
-              ? { note: `${assertion.note ? `${assertion.note}; ` : ""}Geometry resized during probe` }
-              : witness === undefined
-                ? {}
-                : { witness }),
-            ...(rawReplyRef ? { rawReplyRef } : {}),
-          })
+        for (const { witness, decidingCalls, ...assertion } of result.assertions ?? []) {
+          batch.assertions.push(
+            storedAssertion(
+              probe.id,
+              // A resized row is re-labelled resized-capture, so neither a branch's witness (#33054) nor the calls that
+              // decided it (#48558) stand for it any longer.
+              resized
+                ? { ...assertion, note: `${assertion.note ? `${assertion.note}; ` : ""}Geometry resized during probe` }
+                : { ...assertion, ...(witness && { witness }), ...(decidingCalls && { decidingCalls }) },
+              rawReplyRef,
+            ),
+          )
         }
       } else if (
         result.tests?.length &&
@@ -2421,8 +2459,10 @@ async function runProbeBatchInRun(
       // 34753: cancellation is not this row's finding; it stops the run rather than being graded as
       // one more collector-error while the remaining rows keep writing to a terminal nobody reads.
       if (options.signal?.aborted) throw error
-      // Another window lies over the run's own: whatever comes next would be measured under it (@cto 3acd596a).
-      if (error instanceof Error && error.message.includes(POINTER_OVER_OTHER_WINDOW)) throw error
+      // Another window over the run's own, or a window left in another size: whatever comes next would be measured
+      // under it (@cto 3acd596a, 1fefd874).
+      const reason = error instanceof Error ? error.message : ""
+      if (reason.includes(POINTER_OVER_OTHER_WINDOW) || reason.includes(WINDOW_SIZE_LOST)) throw error
       const name = error instanceof Error ? error.name : "Error"
       // #34148 fold 2: a restore that cannot be proved leaves state behind. Grading the next cell
       // against it would launder that state into that cell's result, so it stops the RUN here rather

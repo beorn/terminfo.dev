@@ -8,6 +8,7 @@
  * @testonly none
  */
 import { describe, expect, test } from "vitest"
+import { DECIDED_ON } from "./deciding-calls.ts"
 import { isFencedSilence, recordExecutedProbe, sentinelNegativeResult } from "./helpers.ts"
 import { ALL_PROBES } from "./index.ts"
 import type { Observation, ProbeAssertion, ProbeCallbackResult, SilenceDeclaration, TermProbeSource } from "./types.ts"
@@ -17,8 +18,10 @@ const attempt = { scope: "probe", startedAt: "2026-11-10T22:00:00.000Z" } as con
 const DA1 = "\x1b[?62;22c"
 const NOTE = "DA1 answered at +3ms; no reply through the 250 ms window"
 
+const SENTINEL = { atMs: 3, graceMs: 250 }
+
 function fenced(): ProbeCallbackResult {
-  const result = sentinelNegativeResult(DA1, { atMs: 3, graceMs: 250 }, "Complete OSC 702 version reply")
+  const result = sentinelNegativeResult(DA1, SENTINEL, "Complete OSC 702 version reply")
   if (!result) throw new Error("sentinelNegativeResult did not mark a DA1-only read as a fenced silence")
   return result
 }
@@ -46,7 +49,13 @@ describe("a fenced silence is marked by the helper and graded once, by the row's
     })
     expect(isFencedSilence(result.observation)).toBe(true)
     expect(result.assertions).toEqual([
-      { assertionType: "query_reply", kind: "negative", expected: "Complete OSC 702 version reply", observed: NOTE },
+      {
+        assertionType: "query_reply",
+        kind: "negative",
+        expected: "Complete OSC 702 version reply",
+        observed: NOTE,
+        [DECIDED_ON]: { read: SENTINEL },
+      },
     ])
   })
 
@@ -255,3 +264,150 @@ test.each([
       )
   },
 )
+
+const roundTrip = {
+  ownedWindowId: "1",
+  helperWindowId: "2",
+  focusedWindowIds: ["1", "2", "1"] as [string, string, string],
+}
+
+test.each([
+  ["three round trips with their keys and no report", {}, "unsupported"],
+  ["a report for each switch", { reports: "\x1b[O\x1b[I" }, "supported"],
+  ["only half of the report", { reports: "\x1b[O" }, "not decided"],
+  ["a key lost behind each switch", { keyLost: true }, "not decided"],
+  ["a multiplexer around it", { insideMultiplexer: true }, "not decided"],
+  ["silence, though it answers that it knows the mode", { knows: "2" }, "not decided"],
+  ["silence, and it answers that it doesn't know the mode", { knows: "0" }, "unsupported"],
+] as const)(
+  "focus tracking after %s",
+  async (_name, faults: { reports?: string; keyLost?: true; insideMultiplexer?: true; knows?: string }, expected) => {
+    const focus = ALL_PROBES.find((probe) => probe.id === "modes.focus-tracking")?.term
+    if (!focus) throw new Error("modes.focus-tracking has no term arm")
+    let on = false
+    let away = false
+    let arrived = ""
+    const result = await focus({
+      kind: "live",
+      ...(faults.insideMultiplexer && { insideMultiplexer: true }),
+      write: (sequence) => {
+        if (sequence.includes("?1004")) on = sequence.endsWith("h")
+      },
+      queryWithSentinel: async () => (faults.knows ? ["", faults.knows] : null),
+      input: {
+        injectClick: async () => {},
+        injectKey: async (key) => {
+          if (!(faults.keyLost && on && away)) arrived += key
+        },
+        focusRoundTrip: async () => {
+          away = true
+          if (on) arrived += faults.reports ?? ""
+          return roundTrip
+        },
+      },
+      readInjected: async (_pattern, _timeout, inject) => {
+        arrived = ""
+        await inject()
+        return { match: null, reason: arrived ? "reply" : "timeout", raw: arrived, rawBase64: btoa(arrived) }
+      },
+    } as TermProbeSource)
+    const outcome = result.observation?.outcome
+    if (expected === "not decided") expect(["supported", "unsupported"]).not.toContain(outcome)
+    else expect(outcome).toBe(expected)
+  },
+)
+
+test.each([
+  ["moves on and is reported", "\x1b[<32;10;5M", "supported"],
+  ["only its release arrives, from another cell", "\x1b[<0;10;5m", "unsupported"],
+  ["only a release from the cell of the press arrives", "\x1b[<0;3;5m", "not decided"],
+] as const)("a drag that %s", async (_name, report, expected) => {
+  const drag = ALL_PROBES.find((probe) => probe.id === "input.button-event-mouse")?.term
+  if (!drag) throw new Error("input.button-event-mouse has no term arm")
+  let arrived = ""
+  const result = await drag({
+    kind: "live",
+    write: () => {},
+    queryWithSentinel: async () => null,
+    input: {
+      injectClick: async () => {
+        arrived = "\x1b[<0;3;5M\x1b[<0;3;5m"
+      },
+      injectKey: async () => {
+        arrived += "a"
+      },
+      injectDrag: async () => {
+        arrived = report
+      },
+    },
+    readInput: async (pattern, _timeout, inject) => {
+      await inject?.()
+      const match = pattern.exec(arrived)
+      return match ? [...match] : null
+    },
+  } as TermProbeSource)
+  const outcome = result.observation?.outcome
+  if (expected === "not decided") expect(["supported", "unsupported"]).not.toContain(outcome)
+  else expect(outcome).toBe(expected)
+})
+
+// GitHub's Mac: a 1024 wide screen, and in cmux the text begins 240 points into the window (#34529).
+test.each([
+  ["writes them as UTF-8", true, "supported"],
+  ["keeps the old bytes", false, "unsupported"],
+] as const)("columns past 95 on a narrow screen, a terminal that %s", async (_name, knows1005, expected) => {
+  const probe = ALL_PROBES.find((one) => one.id === "modes.utf8-mouse-1005")?.term
+  if (!probe) throw new Error("modes.utf8-mouse-1005 has no term arm")
+  const modes = new Set<string>()
+  let cols = 94
+  let arrived: number[] = []
+  const bytes = (text: string) => [...new TextEncoder().encode(text)]
+  const result = await probe({
+    kind: "live",
+    now: () => Date.now(),
+    cols: 94,
+    rows: 36,
+    captureGeometry: { geometry: { cellWidth: 8, cellHeight: 17, textWidth: 752, textHeight: 612 } },
+    write: (sequence: string) => {
+      for (const [, mode, state] of sequence.matchAll(/\?(\d+)([hl])/g)) {
+        if (state === "h") modes.add(mode!)
+        else modes.delete(mode!)
+      }
+    },
+    query: async () => ["", "36", String(cols)],
+    queryWithSentinel: async () => null,
+    input: {
+      injectClick: async (_button: number, at: { x: number; y: number }) => {
+        if (at.x >= 1012) throw new Error(`the point ${at.x} is off the screen`)
+        const x = Math.floor((at.x - 240) / 8) + 1
+        const y = Math.floor((at.y - 60) / 17) + 1
+        if (!modes.has("1000")) return
+        if (modes.has("1006")) arrived.push(...bytes(`\x1b[<0;${x};${y}M\x1b[<0;${x};${y}m`))
+        else {
+          const cell = knows1005 && modes.has("1005") ? bytes(String.fromCharCode(x + 32, y + 32)) : [x + 32, y + 32]
+          arrived.push(27, 91, 77, 32, ...cell, 27, 91, 77, 35, ...cell)
+        }
+      },
+      injectKey: async () => {
+        arrived.push(97)
+      },
+      resizeWindow: async (width: number, height: number) => {
+        cols = width === 1400 ? 144 : 94
+        return { width: 1000, height }
+      },
+    },
+    readInput: async (pattern: RegExp, _timeout: number, inject?: () => Promise<void>) => {
+      arrived = []
+      await inject?.()
+      const match = pattern.exec(String.fromCharCode(...arrived))
+      return match ? [...match] : null
+    },
+    readInjected: async (_pattern: RegExp, _timeout: number, inject: () => Promise<void>) => {
+      arrived = []
+      await inject()
+      const raw = String.fromCharCode(...arrived)
+      return { match: null, reason: raw ? "reply" : "timeout", raw, rawBase64: btoa(raw) }
+    },
+  } as unknown as TermProbeSource)
+  expect([result.observation?.outcome, result.tests?.[0]?.reason]).toEqual([expected, undefined])
+})

@@ -302,6 +302,8 @@ These describe workflow and launcher code, not measured results.
   makes it the default (`Default Bookmark Guid`); a copy is kept as `iterm2-dynamic-profile.json`. Otherwise the
   command our OSC 133 rows record is pinned as a bar over the grid's top rows once it scrolls off, and every
   calibration renewal after those rows refuses (run 44178738960).
+  The input `iterm_keypad_allowed` adds `Application Keypad Allowed`, which iTerm2 ships off, for a run of the keypad
+  test alone. Such a run shows what the setting does; the row's answer comes from a run without it.
 - For Alacritty, Cursor, VS Code and cmux, the workflow exports the bundle's
   `CFBundleShortVersionString` as `TERMINFO_TARGET_VERSION`; it also checks that Alacritty's
   binary version agrees. The app launcher reads WezTerm's version from `wezterm --version`

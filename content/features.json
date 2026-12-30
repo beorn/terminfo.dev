@@ -1956,13 +1956,6 @@
     "baseline": "core",
     "sequence": "ESC [ ! p"
   },
-  "reset.method": {
-    "name": "Backend reset() method",
-    "slug": "backend-reset-method",
-    "body": "The Termless <code>reset()</code> method returns a terminal backend to its initial state between tests.",
-    "probe": "We write Hello World in a library and call its reset() method. Supported means the text is gone and the cursor is at the top left, and any other measured result is Unsupported. Apps have no such method for the test to call, so this is Untestable there.",
-    "baseline": "core"
-  },
   "reset.decaln": {
     "name": "DECALN screen alignment (ESC # 8)",
     "slug": "decaln-screen-alignment",

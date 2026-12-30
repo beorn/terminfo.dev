@@ -23,7 +23,13 @@ import {
   muxTitleControlWrite,
   withMuxOuterRows,
 } from "./mux-outer-rows.ts"
-import { inputMechanism, KITTY_KEY_CHECKS, KITTY_STORED_NO_KEY, keyUnderKittyFlags } from "./input.ts"
+import {
+  inputMechanism,
+  KITTY_KEY_CHECKS,
+  KITTY_STORED_NO_KEY,
+  keyUnderKittyFlags,
+  libraryKeyUnderFlags,
+} from "./input.ts"
 import type {
   CaptureRequest,
   ProbeDefinition,
@@ -296,7 +302,9 @@ export function hasAuditedOscInterfaceAbsence(
             // The one of Termless 332e1b9e adds the start as shipped; it has no reader for an icon name or DECSACE either.
             ((identity.loadedBinary.sha256 === "8260843aaf3be400b0c5d9ed6b6b5ec96322b2dcd4b123db38a01d4ba965c017" ||
               identity.loadedBinary.sha256 === "a73336ab6b1180ba6052f2a50c8c9455f729e0d7c3af37a9b1b1251f667162d9" ||
-              identity.loadedBinary.sha256 === "3950a57f66c12a82283111b9ed780c5b61d62e49ce7c1e44b0018e30ed85466e") &&
+              identity.loadedBinary.sha256 === "3950a57f66c12a82283111b9ed780c5b61d62e49ce7c1e44b0018e30ed85466e" ||
+              // The key action reaches the encoder. The parser and OSC callback are unchanged.
+              identity.loadedBinary.sha256 === "84733298acf68f765352d55cc7a47cefbd2605bac520b21943c936ae45cea82f") &&
               auditedAdapterSources(identity, "ghosttyNativeVt110R0151")))))
     )
   }
@@ -1467,17 +1475,9 @@ function oscSimpleQueryProbe(
   pattern: RegExp,
   expected: string,
   unmeasuredEffect?: string,
-  unhandledOscCode?: string,
   effectCapture?: (ctx: TermProbeSource, fallback: ProbeCallbackResult) => Promise<ProbeCallbackResult>,
 ): ProbeDefinition {
-  // A fenced silence leaves the effect unmeasured, so the cell is To do unless the library's own report
-  // decides it Unsupported. That report decides only when the same run proves both controls: a handled OSC 2
-  // whose own title reader shows it applied and added no entry, and a made-up OSC the reader does report.
-  // The target is this exact query, so no other command can satisfy it.
-  const reportControl = (ctx: LibProbeSource) => ({
-    feed: `\x1b]2;${UNHANDLED_OSC_CONTROL_TITLE}\x07`,
-    applied: () => ctx.getTitle() === UNHANDLED_OSC_CONTROL_TITLE,
-  })
+  // Silence alone leaves the effect open. A library can explicitly reject the command, or an app can paint it.
   const retainEffectGap = (ctx: LibProbeSource, result: ProbeCallbackResult) => {
     // Ghostty 1.1.0's adapter captures a silent OSC 5 as zero reply bytes, not a fenced silence.
     const zeroReplySilence =
@@ -1486,31 +1486,14 @@ function oscSimpleQueryProbe(
       hasAuditedOscInterfaceAbsence(ctx, "ghostty-native-d2") &&
       (result.response ?? "") === ""
     if (!unmeasuredEffect || (!isFencedSilence(result.observation) && !zeroReplySilence)) return result
-    const state = { raw: result.response, replyNote: result.note }
-    if (unhandledOscCode !== undefined) {
-      const reported = unhandledSequenceVerdict(
-        ctx,
-        { feed: query, code: { kind: "osc", code: unhandledOscCode } },
-        reportControl(ctx),
-        state,
-      )
-      const madeUp =
-        reported &&
-        unhandledSequenceVerdict(
-          ctx,
-          { feed: "\x1b]9999;terminfo-unhandled-report-control\x07", code: { kind: "osc", code: "9999" } },
-          reportControl(ctx),
-          state,
-        )
-      if (reported && madeUp) return reported
-    }
-    return notTestedResult(unmeasuredEffect, state)
+    return notTestedResult(unmeasuredEffect, { raw: result.response, replyNote: result.note })
   }
   return {
     ...queryOnly(
       probe(
         id,
         (ctx) => {
+          const before = unmeasuredEffect ? reportBeforeTarget(ctx) : undefined
           const outcome = ctx.queryWithSentinelOutcome?.(query, pattern)
           const raw = outcome ? outcome.raw : ctx.feedCapture(query)
           const result = outcome
@@ -1547,7 +1530,8 @@ function oscSimpleQueryProbe(
               return notTestedResult(NO_SAME_PATH_CONTROL, { query: query, raw })
             }
           }
-          return retainEffectGap(ctx, result)
+          const gap = retainEffectGap(ctx, result)
+          return gap === result ? result : unhandledOscReportResult(ctx, query, gap, before)
         },
         async (ctx) => {
           const reading = oscOutcomeResult(await ctx.queryWithSentinelOutcome(query, pattern), expected, ctx)
@@ -3840,7 +3824,7 @@ export function unhandledOscReportResult(
   ctx: LibProbeSource,
   sequence: string,
   result: ProbeCallbackResult,
-  preFed?: readonly UnhandledSequence[],
+  preFed?: ReturnType<typeof reportBeforeTarget>,
 ): ProbeCallbackResult {
   if (reportsDecidedOutcome(result)) return result
   const code = /^\x1b\](\d+)/.exec(sequence)?.[1]
@@ -3848,7 +3832,16 @@ export function unhandledOscReportResult(
   return (
     unhandledSequenceVerdict(
       ctx,
-      { feed: sequence, code: { kind: "osc", code } },
+      // Kitty reports "Ignoring OSC 5/105" as one message. Require the exact ordered pair.
+      ctx.backendName === "kitty" && code === "5"
+        ? {
+            feed: sequence,
+            codes: [
+              { kind: "osc", code },
+              { kind: "osc", code: "105" },
+            ],
+          }
+        : { feed: sequence, code: { kind: "osc", code } },
       {
         feed: `\x1b]2;${UNHANDLED_OSC_CONTROL_TITLE}\x07`,
         applied: () => ctx.getTitle() === UNHANDLED_OSC_CONTROL_TITLE,
@@ -3890,13 +3883,15 @@ function promptMarkResult(
   return unhandledOscReportResult(ctx, sequence, promptMarkBody(ctx, sequence, noObservable, sourceReview), before)
 }
 
-// WezTerm and kitty rebuild the report from the whole log on each read, so a row's own body feeds its target first.
-function reportBeforeTarget(ctx: LibProbeSource): readonly UnhandledSequence[] | undefined {
-  if ((ctx.backendName !== "wezterm" && ctx.backendName !== "kitty") || !ctx.getUnhandledSequences) return undefined
+// Alacritty and native Ghostty record each unknown OSC code once. WezTerm and kitty rebuild the report from the whole log.
+// Take the baseline before the probe itself can send the target.
+function reportBeforeTarget(ctx: LibProbeSource) {
+  if (!["alacritty", "ghostty-native", "wezterm", "kitty"].includes(ctx.backendName) || !ctx.getUnhandledSequences)
+    return undefined
   try {
     return ctx.getUnhandledSequences()
-  } catch {
-    return undefined
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : String(error) }
   }
 }
 
@@ -4898,8 +4893,7 @@ function kittyInconclusive(
  * requested flags, query, and check one bit. The detection step never pushes, so a pre-detection return pops nothing.
  *
  * #44175 row 9 (@cto ef86f327): a stored bit shows only that the terminal stored the setting. An app then presses
- * the setting's key and its bytes decide (keyUnderKittyFlags). A library, and an app run with no key route, get no
- * result. A bit that is not stored stays Unsupported without a key.
+ * the setting's key and a library encodes it. A bit that is not stored stays Unsupported without a key.
  */
 export function kittyKeyboardFlagProbe(
   id: string,
@@ -4918,9 +4912,14 @@ export function kittyKeyboardFlagProbe(
   return {
     ...flags,
     termAssertionType: "input_bytes",
+    libAssertionType: {
+      when: (ctx) => typeof ctx.getUnhandledSequences === "function",
+      then: ["query_reply", "input_bytes", "buffer_state"],
+      otherwise: ["query_reply", "input_bytes"],
+    },
     lib: (ctx) => {
       const stored = lib(ctx)
-      return isStored(stored) ? storedNoKey(stored) : stored
+      return isStored(stored) ? libraryKeyUnderFlags(ctx, KITTY_KEY_CHECKS[pushValue], stored) : stored
     },
     term: async (ctx) => {
       const stored = await term(ctx)
@@ -10798,7 +10797,9 @@ const extensionDefinitions: ProbeDefinition[] = [
         // Without a progress reader, feed the ConEmu form only; consumption alone does not measure progress.
         const readProgress = ctx.getProgress
         if (!readProgress) {
-          return unhandledOscReportResult(ctx, "\x1b]9;4;1;50\x07", noSamePathControl("\x1b]9;4;1;50\x07")(ctx))
+          const sequence = "\x1b]9;4;1;50\x07"
+          const before = ctx.backendName === "alacritty" ? reportBeforeTarget(ctx) : undefined
+          return unhandledOscReportResult(ctx, sequence, noSamePathControl(sequence)(ctx), before)
         }
         const read = () => {
           const report = readProgress.call(ctx)
@@ -11028,12 +11029,14 @@ const extensionDefinitions: ProbeDefinition[] = [
       (ctx) => {
         if (typeof ctx.getIconLabel !== "function") {
           const before = ctx.getTitle()
+          const report = ctx.backendName === "alacritty" ? reportBeforeTarget(ctx) : undefined
           ctx.feed("\x1b]1;test-icon\x07")
           const after = ctx.getTitle()
           return unhandledOscReportResult(
             ctx,
             "\x1b]1;test-icon\x07",
             notTestedResult(NO_SAME_PATH_CONTROL, { before, after }),
+            report,
           )
         }
         const before = { icon: ctx.getIconLabel(), title: ctx.getTitle() }
@@ -11087,7 +11090,6 @@ const extensionDefinitions: ProbeDefinition[] = [
     /\x1b\]5;0;rgb:[0-9a-f]{1,4}\/[0-9a-f]{1,4}\/[0-9a-f]{1,4}(?:\x07|\x1b\\)/i,
     "Complete OSC 5 index-0 color reply",
     "The OSC 5 query was silent. Whether OSC 5 sets the bold colour remains unmeasured.",
-    "5",
     osc5BoldColourCapture,
   ),
 
@@ -11337,7 +11339,8 @@ const extensionDefinitions: ProbeDefinition[] = [
         }
         if (!readPayloads) {
           const sequence = "\x1b]777;notify;test;body\x07"
-          return unhandledOscReportResult(ctx, sequence, noSamePathControl(sequence)(ctx))
+          const before = ctx.backendName === "alacritty" ? reportBeforeTarget(ctx) : undefined
+          return unhandledOscReportResult(ctx, sequence, noSamePathControl(sequence)(ctx), before)
         }
         const read = () => [...readPayloads.call(ctx)]
         // Grading rule 2: a non-notify control must read back verbatim on this reader before any Unsupported (@cto cd6b67d9).
@@ -11782,7 +11785,7 @@ function alacrittyUnreadReportResult(
     return undefined
   }
   const result = lib(ctx)
-  if (reportsDecidedOutcome(result)) return result
+  if (reportsDecidedOutcome(result) || isDeclaredUntestable(result)) return result
   const unread = notTestedResult(reason, {
     backend: ctx.backendName,
     featureId: id,
@@ -12282,7 +12285,9 @@ function auditedWezTerm0150Addon(identity: LibProbeSource["runtimeIdentity"]): b
     adapterVersionAtLeast(identity.adapterVersion, 0, 15) &&
     (identity.loadedBinary.sha256 === "c05e1c5ece356c98d3f7f57b3b9ab2b2b7485480e1434a32943ea5061a43aff4" ||
       // Termless 3dcc6dce, with asShipped (#48916).
-      identity.loadedBinary.sha256 === "f0680b0dcb8e6f7f61776789614b483c5f8ad1863bf2dab34fddd9b2681b76e6") &&
+      identity.loadedBinary.sha256 === "f0680b0dcb8e6f7f61776789614b483c5f8ad1863bf2dab34fddd9b2681b76e6" ||
+      // The additional key-up call writes through the same encoder and leaves OSC reports alone.
+      identity.loadedBinary.sha256 === "ca78767e86d590418e69d3d70225b4be6f350335723d820423662561a8e03cc2") &&
     auditedAdapterSources(identity, "wezterm0150")
   )
 }
@@ -12582,6 +12587,22 @@ export function withD2LibraryObservation(definition: ProbeDefinition): ProbeDefi
       if (ghosttyNativeDeclared) return ghosttyNativeDeclared
       const alacrittyUnread = alacrittyUnreadReportResult(ctx, lib, definition.id)
       if (alacrittyUnread) return alacrittyUnread
+      if (
+        ctx.getUnhandledSequences &&
+        ((ctx.backendName === "alacritty" && ALACRITTY_015_REPORTABLE_ROWS.has(definition.id)) ||
+          (ctx.backendName === "ghostty-native" && appJob && kittyTarget?.code.kind === "osc"))
+      ) {
+        // Reuse the command and cleanup from the other libraries' parser reports.
+        const target = kittyTarget ?? decTarget ?? vt100Target
+        if (target) {
+          const before = reportBeforeTarget(ctx)
+          try {
+            return unhandledOscReportResult(ctx, target.feed, lib(ctx), before)
+          } finally {
+            if (target.cleanup) ctx.feed(target.cleanup)
+          }
+        }
+      }
       const alacrittyDeclared = declaredD2InterfaceAbsence(
         ctx,
         lib,
@@ -12696,7 +12717,7 @@ export function withD2LibraryObservation(definition: ProbeDefinition): ProbeDefi
       }
       if (WEZTERM_015_LOG_ROWS.has(definition.id) && wezterm015Adapter(ctx)) {
         const result = lib(ctx)
-        if (reportsDecidedOutcome(result)) return result
+        if (reportsDecidedOutcome(result) || isDeclaredUntestable(result)) return result
         const unread = notTestedResult(WEZTERM_015_LOG_UNREAD, {
           backend: ctx.backendName,
           featureId: definition.id,

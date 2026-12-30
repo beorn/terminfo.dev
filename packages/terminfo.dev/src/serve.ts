@@ -50,6 +50,7 @@ import {
   type InputFixture,
   type ViewportScroll,
   LINUX_GHOSTTY_1_4_VIEWPORT_ROUTE,
+  LINUX_KITTY_HOLD_ROUTE,
 } from "@terminfo/probe-defs"
 import { CLIPBOARD_READ_ALLOWED_KEY, clipboardConfigAgrees, parseXtermReadAllowedReply } from "./clipboard-config.ts"
 import { readThroughSentinel, SentinelPaintWiderThanCell } from "./sentinel-read.ts"
@@ -108,6 +109,7 @@ import {
   ownedHostHelperPath,
   viewportScrollRoute,
 } from "./darwin-input.ts"
+import { darwinPasteRoute } from "./darwin-clipboard.ts"
 import {
   createOwnedTerminal,
   viewportKeyInput,
@@ -2095,6 +2097,14 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
         // names the missing apparatus on every press instead of dropping back to no pane read.
         const viewportKeys = ownedTerminal.viewportKeys
         if (
+          viewportKeys?.route === LINUX_KITTY_HOLD_ROUTE &&
+          (JSON.stringify(selectedIds) !== process.env.TERMINFO_PROBE_IDS ||
+            selectedIds.length !== 1 ||
+            selectedIds[0] !== "scrollback.viewport-hold-output")
+        ) {
+          throw new Error("The hidden-scrollbar Kitty window can only measure held output")
+        }
+        if (
           viewportKeys?.route === LINUX_GHOSTTY_1_4_VIEWPORT_ROUTE &&
           JSON.stringify(selectedIds) !== process.env.TERMINFO_PROBE_IDS
         ) {
@@ -2262,6 +2272,12 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
         if (windowsInput) input = windowsInput
       }
       clipboard = ownedTerminal?.clipboard
+      if (kind === "darwinHosted" && clipboard && input) {
+        const keys = input
+        const pasteRoute = darwinPasteRoute(ownedTerminal?.hostedAppId, (keysym) => keys.injectKey(keysym))
+        // The batch reads the owner's own adapter, so the route goes on that one.
+        if (pasteRoute) Object.assign(clipboard, { pasteRoute })
+      }
       attachment = ownedTerminal?.muxAttachmentProof
       const observers = ownedTerminal?.observers?.length
         ? [...ownedTerminal.observers]

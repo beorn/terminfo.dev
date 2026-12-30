@@ -58,7 +58,7 @@ import {
   clipboardReadDefault,
   createLinuxClipboardAdapter,
   isClipboardApp,
-  readZellijPaneMarks,
+  readOwnedPaneMarks,
   type ClipboardAdapter,
 } from "./linux-clipboard.ts"
 import { readLinuxKittyScrollback } from "./linux-kitty-text.ts"
@@ -830,7 +830,11 @@ export function linuxViewportKeys(subject: {
   if (subject.appId === "xterm" && XTERM_VIEWPORT_KEY_VERSIONS.includes(subject.targetVersion ?? "")) {
     return { viewportKeys: { route: XTERM_411_VIEWPORT_ROUTE, keys: XTERM_411_VIEWPORT_KEYS } }
   }
-  if (subject.appId === "kitty" && subject.targetVersion === "0.51.1") {
+  if (
+    subject.appId === "kitty" &&
+    subject.targetVersion === "0.51.1" &&
+    / -o scrollbar=never(?: |$)/.test(subject.launchConfig?.split(" bun ", 1)[0] ?? "")
+  ) {
     return {
       viewportKeys: {
         route: LINUX_KITTY_HOLD_ROUTE,
@@ -3118,11 +3122,22 @@ export async function createOwnedTerminal(options: {
             linux &&
             clipboard &&
             muxAttachmentProof?.platform === "linux" &&
-            muxAttachmentProof.mux === "zellij" &&
-            ITERM_PROMPT_FEATURES.has(featureId)
+            ((muxAttachmentProof.mux === "zellij" &&
+              (ITERM_PROMPT_FEATURES.has(featureId) || featureId === "extensions.osc7-cwd")) ||
+              (muxAttachmentProof.mux === "herdr" &&
+                (featureId === "extensions.osc7-cwd" || featureId === "extensions.osc633-p")))
           ) {
             await owner.readGeometry()
-            return readZellijPaneMarks(muxAttachmentProof, clipboard, featureId, write)
+            return readOwnedPaneMarks(
+              muxAttachmentProof,
+              clipboard,
+              featureId,
+              write,
+              gatedPrivateWrite(async () => {
+                if (!verifiedTerminalOwners.has(owner)) throw new Error("Pane ownership is no longer live")
+                await clipboard.assertOwned()
+              }, out),
+            )
           }
           // 34905: cmux 0.65.2 on macOS reads cwd through its owned control-socket workspace.current current_directory.
           if (binding.platform === "darwin" && ownedAppId === "cmux") {

@@ -1057,6 +1057,14 @@ if [[ "${1:-}" == "--inside" ]]; then
         -o remember_window_size=no -o initial_window_width=800 -o initial_window_height=600
         -o 'font_family=JetBrains Mono' -o font_size=16
         -o allow_remote_control=socket-only --listen-on "unix:/out/kitty-${TERMINFO_RUN_ID}.sock")
+      # The scrolled overlay covers the last pixels of the calibrated grid.
+      # Keep the exact whole-row comparison and record the isolated launch.
+      if [[ "$target_version" == 0.51.1 && "$target_preset" == current &&
+            "$TERMINFO_CLIPBOARD_PROFILE" == default && -z "${TERMINFO_MUX_KIND:-}" &&
+            "${TERMINFO_PROBE_IDS:-}" == '["scrollback.viewport-hold-output"]' ]]; then
+        target_launch_args+=(-o scrollbar=never)
+        target_render_pin=scrollbar-never
+      fi
       # Retain commands received by the outer Kitty in the existing daemon.log. A mux run always
       # asks for the trace; a direct run asks for it explicitly through TERMINFO_DUMP_COMMANDS=1,
       # so the #33630 gate can read what the outer terminal received with no multiplexer between
@@ -1466,7 +1474,7 @@ if [[ "${1:-}" == "--inside" ]]; then
   chmod 600 /out/session-bus.json
 
   # xterm's default paste (Shift+Insert) reads X11 PRIMARY, not CLIPBOARD (#32164, @cto a4ec8fe2), so an
-  # xterm run also owns a PRIMARY baseline; every other target owns CLIPBOARD alone. The route is believed
+  # xterm run also owns a PRIMARY baseline. The route is believed
   # only while nothing rebinds it: the launch must carry no translation or selectToClipboard resource, and
   # the display, environment and private HOME no resource database. Refused, never recorded and continued.
   primary_receipt=null
@@ -1487,6 +1495,11 @@ if [[ "${1:-}" == "--inside" ]]; then
     for file in "$HOME/.Xdefaults" "$HOME/.Xresources" "$HOME/.Xdefaults-$(uname -n)"; do
       [[ ! -e "$file" ]] || { echo "Private HOME carries an X resource file: $file" >&2; exit 2; }
     done
+  fi
+  # Ghostty copies a line selection to PRIMARY. Only measure it on our private display (#34529).
+  if [[ "$target_id" == xterm || ( "$target_id" == ghostty && "$target_version" == 1.4.0 &&
+        "$TERMINFO_CLIPBOARD_PROFILE" == default && -z "${TERMINFO_MUX_KIND:-}" &&
+        ( "$selected_ids" == null || "$selected_ids" =~ \"extensions\.osc133-[abcp]\" ) ) ]]; then
     primary_path="$HOME/primary-baseline.txt"
     printf 'terminfo-owned-primary-%s' "$TERMINFO_RUN_ID" > "$primary_path"
     chmod 600 "$primary_path"
