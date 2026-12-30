@@ -26,6 +26,8 @@ const REFUSES_THE_STYLE: Readonly<Record<string, string>> = {
 const LOOKS_DIFFERENT: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   "sgr.bold": { conhost: "bold is drawn brighter, not thicker" },
   "modes.mouse-all": { conhost: "moves without a button end in a small m, like a release" },
+  // Three runs, the same window and point each time: the click says row 16, the wheel row 21 (@dev/37, #34529).
+  "input.xtest-wheel": { warp: "the wheel names a row five lower than a click at the same spot" },
 }
 
 export interface NotedRun {

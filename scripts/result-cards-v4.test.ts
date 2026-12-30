@@ -4091,6 +4091,8 @@ describe("card-explain #38777 — command under test, deciding values, library s
     it("Kitty's color test marks the answered question, not the clean-up after it (#45888)", () => {
       const cards = readdirSync("content/probes-libs")
         .filter((name) => name.startsWith("kitty-0.51.1-"))
+        // Runs of one or two tests are stored too, so not each of them answers this one.
+        .filter((name) => traceOf(`probes-libs/${name}`).document.featureResults["extensions.osc21-kitty-color"])
         .map((name) => cardFor(`probes-libs/${name}`, "extensions.osc21-kitty-color", "lib").card)
         .filter((card) => card.steps.some((step) => step.words.startsWith("Set the text color")))
       expect(cards.length).toBeGreaterThan(0)
@@ -4118,6 +4120,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
       // WezTerm's library never got mode 2027: its own switch made the emoji wide.
       const wezterm = readdirSync("content/probes-libs")
         .filter((name) => name.startsWith("wezterm-"))
+        .filter((name) => traceOf(`probes-libs/${name}`).document.featureResults["text.wide.emoji-vs16"])
         .map((name) => cardFor(`probes-libs/${name}`, "text.wide.emoji-vs16", "lib").card.received?.value)
       expect(wezterm).toContain("Width: 1 column at first, 2 columns with UnicodeVersion=14")
       expect(wezterm.join()).not.toContain("2027")
