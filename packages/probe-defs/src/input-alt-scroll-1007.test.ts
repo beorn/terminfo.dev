@@ -90,15 +90,18 @@ const report = (button: number, at = "40;12") => `\x1b[<${button};${at}M`
  * Replies arm by arm, in the probe's own order: the wheel with mouse modes, then 1007 off, on and off again. The last
  * one repeats: a quiet terminal stays quiet when the probe turns the wheel further.
  */
-function terminal(replies: [string, string, string, string], options: { mode?: string; mux?: true } = {}) {
+function terminal(replies: string[], options: { mode?: string; mux?: true } = {}) {
   const writes: string[] = []
+  const notches: number[] = []
   let arm = 0
   return {
     writes,
+    notches,
     source: {
       write: (bytes: string) => writes.push(bytes),
-      input: { injectClick: async () => {}, injectKey: async () => {} },
+      input: { injectClick: async () => notches.push(notches.pop()! + 1), injectKey: async () => {} },
       readInput: async (pattern: RegExp, _: number, act: () => Promise<void>) => {
+        notches.push(0)
         await act()
         const reply = replies[Math.min(arm++, replies.length - 1)]!
         return pattern.test(reply) ? [reply] : null
@@ -160,6 +163,23 @@ test("a quiet wheel three times with no mode 1049 answer decides nothing", async
   const result = await altScroll1007(source)
   expect(result.observation).toBeUndefined()
   expect(result.notTested?.noObservable).toContain("alternate screen")
+})
+
+const up = (count: number) => "\x1b[A".repeat(count) + "a"
+
+test.each([
+  ["arrows whatever the mode says, not always the same number, is Unsupported", [up(3), up(4), up(3)], "unsupported"],
+  ["arrows with the mode on only is Supported", ["a", up(4), "a"], "supported"],
+  ["another key with the mode on decides nothing", [up(3), "\x1bOA\x1bOAa", up(3)], undefined],
+])("VS Code's first notch is less than a line: %s", async (_, arms, outcome) => {
+  const { source, notches } = terminal(["a", report(64).repeat(3) + "a", ...arms])
+  expect((await altScroll1007(source)).observation?.outcome).toBe(outcome)
+  expect(notches).toEqual([1, 5, 5, 5, 5])
+})
+
+test("a wheel that never reaches the app decides nothing, however quiet the modes are", async () => {
+  const result = await altScroll1007(terminal(["a"]).source)
+  expect(result.notTested?.noObservable).toContain("did not reach the pane")
 })
 
 test("an arm that misses its ending plain a decides nothing", async () => {
