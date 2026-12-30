@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto"
-import { mkdirSync, readFileSync, unlinkSync } from "node:fs"
+import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
+import { OTHER_WINDOW_OPENED } from "@terminfo/probe-defs"
 import {
   command,
   convertCapture,
@@ -427,8 +428,8 @@ export async function createDarwinCapture(
   let { window } = installed
   await converterIdentity()
   mkdirSync(directory, { recursive: true, mode: 0o700 })
-  const assertOwned = async (step: "window census" | "restore confirmation") => {
-    const current = await census(step)
+  const assertOwned = async (step: "window census" | "restore confirmation", windowId?: number) => {
+    const current = await census(step, windowId)
     if (JSON.stringify(current.window) !== JSON.stringify(window)) {
       throw new Error(`Darwin owned window ${window.id} identity or bounds changed during capture`)
     }
@@ -455,9 +456,14 @@ export async function createDarwinCapture(
       cause: cause instanceof Error ? { name: cause.name, message: cause.message } : { message: String(cause) },
     }
   }
-  const acquire = async (featureId: string, deadline?: number) => {
+  const acquire = async (
+    { featureId, noOtherWindow }: Pick<Parameters<ProbeCapture>[0], "featureId" | "noOtherWindow">,
+    deadline?: number,
+  ) => {
     const censusStart = performance.now()
-    const preCapture = await assertOwned("window census")
+    // Named by its id, so a second window is listed beside it instead of ending the census.
+    const windowId = noOtherWindow ? window.id : undefined
+    const preCapture = await assertOwned("window census", windowId)
     const censusMs = Math.round(performance.now() - censusStart)
     const run = async (args: string[]): Promise<ScreencaptureAttempt> => {
       const outputPath = join(directory, `capture-${randomBytes(16).toString("hex")}.png`)
@@ -512,6 +518,22 @@ export async function createDarwinCapture(
       }
       throw error
     }
+    if (noOtherWindow) {
+      const visible = ({ disposition }: DarwinOwnedWindow) =>
+        disposition !== "offscreen" && disposition !== "transparent"
+      const before = new Set(installed.ownedWindows.filter(visible).map((row) => row.window.id))
+      const opened = preCapture.ownedWindows.filter((row) => visible(row) && !before.has(row.window.id))
+      const seen: string[] = []
+      for (const { window: other, name } of opened) {
+        const { bytes } = await run(["-l", String(other.id), "-o", "-x", "-t", "png"])
+        const file = `other-window-${other.id}.png`
+        if (bytes) writeFileSync(join(directory, file), bytes, { mode: 0o600 })
+        seen.push(
+          `${other.bounds.width}x${other.bounds.height}, title ${JSON.stringify(name.value)}, ${bytes ? `picture ${file}` : "no picture"}`,
+        )
+      }
+      if (seen.length > 0) throw new Error(`${OTHER_WINDOW_OPENED} (${seen.join("; ")})`)
+    }
     const imageStart = performance.now()
     const producing = await run(windowArgs)
     // The window server can refuse the image of a window it holds no backing store for (an Electron window under the
@@ -528,7 +550,7 @@ export async function createDarwinCapture(
     const imageMs = Math.round(performance.now() - imageStart)
     const capturedAt = Date.now()
     const restoreStart = performance.now()
-    const postCapture = await assertOwned("restore confirmation")
+    const postCapture = await assertOwned("restore confirmation", windowId)
     const restoreMs = Math.round(performance.now() - restoreStart)
     // The one converter owner reads the screenshot's own extent, then decodes it (two processes); the
     // screencapture PNG is retained as acquired (#34549). Scale acceptance stays this adapter's.
@@ -571,13 +593,13 @@ export async function createDarwinCapture(
   const capture = async (checkpoint: Parameters<ProbeCapture>[0], origin: NamedTextOrigin | OriginResolver) => {
     if (checkpoint.duringSettle !== undefined) throw duringSettleRefused(checkpoint.label)
     if (checkpoint.settleMs !== undefined) throw settleMsRefused(checkpoint.label)
-    const acquired = await acquire(checkpoint.featureId)
+    const acquired = await acquire(checkpoint)
     return finishCapture({ directory, onRetained, checkpoint, ...acquired, origin })
   }
   const captureRaw = async (checkpoint: Parameters<ProbeCapture>[0], deadline?: number) => {
     if (checkpoint.duringSettle !== undefined) throw duringSettleRefused(checkpoint.label)
     if (checkpoint.settleMs !== undefined) throw settleMsRefused(checkpoint.label)
-    const { source, png, decoded, trace } = await acquire(checkpoint.featureId, deadline)
+    const { source, png, decoded, trace } = await acquire(checkpoint, deadline)
     const result = await finishCapture({
       directory,
       onRetained,

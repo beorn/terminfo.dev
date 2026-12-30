@@ -894,6 +894,9 @@ export interface DeclaredViewportHold {
   maxRows: number
 }
 
+/** Starts the message of a capture refused for `noOtherWindow`. */
+export const OTHER_WINDOW_OPENED = "The program opened a window of its own"
+
 /**
  * A capture checkpoint. `cells` asks the collector to digest one cell-aligned region of the same
  * capture; `ref`, `sourceRef`, `capturedAt` and `label` keep their shape either way, so a request
@@ -925,6 +928,11 @@ export interface CaptureRequest {
    * The adapter records what was asked, what the clock did, and when the frame was taken.
    */
   settleMs?: number
+  /**
+   * The Mac capture then refuses, as OTHER_WINDOW_OPENED, when the program has a visible window it did not have at the
+   * start, and keeps a picture of that window. For a query the program may answer with a question of its own.
+   */
+  noOtherWindow?: true
   /** The region to digest, in cells. `pixelGeometry` is required with it. */
   cells?: CaptureCells
   /**

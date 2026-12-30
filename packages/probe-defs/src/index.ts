@@ -398,6 +398,7 @@ export {
   HOST_GAPS,
   isHostGap,
 } from "./types.ts"
+export { OTHER_WINDOW_OPENED } from "./types.ts"
 export type { HostGap } from "./types.ts"
 export type {
   ProbeStatus,

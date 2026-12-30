@@ -208,10 +208,16 @@ screenshot from that run, the result stays at `probe-todo`. Libraries use the tw
 foreground cell samples.
 
 An App may answer that it knows a command and still show no effect. Its pictures then
-decide Unsupported for `modes.decsclm`, `sgr.blink` and the line styles, under two
-conditions in the same run. The same reading saw such an effect: our own paced scroll,
-our own text switched on and off, or a single underline. A key pressed after the
-pictures arrived, so the window had the focus. Without either, the result stays open.
+decide Unsupported for `modes.decsclm`, `modes.synchronized-output`, `sgr.blink` and
+the line styles, under two conditions in the same run. The same reading saw such an
+effect: our own paced scroll, our own text switched on and off, or a single underline.
+A key pressed after the pictures arrived, so the window had the focus. Without either,
+the result stays open. For synchronized output the effect is the same half-drawn text
+without the mode, and both pictures must be taken within 100 ms, because an App may
+stop holding by itself.
+`extensions.kitty-graphics.unicode-placeholders` follows the same two conditions when an
+App neither draws the image nor refuses it: the same image, placed the ordinary way, was
+drawn.
 Two equal runs and the App's own documentation are checked before such a No is placed.
 
 Silence under mode 1003 decides Unsupported only after the same row has seen the pointer
