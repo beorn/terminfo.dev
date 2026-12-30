@@ -5,6 +5,8 @@
  * @testonly none
  */
 import { expect, test } from "vitest"
+import { readConsoleInputMode } from "./windows-console-ffi.ts"
+import { INVALID_HANDLE_VALUE, kernel32Declaration, type Kernel32 } from "./windows-kernel32.ts"
 import {
   conhostInputSelection,
   createWindowsInputMechanism,
@@ -22,6 +24,37 @@ test("only an explicit selection of supported console actions can install input"
   expect(conhostInputSelection(["modes.focus-tracking"])).toBeUndefined()
   expect(conhostInputSelection(["input.xtest-key", "modes.application-keypad"])).toBe("keys")
   expect(conhostInputSelection(["input.xtest-key", "modes.mouse-all"])).toBe("pointer")
+})
+
+test("read the mode of stdin without opening, changing or closing a handle", () => {
+  expect(kernel32Declaration({ u32: "DWORD", u64: "HANDLE", i32: "int", ptr: "ptr" }).GetStdHandle).toEqual({
+    args: ["DWORD"],
+    returns: "HANDLE",
+  })
+  const handle = 0xf000000000000123n
+  const kernel = {
+    ptr: (bytes: Buffer) => bytes,
+    symbols: {
+      GetStdHandle: (id: number) => {
+        expect(id).toBe(4294967286)
+        return handle
+      },
+      GetConsoleMode: (input: bigint, mode: Buffer) => {
+        expect(input).toBe(handle)
+        mode.writeUInt32LE(0x208)
+        return 1
+      },
+      GetLastError: () => 6,
+    },
+  }
+  const read = () => readConsoleInputMode(kernel as unknown as Kernel32)
+  expect(read()).toBe(0x208)
+  kernel.symbols.GetConsoleMode = () => 0
+  expect(read).toThrow(/GetConsoleMode.*6/)
+  kernel.symbols.GetStdHandle = () => INVALID_HANDLE_VALUE
+  expect(read).toThrow(/GetStdHandle.*6/)
+  kernel.symbols.GetStdHandle = () => 0n
+  expect(read).toThrow(/stdin/)
 })
 
 function consoleFixture() {

@@ -118,7 +118,7 @@ import {
 } from "./owned-terminal.ts"
 import { cmuxHistoryEvidence } from "./cmux-history-record.ts"
 import type { ConsoleCellRead } from "./windows-console-cells.ts"
-import { installWindowsInput, WINDOWS_INPUT_ENV } from "./windows-input.ts"
+import { conhostInputSelection, installWindowsInput, WINDOWS_INPUT_ENV } from "./windows-input.ts"
 import type { TerminalTextRead } from "./darwin-terminal-text.ts"
 import { holdLaunchSettle, stampMsAfterLaunchSettle } from "./launch-settle.ts"
 import {
@@ -1899,11 +1899,13 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
         return refuse(error instanceof Error ? error.message : String(error))
       }
     }
-    /**
-     * Hosted Windows input (#30723): SendInput into the run's own TermControl, keys only until the
-     * context qualifies. It is off unless a declared qualification job sets the opt-in, because @cto's
-     * PROCEED on the plan grants no native collection. Every outcome is recorded on the run.
-     */
+    const windowsInputMode = process.env[WINDOWS_INPUT_ENV]
+    const consoleSelection =
+      kind === "windowsHosted" && terminal.name === "conhost" && windowsInputMode === "conhost"
+        ? conhostInputSelection(options.ids)
+        : undefined
+    const consoleStop = consoleSelection ? new AbortController() : undefined
+    let consoleCapture: Awaited<ReturnType<typeof createWindowsCapture>> | undefined
     const installWindowsHostedInput = async (terminal: OwnedTerminal): Promise<InputFixture | undefined> => {
       const record = (fact: string, screen: boolean) => {
         inputInstallFact = fact
@@ -1911,24 +1913,31 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
         process.stderr.write(`collector.inputInstall ${fact}\n`)
         return undefined
       }
-      if (process.env[WINDOWS_INPUT_ENV] !== "1") {
+      const consoleWindow =
+        consoleStop && terminal.hostedAppId === "conhost" ? consoleCapture?.consoleWindow : undefined
+      if (windowsInputMode === "conhost" && !consoleWindow) {
+        return record("refused: classic console input needs its captured window and a selection of input tests", true)
+      }
+      if (!consoleWindow && windowsInputMode !== "1") {
         return record(
           `not installed: ${WINDOWS_INPUT_ENV} is not 1, so hosted Windows input is switched off for this run ` +
             "(windows-measurement windows_input=false, #30723)",
           false,
         )
       }
-      if (terminal.hostedAppId !== "windows-terminal") {
+      if (!consoleWindow && terminal.hostedAppId !== "windows-terminal") {
         return record(
           `refused: no Windows input route for ${terminal.hostedAppId ?? "this app"}; only Windows Terminal's TermControl is bound (#30723)`,
           true,
         )
       }
-      if (!terminal.appPid) return record("refused: the verified Windows Terminal has no measured app PID", true)
+      const pid = consoleWindow?.ownerPid ?? terminal.appPid
+      if (!pid) return record("refused: the verified Windows window has no owner PID", true)
       try {
         return await installWindowsInput({
-          pid: terminal.appPid,
-          selfTest: echoSelfTest(/z/),
+          pid,
+          ...(consoleWindow && consoleStop && { consoleWindow: { ...consoleWindow, lost: consoleStop } }),
+          selfTest: echoSelfTest(consoleWindow ? /^z$/ : /z/),
           report: (fact) => {
             inputInstallFact = `installed: ${fact}`
             out.write(`${fact}\n`)
@@ -1936,6 +1945,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
           },
         })
       } catch (error) {
+        consoleStop?.signal.throwIfAborted()
         return record(`refused: ${error instanceof Error ? error.message : String(error)}`, true)
       }
     }
@@ -2003,7 +2013,6 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
         terminal.viewportKeys ? String(darwinCapture.installCensus.window.id) : undefined,
       )
     }
-    let consoleWindow: Awaited<ReturnType<typeof createWindowsCapture>>["consoleWindow"]
     const installWindowsCapture = async (terminal: OwnedTerminal) => {
       if (!captureDirectory) {
         captureInstallationRefusal = `Verified ${kind} screenshot capture requires TERMINFO_CAPTURE_DIRECTORY to retain its evidence`
@@ -2019,7 +2028,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
         },
         onRetained,
       })
-      consoleWindow = windowsCapture.consoleWindow
+      if (windowsCapture.consoleWindow) consoleCapture = windowsCapture
       installPixelCapture(windowsCapture, undefined, undefined, windowsCapture.windowId)
     }
     if (captureDirectory && process.platform === "linux") {
@@ -2189,8 +2198,8 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
             ...(captureDirectory &&
               terminal.name === "conhost" && {
                 async readConsoleCaption() {
-                  if (!consoleWindow) throw new Error("Windows title read has no owned console window")
-                  return consoleWindow.readTitle()
+                  if (!consoleCapture?.consoleWindow) throw new Error("Windows title read has no owned console window")
+                  return consoleCapture.consoleWindow.readTitle()
                 },
               }),
           },
@@ -2297,7 +2306,35 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
         collectionStartedAt,
       )
       checkpoint()
-      batch = await withRawMode(
+      // A delivered ASCII z cannot show whether the runtime translates special keys. Check the
+      // mode on the actual measuring lease, before any test and again before leaving raw mode.
+      const withBatchRawMode = (work: () => Promise<typeof batch>, stream: NodeJS.WriteStream) =>
+        withRawMode(async () => {
+          if (!consoleSelection || !consoleCapture?.consoleWindow) return work()
+          const { readConsoleInputMode } = await import("./windows-console-ffi.ts")
+          const key = "collector.consoleInputMode"
+          const vt = 0x0200 // ENABLE_VIRTUAL_TERMINAL_INPUT
+          const start = readConsoleInputMode()
+          draft.rawReplies[key] = JSON.stringify({ start })
+          if (!(start & vt)) {
+            input = undefined
+            inputInstallFact = `refused: VT input is off (mode ${start}). ${inputInstallFact ?? ""}`.trim()
+            process.stderr.write(`collector.inputInstall ${inputInstallFact}\n`)
+          }
+          let result: typeof batch | undefined
+          try {
+            result = await work()
+            return result
+          } finally {
+            const end = readConsoleInputMode()
+            const evidence = JSON.stringify({ start, end })
+            draft.rawReplies[key] = evidence
+            if (result) result.rawReplies[key] = evidence
+            if (result && (start ^ end) & vt)
+              throw new Error(`VT input changed during the console run (${start} to ${end})`)
+          }
+        }, stream)
+      batch = await withBatchRawMode(
         () =>
           withTTYOperation(
             async () => {
@@ -2403,10 +2440,15 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                       )?.fixture.font,
                     )
                   : undefined
+              const signal = consoleStop
+                ? options.signal
+                  ? AbortSignal.any([options.signal, consoleStop.signal])
+                  : consoleStop.signal
+                : options.signal
               const result = await runProbeBatch({
                 ids: options.ids === undefined ? undefined : selectedIds,
                 out,
-                ...(options.signal === undefined ? {} : { signal: options.signal }),
+                ...(signal && { signal }),
                 captureRunId,
                 // #44175 12 (@cpo/term, Zellij 0.46.1 in Kitty): the messages of this run go to the log beside its
                 // draft, never to stderr — inside a multiplexer the pane shows stderr too, so a diagnostic written
@@ -2414,10 +2456,12 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                 runMessage: (line) => {
                   appendFileSync(join(dirname(probeDraftPath(captureRunId)), "daemon.log"), `${captureRunId} ${line}`)
                 },
-                draft,
+                // The batch mutates the supplied rows. Hold console input results until the
+                // second mode read succeeds, even if the collector is cut off at a checkpoint.
+                draft: consoleSelection ? { ...draft, results: structuredClone(draft.results) } : draft,
                 onCheckpoint: (progress) => {
                   Object.assign(draft, {
-                    results: progress.results,
+                    results: consoleSelection ? draft.results : progress.results,
                     rawReplies: { ...draft.rawReplies, ...progress.rawReplies },
                     assertions: progress.assertions,
                     screenshotRefs: progress.screenshotRefs,
@@ -2461,6 +2505,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                 ...(prepareCapture && { prepareCapture }),
                 ...(finishCapture && { finishCapture }),
               })
+              consoleStop?.signal.throwIfAborted()
               if (sessionBus) result.rawReplies["collector.sessionBus"] = JSON.stringify(sessionBus)
               const drift =
                 declarationVersion === undefined
@@ -2503,6 +2548,21 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
           ),
         out,
       )
+    } catch (error) {
+      if (consoleStop?.signal.aborted && consoleCapture?.consoleWindow) {
+        // The foreground may now belong to another app. Only the original console may be pictured.
+        const featureId = "collector.consoleInputStopped"
+        try {
+          consoleCapture.consoleWindow.assertOwned()
+          const { result } = await consoleCapture.captureRaw({ featureId, role: "control", label: featureId })
+          draft.screenshotRefs = [...(draft.screenshotRefs ?? []), result.frame.ref]
+          draft.rawReplies[featureId] = result.frame.ref
+        } catch (captureError) {
+          draft.rawReplies[featureId] = `Owned window picture refused: ${String(captureError)}`
+        }
+        consoleStop.signal.throwIfAborted()
+      }
+      throw error
     } finally {
       darwinTitleRead = undefined
       try {

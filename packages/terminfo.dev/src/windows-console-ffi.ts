@@ -27,6 +27,19 @@ const GENERIC_READ_WRITE = 0xc0000000
 const FILE_SHARE_READ_WRITE = 3
 const OPEN_EXISTING = 3
 
+/** Read the actual stdin used by the raw lease. A fresh CONIN$ handle could mask redirection. */
+export function readConsoleInputMode({ symbols, ptr }: Kernel32 = loadKernel32()): number {
+  const handle = symbols.GetStdHandle((-10 >>> 0) as never) // STD_INPUT_HANDLE is a DWORD
+  if (handle === INVALID_HANDLE_VALUE)
+    throw new Error(`GetStdHandle(stdin) failed with error ${symbols.GetLastError()}`)
+  if (handle === 0n) throw new Error("GetStdHandle returned no stdin")
+  const mode = Buffer.alloc(4)
+  if (!symbols.GetConsoleMode(handle as never, ptr(mode) as never)) {
+    throw new Error(`GetConsoleMode(stdin) failed with error ${symbols.GetLastError()}`)
+  }
+  return mode.readUInt32LE()
+}
+
 /** The visible window's edges, in the console buffer's own 0-based coordinates — what
  * ReadConsoleOutputW takes as its read region. */
 export interface ConsoleWindowRect {
