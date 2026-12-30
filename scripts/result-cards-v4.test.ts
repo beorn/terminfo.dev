@@ -54,6 +54,7 @@ import {
   runSentence,
   osc66NamesItsAnsweredRead,
   altScrollNamesItsFailure,
+  wheelThatSentNothing,
   osc1IconNamesItsFailure,
   osc0IconTitleNamesItsFailure,
   decsaceNamesItsFailure,
@@ -3079,6 +3080,42 @@ describe("card-explain #38777 — command under test, deciding values, library s
     ).toBe(ok)
     expect(altScrollNamesItsFailure(box, "modes.alt-scroll-1007", "not json")).toBe(box)
     expect(altScrollNamesItsFailure(box, "modes.alt-scroll-1007", undefined)).toBe(box)
+  })
+
+  it("#34529: a wheel that sends nothing with mode 1007 on is said so, not shown as the comparison's report", () => {
+    const report = "ESC [<64;31;12M"
+    const box = {
+      measured: true,
+      steps: [],
+      readouts: [{ label: "Terminal sent", text: "Mouse wheel up at 31;12", code: report, mark: "no" as const }],
+      closing: "Mode 1007 doesn’t change what the wheel sends.",
+      truncated: false,
+      verdict: { tone: "no" as const, text: "Mode 1007 doesn’t change what the wheel sends." },
+      expected: { code: "ESC [ A", words: "The mouse wheel sends arrow keys only while mode 1007 is on" },
+      received: { code: report, words: "Mode 1007 doesn’t change what the wheel sends" },
+    }
+    // The reads of tmux 3.8a's stored run: the wheel with mouse reports on, then with the mode off, on and off again.
+    const reads = (...answers: string[]) =>
+      answers.map((answer) => ({ kind: "query" as const, sequence: "", match: [answer] })) as never
+    const silent = wheelThatSentNothing(box, "modes.alt-scroll-1007", reads("\u001b[<64;31;12Ma", "a", "a", "a"))
+    expect(silent.received).toEqual({
+      words: "The wheel sends nothing, with mode 1007 on or off",
+      codeMuted: "nothing",
+      nothingArrived: true,
+    })
+    expect(silent.readouts[0]).toEqual(expect.objectContaining({ text: "Nothing arrived", code: "" }))
+    expect(silent.closing).toBe("The wheel sends nothing, with mode 1007 on or off.")
+    // WezTerm's stored run: arrows each time. And a run whose wheel never arrived proves nothing.
+    const arrows = "\u001b[A\u001b[A\u001b[Aa"
+    const wheel = "\u001b[<64;40;12Ma"
+    expect(wheelThatSentNothing(box, "modes.alt-scroll-1007", reads(wheel, arrows, arrows, arrows))).toBe(box)
+    expect(wheelThatSentNothing(box, "modes.alt-scroll-1007", reads("a", "a", "a", "a"))).toBe(box)
+    expect(wheelThatSentNothing(box, "text.wrap", reads(wheel, "a", "a", "a"))).toBe(box)
+  })
+
+  it("#34529: a key in application mode is written as one report, on both sides of a card", () => {
+    expect(formatControlBytes("\u001bOk")).toBe("ESC O k")
+    expect(formatControlBytes("\u001bOA\u001bOAa")).toBe("ESC O A ESC O A a")
   })
 
   // #45920 (@cpo/term c0e242df item 4): two of osc1-icon's five stored page reds never read an icon — they store the

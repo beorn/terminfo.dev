@@ -7372,6 +7372,34 @@ export function decsaceNamesItsFailure(
 }
 
 /**
+ * The wheel test turns the wheel once with mouse reports on, to show that it arrives, and then with mode 1007 off, on
+ * and off again. When only the plain key after the turn came back with the mode on, the wheel sent nothing: the card
+ * says that, not the report from the comparison (tmux 3.8a, #34529).
+ */
+export function wheelThatSentNothing(
+  model: CardModel,
+  featureId: string | undefined,
+  events: readonly TraceEvent[] | undefined,
+): CardModel {
+  if (featureId !== "modes.alt-scroll-1007" || model.verdict?.tone !== "no" || !model.received || !events) return model
+  const [arrives, ...turns] = events.filter((event) => event.kind === "query" && event.sequence === "")
+  if (!arrives?.match?.[0]?.startsWith("\x1b[<64;")) return model
+  if (turns.length !== 3 || turns.some((turn) => turn.match?.[0] !== "a")) return model
+  const words = "The wheel sends nothing, with mode 1007 on or off"
+  return {
+    ...model,
+    received: { words, codeMuted: "nothing", nothingArrived: true },
+    readouts: model.readouts.map((row) => {
+      if (row.label !== "Terminal sent") return row
+      const { fullCode: _fullCode, ...plain } = row
+      return { ...plain, text: "Nothing arrived", code: "", codeMuted: "nothing" }
+    }),
+    verdict: { tone: "no", text: `${words}.` },
+    closing: `${words}.`,
+  }
+}
+
+/**
  * #45920 (@cpo/term c0e242df, item 4): `modes.alt-scroll-1007`'s one sentence, "Mode 1007 doesn't change what the
  * wheel sends", claims a wheel comparison. Eleven of its thirteen stored red columns never turned a wheel: seven
  * store the mode as unhandled and four store DECRPM's "not recognized" (Ps 0). There the measured outcome is that the
@@ -9527,6 +9555,7 @@ export function buildCardModel(input: BuildCardInput): CardModel {
     (m) => reverseWrapNamesItsFailure(m, input.featureId, input.exchange?.assertions?.[0]?.observed),
     (m) => decsaceNamesItsFailure(m, input.featureId, input.exchange?.assertions?.[0]?.observed),
     (m) => altScrollNamesItsFailure(m, input.featureId, input.exchange?.assertions?.[0]?.observed),
+    (m) => wheelThatSentNothing(m, input.featureId, input.exchange?.events),
     (m) =>
       osc1IconNamesItsFailure(
         m,
