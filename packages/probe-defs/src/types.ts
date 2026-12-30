@@ -1818,6 +1818,11 @@ export interface InputFixture {
   resizeWindow?(width: number, height: number): Promise<{ width: number; height: number }>
   /** Buttonless motion in owned-window pixels; absent adapters stay click-only. */
   injectMove?(x: number, y: number): Promise<void>
+  /**
+   * Set only after this run showed that the app reports drags with mode 1003 alone, and nothing when the pointer
+   * itself reaches the same cells. `move` may then measure mode 1003 and nothing else; `evidence` is that proof.
+   */
+  unreportedMoves?(): { readonly evidence: string; move(x: number, y: number): Promise<void> } | undefined
   /** Button-event (1002) motion. Absent adapters stay click-only. */
   injectDrag?(button: 1): Promise<void>
 }

@@ -71,6 +71,7 @@ async function app(
   id: string,
   sends: (act: "click" | "wheel" | "a" | "KP_Add", modes: Set<string>, column: number) => string,
   more: Record<string, unknown> = {},
+  evidence?: string,
 ) {
   const modes = new Set<string>()
   let [received, cols] = ["", 80]
@@ -98,6 +99,10 @@ async function app(
       injectKey: async (key: "a" | "KP_Add") => {
         received += sends(key, modes, 0)
       },
+      injectMove: async () => {
+        throw new Error("macOS move refused")
+      },
+      unreportedMoves: () => evidence && { evidence, move: async () => {} },
       resizeWindow: async (width: number, height: number) => {
         cols = width === 1400 ? 144 : 80
         return { width: 560, height }
@@ -118,12 +123,23 @@ async function app(
   return { outcome: result.observation?.outcome, note: result.observation?.note, response: result.response, modes }
 }
 
-/** Warp 2026-12: SGR while 1000 and 1006 are both on, and nothing at all otherwise. */
+/** Warp 2026-12, but silent about plain moves: SGR while 1000 and 1006 are both on, and nothing at all otherwise. */
 const warp = (act: string, modes: Set<string>, column: number) => {
   if (act === "a") return "a"
   const reports = act === "click" && modes.has("1000") && modes.has("1006")
   return reports ? `\x1b[<0;${column};12M\x1b[<0;${column};12m` : ""
 }
+
+test("a run that saw Warp report drags but no plain moves says so, and only then is mode 1003 a No", async () => {
+  const captureGeometry = {
+    geometry: { cellWidth: 8, cellHeight: 16, textWidth: 640, textHeight: 384 },
+  }
+  const { outcome, note, response } = await app("modes.mouse-all", warp, { captureGeometry }, "a drag between the two")
+  expect(outcome).toBe("unsupported")
+  expect(note).toBe("With this mode the terminal reports a drag, but nothing when the pointer moves without a button.")
+  expect(response).toContain("a drag between the two")
+  await expect(app("modes.mouse-all", warp, { captureGeometry })).rejects.toThrow("macOS move refused")
+})
 
 test.each([
   ["modes.mouse-sgr", "supported"],
