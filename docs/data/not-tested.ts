@@ -101,7 +101,7 @@ export const NOT_TESTED: Readonly<Record<string, string>> = {
   "modes.bracketed-paste": MODE_IN_A_LIBRARY,
   "modes.color-scheme-reporting": "the reports themselves.",
   "modes.deccolm": "whether the screen is cleared.",
-  "modes.decsclm": "whether text really scrolls smoothly.",
+  "modes.decsclm": "whether text really scrolls smoothly in a library; there we only check that it knows the mode.",
   "modes.focus-tracking": MODE_IN_A_LIBRARY,
   "modes.mouse-all": MODE_IN_A_LIBRARY,
   "modes.mouse-sgr": `columns above 223, and ${MODE_IN_A_LIBRARY}`,

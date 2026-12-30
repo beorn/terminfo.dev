@@ -77,6 +77,8 @@ const STYLE_ANSWERS: Readonly<Record<string, string>> = {
 
 const PROMPT = "is stored where the cursor is"
 const SAVED_MARKS = /^Each target feed appends exactly one/
+/** The library's list of marks is the same after each of the two as before it. */
+const NO_MARK_ADDED = /"before":(\[[^\]]*\]),"first":\1,.*"secondBefore":(\[[^\]]*\]),"second":\2/
 const UNDERLINE_COLORS = ["sgr.underline-color-indexed", "sgr.underline-color-rgb", "sgr.underline.color"]
 /** OSC 10, 11, 12 … ask for a color; the reset 110, 111, 112 … can only be checked once that question is answered. */
 const COLOR_RESETS: readonly (readonly [test: string, ask: string])[] = [
@@ -397,14 +399,6 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     yes: "Rectangle mode and line-by-line mode change different letters",
   },
   {
-    test: "editing.decsace",
-    check: /confines DECCARA/,
-    kind: "lib",
-    on: "no",
-    expected: "Line by line, the style runs from row 1, column 2 on to row 2, column 3",
-    no: "The style stays inside the rectangle in both modes",
-  },
-  {
     test: "editing.decrqcra",
     check: /checksum changes by 1/,
     expected: "The checksum changes by one when one letter changes",
@@ -475,14 +469,39 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     expected: "After erasing, scrolling up no longer shows the old lines",
     yes: "After erasing, scrolling up no longer shows the old lines",
   },
-  {
+  ...(
+    [
+      [/\?(?:8|9) u/, "{who} answers that flag 8 is on, but flag 16 is off"],
+      [/\?(?:16|17) u/, "{who} answers that flag 16 is on, but flag 8 is off"],
+      [undefined, "{who} answers that flags 8 and 16 are off"],
+    ] as const
+  ).map(([reply, no]) => ({
     test: "extensions.kitty-keyboard.report-text",
     check: /include mask 24/,
-    on: "both",
+    ...(reply && { reply }),
+    on: reply ? ("no" as const) : ("both" as const),
     expected: "{who} answers that flags 8 and 16 are on: every key reported, with its text",
     yes: "{who} answers that flags 8 and 16 are on: every key reported, with its text",
-    no: "{who} answers that flags 8 and 16 are off",
-  },
+    no,
+  })),
+  // The flag is on, but the key it should change arrives in an old form.
+  ...(
+    [
+      ["disambiguate", /"report":"\\u001b\[27;5;105~"/, "Ctrl+I arrives in xterm’s older form"],
+      ["disambiguate", /"report":"\\t"/, "Ctrl+I arrives as a tab"],
+      ["report-alternate", /"report":"/, "Ctrl+Shift+D arrives without its shifted form"],
+    ] as const
+  ).map(([flag, when, no]) => ({
+    test: `extensions.kitty-keyboard.${flag}`,
+    check: /^OS .* arrives as CSI /,
+    when,
+    on: "no" as const,
+    expected:
+      flag === "disambiguate"
+        ? "Ctrl+I arrives as its own code, not as a tab"
+        : "The key arrives together with its shifted form",
+    no,
+  })),
   {
     test: "extensions.notifications",
     check: /OSC 9 appends each exact/,
@@ -645,24 +664,16 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     expected: `The next letter is stored as ${what} text`,
     yes: `The next letter is stored as ${what} text`,
   })),
-  ...["133-a", "133-b", "133-c", "133-p", "633-a", "633-b", "633-c"].map((mark) => ({
-    test: `extensions.osc${mark}`,
-    check: SAVED_MARKS,
-    on: "both" as const,
-    expected: `Each of the two marks ${PROMPT}`,
-    yes: `Each of the two marks ${PROMPT}`,
-    no: "Neither of the two marks is stored",
-    value: false as const,
-  })),
-  ...["133-d", "633-d"].map((mark) => ({
-    test: `extensions.osc${mark}`,
-    check: SAVED_MARKS,
-    on: "both" as const,
-    expected: "Both ends are stored with their exit codes, 0 and then 17",
-    yes: "Both ends are stored with their exit codes, 0 and then 17",
-    no: "Neither of the two ends is stored",
-    value: false as const,
-  })),
+  ...["133-a", "133-b", "133-c", "133-p", "133-d", "633-a", "633-b", "633-c", "633-d"].flatMap((mark) => {
+    const [what, words] = mark.endsWith("d")
+      ? ["ends", "Both ends are stored with their exit codes, 0 and then 17"]
+      : ["marks", `Each of the two marks ${PROMPT}`]
+    const row = { test: `extensions.osc${mark}`, check: SAVED_MARKS, expected: words, value: false as const }
+    return [
+      { ...row, when: NO_MARK_ADDED, on: "no" as const, no: `Neither of the two ${what} is stored` },
+      { ...row, on: "both" as const, yes: words, no: `The two ${what} aren’t both stored as we sent them` },
+    ]
+  }),
   ...["133-c", "633-c"].map((mark) => ({
     test: `extensions.osc${mark}`,
     kind: "term" as const,
@@ -942,12 +953,76 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     expected: "Moves without a button are reported while mode 1003 is on",
     yes: "Moves without a button are reported while mode 1003 is on",
   },
+  // A reset can also take a style away that it should leave: bold here, italic for the reset of bold and faint.
+  ...(
+    [
+      ["underline", "bold", "Underline is off, but bold is gone too"],
+      ["inverse", "bold", "Reverse video is off, but bold is gone too"],
+      ["italic", "bold", "Italic is off, but bold is gone too"],
+      ["bold", "italic", "Bold is off, but italic is gone too"],
+    ] as const
+  ).map(([reset, kept, no]) => ({
+    test: `sgr.selective-reset.${reset}`,
+    kind: "lib" as const,
+    check: /measured setup attributes clear on Y/,
+    when: new RegExp(`"after":(?=.*"${reset}":false)(?=.*"${kept}":false)`),
+    on: "no" as const,
+    no,
+  })),
+  {
+    test: "modes.auto-wrap",
+    kind: "term",
+    check: /wraps only with DECAWM set/,
+    // Home, the end of the row, and then row 2 already while the mode is off.
+    when: /ESC \[ 1;1 R, ESC \[ 1;\d+ R, ESC \[ 2;2 R/,
+    on: "no",
+    expected: "The extra character starts the next row only while auto-wrap is on",
+    no: "The extra character starts the next row with auto-wrap off too",
+  },
+  {
+    test: "extensions.osc99-kitty-notify",
+    check: /sends a Notify carrying the target OSC nonce/,
+    expected: "A notification arrives",
+    yes: "A notification arrived",
+  },
+  {
+    test: "modes.alt-screen.exit",
+    kind: "term",
+    // Alone: the text was compared before it, in its own check, and was back.
+    check: /^CSI \? 1049 l restores the primary buffer and the saved cursor$/,
+    expected: "The main screen is back, with the cursor where it was",
+    no: "The text is back, but the cursor isn’t where it was",
+  },
+  {
+    test: "text.wide.emoji-flags",
+    kind: "term",
+    check: /^Each flag is a single drawing across two columns/,
+    on: "both",
+    expected: "The flag is one character, two columns wide",
+    yes: "The flag is drawn as one character",
+    no: "The flag is drawn as two separate letters",
+  },
   {
     test: "modes.reverse-video",
     kind: "mux",
     check: /blank cells included/,
     on: "no",
     step: /^ESC \[ \?5 h/,
+  },
+  {
+    test: "modes.decsclm",
+    check: /^Only mode 4 shows intermediate motion/,
+    on: "both",
+    expected: "With mode 4 on, the text scrolls smoothly",
+    yes: "With mode 4 on, the text scrolls smoothly",
+    no: "The text jumps, with the mode on just as without it",
+  },
+  {
+    test: "modes.synchronized-output",
+    check: /^The new paint stays hidden until release/,
+    on: "no",
+    expected: "Output stays hidden until synchronized output is turned off",
+    no: "The text appears before synchronized output is turned off",
   },
   {
     test: "modes.synchronized-output",

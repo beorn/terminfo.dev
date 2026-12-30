@@ -217,12 +217,20 @@ describe("#45920 A2: a blank cell's sentence comes from its reason's group, neve
         "DECRPM mode 2026 returned reset (Ps 2). The rendered hold and release remain unmeasured.",
         "We couldn't show that the screen waits while this mode is on.",
       ],
+      [
+        "The terminal still owed the answer to an earlier question, so this test could not ask its own",
+        "The terminal hadn't answered an earlier question yet, so we couldn't ask this one.",
+      ],
+      [
+        "The cursor positions around the tab do not fit the two letters written",
+        "The cursor wasn't where our two letters should have put it.",
+      ],
     ] as const)
       expect(noResultPlainSentence(reason), reason).toBe(text)
   })
 
   it("carries cpo/term's table as it stands", () => {
-    expect(NO_RESULT_SENTENCE_TABLE).toHaveLength(61)
+    expect(NO_RESULT_SENTENCE_TABLE).toHaveLength(63)
     expect(new Set(NO_RESULT_SENTENCE_TABLE.map((group) => group.id)).size).toBe(NO_RESULT_SENTENCE_TABLE.length)
     for (const group of NO_RESULT_SENTENCE_TABLE) {
       expect(() => new RegExp(group.pattern), group.id).not.toThrow()
