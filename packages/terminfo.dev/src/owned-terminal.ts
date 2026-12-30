@@ -58,6 +58,7 @@ import {
   clipboardReadDefault,
   createLinuxClipboardAdapter,
   isClipboardApp,
+  readOwnedPaneMarks,
   type ClipboardAdapter,
 } from "./linux-clipboard.ts"
 import { readLinuxKittyScrollback } from "./linux-kitty-text.ts"
@@ -732,11 +733,12 @@ export function hostedViewportKeys(subject: {
     return { viewportKeys: { route: ALACRITTY_0_17_VIEWPORT_ROUTE, keys: ALACRITTY_0_17_VIEWPORT_KEYS } }
   }
   const { tabTty, isOwnerLive } = subject
-  const editor = subject.hostedAppId === "com.microsoft.VSCode" && subject.targetVersion === "1.151.0"
-    ? HOSTED_PAGE_ROUTES.vscode
-    : subject.hostedAppId === "cursor" && subject.targetVersion === "3.35.4"
-      ? HOSTED_PAGE_ROUTES.cursor
-      : undefined
+  const editor =
+    subject.hostedAppId === "com.microsoft.VSCode" && subject.targetVersion === "1.151.0"
+      ? HOSTED_PAGE_ROUTES.vscode
+      : subject.hostedAppId === "cursor" && subject.targetVersion === "3.35.4"
+        ? HOSTED_PAGE_ROUTES.cursor
+        : undefined
   if (editor || (subject.hostedAppId === "iterm2" && subject.targetVersion === "3.7.10")) {
     return {
       viewportKeys: {
@@ -775,13 +777,21 @@ export function hostedViewportKeys(subject: {
 export function viewportRouteApplies(route: string, id: string): boolean {
   if (!monitoredViewportKey(route) || id === "scrollback.viewport-hold-output") return true
   if (route === LINUX_KITTY_HOLD_ROUTE || route === LINUX_WEZTERM_HOLD_ROUTE) return false
-  return ["scrollback.accumulate", "scrollback.alt-screen", "scrollback.total-lines",
-    "extensions.osc720-scroll-up", "erase.screen.scrollback"].includes(id)
+  return [
+    "scrollback.accumulate",
+    "scrollback.alt-screen",
+    "scrollback.total-lines",
+    "extensions.osc720-scroll-up",
+    "erase.screen.scrollback",
+  ].includes(id)
 }
 
 /** A scroll binding must be consumed by the app. Listen before dispatch and collect
  * even split key sequences for the entire reply window without writing a query. */
-export function viewportKeyInput(route: string, input: Pick<InputFixture, "injectKey">): Pick<InputFixture, "injectKey"> {
+export function viewportKeyInput(
+  route: string,
+  input: Pick<InputFixture, "injectKey">,
+): Pick<InputFixture, "injectKey"> {
   if (!monitoredViewportKey(route)) return input
   return {
     async injectKey(key) {
@@ -820,7 +830,11 @@ export function linuxViewportKeys(subject: {
   if (subject.appId === "xterm" && XTERM_VIEWPORT_KEY_VERSIONS.includes(subject.targetVersion ?? "")) {
     return { viewportKeys: { route: XTERM_411_VIEWPORT_ROUTE, keys: XTERM_411_VIEWPORT_KEYS } }
   }
-  if (subject.appId === "kitty" && subject.targetVersion === "0.51.1") {
+  if (
+    subject.appId === "kitty" &&
+    subject.targetVersion === "0.51.1" &&
+    / -o scrollbar=never(?: |$)/.test(subject.launchConfig?.split(" bun ", 1)[0] ?? "")
+  ) {
     return {
       viewportKeys: {
         route: LINUX_KITTY_HOLD_ROUTE,
@@ -3103,6 +3117,27 @@ export async function createOwnedTerminal(options: {
         async readAppSemanticState(featureId: string, write: (text: string) => void) {
           if (!verifiedTerminalOwners.has(owner)) {
             return { status: "invalid" as const, reason: "App semantic read has no live owned terminal" }
+          }
+          if (
+            linux &&
+            clipboard &&
+            muxAttachmentProof?.platform === "linux" &&
+            ((muxAttachmentProof.mux === "zellij" &&
+              (ITERM_PROMPT_FEATURES.has(featureId) || featureId === "extensions.osc7-cwd")) ||
+              (muxAttachmentProof.mux === "herdr" &&
+                (featureId === "extensions.osc7-cwd" || featureId === "extensions.osc633-p")))
+          ) {
+            await owner.readGeometry()
+            return readOwnedPaneMarks(
+              muxAttachmentProof,
+              clipboard,
+              featureId,
+              write,
+              gatedPrivateWrite(async () => {
+                if (!verifiedTerminalOwners.has(owner)) throw new Error("Pane ownership is no longer live")
+                await clipboard.assertOwned()
+              }, out),
+            )
           }
           // 34905: cmux 0.65.2 on macOS reads cwd through its owned control-socket workspace.current current_directory.
           if (binding.platform === "darwin" && ownedAppId === "cmux") {

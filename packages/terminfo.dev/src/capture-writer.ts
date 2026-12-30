@@ -98,8 +98,6 @@ export function consoleHostHold(
   if (kind === "term" && id.toLowerCase() === "conhost") return undefined
   const { status } = cell
   if (status !== "supported" && status !== "unsupported" && status !== "untestable") return undefined
-  // #45556 (@cto 0bb5f93e): an app has no Termless backend reset method on any OS.
-  if (status === "untestable" && cell.featureId === "reset.method") return undefined
   if (cell.assertionType !== "query_reply") {
     if (consolePassedCommandsOn(run, cell)) return undefined
     return `This run doesn't show that the Windows console host ${consoleHostBinary(run)} passed the commands on unchanged, so the result can't be pinned to the terminal.`

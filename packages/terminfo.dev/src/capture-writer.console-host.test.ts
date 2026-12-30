@@ -101,23 +101,6 @@ test("a declared Untestable read from the screen becomes To do on Windows", () =
   )
 })
 
-test.each(["term", "mux"] as const)("the backend-only reset method stays Untestable in a Windows %s", (kind) => {
-  const reason = "Untestable (no way): reset.method is a method of the Termless backend"
-  const run = draft(
-    "fixture",
-    "windows",
-    {
-      ...declaredUntestable,
-      featureId: "reset.method",
-      tests: [{ ...declaredUntestable.tests[0]!, reason }],
-    },
-    {},
-    kind,
-  )
-  expect(settled(run)).toMatchObject({ status: "untestable", reason })
-  expect(settled(run).tests).toEqual(run.results[0]!.tests)
-})
-
 test("an Unsupported read from the screen becomes To do on Windows", () => {
   const result = settled(draft("wezterm", "windows", { ...unsupported, assertionType: "screenshot" }))
   expect(result.status).toBe("probe-todo")

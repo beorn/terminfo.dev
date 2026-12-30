@@ -254,7 +254,106 @@ test("a failed plain a control stops the test before anything is pushed for the 
   expect(writes).toEqual(["\x1b[>25u", "\x1b[<u"])
 })
 
-test.each(ROWS)("$id: a library that stores the setting gets no result", ({ id }) => {
+test("a library that already sends CSI u needs no keyboard command", () => {
+  const writes: string[] = []
+  const result = definition("input.csi-u").lib({
+    ...inertLibProbeSource(),
+    feed(data) {
+      writes.push(data)
+    },
+    encodeKey(event) {
+      return new TextEncoder().encode(event.key === "a" ? "a" : "\x1b[105;5u")
+    },
+  })
+  expect(result.observation?.outcome).toBe("supported")
+  expect(JSON.parse(result.response!)).toMatchObject({ command: null, report: "\x1b[105;5u" })
+  expect(writes).toEqual([])
+})
+
+test.each([
+  ["\x1b[105;5u", "\t", "supported"],
+  ["\t", "\x1b[105;5u", "supported"],
+  ["\t", "\x1b[27;5;105~", "unsupported"],
+  ["", "\x1b[105;5u", undefined],
+  ["\t", "", undefined],
+  ["\t", "?", undefined],
+] as const)("library CSI u checks Ctrl+I with Kitty %j and xterm %j", (kitty, xterm, outcome) => {
+  const writes: string[] = []
+  const read = (control: string) =>
+    definition("input.csi-u").lib({
+      ...inertLibProbeSource(),
+      feed(data) {
+        writes.push(data)
+      },
+      encodeKey(event) {
+        const key = event.key === "a" ? control : !writes.length ? "\t" : writes.at(-1) === "\x1b[>4;2m" ? xterm : kitty
+        if (event.key !== "a") expect(event).toMatchObject({ key: "i", ctrl: true })
+        return new TextEncoder().encode(key)
+      },
+    })
+  expect(read("").observation?.outcome).toBeUndefined()
+  expect(writes).toEqual([])
+  const result = read("a")
+  expect(result.observation?.outcome).toBe(outcome)
+  if (outcome) expect(result.assertions?.[0]?.assertionType).toBe("input_bytes")
+  expect(writes.at(-1)).toBe("\x1b[<u")
+  expect(writes.includes("\x1b[>4;1f")).toBe(kitty === "\t")
+  if (kitty === "\t") expect(writes.slice(-3)).toEqual(["\x1b[>4;0m", "\x1b[>4;0f", "\x1b[<u"])
+})
+
+test.each(ROWS)("$id measures the library's own key bytes after it stores the setting", ({ id, flags, key }) => {
+  const read = (works: boolean, missing = false) => {
+    const source = libProbeSource(createSemanticSurface({ mutations: [] }))
+    const writes: string[] = []
+    const result = definition(id).lib({
+      ...source,
+      feed(data) {
+        writes.push(data)
+        source.feed(data)
+      },
+      encodeKey(event) {
+        const bytes = (text: string) => new TextEncoder().encode(text)
+        if (writes.at(-1) === "\x1b[<u") {
+          expect(event.key).toBe("a")
+          return bytes("a")
+        }
+        expect(writes.at(-1)).toBe("\x1b[>" + flags + "u")
+        if (key === "ctrl+i") expect(event).toMatchObject({ key: "i", ctrl: true })
+        if (key === "ctrl+shift+d") expect(event).toMatchObject({ key: "D", shift: true, ctrl: true })
+        if (key === "a") expect(event.key).toBe("a")
+        if (missing) return bytes("")
+        if (event.action === "release") return bytes(works && flags === 3 ? "\x1b[105;5:3u" : "")
+        if (flags === 3) return bytes("\x1b[105;5u")
+        if (flags === 5) return bytes(works ? "\x1b[100:68;6u" : "\x1b[100;6u")
+        if (flags === 9) return bytes(works ? "\x1b[97u" : "a")
+        if (flags === 25) return bytes(works ? "\x1b[97;;97u" : "\x1b[97u")
+        return bytes(works ? "\x1b[105;5u" : "\t")
+      },
+    })
+    expect(writes.at(-1)).toBe("\x1b[<u")
+    return result
+  }
+  expect(read(true).observation).toMatchObject({ outcome: "supported", assertionType: "input_bytes" })
+  expect(read(false).observation).toMatchObject({ outcome: "unsupported", assertionType: "input_bytes" })
+  expect(read(true, true).observation).toBeUndefined()
+})
+
+test.each([
+  ["\x1b[105;5u\x1b[105;5:3u", ""],
+  ["\x1b[105;5u", "\x1b[105;5u"],
+  ["\x1b[105;", "5u\x1b[105;5:3u"],
+])("a release must come from a separate event (%j, %j)", (press, release) => {
+  const result = definition("extensions.kitty-keyboard.report-events").lib({
+    ...libProbeSource(createSemanticSurface({ mutations: [] })),
+    encodeKey(event) {
+      return new TextEncoder().encode(event.key === "a" ? "a" : event.action === "release" ? release : press)
+    },
+  })
+  expect(result.observation).toBeUndefined()
+  expect(result.notTested?.noObservable).toContain("unrecognized key report")
+})
+
+test.each(ROWS)("$id: a library that stores the setting without a key route gets no result", ({ id }) => {
   const { lib } = definition(id)
   const stored = lib(libProbeSource(createSemanticSurface({ mutations: [] })))
   expect(stored.observation).toBeUndefined()

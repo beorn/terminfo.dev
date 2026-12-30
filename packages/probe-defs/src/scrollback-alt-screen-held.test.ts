@@ -8,6 +8,7 @@
 import { expect, test } from "vitest"
 import {
   ALACRITTY_0_17_VIEWPORT_ROUTE,
+  WINDOWS_CONHOST_VIEWPORT_ROUTE,
   LINUX_KITTY_HOLD_ROUTE,
   LINUX_WEZTERM_HOLD_ROUTE,
   heldAltScreen,
@@ -370,3 +371,58 @@ test("a missing cursor reply around 1049 decides nothing, and both resets are st
   expect(model.writes.join("")).toContain("\x1b[?1049l")
   expect(model.writes.join("")).toContain("\x1b[?25h")
 })
+
+test.each(["ordinary", "synchronized", "neither", "snap on output"])(
+  "conhost checks for movement without output before attributing a snap to output (%s)",
+  async (drift) => {
+    // "ignored" shows the bottom after the output: the view snapped back.
+    const { source, firstPage } = terminal("separate", drift === "snap on output" ? "ignored" : undefined)
+    const { write, readViewportReference, readHeldViewport } = source
+    let held = false
+    let outputs = 0
+    let restores = 0
+    source.viewportScroll = {
+      route: WINDOWS_CONHOST_VIEWPORT_ROUTE,
+      press: async () => {
+        held = true
+      },
+      adoptHold: () => {
+        held = true
+      },
+      returnToBottom: async () => {
+        restores++
+        held = false
+        return "bottom-pressed"
+      },
+    }
+    source.readViewportReference = async (label) => {
+      if (!held || label === drift + ": held with no output") return readViewportReference!(label)
+      return { status: "reference", frame: firstPage(label) }
+    }
+    source.readHeldViewport = async (step, ...rest) => {
+      const reading = await readHeldViewport!(
+        step === "already-held" && drift !== "snap on output" ? "pageUp" : step,
+        ...rest,
+      )
+      held = false
+      return reading
+    }
+    source.write = (text) => {
+      if (held) outputs++
+      write(text.replace("\x1b[?2026h", "").replace("\x1b[?2026l", ""))
+    }
+    const result = await heldViewportHoldOutput(source, heldViewportReader(source)!)
+    expect(restores).toBe(1)
+    if (drift === "neither" || drift === "snap on output") {
+      expect(result.observation?.outcome).toBe(drift === "neither" ? "supported" : "unsupported")
+      expect(result.observation?.frames?.filter((frame) => frame.label?.endsWith("held with no output"))).toHaveLength(
+        outputs,
+      )
+      expect(citations(result).missing).toEqual([])
+    } else {
+      expect(result.tests?.[0]?.status).toBe("probe-todo")
+      expect(result.note).toContain("still view without output")
+      expect(outputs).toBe(drift === "ordinary" ? 0 : 1)
+    }
+  },
+)

@@ -9,7 +9,33 @@ import { createHash } from "node:crypto"
 import { expect, test } from "vitest"
 import { recordExecutedProbe } from "./helpers.ts"
 import { deccolmSizeTrial, modesProbes } from "./modes.ts"
+import { inertLibProbeSource } from "./testing/group-harness.ts"
 import type { CaptureRequest, ObservationFrame, TermProbeSource } from "./types.ts"
+
+test.each([80, 132])("headless xterm needs a working resize control from %i columns and back", (cols) => {
+  const read = modesProbes.find((row) => row.id === "modes.deccolm")!.lib!
+  const base = inertLibProbeSource()
+  function measure(resizeWorks: boolean, restoreWorks: boolean) {
+    const widths: number[] = []
+    let width = cols
+    const result = read({
+      ...base,
+      backendName: "xterm",
+      cols,
+      getCursor: () => ({ ...base.getCursor(), x: 133 - width, y: 1 }),
+      resize: (next, rows) => {
+        expect(rows).toBe(24)
+        widths.push(next)
+        if (next === cols ? restoreWorks : resizeWorks) width = next
+      },
+    })
+    expect(widths).toEqual([cols === 80 ? 132 : 80, cols])
+    return result
+  }
+  expect(measure(true, true).observation?.outcome).toBe("unsupported")
+  expect(measure(false, true).observation?.outcome).not.toBe("unsupported")
+  expect(measure(true, false).observation?.outcome).not.toBe("unsupported")
+})
 
 const initial = { rows: 24, cols: 100 }
 

@@ -29,6 +29,7 @@
  *   and colour-sibling-separation (colourSiblingSeparation below, run at the batch tail because it
  *   reads a second row).
  */
+import { DECIDED_ON } from "./deciding-calls.ts"
 import { HEADLESS_OBSERVABLE_REVIEW, sgrColourEncoding } from "./helpers.ts"
 import { RESET_FAMILY_CAPTURE } from "./reset-family-capture.ts"
 import {
@@ -287,7 +288,7 @@ function underlineColourResult(
 ): ProbeCallbackResult {
   const { status, note } = decision
   const decided = status !== "probe-todo"
-  const target = run.measured.find(({ name }) => name === fixture.target)?.capture.frame
+  const target = run.measured.find(({ name }) => name === fixture.target)
   const response = JSON.stringify({
     region: run.region,
     pixelGeometry: run.pixelGeometry,
@@ -312,7 +313,7 @@ function underlineColourResult(
       outcome: decided ? status : "inconclusive",
       assertionType: "screenshot",
       ...(decided ? {} : { reason: "insufficient-evidence" as const }),
-      screenshotRef: target?.ref ?? run.frames.at(-1)?.ref,
+      screenshotRef: target?.capture.frame.ref ?? run.frames.at(-1)?.ref,
       frames: run.frames,
       note,
     },
@@ -324,6 +325,7 @@ function underlineColourResult(
               kind: status === "supported" ? ("positive" as const) : ("negative" as const),
               expected: fixture.expected,
               observed: response,
+              ...(target && { [DECIDED_ON]: { sent: target.sent, read: target.capture.frame } }),
             },
           ],
         }

@@ -45,6 +45,7 @@ import {
 import {
   applicationKeypad,
   altScroll1007,
+  libraryAltScroll1007,
   allMotion1003,
   sgrMouse1006,
   mouseTracking1000,
@@ -1386,7 +1387,9 @@ function altScreenRoundtrip(
       return parserStateResult(null, expected, { mark }, "Alternate marker was not measured")
     }
     const reflow = measureReflow?.(ctx, Object.freeze({ before: Object.freeze({ ...before }), seedA, seedB, mark }))
+    const held = screen.clearsOnExit ? ctx.getScrollback().alternateRows : undefined
     ctx.feed(leave)
+    const remaining = held === undefined ? undefined : ctx.getScrollback().alternateRows
     let restoredA: string
     let restoredB: string
     let leaked: boolean
@@ -1399,7 +1402,23 @@ function altScreenRoundtrip(
     } catch (error) {
       return alt1049ReadbackInconclusive(expected, "Restored-primary readback failed", error)
     }
-    // DECRST 1047 clears the alternate buffer on exit (xterm ctlseqs), so that mode enters once more
+    if (held !== undefined) {
+      const evidence = { seedA, seedB, mark, held, remaining, restoredA, restoredB, leaked }
+      if (
+        Number.isSafeInteger(held) &&
+        held > 0 &&
+        remaining === 0 &&
+        !leaked &&
+        restoredA === seedA &&
+        restoredB === seedB
+      )
+        return parserStateResult(true, expected, evidence, "After leaving 1047 the alternate screen is empty.")
+      return notTestedResult(
+        "The row counts and primary markers did not prove that leaving 1047 emptied the alternate screen",
+        evidence,
+      )
+    }
+    // Without a direct row count, DECRST 1047 clears the alternate buffer on exit, so this check enters once more
     // after the measured restore and reads the marker span: a BLANK span is the clear, ALT-MARK still
     // shown is the feature's own negative, and any other content (a partial clear) is inconclusive by
     // name. No other mode promises an exit clear (#30702).
@@ -1490,7 +1509,9 @@ function altScreenRoundtrip(
           `Alternate buffer read through DECSET47 after exit shows other content, neither blank nor ALT-MARK: ${JSON.stringify(alternateAfterExit)}`,
         )
       }
-      return parserStateResult(true, expected, state, undefined)
+      // A second entry only counts when 47 and 1047 use the same alternate buffer.
+      if (screen.clearsOnExit) return altScreenSharedWith47(ctx) ?? parserStateResult(true, expected, state)
+      return parserStateResult(true, expected, state)
     }
     if (phase === "roundtrip") {
       // One swap feature owns both directions, so a primary that did not come back, or a marker
@@ -3002,21 +3023,17 @@ const modeDefinitions: ProbeDefinition[] = [
     wallMs: 60_000,
   },
 
-  // ?1047 — alt screen; DECRST 1047 clears the alternate buffer on EXIT (headless: graded by a second entry)
+  // ?1047 — DECRST 1047 clears the alternate buffer on exit.
   {
     ...probe(
       "modes.altscreen-1047",
       (ctx) => {
-        const result = altScreenRoundtrip(
+        return altScreenRoundtrip(
           ctx,
           ALT_SCREEN_1047,
           "roundtrip",
           "?1047 swaps and clears the visible alternate buffer",
         )
-        // 4b qualifies a PASS only: a row already To do (or Unsupported) keeps its own named reason, and a
-        // library that keeps two alternate buffers must not earn Supported from the wrong one.
-        if (result.observation?.outcome !== "supported") return result
-        return altScreenSharedWith47(ctx) ?? result
       },
       async (ctx) => {
         const refusal = captureRefusal(ctx, 3, 8, "?1047 alternate screen")
@@ -3186,12 +3203,7 @@ const modeDefinitions: ProbeDefinition[] = [
 
   // ?1007 — alt-scroll: wheel-as-cursor-keys on alt-screen (decided-row move off DECRPM)
   {
-    ...probe(
-      "modes.alt-scroll-1007",
-      headlessDecrpmArm(1007, "altScroll", { requireReadback: true }),
-      altScroll1007,
-      "input_bytes",
-    ),
+    ...probe("modes.alt-scroll-1007", libraryAltScroll1007, altScroll1007, "input_bytes"),
     termNeedsDisposable: true,
   },
 
@@ -3254,7 +3266,7 @@ const modeDefinitions: ProbeDefinition[] = [
         if (decrpmRaw && decrpm === null) {
           replyNotes.push(`Malformed or out-of-range DECRPM mode 3 reply: ${JSON.stringify(decrpmRaw)}`)
         }
-        const result = cellWidthTransition({
+        const reads = {
           initial,
           gateBefore,
           enabled,
@@ -3262,27 +3274,50 @@ const modeDefinitions: ProbeDefinition[] = [
           gateAfter,
           decrpm,
           reply18t: { initial: initial18t, enabled: enabled18t, restored: restored18t },
-        })
+        }
+        const result = cellWidthTransition(reads)
         if (ctx.backendName === "xterm" && result.observation?.outcome === "unsupported") {
-          // xterm.js ignores mode 3 unless Terminal is built with windowOptions.setWinLines, and our adapter leaves it
-          // off so the standard reset string cannot shrink a 120-column terminal. That is our adapter's gap, not a
-          // measured No (#45557, LIST-C modes.deccolm); the probe-only option gets its own issue.
-          const note = [
-            "Open: our xterm.js adapter leaves windowOptions.setWinLines off, so mode 3 cannot resize its grid; the probe-only adapter option needs its own change under #45557",
-            ...replyNotes,
-          ].join("; ")
-          return {
-            pass: false,
-            response: result.response,
-            note,
-            observation: {
-              outcome: "inconclusive",
-              reason: "insufficient-evidence",
-              assertionType: "buffer_state",
-              note,
-            },
-            tests: [{ id: "criterion", status: "probe-todo", reason: note }],
+          const rows = ctx.getScrollback().screenLines
+          if (
+            !ctx.resize ||
+            !Number.isSafeInteger(rows) ||
+            rows < 2 ||
+            initial.kind !== "width" ||
+            enabled.kind !== "width" ||
+            enabled.width !== initial.width ||
+            restored.kind !== "width" ||
+            restored.width !== initial.width
+          )
+            return notTestedResult("No stable baseline for a direct resize control", { ...reads, rows })
+          const target = mirror ? 80 : 132
+          let resized
+          try {
+            ctx.resize(target, rows)
+            resized = sweepCellWidth(ctx)
+          } finally {
+            ctx.resize(initial.width, rows)
           }
+          const back = sweepCellWidth(ctx)
+          const evidence = { ...reads, resized, back }
+          if (
+            resized.kind !== "width" ||
+            resized.width !== target ||
+            back.kind !== "width" ||
+            back.width !== initial.width
+          )
+            return notTestedResult(
+              "The direct resize did not show both widths and return to the starting width",
+              evidence,
+            )
+          return parserStateResult(
+            false,
+            "Mode 3 changes the column count with mode 40 enabled",
+            evidence,
+            [
+              `Headless xterm.js leaves column switching off by default. Mode 3 kept ${initial.width} columns. A direct resize reached ${target} and returned to ${initial.width}.`,
+              ...replyNotes,
+            ].join(" "),
+          )
         }
         if (replyNotes.length) {
           if (result.observation) {

@@ -688,6 +688,7 @@ export const editingReadbackRows: readonly RegionReadbackRow[] = [
 const DECSACE_EXPECTED =
   "DECSACE rectangle extent confines DECCARA to the 2x2 block; stream extent reaches the rest of the reading-order span"
 const DECSACE_PAINT = "\x1b[0m\x1b[2J\x1b[H\x1b[1;1Habcdefgh\x1b[2;1Hijklmnop"
+const DECSACE_INVERSE_CONTROL = DECSACE_PAINT + "\x1b[1;1H\x1b[7mabcdefgh\x1b[2;1Hijklmnop\x1b[0m"
 const DECSACE_DEC_CARA = "\x1b[1;2;2;3;7$r" // top 1, left 2, bottom 2, right 3; reverse video
 const decsaceFrame = (ctx: LibProbeSource) => {
   const screenTop = activeScreenRow(ctx, 0)
@@ -708,9 +709,7 @@ const editingProbeDefinitions: ProbeDefinition[] = [
   // the control that proves the setting was honoured rather than ignored. When the two frames agree it
   // is never a pass, and the pair says why (#30702): both frames on the stream pattern measure DECSACE
   // 2 ignored, both on the rectangle pattern measure the stream extent ignored, and either is a measured
-  // negative, not an inconclusive. No inverse cell in either frame means DECCARA itself was not
-  // honoured, so the extent has no observable (PROBE TODO); any other pair, agreeing or differing, is
-  // inconclusive by name.
+  // negative. Two plain frames only establish a missing prerequisite if SGR 7 inverts the same cells.
   {
     ...probe(
       "editing.decsace",
@@ -755,12 +754,21 @@ const editingProbeDefinitions: ProbeDefinition[] = [
             )
           }
           if (!rectPattern.includes("#")) {
-            return parserStateResult(
+            const gap = parserStateResult(
               null,
               DECSACE_EXPECTED,
               { rect, stream },
               undefined,
               "DECCARA not honoured, extent unobservable",
+            )
+            ctx.feed(DECSACE_INVERSE_CONTROL)
+            const control = decsaceFrame(ctx)
+            const inverse = decsaceExtentPattern(control)
+            if (!charsKept(control) || inverse !== "########|########") return gap
+            return noSetupResult(
+              gap,
+              "Untestable (no setup): DECCARA left the text unchanged with both extents. SGR 7 inverted the same cells, so there was no attribute change for DECSACE to control.",
+              { ...patterns, inverse },
             )
           }
           return parserStateResult(
@@ -919,7 +927,7 @@ const editingProbeDefinitions: ProbeDefinition[] = [
           })
           if (cropRefusal) return cropRefusal
           if (measured[0] === measured[1] && measured[0] === measured[2]) {
-            ctx.write(DECSACE_PAINT + "\x1b[1;1H\x1b[7mabcdefgh\x1b[2;1Hijklmnop\x1b[0m")
+            ctx.write(DECSACE_INVERSE_CONTROL)
             const visibilityControl = await capture({
               role: "control",
               label: "editing.decsace: SGR inverse visibility control",

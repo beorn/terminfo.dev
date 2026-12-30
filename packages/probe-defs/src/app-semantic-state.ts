@@ -1,4 +1,5 @@
 import type { AppSemanticReading, ProbeCallbackResult, ProbeDefinition } from "./types.ts"
+import { decidedOn } from "./deciding-calls.ts"
 import { declaredUntestableResult, parserStateResult, reportsDecidedOutcome } from "./helpers.ts"
 
 /** Why OSC 0 reads Untestable when it set the title on a terminal that keeps no icon label (#38772, the probe's text). */
@@ -122,6 +123,9 @@ export function withAppSemanticObservation(definition: ProbeDefinition): ProbeDe
     definition.id === "extensions.semantic-prompts" ||
     definition.id === "extensions.osc-633-vscode"
   if (!term || (!semantic && !reportFeatures.has(definition.id))) return definition
+  // The reader sends the command and reads the state inside its one call.
+  const graded = (reading: AppSemanticReading) =>
+    decidedOn({ read: reading }, icon ? gradeIconNameReading(definition.id, reading) : gradeAppSemanticState(reading))
   return {
     ...definition,
     term: async (ctx) => {
@@ -129,10 +133,7 @@ export function withAppSemanticObservation(definition: ProbeDefinition): ProbeDe
         if (!ctx.readAppSemanticState) return term(ctx)
         const reading = await ctx.readAppSemanticState(definition.id, ctx.write)
         if (reading.status === "unavailable") return iconReaderGap(reading.reason)
-        if (reading.status === "measured" && reading.reader === "state") {
-          return gradeIconNameReading(definition.id, reading)
-        }
-        return gradeAppSemanticState(reading)
+        return graded(reading)
       }
       if (!ctx.readAppSemanticState) return term(ctx)
       if (semantic) {
@@ -147,13 +148,13 @@ export function withAppSemanticObservation(definition: ProbeDefinition): ProbeDe
         ) {
           return term(ctx)
         }
-        return gradeAppSemanticState(reading)
+        return graded(reading)
       }
       const previous = await term(ctx)
       if (reportsDecidedOutcome(previous)) return previous
       const reading = await ctx.readAppSemanticState(definition.id, ctx.write)
       if (reading.status === "unavailable") return previous
-      const result = gradeAppSemanticState(reading)
+      const result = graded(reading)
       return result.observation?.outcome === "unsupported" ||
         reading.status === "invalid" ||
         result.tests?.some((test) => test.status === "probe-invalid")

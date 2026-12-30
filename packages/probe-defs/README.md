@@ -6,6 +6,8 @@ and the records shared by collectors and readers. Start with the
 [the result guide](../../docs/how-it-works/how-to-read-a-result.md) to interpret a
 published cell.
 
+Probe what the terminal or library does on its own. Test behavior specific to our tools in those tools.
+
 A feature's callback and its row in [the feature catalogue](../../content/features.json)
 own the grading rule. The row's `probe` field describes the stimulus and the evidence
 that decides it. Change the callback and that criterion together. The catalogue's
@@ -33,7 +35,7 @@ is a separate change to that model.
 | Probe source   | The source of answers, either a live subject or a retained trace. Schema 4 trace references bind the artifact to its capture run, suite and source revision.                                                 |
 | Probe trace    | The ordered record of a probe's captured calls and observations, with references to other evidence. Replayable calls use the canonical log. The run can also retain private or live-only apparatus evidence. |
 | Test           | One required condition with its status and assertion references. Callbacks provide `ProbeTestInput` and the record stores `ProbeTestResult`.                                                                 |
-| Assertion      | An expected-versus-observed comparison. `ProbeAssertion` records polarity separately from its observation type.                                                                                              |
+| Assertion      | An expected-versus-observed comparison. `ProbeAssertion` records polarity separately from its observation type. `decidingCalls` names the calls it was decided on.                                           |
 | Probe result   | The result of one probe on one subject. The callback returns `ProbeCallbackResult` and the run stores `ProbeResult`.                                                                                         |
 | Feature result | The result selected across eligible evidence for a feature and context. Release scope and placement determine where it may appear.                                                                           |
 
@@ -100,6 +102,25 @@ replay. The replay reader validates artifact bindings and passes the observation
 through the callback and the shared grader. A capture can retain private feeds or
 apparatus data outside the publishable log. Those inputs remain separately bound to the
 run, and an offline comparison names any missing evidence.
+
+`ProbeAssertion.decidingCalls` names the two calls in that log a check was decided on:
+`sent` sent the command and `read` read its effect. One call that did both stands there
+twice. [`callLogKey`](src/deciding-calls.ts) finds the log from the check's `rawReplyRef`,
+because a repeat counts its calls from 0 again.
+
+No test types a number. The code that writes a verdict wraps it in
+`decidedOn({ sent, read }, result)`: the exact text it sent, and the value or object a
+context call returned to it. Leave `sent` out when the reading call asked its own question.
+The collector finds both calls in the replayed log, an object by identity and never by its
+contents. What the verdict compared stands under the symbol `DECIDED_ON`, so no JSON text of
+a result holds it. A grid is many calls, and its last one stands for it. A check decided on
+several separate readings hands nothing over; `decidedOn(undefined, result)` takes off what a
+shared grader handed over for one of them.
+
+When the log does not settle which calls decided, the check has no `decidingCalls` and a
+reader names no step. Runs collected before the field stay without it, and so does an
+offline replay of them. The run reader stops on a number the log does not hold, on a reading
+before its command, and on a check whose `rawReplyRef` leads to no log.
 
 Collection stores raw replies as inline strings.
 [Corpus placement](../admin/corpus-placement.ts) may externalize a large reply's JSON
@@ -225,8 +246,7 @@ On Windows, the [capture writer](../terminfo.dev/src/capture-writer.ts) keeps an
 or mux result at PROBE TODO when the console host could have answered, filtered the
 commands, or redrawn the screen. The recorded observations remain with the result.
 A positive query reply attributed to the terminal can decide the result. The hold
-exempts `conhost`'s own measurements and the backend-only `reset.method`, which is
-Untestable in apps and muxes on every OS.
+exempts `conhost`'s own measurements.
 
 Classic conhost title tests read the visible caption of the captured console
 window. The reader checks the console handle and window owner before and
@@ -290,9 +310,11 @@ old form is Unsupported, and a key that never arrives is PROBE TODO. A row's cha
 covers every right way to send its key, not one terminal's way: a modifier field written
 out as 1, and a release that names whichever modifiers were still held. A run with no key
 route records PROBE TODO with the reason "The terminal stored the setting; no key was
-pressed." and the host gap `no-owned-input-route`. A library records the same reason
-without a host gap, because it has no keyboard. A flag the terminal does not store stays
-Unsupported without a key.
+pressed." and the host gap `no-owned-input-route`. A library uses its own encoder after
+the flags reply. The events test records the press and release separately. A delivered
+release may produce zero bytes. A refusal to deliver it cannot establish a negative.
+If the app must encode the key or copy the flags to a separate encoder, the library
+row is Untestable. A flag the terminal does not store stays Unsupported without a key.
 
 `input.csi-u` also asks xterm's own way (#45888, @cto 48e073eb): Kitty's flags push is
 sent first, and when it brings a form other than CSI u the probe sends `CSI > 4 ; 1 f`
@@ -301,6 +323,19 @@ again. A key that does not arrive ends the row with no result, and xterm's comma
 sent under Kitty's flags. The result names the command that brought the answer, Kitty's or
 xterm's, and a terminal that still sends only `CSI 27 ; 5 ; 105 ~` stays
 Unsupported. The other Kitty keyboard rows keep Kitty's command only.
+
+For `input.csi-u`, the library's own key encoder receives plain a, then Ctrl+I under
+the same settings. CSI 105;5u shows that the encoder can send the key in this form,
+even if it already did so by default. Two old forms after a successful control show
+Unsupported. An absent or unrecognized key leaves the measurement open. Where the
+library takes bytes and the app encodes keys, the row is Untestable unless the parser
+itself reports all three commands as unhandled with a passing control.
+
+For `modes.application-keypad` inside a Linux multiplexer, XTEST first delivers a plain
+`a` and an ordinary `+`. The numeric, application and restored numeric modes must then
+give `+`, `SS3 k` and `+`, each followed by the boundary key `a`. Three identical
+replies show a failed switch only when the same outer terminal and settings passed
+the three steps directly. Missing, mixed or extra bytes leave the row undecided.
 
 The default recorder leaves `FrameUnavailable` and coverage at PROBE TODO. Errors and
 diagnostics become PROBE INVALID. The callback can attach a validated explicit test to

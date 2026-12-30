@@ -3,7 +3,7 @@ layout: home
 hero:
   name: "Terminfo.dev"
   text: "Can your terminal do that?"
-  tagline: "Look up 269 features (colors, links, images, mouse, keys) and see which terminals support each, tested in the terminal itself."
+  tagline: "Look up 268 features (colors, links, images, mouse, keys) and see which terminals support each, tested in the terminal itself."
   actions:
     - theme: brand
       text: Look up a feature

@@ -2,7 +2,6 @@ import type { LibProbeSource, ProbeCallbackResult, ProbeDefinition } from "./typ
 import { captureRegionCallbackResult, type RegionReadback } from "./region-readback.ts"
 import { RESET_FAMILY_CAPTURE } from "./reset-family-capture.ts"
 import {
-  declaredUntestableResult,
   decrpmReading,
   HEADLESS_OBSERVABLE_REVIEW,
   notTestedResult,
@@ -596,32 +595,5 @@ export const resetProbes: ProbeDefinition[] = [
     termNeedsGeometry: true,
     cellReadback: true,
     textClaim: "characters",
-  },
-
-  {
-    ...probe(
-      "reset.method",
-      (ctx) => {
-        ctx.feed("Hello World")
-        const before = { ...ctx.getCursor(), text: ctx.getText() }
-        ctx.reset()
-        const after = { ...ctx.getCursor(), text: ctx.getText() }
-        const expected = "Reset method returns the cursor home and clears measured text"
-        if (!before.text.includes("Hello World") || before.x === 0) {
-          return parserStateResult(null, expected, { before, after }, "Reset-method control state was not measured")
-        }
-        return parserStateResult(after.x === 0 && after.y === 0 && !after.text.includes("Hello World"), expected, {
-          before,
-          after,
-        })
-      },
-      () => {
-        // 33341 (@cto 8ce68510): a backend method, so a terminal app has nothing to call; (no way), not our setup.
-        const note =
-          "Untestable (no way): reset.method is a method of the Termless backend, not a terminal sequence, and a running " +
-          "terminal has no such method to call. The terminal's own reset is measured by reset.ris."
-        return Promise.resolve(declaredUntestableResult(note, {}))
-      },
-    ),
   },
 ]

@@ -11,6 +11,7 @@ export {
   LINUX_KITTY_HOLD_ROUTE,
   LINUX_WEZTERM_HOLD_ROUTE,
   XTERM_411_VIEWPORT_ROUTE,
+  WINDOWS_CONHOST_VIEWPORT_ROUTE,
   isEditorOsc720ObserverGap,
 } from "./held-viewport-rows.ts"
 export {
@@ -118,6 +119,9 @@ export type {
   AppSourceArtifact,
   DerivedSourceTreeArtifact,
   ProbeAssertion,
+  CallbackAssertion,
+  DecidedOn,
+  DecidingCalls,
   ProbeWitness,
   ColourSiblingSeparationWitness,
   ColourNoAttributeWitness,
@@ -133,6 +137,7 @@ export type {
   DarwinMuxAttachmentProof,
   RunProvenance,
 } from "./types.ts"
+export { callLogKey, DECIDED_ON, decidingCallsProblem, storedAssertion, withDecidingCalls } from "./deciding-calls.ts"
 export {
   SOURCE_NEGATIVE_REVIEW,
   SEMANTIC_PROMPT_SOURCE_REVIEW,

@@ -64,3 +64,17 @@ test("every control must work on both samples and in the same run", () => {
     expect(grade(result)).toBeUndefined()
   }
 })
+
+test("a report is not a state measurement and a control must name its kind", () => {
+  const report: AppSemanticReading = {
+    status: "measured",
+    reader: "report",
+    runId: "one",
+    detail: {},
+    unknown: { code: "7999", reports: ["7999"] },
+    handled: { applied: true, reports: [] },
+    target: { code: "633", reports: ["633"] },
+  }
+  expect(shellMarkReading({ ...input, samples: [first, report] }).status).toBe("unavailable")
+  expect(shellMarkReading({ ...input, control: "other" as never }).status).toBe("unavailable")
+})

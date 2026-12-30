@@ -23,6 +23,7 @@ import {
   type XtermReadAllowedReadback,
 } from "./clipboard-config.ts"
 import { readScreenScrollback, resetScreenScrollback } from "./linux-screen-text.ts"
+import { readPaneMarks } from "./pane-shell-marks.ts"
 import { mappedLibX11, readSelectionTaker, selectionOwnerIo, type SelectionTakerRead } from "./linux-selection-owner.ts"
 import { WEZTERM_LINUX_CLIPBOARD_READ_DEFAULTS } from "./wezterm-linux-reviewed.ts"
 
@@ -61,7 +62,7 @@ interface ClipboardReceipt {
     baselinePath: string
     baselineSha256: string
     initialReadSha256: string
-    /** X11 PRIMARY, owned by a second helper only when a paste route reads it (xterm Shift+Insert, #32164). */
+    /** X11 PRIMARY, owned by a second helper for paste or selection readback. */
     primary?: { helperPid: number; baselinePath: string; baselineSha256: string; initialReadSha256: string }
   }
   config: string
@@ -149,6 +150,7 @@ export interface ClipboardAdapter {
   ): Promise<ProbeCallbackResult>
   /** The same transaction over X11 PRIMARY; present only when the receipt owns a PRIMARY baseline. */
   withPrimaryFixture?: ClipboardAdapter["withClipboardFixture"]
+  readonly primaryWindow?: { runId: string; display: string; windowId: string }
   dispose(): Promise<void>
 }
 
@@ -743,6 +745,68 @@ function zellijPane(panes: string): Record<string, unknown> {
     throw new Error(`Owned Zellij session lists ${terminals.length} terminal panes, and a terminfo run keeps one`)
   }
   return terminals[0]
+}
+
+/** Use the very session and executable that the live terminal owner checked for the title and scrollback. */
+export async function readOwnedPaneMarks(
+  proof: LinuxMuxAttachmentProof,
+  owner: Pick<ClipboardAdapter, "assertOwned">,
+  featureId: string,
+  write: (text: string) => void,
+  privateWrite: (text: string) => Promise<void>,
+): Promise<AppSemanticReading> {
+  const mux = proof.mux
+  if (mux !== "zellij" && mux !== "herdr") throw new Error("Mark reader lost its owned session")
+  const env = mux === "zellij" ? { ...process.env, ZELLIJ_SOCKET_DIR: dirname(dirname(proof.socketPath)) } : process.env
+  const action = async (...args: string[]) => {
+    await owner.assertOwned()
+    const result = await command(
+      proof.executable.path,
+      ["--session", proof.session, mux === "zellij" ? "action" : "pane", ...args],
+      env,
+      16 * 1024 * 1024,
+    )
+    await owner.assertOwned()
+    return result
+  }
+  if (mux === "herdr") {
+    let id: string | undefined
+    return readPaneMarks({
+      mux,
+      featureId,
+      write,
+      privateWrite,
+      runId: proof.launchRunId,
+      async pane() {
+        const pane = herdrPane(await action("list"))
+        if (typeof pane.pane_id !== "string" || !pane.pane_id) throw new Error("Owned herdr pane has no id")
+        id ??= pane.pane_id
+        return { id: pane.pane_id, title: paneTitle(pane.terminal_title ?? ""), pane_cwd: pane.cwd }
+      },
+      async history() {
+        if (!id) throw new Error("No owned herdr pane to read")
+        const read = JSON.parse(await action("read", id, "--source", "visible", "--format", "text"))?.result?.read
+        if (read?.pane_id !== id || typeof read.text !== "string" || read.truncated !== false)
+          throw new Error("Herdr did not return the whole visible text of its owned pane")
+        return read.text
+      },
+    })
+  }
+  return readPaneMarks({
+    mux,
+    featureId,
+    write,
+    privateWrite,
+    runId: proof.launchRunId,
+    async pane() {
+      const pane = zellijPane(await action("list-panes", "--json", "--all"))
+      if (typeof pane.id !== "number" || !Number.isSafeInteger(pane.id) || pane.id < 0) {
+        throw new Error("Owned Zellij pane has no valid id")
+      }
+      return { id: pane.id, title: paneTitle(pane.title), command_state: pane.command_state, pane_cwd: pane.pane_cwd }
+    },
+    history: () => action("dump-screen", "--full"),
+  })
 }
 
 export function readZellijPaneScroll(dump: string, panes: string): { totalLines: number; screenLines: number } {
@@ -1523,6 +1587,18 @@ export async function createLinuxClipboardAdapter(
     assertLiveExecutable(receipt.terminal.pid, executable)
     const argv = readFileSync(`/proc/${receipt.terminal.pid}/cmdline`, "utf8").split("\0").filter(Boolean)
     assertClipboardProfile(app, receipt.profile, argv)
+    if (app === "kitty") {
+      const boundary = argv.indexOf("bun")
+      const options = boundary < 0 ? argv : argv.slice(0, boundary)
+      const controls = options.filter((arg) => arg.startsWith("scrollbar="))
+      const recorded = / -o scrollbar=never(?: |$)/.test(receipt.config.split(" bun ", 1)[0]!)
+      if (
+        controls.length !== (recorded ? 1 : 0) ||
+        (recorded && !options.some((arg, i) => arg === "scrollbar=never" && options[i - 1] === "-o"))
+      ) {
+        throw new Error("Kitty scrollbar setting differs from the recorded launch")
+      }
+    }
     if (
       app === "ghostty" &&
       receipt.config.split(" ").includes("--scrollbar=never") !== argv.includes("--scrollbar=never")
@@ -2087,7 +2163,10 @@ export async function createLinuxClipboardAdapter(
       },
     }),
     withClipboardFixture,
-    ...(withPrimaryFixture && { withPrimaryFixture }),
+    ...(withPrimaryFixture && {
+      withPrimaryFixture,
+      primaryWindow: { runId: receipt.runId, display: receipt.display.name, windowId: receipt.terminal.windowId },
+    }),
     async dispose() {
       await Promise.all(
         [...children].map(

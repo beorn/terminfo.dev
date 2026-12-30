@@ -9,7 +9,51 @@ import { createHash } from "node:crypto"
 import { expect, test } from "vitest"
 import { recordExecutedProbe } from "./helpers.ts"
 import { modesProbes } from "./modes.ts"
+import { libProbeSource } from "./testing/group-harness.ts"
+import { createSemanticSurface } from "./testing/semantic-surface.ts"
 import type { CaptureRequest, ObservationFrame, TermProbeSource } from "./types.ts"
+
+test.each([
+  [24, 0, true, 0],
+  [24, 24, false, 0],
+  [0, 0, false, 0],
+  [24, undefined, false, 0],
+  [24, 0, false, 1],
+  [24, 0, false, 3],
+] as const)("1047 exit %s → %s rows, cleared %s, damaged primary line %s", (inside, outside, cleared, damaged) => {
+  const base = libProbeSource(createSemanticSurface())
+  let active = false
+  const writes: string[] = []
+  const result = modesProbes.find((row) => row.id === "modes.altscreen-1047")!.lib!({
+    ...base,
+    backendName: "xterm",
+    getScrollback: () => ({ ...base.getScrollback(), alternateRows: active ? inside : outside }),
+    feed: (text) => {
+      if (text.includes("\x1b[?1047h")) active = true
+      if (text.includes("\x1b[?1047l")) active = false
+      writes.push(text)
+      base.feed(text)
+      if (damaged && text.includes("\x1b[?1047l")) base.feed("\x1b[" + damaged + ";1H!")
+    },
+  })
+  expect(writes.join("")).not.toContain("\x1b[?47h")
+  expect(result.pass).toBe(cleared)
+  if (cleared) expect(result.note).toContain("alternate screen is empty")
+  else expect(result.notTested).toBeDefined()
+})
+
+test("1047 exit still uses 47 when the library has no alternate row count", () => {
+  const base = libProbeSource(createSemanticSurface())
+  const writes: string[] = []
+  modesProbes.find((row) => row.id === "modes.altscreen-1047")!.lib!({
+    ...base,
+    feed: (text) => {
+      writes.push(text)
+      base.feed(text)
+    },
+  })
+  expect(writes.join("")).toContain("\x1b[?47h")
+})
 
 type Screen = string[][]
 const [ROWS, COLS, WIDTH, HEIGHT] = [3, 8, 8, 16]
