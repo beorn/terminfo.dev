@@ -145,7 +145,7 @@ export function withConsoleFacts(definition: ProbeDefinition): ProbeDefinition {
       const commands = TRACED_COMMANDS[id]
       if (!ctx.readParserTrace || !commands) return own
       const supported = own.pass === true || own.observation?.outcome === "supported"
-      // A picture this run could not read ("error") saw no effect, so the trace may still decide the row.
+      // A picture this run could not read ("error") says nothing either way; the trace has controls of its own.
       const unread = own.observation?.outcome === "error"
       if (reportsDecidedOutcome(own) && !supported && !unread) return own
       const reading = await ctx.readParserTrace(commands)
