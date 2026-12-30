@@ -93,10 +93,25 @@ jobs:
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
-          Add-Type -AssemblyName System.Windows.Forms
-          [System.Windows.Forms.Clipboard]::Clear()
-          $left = [System.Windows.Forms.Clipboard]::GetDataObject()
-          if ($null -ne $left -and $left.GetFormats().Count -ne 0) { throw 'The clipboard is not empty after it was emptied' }
+          # .NET's Clipboard.Clear() leaves an empty data object there, and the collector refuses that. So ask Windows itself.
+          Add-Type -Namespace Win32 -Name Clipboard -MemberDefinition @'
+          [DllImport("user32.dll")] public static extern bool OpenClipboard(IntPtr owner);
+          [DllImport("user32.dll")] public static extern bool EmptyClipboard();
+          [DllImport("user32.dll")] public static extern bool CloseClipboard();
+          [DllImport("user32.dll")] public static extern int CountClipboardFormats();
+          '@
+          $opened = $false
+          for ($try = 0; -not $opened -and $try -lt 20; $try++) {
+            $opened = [Win32.Clipboard]::OpenClipboard([IntPtr]::Zero)
+            if (-not $opened) { Start-Sleep -Milliseconds 100 }
+          }
+          if (-not $opened) { throw 'The clipboard could not be opened' }
+          try {
+            if (-not [Win32.Clipboard]::EmptyClipboard()) { throw 'The clipboard could not be emptied' }
+          } finally {
+            [void][Win32.Clipboard]::CloseClipboard()
+          }
+          if ([Win32.Clipboard]::CountClipboardFormats() -ne 0) { throw 'The clipboard is not empty after it was emptied' }
 
       - name: Configure git to preserve LF line endings
         run: git config --global core.autocrlf false

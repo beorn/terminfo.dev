@@ -2632,8 +2632,12 @@ test.each([
 test("only the console's clipboard run empties the clipboard, once, right after the job's first sample", () => {
   const workflow = parse(readFileSync(join(root, ".github/workflows/windows-measurement.yml"), "utf8"))
   const steps = workflow.jobs["measure-windows"].steps as { if?: string; run?: string }[]
-  const emptying = steps.filter((step) => step.run?.includes("Clipboard]::Clear()"))
+  const emptying = steps.filter((step) => step.run?.includes("::EmptyClipboard()"))
   expect(emptying.map((step) => steps.indexOf(step))).toEqual([1])
+  // Run 52842385276: .NET's own call left "DataObject" and "Ole Private Data" behind, and the collector refused them.
+  expect(steps.filter((step) => /\]::(Clear|SetDataObject)\(/u.test(step.run ?? ""))).toEqual([])
+  // PowerShell ends such a text only where its closing mark starts the line.
+  expect(emptying[0]!.run).toMatch(/^'@$/mu)
   const runs = (id: string, conhost_clipboard: boolean) =>
     runInNewContext(emptying[0]!.if!, { matrix: { id }, inputs: { conhost_clipboard } })
   expect(runs("conhost", true)).toBe(true)
