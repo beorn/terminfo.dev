@@ -356,20 +356,20 @@ export function loadWin32InputOs(): Win32InputOs {
       return short === 0xffff ? null : { vk: short & 0xff, shiftState: (short >> 8) & 0xff }
     },
     scanCode: (vk) => user32.MapVirtualKeyW(num(vk), num(0)),
-    scrollConsole(hwnd, step) {
+    scrollConsole(hwnd, wParam) {
       // WM_VSCROLL, window's own vertical bar (lParam=0). Abort on a hung or lost receiver.
       // The API return is delivery only. Two pictures and the console buffer check the effect.
       const result = new Uint8Array(8)
       const delivered = user32.SendMessageTimeoutW(
         handle(hwnd),
         num(0x115),
-        handle(BigInt(step)),
+        handle(BigInt(wParam)),
         handle(0n),
         num(0x22),
         num(1000),
         ptr(result),
       )
-      if (delivered === 0n) throw new Error(`WM_VSCROLL ${step} failed or timed out`)
+      if (delivered === 0n) throw new Error(`WM_VSCROLL ${wParam} failed or timed out`)
     },
     sendInput(events) {
       const bytes = encodeInputs(events)

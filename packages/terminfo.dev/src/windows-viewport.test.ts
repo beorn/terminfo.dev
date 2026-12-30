@@ -34,7 +34,7 @@ async function read(positions: number[] | undefined, moved = true) {
       (async () => {
         const top = positions.shift()
         if (top === undefined) throw new Error("unexpected buffer read")
-        return { top, bottom: top + 2, left: 0, right: 1 }
+        return { top, bottom: top + 2, left: 0, right: 1, bufferRows: 9001, cursorRow: top + 2 }
       }),
     captureRaw: async (label, _deadline, role) => {
       const rgba = new Uint8Array(24)
