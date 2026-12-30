@@ -144,6 +144,7 @@ describe("clicks on a hosted Mac open only after this run proved one (#30723)", 
     const cellAt = ({ x, y }: { x: number; y: number }) =>
       `${Math.floor((x - drawnAt.x) / 7) + 1};${Math.floor((y - drawnAt.y) / 17) + 1}`
     let arrived = ""
+    let open = 0
     let lose = faults.loseFirst ?? false
     let prove: Prove | undefined
     const input = await createDarwinInput({
@@ -184,6 +185,7 @@ describe("clicks on a hosted Mac open only after this run proved one (#30723)", 
     return {
       input,
       reached,
+      open: () => open,
       prove: () =>
         run(
           {
@@ -196,7 +198,9 @@ describe("clicks on a hosted Mac open only after this run proved one (#30723)", 
             queryCursorPosition: async () => ({ row: 1, col: 1 }),
             readInjected: async (_pattern, _timeout, inject) => {
               arrived = ""
+              open++
               await inject()
+              open--
               return { match: null, reason: arrived ? "reply" : "timeout", raw: arrived, rawBase64: btoa(arrived) }
             },
           },
@@ -250,11 +254,20 @@ describe("clicks on a hosted Mac open only after this run proved one (#30723)", 
     expect(mac.reached.slice(posted)).toEqual([])
   })
 
-  // The three sentences native/darwin-input/main.swift prints when its hit test meets another window.
+  it("refuses clicks and leaves no read open when the helper finds no receiver", async () => {
+    const mac = await hosted({
+      covered: "the window server reports no window accepts a mouse event at point 650.0,443.0",
+    })
+    expect(await mac.prove()).toMatch(/^clicks refused: the window server reports no window accepts/u)
+    expect(mac.open(), "an open read ends the run").toBe(0)
+  })
+
+  // The four sentences native/darwin-input/main.swift prints when another window would get the click.
   const covered = [
     "the mouse-down hit test at point 600,400 names window 9, which the on-screen list does not carry, so its owner cannot be proved; refusing the mouse click",
     "point 600,400 hit-tests to window 9 owned by pid 1 at layer 0, not the run's own window 77 of pid 4242; refusing the mouse click",
     "the hit test names window 77 while the front-to-back rectangle walk names window 9 owned by pid 1 at layer 25; the two readings disagree at point 600,400, so the receiver is not proved; refusing the mouse click",
+    "the accessibility layer at point 600,400 names window 300,200 420x180 of pid 9, not the run's own window 77 of pid 4242, although window 6 owned by pid 345 at layer 20 lists it in its bounds; refusing the mouse click",
   ]
   it.each(covered)("ends the run when another window lies over the pointer: %s", async (sentence) => {
     await expect((await hosted({ covered: sentence })).prove()).rejects.toThrow(POINTER_OVER_OTHER_WINDOW)
