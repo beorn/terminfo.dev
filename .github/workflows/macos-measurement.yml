@@ -271,7 +271,6 @@ jobs:
           else await run(["ditto", "-x", "-k", installer, "/Applications"]);
           HOSTED_EDITOR_INSTALL
           )"
-              if [ -e "$RUNNER_TEMP/editor-installer.zip" ]; then cp "$RUNNER_TEMP/editor-installer.zip" "$RUNNER_TEMP/measurement-artifacts/editor-installer.zip"; fi
               ;;
             alacritty|ghostty|warp|cmux)
               bun --eval "$(cat <<'HOSTED_DMG_INSTALL'
@@ -1126,8 +1125,6 @@ jobs:
           const { basename, join, dirname } = require("node:path");
           const { closeOwnedTerminalWindow } = require(process.cwd() + "/packages/terminfo.dev/src/terminal-app-window.ts");
           const out = join(process.env.RUNNER_TEMP, "measurement-artifacts");
-          const installer = join(process.env.RUNNER_TEMP, "editor-installer.zip");
-          if (existsSync(installer)) copyFileSync(installer, join(out, "editor-installer.zip"));
           const record = join(out, "editor-launch.json");
           if (!existsSync(record)) { console.log("No editor launch was created; nothing owned to close"); }
           else {
@@ -1217,5 +1214,9 @@ jobs:
         uses: actions/upload-artifact@v7.0.2
         with:
           name: macos-${{ matrix.id }}-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/measurement-artifacts
+          # The installers stay on the runner (up to 356 MB each); <app>-installer.json keeps address and checksum.
+          path: |
+            ${{ runner.temp }}/measurement-artifacts
+            !${{ runner.temp }}/measurement-artifacts/*.zip
+            !${{ runner.temp }}/measurement-artifacts/*.dmg
           if-no-files-found: error
