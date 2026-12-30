@@ -2717,8 +2717,8 @@ export const SYNC_OUTPUT_PAINT_WAIT_MS = 2000
  * - after the final reset, the colour is gone and DECRPM reads Ps 2 (when snapshot === 2) or stays silent/Ps 2
  *   (when snapshot === null).
  *
- * A direct app that does not report the mode available needs three matching visible paint pairs inside 100 ms
- * to establish a missing hold. A silent Screen session cannot distinguish a dropped marker from an outer app
+ * A direct app needs three matching visible paint pairs inside 100 ms to establish a missing hold, and a key that
+ * arrives afterwards if it reports the mode available ({@link CLAIM_WITHOUT_EFFECT}). A silent Screen session cannot distinguish a dropped marker from an outer app
  * that ignores it. The callback runs only on a disposable terminal and leaves the painted cell blank.
  */
 async function syncOutputRenderedHold(ctx: TermProbeSource, snapshot: DecrpmPs | null): Promise<ProbeCallbackResult> {
@@ -2770,7 +2770,9 @@ async function syncOutputRenderedHold(ctx: TermProbeSource, snapshot: DecrpmPs |
     located: CaptureLocated | null
   }[] = []
   const evidence = { snapshot, cell, rgb: sentinel.rgb, form: sentinel.form, writes, reads }
-  const checkEarlyPaint = !ctx.mux && !ctx.insideMultiplexer && (snapshot === null || snapshot === 0)
+  const direct = !ctx.mux && !ctx.insideMultiplexer
+  const claimed = direct && snapshot === 2
+  let checkEarlyPaint = direct && (snapshot === null || snapshot === 0)
   type Read = { frame: ObservationFrame; requestedMs: number; returnedMs: number; located: CaptureLocated | null }
   type HoldMeasure =
     | { kind: "held"; held: Read; control: Read; controlAt: number; heldAt: number }
@@ -2866,21 +2868,25 @@ async function syncOutputRenderedHold(ctx: TermProbeSource, snapshot: DecrpmPs |
       return { kind: "held", held, control, controlAt, heldAt }
     }
     measured = await measure()
-    while (checkEarlyPaint && measured.kind === "not-held") {
+    // An app that reports the mode is first read with ordinary pictures. They come too late for a missing hold, because
+    // an app may let go by itself; only then are the pictures taken without waiting.
+    let mayBeLate = claimed
+    while ((checkEarlyPaint || claimed) && measured.kind === "not-held") {
       const { held, heldAt, control, controlAt } = measured
       const timely = (r: Read, at: number) =>
         r.requestedMs >= at &&
         r.frame.capturedAt >= start + r.requestedMs &&
         r.frame.capturedAt <= start + r.returnedMs &&
         capturedAfter(r, at) <= 100
-      if (
-        !timely(held, heldAt) ||
-        !timely(control, controlAt) ||
-        !sameFrame(held.frame, control.frame) ||
-        JSON.stringify(held.located) !== JSON.stringify(control.located)
-      )
-        break
-      earlyPaintMs.push(capturedAfter(held, heldAt))
+      const early =
+        timely(held, heldAt) &&
+        timely(control, controlAt) &&
+        sameFrame(held.frame, control.frame) &&
+        JSON.stringify(held.located) === JSON.stringify(control.located)
+      if (!early && !mayBeLate) break
+      mayBeLate = false
+      checkEarlyPaint = true
+      if (early) earlyPaintMs.push(capturedAfter(held, heldAt))
       if (earlyPaintMs.length === 3) break
       write("clear before repeat", `\x1b[?2026l${blank}`)
       measured = await measure()
@@ -2904,7 +2910,7 @@ async function syncOutputRenderedHold(ctx: TermProbeSource, snapshot: DecrpmPs |
   }
   if (measured.kind === "not-held" && earlyPaintMs.length !== 3 && (snapshot !== null || ctx.mux !== "screen")) {
     return open(
-      `The picture ${capturedAfter(measured.held, measured.heldAt)} ms after DECSET 2026 showed the paint. Three matching controls within 100 ms and an unrecognized or unavailable mode are required to rule out a hold.`,
+      `The picture ${capturedAfter(measured.held, measured.heldAt)} ms after DECSET 2026 showed the paint. Three matching controls within 100 ms ${claimed ? "" : "and an unrecognized or unavailable mode "}are required to rule out a hold.`,
       response,
     )
   }
@@ -2924,7 +2930,11 @@ async function syncOutputRenderedHold(ctx: TermProbeSource, snapshot: DecrpmPs |
       reads.some((reading, i) => i > 0 && reading.capturedMs <= reads[i - 1]!.capturedMs)
     )
       return open("The repeated holds, picture times or mode replies disagreed", response)
-    const note = `Before release, the paint matched the ordinary paint after ${earlyPaintMs.join(", ")} ms in three trials.`
+    const unreached = claimed ? await keyMissesWindow(ctx) : undefined
+    if (unreached) return open(`The paint was not held, but the status answer names mode 2026; ${unreached}`, response)
+    const note =
+      `Before release, the paint matched the ordinary paint after ${earlyPaintMs.join(", ")} ms in three trials.` +
+      (claimed ? ` Yet ${CLAIM_WITHOUT_EFFECT}.` : "")
     const observed = JSON.stringify(response)
     return {
       pass: false,
@@ -3473,7 +3483,7 @@ async function scrollCadence(ctx: TermProbeSource, snapshot: DecrpmPs | null): P
     if (!smooth && motion.some(Boolean)) return unresolved("The pictures disagree about smooth scrolling")
     const claimed = !smooth && [snapshot, afterSet].some((ps) => ps === 1 || ps === 2 || ps === 3)
     const unreached = claimed ? await keyMissesWindow(ctx) : undefined
-    if (unreached) return unresolved(`The text jumped, but the app answers that it knows mode 4; ${unreached}`)
+    if (unreached) return unresolved(`The text jumped, but the status answer names mode 4; ${unreached}`)
     const note = smooth
       ? "Only with mode 4 on did all three scrolls show intermediate positions."
       : "The text jumped, with the mode on just as without it. All nine lines moved within 250 ms in all three pairs." +

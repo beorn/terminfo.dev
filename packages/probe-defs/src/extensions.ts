@@ -103,6 +103,7 @@ import {
   type StackReading,
   heldViewportReadTodo,
   NO_INPUT_ROUTE,
+  keyMissesWindow,
 } from "./helpers.ts"
 import { XTERM_NO_CLIPBOARD } from "./library-app-rows.ts"
 import { measureAlternateReflow } from "./modes.ts"
@@ -9132,6 +9133,12 @@ const extensionDefinitions: ProbeDefinition[] = [
             "Independent SGR reference in the row's own image colour, same rectangle",
           )
           const virtualMessage = virtualPlacement.match?.[2]
+          const refused = virtualPlacement.reason === "reply" && virtualMessage !== undefined && virtualMessage !== "OK"
+          const unfocused = refused
+            ? "no key was needed after the refusal"
+            : ctx.mux || ctx.insideMultiplexer
+              ? "a multiplexer stands between the test and the window"
+              : ((await keyMissesWindow(ctx)) ?? null)
           const captureDecision = decideKittyPlaceholders({
             withImage: [withImageFirst.regionDigest, withImageSecond.regionDigest],
             withoutImage: withoutImage.regionDigest,
@@ -9146,16 +9153,15 @@ const extensionDefinitions: ProbeDefinition[] = [
               cellsWithImage === undefined || cellsWithoutImage === undefined
                 ? null
                 : [cellsWithImage, cellsWithoutImage],
-            refusal:
-              virtualPlacement.reason === "reply" && virtualMessage && virtualMessage !== "OK"
-                ? virtualMessage
-                : undefined,
+            refusal: refused ? virtualMessage : undefined,
+            unfocused,
           })
           const note = `${captureDecision.note}; observed replies: virtual placement: ${virtualPlacement.reason}, raw ${JSON.stringify(virtualPlacement.raw)}`
           const assertionType =
-            captureDecision.outcome === "unsupported" ? ("query_reply" as const) : ("screenshot" as const)
+            captureDecision.outcome === "unsupported" && refused ? ("query_reply" as const) : ("screenshot" as const)
           const observed = JSON.stringify({
             id,
+            unfocused,
             region: KITTY_REGION,
             guardRegion: KITTY_GUARD_REGION,
             placeholderId,
@@ -9203,7 +9209,7 @@ const extensionDefinitions: ProbeDefinition[] = [
                       assertionType,
                       kind: captureDecision.outcome === "supported" ? ("positive" as const) : ("negative" as const),
                       expected:
-                        "The placeholder rectangle differs from the same characters with the image deleted, is pixel-identical to an ordinary placement of the same opaque image over the same cells, and the identical layout guard beside it did not move; the ordinary placement matches an independent SGR-painted reference that differs from blank. A negative requires an exact virtual-placement refusal and equal with/without-image pixels",
+                        "The placeholder rectangle differs from the same characters with the image deleted, is pixel-identical to an ordinary placement of the same opaque image over the same cells, and the identical layout guard beside it did not move; the ordinary placement matches an independent SGR-painted reference that differs from blank. A negative requires equal with/without-image pixels, and an exact virtual-placement refusal or a key that reached the window after the pictures",
                       observed,
                       note: `decided by ${captureDecision.decidedBy}`,
                     },
