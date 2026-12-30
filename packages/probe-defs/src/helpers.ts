@@ -698,6 +698,19 @@ export function cleanupReading(result: ProbeCallbackResult, cleanup: string): Pr
   return { ...carried, note: carried.note ? `${carried.note}; ${cleanup}` : cleanup }
 }
 
+/**
+ * A title test's reading when our own reset of the title was not read back. The same reader shows the reset and the
+ * tested title, so a title that "didn't change" may only mean that the reader stopped (iTerm2 3.7.10, run 823c87e6):
+ * Unsupported becomes no result. A title that did change was seen, so Supported stays and carries the note.
+ */
+export function titleResetUnseen(result: ProbeCallbackResult, cleanup: string, state: object): ProbeCallbackResult {
+  if (result.observation?.outcome !== "unsupported") return cleanupReading(result, cleanup)
+  return notTestedResult(
+    `Open: the title never went back to the one from before the test, so our reader may have stopped, and an unchanged title doesn't decide the result. ${cleanup}`,
+    state,
+  )
+}
+
 /** The reading a callback produced. Reaching a callback's return without one is a bug in its control flow. */
 export function callbackReading(result: ProbeCallbackResult | undefined): ProbeCallbackResult {
   if (result === undefined) throw new Error("A probe callback reached its return without a reading")
