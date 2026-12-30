@@ -80,6 +80,8 @@ import { assertWriteAllowed, readInjectedOutcome, wasCollectorOpenedControllingT
 import {
   ALACRITTY_0_17_VIEWPORT_ROUTE,
   GHOSTTY_1_4_VIEWPORT_ROUTE,
+  HOSTED_PAGE_ROUTES,
+  monitoredViewportKey,
   LINUX_ALACRITTY_0_17_VIEWPORT_ROUTE,
   LINUX_GHOSTTY_1_4_VIEWPORT_ROUTE,
   LINUX_KITTY_HOLD_ROUTE,
@@ -731,6 +733,24 @@ export function hostedViewportKeys(subject: {
     return { viewportKeys: { route: ALACRITTY_0_17_VIEWPORT_ROUTE, keys: ALACRITTY_0_17_VIEWPORT_KEYS } }
   }
   const { tabTty, isOwnerLive } = subject
+  const editor = subject.hostedAppId === "com.microsoft.VSCode" && subject.targetVersion === "1.151.0"
+    ? HOSTED_PAGE_ROUTES.vscode
+    : subject.hostedAppId === "cursor" && subject.targetVersion === "3.35.4"
+      ? HOSTED_PAGE_ROUTES.cursor
+      : undefined
+  if (editor || (subject.hostedAppId === "iterm2" && subject.targetVersion === "3.7.10")) {
+    return {
+      viewportKeys: {
+        route: editor ?? HOSTED_PAGE_ROUTES.iterm2,
+        keys: {
+          pageUp: "Page_Up",
+          pageDown: "Page_Down",
+          top: editor ? "cmd+Home" : "Home",
+          bottom: editor ? "cmd+End" : "End",
+        },
+      },
+    }
+  }
   if (
     subject.hostedAppId === "ghostty" &&
     subject.targetVersion === "1.4.0" &&
@@ -753,16 +773,17 @@ export function hostedViewportKeys(subject: {
   return undefined
 }
 
-const outputHoldOnly = (route: string) => route === LINUX_KITTY_HOLD_ROUTE || route === LINUX_WEZTERM_HOLD_ROUTE
-
 export function viewportRouteApplies(route: string, id: string): boolean {
-  return id === "scrollback.viewport-hold-output" || !outputHoldOnly(route)
+  if (!monitoredViewportKey(route) || id === "scrollback.viewport-hold-output") return true
+  if (route === LINUX_KITTY_HOLD_ROUTE || route === LINUX_WEZTERM_HOLD_ROUTE) return false
+  return ["scrollback.accumulate", "scrollback.alt-screen", "scrollback.total-lines",
+    "extensions.osc720-scroll-up", "erase.screen.scrollback"].includes(id)
 }
 
 /** A scroll binding must be consumed by the app. Listen before dispatch and collect
  * even split key sequences for the entire reply window without writing a query. */
 export function viewportKeyInput(route: string, input: Pick<InputFixture, "injectKey">): Pick<InputFixture, "injectKey"> {
-  if (!outputHoldOnly(route)) return input
+  if (!monitoredViewportKey(route)) return input
   return {
     async injectKey(key) {
       const heard = await readInjectedOutcome(/(?!)/, 250, () => input.injectKey(key))

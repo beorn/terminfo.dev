@@ -6,8 +6,9 @@
  * @level l1
  * @consumer extensions.reflow: the app arm's visible-screen verdict and the library arm's history note.
  */
-import { expect, test } from "vitest"
-import { reflowHistoryVerdict, reflowHistoryWords, reflowScreenVerdict } from "./extensions.ts"
+import { expect, test, vi } from "vitest"
+import { extensionsProbes, reflowHistoryVerdict, reflowHistoryWords, reflowScreenVerdict } from "./extensions.ts"
+import type { TermProbeSource } from "./types.ts"
 
 test("a visible-screen narrow/widen disagreement is invalid, never Unsupported", () => {
   expect(reflowScreenVerdict(true, true)).toBe("supported")
@@ -45,4 +46,84 @@ test("history says who owns it: libvterm hands rows to the host, vterm keeps its
   expect(reflowHistoryWords("not-re-wrapped")).toBe("not re-wrapped")
   expect(reflowHistoryWords("not-measured")).toBe("not measured")
   expect(reflowHistoryWords("re-wrapped")).toBe("re-wrapped")
+})
+
+test.each([
+  ["joins", "supported"],
+  ["stays broken", "unsupported"],
+  ["different second round", "probe-todo"],
+  ["ambiguous", "probe-todo"],
+  ["moving", "probe-todo"],
+  ["restore fails", "probe-invalid"],
+  ["multiplexer", "probe-invalid"],
+])("a single narrow/wide split on WezTerm needs the same line twice (%s)", async (mode, status) => {
+  let cols = 80
+  let cursor = 1
+  let restore = false
+  let live = false
+  let seeds = 0
+  let clock = 0
+  const source = {
+    backendName: "wezterm",
+    insideMultiplexer: mode === "multiplexer",
+    cols,
+    rows: 24,
+    captureGeometry: { geometry: { cellWidth: 10, cellHeight: 20, textWidth: 800, textHeight: 480 } },
+    now: () => (clock += 100),
+    input: {
+      resizeWindow: async (width: number) => {
+        cols = restore && mode === "restore fails" ? 52 : width / 10
+        return { width: 800, height: 480 }
+      },
+    },
+    queryWithSentinelOutcome: async () => ({ match: ["", "24", String(cols)] }),
+    queryCursorPosition: async () => ({ row: cursor, col: 1 }),
+    write(text: string) {
+      restore = text.includes("\x1b[?25h")
+      if (!restore) expect(live).toBe(false)
+      cursor = cols === 80 ? 4 : 5
+      if (text.includes("\x1b[6;1H")) {
+        expect(cols).toBe(80)
+        expect(text).toContain("G1-alpha".padEnd(53, "x") + "G2-Z\r\nHARD-a")
+        live = true
+        cursor = 6
+        seeds++
+      }
+    },
+    capture: async ({ label }: { label: string }) => {
+      const grow = cols === 80
+      let layout = grow ? "preserved" : "reflowed"
+      if (label.includes(" ref ")) layout = label.split(" ref ")[1]!
+      if (label.includes("wide seed")) layout = "reflowed"
+      if (
+        label.includes("same line") &&
+        grow &&
+        (mode === "joins" || mode === "ambiguous" || (mode === "different second round" && seeds === 2))
+      )
+        layout = "reflowed"
+      if (label === "same line 2 grow after") {
+        if (mode === "moving") layout = "reflowed"
+      }
+      if (mode === "ambiguous" && label === "main-grow ref clipped") layout = "reflowed"
+      if (label.includes("same line") && label.endsWith("grow after")) live = false
+      return { label, ref: label, regionDigest: cols + layout }
+    },
+  } as unknown as TermProbeSource
+  vi.useFakeTimers()
+  try {
+    const pending = extensionsProbes.find((probe) => probe.id === "extensions.reflow")!.term!(source)
+    await vi.runAllTimersAsync()
+    const result = await pending
+    expect(result.tests?.[0]?.status).toBe(status)
+    expect(restore).toBe(true)
+    if (mode === "multiplexer") expect(seeds).toBe(0)
+    if (result.observation) {
+      expect(seeds).toBe(2)
+      const evidence = JSON.parse(result.assertions![0]!.observed)
+      expect(evidence.sameLineRounds).toHaveLength(2)
+      expect(evidence.afterRestore.matched).toBe(true)
+    }
+  } finally {
+    vi.useRealTimers()
+  }
 })

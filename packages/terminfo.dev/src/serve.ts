@@ -2210,7 +2210,11 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
         if (viewportKeys !== undefined) {
           viewportScroll = viewportScrollRoute(
             viewportKeys,
-            viewportKeys.input === undefined ? installed : { input: viewportKeys.input },
+            viewportKeys.input !== undefined
+              ? { input: viewportKeys.input }
+              : "input" in installed
+                ? { input: viewportKeyInput(viewportKeys.route, installed.input) }
+                : installed,
           )
         }
       } else if (kind === "windowsHosted") {

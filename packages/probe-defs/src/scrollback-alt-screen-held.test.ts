@@ -230,6 +230,11 @@ test.each([LINUX_KITTY_HOLD_ROUTE, LINUX_WEZTERM_HOLD_ROUTE])(
       source.readViewportReference = async (label) =>
         held ? { status: "reference", frame: firstPage(label) } : readViewportReference!(label)
       source.readHeldViewport = async (...args) => {
+        // The listener for the Page Up control must have finished before
+        // the trace opens, just like the actual output trigger.
+        expect(held).toBe(true)
+        expect(args[0]).toBe("already-held")
+        expect(args[2]?.ref).toBeTruthy()
         const reading = await readHeldViewport!(...args)
         held = false
         return reading
@@ -248,6 +253,31 @@ test.each([LINUX_KITTY_HOLD_ROUTE, LINUX_WEZTERM_HOLD_ROUTE])(
     }
   },
 )
+
+test("a Page Up heard as program input returns to the bottom before any held pictures", async () => {
+  const { source } = terminal("separate")
+  let restored = false
+  source.viewportScroll = {
+    route: LINUX_KITTY_HOLD_ROUTE,
+    press: async () => {
+      throw new Error("Page Up reached the program")
+    },
+    adoptHold: () => {
+      throw new Error("no hold to adopt")
+    },
+    returnToBottom: async () => {
+      restored = true
+      return "bottom-pressed"
+    },
+  }
+  source.readHeldViewport = async () => {
+    throw new Error("unexpected pictures")
+  }
+  const result = await heldViewportHoldOutput(source, heldViewportReader(source)!)
+  expect(restored).toBe(true)
+  expect(result.tests?.[0]?.status).toBe("probe-todo")
+  expect(result.note).toContain("Page Up reached the program")
+})
 
 /** Every sha256 the assertion cites has to be a frame of the observation, or run-parser rejects the whole run. */
 function citations(result: Awaited<ReturnType<typeof heldAltScreen>>) {

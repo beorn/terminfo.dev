@@ -41,6 +41,20 @@ export const WINDOWS_CONHOST_VIEWPORT_ROUTE = "hosted conhost vertical scrollbar
 export const XTERM_411_VIEWPORT_ROUTE =
   "xterm container launch viewport keys (XTerm*VT100.Translations #override Shift<Key>Home/End)"
 
+export const HOSTED_PAGE_ROUTES = {
+  vscode: "hosted VS Code 1.151.0 Page_Up/Page_Down and cmd+Home/End, keys-only CGEvent",
+  cursor: "hosted Cursor 3.35.4 Page_Up/Page_Down and cmd+Home/End, keys-only CGEvent",
+  iterm2: "hosted iTerm2 3.7.10 Page_Up/Page_Down/Home/End, keys-only CGEvent",
+} as const
+
+export function monitoredViewportKey(route: string): boolean {
+  return (
+    route === LINUX_KITTY_HOLD_ROUTE ||
+    route === LINUX_WEZTERM_HOLD_ROUTE ||
+    Object.values(HOSTED_PAGE_ROUTES).some((candidate) => candidate === route)
+  )
+}
+
 /** Linux Alacritty 0.17.0's own default bindings, pressed through the container's XTEST adapter (34278). */
 export const LINUX_ALACRITTY_0_17_VIEWPORT_ROUTE =
   "linux alacritty 0.17.0 default bindings (shift+Page_Up/Page_Down/Home/End), XTEST"
@@ -68,6 +82,7 @@ export const LINUX_WEZTERM_HOLD_ROUTE = "linux wezterm 0-unstable-2026-12-10 Shi
  * name merely resembles these, stays TODO.
  */
 const ENDPOINT_BOUND_ROUTES: ReadonlySet<string> = new Set([
+  ...Object.values(HOSTED_PAGE_ROUTES),
   ALACRITTY_0_17_VIEWPORT_ROUTE,
   WINDOWS_CONHOST_VIEWPORT_ROUTE,
   XTERM_411_VIEWPORT_ROUTE,
@@ -279,9 +294,39 @@ async function heldRow(
   }
   const fixture = new Fixture(ctx, sourceRandomUUID(ctx).replaceAll("-", "").slice(0, 4))
   try {
+    // Listening for a leaked key is itself a TTY operation. Complete it before
+    // the two raw crops and bind the hold to this reader's original bottom.
+    const read: ReadHeldViewport = async (hold, name, bottom) => {
+      if (hold === "already-held" || !monitoredViewportKey(reader.route)) return reader.read(hold, name, bottom)
+      const route = ctx.viewportScroll
+      if (!route?.returnToBottom || !route.adoptHold) {
+        return {
+          status: "unavailable",
+          reason: "route-missing",
+          detail: "key hold needs owned restoration",
+          frames: [],
+          restored: "not-held",
+        }
+      }
+      const initial = await reader.reference(name + ": bottom before the key")
+      if (initial.status !== "reference") return { ...initial, frames: [], restored: "not-held" }
+      try {
+        await route.press(hold)
+      } catch (cause) {
+        const detail = cause instanceof Error ? cause.message : String(cause)
+        return {
+          status: "unavailable",
+          reason: "route-rejected",
+          detail,
+          frames: [initial.frame],
+          restored: await route.returnToBottom(),
+        }
+      }
+      return reader.read("already-held", name, initial.frame)
+    }
     const bracket = async (name: string, hold: Hold, bottom?: HeldViewportFrame): Promise<Bracket> => ({
       name,
-      reading: await reader.read(hold, `${label}: ${name}`, bottom),
+      reading: await read(hold, `${label}: ${name}`, bottom),
       length: fixture.lines.length,
       history: fixture.history,
     })
@@ -507,8 +552,7 @@ export function heldViewportHoldOutput(ctx: TermProbeSource, reader: Reader): Pr
     reader.route !== LINUX_ALACRITTY_0_17_VIEWPORT_ROUTE &&
     reader.route !== XTERM_411_VIEWPORT_ROUTE &&
     reader.route !== LINUX_GHOSTTY_1_4_VIEWPORT_ROUTE &&
-    reader.route !== LINUX_KITTY_HOLD_ROUTE &&
-    reader.route !== LINUX_WEZTERM_HOLD_ROUTE
+    !monitoredViewportKey(reader.route)
   ) {
     return Promise.resolve(
       todo(`viewport output hold has no qualified route: ${reader.route}`, {
