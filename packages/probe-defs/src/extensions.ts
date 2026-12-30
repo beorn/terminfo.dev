@@ -9785,9 +9785,9 @@ const extensionDefinitions: ProbeDefinition[] = [
           clipped: growClipped,
         }
 
-        // A split on direct WezTerm needs a second test of one uninterrupted line.
+        // When only one direction rewraps, one line is taken through both, twice.
         // Use identical text in both sets of reference pictures so it can reuse them.
-        const sameLine = !mux && !ctx.insideMultiplexer && ctx.backendName === "wezterm" && wideCols === 80
+        const sameLine = !mux && !ctx.insideMultiplexer
         const shrinkRow1 = sameLine ? growRow1 : "S1-alpha".padEnd(narrowCols, "y")
         const shrinkRow2 = sameLine ? growRow2 : "S2-Z"
         const shrinkSoft = shrinkRow1 + shrinkRow2
@@ -9920,12 +9920,11 @@ const extensionDefinitions: ProbeDefinition[] = [
         }
         // The first pair alone cannot decide a split. A line first drawn on the
         // narrow grid may behave differently from one the window itself wrapped.
-        let verdict = reflowScreenVerdict(
-          growOutcome === "reflowed" || growOutcome === "reflowed one row lower",
-          shrinkOutcome === "reflowed" || shrinkOutcome === "reflowed-history",
-        )
+        const rewrapped = (outcome: string) => outcome.startsWith("reflowed")
+        const wraps = rewrapped(shrinkOutcome)
+        let verdict = reflowScreenVerdict(rewrapped(growOutcome), wraps)
         let pairedReason: string | undefined
-        if (sameLine && verdict === "invalid" && shrinkOutcome === "reflowed" && growOutcome === "preserved") {
+        if (sameLine && verdict === "invalid") {
           const window = original
           const rounds: object[] = []
           observed.sameLineRounds = rounds
@@ -9948,35 +9947,53 @@ const extensionDefinitions: ProbeDefinition[] = [
             const [outcome, reference] = matches[0]!
             return { cols, outcome, target: target.ref, still: still.ref, reference: reference.ref, digest }
           }
-          if (!(await resize(wideCols))) return todoResult("The original 80 columns could not be verified")
-          let first: string | undefined
+          // The blank lines keep an earlier row in the history from filling a row that a rejoined line frees.
+          const seedLine = async (label: string, cells: typeof growCells, same: ObservationFrame) => {
+            ctx.write(
+              `\x1b[?7h\x1b[0m\x1b[2J\x1b[H${"\r\n".repeat(initial.rows)}\x1b[2J\x1b[3J\x1b[H${growSoft}\r\nHARD-a\r\nHARD-b\r\n\x1b[6;1H`,
+            )
+            const cursor = await ctx.queryCursorPosition()
+            const seed = await grab("control", label, cells)
+            const matched = frameDigests(seed).cells === frameDigests(same).cells
+            return { cursor, seed: seed.ref, below: cursor?.row === 6 && cursor.col === 1, matched }
+          }
+          let first: boolean | undefined
           for (const n of [1, 2]) {
             const label = `same line ${n}`
-            ctx.write(`\x1b[?7h\x1b[0m\x1b[2J\x1b[3J\x1b[H${growSoft}\r\nHARD-a\r\nHARD-b\r\n\x1b[6;1H`)
-            const cursor = await ctx.queryCursorPosition()
-            if (cursor?.row !== 6 || cursor.col !== 1) return todoResult("Cursor did not stay below the test line")
-            const seed = await grab("control", label + " wide seed", growCells)
-            const seedDigest = frameDigests(seed).cells
+            if (!(await resize(wideCols))) return todoResult("The original width could not be verified")
+            const { below, matched, ...seed } = await seedLine(label + " wide seed", growCells, growReflowed)
+            if (!below) return todoResult("Cursor did not stay below the test line")
             if (
-              seedDigest !== frameDigests(growReflowed).cells ||
-              seedDigest === frameDigests(growPreserved).cells ||
-              seedDigest === frameDigests(growClipped).cells
+              !matched ||
+              [growPreserved, growClipped].some((ref) => frameDigests(ref).cells === frameDigests(growReflowed).cells)
             ) {
-              return todoResult("The 80-column line did not match its unbroken reference")
+              return todoResult("The wide line did not match its unbroken reference")
             }
             const narrow = await readLayout(label + " shrink", narrowCols, shrinkRefs)
-            if (narrow?.outcome !== "reflowed") return todoResult("The same line did not show a stable, unique wrap")
+            if (!narrow || rewrapped(narrow.outcome) !== wraps) {
+              return todoResult(`The same line did not ${wraps ? "wrap" : "stay cut off"} again when narrowed`)
+            }
+            // A line that was cut off has nothing to rejoin, so this half starts from one the app wrapped itself.
+            const narrowSeed = wraps ? undefined : await seedLine(label + " narrow seed", shrinkCells, shrinkReflowed)
+            if (narrowSeed && !(narrowSeed.below && narrowSeed.matched)) {
+              return todoResult("The narrow line did not match its wrapped reference")
+            }
             const wide = await readLayout(label + " grow", wideCols, growRefs)
-            if (!wide || !["reflowed", "preserved"].includes(wide.outcome)) {
+            if (!wide || wide.outcome === "clipped") {
               return todoResult("The widened line did not give one stable joined or split picture")
             }
-            rounds.push({ n, cursor, seed: seed.ref, narrow, wide })
-            if (first && first !== wide.outcome) return todoResult("The two widenings of the same line disagreed")
-            first = wide.outcome
+            rounds.push({ n, ...seed, narrow, ...(narrowSeed && { narrowSeed: narrowSeed.seed }), wide })
+            const joins = rewrapped(wide.outcome)
+            if (!wraps && !joins) return todoResult("The same line did not rejoin again when widened")
+            if (first !== undefined && first !== joins) {
+              return todoResult("The two widenings of the same line disagreed")
+            }
+            first = joins
           }
-          verdict = first === "reflowed" ? "supported" : "unsupported"
-          pairedReason =
-            verdict === "supported"
+          verdict = wraps && first ? "supported" : "unsupported"
+          pairedReason = !wraps
+            ? "The line rejoined when widened but was cut off when narrowed in both trials. History was not measured."
+            : first
               ? "The same line wrapped when narrowed and rejoined when widened in both trials. History was not measured."
               : "The same line wrapped when narrowed and stayed broken when widened in both trials. History was not measured."
         }
