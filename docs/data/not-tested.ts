@@ -53,7 +53,8 @@ export const NOT_TESTED: Readonly<Record<string, string>> = {
   "extensions.osc10-fg-color": "whether the color is the right one; we check the form of the answer.",
   "extensions.osc104-reset-palette": "the form without a number.",
   "extensions.osc11-bg-color": "whether the color is the right one; we check the form of the answer.",
-  "extensions.osc12-cursor-color": "in an app, what the cursor looks like afterwards.",
+  "extensions.osc12-cursor-color":
+    "whether the color is the right one, what the cursor looks like and, where the first question is answered, whether a new color is taken.",
   "extensions.osc133-p": "<code>k=s</code> and <code>k=r</code>; we send <code>P</code> alone.",
   "extensions.osc1337-cellsize": "whether the numbers are right; we check the form of the answer.",
   "extensions.osc17-highlight-bg": "whether a new color is taken; the test for OSC 117 checks that.",
@@ -63,7 +64,8 @@ export const NOT_TESTED: Readonly<Record<string, string>> = {
   "extensions.osc30101-color-stack-pop": "colors other than the default text color.",
   "extensions.osc4-palette":
     "colors other than number 0 and, in an app, whether a new color is taken; the test for OSC 104 checks that.",
-  "extensions.osc5-special-color": "the styles other than bold.",
+  "extensions.osc5-special-color":
+    "the styles other than bold and, where the question is answered, whether a new color is taken or shown.",
   "extensions.osc5522-clipboard": "several formats at once.",
   "extensions.osc633-p": "properties other than <code>Cwd</code>.",
   "extensions.osc666-termprop": "the form ending in <code>ESC \\</code>, the one VTE takes; we end it with BEL.",

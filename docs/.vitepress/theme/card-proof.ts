@@ -186,13 +186,6 @@ const READ_STEPS: readonly ReadStep[] = [
       "a library answers the mode question before the command, after it and after switching it off; the second answer is " +
       "the one the card shows (@cpo/term 29 Dec, second reading by feature, #45888)",
   },
-  {
-    feature: "input.x10-mouse",
-    step: "ESC [ ?9 h",
-    why:
-      "it is the command under test; in the red app runs a click under ESC [ ?1000 h arrived just before, and none after it " +
-      "(@cpo/term 25 Dec, repairs-1225-4 H7, read on Alacritty, Kitty and WezTerm)",
-  },
 ]
 
 const readStepFor = (featureId: string, subject: string | undefined, model: CardModel): number[] => {
