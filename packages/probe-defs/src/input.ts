@@ -1373,7 +1373,7 @@ export function libraryAltScroll1007(ctx: LibProbeSource): ProbeCallbackResult {
   // and all three calls above before attributing that boundary to a reviewed library.
   if (quiet && trial.entered !== "M") {
     if (
-      ctx.backendName === "xtermjs" &&
+      ctx.backendName === "xterm" &&
       identity?.engineVersion === "6.0.0" &&
       auditedAdapterSources(identity, "xtermjsR0151")
     )

@@ -9,15 +9,17 @@ import { expect, test } from "vitest"
 import { altScroll1007 } from "./input.ts"
 import { ALL_PROBES } from "./index.ts"
 import { inertLibProbeSource } from "./testing/group-harness.ts"
-import type { TermProbeSource } from "./types.ts"
+import { ADAPTER_SOURCE_AUDITS } from "./helpers.ts"
+import type { HeadlessRuntimeIdentity, TermProbeSource } from "./types.ts"
 
-function libraryWheel(bytes: (string | null)[], switches = true) {
+function libraryWheel(bytes: (string | null)[], switches = true, xterm?: HeadlessRuntimeIdentity) {
   const base = inertLibProbeSource()
   const cells = [" ", " "]
   let screen = 0
   const result = ALL_PROBES.find((row) => row.id === "modes.alt-scroll-1007")!.lib!({
     ...base,
-    backendName: "wezterm",
+    backendName: xterm ? "xterm" : "wezterm",
+    ...(xterm && { runtimeIdentity: xterm }),
     capabilities: { ...base.capabilities, extensions: new Set(["mouse-encoding"]) },
     feed: (text) => {
       if (switches && text.includes("\x1b[?1049h")) screen = 1
@@ -36,8 +38,24 @@ function libraryWheel(bytes: (string | null)[], switches = true) {
   if (result.observation?.outcome === "supported" || result.observation?.outcome === "unsupported") {
     expect(result.assertions?.[0]?.action).toBe("alt-scroll-1007:4")
   }
-  return result.observation?.outcome
+  return result.observation?.outcome ?? result.tests?.[0]?.status
 }
+test("headless xterm leaves wheel fallback to the app only with a proven wheel, alternate screen and reviewed reader", () => {
+  const identity = {
+    kind: "js",
+    runtimeFormat: "js",
+    engineVersion: "6.0.0",
+    integrity: {
+      kind: "registry",
+      lockIntegrity: "sha512-5Yj1QINYCyzrZtf8OFIHi47iQtI+0qYFPHmouEfG8dHNxbZ9Tb9YGSuLcsEwj9Z+OL75GJqPyJbyoFer80a2Hw==",
+    },
+    adapterSources: Object.entries(ADAPTER_SOURCE_AUDITS.xtermjsR0151).map(([path, blobOid]) => ({ path, blobOid })),
+  } as HeadlessRuntimeIdentity
+  const quiet = () => ["\x1b[<64;5;3M", null, null, null]
+  expect(libraryWheel(quiet(), true, identity)).toBe("untestable")
+  expect(libraryWheel(quiet(), false, identity)).not.toBe("untestable")
+  expect(libraryWheel(quiet(), true, { ...identity, adapterSources: [] })).not.toBe("untestable")
+})
 test("a library must accept the wheel and switch screens before its arrow bytes count", () => {
   const control = "\x1b[<64;5;3M"
   const up = "\x1b[A".repeat(3)
