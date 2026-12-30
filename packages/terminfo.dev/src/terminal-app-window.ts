@@ -649,12 +649,11 @@ function run(argv) {
     if (Number(running.count) !== 1) return JSON.stringify({ status: "refused", reason: Number(running.count) + " running Terminal processes" });
     var list = attribute($.AXUIElementCreateApplication(Number(running.objectAtIndex(0).processIdentifier)), "AXWindows");
     if (list.error !== 0) return JSON.stringify({ status: "refused", reason: "AXWindows AXError " + list.error });
-    // The window's own title is the composite and is NOT unique: a fresh login shell and the run's own tab can carry
-    // the same text, so matching every window by title can name several windows (measured 2026-11-26: candidates 4,
-    // sheets 0 while the close sheet was on the owned window). Press on the title matches, fall back to the single
-    // window that actually has a sheet (the one this run just asked Terminal to close), and report what was seen.
-    var windows = ObjC.castRefToObject(list.value), candidates = 0, sheets = 0, pressed = 0, matchedBy = null;
-    var observed = [], withSheet = [];
+    // Terminate ends somebody's program, so it is pressed only when exactly one window with the owned window's title
+    // asks. A title is not unique, and the owned window's can differ here (measured 2026-11-26: candidates 4, sheets
+    // 0 while the sheet was on the owned window). Then nothing is pressed, the window stays, and the reply says so.
+    var windows = ObjC.castRefToObject(list.value), candidates = 0, sheets = 0, elsewhere = 0;
+    var observed = [], asking = [];
     function sheetButtons(win) {
       var children = attribute(win, "AXChildren");
       if (children.error !== 0) return null;
@@ -691,21 +690,19 @@ function run(argv) {
       if (title === name) {
         candidates += 1;
         sheets += found.sheets;
-        if (found.buttons.length > 0) { pressed += press(found); matchedBy = "title"; }
+        if (found.buttons.length > 0) asking.push(found);
       } else if (found.buttons.length > 0) {
-        withSheet.push(found);
+        elsewhere += 1;
       }
     }
-    if (pressed === 0 && withSheet.length === 1) {
-      pressed += press(withSheet[0]);
-      matchedBy = pressed > 0 ? "sheet" : null;
-    }
+    var pressed = asking.length === 1 ? press(asking[0]) : 0;
     return JSON.stringify({
-      status: pressed > 0 ? "pressed" : candidates === 0 && withSheet.length === 0 ? "no-window" : sheets === 0 && withSheet.length === 0 ? "no-sheet" : "no-terminate",
+      status: pressed > 0 ? "pressed" : candidates === 0 && elsewhere === 0 ? "no-window" : sheets === 0 && elsewhere === 0 ? "no-sheet" : "no-terminate",
       candidates: candidates,
       sheets: sheets,
       pressed: pressed,
-      matchedBy: matchedBy,
+      asking: asking.length,
+      elsewhere: elsewhere,
       windows: observed,
     });
   } catch (error) {
