@@ -707,7 +707,7 @@
     "url": "https://invisible-island.net/xterm/ctlseqs/ctlseqs.html#h3-Functions-using-CSI-_-ordered-by-the-final-character_s_",
     "tags": ["ecma-48"],
     "body": "CPL (Cursor Preceding Line) moves the cursor to the beginning of the line N rows up. The sequence is <code>CSI Ps F</code> (default Ps=1).",
-    "probe": "Position cursor at row 5, col 10, send <code>\\x1b[2F</code> (CPL 2), verify cursor is at row 3, column 0.",
+    "probe": "Position cursor at row 6, col 10, send <code>\\x1b[2F</code> (CPL 2), verify cursor is at row 4, column 1.",
     "baseline": "core",
     "sequence": "CSI Ps F"
   },
@@ -2145,7 +2145,7 @@
     "tags": ["xterm-extensions"],
     "baseline": "rich",
     "body": "<code>CSI 20 t</code> asks for the icon label, which OSC 1 sets. The answer is <code>OSC L label ST</code>. A program could read there what another one wrote, so a terminal can have a reason not to answer.",
-    "probe": "Send <code>\\x1b[20t</code>, verify the terminal sends an <code>OSC L</code> response. Headless emulators that don't store icon labels return <code>partial</code>. A device attributes answer with no reply before it is Unsupported.",
+    "probe": "Send <code>\\x1b[20t</code>, verify the terminal sends an <code>OSC L</code> response. A device attributes answer with no reply before it is Unsupported.",
     "sequence": "ESC [ 20 t"
   },
   "device.xtwinops-21": {
@@ -2156,7 +2156,7 @@
     "tags": ["xterm-extensions"],
     "baseline": "rich",
     "body": "<code>CSI 21 t</code> asks for the window title. The answer is <code>OSC l title ST</code>. A program could read there what another one wrote, so a terminal can have a reason not to answer.",
-    "probe": "Send <code>\\x1b[21t</code>, verify the terminal sends an <code>OSC l</code> response. Many real terminals refuse to report titles for security; headless emulators that don't store titles return <code>partial</code>. A device attributes answer with no reply before it is Unsupported.",
+    "probe": "Send <code>\\x1b[21t</code>, verify the terminal sends an <code>OSC l</code> response. Many real terminals refuse to report titles for security. A device attributes answer with no reply before it is Unsupported.",
     "sequence": "ESC [ 21 t"
   },
   "device.xtwinops-22": {
