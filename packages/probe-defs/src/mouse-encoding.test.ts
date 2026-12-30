@@ -72,6 +72,8 @@ async function app(
   sends: (act: "click" | "drag" | "wheel" | "a" | "KP_Add", modes: Set<string>, column: number) => string,
   more: Record<string, unknown> = {},
   evidence?: string,
+  /** Plain moves get through to the window, and it reports nothing. */
+  silentMoves = false,
 ) {
   const modes = new Set<string>()
   let [received, cols] = ["", 80]
@@ -100,7 +102,7 @@ async function app(
         received += sends(key, modes, 0)
       },
       injectMove: async () => {
-        throw new Error("macOS move refused")
+        if (!silentMoves) throw new Error("macOS move refused")
       },
       injectDrag: async () => {
         received += sends("drag", modes, 48)
@@ -143,14 +145,24 @@ test("a run that saw Warp report drags but no plain moves says so, and only then
   expect(note).toBe("With this mode the terminal reports a drag, but nothing when the pointer moves without a button.")
   expect(response).toContain("a drag between the two")
   await expect(app("modes.mouse-all", warp, { captureGeometry })).rejects.toThrow("macOS move refused")
-  // Without a drag reported under 1002 in the same row, the silence decides nothing.
+})
+
+// @failure A run without its own proof takes silence under mode 1003 for a No, although no movement ever showed.
+test("without the run's proof, silence under mode 1003 is a No only beside a drag reported under 1002", async () => {
+  const captureGeometry = {
+    geometry: { cellWidth: 8, cellHeight: 16, textWidth: 640, textHeight: 384 },
+  }
+  const moved = await app("modes.mouse-all", warp, { captureGeometry }, undefined, true)
+  expect(moved.outcome).toBe("unsupported")
   const still = await app(
     "modes.mouse-all",
     (act, modes, column) => (act === "drag" ? "" : warp(act, modes, column)),
     { captureGeometry },
-    "a drag between the two",
+    undefined,
+    true,
   )
   expect(still.outcome).toBeUndefined()
+  expect(still.response).toContain('"drag"')
 })
 
 test.each([

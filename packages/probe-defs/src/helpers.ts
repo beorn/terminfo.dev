@@ -3413,7 +3413,8 @@ async function scrollCadence(ctx: TermProbeSource, snapshot: DecrpmPs | null): P
   const samples: { label: string; ref: string; afterMs: number; y?: number }[] = []
   let afterSet: DecrpmPs | null | undefined
   let sawMotion = false
-  const evidence = () => JSON.stringify({ snapshot, afterSet, samples })
+  let focus: string | undefined
+  const evidence = () => JSON.stringify({ snapshot, afterSet, focus, samples })
   // Late or missing pictures cannot invalidate a permanent refusal. Even a single
   // intermediate position during a nine-line scroll, or a changed reply, contradicts it.
   const unresolved = (reason: string): ProbeCallbackResult => {
@@ -3523,8 +3524,9 @@ async function scrollCadence(ctx: TermProbeSource, snapshot: DecrpmPs | null): P
     }
     if (!smooth && motion.some(Boolean)) return unresolved("The pictures disagree about smooth scrolling")
     const claimed = !smooth && [snapshot, afterSet].some((ps) => ps === 1 || ps === 2 || ps === 3)
-    const unreached = claimed ? await keyMissesWindow(ctx) : undefined
-    if (unreached) return unresolved(`The text jumped, but the status answer names mode 4; ${unreached}`)
+    const unreached = smooth ? undefined : await keyMissesWindow(ctx)
+    if (!smooth) focus = unreached ?? "a key reached the window"
+    if (claimed && unreached) return unresolved(`The text jumped, but the status answer names mode 4; ${unreached}`)
     const note = smooth
       ? "Only with mode 4 on did all three scrolls show intermediate positions."
       : "The text jumped, with the mode on just as without it. All nine lines moved within 250 ms in all three pairs." +
