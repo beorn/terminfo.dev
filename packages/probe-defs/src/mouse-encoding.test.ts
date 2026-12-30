@@ -164,7 +164,13 @@ test.each([
   ["Terminal.app's SS3 l", "\x1bOl", false, "supported", undefined],
   ["a keypad that never changes", "+", false, "unsupported", undefined],
   ["a keypad that never changes, with 1035", "+", true, "unsupported", undefined],
-  ["Ghostty's, numeric while 1035 is on", "\x1bOk", true, "supported", "off by default (CSI ? 1035 l)"],
+  [
+    "Ghostty's, numeric while 1035 is on",
+    "\x1bOk",
+    true,
+    "unsupported",
+    expect.stringContaining("Off by default (CSI ? 1035 l)"),
+  ],
 ])("the application keypad with %s", async (_name, application, numLockRule, outcome, note) => {
   const read = await app("modes.application-keypad", (act, modes) => {
     if (numLockRule && !started.has(modes)) modes.add("1035")

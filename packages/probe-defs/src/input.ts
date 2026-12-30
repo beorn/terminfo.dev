@@ -35,7 +35,6 @@ import {
 import { DECIDED_ON } from "./deciding-calls.ts"
 import { hasAuditedOscInterfaceAbsence, unhandledOscReportResult } from "./extensions.ts"
 import { queryPixelGeometry, type PixelGeometry } from "./region-readback.ts"
-import { graphemeModeQualifier } from "./grapheme-mode-qualifier.ts"
 
 const inputDefinitions: ProbeDefinition[] = [
   {
@@ -113,6 +112,8 @@ const KEYPAD_ADD_CHANGED = /^\x1bO[kl]$/
 const KEYPAD_ADD_NUMERIC = "+"
 const KEYPAD_NUMLOCK_SET = "\x1b[?1035h"
 const KEYPAD_NUMLOCK_RESET = "\x1b[?1035l"
+const KEYPAD_OFF_BY_DEFAULT =
+  "Off by default (CSI ? 1035 l): the keypad sends + until a program also turns mode 1035 off, then application codes."
 const PIXEL_MOUSE_SET = "\x1b[?1016h"
 const PIXEL_MOUSE_RESET = "\x1b[?1016l"
 const URXVT_MOUSE_RESET = "\x1b[?1015l"
@@ -988,7 +989,8 @@ export async function applicationKeypad(ctx: TermProbeSource): Promise<ProbeCall
   if (numeric === KEYPAD_ADD_NUMERIC && changed(application)) {
     return interactionResult("application-keypad:KP_Add", expected, observed, decided)
   }
-  // Mode 1035 on means the keypad stays numeric whatever DECKPAM says, and Ghostty ships it on.
+  // Mode 1035 on means the keypad stays numeric whatever DECKPAM says, and Ghostty ships it on (1.4.0 modes.zig:394,
+  // key_encode.zig:654-660). The row says what the app does as delivered.
   if (
     numeric === KEYPAD_ADD_NUMERIC &&
     application === KEYPAD_ADD_NUMERIC &&
@@ -1005,8 +1007,8 @@ export async function applicationKeypad(ctx: TermProbeSource): Promise<ProbeCall
     }
     Object.assign(observed, { numLockRule: "set", withoutNumLockRule: again.report })
     if (changed(again.report)) {
-      const result = interactionResult("application-keypad:KP_Add", expected, observed, again.decided)
-      const note = graphemeModeQualifier.keypadNumLock
+      const result = unsupportedInteraction("application-keypad:KP_Add", expected, observed, decided)
+      const note = KEYPAD_OFF_BY_DEFAULT
       return { ...result, note, observation: { ...result.observation, note } }
     }
   }
