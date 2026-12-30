@@ -3057,56 +3057,6 @@
           "assertionIndex": 0
         }
       ]
-    },
-    {
-      "kind": "lib",
-      "id": "ghostty-native",
-      "os": "linux",
-      "featureId": "extensions.kitty-keyboard",
-      "graded": "supported",
-      "reason": "The library sends the key we used the same way without this command, so our test doesn’t show that the command changes anything. It gets tested again with another key",
-      "reopenedOn": "2026-12-30",
-      "ruling": "@cpo/term 2026-12-30, issue 34529; found by @dev/37 (8a0a3447)",
-      "evidence": "Ctrl+I gives CSI 105;5u with flags 1; the CSI u test of the same run gets it with no command at all",
-      "exit": {
-        "kind": "remeasured",
-        "suiteIds": ["905a22a9493d", "da972428b9e9"]
-      },
-      "witnesses": [
-        {
-          "runId": "ce3ef63f-3774-4d55-8f29-b9fb1a8abd66",
-          "assertionIndex": 0
-        },
-        {
-          "runId": "39b1886e-7b10-4459-b202-0320eb314980",
-          "assertionIndex": 0
-        }
-      ]
-    },
-    {
-      "kind": "lib",
-      "id": "ghostty-native",
-      "os": "linux",
-      "featureId": "extensions.kitty-keyboard.disambiguate",
-      "graded": "supported",
-      "reason": "The library sends the key we used the same way without this command, so our test doesn’t show that the command changes anything. It gets tested again with another key",
-      "reopenedOn": "2026-12-30",
-      "ruling": "@cpo/term 2026-12-30, issue 34529; found by @dev/37 (8a0a3447)",
-      "evidence": "Ctrl+I gives CSI 105;5u with flags 1; the CSI u test of the same run gets it with no command at all",
-      "exit": {
-        "kind": "remeasured",
-        "suiteIds": ["905a22a9493d", "da972428b9e9"]
-      },
-      "witnesses": [
-        {
-          "runId": "ce3ef63f-3774-4d55-8f29-b9fb1a8abd66",
-          "assertionIndex": 1
-        },
-        {
-          "runId": "39b1886e-7b10-4459-b202-0320eb314980",
-          "assertionIndex": 1
-        }
-      ]
     }
   ],
   "unmeasured": [

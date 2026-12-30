@@ -392,13 +392,13 @@ describe("loadReopenedCells", () => {
   // libvterm's two clipboard reads were answered by our own code.
   // tmux's 132 columns and iTerm2's OSC 5522 rested on "always off" alone.
   // 97 = 3 multiplexer + 94 remeasured.
-  it("the committed file holds the 3 remaining multiplexer rows and 95 remeasured rows, all current (#34674 retired six tmux rows whose exit was met)", async () => {
+  it("the committed file holds the 3 remaining multiplexer rows and 93 remeasured rows, all current (#34674 retired six tmux rows whose exit was met)", async () => {
     const content = join(import.meta.dirname, "..", "content")
     const { loadFeatures } = await import("@terminfo/catalog")
     const all = loadReopenedCells(content, loadFeatures(content))
     const byRun = (row: ReopenedCell) => row.witnesses.every(({ assertionIndex }) => assertionIndex === undefined)
     const [rows, unmeasured] = [all.filter((row) => !byRun(row)), all.filter(byRun)]
-    expect(rows).toHaveLength(98)
+    expect(rows).toHaveLength(96)
     // #34529 (2026-12-30): 223 Untestable results no test decided: notes from the programs' source, or a test that couldn't see the effect.
     expect(new Set(unmeasured.map((row) => `${row.graded}/${row.exit.kind}`))).toEqual(
       new Set(["untestable/remeasured"]),
@@ -523,8 +523,6 @@ describe("loadReopenedCells", () => {
       "mux/tmux/linux/modes.deccolm",
       "term/iterm2/macos/extensions.osc5522-clipboard",
       "term/conhost/windows/extensions.osc710-font-normal",
-      "lib/ghostty-native/linux/extensions.kitty-keyboard",
-      "lib/ghostty-native/linux/extensions.kitty-keyboard.disambiguate",
     ])
     const criterion = rows.filter((row) => row.exit.kind === "criterion-text")
     expect(criterion).toHaveLength(2)
@@ -630,8 +628,6 @@ describe("loadReopenedCells", () => {
       "tmux/modes.deccolm",
       "iterm2/extensions.osc5522-clipboard",
       "conhost/extensions.osc710-font-normal",
-      "ghostty-native/extensions.kitty-keyboard",
-      "ghostty-native/extensions.kitty-keyboard.disambiguate",
     ])
     for (const row of rows) {
       expect(publicReopenedReason(row), cellLabel(row)).not.toMatch(/@|\b[0-9a-f]{7,}\b|#\d|\b\d{5}\b/)
