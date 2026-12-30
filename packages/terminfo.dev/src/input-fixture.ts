@@ -161,6 +161,23 @@ async function applied(terminal: PointerTerminal): Promise<void> {
 }
 
 /**
+ * What arrives around one post. A refused post is thrown only after the read has ended: a read left open would end the
+ * whole run (run 52797559960).
+ */
+async function readAround(terminal: PointerTerminal, pattern: RegExp, post: () => Promise<void>): Promise<string> {
+  const refused: unknown[] = []
+  const { raw } = await terminal.readInjected(pattern, 2000, async () => {
+    try {
+      await post()
+    } catch (error) {
+      refused.push(error)
+    }
+  })
+  if (refused.length > 0) throw refused[0]
+  return raw
+}
+
+/**
  * Prove that this run's clicks arrive where they are aimed (#30723, @cto 3acd596a), in the window the tests use:
  * 1. with mouse reports on, a click at each of two points far apart comes back as a press and a release of button 0,
  *    in the cell that lies at that point, at most one off in each direction;
@@ -180,11 +197,9 @@ export async function provePointer(
       // Only silence is tried again; a report from a wrong place is final.
       for (let attempt = 1; attempt <= 3 && raw === ""; attempt++) {
         await applied(terminal)
-        raw = (
-          await terminal.readInjected(/^\x1b\[<0;\d+;\d+M\x1b\[<0;\d+;\d+m$/, 2000, () =>
-            input.injectClick(1, { x: target.x, y: target.y }),
-          )
-        ).raw
+        raw = await readAround(terminal, /^\x1b\[<0;\d+;\d+M\x1b\[<0;\d+;\d+m$/, () =>
+          input.injectClick(1, { x: target.x, y: target.y }),
+        )
       }
       const report = /^\x1b\[<0;(\d+);(\d+)M\x1b\[<0;\1;\2m$/.exec(raw)
       if (!report) {
@@ -195,12 +210,12 @@ export async function provePointer(
     }
     terminal.write("\x1b[?1006l\x1b[?1000l")
     await applied(terminal)
-    const quiet = await terminal.readInjected(/a$/, 2000, async () => {
+    const quiet = await readAround(terminal, /a$/, async () => {
       await input.injectClick(1, { x: DEFAULT_POINTER.x, y: DEFAULT_POINTER.y })
       await input.injectKey("a")
     })
-    if (quiet.raw !== "a") {
-      throw new Error(`with mouse reports off, a click and the key a came back as ${JSON.stringify(quiet.raw)}`)
+    if (quiet !== "a") {
+      throw new Error(`with mouse reports off, a click and the key a came back as ${JSON.stringify(quiet)}`)
     }
     return `${seen.join("; ")}; with mouse reports off, the same click and the key a brought the key alone`
   } finally {
@@ -224,7 +239,7 @@ export async function proveMove(
   try {
     terminal.write("\x1b[?1003h\x1b[?1006h")
     await applied(terminal)
-    const { raw } = await terminal.readInjected(/a$/, 2000, async () => {
+    const raw = await readAround(terminal, /a$/, async () => {
       await injectMove(target.x, target.y)
       await input.injectKey("a")
     })
@@ -254,7 +269,7 @@ export async function proveDrag(
   try {
     terminal.write("\x1b[?1003h\x1b[?1006h")
     await applied(terminal)
-    const { raw } = await terminal.readInjected(/\x1b\[<0;\d+;\d+m$/, 2000, () => injectDrag(1))
+    const raw = await readAround(terminal, /\x1b\[<0;\d+;\d+m$/, () => injectDrag(1))
     const report = /^(?:\x1b\[<35;\d+;\d+M)*\x1b\[<0;(\d+);(\d+)M(?:\x1b\[<32;\d+;\d+M)+\x1b\[<0;(\d+);(\d+)m$/.exec(
       raw,
     )
