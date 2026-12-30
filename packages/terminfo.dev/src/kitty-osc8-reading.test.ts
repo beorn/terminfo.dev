@@ -18,7 +18,7 @@ import { gradeAppSemanticState } from "../../probe-defs/src/app-semantic-state.t
  * (@cpo/term's look, /hh/var/@cpo/term/round2/kitty-osc8-look/): every line starts with an SGR reset, the end mark
  * comes back as ST, the id comes back unchanged, and the lines are LF-only.
  */
-function kittyScreen() {
+function kittyScreen(blanks = "") {
   type Piece = { text: string; link?: { id?: string; uri: string } }
   const rows: Piece[][] = [[], [], []]
   let row = 0
@@ -71,7 +71,8 @@ function kittyScreen() {
                 : `\x1b]8;${piece.link!.id === undefined ? "" : `id=${piece.link!.id}`};${piece.link!.uri}\x1b\\` +
                   `${piece.text}\x1b]8;;\x1b\\`,
             )
-            .join(""),
+            .join("") +
+          blanks,
       )
       .join("\n")
   return { write, plain, ansi }
@@ -100,7 +101,7 @@ vi.mock("node:child_process", () => ({
   },
 }))
 
-async function readKittyOsc8(drop: Drop = "none") {
+async function readKittyOsc8(drop: Drop = "none", blanks = "") {
   const directory = mkdtempSync(join(tmpdir(), "terminfo-kitty-osc8-"))
   const runId = "c".repeat(32)
   // The socket stands beside the artifacts directory, as the launch leaves it, not inside it.
@@ -109,7 +110,7 @@ async function readKittyOsc8(drop: Drop = "none") {
   const socketPath = join(directory, `kitty-${runId}.sock`)
   const server: Server = createServer()
   await new Promise<void>((resolve) => server.listen(socketPath, resolve))
-  const screen = kittyScreen()
+  const screen = kittyScreen(blanks)
   exportNow.plain = screen.plain
   exportNow.ansi = screen.ansi
   exportNow.drop = drop
@@ -146,6 +147,12 @@ test("reads the link its control and target both store as this row's state", asy
   expect(reading.unknown.before).toBe(reading.unknown.after)
   const graded = gradeAppSemanticState(reading)
   expect(graded.pass).toBe(true)
+  expect(graded.observation?.outcome).toBe("supported")
+})
+
+// @failure Zellij passes the link on, and the row stays open because its lines end in blanks (run f6a218a1).
+test("reads the link of a multiplexer that fills its lines with blanks", async () => {
+  const graded = gradeAppSemanticState(await readKittyOsc8("none", " ".repeat(36)))
   expect(graded.observation?.outcome).toBe("supported")
 })
 

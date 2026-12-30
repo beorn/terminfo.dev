@@ -3920,7 +3920,8 @@ export async function readAppSemanticState(
         const line = escaped.split("\n")[number - 1]
         const index = line?.lastIndexOf(marker) ?? -1
         if (line === undefined || index < 0) throw new Error(`Unreadable OSC8 row${number}`)
-        const value = line.slice(0, index) + line.slice(index + marker.length)
+        // Zellij fills the line with blanks up to the window's edge; they stand after the marker and say nothing.
+        const value = line.slice(0, index) + line.slice(index + marker.length).trimEnd()
         detail.phases.push({ number, feed, marker, line, escaped, value })
         return value
       }
