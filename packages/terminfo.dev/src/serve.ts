@@ -101,6 +101,7 @@ import { createLinuxInput } from "./linux-input.ts"
 import {
   buildDarwinInputHelper,
   createDarwinInput,
+  type DarwinInputOptions,
   DARWIN_INPUT_HELPER_ENV,
   DARWIN_INPUT_SIGNING_IDENTITY_ENV,
   ownedHostHelperPath,
@@ -1131,6 +1132,8 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
     let captureInstallationRefusal: string | undefined
     let input: InputFixture | undefined
     let disposeDarwinInputHelper: (() => void) | undefined
+    /** Set by a hosted Mac's key install; opens clicks once this run's text grid is measured (#30723). */
+    let proveClicks: Parameters<NonNullable<DarwinInputOptions["pointer"]>>[0] | undefined
     let darwinInputBuildEvidence: string | undefined
     let darwinInputGrantEvidence: string | undefined
     /**
@@ -1719,6 +1722,28 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
               ...(refusalRenewals.length > 0 && { renewals: refusalRenewals }),
             }
           }
+          const prove = proveClicks
+          if (prove && textOrigin) {
+            proveClicks = undefined
+            const { readInjected } = probeSource
+            if (!readInjected) throw new Error("a hosted Mac run has no reader for its own clicks")
+            const { cellWidth, cellHeight, textWidth, textHeight } = textOrigin.pixelGeometry
+            const fact = await prove(
+              {
+                write: (text) => probeSource.write(text),
+                queryCursorPosition: () => probeSource.queryCursorPosition(),
+                readInjected,
+              },
+              {
+                origin: textOrigin.origin,
+                cell: { width: cellWidth, height: cellHeight },
+                cols: Math.floor(textWidth / cellWidth),
+                rows: Math.floor(textHeight / cellHeight),
+              },
+            )
+            inputInstallFact = `${inputInstallFact ?? "installed"}; ${fact}`
+            process.stderr.write(`collector.inputInstall ${fact}\n`)
+          }
           return heldViewportReaderFor && { heldViewportReaderFor }
         }
       }
@@ -1882,6 +1907,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
           // The owner assertion names the run's own window and tab; a hosted capture names only its window.
           ...owned,
           ...(route === "ownedHost" ? { ownedHost: true } : { keysOnly: true }),
+          ...(route === "keysOnly" && kind === "darwinHosted" && { pointer: (prove) => (proveClicks = prove) }),
           log: (line) => process.stderr.write(`collector.input ${line}\n`),
           // Both self-test probes post a printable key and expect its echo; the pattern covers
           // exactly those two (z, then x by bare keycode), so unrelated traffic cannot satisfy it.

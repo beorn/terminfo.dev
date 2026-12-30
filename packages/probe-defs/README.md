@@ -246,6 +246,12 @@ open. With no answer nothing is pressed, and the result stays at PROBE TODO with
 the multiplexer itself has read the switch. Focus changes, window resizes and the viewport
 route get no question.
 
+On GitHub's rented Mac a run refuses every click, move and wheel until it has proved one. Once its text grid is
+measured, it clicks at two points far apart with mouse reports on, and each must come back as a press and a release
+in the cell it was aimed at, at most one cell off. Then, with mouse reports off, the same click and a key must bring
+the key alone. Without that proof the click tests stay PROBE TODO with the reason. A window lying over the run's own
+stops the run. Drags stay refused.
+
 A flags reply shows only that a terminal stored a Kitty keyboard setting. The six Kitty
 keyboard rows and `input.csi-u` therefore decide by a key. `keyUnderKittyFlags` presses a
 plain a as the control, pushes the row's flags, presses the one key in `KITTY_KEY_CHECKS`

@@ -943,6 +943,7 @@ case "mouse":
         }
         requireTopmost(point, pid, target, "move")
         postMouse(dragged ? .leftMouseDragged : .mouseMoved, at: point)
+        Thread.sleep(forTimeInterval: postSettleSeconds)
         out("posted=\(dragged ? "dragged" : "move") \(owned.proof) point=\(x),\(y)")
     case "press", "release", "click":
         guard arguments.count == 6 else {
@@ -980,6 +981,8 @@ case "mouse":
                 postMouse(.leftMouseUp, at: pointer)
             }
         }
+        // Every pointer post leaves through a helper that exits at once, like a key's. See postSettleSeconds.
+        Thread.sleep(forTimeInterval: postSettleSeconds)
         out("posted=\(operation) button=\(button) \(owned.proof) point=\(Int(pointer.x - owned.frame.minX))," +
             "\(Int(pointer.y - owned.frame.minY))")
     default:
