@@ -396,6 +396,19 @@ it("strips callback-only reply metadata from stored result and draft serializati
 })
 
 it.each([
+  ["wezterm", "termless-wezterm 0.1.0", true],
+  ["wezterm", "WezTerm 2026", false],
+  ["xterm", "termless-wezterm 0.1.0", false],
+] as const)("XTVERSION identifies an adapter-supplied name on %s (%s)", (backendName, text, supplied) => {
+  const read = deviceProbes.find((probe) => probe.id === "device.xtversion")!.lib!
+  const frame = "\x1bP>|" + text + "\x1b\\"
+  const result = read({ backendName, feedCapture: () => frame } as LibProbeSource)
+  expect(result.observation?.outcome).toBe("supported")
+  expect(result.assertions?.[0]?.observed).toBe(frame)
+  expect(result.observation?.note?.includes("Termless adapter") ?? false).toBe(supplied)
+})
+
+it.each([
   ["bold", "SGR", "supported"],
   ["fixed plain", "DECSTBM", "supported"],
   ["fixed bold", "DECSTBM", "supported"],

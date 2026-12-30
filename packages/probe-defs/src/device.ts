@@ -204,6 +204,16 @@ function deviceQuery(spec: DeviceReply): ProbeDefinition {
       const result = outcome
         ? deviceOutcomeResult(spec, outcome)
         : deviceReplyResult(spec, raw, responsePattern.exec(raw)?.[0] ?? null, "sentinel")
+      if (
+        spec.id === "device.xtversion" &&
+        ctx.backendName === "wezterm" &&
+        result.assertions?.[0]?.observed === "\x1bP>|termless-wezterm 0.1.0\x1b\\"
+      ) {
+        return describeDeviceReply(
+          result,
+          "WezTerm replies with the name and version supplied by the Termless adapter.",
+        )
+      }
       const zeroGeometry =
         (spec.id === "device.xtwinops-14" && /^\x1b\[4;0;0t(?:\x1b\[\?[0-9]+(?:;[0-9]+)*c)?$/.test(raw)) ||
         (spec.id === "device.xtwinops-16" && /^\x1b\[6;0;0t(?:\x1b\[\?[0-9]+(?:;[0-9]+)*c)?$/.test(raw))
@@ -718,7 +728,7 @@ function decrqssAfterRefusal(
   }
 }
 
-function namedSetting(result: ProbeCallbackResult, setting: string): ProbeCallbackResult {
+function describeDeviceReply(result: ProbeCallbackResult, setting: string): ProbeCallbackResult {
   if (result.observation?.outcome !== "supported") return result
   const note = [result.observation.note, setting].filter(Boolean).join("; ")
   return { ...result, note, observation: { ...result.observation, note } }
@@ -769,7 +779,7 @@ function decrqssFacilityProbe(): ProbeDefinition {
           )
         }
         if (deviceOutcomeResult(DECRQSS_SGR, plain).pass && matches(sgr, true) && matches(plain, false)) {
-          return namedSetting({ ...bold, response: earlier }, "SGR reported bold and its reset")
+          return describeDeviceReply({ ...bold, response: earlier }, "SGR reported bold and its reset")
         }
       }
       const style = refused ? "SGR refused" : "SGR did not track bold"
@@ -778,13 +788,14 @@ function decrqssFacilityProbe(): ProbeDefinition {
       if (!marginsRefused) {
         const margins = decrqssAfterRefusal(DECRQSS_DECSTBM, second, style, earlier)
         if (!margins.pass) return margins
-        if (replyFrame(second) === "\x1bP1$r3;6r\x1b\\") return namedSetting(margins, "DECSTBM reported rows 3 to 6")
+        if (replyFrame(second) === "\x1bP1$r3;6r\x1b\\")
+          return describeDeviceReply(margins, "DECSTBM reported rows 3 to 6")
       }
       const previous = style + (marginsRefused ? "; DECSTBM refused" : "; DECSTBM did not report rows 3 to 6")
       earlier += second.raw
       const third = query(DECRQSS_DECSCL.query, decsclPattern)
       if (!refusedFrame(DECRQSS_DECSCL, replyFrame(third))) {
-        return namedSetting(
+        return describeDeviceReply(
           decrqssAfterRefusal(DECRQSS_DECSCL, third, previous, earlier),
           "DECSCL reported the conformance level",
         )
@@ -809,7 +820,7 @@ function decrqssFacilityProbe(): ProbeDefinition {
           },
         }
       }
-      return namedSetting(cursor, "DECSCUSR reported the cursor style")
+      return describeDeviceReply(cursor, "DECSCUSR reported the cursor style")
     },
     async (ctx) => {
       const sgr = await ctx.queryWithSentinelOutcome(DECRQSS_SGR.query, sgrPattern)
