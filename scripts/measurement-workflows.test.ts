@@ -2612,6 +2612,17 @@ test.each([
   },
 )
 
+test("WezTerm's zip is checked and hashed, but not handed over with every run", () => {
+  const workflow = parse(readFileSync(join(root, ".github/workflows/windows-measurement.yml"), "utf8"))
+  const steps = workflow.jobs["measure-windows"].steps as { id?: string; run?: string }[]
+  const script = steps.map((step) => step.run ?? "").join("\n")
+  const version = /WEZTERM_VERSION="([^"]+)"/u.exec(script)?.[1]
+  const downloaded = /WEZTERM_ARCHIVE="([^"]+)"/u.exec(script)?.[1]?.replace("$WEZTERM_VERSION", version!)
+  const hashed = /WIN_SOURCE_ARTIFACT="\$\(cygpath -w "([^"]*WezTerm[^"]*)"\)"/u.exec(script)?.[1]
+  expect(downloaded).toMatch(/^\$RUNNER_TEMP\/[^/]+\.zip$/u)
+  expect(hashed).toBe(downloaded)
+})
+
 // #30723 (@cpo/term, runs L, M, N and O): the key helper is still the collector's -- it compiles it inside the run's
 // capture directory from the staged source, because a preset binary would skip the helper's pid and key-window proof --
 // but no Accessibility row is. Every one of those four runs recorded `collector.inputAppGrant databases=[]` (the

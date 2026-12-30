@@ -242,7 +242,8 @@ jobs:
             wezterm)
               WEZTERM_VERSION="20240203-110809-5046fc22"
               WEZTERM_DIR="$RUNNER_TEMP/wezterm"
-              WEZTERM_ARCHIVE="$RUNNER_TEMP/measurement-artifacts/WezTerm-windows-$WEZTERM_VERSION.zip"
+              # Beside the artifact folder, not in it: every run would hand over these 103 MB again.
+              WEZTERM_ARCHIVE="$RUNNER_TEMP/WezTerm-windows-$WEZTERM_VERSION.zip"
               WEZTERM_URL="https://github.com/wezterm/wezterm/releases/download/$WEZTERM_VERSION/WezTerm-windows-$WEZTERM_VERSION.zip"
               WEZTERM_EXPECTED_SHA256="57e5d03b585303d81e8b8e96d1230362852eb39aca92b3b29c7a42cfb82f9ac4"
               if [ -e "$WEZTERM_DIR" ]; then
@@ -332,7 +333,7 @@ jobs:
             wezterm)
               APP_DIR="$(cygpath -w "$RUNNER_TEMP/wezterm")"
               WIN_EXECUTABLE="$(cygpath -w "$RUNNER_TEMP/wezterm/wezterm-gui.exe")"
-              WIN_SOURCE_ARTIFACT="$(cygpath -w "$OUT/WezTerm-windows-20240203-110809-5046fc22.zip")"
+              WIN_SOURCE_ARTIFACT="$(cygpath -w "$RUNNER_TEMP/WezTerm-windows-20240203-110809-5046fc22.zip")"
               ;;
             conhost)
               APP_DIR='C:\Windows\System32'
