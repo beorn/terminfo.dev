@@ -364,9 +364,9 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     },
   },
   "modes.altscreen-1047": {
-    expected: "The second screen is empty",
+    expected: "The test text is gone from the second screen",
     yes: "The alternate screen was shown.",
-    no: "The second screen isn’t empty",
+    no: "The test text is still on the second screen",
   },
   "extensions.kitty-graphics.transmit": {
     expected: "The terminal answers that the image arrived",

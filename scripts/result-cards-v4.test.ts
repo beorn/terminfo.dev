@@ -706,7 +706,12 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
       ["1047", "", primary, "The original screen isn’t back"],
       ["47", "retention", retained, "The old text is missing from the second screen"],
       ["1047", "retention", retained, "The old text is missing from the second screen"],
-      ["1047", "clear-on-exit", "The second screen is empty", "The second screen isn’t empty"],
+      [
+        "1047",
+        "clear-on-exit",
+        "The test text is gone from the second screen",
+        "The test text is still on the second screen",
+      ],
     ] as const) {
       const captures = name ? { observed, part: { name, index: 1, of: 2 } } : { observed }
       const leave = "\x1b[?" + mode + "l"

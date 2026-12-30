@@ -519,8 +519,8 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     test: "extensions.kitty-graphics.transmit",
     check: /acknowledged rather than refused/,
     on: "no",
-    expected: "The library answers OK and gives the image an ID",
-    no: "The library answers with an error",
+    expected: "The library answers the question about images with OK",
+    no: "The library answers the question about images with an error",
   },
   {
     test: "extensions.osc0-icon-title",
@@ -820,8 +820,8 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
   {
     test: "modes.altscreen-1047",
     check: /swaps and clears|primary-marker-restored/,
-    expected: "The second screen is empty when we come back to it",
-    yes: "The second screen is empty when we come back to it",
+    expected: "The test text is gone when we come back to the second screen",
+    yes: "The test text is gone when we come back to the second screen",
     value: false,
   },
   {
@@ -829,7 +829,7 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     kind: "lib",
     when: /"(?:reentered|alternateAfterExit)":"[^"]*ALT-MARK/,
     on: "no",
-    expected: "The second screen is empty when we come back to it",
+    expected: "The test text is gone when we come back to the second screen",
     no: "The old text is still on the second screen when we come back",
     step: /^ESC \[ \?1047 h/,
   },

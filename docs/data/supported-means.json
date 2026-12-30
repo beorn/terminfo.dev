@@ -835,10 +835,10 @@
   },
   "modes.altscreen-1047": {
     "app": [
-      "The second screen is empty"
+      "The test text is gone from the second screen"
     ],
     "lib": [
-      "The second screen is empty when we come back to it"
+      "The test text is gone when we come back to the second screen"
     ]
   },
   "modes.altscreen-1048": {

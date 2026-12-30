@@ -169,6 +169,7 @@ const MADE_UP_SHAPE_WORDS = "Set a made-up shape, to compare"
 const UNSENT_ACTION: Readonly<Record<string, { after: RegExp; words: string }>> = {
   "extensions.reflow": { after: /./, words: "Change the window's width" },
   "input.kitty-click-events": { after: /click_events=1/, words: "Click inside the prompt" },
+  "reset.method": { after: /Hello World/, words: "Call reset()" },
 }
 
 /** The two window widths a run changed between, from the answers to its size questions. */
@@ -2637,8 +2638,8 @@ function alternateScreenWords(featureId: string, captures?: TraceCaptures) {
     case "clear-on-exit":
       return {
         command: /^ESC \[ \?1047 l$/,
-        expected: "The second screen is empty",
-        no: "The second screen isn’t empty",
+        expected: "The test text is gone from the second screen",
+        no: "The test text is still on the second screen",
       }
     case "":
     case undefined:

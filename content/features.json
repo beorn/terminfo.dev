@@ -1757,7 +1757,7 @@
     "slug": "variation-selector-16-emoji",
     "tags": ["unicode"],
     "group": "wide",
-    "body": "Some characters have a plain and an emoji form. U+FE0F after the character asks for the emoji.",
+    "body": "Some characters have a plain and an emoji form. U+FE0F after the character asks for the emoji, two columns wide. After a character that is already wide, such as 世, it adds no column.",
     "probe": "Write U+263A alone, which must take one column, then U+263A + U+FE0F, and verify the pair occupies 2 columns in emoji presentation. If the bare base is already 2 columns wide, the selector shows nothing and the result is not decided.",
     "baseline": "unicode",
     "url": "https://unicode.org/reports/tr51/#Presentation_Style"
