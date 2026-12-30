@@ -471,6 +471,13 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
     )
     expect(plainTab.received?.words).toBe("Ctrl+I sends the same code as Tab")
     expect(plainTab.verdict?.text).toBe("Ctrl+I sends the same code as Tab.")
+    const pressed = {
+      ...csiU(),
+      steps: [{ num: 1, code: "", codeMuted: "not recorded", words: "CSI u" }],
+    } as ReturnType<typeof csiU>
+    const own = csiUNamesItsCommand(pressed, "input.csi-u", JSON.stringify({ command: null, report: "\x1b[105;5u" }))
+    expect(own.steps).toEqual([{ num: 1, code: "", words: "Press Ctrl+I", result: "pass" }])
+    expect(own.received?.code).toBe("ESC [ 105;5 u")
     expect(csiUNamesItsCommand(csiU(), "input.csi-u", JSON.stringify({ command: "xterm's" })).received?.words).toBe(
       "Ctrl+I sends its own code after xterm’s commands",
     )
@@ -3389,7 +3396,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
         codeMuted: "not recorded",
         result: "fail",
         words: "DECRARA (reverse attrs in rectangle)",
-        note: "This older run didn’t record the exact bytes",
+        note: "This run didn’t record the exact bytes",
       },
     ])
   })

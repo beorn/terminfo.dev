@@ -5023,7 +5023,7 @@ function buildCardModelInner(input: BuildCardInput, partWords: ReturnType<typeof
                 code: "",
                 codeMuted: "not recorded",
                 words: testSubjectName(featureName),
-                note: "This older run didn’t record the exact bytes",
+                note: "This run didn’t record the exact bytes",
               },
             ]
     const rawLibSummary =
@@ -7194,6 +7194,19 @@ export function csiUNamesItsCommand(
     }
   }
   if (model.verdict?.tone !== "ok") return model
+  // A library's own encoder needs no command, so pressing the key is the whole test (#34529).
+  if (
+    seen.command === null &&
+    seen.report === "\x1b[105;5u" &&
+    model.steps.every((step) => step.codeMuted === "not recorded")
+  ) {
+    const { value: _stored, codeMuted: _muted, ...received } = model.received ?? { words: "Ctrl+I sends its own code" }
+    return {
+      ...model,
+      steps: [{ num: 1, code: "", words: "Press Ctrl+I", result: "pass" }],
+      received: { ...received, code: "ESC [ 105;5 u" },
+    }
+  }
   const by =
     seen.command === "Kitty's" ? "Kitty’s command" : seen.command === "xterm's" ? "xterm’s commands" : undefined
   if (by === undefined) return model
