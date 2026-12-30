@@ -1019,7 +1019,7 @@ function checkReopenedWitnesses(rows: readonly ReopenedCell[], runs: readonly Pr
       const run = byId.get(runId)
       if (!run) throw new Error(`Reopened cell ${cellLabel(row)} cites witness run ${runId}, which is not placed`)
       if (assertionIndex === undefined) {
-        const status = run.results.find((entry) => entry.featureId === row.featureId)?.status ?? "nothing"
+        const status = run.results?.find((entry) => entry.featureId === row.featureId)?.status ?? "nothing"
         if (status !== row.graded) {
           throw new Error(
             `Reopened cell ${cellLabel(row)} cites ${runId} for ${row.graded}, but that run says ${status}`,

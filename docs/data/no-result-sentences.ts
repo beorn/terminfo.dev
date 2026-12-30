@@ -22,6 +22,16 @@ export interface NoResultSentenceGroup {
 
 export const NO_RESULT_SENTENCE_TABLE: readonly NoResultSentenceGroup[] = [
   {
+    id: "answer-still-owed",
+    pattern: "still owed the answer to an earlier question",
+    text: "The terminal hadn't answered an earlier question yet, so we couldn't ask this one.",
+  },
+  {
+    id: "tab-letters",
+    pattern: "do not fit the two letters written",
+    text: "The cursor wasn't where our two letters should have put it.",
+  },
+  {
     id: "recognized-not-tested",
     pattern: "Recognized; effect not tested",
     text: "The terminal says it knows this, but we haven't tested what it does yet.",

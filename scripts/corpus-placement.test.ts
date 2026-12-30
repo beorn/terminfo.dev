@@ -88,6 +88,7 @@ async function fixture(runId = "fixture-run", { decided = false }: { decided?: b
   const content = join(dir, "content")
   mkdirSync(content)
   copyFileSync(join(import.meta.dirname, "../content/features.json"), join(content, "features.json"))
+  writeFileSync(join(content, "reopened-cells.json"), JSON.stringify({ rows: [], unmeasured: [] }))
   for (const name of ["probes-apps", "probes-libs", "probes-mux"]) mkdirSync(join(content, name))
   const currentManifest = { ...(await derivedSuiteManifest(probeSuiteSnapshot())), schemaVersion: 4 as const }
   const subject = {

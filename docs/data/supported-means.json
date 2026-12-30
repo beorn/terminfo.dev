@@ -982,7 +982,8 @@
   },
   "extensions.osc2-title": {
     "app": [
-      "The title is recorded"
+      "The title is recorded",
+      "The pane takes each title we send"
     ],
     "lib": [
       "The title is recorded"
@@ -1536,7 +1537,8 @@
   },
   "device.xtwinops-22": {
     "app": [
-      "Both saved titles come back, one in each round"
+      "Both saved titles come back, one in each round",
+      "Both saved pane titles come back, one in each round"
     ],
     "lib": [
       "The saved title is back"
@@ -1544,7 +1546,8 @@
   },
   "device.xtwinops-23": {
     "app": [
-      "Both saved titles come back, one in each round"
+      "Both saved titles come back, one in each round",
+      "Both saved pane titles come back, one in each round"
     ],
     "lib": [
       "The saved title is back"

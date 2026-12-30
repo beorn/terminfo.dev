@@ -157,6 +157,11 @@ describe("a row says under which condition it was measured", () => {
     const flag16 = "extensions.kitty-keyboard.report-text"
     expect(evenWithSettingNote("unsupported", setting, flag16)).toBe("even with enable_kitty_keyboard = true")
     expect(evenWithSettingNote("supported", setting, flag16)).toBeUndefined()
+    // cmux asks before a program may read the clipboard; a run that allowed it says so on a red row too (#34529).
+    const read = "extensions.osc52-read"
+    const allowed = { setting: "clipboard-read", value: "allow", default: "asks-first" as const, features: [read] }
+    expect(evenWithSettingNote("unsupported", allowed, read)).toBe("even with clipboard-read = allow")
+    expect(evenWithSettingNote("unsupported", allowed, "sgr.bold")).toBeUndefined()
     expect(evenWithSettingNote("unsupported", setting, "sgr.bold")).toBeUndefined()
     expect(evenWithSettingNote("unsupported", undefined, flag16)).toBeUndefined()
   })

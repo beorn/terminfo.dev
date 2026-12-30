@@ -301,6 +301,22 @@
  {
   "page": "vs-code",
   "program": "VS Code",
+  "feature": "extensions.kitty-graphics.transmit",
+  "setting": "terminal.integrated.enableImages = true",
+  "url": "https://raw.githubusercontent.com/microsoft/vscode/1.151.0/src/vs/workbench/contrib/terminal/common/terminalConfiguration.ts",
+  "versions": [
+   {
+    "version": "1.151.0",
+    "os": "macos"
+   }
+  ],
+  "readOn": "2026-12-30",
+  "quote": "Enables image support in the terminal, this will only work when {0} is enabled. Sixel and iTerm's inline image protocol are supported on Linux and macOS. The kitty graphics protocol is supported on all platforms.",
+  "appMust": "Images also need terminal.integrated.gpuAcceleration, which is \"auto\" by default."
+ },
+ {
+  "page": "vs-code",
+  "program": "VS Code",
   "feature": "extensions.sixel",
   "setting": "terminal.integrated.enableImages = true",
   "url": "https://raw.githubusercontent.com/microsoft/vscode/1.151.0/src/vs/workbench/contrib/terminal/common/terminalConfiguration.ts",
@@ -887,6 +903,21 @@
   "withSetting": "no result"
  },
  {
+  "page": "wezterm",
+  "program": "WezTerm",
+  "feature": "input.csi-u",
+  "setting": "enable_csi_u_key_encoding() = true",
+  "url": "https://docs.rs/tattoy-wezterm-term/0.1.0-fork.5/src/tattoy_wezterm_term/config.rs.html",
+  "versions": [
+   {
+    "version": "0.1.0-fork.5",
+    "os": "linux"
+   }
+  ],
+  "readOn": "2026-12-30",
+  "quote": "fn enable_csi_u_key_encoding(&self) -> bool { false }"
+ },
+ {
   "page": "ghostty-native",
   "program": "libghostty-vt",
   "feature": "device.xtwinops-21",
@@ -965,6 +996,21 @@
   "readOn": "2026-12-28",
   "quote": "read SIXEL canvas geometry (reports current window canvas or squared pixelLimit if canvas > pixel limit)",
   "appMust": "The add-on is made for the browser package @xterm/xterm; we tested @xterm/headless."
+ },
+ {
+  "page": "xtermjs",
+  "program": "xterm.js",
+  "feature": "modes.deccolm",
+  "setting": "windowOptions: { setWinLines: true }",
+  "url": "https://github.com/xtermjs/xterm.js/blob/6.0.0/typings/xterm-headless.d.ts",
+  "versions": [
+   {
+    "version": "6.0.0",
+    "os": "linux"
+   }
+  ],
+  "readOn": "2026-12-30",
+  "quote": "This settings is also used to enable / disable DECCOLM (earlier variant of DECSLPP)."
  },
  {
   "page": "tmux",
@@ -1150,6 +1196,21 @@
  {
   "page": "iterm2",
   "program": "iTerm2",
+  "feature": "scrollback.alt-screen",
+  "setting": "Settings > Profiles > Terminal > \"Save lines to scrollback in alternate screen mode\" = off",
+  "url": "https://iterm2.com/documentation-preferences-profiles-terminal.html",
+  "versions": [
+   {
+    "version": "3.7.10",
+    "os": "macos"
+   }
+  ],
+  "readOn": "2026-12-30",
+  "quote": "When in alternate screen mode, lines that scroll off the top of the screen will be saved to the scrollback buffer only if this option is enabled."
+ },
+ {
+  "page": "iterm2",
+  "program": "iTerm2",
   "feature": "modes.application-keypad",
   "setting": "Settings > Profiles > Keys > \"Allow Application Keypad Mode\" = on",
   "url": "https://iterm2.com/documentation-preferences-profiles-keys.html",
@@ -1177,5 +1238,95 @@
   "readOn": "2026-12-28",
   "quote": ".{ .name = \"ignore_keypad_with_numlock\", .value = 1035, .default = true },",
   "appMust": "It’s a mode, so the app sends it itself, together with ESC =."
+ },
+ {
+  "page": "gnu-screen",
+  "program": "GNU Screen",
+  "feature": "modes.alt-screen.enter",
+  "setting": "altscreen on (.screenrc)",
+  "url": "https://www.gnu.org/software/screen/manual/screen.html",
+  "versions": [
+   {
+    "version": "5.0.3",
+    "os": "linux"
+   }
+  ],
+  "readOn": "2026-12-30",
+  "quote": "If set to on, \"alternate screen\" support is enabled in virtual terminals, just like in xterm. Initial setting is ‘off’."
+ },
+ {
+  "page": "gnu-screen",
+  "program": "GNU Screen",
+  "feature": "modes.altscreen-47",
+  "setting": "altscreen on (.screenrc)",
+  "url": "https://www.gnu.org/software/screen/manual/screen.html",
+  "versions": [
+   {
+    "version": "5.0.3",
+    "os": "linux"
+   }
+  ],
+  "readOn": "2026-12-30",
+  "quote": "If set to on, \"alternate screen\" support is enabled in virtual terminals, just like in xterm. Initial setting is ‘off’."
+ },
+ {
+  "page": "gnu-screen",
+  "program": "GNU Screen",
+  "feature": "modes.altscreen-1047",
+  "setting": "altscreen on (.screenrc)",
+  "url": "https://www.gnu.org/software/screen/manual/screen.html",
+  "versions": [
+   {
+    "version": "5.0.3",
+    "os": "linux"
+   }
+  ],
+  "readOn": "2026-12-30",
+  "quote": "If set to on, \"alternate screen\" support is enabled in virtual terminals, just like in xterm. Initial setting is ‘off’."
+ },
+ {
+  "page": "gnu-screen",
+  "program": "GNU Screen",
+  "feature": "scrollback.alt-screen",
+  "setting": "altscreen on (.screenrc)",
+  "url": "https://www.gnu.org/software/screen/manual/screen.html",
+  "versions": [
+   {
+    "version": "5.0.3",
+    "os": "linux"
+   }
+  ],
+  "readOn": "2026-12-30",
+  "quote": "If set to on, \"alternate screen\" support is enabled in virtual terminals, just like in xterm. Initial setting is ‘off’."
+ },
+ {
+  "page": "gnu-screen",
+  "program": "GNU Screen",
+  "feature": "sgr.fg.truecolor",
+  "setting": "truecolor on (.screenrc)",
+  "url": "https://git.savannah.gnu.org/cgit/screen.git/tree/src/doc/screen.1?h=v.5.0.3",
+  "versions": [
+   {
+    "version": "5.0.3",
+    "os": "linux"
+   }
+  ],
+  "readOn": "2026-12-30",
+  "quote": "Enables truecolor support. Currently autodetection of truecolor support cannot be done reliably, as such it's left to user to enable. Default is off."
+ },
+ {
+  "page": "gnu-screen",
+  "program": "GNU Screen",
+  "feature": "sgr.bg.truecolor",
+  "setting": "truecolor on (.screenrc)",
+  "url": "https://git.savannah.gnu.org/cgit/screen.git/tree/src/doc/screen.1?h=v.5.0.3",
+  "versions": [
+   {
+    "version": "5.0.3",
+    "os": "linux"
+   }
+  ],
+  "readOn": "2026-12-30",
+  "quote": "Enables truecolor support. Currently autodetection of truecolor support cannot be done reliably, as such it's left to user to enable. Default is off."
  }
 ]

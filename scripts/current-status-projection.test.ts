@@ -279,6 +279,7 @@ it("loads per-probe declarations once per production result cache target", async
   try {
     for (const name of ["probes-apps", "probes-libs", "probes-mux", "suites"]) mkdirSync(join(content, name))
     writeFileSync(join(content, "archived-exclusions.json"), JSON.stringify({ archivedExclusions: [] }))
+    writeFileSync(join(content, "reopened-cells.json"), JSON.stringify({ rows: [], unmeasured: [] }))
     writeFileSync(
       join(content, "features.json"),
       JSON.stringify(

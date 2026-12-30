@@ -20,6 +20,7 @@ import {
 import { contextLine } from "./context-label"
 import {
   evenWithSettingNote,
+  animationEffectsNote,
   hiddenScrollbarNote,
   secondProfileSentence,
   testedWithSentence,
@@ -289,7 +290,8 @@ const testedWith = computed(() =>
     : (testedWithSentence(effectiveStatus.value, currentResult.value?.supplement) ??
       settingThatWasOn.value ??
       conditionNote.value ??
-      hiddenScrollbarNote(sourceRun.value?.subject.config, sourceFeatureId.value ?? props.featureId)),
+      hiddenScrollbarNote(sourceRun.value?.subject.config, sourceFeatureId.value ?? props.featureId) ??
+      animationEffectsNote(sourceRun.value?.subject, props.featureId, effectiveStatus.value)),
 )
 
 // #45070 (@cto d54497f6): a cell carried over a typed host refusal names the older measurement and the refusal.

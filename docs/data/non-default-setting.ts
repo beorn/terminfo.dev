@@ -30,6 +30,27 @@ export function hiddenScrollbarNote(config: string | null | undefined, featureId
 }
 
 /**
+ * Windows' classic console keeps blinking text still while Windows' animation effects are off, as they were on the
+ * machine that measured it. Those runs switched them on before the console opened (#34529). Each run stores what it
+ * found, so a version is named here only after its runs were read.
+ */
+const ANIMATION_EFFECTS_SWITCHED_ON: readonly string[] = ["10.0.26100.34029"]
+
+export function animationEffectsNote(
+  subject: { readonly kind?: string | null; readonly id?: string | null; readonly version?: string | null } | undefined,
+  featureId: string,
+  status: string | undefined,
+): string | undefined {
+  return featureId === "sgr.blink" &&
+    status === "supported" &&
+    subject?.kind === "term" &&
+    subject.id === "conhost" &&
+    ANIMATION_EFFECTS_SWITCHED_ON.includes(subject.version ?? "")
+    ? "Measured with Windows’ animation effects on. With them off, the text doesn’t blink."
+    : undefined
+}
+
+/**
  * A red row measured with the setting switched on: "even with enable_kitty_keyboard = true". WezTerm's keyboard flags 8
  * and 16 stood plain red beside flags 1, 2 and 4, which name the setting, as if ours had been off (#45888). "Even with"
  * keeps it from sounding as if the setting helped.
@@ -39,7 +60,8 @@ export function evenWithSettingNote(
   setting: Parameters<typeof nonDefaultSettingQualifier>[0],
   featureId: string,
 ): string | undefined {
-  if (status !== "unsupported" || setting?.default !== "off" || !setting.features.includes(featureId)) return undefined
+  // Off or asking first, the setting was on: a red row that didn't say so would read as the app as delivered (#34529).
+  if (status !== "unsupported" || !setting?.features.includes(featureId)) return undefined
   return `even with ${setting.setting} = ${setting.value}`
 }
 

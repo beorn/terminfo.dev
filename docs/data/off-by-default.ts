@@ -4,8 +4,8 @@
  * program ships with, so the card says what the documentation says and never promises that switching it on works.
  *
  * The list is @cpo/term's checked read of each program's documentation (round2/settings/checked.json), kept here because
- * the card that says it is built from it. Only an entry whose quote was read on the measured version's own page is on
- * the page — Screen's three were not, so Screen's card says nothing yet.
+ * the card that says it is built from it. Only an entry whose quote was read in the measured version's own
+ * documentation is in it.
  */
 import { nonDefaultSettingQualifier, secondProfileNote } from "./non-default-setting.ts"
 import entries from "./off-by-default.json"

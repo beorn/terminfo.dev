@@ -7942,9 +7942,14 @@ const KITTY_KEY_ARRIVED: Readonly<Record<string, string>> = {
 }
 
 export function kittyKeyArrived(model: CardModel, featureId: string): CardModel {
-  const said = KITTY_KEY_ARRIVED[featureId]
+  const code = model.received?.code ?? ""
+  // Since Dec 30 flag 1 is shown with Escape; older runs pressed Ctrl+I (#34529).
+  const said =
+    /^ESC \[ 27(?:;1)? u/.test(code) && /keyboard(?:\.disambiguate)?$/.test(featureId)
+      ? "Escape arrives as its own code, not as a single byte"
+      : KITTY_KEY_ARRIVED[featureId]
   if (!said || model.verdict?.tone !== "ok" || !model.expected || !model.received) return model
-  if (!/^ESC \[ \d[\d:;]* u/.test(model.received.code ?? "")) return model
+  if (!/^ESC \[ \d[\d:;]* u/.test(code)) return model
   return {
     ...model,
     expected: { ...model.expected, words: said },

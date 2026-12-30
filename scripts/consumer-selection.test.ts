@@ -202,6 +202,7 @@ describe("consumer selection", () => {
     symlinkSync(join(source, "docs"), join(root, "docs"), "dir")
     symlinkSync(join(source, "node_modules"), join(root, "node_modules"), "dir")
     for (const dir of ["probes-apps", "probes-mux", "probes-libs"]) mkdirSync(join(root, "content", dir))
+    writeFileSync(join(root, "content", "reopened-cells.json"), JSON.stringify({ rows: [], unmeasured: [] }))
     writeCatalog(join(root, "content"))
     writeFileSync(join(root, "content", "features.json"), featureCatalog("sgr.bold"))
     writeSuite(join(root, "content"), "deadbeefcafe")

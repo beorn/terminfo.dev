@@ -389,14 +389,16 @@ describe("loadReopenedCells", () => {
   // Eleven rows are new the same day (#34529): Nos that rested only on "I don’t know this mode", and WezTerm’s old
   // Yes for the cursor past the edge, which only asked for the position.
   // Five more: smooth scrolling was a Yes only because the mode can be switched on and off.
-  // 93 = 2 multiplexer + 91 remeasured.
-  it("the committed file holds the 2 remaining multiplexer rows and 91 remeasured rows, all current (#34674 retired six tmux rows whose exit was met)", async () => {
+  // libvterm's two clipboard reads were answered by our own code.
+  // tmux's 132 columns and iTerm2's OSC 5522 rested on "always off" alone.
+  // 97 = 3 multiplexer + 94 remeasured.
+  it("the committed file holds the 3 remaining multiplexer rows and 94 remeasured rows, all current (#34674 retired six tmux rows whose exit was met)", async () => {
     const content = join(import.meta.dirname, "..", "content")
     const { loadFeatures } = await import("@terminfo/catalog")
     const all = loadReopenedCells(content, loadFeatures(content))
     const byRun = (row: ReopenedCell) => row.witnesses.every(({ assertionIndex }) => assertionIndex === undefined)
     const [rows, unmeasured] = [all.filter((row) => !byRun(row)), all.filter(byRun)]
-    expect(rows).toHaveLength(93)
+    expect(rows).toHaveLength(97)
     // #34529 (2026-12-30): 223 Untestable results no test decided: notes from the programs' source, or a test that couldn't see the effect.
     expect(new Set(unmeasured.map((row) => `${row.graded}/${row.exit.kind}`))).toEqual(
       new Set(["untestable/remeasured"]),
@@ -494,14 +496,12 @@ describe("loadReopenedCells", () => {
       "term/terminal-app/macos/cursor.reverse-wrap",
       "lib/kitty/linux/extensions.osc52-read",
       "lib/kitty/linux/extensions.osc52-clipboard",
-      "lib/ghostty-native/linux/input.kitty-click-events",
       "lib/xtermjs/linux/device.decrqss",
       "lib/wezterm/linux/reset.method",
       "term/com.microsoft.VSCode/macos/device.decrqss",
       "term/cursor/macos/device.decrqss",
       "term/wezterm/linux/extensions.reflow",
       "term/warp/macos/input.xtest-wheel",
-      "term/cmux/macos/modes.application-keypad",
       "mux/tmux/linux/modes.decsclm",
       "term/alacritty/linux/modes.decsclm",
       "term/alacritty/linux/modes.reverse-video",
@@ -518,6 +518,12 @@ describe("loadReopenedCells", () => {
       "term/ghostty/linux/modes.decsclm",
       "term/ghostty/macos/modes.decsclm",
       "term/xterm/linux/modes.decsclm",
+      "lib/libvterm/linux/extensions.osc52-read",
+      "lib/libvterm/linux/extensions.osc52-clipboard",
+      "mux/tmux/linux/modes.deccolm",
+      "term/iterm2/macos/extensions.osc5522-clipboard",
+      "term/conhost/windows/extensions.osc710-font-normal",
+      "term/iterm2/macos/erase.screen.scrollback",
     ])
     const criterion = rows.filter((row) => row.exit.kind === "criterion-text")
     expect(criterion).toHaveLength(2)
@@ -596,14 +602,12 @@ describe("loadReopenedCells", () => {
       "terminal-app/cursor.reverse-wrap",
       "kitty/extensions.osc52-read",
       "kitty/extensions.osc52-clipboard",
-      "ghostty-native/input.kitty-click-events",
       "xtermjs/device.decrqss",
       "wezterm/reset.method",
       "com.microsoft.VSCode/device.decrqss",
       "cursor/device.decrqss",
       "wezterm/extensions.reflow",
       "warp/input.xtest-wheel",
-      "cmux/modes.application-keypad",
       "tmux/modes.decsclm",
       "alacritty/modes.decsclm",
       "alacritty/modes.reverse-video",
@@ -620,6 +624,12 @@ describe("loadReopenedCells", () => {
       "ghostty/modes.decsclm",
       "ghostty/modes.decsclm",
       "xterm/modes.decsclm",
+      "libvterm/extensions.osc52-read",
+      "libvterm/extensions.osc52-clipboard",
+      "tmux/modes.deccolm",
+      "iterm2/extensions.osc5522-clipboard",
+      "conhost/extensions.osc710-font-normal",
+      "iterm2/erase.screen.scrollback",
     ])
     for (const row of rows) {
       expect(publicReopenedReason(row), cellLabel(row)).not.toMatch(/@|\b[0-9a-f]{7,}\b|#\d|\b\d{5}\b/)
