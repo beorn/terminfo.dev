@@ -509,6 +509,17 @@ const ADAPTER_SOURCE_SUCCESSORS: readonly AdapterUpdates[] = [
   { xtermjsR0151: { "packages/xtermjs/src/backend.ts": "c2207b6d8c15aceb3355fc5e7e732e394aaee878" } },
   // xterm.js reports its public alternate buffer length alongside the active row count.
   { xtermjsR0151: { "packages/xtermjs/src/backend.ts": "7e93aabda440843df0bce7175733f6d9c60b4e2f" } },
+  // Termless 60310992: xterm.js reads an underline's form and color in the cell's own row, with history in front too.
+  // libvterm, as shipped, hands a clipboard question to the app. The OSC readers of both are unchanged.
+  {
+    xtermjsR0151: { "packages/xtermjs/src/backend.ts": "ed0935673561f96d69f9b48cea17ad86cf840dcb" },
+    libvtermClipboardWrites: {
+      "packages/libvterm/src/backend.ts": "220820a3d396ec91bc14e44e1ca41d506421cab5",
+      "packages/libvterm/src/wasm-bindings.ts": "2581bb4a6896a1e798bc9b54083ac950f0d10db5",
+      "packages/libvterm/wasm/libvterm.js": "9040de781f32756bf07d0fef4df88991a09ced56",
+      "src/terminal/key-mapping.ts": "3e7191aaab30aae1781526628f7be09b96a59ab1",
+    },
+  },
 ]
 
 export function auditedAdapterSources(
@@ -537,7 +548,7 @@ export function auditedLibvtermR1Sources(identity: LibProbeSource["runtimeIdenti
 }
 
 /**
- * The audited kitty 0.49.2 library: the engine version, the upstream commit the run read from the loaded binary
+ * The audited kitty library, 0.49.2 or 0.51.1: the engine version, the upstream commit the run read from the loaded binary
  * (KITTY_VCS_REV), and an audited adapter cohort. kitty-official is upstream's prebuilt archive with only
  * interpreter and runpath fixups, so its binary bytes move with every derivation edit while the engine does not;
  * the binary sha stays in the record and decides nothing (@cto bef7054c, the vt100-rust shape of 90d6183a).
@@ -554,8 +565,7 @@ export function auditedKittyIdentity(identity: LibProbeSource["runtimeIdentity"]
   }
   if (
     identity.engineVersion === "0.51.1" &&
-    identity.provenance.sourceCommit === "1dadc7931b7ccfa1b05d2fbe044e1c094e766862" &&
-    identity.loadedBinary.sha256 === "8fc6912dda2982021a4ab0281b4404dbd51534e546b0bab00cb4c0d2f3b1501a"
+    identity.provenance.sourceCommit === "1dadc7931b7ccfa1b05d2fbe044e1c094e766862"
   ) {
     return (
       auditedAdapterSources(identity, "kitty0511") ||
