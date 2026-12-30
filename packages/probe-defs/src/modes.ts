@@ -2044,7 +2044,6 @@ async function decsscls(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
 
 async function applicationCursorApp(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
   const decrpm = await queryDecrpm(ctx, 1)
-  if (decrpm === 4) return decrpmResult(decrpm, 1)
   const { input, readInput } = ctx
   if (!input || !readInput) {
     return noEffectRoute(decrpm, 1, "application cursor effect needs owned key injection and input readback")
@@ -2111,14 +2110,13 @@ async function applicationCursorApp(ctx: TermProbeSource): Promise<ProbeCallback
 
 async function autoWrapApp(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
   const decrpm = await queryDecrpm(ctx, 7)
-  if (decrpm === 4) return decrpmResult(decrpm, 7)
   return controlledWrapEffect(ctx, decrpm)
 }
 
 // Package-internal reuse by text.wrap; deliberately absent from the public barrel.
 export async function controlledWrapEffect(
   ctx: TermProbeSource,
-  decrpm: Exclude<DecrpmPs, 4> | null,
+  decrpm: DecrpmPs | null,
 ): Promise<ProbeCallbackResult> {
   const { cols, rows } = ctx
   if (!validSize(cols, 2) || !validSize(rows, 2)) {
@@ -2215,7 +2213,6 @@ export function deccolmSizeTrial(
 
 async function deccolmApp(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
   const decrpm = await queryDecrpm(ctx, 3)
-  if (decrpm === 4) return decrpmResult(decrpm, 3)
   const prefix = decrpmEffectNote(decrpm, 3)
   const size = async () => {
     const reply = await ctx.queryWithSentinel("\x1b[18t", deccolmSizeReply)
@@ -2446,7 +2443,6 @@ const modeDefinitions: ProbeDefinition[] = [
     ),
     term: async (ctx) => {
       const decrpm = await queryDecrpm(ctx, 1049)
-      if (decrpm === 4) return decrpmResult(decrpm, 1049)
       if (!ctx.capture && !ctx.cells) {
         return noEffectRoute(decrpm, 1049, "alternate-screen effect needs owned marker readback")
       }
@@ -2546,7 +2542,6 @@ const modeDefinitions: ProbeDefinition[] = [
     ),
     term: async (ctx) => {
       const decrpm = await queryDecrpm(ctx, 2004)
-      if (decrpm === 4) return decrpmResult(decrpm, 2004)
       if (!ctx.input || !ctx.readInput || !ctx.withClipboardFixture) {
         return noEffectRoute(
           decrpm,
@@ -2626,7 +2621,6 @@ const modeDefinitions: ProbeDefinition[] = [
       headlessDecrpmArm(1000, "mouseTracking", { stateReadback: true }),
       async (ctx) => {
         const decrpm = await queryDecrpm(ctx, 1000)
-        if (decrpm === 4) return decrpmResult(decrpm, 1000)
         if (!ctx.input || !ctx.readInput) {
           return noEffectRoute(decrpm, 1000, "mouse tracking effect needs owned click injection and input readback")
         }
@@ -2844,7 +2838,6 @@ const modeDefinitions: ProbeDefinition[] = [
       headlessDecrpmArm(1006, "sgrMouse", { stateReadback: true }),
       async (ctx) => {
         const decrpm = await queryDecrpm(ctx, 1006)
-        if (decrpm === 4) return decrpmResult(decrpm, 1006)
         if (!ctx.input || !ctx.readInput) {
           return noEffectRoute(decrpm, 1006, "SGR mouse effect needs owned click injection and input readback")
         }
@@ -2866,7 +2859,6 @@ const modeDefinitions: ProbeDefinition[] = [
       headlessDecrpmArm(1003, "mouseTracking", { stateReadback: true }),
       async (ctx) => {
         const decrpm = await queryDecrpm(ctx, 1003)
-        if (decrpm === 4) return decrpmResult(decrpm, 1003)
         if (!ctx.input || !ctx.readInput || !ctx.input.injectMove) {
           return noEffectRoute(decrpm, 1003, "all-motion effect needs owned buttonless movement and input readback")
         }

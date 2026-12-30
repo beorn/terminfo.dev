@@ -4031,7 +4031,8 @@ export function recognizedNotTestedResult(detail: string, state: object): NotTes
 
 /**
  * A context with no route to a mode's effect (#38772). When the terminal said it knows the mode (Ps 1, 2 or 3),
- * the cell is a recognized PROBE TODO, never Supported; otherwise it stays the open probe it was.
+ * the cell is a recognized PROBE TODO, never Supported; otherwise it stays the open probe it was. "Always off" (Ps 4)
+ * decides nothing here either: iTerm2 3.7.10 says it of a mode it can do (#45888, @cto b265a4eb).
  */
 export function noEffectRoute(
   ps: DecrpmPs | null,
@@ -4043,6 +4044,11 @@ export function noEffectRoute(
     const reading =
       query === "DECRPM" ? decrpmEffectNote(ps, modeNum) : `${query} mode ${modeNum} returned ${decrpmReading(ps)}`
     return recognizedNotTestedResult(`${reading}, and ${missing}`, { decrpm: decrpmReading(ps) })
+  }
+  if (ps === 4) {
+    return notTestedResult(`The terminal says mode ${modeNum} is always off, and nothing tried it: ${missing}`, {
+      decrpm: ps,
+    })
   }
   return methodUnavailable(`${decrpmEffectNote(ps, modeNum)}; ${missing}`)
 }
