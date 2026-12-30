@@ -32,6 +32,7 @@ import { evidenceRuntimeIdentity } from "./runtime-identity.ts"
 import { raiseRefusedCapture } from "./refused-capture.ts"
 import { CALIBRATION_SOLID_PAINT } from "./calibrated-capture-geometry.ts"
 import { DECIDED_ON, decidedOn } from "./deciding-calls.ts"
+import { graphemeModeQualifier } from "./grapheme-mode-qualifier.ts"
 import { sourceNow } from "./source-clock.ts"
 
 /** Translate a screen row into the absolute buffer retained by the library source. */
@@ -1503,7 +1504,11 @@ export function decrpmStatus(ps: string | undefined): "set" | "reset" | "unknown
 export const GRAPHEME_MODE_NUMBER = 2027
 export const GRAPHEME_MODE_ON = "\x1b[?2027h"
 export const GRAPHEME_MODE_OFF = "\x1b[?2027l"
-export { graphemeModeQualifier } from "./grapheme-mode-qualifier.ts"
+export { graphemeModeQualifier }
+
+/** An app's miss stands only when the try with the mode on missed too. */
+const GRAPHEME_MODE_TRY_UNREAD =
+  "The emoji doesn't join as delivered. The app knows mode 2027, but the try with it on could not be read."
 
 /** One attempt: a reading, or the reason the sample could not be measured at all. */
 export type GraphemeAttempt<T> = { readonly reading: T } | { readonly unmeasured: string }
@@ -1599,6 +1604,39 @@ export function measureUnderGraphemeMode<T>(
         decrpm,
         why: "the sample still did not join with mode 2027 on",
       }
+}
+
+/**
+ * The same rule on the app arm: `measure` runs as the app is delivered, and only a miss asks for mode 2027. Known and
+ * off, it is turned on for the whole measurement once more, controls included, and off again. Any other answer, or none,
+ * leaves the miss as it stands. (WezTerm answers 3, so its own Unicode switch inside a measurement never runs under this.)
+ */
+export function triedUnderGraphemeMode(
+  measure: (ctx: TermProbeSource) => Promise<ProbeCallbackResult>,
+): (ctx: TermProbeSource) => Promise<ProbeCallbackResult> {
+  return async (ctx) => {
+    const delivered = await measure(ctx)
+    if (delivered.observation?.outcome !== "unsupported") return delivered
+    if ((await queryDecrpm(ctx, GRAPHEME_MODE_NUMBER)) !== 2) return delivered
+    ctx.write(GRAPHEME_MODE_ON)
+    let withMode: ProbeCallbackResult
+    try {
+      withMode = await measure(ctx)
+    } finally {
+      ctx.write(GRAPHEME_MODE_OFF)
+    }
+    const readings = { default: delivered.response, withMode: withMode.response }
+    if (withMode.observation?.outcome === "unsupported") return delivered
+    if (withMode.observation === undefined || withMode.observation.outcome !== "supported")
+      return notTestedResult(GRAPHEME_MODE_TRY_UNREAD, readings)
+    const note = graphemeModeQualifier.text
+    return {
+      ...withMode,
+      note,
+      response: JSON.stringify(readings),
+      observation: { ...withMode.observation, note },
+    }
+  }
 }
 
 /**

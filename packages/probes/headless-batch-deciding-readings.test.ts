@@ -227,6 +227,19 @@ test.each<Row>([
   expect(await asLibrary(id, await LIBRARIES[library]())).toMatchObject({ calls })
 })
 
+// Ghostty's library ships mode 2027 off: every first width misses, so only the try with the mode on can say Yes.
+test("an app that joins an emoji once mode 2027 is on: the second width decides", async () => {
+  const run = async (id: string) => await asApp(id, await resolveGhostty())
+  expect(await run("unicode.grapheme-cursor")).toEqual({ answer: "supported", calls: [FAMILY, WIDTH, 0] })
+  for (const id of ["text.wide.emoji-zwj", "text.wide.emoji-vs16"]) {
+    const [result] = await Promise.all([
+      feature(id).term!(libraryAsApp(await resolveGhostty())),
+      vi.runAllTimersAsync(),
+    ])
+    expect(result.observation, id).toMatchObject({ outcome: "supported", note: "off by default (CSI ? 2027 h)" })
+  }
+})
+
 // The other answer of a feature above names the same calls. Each terminal here is xterm.js with one command changed.
 const xterm = (...change: [from: string | RegExp, to?: string | ((library: TerminalBackend) => void)]) =>
   hearing(createXtermBackend(), ...change)

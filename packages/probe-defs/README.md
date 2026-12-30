@@ -257,6 +257,13 @@ inconclusive observation stays unmeasured.
 A reason that goes by the library's name alone names no version: the run carries the measured one, and the next
 version's card would repeat the old number ([`library-text-versions.test.ts`](src/library-text-versions.test.ts)).
 
+The emoji width tests (`text.wide.emoji-vs16`, `text.wide.emoji-zwj`, `unicode.grapheme-cursor`) measure a subject as it
+ships. Only a miss asks for mode 2027, and only a subject that knows the mode and has it off is measured once more with
+it on. A sample that joins then is Supported with the note `off by default (CSI ? 2027 h)`; a second try that can't be
+read decides nothing. [`measureUnderGraphemeMode`](src/helpers.ts) does this for libraries,
+[`triedUnderGraphemeMode`](src/helpers.ts) for apps. The flag test does it only in a library: in an app, one result
+would hold the pictures of both tries.
+
 A reason prepared for one App version in
 [`app-semantic-state.ts`](../terminfo.dev/src/app-semantic-state.ts) decides only when its entry
 names a review: the date and the exact build examined. Without one, a test that ends with no
