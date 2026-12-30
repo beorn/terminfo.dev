@@ -310,6 +310,7 @@ describe("clicks on a hosted Mac open only after this run proved one (#30723)", 
 
 describe("window size and window switching on a hosted Mac (#34529, @cto 1fefd874)", () => {
   const folder = mkdtempSync(join(tmpdir(), "darwin-helper-"))
+  const announced: { width: number; height: number }[] = []
   afterEach(() => rmSync(join(folder, "calls"), { force: true }))
 
   /** A stand-in for the built helper: `resize` and `away` are the shell lines given, every other call answers. */
@@ -336,6 +337,7 @@ describe("window size and window switching on a hosted Mac (#34529, @cto 1fefd87
       readAccess: async () => "accessibility=true post=true listen=true",
       selfTest: async () => "z",
       pointer: () => {},
+      resized: (size) => announced.push(size),
     })
   }
   const calls = () => readFileSync(join(folder, "calls"), "utf8")
@@ -351,6 +353,10 @@ describe("window size and window switching on a hosted Mac (#34529, @cto 1fefd87
     const old = await input.resizeWindow!(1400, 600)
     expect(old).toEqual({ width: 560, height: 425 })
     await input.resizeWindow!(old.width, old.height)
+    expect(announced).toEqual([
+      { width: 1397, height: 595 },
+      { width: 560, height: 425 },
+    ])
     expect(calls()).toContain("resize 4242 77 1400 600\nresize 4242 77 560 425\n")
   })
 
