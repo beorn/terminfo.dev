@@ -1165,6 +1165,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
     const sentinelFallbackRows = new Set<string>()
     /** The window the Darwin capture install selected; keys-only viewport input targets exactly it (34313). */
     let darwinCaptureWindowId: number | undefined
+    let darwinCaptureResize: Awaited<ReturnType<typeof createDarwinCapture>>["ownResize"] | undefined
     /** The subject owner's viewport route, never the public input fixture: only the history rows read it (34313). */
     let viewportScroll: ViewportScroll | undefined
     const installPixelCapture = (
@@ -1911,6 +1912,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
           ...owned,
           ...(route === "ownedHost" ? { ownedHost: true } : { keysOnly: true }),
           ...(route === "keysOnly" && kind === "darwinHosted" && { pointer: (prove) => (proveClicks = prove) }),
+          ...(route === "keysOnly" && kind === "darwinHosted" && { resized: (size) => darwinCaptureResize?.(size) }),
           log: (line) => process.stderr.write(`collector.input ${line}\n`),
           // Both self-test probes post a printable key and expect its echo; the pattern covers
           // exactly those two (z, then x by bare keycode), so unrelated traffic cannot satisfy it.
@@ -2024,6 +2026,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
       // #30723 rev 2 (@cto 914b7e68): keys-only input also targets the window the capture install selected, so the
       // id is kept for a hosted run with no viewport route; the pixel route still declares it only when qualified.
       darwinCaptureWindowId = darwinCapture.installCensus.window.id
+      darwinCaptureResize = darwinCapture.ownResize
       if (nativeAppRead) nativeAppCapture = async (checkpoint) => (await darwinCapture.captureRaw(checkpoint)).result
       installPixelCapture(
         darwinCapture,
