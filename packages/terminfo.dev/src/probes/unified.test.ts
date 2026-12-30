@@ -55,6 +55,7 @@ import { raiseRefusedCapture } from "../../../probe-defs/src/refused-capture.ts"
 import { DECIDED_ON } from "../../../probe-defs/src/deciding-calls.ts"
 import { parseRun, parseSuiteManifest, decodeCollectorDraft } from "@terminfo/run-parser"
 import * as terminalOwnership from "../owned-terminal.ts"
+import * as windowsFonts from "../windows-fonts.ts"
 import { verifyTerminalIdentity } from "../identity-guard.ts"
 import { ANSWER_STILL_OWED, measureUtf8Decoding, withTTYOperation, writeTTY } from "../tty.ts"
 import {
@@ -102,6 +103,33 @@ vi.mock("node:fs", async (importOriginal) => {
 })
 
 const linuxGeometrySource = "stty size on a /proc/self/fd reopen of the verified output device" as const
+
+// @failure The font test on Windows never hears whether the font is installed, or the run doesn't say what was found.
+it.each([
+  ["windows", true],
+  ["linux", undefined],
+] as const)("asks for installed fonts for an app on %s: %s", async (os, expected) => {
+  const id = "device.term-features"
+  verifiedBatchFixture()
+  const definition = ALL_PROBES.find((probe) => probe.id === id)!
+  const original = definition.term
+  const reading = { installed: true, basis: "listed" }
+  const read = vi.spyOn(windowsFonts, "readInstalledFont").mockReturnValue(reading)
+  let heard: boolean | undefined
+  try {
+    definition.term = async (ctx) => {
+      heard = await ctx.installedFont?.("Courier New")
+      return notTestedResult("only the font was asked for", {})
+    }
+    const batch = await runProbeBatch({ ids: [id], subject: { kind: "term", id: "conhost", os } })
+    expect(heard).toBe(expected)
+    const stored = batch.rawReplies["collector.installedFont"]
+    expect(stored && JSON.parse(stored)).toEqual(expected && { family: "Courier New", ...reading })
+  } finally {
+    definition.term = original
+    read.mockRestore()
+  }
+})
 
 it("leaves unobserved flag drawing open on the owned App path", async () => {
   const id = "text.wide.emoji-flags"
