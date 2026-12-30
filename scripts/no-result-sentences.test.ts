@@ -125,7 +125,7 @@ describe("#45920 A2: a blank cell's sentence comes from its reason's group, neve
       "Open: our xterm.js adapter leaves windowOptions.setWinLines off, so mode 3 cannot resize its grid; the probe-only adapter option needs its own change under #45557":
         "The library changes its width only when the app allows it, and our test didn't.",
       "Open: text written to the alternate screen was gone after leaving and re-entering it with mode 47, so we cannot tell whether leaving 1047 cleared it.":
-        "The second screen was already empty when we came back with mode 47, so we can't tell whether leaving with mode 1047 clears it.",
+        "The test text was already gone from the second screen when we came back with mode 47, so we can't tell whether leaving with mode 1047 clears it.",
     }
     for (const [reason, words] of Object.entries(open)) expect(card(reason)).toBe(`Tested on Dec 23, 2026. ${words}`)
   })

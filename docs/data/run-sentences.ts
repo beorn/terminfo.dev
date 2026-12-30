@@ -847,7 +847,7 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     on: "no",
     expected: "{who} knows mode 2031 or answers whether it’s light or dark",
     expectedCode: null,
-    expectedNote: "Either answer passes",
+    expectedNote: "Unsupported only when both are missing",
     no: "{who} doesn’t know mode 2031 and doesn’t answer whether it’s light or dark",
   },
   {

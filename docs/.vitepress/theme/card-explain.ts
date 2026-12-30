@@ -118,6 +118,9 @@ const ITERM2_NAMES: readonly (readonly [string, string])[] = [
   ["ReportCellSize", "Ask for the cell size"],
   ["File=", "Send a small test image"],
   ["SetUserVar=", "Set a user variable"],
+  ["UnicodeVersion=push", "Save the Unicode version for widths"],
+  ["UnicodeVersion=pop", "Restore the Unicode version for widths"],
+  ["UnicodeVersion=14", "Use the widths of Unicode 14"],
 ]
 const GRAPHICS_ACTIONS: Readonly<Record<string, string>> = {
   q: "Ask whether the terminal takes images",
@@ -2297,7 +2300,7 @@ function untestableCauseExplanation(
     case "prereq-alt-screen-capture":
       // #45920 (@cpo/term 09:27Z): the pictures were good — the terminal had already emptied the second screen, so the
       // reason names the terminal's own retention (probe-defs modes.ts: DECSET47 keeps no alternate content), not ours.
-      return "The second screen was already empty when we came back with mode 47, so we can’t tell whether leaving with mode 1047 clears it."
+      return "The test text was already gone from the second screen when we came back with mode 47, so we can’t tell whether leaving with mode 1047 clears it."
     case "lib-prereq-setup-unhandled":
       return "The library doesn’t handle a command this test needs first."
     case "lib-no-child-env":
@@ -9624,13 +9627,20 @@ function theWidthIsReadAtTheSample(model: CardModel, featureId: string | undefin
       /(\[ 1;)(\d+)( R)$/,
       (_, a: string, n: string, b: string) => a + String(Number(n) - 1) + b,
     ),
-    value: side.value?.replace(`row 1, column ${after}`, `row 1, column ${column}`),
   })
+  // Some terminals give the wide form only after the program has asked for it, so the result says so.
+  const asks = steps.slice(0, late).findLast((step) => /UnicodeVersion=/.test(step.code ?? ""))
+  const condition = /UnicodeVersion=14/.test(asks?.code ?? "") ? " after UnicodeVersion=14" : ""
+  const seen = back(received)
   const { result, underTest, words, ...rest } = steps[late]!
   return {
     ...model,
     expected: expected && back(expected),
-    received: back(received),
+    received: {
+      ...seen,
+      codeNote: `Cursor in row 1, column ${column}${condition}`,
+      ...(seen.cursor ? { cursor: { row: 1, column: Number(column) } } : {}),
+    },
     steps: steps.map((step, index) =>
       index === late - 2
         ? { ...step, words, result, ...(underTest ? { underTest } : {}) }

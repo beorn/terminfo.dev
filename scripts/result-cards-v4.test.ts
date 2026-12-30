@@ -1764,8 +1764,8 @@ describe("card-explain #38757 — true send order, named SGR replies, context qu
     expect(card.steps).toEqual([{ num: 1, code: "ESC [ 5 m", result: "fail", words: "Turn on blink" }])
     expect(card.replyFamily).toBeUndefined()
     expect(card.expected).toEqual({ words: "The text blinks" })
-    expect(card.received).toEqual(expect.objectContaining({ words: "The text doesn’t blink" }))
-    expect(card.verdict).toEqual({ tone: "no", text: "The text doesn’t blink." })
+    expect(card.received).toEqual(expect.objectContaining({ words: "The text doesn’t blink while we watch" }))
+    expect(card.verdict).toEqual({ tone: "no", text: "The text doesn’t blink while we watch." })
     expect(validateMeasuredCard(card, "ghostty-blink", { featureId: "sgr.blink" })).toEqual([])
   })
 
@@ -3381,7 +3381,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
       const { card, cell } = cardFor(run, "modes.altscreen-1047")
       expect(cell.untestableCause, run).toBe("prereq-alt-screen-capture")
       expect(card.closing, run).toContain(
-        "The second screen was already empty when we came back with mode 47, so we can’t tell whether leaving with mode 1047 clears it.",
+        "The test text was already gone from the second screen when we came back with mode 47, so we can’t tell whether leaving with mode 1047 clears it.",
       )
       expect(card.closing, run).not.toContain("Our screenshots missed")
     }

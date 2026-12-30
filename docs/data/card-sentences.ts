@@ -788,9 +788,18 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
     },
   },
   "unicode.wrap-boundary": {
-    expected: "The wide character moves to the next row",
-    yes: "The character wrapped.",
-    no: "The wide character doesn’t move to the next row",
+    sides: {
+      app: {
+        expected: "After the wide character, the cursor is in the next row",
+        yes: "The character wrapped.",
+        no: "After the wide character, the cursor is still in the same row",
+      },
+      lib: {
+        expected: "The wide character moves to the next row",
+        yes: "The character wrapped.",
+        no: "The wide character doesn’t move to the next row",
+      },
+    },
   },
   "cursor.ansi-restore": {
     expected: "The cursor is in row 4, column 6",
@@ -1312,7 +1321,7 @@ export const SENTENCE_ROWS: Readonly<Record<string, TestSentenceEntry>> = {
   },
   "sgr.blink": {
     sides: {
-      app: { expected: "The text blinks", yes: "The text blinked." },
+      app: { expected: "The text blinks", yes: "The text blinked.", no: "The text doesn’t blink while we watch" },
       lib: {
         expected: "The library marks the text as blinking",
         yes: "The cell was marked as blinking.",

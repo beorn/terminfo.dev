@@ -269,7 +269,7 @@ export const NO_RESULT_SENTENCE_TABLE: readonly NoResultSentenceGroup[] = [
   {
     id: "second-screen-gone",
     pattern: "was gone after leaving and re-entering it with mode 47",
-    text: "The second screen was already empty when we came back with mode 47, so we can't tell whether leaving with mode 1047 clears it.",
+    text: "The test text was already gone from the second screen when we came back with mode 47, so we can't tell whether leaving with mode 1047 clears it.",
   },
   {
     id: "held-picture",

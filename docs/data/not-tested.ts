@@ -67,6 +67,7 @@ export const NOT_TESTED: Readonly<Record<string, string>> = {
   "extensions.osc5522-clipboard": "several formats at once.",
   "extensions.osc633-p": "properties other than <code>Cwd</code>.",
   "extensions.osc666-termprop": "the form ending in <code>ESC \\</code>, the one VTE takes; we end it with BEL.",
+  "extensions.osc702-version": "whether the version is right; we check the form of the answer.",
   "extensions.osc701-locale": "setting them.",
   "extensions.osc720-scroll-up": "OSC 721, and clearing with 0.",
   "extensions.osc776-cell-size": "whether the numbers are right; we check the form of the answer.",

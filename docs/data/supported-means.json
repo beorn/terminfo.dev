@@ -1247,7 +1247,7 @@
   },
   "unicode.wrap-boundary": {
     "app": [
-      "The wide character moves to the next row"
+      "After the wide character, the cursor is in the next row"
     ],
     "lib": [
       "The wide character moves to the next row"
