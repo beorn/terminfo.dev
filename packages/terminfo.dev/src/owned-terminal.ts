@@ -3031,10 +3031,19 @@ export async function createOwnedTerminal(options: {
             clipboard &&
             muxAttachmentProof?.platform === "linux" &&
             muxAttachmentProof.mux === "zellij" &&
-            ITERM_PROMPT_FEATURES.has(featureId)
+            (ITERM_PROMPT_FEATURES.has(featureId) || featureId === "extensions.osc7-cwd")
           ) {
             await owner.readGeometry()
-            return readZellijPaneMarks(muxAttachmentProof, clipboard, featureId, write)
+            return readZellijPaneMarks(
+              muxAttachmentProof,
+              clipboard,
+              featureId,
+              write,
+              gatedPrivateWrite(async () => {
+                if (!verifiedTerminalOwners.has(owner)) throw new Error("Zellij ownership is no longer live")
+                await clipboard.assertOwned()
+              }, out),
+            )
           }
           // 34905: cmux 0.65.2 on macOS reads cwd through its owned control-socket workspace.current current_directory.
           if (binding.platform === "darwin" && ownedAppId === "cmux") {
