@@ -273,6 +273,7 @@ describe("iTerm2 3.7.10 asks before a program may read the clipboard", () => {
   it.each(
     ids.flatMap((id) => [
       { id, answer: "no answer", status: "untestable" },
+      { id, answer: "half a reply", status: "probe-todo" },
       { id, answer: "another text", status: "probe-todo" },
       { id, answer: "the clipboard's text", status: "supported" },
     ]),
@@ -280,18 +281,20 @@ describe("iTerm2 3.7.10 asks before a program may read the clipboard", () => {
     verifiedBatchFixture()
     const probe = ALL_PROBES.find((candidate) => candidate.id === id)!
     const original = { term: probe.term, termWrites: probe.termWrites, termNeedsDisposable: probe.termNeedsDisposable }
-    // The three ends of the read as extensions.ts writes them; run 52852495780 ended with the first, picture included.
+    // The ends of the read as extensions.ts writes them; run 52852495780 ended with the first, picture included.
     const open = (reason: string, observation: Pick<Observation, "reason" | "assertionType">): ProbeCallbackResult => ({
       pass: false,
       note: reason,
       tests: [{ id: "criterion", status: "probe-todo", reason }],
       observation: { outcome: "inconclusive", note: reason, ...observation },
     })
+    const silence = open("OSC 52 c query timed out without a DA1 fence", {
+      reason: "no-response",
+      assertionType: "screenshot",
+    })
     const ends: Record<string, ProbeCallbackResult> = {
-      "no answer": open("OSC 52 c query timed out without a DA1 fence", {
-        reason: "no-response",
-        assertionType: "screenshot",
-      }),
+      "no answer": { ...silence, response: "" },
+      "half a reply": { ...silence, response: "\x1b]52;c;dGVz" },
       "another text": open("OSC 52 reply carried a value other than the independently written nonce", {
         reason: "insufficient-evidence",
         assertionType: "query_reply",

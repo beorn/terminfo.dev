@@ -516,8 +516,10 @@ function claimsMeasurement(result: ProbeCallbackResult): boolean {
 
 /** The wait ended with no reply at all. A picture taken then shows why; it measures nothing. */
 function endedWithoutAnswer(result: ProbeCallbackResult): boolean {
-  const { observation, assertions } = result
-  return observation?.outcome === "inconclusive" && observation.reason === "no-response" && !assertions?.length
+  const { observation, assertions, response } = result
+  const silent = observation?.outcome === "inconclusive" && observation.reason === "no-response"
+  // A reply that had only begun when the time ran out ends as "no-response" too, with its bytes in `response`.
+  return silent && !response && !assertions?.length
 }
 
 /** A refused claim keeps its own observation detail and assertion contents in the error text, never as a claim. */

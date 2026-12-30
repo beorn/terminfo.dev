@@ -1075,8 +1075,9 @@ export const declarations: readonly AppSemanticCapability[] = [
   // (picture 061b5f44ef14: "Share clipboard contents with app in terminal?"); the read got no answer.
   // Source at tag v3.7.10: sources/Pasting/PasteboardReporter.swift:32-39 picks never, always or ask. "Always" is
   // SecureUserDefaults.allowPaste (sources/Settings/SecureUserDefaults.swift:92), a file that counts only when root owns
-  // it (:622-626), so a run's settings can only choose "never" (PasteboardReporter.swift:20). Ruled out: pressing the
-  // button, and writing that file as root. OSC 52 write needs no permission and keeps its own result.
+  // it (:622-626); iTerm2 writes it "with administrator privileges" (:697-701), which asks for the password. So a run's
+  // settings can only choose "never" (PasteboardReporter.swift:20). Ruled out: pressing the button, and writing that
+  // file as root. OSC 52 write needs no permission and keeps its own result.
   ...["extensions.osc52-read", "extensions.osc52-clipboard"].map((featureId) => ({
     kind: "term" as const,
     id: "iterm2",
