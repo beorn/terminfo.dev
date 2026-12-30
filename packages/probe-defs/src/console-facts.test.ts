@@ -6,7 +6,13 @@
  * @testonly none
  */
 import { describe, expect, test } from "vitest"
-import { gradeParserTrace, NOT_HANDLED, ONE_WINDOW_TITLE, withConsoleFacts } from "./console-facts.ts"
+import {
+  BACKGROUND_NOT_CALIBRATED,
+  gradeParserTrace,
+  NOT_HANDLED,
+  ONE_WINDOW_TITLE,
+  withConsoleFacts,
+} from "./console-facts.ts"
 import { notTestedResult, parserStateResult } from "./helpers.ts"
 import { ALL_PROBES } from "./index.ts"
 import type { ParserTraceReading, ProbeCallbackResult, ProbeDefinition, TermProbeSource } from "./types.ts"
@@ -46,8 +52,11 @@ test.each(openReadings)("stays open when %s", (_name, reading, reason) => {
 })
 
 describe("beside the row's own test", () => {
-  const run = (own: ProbeCallbackResult, reading: ParserTraceReading = good) => {
-    const row = { id: "extensions.osc133-a", term: async () => own } as unknown as ProbeDefinition
+  const run = (own: ProbeCallbackResult | Error, reading: ParserTraceReading = good) => {
+    const row = {
+      id: "extensions.osc133-a",
+      term: own instanceof Error ? () => Promise.reject(own) : async () => own,
+    } as unknown as ProbeDefinition
     const readParserTrace = async (commands: readonly string[]) => {
       expect(commands).toEqual(["133;A"])
       return reading
@@ -62,13 +71,12 @@ describe("beside the row's own test", () => {
     expect(await run(own, { unavailable: "x" })).toBe(own)
   })
 
-  test("a picture that could not be read leaves the row to the trace, and stays when the trace can't decide", async () => {
-    const unread = {
-      ...own,
-      observation: { outcome: "error", reason: "capture-failed" },
-    } as unknown as ProbeCallbackResult
+  test("a picture with another background leaves the row to the trace, and every other error stands", async () => {
+    const unread = new Error(`modal background (18,52,86) ${BACKGROUND_NOT_CALIBRATED} (12,12,12)`)
     expect(outcome(await run(unread))).toBe("unsupported")
-    expect(await run(unread, { ...good, commands: [{ body: "133;A" }] })).toBe(unread)
+    await expect(run(unread, { ...good, commands: [{ body: "133;A" }] })).rejects.toBe(unread)
+    const other = new Error("the window is gone")
+    await expect(run(other)).rejects.toBe(other)
   })
 
   test("a seen effect keeps the row open against a FAIL, and stands against anything else", async () => {

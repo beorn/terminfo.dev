@@ -130,29 +130,43 @@ async function oneTitleResult(
     : notTestedResult(`Open: the window title was not put back: ${JSON.stringify(seen)}`, seen)
 }
 
+/** Ends the collector's message when a picture's background isn't the calibrated one, as after OSC 11 in a console. */
+export const BACKGROUND_NOT_CALIBRATED = "differs from calibrated background anchor"
+
 /** An App's own test comes first. The trace then decides a row it left open, and never one whose effect was seen. */
 export function withConsoleFacts(definition: ProbeDefinition): ProbeDefinition {
   const { id, term } = definition
   const selector = id === "extensions.osc0-icon-title" ? 0 : id === "extensions.osc1-icon" ? 1 : undefined
   if (!term || (selector === undefined && !Object.hasOwn(TRACED_COMMANDS, id))) return definition
+  const ownResult = async (ctx: TermProbeSource) =>
+    selector !== undefined && ctx.oneWindowTitle !== undefined && ctx.readTitle
+      ? oneTitleResult(ctx, ctx.readTitle, selector)
+      : term(ctx)
   return {
     ...definition,
     term: async (ctx) => {
-      const own =
-        selector !== undefined && ctx.oneWindowTitle !== undefined && ctx.readTitle
-          ? await oneTitleResult(ctx, ctx.readTitle, selector)
-          : await term(ctx)
       const commands = TRACED_COMMANDS[id]
-      if (!ctx.readParserTrace || !commands) return own
-      const supported = own.pass === true || own.observation?.outcome === "supported"
-      // A picture this run could not read ("error") says nothing either way; the trace has controls of its own.
-      const unread = own.observation?.outcome === "error"
-      if (reportsDecidedOutcome(own) && !supported && !unread) return own
-      const reading = await ctx.readParserTrace(commands)
-      const traced = decidedOn({ read: reading }, gradeParserTrace(reading))
-      if (traced.observation?.outcome !== "unsupported") {
-        return supported || unread || "unavailable" in reading ? own : traced
+      const { readParserTrace } = ctx
+      if (!readParserTrace || !commands) return ownResult(ctx)
+      const trace = async () => {
+        const reading = await readParserTrace(commands)
+        const traced = decidedOn({ read: reading }, gradeParserTrace(reading))
+        return { reading, traced, notHandled: traced.observation?.outcome === "unsupported" }
       }
+      let own: ProbeCallbackResult
+      try {
+        own = await ownResult(ctx)
+      } catch (error) {
+        // A picture with another background says nothing either way; the trace has controls of its own.
+        if (!(error instanceof Error && error.message.includes(BACKGROUND_NOT_CALIBRATED))) throw error
+        const { traced, notHandled } = await trace()
+        if (notHandled) return traced
+        throw error
+      }
+      const supported = own.pass === true || own.observation?.outcome === "supported"
+      if (reportsDecidedOutcome(own) && !supported) return own
+      const { reading, traced, notHandled } = await trace()
+      if (!notHandled) return supported || "unavailable" in reading ? own : traced
       return supported
         ? notTestedResult("Open: this run saw the command work, but the console reports it as not handled", {
             own: own.response,

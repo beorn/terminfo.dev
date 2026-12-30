@@ -706,6 +706,19 @@ test.each([1, 2, null])("a drag of which only %s of three events went in lets th
   expect(lost.signal.aborted).toBe(true)
 })
 
+test.each(["start", "end"])("a drag stops when the pointer isn't at its %s", async (which) => {
+  const { options, posted, lost } = consoleFixture()
+  const { mechanism } = createWindowsInputMechanism(options)
+  let point = { x: 50, y: 70 }
+  options.os.cursor = () => point
+  await mechanism.moveTo(30, 40, { dragged: false, verifyPointer: true })
+  // Before the press the pointer has left the start; or everything went in, and it stands at the start all the same.
+  if (which === "start") point = { x: 65, y: 70 }
+  await expect(mechanism.drag!({ x: 30, y: 40 }, { x: 60, y: 40 })).rejects.toThrow(/pointer/)
+  expect(posted).toHaveLength(which === "start" ? 1 : 4)
+  expect(lost.signal.aborted).toBe(true)
+})
+
 test("a drag to a point that another window covers is never begun", async () => {
   const { options, posted, lost } = consoleFixture()
   const { mechanism } = createWindowsInputMechanism(options)
@@ -749,6 +762,8 @@ const pointerOutcomes = [
   "covered during move",
   "drag without movement",
   "drag in one cell",
+  "drag that moves without the button",
+  "drag whose movement ends in m",
 ]
 test.each(pointerOutcomes)("console pointer proof: %s", async (outcome) => {
   const { options, state, posted, lost } = consoleFixture()
@@ -789,9 +804,12 @@ test.each(pointerOutcomes)("console pointer proof: %s", async (outcome) => {
     outcome === "motion while off" ? "\x1b[<35;25;8ma" : "a",
   ]
   // The pointer goes to the start first, and the console reports that move without a button.
+  const held = outcome === "drag that moves without the button" ? "35;57;19M" : "32;57;19M"
   const dragReport =
     `\x1b[<35;51;19${final}\x1b[<0;51;19M` +
-    (outcome === "drag without movement" ? "" : "\x1b[<32;57;19M") +
+    (outcome === "drag without movement"
+      ? ""
+      : `\x1b[<${outcome === "drag whose movement ends in m" ? held.replace("M", "m") : held}`) +
     `\x1b[<0;${outcome === "drag in one cell" ? 51 : 57};19m`
   const fact = prove(
     {

@@ -1335,7 +1335,14 @@ async function runProbeBatchInRun(
           )
         }
       }
-      if (options.readParserTrace) probeSource.readParserTrace = options.readParserTrace
+      const parserTrace = options.readParserTrace
+      if (parserTrace) {
+        // Like an app's own state, the trace decides a row that itself wrote nothing, so the result names its reply.
+        probeSource.readParserTrace = (commands) => {
+          appSemanticRead = true
+          return parserTrace(commands)
+        }
+      }
       const read = options.ownedTerminal?.getScrollback
       if (read) probeSource.getScrollback = () => withTTYOperation(read, out, verify)
       const readLinks = options.ownedTerminal?.readLinks

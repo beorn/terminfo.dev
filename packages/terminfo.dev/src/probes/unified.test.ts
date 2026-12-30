@@ -41,6 +41,8 @@ import {
   type ProbeDefinition,
   POSITION_UNANSWERED,
   POINTER_NOT_QUALIFIED,
+  BACKGROUND_NOT_CALIBRATED,
+  TRACED_COMMANDS,
 } from "@terminfo/probe-defs"
 import {
   replyFailure,
@@ -2572,6 +2574,47 @@ it.each([
   })
   expect(ids.map((id) => batch.results.find((row) => row.featureId === id)?.status)).toEqual([icon, mark])
   expect(title).toBe("incoming App title")
+})
+
+// @failure Run 52861588702: a row that writes nothing itself was graded from the console's trace without naming its
+//   reply, so the reader of finished runs refused the whole run ("extensions.notifications lacks bound negative
+//   assertion").
+// @level l1
+// @consumer the console's trace -> native recorder -> strict daemon capture reader.
+it("keeps every row the console's trace decides readable in the finished run", { timeout: 60_000 }, async () => {
+  verifiedBatchFixture()
+  const directory = mkdtempSync(join(tmpdir(), "terminfo-disposable-receipts-"))
+  receiptDirectories.push(directory)
+  const receipt = join(directory, "host-measured.json")
+  writeFileSync(receipt, JSON.stringify({ ...hostedLaunchReceipt(), appLaunch: undefined }))
+  process.env.TERMINFO_DISPOSABLE_RECEIPT = receipt
+  let title = "incoming App title"
+  process.stdout.write = ((bytes: string) => {
+    const match = /^\x1b\][012];([^\x07]*)\x07$/.exec(bytes)
+    if (match) title = match[1]!
+    answerPosition(bytes)
+    answerStatus(bytes)
+    return true
+  }) as typeof process.stdout.write
+  const both = (body: string, verdict: "OK" | "FAIL") => ({ body, bel: verdict, st: verdict })
+  const ids = ["extensions.osc0-icon-title", ...Object.keys(TRACED_COMMANDS)]
+  const batch = await runProbeBatch({
+    ids,
+    subject: { kind: "term", id: "conhost", os: "windows" },
+    ownedTerminal: { ...geometryOwner(measured(24, 80)), readTitle: async () => title, titleRereads: 2 },
+    // OSC 11 has colored the whole console, so no picture after it has the calibrated background.
+    capture: async () => {
+      throw new Error(`projected frame modal background (18,52,86) ${BACKGROUND_NOT_CALIBRATED} (12,12,12)`)
+    },
+    readParserTrace: async (commands) => ({
+      known: { ...both("2;t", "OK"), effect: true },
+      unknown: both("7779;n", "FAIL"),
+      commands: commands.map((body) => both(body, "FAIL")),
+    }),
+  })
+  const { results } = decodeCollectorDraft("traced.json", JSON.stringify(asRun(batch)), manifest, sourceRevision).run
+  const statuses = ids.map((id) => [id, results.find((row) => row.featureId === id)?.status])
+  expect(statuses).toEqual(ids.map((id) => [id, id === ids[0] ? "supported" : "unsupported"]))
 })
 
 // #32573: direct callback cases cannot detect a collector that drops or exposes a foreign title reader.
