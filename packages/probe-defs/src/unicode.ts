@@ -13,6 +13,7 @@ import {
   renderedWidthFailure,
   graphemeModeQualifier,
   measureUnderGraphemeMode,
+  triedUnderGraphemeMode,
   columnsWord,
   type GraphemeAttempt,
 } from "./helpers.ts"
@@ -158,7 +159,7 @@ export const unicodeProbes: ProbeDefinition[] = [
             : `The ZWJ sample did not occupy two cells with one wide cursor advance; ${outcome.why}`,
         )
       },
-      async (ctx) => {
+      triedUnderGraphemeMode(async (ctx) => {
         if (!validSize(ctx.cols, 3)) {
           return {
             pass: false,
@@ -192,7 +193,7 @@ export const unicodeProbes: ProbeDefinition[] = [
             },
           ],
         }
-      },
+      }),
       "query_reply",
     ),
     termNeedsGeometry: true,
