@@ -394,62 +394,73 @@ test.each([
 })
 
 // GitHub's Mac: a 1024 wide screen, and in cmux the text begins 240 points into the window (#34529).
+// The classic Windows console writes them as UTF-8, but sends the old form only up to column 95 (run 52841616084).
+const CONTROL_FAILED = "UTF8 mouse reset coordinate/key or tracking-reset control failed"
 test.each([
-  ["writes them as UTF-8", true, "supported"],
-  ["keeps the old bytes", false, "unsupported"],
-] as const)("columns past 95 on a narrow screen, a terminal that %s", async (_name, knows1005, expected) => {
-  const probe = ALL_PROBES.find((one) => one.id === "modes.utf8-mouse-1005")?.term
-  if (!probe) throw new Error("modes.utf8-mouse-1005 has no term arm")
-  const modes = new Set<string>()
-  let cols = 94
-  let arrived: number[] = []
-  const bytes = (text: string) => [...new TextEncoder().encode(text)]
-  const result = await probe({
-    kind: "live",
-    now: () => Date.now(),
-    cols: 94,
-    rows: 36,
-    captureGeometry: { geometry: { cellWidth: 8, cellHeight: 17, textWidth: 752, textHeight: 612 } },
-    write: (sequence: string) => {
-      for (const [, mode, state] of sequence.matchAll(/\?(\d+)([hl])/g)) {
-        if (state === "h") modes.add(mode!)
-        else modes.delete(mode!)
-      }
-    },
-    query: async () => ["", "36", String(cols)],
-    queryWithSentinel: async () => null,
-    input: {
-      injectClick: async (_button: number, at: { x: number; y: number }) => {
-        if (at.x >= 1012) throw new Error(`the point ${at.x} is off the screen`)
-        const x = Math.floor((at.x - 240) / 8) + 1
-        const y = Math.floor((at.y - 60) / 17) + 1
-        if (!modes.has("1000")) return
-        if (modes.has("1006")) arrived.push(...bytes(`\x1b[<0;${x};${y}M\x1b[<0;${x};${y}m`))
-        else {
-          const cell = knows1005 && modes.has("1005") ? bytes(String.fromCharCode(x + 32, y + 32)) : [x + 32, y + 32]
-          arrived.push(27, 91, 77, 32, ...cell, 27, 91, 77, 35, ...cell)
+  ["writes them as UTF-8", true, "all", "supported", undefined],
+  ["keeps the old bytes", false, "all", "unsupported", undefined],
+  ["writes them as UTF-8 and ends the old form at 95", true, "to 95", "supported", undefined],
+  ["ends the old form at 95 and does not know 1005", false, "to 95", "unsupported", undefined],
+  ["reports nothing more once 1005 is off", true, "none", undefined, CONTROL_FAILED],
+  ["answers in another form once 1005 is off", true, "other", undefined, CONTROL_FAILED],
+] as const)(
+  "columns past 95 on a narrow screen, a terminal that %s",
+  async (_name, knows1005, old, expected, reason) => {
+    const probe = ALL_PROBES.find((one) => one.id === "modes.utf8-mouse-1005")?.term
+    if (!probe) throw new Error("modes.utf8-mouse-1005 has no term arm")
+    const modes = new Set<string>()
+    let cols = 94
+    let arrived: number[] = []
+    const bytes = (text: string) => [...new TextEncoder().encode(text)]
+    const result = await probe({
+      kind: "live",
+      now: () => Date.now(),
+      cols: 94,
+      rows: 36,
+      captureGeometry: { geometry: { cellWidth: 8, cellHeight: 17, textWidth: 752, textHeight: 612 } },
+      write: (sequence: string) => {
+        for (const [, mode, state] of sequence.matchAll(/\?(\d+)([hl])/g)) {
+          if (state === "h") modes.add(mode!)
+          else modes.delete(mode!)
         }
       },
-      injectKey: async () => {
-        arrived.push(97)
+      query: async () => ["", "36", String(cols)],
+      queryWithSentinel: async () => null,
+      input: {
+        injectClick: async (_button: number, at: { x: number; y: number }) => {
+          if (at.x >= 1012) throw new Error(`the point ${at.x} is off the screen`)
+          const x = Math.floor((at.x - 240) / 8) + 1
+          const y = Math.floor((at.y - 60) / 17) + 1
+          if (!modes.has("1000")) return
+          if (modes.has("1006")) arrived.push(...bytes(`\x1b[<0;${x};${y}M\x1b[<0;${x};${y}m`))
+          else {
+            const utf8 = knows1005 && modes.has("1005")
+            if (!utf8 && old !== "all" && (x > 95 || old === "none")) return
+            const cell = utf8 ? bytes(String.fromCharCode(x + 32, y + 32)) : [x + 32, y + (old === "other" ? 33 : 32)]
+            arrived.push(27, 91, 77, 32, ...cell, 27, 91, 77, 35, ...cell)
+          }
+        },
+        injectKey: async () => {
+          arrived.push(97)
+        },
+        resizeWindow: async (width: number, height: number) => {
+          cols = width === 1400 ? 144 : 94
+          return { width: 1000, height }
+        },
       },
-      resizeWindow: async (width: number, height: number) => {
-        cols = width === 1400 ? 144 : 94
-        return { width: 1000, height }
+      readInput: async (pattern: RegExp, _timeout: number, inject?: () => Promise<void>) => {
+        arrived = []
+        await inject?.()
+        const match = pattern.exec(String.fromCharCode(...arrived))
+        return match ? [...match] : null
       },
-    },
-    readInput: async (pattern: RegExp, _timeout: number, inject?: () => Promise<void>) => {
-      arrived = []
-      await inject?.()
-      const match = pattern.exec(String.fromCharCode(...arrived))
-      return match ? [...match] : null
-    },
-    readInjected: async (_pattern: RegExp, _timeout: number, inject: () => Promise<void>) => {
-      arrived = []
-      await inject()
-      const raw = String.fromCharCode(...arrived)
-      return { match: null, reason: raw ? "reply" : "timeout", raw, rawBase64: btoa(raw) }
-    },
-  } as unknown as TermProbeSource)
-  expect([result.observation?.outcome, result.tests?.[0]?.reason]).toEqual([expected, undefined])
-})
+      readInjected: async (_pattern: RegExp, _timeout: number, inject: () => Promise<void>) => {
+        arrived = []
+        await inject()
+        const raw = String.fromCharCode(...arrived)
+        return { match: null, reason: raw ? "reply" : "timeout", raw, rawBase64: btoa(raw) }
+      },
+    } as unknown as TermProbeSource)
+    expect([result.observation?.outcome, result.tests?.[0]?.reason]).toEqual([expected, reason])
+  },
+)
