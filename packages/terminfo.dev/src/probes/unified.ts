@@ -1482,10 +1482,12 @@ async function runProbeBatchInRun(
     ) {
       // #33058: Screen answers no 2004 mode report, so bracketed paste is decided by the same disposable
       // paste read as clipboard-paste (@cto d0e1a960).
+      // Terminal.app and Warp answer none either (#34529). Only a rented Mac's adapter carries a Mac paste route, so
+      // that window is the run's own and ends with the machine.
       const allowDisposablePasteSetup =
-        (probe.id === "extensions.clipboard-paste" || probe.id === "modes.bracketed-paste") &&
-        isVerifiedLinuxMux &&
-        options.subject?.id === "screen"
+        paste &&
+        ((isVerifiedLinuxMux && options.subject?.id === "screen") ||
+          (directPasteboard && clipboard.pasteboard === "darwin" && clipboard.pasteRoute !== undefined))
       const keyRoute =
         !paste || clipboard.pasteboard
           ? undefined

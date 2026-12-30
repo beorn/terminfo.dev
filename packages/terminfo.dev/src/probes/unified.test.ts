@@ -79,6 +79,7 @@ import { finishCapture } from "../capture-core.ts"
 import { calibrateCaptureOrigin } from "../capture-calibration.ts"
 import { collectTextQualification, recordTextQualificationTests } from "../text-qualification.ts"
 import { createClipboardTransaction, type ClipboardAdapter } from "../linux-clipboard.ts"
+import { darwinPasteRoute } from "../darwin-clipboard.ts"
 
 // Most cases stub only decode-context measurement; its evidence owner below exercises the real
 // round trip. Every other tty export stays real, so the batch path under test is unchanged.
@@ -5272,6 +5273,8 @@ const defaultClipboardCases: Array<{
   nullMode2004?: boolean
   pasteboard?: "darwin" | "windows"
   menuPaste?: boolean
+  /** The app's own Command-V on a rented Mac (#34529). */
+  macPaste?: boolean
   /** The app the recorded pasteboard belongs to; defaults to the subject's own id. */
   pasteboardApp?: string
   /** The declined row must name these, instead of claiming the run had no fixture (#31741). */
@@ -5524,6 +5527,28 @@ const defaultClipboardCases: Array<{
     targetless: true,
     eligible: true,
   })),
+  // Terminal.app and Warp answer nothing about mode 2004, so there it is set blind, as for Screen (#34529).
+  ...["iterm2", "terminal-app", "warp", "cmux", "cursor", "com.microsoft.VSCode"].flatMap((id) =>
+    ["extensions.clipboard-paste", "modes.bracketed-paste"].map((featureId) => ({
+      name: `rented Mac, ${id}, Command-V for ${featureId}`,
+      featureId,
+      subject: { kind: "term" as const, id, os: MACOS },
+      pasteboard: "darwin" as const,
+      macPaste: true,
+      nullMode2004: id === "terminal-app" || id === "warp",
+      targetless: true,
+      eligible: true,
+    })),
+  ),
+  {
+    name: "rented Mac, an app whose paste key nobody read",
+    subject: { kind: "term", id: "alacritty", os: MACOS },
+    pasteboard: "darwin",
+    macPaste: true,
+    targetless: true,
+    eligible: false,
+    expectRefusalNames: ["reviewed", "paste"],
+  },
   {
     name: "hosted console OSC52 write without a paste command",
     featureId: "extensions.osc52-write",
@@ -5716,6 +5741,13 @@ it.each(defaultClipboardCases)("keeps clipboard fixture routing scoped to $name"
     const text = bracketedPaste ? `\x1b[200~${clipboardText}\x1b[201~` : clipboardText
     process.stdin.emit("data", Buffer.from(text))
   })
+  // Each key pastes the selection its real binding reads: Shift+Insert PRIMARY, Ctrl+Shift+V CLIPBOARD.
+  const injectKey = vi.fn(async (keys: string) => {
+    const pasted = keys === "shift+Insert" ? primaryText : clipboardText
+    const text = keys === "a" ? "a" : bracketedPaste ? `\x1b[200~${pasted}\x1b[201~` : pasted
+    process.stdin.emit("data", Buffer.from(text))
+  })
+  const macRoute = scenario.macPaste ? darwinPasteRoute(subject.id, injectKey) : undefined
   const clipboard: ClipboardAdapter = {
     profile: scenario.profile ?? "default",
     config: "fixture",
@@ -5729,6 +5761,7 @@ it.each(defaultClipboardCases)("keeps clipboard fixture routing scoped to $name"
     ...(scenario.menuPaste && {
       pasteRoute: { selection: "clipboard" as const, label: "Edit > Paste", press: menuPress, binding: "own menu" },
     }),
+    ...(macRoute && { pasteRoute: macRoute }),
     assertOwned: async () => {},
     readTitle: async () => {
       throw new Error("This clipboard fixture has no title reader")
@@ -5738,12 +5771,6 @@ it.each(defaultClipboardCases)("keeps clipboard fixture routing scoped to $name"
     ...(!scenario.noPrimary && { withPrimaryFixture }),
     ...(muxAttachmentProof && { muxAttachmentProof }),
   }
-  // Each key pastes the selection its real binding reads: Shift+Insert PRIMARY, Ctrl+Shift+V CLIPBOARD.
-  const injectKey = vi.fn(async (keys: string) => {
-    const pasted = keys === "shift+Insert" ? primaryText : clipboardText
-    const text = keys === "a" ? "a" : bracketedPaste ? `\x1b[200~${pasted}\x1b[201~` : pasted
-    process.stdin.emit("data", Buffer.from(text))
-  })
   const featureId = scenario.featureId ?? "extensions.clipboard-paste"
   const isOsc52 = featureId.startsWith("extensions.osc52-")
   const isOsc52WriteOrRoundtrip = featureId === "extensions.osc52-write" || featureId === "extensions.osc52-clipboard"
@@ -5796,7 +5823,7 @@ it.each(defaultClipboardCases)("keeps clipboard fixture routing scoped to $name"
         // The row says how it was measured: selection and key are in its evidence (@cto a4ec8fe2 condition 2).
         const route = isXtermPaste
           ? { selection: "primary", key: "shift+Insert" }
-          : { selection: "clipboard", key: scenario.menuPaste ? "Edit > Paste" : "ctrl+shift+v" }
+          : { selection: "clipboard", key: macRoute?.label ?? (scenario.menuPaste ? "Edit > Paste" : "ctrl+shift+v") }
         if (scenario.menuPaste) {
           expect(batch.assertions.find((assertion) => assertion.featureId === featureId)?.expected).toContain(
             "SendInput",
@@ -5865,7 +5892,7 @@ it.each(defaultClipboardCases)("keeps clipboard fixture routing scoped to $name"
   }
   expect(withClipboardFixture).toHaveBeenCalledTimes(scenario.eligible && !isXtermPaste ? 1 : 0)
   expect(withPrimaryFixture).toHaveBeenCalledTimes(scenario.eligible && isXtermPaste ? 1 : 0)
-  const pasteKey = isXtermPaste ? "shift+Insert" : "ctrl+shift+v"
+  const pasteKey = macRoute?.label ?? (isXtermPaste ? "shift+Insert" : "ctrl+shift+v")
   expect(injectKey.mock.calls.map(([keys]) => keys)).toEqual(
     scenario.eligible && !isOsc52 ? (scenario.menuPaste ? ["a"] : ["a", pasteKey, pasteKey, pasteKey]) : [],
   )

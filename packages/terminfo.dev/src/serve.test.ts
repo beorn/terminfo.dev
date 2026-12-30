@@ -3147,6 +3147,7 @@ describe("private finite daemon startup", () => {
       { arm: "darwinHosted", app: "iterm2", route: "absent", retained: false, pid: true },
       { arm: "darwinHosted", app: "wezterm", route: "absent", retained: false, pid: true, input: "installed" },
       { arm: "darwinHosted", app: "kitty", route: "pixels", retained: true, pid: true, input: "installed" },
+      { arm: "darwinHosted", app: "iterm2", route: "pixels", retained: true, pid: true, input: "installed" },
       { arm: "darwinHosted", app: "kitty", route: "pixels", retained: true, pid: true },
       // #30723 rev 2 / #37249: this subject carries a viewport route that performs its own steps (hosted Ghostty
       // 1.4.0's AppleScript actions). Its own injectKey fixture must not become the run's `input`, and nothing installs.
@@ -3202,7 +3203,9 @@ describe("private finite daemon startup", () => {
       let installCalls = 0, installRoute = "none", installWindow
       const provedOn = []
       const clicksArm = arm === "darwinHosted" && inputMode === "installed" && route === "pixels"
-      const fixtureInput = { mechanism: "CGEvent", injectKey: async () => {}, injectClick: async () => {} }
+      const pressed = []
+      const fixtureInput = { mechanism: "CGEvent", injectKey: async (keysym) => { pressed.push(keysym) }, injectClick: async () => {} }
+      const hostedClipboard = { profile: "default", config: null, permissions: "fixture", summary: "{}", pasteboard: "darwin", pasteboardApp: app, assertOwned: async () => {} }
       const routeOwnKeys = { injectKey: async () => {} }
       let calibratedAgainst
       let pixelFrames = 0, calibrations = 0, captureOwners = 0, titleReads = 0
@@ -3240,6 +3243,7 @@ describe("private finite daemon startup", () => {
           geometryAtGrant: { status: "measured", rows: 24, cols: 80 },
           readGeometry: async () => ({ status: "measured", rows: 24, cols: 80 }),
           ...(arm !== "terminalApp" && { hostedAppId: app }),
+          ...(arm === "darwinHosted" && { clipboard: hostedClipboard }),
           ...(arm === "terminalApp" && { expectedWindowId: options.terminalApp.windowId }),
           captureWindowSelection: app === "terminal-app" || app === "iterm2" ? "largest" : "unique",
           ...(process.env.FIXTURE_PID === "yes" && { appPid: 5705 }),
@@ -3388,6 +3392,14 @@ describe("private finite daemon startup", () => {
             assert.equal(capture, undefined)
             assert.match(options.captureGeometryRefusal, /screenshot capture requires TERMINFO_CAPTURE_DIRECTORY/)
             assert.equal(reads, 0, "Missing pixel retention must not select text")
+          }
+          if (arm === "darwinHosted") {
+            // #34529: the tests read the owner's adapter; it carries Command-V only for a reviewed app with proven keys.
+            const paste = options.ownedTerminal.clipboard.pasteRoute
+            assert.equal(paste !== undefined, inputMode === "installed" && app === "iterm2")
+            pressed.length = 0
+            await paste?.press()
+            assert.deepEqual(pressed, paste ? ["cmd+v"] : [])
           }
           if (route === "pixels") {
             assert.equal(typeof capture, "function", "Mac route must attempt a pixel frame")
