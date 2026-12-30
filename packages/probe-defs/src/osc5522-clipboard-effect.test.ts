@@ -15,11 +15,16 @@ if (!probe?.term) throw new Error("missing extensions.osc5522-clipboard term arm
 
 const UUID_A = "11111111-1111-4111-8111-111111111111"
 const UUID_B = "22222222-2222-4222-8222-222222222222"
+const PICTURE = `sha256:${"c".repeat(64)}`
 
 interface FakeOptions {
   readonly ps?: "0" | "1" | "2" | "4"
   readonly readProfile?: { readonly profile: string; readonly setting: string }
   readonly launchProfile?: "default" | "allow" | "deny-read"
+  /** What the app's own documentation says a read does as shipped. */
+  readonly readDefault?: "ask" | "deny"
+  /** The read waits on a question nobody answers. */
+  readonly readUnanswered?: boolean
   readonly lateReply?: boolean
   readonly writeError?: string
   readonly readError?: string
@@ -65,7 +70,7 @@ function harness(options: FakeOptions = {}) {
           clipboard = staged
           out += "\x1b]5522;type=write:status=DONE\x1b\\"
         }
-      } else if (type === "read") {
+      } else if (type === "read" && !options.readUnanswered) {
         const reply = options.readError
           ? `\x1b]5522;type=read:status=${options.readError}\x1b\\`
           : `${"\x1b]5522;type=read:status=OK\x1b\\"}${`\x1b]5522;type=read:status=DATA:mime=${encodeOsc5522Base64("text/plain")};${encodeOsc5522Base64(clipboard)}\x1b\\`}\x1b]5522;type=read:status=DONE\x1b\\`
@@ -86,6 +91,7 @@ function harness(options: FakeOptions = {}) {
       pending.push(respond(sequence))
     },
     queryCursorPosition: async () => ({ row: 1, col: 1 }),
+    capture: async ({ role, label }: { role: string; label: string }) => ({ role, label, ref: PICTURE, capturedAt: 1 }),
     queryWithSentinelOutcome: async (sequence: string, pattern: RegExp) => {
       if (sequence.startsWith("\x1b[?5522$p")) {
         const raw = `\x1b[?5522;${options.ps ?? "2"}$y`
@@ -130,6 +136,9 @@ function harness(options: FakeOptions = {}) {
               },
               ...(options.readProfile ? { readProfile: options.readProfile } : {}),
               ...(options.launchProfile ? { launchProfile: options.launchProfile } : {}),
+              ...(options.readDefault
+                ? { readDefault: { posture: options.readDefault, source: "documentation" } }
+                : {}),
               writeDeadlineMs: 50,
               writePollMs: 1,
             }),
@@ -164,6 +173,30 @@ test("a default-profile run says a read grant is missing", async () => {
   const { ctx } = harness()
   const result = await probe.term!(ctx)
   expect(result.tests?.[0]).toMatchObject({ status: "probe-todo" })
+  expect(result.tests?.[0]?.reason).toContain("default profile")
+})
+
+// #34529: as shipped, an app documented to ask first is asked once. The question stays unanswered, its picture is kept.
+test("where the documentation says the app asks first, the read is sent and the picture of the question is kept", async () => {
+  const { ctx, writes } = harness({ readDefault: "ask", readUnanswered: true })
+  const result = await probe.term!(ctx)
+  expect(writes.filter((write) => write.includes("type=read"))).toHaveLength(1)
+  expect(result.tests?.[0]).toMatchObject({ status: "probe-todo" })
+  expect(result.observation).toMatchObject({ outcome: "inconclusive", screenshotRef: PICTURE })
+  expect(result.assertions).toBeUndefined()
+})
+
+test("an app documented to ask first that answers by itself stays open and is no Yes", async () => {
+  const result = await probe.term!(harness({ readDefault: "ask" }).ctx)
+  expect(result.pass).toBe(false)
+  expect(result.tests?.[0]).toMatchObject({ status: "probe-todo" })
+  expect(result.tests?.[0]?.reason).toContain("answered the OSC 5522 read itself")
+})
+
+test("an app documented to refuse reading isn't asked", async () => {
+  const { ctx, writes } = harness({ readDefault: "deny" })
+  const result = await probe.term!(ctx)
+  expect(writes.some((write) => write.includes("type=read"))).toBe(false)
   expect(result.tests?.[0]?.reason).toContain("default profile")
 })
 
