@@ -34,7 +34,13 @@ import {
 } from "./helpers.ts"
 import { DECIDED_ON } from "./deciding-calls.ts"
 import { hasAuditedOscInterfaceAbsence, unhandledOscReportResult } from "./extensions.ts"
-import { queryPixelGeometry, type PixelGeometry } from "./region-readback.ts"
+import {
+  beginCaptureLifecycle,
+  captureRegionGeometry,
+  collectorRegionRead,
+  queryPixelGeometry,
+  type PixelGeometry,
+} from "./region-readback.ts"
 import { graphemeModeQualifier } from "./grapheme-mode-qualifier.ts"
 
 const inputDefinitions: ProbeDefinition[] = [
@@ -1521,6 +1527,41 @@ export function libraryAltScroll1007(ctx: LibProbeSource): ProbeCallbackResult {
 
 const ALT_SCROLL_NOTCHES = 5
 
+/**
+ * Whether this terminal changes to the alternate screen and back, by picture, for one that does not answer the mode 1049
+ * question (Terminal.app). Text on the main screen must go away with the switch and come back the same. Called and left
+ * on the alternate screen.
+ */
+async function alternateScreenByPicture(ctx: TermProbeSource, id: string) {
+  const read = collectorRegionRead(ctx)
+  if (!read || ctx.captureKind === "text-cells" || ctx.insideMultiplexer) return undefined
+  const region = { top: 3, left: 1, bottom: 3, right: 12 }
+  ctx.write(ALT_SCREEN_RESET)
+  try {
+    const measured = await captureRegionGeometry(ctx, id, { region, sentinel: { row: 1, col: 1 }, cursorRow: 2 }, true)
+    if ("pass" in measured) return undefined
+    const picture = async (label: string) =>
+      (
+        await read({
+          role: "control",
+          label: `${id}: ${label}`,
+          region,
+          ...(measured.geometry && { pixelGeometry: measured.geometry }),
+        })
+      ).regionDigest
+    ctx.write("\x1b[0m\x1b[2J\x1b[3;1HMAIN SCREEN\x1b[1;1H")
+    beginCaptureLifecycle(ctx)
+    const main = await picture("main screen")
+    ctx.write(ALT_SCREEN_SET)
+    const alternate = await picture("alternate screen")
+    ctx.write(ALT_SCREEN_RESET)
+    const restored = await picture("main screen again")
+    return { main, alternate, restored, switches: main !== undefined && alternate !== main && restored === main }
+  } finally {
+    ctx.write(ALT_SCREEN_SET)
+  }
+}
+
 export async function altScroll1007(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
   const input = ctx.input
   const readInput = ctx.readInput
@@ -1581,12 +1622,11 @@ export async function altScroll1007(ctx: TermProbeSource): Promise<ProbeCallback
     // The same quiet answer every time is what an alternate screen that is not on looks like: the mode question decides.
     if (reset === "a" && set === "a" && again === "a") {
       const alternate = await ctx.queryMode(1049)
-      return alternate === "set"
-        ? unsupportedInteraction("alt-scroll-1007:4", expected, { ...observed, alternate })
-        : notTestedResult("The run could not verify that the wheel stimulus ran in the alternate screen", {
-            ...observed,
-            alternate,
-          })
+      const pictures = alternate === "set" ? undefined : await alternateScreenByPicture(ctx, "modes.alt-scroll-1007")
+      const seen = { ...observed, alternate, ...(pictures && { pictures }) }
+      return alternate === "set" || pictures?.switches
+        ? unsupportedInteraction("alt-scroll-1007:4", expected, seen)
+        : notTestedResult("The run could not verify that the wheel stimulus ran in the alternate screen", seen)
     }
     return notTestedResult(
       "The wheel sent the same answer with mode 1007 off, on and off again in a form this test does not decide, or a different answer in one arm",
