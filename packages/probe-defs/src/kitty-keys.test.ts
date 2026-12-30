@@ -302,7 +302,7 @@ test.each([
 })
 
 test.each(ROWS)("$id measures the library's own key bytes after it stores the setting", ({ id, flags, key }) => {
-  const read = (works: boolean, missing = false) => {
+  const read = (works: boolean, missing = false, always = false) => {
     const source = libProbeSource(createSemanticSurface({ mutations: [] }))
     const writes: string[] = []
     const result = definition(id).lib({
@@ -313,12 +313,13 @@ test.each(ROWS)("$id measures the library's own key bytes after it stores the se
       },
       encodeKey(event) {
         const bytes = (text: string) => new TextEncoder().encode(text)
-        if (writes.at(-1) === "\x1b[<u") {
-          expect(event.key).toBe("a")
-          return bytes("a")
+        // Plain a, then the key itself, both before the setting.
+        if (writes.at(-1) === "\x1b[<u" && (event.key === "a" ? !always || !control++ : !always)) {
+          return bytes(event.action === "release" ? "" : event.key === "a" ? "a" : flags === 1 ? "\x1b" : "\t")
         }
-        expect(writes.at(-1)).toBe("\x1b[>" + flags + "u")
-        if (key === "ctrl+i") expect(event).toMatchObject({ key: "i", ctrl: true })
+        if (!always) expect(writes.at(-1)).toBe("\x1b[>" + flags + "u")
+        if (flags === 1) expect(event).toEqual({ key: "Escape" })
+        else if (key === "ctrl+i") expect(event).toMatchObject({ key: "i", ctrl: true })
         if (key === "ctrl+shift+d") expect(event).toMatchObject({ key: "D", shift: true, ctrl: true })
         if (key === "a") expect(event.key).toBe("a")
         if (missing) return bytes("")
@@ -327,15 +328,20 @@ test.each(ROWS)("$id measures the library's own key bytes after it stores the se
         if (flags === 5) return bytes(works ? "\x1b[100:68;6u" : "\x1b[100;6u")
         if (flags === 9) return bytes(works ? "\x1b[97u" : "a")
         if (flags === 25) return bytes(works ? "\x1b[97;;97u" : "\x1b[97u")
-        return bytes(works ? "\x1b[105;5u" : "\t")
+        return bytes(works ? "\x1b[27u" : "\x1b")
       },
     })
     expect(writes.at(-1)).toBe("\x1b[<u")
     return result
   }
+  let control = 0
   expect(read(true).observation).toMatchObject({ outcome: "supported", assertionType: "input_bytes" })
   expect(read(false).observation).toMatchObject({ outcome: "unsupported", assertionType: "input_bytes" })
   expect(read(true, true).observation).toBeUndefined()
+  // The same bytes without the setting prove nothing about it.
+  const unchanged = read(true, false, true)
+  expect(unchanged.observation).toBeUndefined()
+  expect(unchanged.notTested?.noObservable).toContain("the same way without the setting")
 })
 
 test.each([
