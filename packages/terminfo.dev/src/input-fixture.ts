@@ -263,7 +263,8 @@ export async function proveMove(
 /**
  * The other way a failed `proveMove` can end: the app knows mode 1003 and reports a drag with it alone, but nothing
  * when the pointer moves without a button. The drag is seen before and after the silent moves, so the window was
- * listening all the while; the helper refuses a move after which the system has the pointer anywhere else.
+ * listening all the while; the helper refuses a move after which the system has the pointer anywhere else. Warp has
+ * dropped the movement of a drag it reported a second earlier, so each drag has three tries and the record counts them.
  */
 export async function proveUnreportedMoves(
   input: Pick<InputFixture, "injectKey" | "injectMove" | "injectDrag">,
@@ -272,7 +273,16 @@ export async function proveUnreportedMoves(
 ): Promise<string> {
   const { injectMove } = input
   if (!injectMove) throw new Error("this route has no move")
-  await proveDrag(input, terminal, grid)
+  const drag = async () => {
+    for (let tries = 1; ; tries++) {
+      try {
+        return { tries, seen: await proveDrag(input, terminal, grid) }
+      } catch (error) {
+        if (tries === 3) throw error
+      }
+    }
+  }
+  const before = await drag()
   try {
     terminal.write("\x1b[?1003h\x1b[?1006h")
     await applied(terminal)
@@ -286,10 +296,11 @@ export async function proveUnreportedMoves(
   } finally {
     terminal.write("\x1b[?1006l\x1b[?1003l")
   }
-  const again = await proveDrag(input, terminal, grid)
+  const after = await drag()
   return (
     `with mode 1003 alone, the pointer reached ${DEFAULT_POINTER.x},${DEFAULT_POINTER.y} and ` +
-    `${DRAG_TARGET.x},${DRAG_TARGET.y} and only the key a came back; a drag between the two was reported before and after: ${again}`
+    `${DRAG_TARGET.x},${DRAG_TARGET.y} and only the key a came back; a drag between the two was reported before (try ${before.tries}) and after ` +
+    `(try ${after.tries}): ${after.seen}`
   )
 }
 
