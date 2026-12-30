@@ -1071,6 +1071,26 @@ export const declarations: readonly AppSemanticCapability[] = [
     featureId: "extensions.osc8",
     reason: `Untestable (no way): ${surface} OSC 8 has no query form, and the plain probe only reads the cursor, which cannot verify link metadata. This records the observation surface, not whether the app stores the link.`,
   })),
+  // #34529: iTerm2 3.7.10 asks before it hands the clipboard to a program. Seen as shipped in hosted run 52852495780
+  // (picture 061b5f44ef14: "Share clipboard contents with app in terminal?"); the read got no answer.
+  // Source at tag v3.7.10: sources/Pasting/PasteboardReporter.swift:32-39 picks never, always or ask. "Always" is
+  // SecureUserDefaults.allowPaste (sources/Settings/SecureUserDefaults.swift:92), a file that counts only when root owns
+  // it (:622-626); iTerm2 writes it "with administrator privileges" (:697-701), which asks for the password. So a run's
+  // settings can only choose "never" (PasteboardReporter.swift:20). Ruled out: pressing the button, and writing that
+  // file as root. OSC 52 write needs no permission and keeps its own result.
+  ...["extensions.osc52-read", "extensions.osc52-clipboard"].map((featureId) => ({
+    kind: "term" as const,
+    id: "iterm2",
+    version: "3.7.10",
+    os: "macos",
+    featureId,
+    reason:
+      "Untestable (no setup): iTerm2 asks before a program may read the clipboard. Allowing it for good needs an administrator’s password, so our test can’t get past the question.",
+    reviewed: {
+      on: "2026-12-30",
+      build: "iTerm2 3.7.10, executable SHA-256 cd9f91eb8c5322a37f2a5f72d19f4aeffa7ef263175a2d126ef1a27ffa29f883",
+    },
+  })),
   // 34596 (REVISION 3): a no-setup reason, not a no-way one.
   ...["extensions.osc133-d", "extensions.semantic-prompts"].map((featureId) => ({
     kind: "term" as const,
