@@ -252,6 +252,7 @@ test.each([
   }
   const viewport = hostedViewportKeys(subject)!.viewportKeys
   expect(viewport.keys).toEqual({ pageUp, pageDown, top: "cmd+Home", bottom: "cmd+End" })
+  expect(viewport.clearHistory).toBe(hostedAppId === "iterm2" ? "cmd+shift+k" : undefined)
   expect(viewport.route).toContain(targetVersion)
   for (const id of [
     "scrollback.accumulate",

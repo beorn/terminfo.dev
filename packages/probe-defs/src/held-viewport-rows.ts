@@ -51,9 +51,12 @@ export const HOSTED_PAGE_ROUTES = {
 /**
  * How long an app's own passing hint can lie over the grid. A held view that matches no shift is then pressed and read
  * once more after this wait: Cursor shows "Some keybindings don't go to the terminal by default" the first time a key
- * goes to the editor, and takes it away by itself after ten seconds.
+ * goes to the editor, and it still lay there 12.9 seconds later and was gone after 14.7 (run 52833783073).
  */
-const PASSING_HINT_MS: Readonly<Record<string, number>> = { [HOSTED_PAGE_ROUTES.cursor]: 11_000 }
+const PASSING_HINT_MS: Readonly<Record<string, number>> = { [HOSTED_PAGE_ROUTES.cursor]: 16_000 }
+
+/** How long a posted menu key may take to empty the history before the row writes its first line. */
+const CLEAR_SETTLE_MS = 500
 
 export function monitoredViewportKey(route: string): boolean {
   return (
@@ -133,11 +136,24 @@ class Fixture {
     return text
   }
 
-  /** RIS, ED3, cursor hidden for every frame, then one full screen of unique lines and no scroll. */
-  prepare() {
+  /** RIS and ED3, and the program's own command where ED3 leaves the history alone. The reads that follow judge it. */
+  private async clear() {
     this.lines.length = 0
-    this.ctx.write("\x1bc\x1b[3J\x1b[?25l\x1b[H")
     this.historyStart = 0
+    this.ctx.write("\x1bc\x1b[3J\x1b[?25l\x1b[H")
+    const clearHistory = this.ctx.viewportScroll?.clearHistory
+    if (!clearHistory) return
+    // RIS itself moves the screen into the history, so the key goes out only after the program has read it.
+    await this.ctx.queryCursorPosition()
+    await clearHistory()
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, CLEAR_SETTLE_MS)
+    })
+  }
+
+  /** A clear terminal, cursor hidden for every frame, then one full screen of unique lines and no scroll. */
+  async prepare() {
+    await this.clear()
     for (let row = 0; row < this.ctx.rows; row++) this.ctx.write(`${row === 0 ? "" : "\r\n"}${this.line("s")}`)
   }
 
@@ -149,11 +165,9 @@ class Fixture {
   }
 
   /** Reconstruct a previously observed fixture, including its history, before triggering a hold. */
-  rebuild(lines: readonly string[]) {
-    this.lines.length = 0
+  async rebuild(lines: readonly string[]) {
+    await this.clear()
     this.lines.push(...lines)
-    this.historyStart = 0
-    this.ctx.write("\x1bc\x1b[3J\x1b[?25l\x1b[H")
     lines.forEach((text, index) => this.ctx.write(`${index === 0 ? "" : "\r\n"}${text}`))
   }
 
@@ -432,14 +446,14 @@ async function emptyHistory(
   fixture: Fixture,
   bracket: (name: string, hold: Hold) => Promise<Bracket>,
 ): Promise<[Bracket, Bracket]> {
-  fixture.prepare()
+  await fixture.prepare()
   fixture.displace("p")
   return [await bracket("empty check, top", "top"), await bracket("empty check, pageUp", "pageUp")]
 }
 
 export function heldAccumulate(ctx: TermProbeSource, reader: Reader): Promise<ProbeCallbackResult> {
   return heldRow(ctx, reader, "scrollback.accumulate", async (fixture, bracket) => {
-    fixture.prepare()
+    await fixture.prepare()
     for (let index = 0; index < GROWTH; index++) fixture.displace("g")
     const page = await bracket("after growth, pageUp", "pageUp")
     return async (qualify) => {
@@ -479,7 +493,7 @@ export function heldAltScreen(ctx: TermProbeSource, reader: Reader): Promise<Pro
   const label = "scrollback.alt-screen"
   const expected = "ESC [ ? 1049 keeps the alternate screen's scrollback separate from the primary's"
   return heldRow(ctx, reader, label, async (fixture, bracket) => {
-    fixture.prepare()
+    await fixture.prepare()
     for (let index = 0; index < ALT_MAIN; index++) fixture.displace("g")
     const settled = await ctx.queryCursorPosition()
     const main = await reader.reference(`${label}: main screen before 1049`)
@@ -614,7 +628,7 @@ export function heldViewportHoldOutput(ctx: TermProbeSource, reader: Reader): Pr
     try {
       for (const synchronized of [false, true]) {
         const phase = synchronized ? "synchronized" : "ordinary"
-        fixture.prepare()
+        await fixture.prepare()
         for (let index = 0; index < GROWTH; index++) fixture.displace("g")
         const seed = [...fixture.lines]
         const output = fixture.displace("o")
@@ -622,7 +636,7 @@ export function heldViewportHoldOutput(ctx: TermProbeSource, reader: Reader): Pr
         if (future.status !== "reference") return missing(`${phase}: future bottom ${future.reason}: ${future.detail}`)
         remember(future.frame)
 
-        fixture.rebuild(seed)
+        await fixture.rebuild(seed)
         const control = await bracket(`${phase}: positive pageUp control`, "pageUp")
         const positive = await qualify(control)
         if (typeof positive === "string") return missing(positive)
@@ -630,7 +644,7 @@ export function heldViewportHoldOutput(ctx: TermProbeSource, reader: Reader): Pr
         if (sameView(positive.candidate.b0, future.frame)) return missing(`${phase}: output did not change the bottom`)
 
         // Qualification paints a reference: rebuild the exact seed before the actual trigger.
-        fixture.rebuild(seed)
+        await fixture.rebuild(seed)
         try {
           await route.press("pageUp")
         } catch (cause) {
@@ -863,7 +877,7 @@ export function heldEraseScrollback(ctx: TermProbeSource, reader: Reader): Promi
 
 export function heldOsc720(ctx: TermProbeSource, reader: Reader): Promise<ProbeCallbackResult> {
   return heldRow(ctx, reader, "extensions.osc720-scroll-up", async (fixture, bracket) => {
-    fixture.prepare()
+    await fixture.prepare()
     for (let index = 0; index < GROWTH; index++) fixture.displace("g")
     // Two equal pictures say nothing about a command the terminal hasn't read yet, so its position answer comes
     // first. The Page Up control asks the same question: if that alone returned the view, Page Up shows nothing.

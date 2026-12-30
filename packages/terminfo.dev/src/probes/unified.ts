@@ -1678,11 +1678,13 @@ async function runProbeBatchInRun(
       const returnToBottom = viewport.returnToBottom?.bind(viewport)
       // adoptHold writes nothing and only marks the route's own state, so it takes no TTY lease (34680).
       const adoptHold = viewport.adoptHold?.bind(viewport)
+      const clearHistory = viewport.clearHistory?.bind(viewport)
       probeSource.viewportScroll = {
         route: viewport.route,
         press: (step) => withTTYOperation(() => viewport.press(step), out, verify),
         ...(returnToBottom && { returnToBottom: () => withTTYOperation(returnToBottom, out, verify) }),
         ...(adoptHold && { adoptHold }),
+        ...(clearHistory && { clearHistory: () => withTTYOperation(clearHistory, out, verify) }),
       }
     }
     const notificationReceiptPath = process.env.TERMINFO_NOTIFICATION_FIXTURE_RECEIPT

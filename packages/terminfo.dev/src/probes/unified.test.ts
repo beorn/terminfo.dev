@@ -1741,6 +1741,33 @@ it("leaves Cursor's other viewport checks open when its Page Up control could no
   expect(pressed).toEqual([])
 })
 
+it("hands a history row the program's own command that empties the history", async () => {
+  verifiedBatchFixture()
+  const first = ALL_PROBES.find((probe) => probe.id === "scrollback.accumulate")!
+  const original = { term: first.term, termNeedsGeometry: first.termNeedsGeometry }
+  const posted: string[] = []
+  delete first.termNeedsGeometry
+  first.term = async (ctx) => {
+    await ctx.viewportScroll!.clearHistory!()
+    return { pass: false, tests: [{ id: "criterion", status: "probe-todo", reason: "fixture" }] }
+  }
+  try {
+    await runProbeBatch({
+      ids: ["scrollback.accumulate"],
+      subject: { kind: "term", id: "iterm2", os: "macos", version: "3.7.10" },
+      ownedTerminal: geometryOwner(measured(24, 80)),
+      viewportScroll: {
+        route: HOSTED_PAGE_ROUTES.iterm2,
+        press: async () => {},
+        clearHistory: async () => void posted.push("cleared"),
+      },
+    })
+    expect(posted).toEqual(["cleared"])
+  } finally {
+    Object.assign(first, original)
+  }
+})
+
 it("needs a picture of Cursor's own Page Up, not only a Supported, before its other viewport checks", async () => {
   verifiedBatchFixture()
   const first = ALL_PROBES.find((probe) => probe.id === "scrollback.accumulate")!
