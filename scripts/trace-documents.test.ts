@@ -71,6 +71,41 @@ describe("a card's evidence is there before the card opens", () => {
     expect(answer).toHaveBeenCalledTimes(2)
   })
 
+  test("jobs of a page left before it was idle fetch nothing", () => {
+    const later: (() => void)[] = []
+    vi.stubGlobal("window", { requestIdleCallback: (work: () => void) => later.push(work) })
+    const answer = serve("{}")
+    for (let i = 0; i < 30; i++) fetchWhenIdle(run(`left-${i}`).receipt)
+    forgetIdleRuns()
+    fetchWhenIdle(run("arrived").receipt)
+    later.forEach((work) => work())
+    expect(answer).toHaveBeenCalledTimes(1)
+  })
+
+  test("a download that hangs ends as a failure, and the next opening tries again", async () => {
+    vi.useFakeTimers()
+    vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+      const limit = new AbortController()
+      setTimeout(() => limit.abort(), ms)
+      return limit.signal
+    })
+    const answer = vi.fn(
+      (_url: string, options?: { signal?: AbortSignal }) =>
+        new Promise<Response>((_done, fail) =>
+          options?.signal?.addEventListener("abort", () => fail(new Error("aborted"))),
+        ),
+    )
+    vi.stubGlobal("fetch", answer)
+    const { receipt } = run("hangs")
+    const first = traceDocument(receipt).catch((error: Error) => error.message)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(await first).toBe("aborted")
+    traceDocument(receipt).catch(() => undefined)
+    expect(answer).toHaveBeenCalledTimes(2)
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+
   test("a terminal's result names the run it came from", () => {
     const { receipt } = run("origin")
     const terminal = {

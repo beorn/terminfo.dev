@@ -16,9 +16,11 @@ export interface TraceReceipt {
 
 const requested = new Map<string, Promise<TraceDocument>>()
 const ready = new Map<string, TraceDocument>()
-const idleRuns = new Set<string>()
+let idleRuns = new Set<string>()
 /** A terminal's page shows one to four runs, a feature's page some thirty: there only the badge you go to is fetched. */
 const IDLE_RUNS = 4
+/** A download that hangs ends as a failure, so the card shows what it has and the next opening tries again. */
+const FETCH_LIMIT_MS = 20_000
 
 const keyOf = (receipt: TraceReceipt) => `${receipt.url}#${receipt.sha256}`
 
@@ -26,7 +28,7 @@ async function verified({ url, sha256 }: TraceReceipt): Promise<TraceDocument> {
   if (!/^[0-9a-f]{64}$/.test(sha256)) throw new Error("trace failed its receipt")
   const [resourcePath] = url.split("#")
   if (!resourcePath) throw new Error("Invalid evidence URL")
-  const response = await fetch(withBase(resourcePath))
+  const response = await fetch(withBase(resourcePath), { signal: AbortSignal.timeout(FETCH_LIMIT_MS) })
   if (!response.ok) throw new Error(`Evidence request returned HTTP ${response.status}`)
   const bytes = await response.arrayBuffer()
   if (!globalThis.crypto?.subtle) throw new Error("SHA-256 verification is unavailable in this browser")
@@ -70,12 +72,15 @@ export function fetchAhead(receipt: TraceReceipt | undefined): void {
 
 export function fetchWhenIdle(receipt: TraceReceipt | undefined): void {
   if (!receipt || idleRuns.has(receipt.url)) return
-  idleRuns.add(receipt.url)
+  const page = idleRuns
+  page.add(receipt.url)
   const later = window.requestIdleCallback ?? ((run: () => void) => window.setTimeout(run, 200))
   later(() => {
-    if (idleRuns.size <= IDLE_RUNS) fetchAhead(receipt)
+    if (page === idleRuns && page.size <= IDLE_RUNS) fetchAhead(receipt)
   })
 }
 
 /** Another page counts its own runs. */
-export const forgetIdleRuns = (): void => idleRuns.clear()
+export const forgetIdleRuns = (): void => {
+  idleRuns = new Set()
+}

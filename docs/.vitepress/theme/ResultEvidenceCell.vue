@@ -974,9 +974,12 @@ function positionPreview(): void {
   const left = beside ?? Math.max(bounds.left, Math.min(box.left, bounds.right - width))
   const below = box.bottom + 8
   const above = box.top - height - 8
-  const preferred = beside !== undefined ? box.top : below + height <= window.innerHeight - 8 ? below : above
+  const isAbove = beside === undefined && below + height > window.innerHeight - 8
+  const preferred = beside !== undefined ? box.top : isAbove ? above : below
   // Once it stands it stays: only a card that no longer fits the window moves up.
   const top = Math.max(8, Math.min(placedTop ?? preferred, window.innerHeight - height - 8))
+  // Above its badge it also keeps its height: a card that arrives shorter would leave a gap between the two.
+  if (placedTop === undefined && isAbove) previewPosition.value = { ...previewPosition.value, minHeight: `${height}px` }
   placedTop = top
   previewPosition.value = { ...previewPosition.value, left: `${left}px`, top: `${top}px`, width: `${width}px` }
 }
@@ -1127,7 +1130,7 @@ watch(evidenceIdentity, () => {
 onBeforeUnmount(() => {
   hidePreview()
   invalidateEvidence()
-  forgetIdleRuns()
+  if (!props.inline) forgetIdleRuns()
   codeObserver?.disconnect()
   codeProbe?.remove()
   codeProbe = undefined
