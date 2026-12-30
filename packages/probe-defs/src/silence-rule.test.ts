@@ -268,9 +268,11 @@ test.each([
   ["only half of the report", { reports: "\x1b[O" }, "not decided"],
   ["a key lost behind each switch", { keyLost: true }, "not decided"],
   ["a multiplexer around it", { insideMultiplexer: true }, "not decided"],
+  ["silence, though it answers that it knows the mode", { knows: "2" }, "not decided"],
+  ["silence, and it answers that it doesn't know the mode", { knows: "0" }, "unsupported"],
 ] as const)(
   "focus tracking after %s",
-  async (_name, faults: { reports?: string; keyLost?: true; insideMultiplexer?: true }, expected) => {
+  async (_name, faults: { reports?: string; keyLost?: true; insideMultiplexer?: true; knows?: string }, expected) => {
     const focus = ALL_PROBES.find((probe) => probe.id === "modes.focus-tracking")?.term
     if (!focus) throw new Error("modes.focus-tracking has no term arm")
     let on = false
@@ -282,7 +284,7 @@ test.each([
       write: (sequence) => {
         if (sequence.includes("?1004")) on = sequence.endsWith("h")
       },
-      queryWithSentinel: async () => null,
+      queryWithSentinel: async () => (faults.knows ? ["", faults.knows] : null),
       input: {
         injectClick: async () => {},
         injectKey: async (key) => {
