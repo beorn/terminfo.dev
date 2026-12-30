@@ -294,6 +294,12 @@ sent under Kitty's flags. The result names the command that brought the answer, 
 xterm's, and a terminal that still sends only `CSI 27 ; 5 ; 105 ~` stays
 Unsupported. The other Kitty keyboard rows keep Kitty's command only.
 
+For `modes.application-keypad` inside a Linux multiplexer, XTEST first delivers a plain
+`a` and an ordinary `+`. The numeric, application and restored numeric modes must then
+give `+`, `SS3 k` and `+`, each followed by the boundary key `a`. Three identical
+replies show a failed switch only when the same outer terminal and settings passed
+the three steps directly. Missing, mixed or extra bytes leave the row undecided.
+
 The default recorder leaves `FrameUnavailable` and coverage at PROBE TODO. Errors and
 diagnostics become PROBE INVALID. The callback can attach a validated explicit test to
 an inconclusive observation. A retained, fenced silence can decide Unsupported when a

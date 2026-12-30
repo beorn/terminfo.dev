@@ -793,7 +793,59 @@ async function modifyOtherKeys3(ctx: TermProbeSource): Promise<ProbeCallbackResu
   })
 }
 
+// Check both sides of the switch. The collector must also qualify every constant report
+// against a direct three-state control on the same terminal before recording a mux negative.
+async function muxKeypad(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
+  const { input, readInjected } = ctx
+  if (!input || !readInjected || inputMechanism(ctx) !== "XTEST") {
+    return invalidInteraction("The keypad test needs XTEST and a listener-first byte read", {})
+  }
+  // Keep the whole window, including bytes that arrive after the boundary key.
+  const press = async (...keys: string[]) => {
+    const { raw, rawBase64, reason } = await readInjected(/(?!)/, keysReadMs(keys.length), async () => {
+      for (const key of keys) await input.injectKey(key)
+    })
+    return { raw, rawBase64, reason }
+  }
+  type Reading = Awaited<ReturnType<typeof press>>
+  const exact = (r: Reading, bytes: string) => r.reason === "timeout" && r.raw === bytes && r.rawBase64 === btoa(bytes)
+  const control = await press("a")
+  const plus = await press("plus")
+  if (!exact(control, "a") || !exact(plus, "+")) {
+    return invalidInteraction("The plain a and ordinary plus keys did not give exactly a and +", { control, plus })
+  }
+
+  const keypad = () => press("KP_Add", "a")
+  ctx.write(DECKPNM)
+  const numeric = await keypad()
+  let application: Reading
+  try {
+    ctx.write(DECKPAM)
+    application = await keypad()
+  } finally {
+    ctx.write(DECKPNM)
+  }
+  const restored = await keypad()
+  const observed = { mode: "application-keypad", control, plus, numeric, application, restored }
+  const action = "application-keypad:KP_Add"
+  const expected = "KP_Add followed by a yields +a, SS3 k then a, +a in numeric, application and restored numeric modes"
+  const n = KEYPAD_ADD_NUMERIC + "a"
+  const a = KEYPAD_ADD_APPLICATION + "a"
+  if (exact(numeric, n) && exact(application, a) && exact(restored, n)) {
+    return interactionResult(action, expected, observed)
+  }
+  if ([n, a].some((bytes) => [numeric, application, restored].every((r) => exact(r, bytes)))) {
+    const note = exact(application, a)
+      ? "The keypad always sends application codes. A program cannot switch them off."
+      : "The keypad always sends a plus sign. A program cannot switch application codes on."
+    const result = unsupportedInteraction(action, expected, observed)
+    return { ...result, note, observation: { ...result.observation, note } }
+  }
+  return invalidInteraction("Missing, mixed or unexpected keypad bytes in the three mode readings", observed)
+}
+
 export async function applicationKeypad(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
+  if (ctx.insideMultiplexer && ctx.inputMechanism === "XTEST" && ctx.input) return muxKeypad(ctx)
   const input = ctx.input
   const readInput = ctx.readInput
   if (!input || !readInput) {
