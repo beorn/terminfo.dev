@@ -1065,7 +1065,7 @@ export function unhandledSequenceVerdict(
           })
     if (!matches) return undefined
     let unknown: UnhandledSequence | undefined
-    if (ctx.backendName === "alacritty" && first.kind === "osc") {
+    if (first.kind === "osc" && (ctx.backendName === "alacritty" || first.code === "5")) {
       const beforeUnknown = readReport().length
       if (reportFailed) return reportFailedResult()
       ctx.feed("\x1b]1234567;control\x07")

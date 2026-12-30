@@ -1469,17 +1469,9 @@ function oscSimpleQueryProbe(
   pattern: RegExp,
   expected: string,
   unmeasuredEffect?: string,
-  unhandledOscCode?: string,
   effectCapture?: (ctx: TermProbeSource, fallback: ProbeCallbackResult) => Promise<ProbeCallbackResult>,
 ): ProbeDefinition {
-  // A fenced silence leaves the effect unmeasured, so the cell is To do unless the library's own report
-  // decides it Unsupported. That report decides only when the same run proves both controls: a handled OSC 2
-  // whose own title reader shows it applied and added no entry, and a made-up OSC the reader does report.
-  // The target is this exact query, so no other command can satisfy it.
-  const reportControl = (ctx: LibProbeSource) => ({
-    feed: `\x1b]2;${UNHANDLED_OSC_CONTROL_TITLE}\x07`,
-    applied: () => ctx.getTitle() === UNHANDLED_OSC_CONTROL_TITLE,
-  })
+  // Silence alone leaves the effect open. A library can explicitly reject the command, or an app can paint it.
   const retainEffectGap = (ctx: LibProbeSource, result: ProbeCallbackResult) => {
     // Ghostty 1.1.0's adapter captures a silent OSC 5 as zero reply bytes, not a fenced silence.
     const zeroReplySilence =
@@ -1488,31 +1480,14 @@ function oscSimpleQueryProbe(
       hasAuditedOscInterfaceAbsence(ctx, "ghostty-native-d2") &&
       (result.response ?? "") === ""
     if (!unmeasuredEffect || (!isFencedSilence(result.observation) && !zeroReplySilence)) return result
-    const state = { raw: result.response, replyNote: result.note }
-    if (unhandledOscCode !== undefined) {
-      const reported = unhandledSequenceVerdict(
-        ctx,
-        { feed: query, code: { kind: "osc", code: unhandledOscCode } },
-        reportControl(ctx),
-        state,
-      )
-      const madeUp =
-        reported &&
-        unhandledSequenceVerdict(
-          ctx,
-          { feed: "\x1b]9999;terminfo-unhandled-report-control\x07", code: { kind: "osc", code: "9999" } },
-          reportControl(ctx),
-          state,
-        )
-      if (reported && madeUp) return reported
-    }
-    return notTestedResult(unmeasuredEffect, state)
+    return notTestedResult(unmeasuredEffect, { raw: result.response, replyNote: result.note })
   }
   return {
     ...queryOnly(
       probe(
         id,
         (ctx) => {
+          const before = unmeasuredEffect ? reportBeforeTarget(ctx) : undefined
           const outcome = ctx.queryWithSentinelOutcome?.(query, pattern)
           const raw = outcome ? outcome.raw : ctx.feedCapture(query)
           const result = outcome
@@ -1549,7 +1524,8 @@ function oscSimpleQueryProbe(
               return notTestedResult(NO_SAME_PATH_CONTROL, { query: query, raw })
             }
           }
-          return retainEffectGap(ctx, result)
+          const gap = retainEffectGap(ctx, result)
+          return gap === result ? result : unhandledOscReportResult(ctx, query, gap, before)
         },
         async (ctx) => {
           const reading = oscOutcomeResult(await ctx.queryWithSentinelOutcome(query, pattern), expected, ctx)
@@ -3841,7 +3817,16 @@ export function unhandledOscReportResult(
   return (
     unhandledSequenceVerdict(
       ctx,
-      { feed: sequence, code: { kind: "osc", code } },
+      // Kitty reports "Ignoring OSC 5/105" as one message. Require the exact ordered pair.
+      ctx.backendName === "kitty" && code === "5"
+        ? {
+            feed: sequence,
+            codes: [
+              { kind: "osc", code },
+              { kind: "osc", code: "105" },
+            ],
+          }
+        : { feed: sequence, code: { kind: "osc", code } },
       {
         feed: `\x1b]2;${UNHANDLED_OSC_CONTROL_TITLE}\x07`,
         applied: () => ctx.getTitle() === UNHANDLED_OSC_CONTROL_TITLE,
@@ -10950,7 +10935,6 @@ const extensionDefinitions: ProbeDefinition[] = [
     /\x1b\]5;0;rgb:[0-9a-f]{1,4}\/[0-9a-f]{1,4}\/[0-9a-f]{1,4}(?:\x07|\x1b\\)/i,
     "Complete OSC 5 index-0 color reply",
     "The OSC 5 query was silent. Whether OSC 5 sets the bold colour remains unmeasured.",
-    "5",
     osc5BoldColourCapture,
   ),
 
