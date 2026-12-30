@@ -111,6 +111,7 @@ import {
 import { darwinPasteRoute } from "./darwin-clipboard.ts"
 import {
   createOwnedTerminal,
+  viewportKeyInput,
   parseProcessOwnerAssertion,
   parseTerminalAppOwner,
   RETIRED_OWNED_APP_REFUSAL,
@@ -2093,7 +2094,9 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
         if (viewportKeys) {
           viewportScroll = viewportScrollRoute(
             viewportKeys,
-            input === undefined ? { refusal: "the Linux input adapter was not installed for this run" } : { input },
+            input === undefined
+              ? { refusal: "the Linux input adapter was not installed for this run" }
+              : { input: viewportKeyInput(viewportKeys.route, input) },
           )
         }
       } else if (kind === "terminalApp") {
@@ -2208,7 +2211,11 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
         if (viewportKeys !== undefined) {
           viewportScroll = viewportScrollRoute(
             viewportKeys,
-            viewportKeys.input === undefined ? installed : { input: viewportKeys.input },
+            viewportKeys.input !== undefined
+              ? { input: viewportKeys.input }
+              : "input" in installed
+                ? { input: viewportKeyInput(viewportKeys.route, installed.input) }
+                : installed,
           )
         }
       } else if (kind === "windowsHosted") {

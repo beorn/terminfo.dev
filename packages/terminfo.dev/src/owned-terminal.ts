@@ -75,12 +75,16 @@ import {
   type CmuxReadFacts,
   readOwnedCmuxHistory,
 } from "./cmux-owned-history.ts"
-import { assertWriteAllowed, wasCollectorOpenedControllingTTY } from "./tty.ts"
+import { assertWriteAllowed, readInjectedOutcome, wasCollectorOpenedControllingTTY } from "./tty.ts"
 import {
   ALACRITTY_0_17_VIEWPORT_ROUTE,
   GHOSTTY_1_4_VIEWPORT_ROUTE,
+  HOSTED_PAGE_ROUTES,
+  monitoredViewportKey,
   LINUX_ALACRITTY_0_17_VIEWPORT_ROUTE,
   LINUX_GHOSTTY_1_4_VIEWPORT_ROUTE,
+  LINUX_KITTY_HOLD_ROUTE,
+  LINUX_WEZTERM_HOLD_ROUTE,
   XTERM_411_VIEWPORT_ROUTE,
   ScrollbackReadingUnavailable,
   type InputFixture,
@@ -728,6 +732,24 @@ export function hostedViewportKeys(subject: {
     return { viewportKeys: { route: ALACRITTY_0_17_VIEWPORT_ROUTE, keys: ALACRITTY_0_17_VIEWPORT_KEYS } }
   }
   const { tabTty, isOwnerLive } = subject
+  const editor = subject.hostedAppId === "com.microsoft.VSCode" && subject.targetVersion === "1.151.0"
+    ? HOSTED_PAGE_ROUTES.vscode
+    : subject.hostedAppId === "cursor" && subject.targetVersion === "3.35.4"
+      ? HOSTED_PAGE_ROUTES.cursor
+      : undefined
+  if (editor || (subject.hostedAppId === "iterm2" && subject.targetVersion === "3.7.10")) {
+    return {
+      viewportKeys: {
+        route: editor ?? HOSTED_PAGE_ROUTES.iterm2,
+        keys: {
+          pageUp: "Page_Up",
+          pageDown: "Page_Down",
+          top: editor ? "cmd+Home" : "Home",
+          bottom: editor ? "cmd+End" : "End",
+        },
+      },
+    }
+  }
   if (
     subject.hostedAppId === "ghostty" &&
     subject.targetVersion === "1.4.0" &&
@@ -748,6 +770,28 @@ export function hostedViewportKeys(subject: {
     }
   }
   return undefined
+}
+
+export function viewportRouteApplies(route: string, id: string): boolean {
+  if (!monitoredViewportKey(route) || id === "scrollback.viewport-hold-output") return true
+  if (route === LINUX_KITTY_HOLD_ROUTE || route === LINUX_WEZTERM_HOLD_ROUTE) return false
+  return ["scrollback.accumulate", "scrollback.alt-screen", "scrollback.total-lines",
+    "extensions.osc720-scroll-up", "erase.screen.scrollback"].includes(id)
+}
+
+/** A scroll binding must be consumed by the app. Listen before dispatch and collect
+ * even split key sequences for the entire reply window without writing a query. */
+export function viewportKeyInput(route: string, input: Pick<InputFixture, "injectKey">): Pick<InputFixture, "injectKey"> {
+  if (!monitoredViewportKey(route)) return input
+  return {
+    async injectKey(key) {
+      const heard = await readInjectedOutcome(/(?!)/, 250, () => input.injectKey(key))
+      if (heard.rawBase64) {
+        const count = Buffer.from(heard.rawBase64, "base64").length
+        throw new Error(`${key} reached the program as ${count} bytes, so the scroll binding was not proven`)
+      }
+    },
+  }
 }
 
 /**
@@ -775,6 +819,28 @@ export function linuxViewportKeys(subject: {
   }
   if (subject.appId === "xterm" && XTERM_VIEWPORT_KEY_VERSIONS.includes(subject.targetVersion ?? "")) {
     return { viewportKeys: { route: XTERM_411_VIEWPORT_ROUTE, keys: XTERM_411_VIEWPORT_KEYS } }
+  }
+  if (subject.appId === "kitty" && subject.targetVersion === "0.51.1") {
+    return {
+      viewportKeys: {
+        route: LINUX_KITTY_HOLD_ROUTE,
+        keys: {
+          pageUp: "ctrl+shift+Page_Up",
+          pageDown: "ctrl+shift+Page_Down",
+          top: "ctrl+shift+Home",
+          bottom: "ctrl+shift+End",
+        },
+      },
+    }
+  }
+  if (subject.appId === "wezterm" && subject.targetVersion === "0-unstable-2026-12-10") {
+    // Only reverse the one Page Up. The input adapter refuses an empty top binding.
+    return {
+      viewportKeys: {
+        route: LINUX_WEZTERM_HOLD_ROUTE,
+        keys: { pageUp: "shift+Page_Up", pageDown: "shift+Page_Down", top: "", bottom: "shift+Page_Down" },
+      },
+    }
   }
   // 34278 (@cto a6ed9b08): Alacritty 0.17.0's own default bindings through XTEST, its own route. The arm's
   // "no pane read" declaration stays for every other subject; this route is checked before it, as on macOS.

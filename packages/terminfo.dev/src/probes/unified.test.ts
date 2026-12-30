@@ -22,6 +22,7 @@ import { afterEach, beforeEach, describe, expect, it, vi, type TestContext } fro
 import { createCallLog, readCallLog, withCallLog } from "viprobe"
 import {
   ALL_PROBES,
+  HOSTED_PAGE_ROUTES,
   TEXT_QUALIFICATION_SPEC,
   initializeRunDraft,
   type ProbeSuiteManifest,
@@ -1576,6 +1577,26 @@ it("carries the owner's viewport route into every history row ahead of the decla
 //   the calibration. adoptHold is dropped by the row's route wrapper too (@cto 3dd05e18, 34693).
 // @level l1
 // @consumer App batch preparation -> per-row held-viewport reader -> history row callback.
+it("leaves Cursor's other viewport checks open when its Page Up control could not run", async () => {
+  verifiedBatchFixture()
+  const ids = ["scrollback.accumulate", "scrollback.total-lines", "erase.screen.scrollback", "scrollback.alt-screen",
+    "scrollback.viewport-hold-output", "extensions.osc720-scroll-up"]
+  const pressed: string[] = []
+  const batch = await runProbeBatch({
+    ids,
+    subject: { kind: "term", id: "cursor", os: "macos", version: "3.35.4" },
+    ownedTerminal: geometryOwner(measured(24, 80)),
+    viewportScroll: { route: HOSTED_PAGE_ROUTES.cursor, press: async (key) => { pressed.push(key) } },
+  })
+  for (const id of ids.slice(1)) {
+    const row = batch.results.find((result) => result.featureId === id)
+    expect(row?.status).toBe("probe-todo")
+    expect(row?.attempt?.scope).toBe("none")
+    expect(row?.reason).toContain("Cursor Page Up")
+  }
+  expect(pressed).toEqual([])
+})
+
 describe("held-viewport reader handoff (34693)", () => {
   const id = "scrollback.accumulate"
   const definition = ALL_PROBES.find((probe) => probe.id === id)!

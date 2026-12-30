@@ -9282,6 +9282,7 @@ const extensionDefinitions: ProbeDefinition[] = [
       }
       const readVerifiedSize = async (
         timeoutMs = 1000,
+        allowCursorMove = true,
       ): Promise<{ rows: number; cols: number; via: "csi18t" | "cpr" } | null> => {
         const csi18t = await ctx.queryWithSentinelOutcome("\x1b[18t", /\x1b\[8;(\d+);(\d+)t/, timeoutMs)
         const rows18 = Number(csi18t.match?.[1])
@@ -9289,6 +9290,7 @@ const extensionDefinitions: ProbeDefinition[] = [
         if (!mux && Number.isInteger(rows18) && rows18 > 0 && Number.isInteger(cols18) && cols18 > 0) {
           return { rows: rows18, cols: cols18, via: "csi18t" }
         }
+        if (!allowCursorMove) return null
         ctx.write("\x1b[?7h\x1b[999;999H")
         const cpr = await ctx.queryCursorPosition()
         ctx.write("\x1b[H")
@@ -9297,13 +9299,13 @@ const extensionDefinitions: ProbeDefinition[] = [
         }
         return null
       }
-      const pollSize = async (accept: (reading: { rows: number; cols: number }) => boolean) => {
+      const pollSize = async (accept: (reading: { rows: number; cols: number }) => boolean, allowCursorMove = true) => {
         const deadline = sourceNow(ctx) + 2000
         let count = 0
         let reading: Awaited<ReturnType<typeof readVerifiedSize>> = null
         while (sourceNow(ctx) < deadline) {
           const nextPoll = sourceNow(ctx) + 100
-          reading = await readVerifiedSize(Math.max(1, Math.min(200, deadline - sourceNow(ctx))))
+          reading = await readVerifiedSize(Math.max(1, Math.min(200, deadline - sourceNow(ctx))), allowCursorMove)
           count++
           if (reading && accept(reading)) return { reading, count, matched: true }
           const remaining = deadline - sourceNow(ctx)
@@ -9502,8 +9504,11 @@ const extensionDefinitions: ProbeDefinition[] = [
           clipped: growClipped,
         }
 
-        const shrinkRow1 = "S1-alpha".padEnd(narrowCols, "y")
-        const shrinkRow2 = "S2-Z"
+        // A split on direct WezTerm needs a second test of one uninterrupted line.
+        // Use identical text in both sets of reference pictures so it can reuse them.
+        const sameLine = !mux && !ctx.insideMultiplexer && ctx.backendName === "wezterm" && wideCols === 80
+        const shrinkRow1 = sameLine ? growRow1 : "S1-alpha".padEnd(narrowCols, "y")
+        const shrinkRow2 = sameLine ? growRow2 : "S2-Z"
         const shrinkSoft = shrinkRow1 + shrinkRow2
         if (mux) {
           await resizeWindow(narrowWidthPx, original.height)
@@ -9632,17 +9637,75 @@ const extensionDefinitions: ProbeDefinition[] = [
           matchedReferenceFrameRef: matchedShrinkRef.ref,
           matchedReferenceDigest: frameDigests(matchedShrinkRef).cells,
         }
-        // #45557 (@cto 0eb89a90): the visible screen decides, and growth and shrink disagreeing is invalid, not Unsupported.
-        const verdict = reflowScreenVerdict(
+        // The first pair alone cannot decide a split. A line first drawn on the
+        // narrow grid may behave differently from one the window itself wrapped.
+        let verdict = reflowScreenVerdict(
           growOutcome === "reflowed" || growOutcome === "reflowed one row lower",
           shrinkOutcome === "reflowed" || shrinkOutcome === "reflowed-history",
         )
+        let pairedReason: string | undefined
+        if (sameLine && verdict === "invalid" && shrinkOutcome === "reflowed" && growOutcome === "preserved") {
+          const window = original
+          const rounds: object[] = []
+          observed.sameLineRounds = rounds
+          const resize = async (cols: number) => {
+            await resizeWindow(cols === wideCols ? window.width : narrowWidthPx, window.height)
+            // CPR fallback parks the cursor at home, next to the line under test.
+            return (await pollSize((size) => size.rows === initial.rows && size.cols === cols, false)).matched
+          }
+          const readLayout = async (label: string, cols: number, refs: Record<string, ObservationFrame>) => {
+            if (!(await resize(cols))) return undefined
+            const cells = cols === wideCols ? growCells : shrinkCells
+            await new Promise<void>((resolve) => setTimeout(resolve, 1000))
+            const still = await grab("control", label + " settle", cells)
+            await new Promise<void>((resolve) => setTimeout(resolve, 100))
+            const target = await grab("target", label + " after", cells)
+            const digest = frameDigests(target).cells
+            if (digest !== frameDigests(still).cells) return undefined
+            const matches = Object.entries(refs).filter(([, ref]) => frameDigests(ref).cells === digest)
+            if (matches.length !== 1) return undefined
+            const [outcome, reference] = matches[0]!
+            return { cols, outcome, target: target.ref, still: still.ref, reference: reference.ref, digest }
+          }
+          if (!(await resize(wideCols))) return todoResult("The original 80 columns could not be verified")
+          let first: string | undefined
+          for (const n of [1, 2]) {
+            const label = `same line ${n}`
+            ctx.write(`\x1b[?7h\x1b[0m\x1b[2J\x1b[3J\x1b[H${growSoft}\r\nHARD-a\r\nHARD-b\r\n\x1b[6;1H`)
+            const cursor = await ctx.queryCursorPosition()
+            if (cursor?.row !== 6 || cursor.col !== 1) return todoResult("Cursor did not stay below the test line")
+            const seed = await grab("control", label + " wide seed", growCells)
+            const seedDigest = frameDigests(seed).cells
+            if (
+              seedDigest !== frameDigests(growReflowed).cells ||
+              seedDigest === frameDigests(growPreserved).cells ||
+              seedDigest === frameDigests(growClipped).cells
+            ) {
+              return todoResult("The 80-column line did not match its unbroken reference")
+            }
+            const narrow = await readLayout(label + " shrink", narrowCols, shrinkRefs)
+            if (narrow?.outcome !== "reflowed") return todoResult("The same line did not show a stable, unique wrap")
+            const wide = await readLayout(label + " grow", wideCols, growRefs)
+            if (!wide || !["reflowed", "preserved"].includes(wide.outcome)) {
+              return todoResult("The widened line did not give one stable joined or split picture")
+            }
+            rounds.push({ n, cursor, seed: seed.ref, narrow, wide })
+            if (first && first !== wide.outcome) return todoResult("The two widenings of the same line disagreed")
+            first = wide.outcome
+          }
+          verdict = first === "reflowed" ? "supported" : "unsupported"
+          pairedReason =
+            verdict === "supported"
+              ? "The same line wrapped when narrowed and rejoined when widened in both trials. History was not measured."
+              : "The same line wrapped when narrowed and stayed broken when widened in both trials. History was not measured."
+        }
         const subject = mux ? `${mux} pane` : "main-screen"
         const device = mux ? " while the inner program stayed silent" : ""
         const reason =
-          verdict === "invalid"
+          pairedReason ??
+          (verdict === "invalid"
             ? `${subject} reflow disagreed between shrink (${shrinkOutcome}) and grow (${growOutcome})${device}; invalid, not unsupported; history not measured`
-            : `${subject} ${verdict === "supported" ? "reflow measured" : "did not reflow"} on the visible screen across shrink (${shrinkOutcome}) and grow (${growOutcome})${device}; history not measured; wide characters, alternate screen and cursor on a wrapped line unmeasured`
+            : `${subject} ${verdict === "supported" ? "reflow measured" : "did not reflow"} on the visible screen across shrink (${shrinkOutcome}) and grow (${growOutcome})${device}; history not measured; wide characters, alternate screen and cursor on a wrapped line unmeasured`)
         const response = JSON.stringify(observed)
         if (verdict === "invalid") {
           return {
@@ -9662,7 +9725,7 @@ const extensionDefinitions: ProbeDefinition[] = [
             outcome: supported ? "supported" : "unsupported",
             assertionType: "screenshot",
             frames,
-            screenshotRef: shrinkAfter.ref,
+            screenshotRef: pairedReason ? frames.at(-1)!.ref : shrinkAfter.ref,
             note: reason,
           },
           assertions: [
@@ -9693,7 +9756,7 @@ const extensionDefinitions: ProbeDefinition[] = [
           tests: [{ id: "criterion", status: "probe-invalid", reason }],
         }
       }
-      if (mux) {
+      if (mux || observed.sameLineRounds) {
         const response = JSON.stringify(observed)
         result.response = response
         for (const assertion of result.assertions ?? []) assertion.observed = response

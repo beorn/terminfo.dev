@@ -6,7 +6,15 @@
  * @testonly none
  */
 import { expect, test } from "vitest"
-import { ALACRITTY_0_17_VIEWPORT_ROUTE, heldAltScreen, heldOsc720, heldViewportReader } from "./held-viewport-rows.ts"
+import {
+  ALACRITTY_0_17_VIEWPORT_ROUTE,
+  LINUX_KITTY_HOLD_ROUTE,
+  LINUX_WEZTERM_HOLD_ROUTE,
+  heldAltScreen,
+  heldOsc720,
+  heldViewportHoldOutput,
+  heldViewportReader,
+} from "./held-viewport-rows.ts"
 import type { HeldViewportFrame, TermProbeSource } from "./types.ts"
 
 const ROWS = 13
@@ -150,7 +158,7 @@ function terminal(
       return { status: "reference" as const, frame: frame(label, screen) }
     },
     readHeldViewport: async (hold: string, label: string, bottom?: HeldViewportFrame) => {
-      if ((hold === "already-held" && osc !== "scrolls") || osc === "no control") {
+      if ((hold === "already-held" && osc !== undefined && osc !== "scrolls") || osc === "no control") {
         const second = osc === "moving" ? screen.slice(1) : screen
         const frames = [frame(label, screen, "target"), frame(label, second, "target")]
         if (osc === "wrong bottom") screen[0] = "lost"
@@ -192,6 +200,7 @@ function terminal(
   }
   return {
     source: source as unknown as TermProbeSource,
+    firstPage: (label: string) => frame(label, all().slice(0, ROWS)),
     writes,
     painted,
     /** The main screen's own top lines as the terminal held them when the alternate screen was left. */
@@ -199,6 +208,75 @@ function terminal(
     history,
   }
 }
+
+test.each([LINUX_KITTY_HOLD_ROUTE, LINUX_WEZTERM_HOLD_ROUTE])(
+  "holding the first page requires every new line to reach the bottom on %s",
+  async (route) => {
+    for (const lost of ["neither", "ordinary", "synchronized"]) {
+      const { source, firstPage } = terminal("separate")
+      const { write, readHeldViewport, readViewportReference } = source
+      let held = false
+      source.viewportScroll = {
+        route,
+        press: async () => {
+          held = true
+        },
+        adoptHold: () => {
+          held = true
+        },
+        returnToBottom: async () => "not-held",
+      }
+      source.readViewportReference = async (label) =>
+        held ? { status: "reference", frame: firstPage(label) } : readViewportReference!(label)
+      source.readHeldViewport = async (...args) => {
+        // The listener for the Page Up control must have finished before
+        // the trace opens, just like the actual output trigger.
+        expect(held).toBe(true)
+        expect(args[0]).toBe("already-held")
+        expect(args[2]?.ref).toBeTruthy()
+        const reading = await readHeldViewport!(...args)
+        held = false
+        return reading
+      }
+      source.write = (text) => {
+        if (!held) return write(text)
+        const phase = text.includes("\x1b[?2026h") ? "synchronized" : "ordinary"
+        if (phase !== lost) write(text.replace("\x1b[?2026h", "").replace("\x1b[?2026l", ""))
+      }
+      const result = await heldViewportHoldOutput(source, heldViewportReader(source)!)
+      if (lost === "neither") expect(result.observation?.outcome).toBe("supported")
+      else {
+        expect(result.tests?.[0]?.status).toBe("probe-todo")
+        expect(result.tests?.[0]?.reason).toContain(`${lost}: restored bottom differs`)
+      }
+    }
+  },
+)
+
+test("a Page Up heard as program input returns to the bottom before any held pictures", async () => {
+  const { source } = terminal("separate")
+  let restored = false
+  source.viewportScroll = {
+    route: LINUX_KITTY_HOLD_ROUTE,
+    press: async () => {
+      throw new Error("Page Up reached the program")
+    },
+    adoptHold: () => {
+      throw new Error("no hold to adopt")
+    },
+    returnToBottom: async () => {
+      restored = true
+      return "bottom-pressed"
+    },
+  }
+  source.readHeldViewport = async () => {
+    throw new Error("unexpected pictures")
+  }
+  const result = await heldViewportHoldOutput(source, heldViewportReader(source)!)
+  expect(restored).toBe(true)
+  expect(result.tests?.[0]?.status).toBe("probe-todo")
+  expect(result.note).toContain("Page Up reached the program")
+})
 
 /** Every sha256 the assertion cites has to be a frame of the observation, or run-parser rejects the whole run. */
 function citations(result: Awaited<ReturnType<typeof heldAltScreen>>) {
