@@ -7,6 +7,7 @@
  */
 import { createHash } from "node:crypto"
 import { expect, test } from "vitest"
+import { parseObservationFrames } from "../../run-parser/src/observations.ts"
 import { ALL_PROBES } from "./index.ts"
 import type { CaptureRequest, ObservationFrame, TermProbeSource } from "./types.ts"
 
@@ -83,8 +84,21 @@ function app(answer: Answer, more: Partial<TermProbeSource> = {}, fixture: objec
 test("silence with the same picture before and after is Unsupported, and the cursor is shown again", async () => {
   const terminal = app("silent")
   const result = await terminal.read()
-  expect(result.observation).toMatchObject({ outcome: "unsupported", assertionType: "query_reply" })
-  expect(result.observation?.frames).toHaveLength(2)
+  const { observation } = result
+  expect(observation).toMatchObject({ outcome: "unsupported", assertionType: "screenshot" })
+  // Mac run 52830752643 lost its whole record: the reader of a run takes pictures only from a "screenshot" result.
+  const refs = observation!.frames!.map(({ ref }) => ref)
+  expect(
+    parseObservationFrames(
+      observation!.frames,
+      "run.json",
+      "extensions.osc52-read",
+      refs,
+      [],
+      observation!.screenshotRef,
+      observation!.assertionType,
+    ),
+  ).toHaveLength(2)
   expect(terminal.writes.join("")).toMatch(/\x1b\[\?25l[^]*\x1b\[\?25h/)
 })
 

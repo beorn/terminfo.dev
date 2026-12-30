@@ -105,6 +105,15 @@ test("a terminal that changes its letters is Supported, and no later picture of 
   expect(terminal.refused).toEqual(["extensions.osc710-font-normal changed the font and cannot put it back"])
 })
 
+test("Windows decides once it says the font is installed; letters that change need no such answer", async () => {
+  const windows = { inputMechanism: "SendInput" }
+  const same = await app({ more: { ...windows, installedFont: async (family) => family === "Courier New" } }).read()
+  expect(same.observation?.outcome).toBe("unsupported")
+  const missing = { ...windows, installedFont: async () => false }
+  expect((await app({ more: missing }).read()).note).toContain("Courier New isn't installed here")
+  expect((await app({ obeys: ["710"], more: missing }).read()).observation?.outcome).toBe("supported")
+})
+
 test.each([
   ["the made-up command changes the letters too", { obeys: ["710", "7110"] }],
   ["any command changes the letters until the next text", { obeys: ["710", "7110"], forgets: true }],
@@ -112,6 +121,11 @@ test.each([
   ["bold text looks like normal text, so other letters might not show either", { showsBold: false }],
   ["another program draws around a multiplexer", { more: { insideMultiplexer: true as const } }],
   ["the fonts may not be installed", { more: { inputMechanism: "XTEST" } }],
+  [
+    "Windows says the font isn't installed",
+    { more: { inputMechanism: "SendInput", installedFont: async () => false } },
+  ],
+  ["nobody knows whether Windows has the font", { more: { inputMechanism: "SendInput" } }],
   ["only text is read, no picture", { more: { captureKind: "text-cells" as const } }],
 ])("no answer when %s", async (_, options) => {
   const result = await app(options).read()
