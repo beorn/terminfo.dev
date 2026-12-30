@@ -773,8 +773,9 @@ function decrqssFacilityProbe(): ProbeDefinition {
             sgrReadbackResult(
               DECRQSS_SGR.id,
               on ? "\x1b[1m" : "\x1b[0m",
-              parameters.split(";"),
-              on ? { require: [1], forbid: [22] } : { require: [], forbid: [1] },
+              // Kitty writes 0;22;1. Leading resets precede the setting, later ones cancel it.
+              parameters.replace(/^(?:(?:0|22);)+/, "").split(";"),
+              on ? { require: [1], forbid: [0, 22] } : { require: [], forbid: [1] },
             ).observation?.outcome === "supported"
           )
         }

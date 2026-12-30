@@ -410,6 +410,8 @@ it.each([
 
 it.each([
   ["bold", "SGR", "supported"],
+  ["reset before bold", "SGR", "supported"],
+  ["reset after bold", "DECSTBM", "supported"],
   ["fixed plain", "DECSTBM", "supported"],
   ["fixed bold", "DECSTBM", "supported"],
   ["colour index 1", "DECSTBM", "supported"],
@@ -443,12 +445,15 @@ it.each([
       if (text === "\x1bP$qr\x1b\\") return reply(mode === "fixed margins" ? "1;24r" : margins)
       if (text !== "\x1bP$qm\x1b\\") return refused
       if (mode === "colour index 1") return reply(bold ? "38;5;1m" : "0m")
+      if (mode === "reset before bold") return reply(bold ? "0;22;1m" : "m")
+      if (mode === "reset after bold") return reply(bold ? "1;0m" : "m")
       return reply(mode === "fixed bold" || (mode === "bold" && bold) ? "0;1m" : "0m")
     },
   } as LibProbeSource)
   expect({ bold, margins, cursor }).toEqual({ bold: false, margins: "1;24r", cursor: "2 q" })
   expect(result.observation?.outcome).toBe(outcome)
-  if (selector) expect(result.observation?.note).toContain(selector)
+  if (selector) expect(result.observation?.note).toContain(selector + " reported")
+  if (selector === "SGR") expect(result.assertions?.[0]?.observed).toBe(reply(mode === "bold" ? "0;1m" : "0;22;1m"))
   if (selector === "DECSTBM") expect(result.assertions?.[0]?.observed).toBe(reply("3;6r"))
   if (selector === "DECSCL") {
     expect(result.assertions?.[0]?.observed).toBe(reply('62;1"p'))
