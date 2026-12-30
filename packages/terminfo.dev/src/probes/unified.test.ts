@@ -5263,7 +5263,7 @@ const defaultClipboardCases: Array<{
   targetless?: boolean
   mismatched?: boolean
   unowned?: boolean
-  attached?: boolean
+  attached?: boolean | "terminal-only"
   attachedMux?: "tmux" | "screen"
   refuseWrite?: boolean
   nullMode2004?: boolean
@@ -5562,6 +5562,14 @@ const defaultClipboardCases: Array<{
     eligible: false,
   },
   {
+    name: "Windows pasteboard when only the terminal reports a multiplexer",
+    subject: { kind: "term", id: "conhost", os: "windows" },
+    pasteboard: "windows",
+    menuPaste: true,
+    attached: "terminal-only",
+    eligible: false,
+  },
+  {
     name: "Windows pasteboard on a different Windows app even when the app field matches",
     subject: { kind: "term", id: "windows-terminal", os: "windows" },
     pasteboard: "windows",
@@ -5733,7 +5741,7 @@ it.each(defaultClipboardCases)("keeps clipboard fixture routing scoped to $name"
     dispose: async () => {},
     withClipboardFixture,
     ...(!scenario.noPrimary && { withPrimaryFixture }),
-    ...(muxAttachmentProof && { muxAttachmentProof }),
+    ...(muxAttachmentProof && scenario.attached !== "terminal-only" && { muxAttachmentProof }),
   }
   // Each key pastes the selection its real binding reads: Shift+Insert PRIMARY, Ctrl+Shift+V CLIPBOARD.
   const injectKey = vi.fn(async (keys: string) => {
