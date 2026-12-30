@@ -1,0 +1,140 @@
+/**
+ * @failure A console key or a click reaches an unrelated window after the captured window loses focus.
+ * @level l1
+ * @consumer Hosted Windows console input
+ * @testonly none
+ */
+import { expect, test } from "vitest"
+import {
+  conhostInputSelection,
+  createWindowsInputMechanism,
+  installWindowsInput,
+  type Win32InputOs,
+  type Win32InputEvent,
+} from "./windows-input.ts"
+
+test("only an explicit selection of supported console actions can install input", () => {
+  expect(conhostInputSelection(undefined)).toBeUndefined()
+  expect(conhostInputSelection([])).toBeUndefined()
+  expect(conhostInputSelection(["input.xtest-key", "sgr.bold"])).toBeUndefined()
+  expect(conhostInputSelection(["input.xtest-key", "input.future"])).toBeUndefined()
+  expect(conhostInputSelection(["input.button-event-mouse"])).toBeUndefined()
+  expect(conhostInputSelection(["modes.focus-tracking"])).toBeUndefined()
+  expect(conhostInputSelection(["input.xtest-key", "modes.application-keypad"])).toBe("keys")
+  expect(conhostInputSelection(["input.xtest-key", "modes.mouse-all"])).toBe("pointer")
+})
+
+function consoleFixture() {
+  const posted: Win32InputEvent[] = []
+  const client = { x: 20, y: 30, width: 800, height: 480 }
+  const owner = { pid: 42, hwnd: 123n }
+  const state = { foreground: owner.hwnd, focus: owner.hwnd, atPoint: owner.hwnd, stillOwned: true }
+  const os: Win32InputOs = {
+    desktops: () => ({ input: "Default", thread: "Default" }),
+    currentThreadId: () => 1,
+    lastError: () => 0,
+    integrityLevel: () => 0x2000,
+    foreground: () => ({ ...owner, hwnd: state.foreground, tid: 5 }),
+    focusedWindow: () => ({ ...owner, hwnd: state.focus }),
+    rootOf: (hwnd) => hwnd,
+    setForeground: () => {
+      throw new Error("must not steal focus")
+    },
+    attachThreadInput: () => false,
+    windowFrame: () => client,
+    clientFrame: () => client,
+    cursor: () => ({ x: 50, y: 70 }),
+    windowAt: () => state.atPoint,
+    virtualScreen: () => ({ x: 0, y: 0, width: 1280, height: 720 }),
+    keyScan: (key) => ({ vk: key.toUpperCase().charCodeAt(0), shiftState: 0 }),
+    scanCode: () => 44,
+    sendInput(events) {
+      posted.push(...events)
+      return events.length
+    },
+  }
+  const lost = new AbortController()
+  const options = {
+    os,
+    pid: owner.pid,
+    consoleWindow: {
+      hwnd: owner.hwnd,
+      lost,
+      assertOwned() {
+        if (!state.stillOwned) throw new Error("console changed")
+      },
+    },
+  }
+  return { options, state, posted, lost }
+}
+
+test("a captured console is checked again between pointer placement and click", async () => {
+  const { options, posted, state, lost } = consoleFixture()
+  const { mechanism } = createWindowsInputMechanism(options)
+  await mechanism.key("z")
+  await mechanism.moveTo(30, 40, { dragged: false, verifyPointer: true })
+  expect(posted.map((event) => event.kind)).toEqual(["key", "key", "mouse"])
+  state.atPoint = 456n
+  await expect(mechanism.click(1)).rejects.toThrow(/window/)
+  expect(lost.signal.aborted).toBe(true)
+  state.atPoint = options.consoleWindow.hwnd
+  await expect(mechanism.key("z")).rejects.toThrow(/window/)
+  expect(posted).toHaveLength(3)
+})
+
+test.each(["foreground", "focus", "ownership", "covered point"])("a console stops on lost %s", async (which) => {
+  const { options, posted, state, lost } = consoleFixture()
+  const { mechanism } = createWindowsInputMechanism(options)
+  if (which === "foreground") state.foreground = 456n
+  if (which === "focus") state.focus = 456n
+  if (which === "ownership") state.stillOwned = false
+  if (which === "covered point") state.atPoint = 456n
+  await expect(mechanism.moveTo(30, 40, { dragged: false, verifyPointer: true })).rejects.toThrow(
+    /foreground|focus|console/,
+  )
+  expect(lost.signal.aborted).toBe(true)
+  await expect(mechanism.focus()).rejects.toThrow(lost.signal.reason)
+  expect(posted).toHaveLength(0)
+})
+
+test.each([null, "zz", "noise", "z"])("the console requires its own raw z echo, got %j", async (echo) => {
+  const { options, posted } = consoleFixture()
+  const installed = installWindowsInput({
+    ...options,
+    async selfTest(inject, mode) {
+      expect(mode).toBe("raw")
+      await inject()
+      return echo
+    },
+  })
+  if (echo !== "z") {
+    await expect(installed).rejects.toThrow(/not delivered to.*console/)
+  } else {
+    const keys = await installed
+    await expect(keys.injectClick(1)).rejects.toThrow(/refused/)
+    await expect(keys.injectDrag!(1)).rejects.toThrow(/refused/)
+    await keys.injectKey("a")
+  }
+  expect(posted.map((event) => event.kind)).toEqual(Array(echo === "z" ? 4 : 2).fill("key"))
+})
+
+test("Windows Terminal still uses keyboard focus on its UI Automation control and refuses pointers", async () => {
+  const { options, posted } = consoleFixture()
+  const { pid, os, consoleWindow } = options
+  let focused = true
+  const frame = os.clientFrame(consoleWindow.hwnd)!
+  const input = await installWindowsInput({
+    pid,
+    os,
+    readControl: () => ({ status: "read", topLevel: consoleWindow.hwnd, control: 0n, frame, window: frame, focused }),
+    async selfTest(inject) {
+      await inject()
+      return "z"
+    },
+  })
+  await expect(input.injectClick(1)).rejects.toThrow(/refused/)
+  await input.injectKey("a")
+  focused = false
+  await expect(input.injectKey("a")).rejects.toThrow(/TermControl/)
+  expect(posted.map((event) => event.kind)).toEqual(["key", "key", "key", "key"])
+})

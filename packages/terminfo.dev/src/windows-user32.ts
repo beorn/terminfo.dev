@@ -18,6 +18,7 @@ export type User32HandleSymbol = (...args: never[]) => bigint
 
 export interface User32Symbols {
   GetForegroundWindow: User32HandleSymbol
+  WindowFromPoint: User32HandleSymbol
   GetWindowThreadProcessId: User32Symbol
   GetGUIThreadInfo: User32Symbol
   GetAncestor: User32HandleSymbol
@@ -95,6 +96,8 @@ export function user32Declaration(types: {
 }): Record<string, { args: readonly unknown[]; returns: unknown }> {
   return {
     GetForegroundWindow: { args: [], returns: types.u64 },
+    // On Win64 a POINT is passed by value as two consecutive signed 32-bit coordinates.
+    WindowFromPoint: { args: [types.u64], returns: types.u64 },
     // hWnd HWND, lpdwProcessId LPDWORD -> the owning thread id (DWORD).
     GetWindowThreadProcessId: { args: [types.u64, types.ptr], returns: types.u32 },
     // idThread DWORD, pgui PGUITHREADINFO -> BOOL.
@@ -307,6 +310,9 @@ export function loadWin32InputOs(): Win32InputOs {
     foreground() {
       const hwnd = user32.GetForegroundWindow()
       return { hwnd, ...ownerOf(hwnd) }
+    },
+    windowAt({ x, y }) {
+      return user32.WindowFromPoint(handle((BigInt(y >>> 0) << 32n) | BigInt(x >>> 0)))
     },
     focusedWindow(tid) {
       const info = new Uint8Array(GUITHREADINFO_SIZE)

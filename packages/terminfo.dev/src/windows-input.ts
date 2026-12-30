@@ -1,7 +1,7 @@
 /**
- * The hosted Windows input mechanism (#30723): SendInput aimed at the run's own Windows Terminal
- * control, behind the shared `InputMechanism` port so button numbering, wheel 4/5 and the drag are
- * still written once in input-fixture.ts.
+ * Hosted Windows input is bound to a Windows Terminal control or the run's classic console window.
+ * The console never takes focus. It rechecks its capture binding and the window under the pointer.
+ * Losing that target ends the run even if the same window comes back later.
  *
  * What a post must prove first (@cto 30723 round-2 corrections 1 and 4, /hh/var/@cto/do-20261114T1623/30723-hosted-input-r2-go.md):
  *
@@ -51,6 +51,7 @@ export interface Win32InputOs {
   desktops(): { input: string | null; thread: string | null }
   integrityLevel(pid: number): number | null
   foreground(): { hwnd: bigint; pid: number; tid: number }
+  windowAt(point: { x: number; y: number }): bigint
   focusedWindow(tid: number): { hwnd: bigint; pid: number } | null
   rootOf(hwnd: bigint): bigint
   setForeground(hwnd: bigint): boolean
@@ -292,22 +293,40 @@ export interface WindowsInputBinding {
   readonly evidence: string
 }
 
-export interface WindowsInputOptions {
-  /** The run's proven WindowsTerminal.exe pid (owned-terminal.ts's hosted ancestor). */
-  readonly pid: number
-  readonly os: Win32InputOs
-  /** One UIA reading of the run's TermControl; production is `readTermControl`. */
-  readonly readControl: () => TermControlReading
-  /** The collector's own pid, for the integrity comparison. */
-  readonly collectorPid?: number
+interface ConsoleInputWindow {
+  readonly hwnd: bigint
+  readonly lost: AbortController
+  assertOwned(): void
 }
 
-/** Bind the run's TermControl and return the mechanism that posts to it, refusing by name what it cannot prove. */
+export type WindowsInputOptions = {
+  /** The owner of the verified window. The console's owner can differ from the launched app. */
+  readonly pid: number
+  readonly os: Win32InputOs
+  /** The collector's own pid, for the integrity comparison. */
+  readonly collectorPid?: number
+} & (
+  | { readonly readControl: () => TermControlReading; readonly consoleWindow?: never }
+  | { readonly readControl?: never; readonly consoleWindow: ConsoleInputWindow }
+)
+
+/** Bind the run's own target and refuse any post whose destination cannot be confirmed. */
 export function createWindowsInputMechanism(options: WindowsInputOptions): {
   mechanism: InputMechanism
   binding: WindowsInputBinding
 } {
   const { pid, os } = options
+  const windowKind = options.consoleWindow ? "console" : "WindowsTerminal"
+  function checkedWindow<T>(read: () => T): T {
+    const lost = options.consoleWindow?.lost
+    lost?.signal.throwIfAborted()
+    try {
+      return read()
+    } catch (error) {
+      lost?.abort(error)
+      throw error
+    }
+  }
   const desktops = os.desktops()
   if (desktops.input === null || desktops.input !== desktops.thread) {
     throw new WindowsInputRefused(
@@ -320,27 +339,32 @@ export function createWindowsInputMechanism(options: WindowsInputOptions): {
   const collectorLevel = os.integrityLevel(collectorPid)
   if (terminalLevel === null || collectorLevel === null) {
     throw new WindowsInputRefused(
-      `integrity levels unreadable (WindowsTerminal pid ${pid}: ${terminalLevel ?? "unreadable"}, collector pid ` +
+      `integrity levels unreadable (${windowKind} pid ${pid}: ${terminalLevel ?? "unreadable"}, collector pid ` +
         `${collectorPid}: ${collectorLevel ?? "unreadable"}); UIPI cannot be ruled out`,
     )
   }
   if (terminalLevel > collectorLevel) {
     const name = (level: number) => INTEGRITY_NAMES[level] ?? `0x${level.toString(16)}`
     throw new WindowsInputRefused(
-      `UIPI: WindowsTerminal (pid ${pid}) runs at ${name(terminalLevel)} integrity, above the collector's ` +
+      `UIPI: ${windowKind} (pid ${pid}) runs at ${name(terminalLevel)} integrity, above the collector's ` +
         `${name(collectorLevel)}; SendInput would insert and the terminal would not receive`,
     )
   }
-  const bound = options.readControl()
+  const bound = options.consoleWindow
+    ? { status: "console" as const, topLevel: options.consoleWindow.hwnd, control: options.consoleWindow.hwnd }
+    : options.readControl()
   if (bound.status === "refused") throw new WindowsInputRefused(`the run's TermControl is not bound: ${bound.reason}`)
   if (bound.topLevel === 0n) {
-    throw new WindowsInputRefused("the TermControl's top-level window reports no native handle")
+    throw new WindowsInputRefused(`the ${windowKind} top-level window reports no native handle`)
   }
   if (hwnd32(os.rootOf(bound.topLevel)) !== hwnd32(bound.topLevel)) {
-    throw new WindowsInputRefused(`UIA's top-level window ${hex(bound.topLevel)} is not a root window`)
+    throw new WindowsInputRefused(`the ${windowKind} window ${hex(bound.topLevel)} is not a root window`)
   }
   let evidence: string
-  if (bound.control === 0n) {
+  if (bound.status === "console") {
+    checkedWindow(() => options.consoleWindow!.assertOwned())
+    evidence = `the run's console window ${hex(bound.topLevel)}, owned by pid ${pid}`
+  } else if (bound.control === 0n) {
     evidence = `the only TermControl under pid ${pid} has no native handle; bound to ${hex(bound.topLevel)} by UIA ancestry`
   } else {
     const root = os.rootOf(bound.control)
@@ -356,17 +380,19 @@ export function createWindowsInputMechanism(options: WindowsInputOptions): {
   let buttonHeld = false
 
   /** Every check a post needs, read fresh; returns the control's frame in physical screen pixels. */
-  function target(pointer: boolean): OwnedFrame {
-    const reading = options.readControl()
-    if (reading.status === "refused") {
+  const target = (pointer: boolean) => checkedWindow(() => verifiedFrame(pointer))
+  function verifiedFrame(pointer: boolean): OwnedFrame {
+    options.consoleWindow?.assertOwned()
+    const reading = options.readControl?.()
+    if (reading?.status === "refused") {
       throw new WindowsInputRefused(`the run's TermControl cannot be read: ${reading.reason}`)
     }
-    if (hwnd32(reading.topLevel) !== hwnd32(binding.topLevel)) {
+    if (reading && hwnd32(reading.topLevel) !== hwnd32(binding.topLevel)) {
       throw new WindowsInputRefused(
         `the TermControl is now under ${hex(reading.topLevel)}, not the bound window ${hex(binding.topLevel)}`,
       )
     }
-    if (!reading.focused) {
+    if (reading && !reading.focused) {
       throw new WindowsInputRefused(
         "keyboard focus is not on the run's TermControl (UIA HasKeyboardFocus is false); another control of " +
           "Windows Terminal, such as a tab or the search box, would receive the input",
@@ -383,12 +409,16 @@ export function createWindowsInputMechanism(options: WindowsInputOptions): {
     if (!focus || focus.pid !== pid) {
       throw new WindowsInputRefused(
         focus
-          ? `hwndFocus ${hex(focus.hwnd)} belongs to pid ${focus.pid}, not WindowsTerminal pid ${pid}`
+          ? `hwndFocus ${hex(focus.hwnd)} belongs to pid ${focus.pid}, not ${windowKind} pid ${pid}`
           : `GetGUIThreadInfo names no focus window for thread ${foreground.tid}`,
       )
     }
     const client = os.clientFrame(binding.topLevel)
     if (!client) throw new WindowsInputRefused(`the client area of ${hex(binding.topLevel)} cannot be read`)
+    if (!reading) {
+      if (focus.hwnd !== binding.topLevel) throw new WindowsInputRefused("another window has console keyboard focus")
+      return client
+    }
     if (!contains(client, reading.frame)) {
       throw new WindowsInputRefused(
         `the TermControl ${JSON.stringify(reading.frame)} is not inside the window's client area ${JSON.stringify(client)}`,
@@ -434,9 +464,19 @@ export function createWindowsInputMechanism(options: WindowsInputOptions): {
     if (!cursor || !inside(frame, cursor)) {
       throw new WindowsInputRefused(
         `${verb} refused: the pointer is at ${cursor ? `${cursor.x},${cursor.y}` : "an unreadable position"}, ` +
-          `outside the TermControl ${JSON.stringify(frame)}`,
+          `outside the ${windowKind} input area ${JSON.stringify(frame)}`,
       )
     }
+    checkWindowAt(cursor)
+  }
+
+  function checkWindowAt(point: { x: number; y: number }) {
+    if (!options.consoleWindow) return
+    checkedWindow(() => {
+      if (os.windowAt(point) !== binding.topLevel) {
+        throw new WindowsInputRefused(`another window covers the console at ${point.x},${point.y}`)
+      }
+    })
   }
 
   /** A held primary button is let go before a refusal, so a failed drag leaves no button down. */
@@ -455,6 +495,11 @@ export function createWindowsInputMechanism(options: WindowsInputOptions): {
   const mechanism: InputMechanism = {
     focus: () =>
       later(() => {
+        if (options.consoleWindow) {
+          // Never take focus from another application for an interactive console test.
+          target(false)
+          return
+        }
         let foreground = os.foreground()
         if (hwnd32(foreground.hwnd) === hwnd32(binding.topLevel)) return
         os.setForeground(binding.topLevel)
@@ -492,10 +537,11 @@ export function createWindowsInputMechanism(options: WindowsInputOptions): {
           const frame = target(true)
           if (x < 0 || y < 0 || x >= frame.width || y >= frame.height) {
             throw new WindowsInputRefused(
-              `pointer ${x},${y} is outside the TermControl ${frame.width}x${frame.height}; nothing was sent`,
+              `pointer ${x},${y} is outside the ${windowKind} input area ${frame.width}x${frame.height}; nothing was sent`,
             )
           }
           const point = { x: frame.x + x, y: frame.y + y }
+          checkWindowAt(point)
           const { dx, dy } = toAbsolute(point, os.virtualScreen())
           insert(
             [
@@ -680,6 +726,35 @@ export const WINDOWS_INPUT_SELF_TEST_KEYSYM = "z"
 /** The opt-in a declared qualification job sets; without it the hosted Windows arm installs no input. */
 export const WINDOWS_INPUT_ENV = "TERMINFO_WINDOWS_INPUT"
 
+// Keep the trial bounded even if the collector is launched directly. Focus transfers
+// and held buttons need their own evidence before they can join this list.
+const consoleKeys = new Set([
+  "input.xtest-key",
+  "input.csi-u",
+  "input.modify-other-keys",
+  "input.modify-other-keys-3",
+  "modes.application-cursor",
+  "modes.application-keypad",
+])
+const consolePointer = new Set([
+  "input.kitty-click-events",
+  "input.pixel-mouse",
+  "input.urxvt-mouse",
+  "input.x10-mouse",
+  "input.xtest-click",
+  "input.xtest-wheel",
+  "modes.alt-scroll-1007",
+  "modes.mouse-all",
+  "modes.mouse-sgr",
+  "modes.mouse-tracking",
+  "modes.utf8-mouse-1005",
+])
+
+export function conhostInputSelection(ids: readonly string[] | undefined): "keys" | "pointer" | undefined {
+  if (!ids?.length || !ids.every((id) => consoleKeys.has(id) || consolePointer.has(id))) return undefined
+  return ids.some((id) => consolePointer.has(id)) ? "pointer" : "keys"
+}
+
 /**
  * The hosted Windows limit over the mechanism (#30723 plan section 4): pointer verbs refuse until this
  * context's hosted qualification gives a pointer witness, and until a key comes back through the run's
@@ -720,8 +795,9 @@ export function windowsKeysOnly(mechanism: InputMechanism, delivered: () => bool
 export type WindowsSelfTestRead = "raw" | "cooked"
 
 export interface WindowsInputInstallOptions {
-  /** The run's proven WindowsTerminal.exe pid. */
+  /** The process Windows names as the bound window's owner. */
   readonly pid: number
+  readonly consoleWindow?: ConsoleInputWindow
   /** Post the self-test key through the fresh adapter and return what the run's own TTY echoed, or null. */
   readonly selfTest: (inject: () => Promise<void>, read: WindowsSelfTestRead) => Promise<string | null>
   /** Records the route and self-test outcome on the run; never silent. */
@@ -732,7 +808,7 @@ export interface WindowsInputInstallOptions {
 }
 
 /**
- * Bind the run's TermControl, gate it to keys, and prove delivery by one key echoed on the run's own TTY
+ * Bind the run's window, gate it to keys, and prove delivery by one key echoed on the run's own TTY
  * before any probe may post. A key that does not come back refuses the install by name: SendInput's count
  * is insertion, and only the echo is receiving evidence (@cto 30723 r2 corrections 1 and 4).
  */
@@ -742,14 +818,20 @@ export async function installWindowsInput(options: WindowsInputInstallOptions): 
   const { mechanism, binding } = createWindowsInputMechanism({
     pid: options.pid,
     os,
-    readControl: options.readControl ?? (() => readTermControl({ pid: options.pid })),
+    ...(options.consoleWindow
+      ? { consoleWindow: options.consoleWindow }
+      : { readControl: options.readControl ?? (() => readTermControl({ pid: options.pid })) }),
   })
   let proven = false
   const input = createWindowsInput(windowsKeysOnly(mechanism, () => proven))
   const echoed = await options.selfTest(() => input.injectKey(WINDOWS_INPUT_SELF_TEST_KEYSYM), "raw")
-  if (echoed === null || !echoed.includes(WINDOWS_INPUT_SELF_TEST_KEYSYM)) {
+  const delivered = options.consoleWindow
+    ? echoed === WINDOWS_INPUT_SELF_TEST_KEYSYM
+    : echoed?.includes(WINDOWS_INPUT_SELF_TEST_KEYSYM)
+  if (!delivered) {
     throw new Error(
-      `input not delivered to Windows Terminal: SendInput posted keysym "${WINDOWS_INPUT_SELF_TEST_KEYSYM}" to pid ` +
+      `input not delivered to ${options.consoleWindow ? "classic console" : "Windows Terminal"}: ` +
+        `SendInput posted keysym "${WINDOWS_INPUT_SELF_TEST_KEYSYM}" to pid ` +
         `${options.pid} (${binding.evidence}) and the run's TTY, read in raw mode, echoed ${echoed === null ? "nothing" : JSON.stringify(echoed)}; ` +
         "refusing to measure input rows through it",
     )
