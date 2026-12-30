@@ -1231,7 +1231,7 @@ export interface DecidingCalls {
  * the collector finds the two calls itself (`withDecidingCalls`).
  */
 export interface DecidedOn {
-  read: object | string
+  read: object | string | number
   sent?: string
 }
 

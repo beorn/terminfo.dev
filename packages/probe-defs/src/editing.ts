@@ -18,6 +18,7 @@ import {
 import {
   activeScreenRow,
   fencedSilenceResult,
+  isFencedSilence,
   noSetupResult,
   parserStateResult,
   probe,
@@ -101,6 +102,16 @@ export function silentChecksumRequest(
   const observed = `request ${String(request)} drew no checksum reply and no answer to the DA1 written with it; a DA1 asked alone answered just before and just after it`
   return fencedSilenceResult(response, observed, DECRQCRA_REPLY_EXPECTED, observed)
 }
+
+/** A terminal that answered request 1 can send checksums: its silence on request 2 leaves nothing to compare. */
+function silenceOnRequest(request: number, silence: ProbeCallbackResult): ProbeCallbackResult {
+  if (request === 1 || !isFencedSilence(silence.observation)) return silence
+  return {
+    ...(silence.response !== undefined && { response: silence.response }),
+    ...replyFailure("request 1 got its checksum and request 2 got no answer, so there are no two checksums to compare"),
+  }
+}
+
 const DECRQCRA_EXPECTED =
   "the same 1x5 rectangle's 16-bit checksum changes by 1 in the convention the terminal reports: +1 with the positive-checksum extension, or 65535 when the DEC-compatible default negates the sum"
 
@@ -1082,7 +1093,7 @@ const editingProbeDefinitions: ProbeDefinition[] = [
           )
           if (silent) {
             // 34664 (@cto d0b31f18): the window decides only when the control asked just before it answered alone.
-            if (loneDa1Answer(before)) return silent
+            if (loneDa1Answer(before)) return silenceOnRequest(reads.length + 1, silent)
             const response = JSON.stringify({
               request: reads.length + 1,
               sent: `${DECRQCRA_REQUEST}\x1b[c`,
@@ -1093,7 +1104,7 @@ const editingProbeDefinitions: ProbeDefinition[] = [
           }
           if (reply.raw.length === 0) {
             const after = await ctx.queryOutcome(DA1_ALONE, DA1_ALONE_REPLY, DECRQCRA_DA1_ALONE_TIMEOUT_MS)
-            return silentChecksumRequest(reads.length + 1, before, after)
+            return silenceOnRequest(reads.length + 1, silentChecksumRequest(reads.length + 1, before, after))
           }
           return {
             pass: false,

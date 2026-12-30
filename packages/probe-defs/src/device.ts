@@ -24,7 +24,7 @@ import {
   sentinelSilenceResult,
   sgrReadbackResult,
   stackStateResult,
-  cleanupReading,
+  titleResetUnseen,
   callbackReading,
   withCleanupDetail,
   DECRQSS_DECSCUSR_QUERY,
@@ -642,7 +642,7 @@ async function titleStackApp(ctx: TermProbeSource): Promise<ProbeCallbackResult>
         // either. `result` is undefined here only because the try threw; a plain return added inside that try
         // would leave neither, so this branch names that invariant instead of assuming it.
         const cleanup = `Owned title restoration mismatch: ${JSON.stringify(state)}`
-        if (result) result = cleanupReading(result, cleanup)
+        if (result) result = titleResetUnseen(result, cleanup, state)
         else if (failure !== undefined) throw withCleanupDetail(failure, cleanup)
         else throw withCleanupDetail(new Error("cleanup ran with neither a reading nor a propagating failure"), cleanup)
       }

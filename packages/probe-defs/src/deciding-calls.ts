@@ -1,7 +1,7 @@
 import type { DecidedOn, DecidingCalls, ProbeAssertion, ProbeCallbackResult } from "./types.ts"
 
 /** What the replayed call log answers for a compared reading (`LocateCalls` in viprobe). */
-type Locate = (read: object | string, sent?: string) => DecidingCalls | undefined
+type Locate = (read: DecidedOn["read"], sent?: string) => DecidingCalls | undefined
 
 /**
  * Where a callback's check keeps what its verdict compared. A symbol, so no JSON text of a result ever holds it: some
