@@ -28,6 +28,8 @@ import { raiseRefusedCapture } from "./refused-capture.ts"
 export interface RegionReadbackStep {
   /** Bytes written after the seed frame. */
   write: string
+  /** Of several steps, the one that writes the tested command. Left out where more than one does. */
+  tested?: true
   /** The 0-based cursor report this step must reach, and the note when it did not. */
   cursor?: { x: number; y: number; note: string }
 }
@@ -780,11 +782,11 @@ export function regionReadbackProbe(
           { before: responseGrid(before, row.before), setup, after: responseGrid(after, row.after) },
           controlsValid ? undefined : row.controlNote,
         )
-        // The whole grid decides, and its last cell stands for it: only that call completes the reading. A row with
-        // several steps doesn't say which one is its command, so it names no calls.
+        // The whole grid decides, and its last cell stands for it: only that call completes the reading. A row whose
+        // several steps don't say which one is its command names no calls.
         const read = after.at(-1)?.at(-1)
-        const [command, ...others] = row.steps
-        if (read === undefined || command === undefined || others.length > 0) return graded
+        const command = row.steps.length === 1 ? row.steps[0] : row.steps.find((step) => step.tested)
+        if (read === undefined || command === undefined) return graded
         return decidedOn({ sent: command.write, read }, graded)
       } finally {
         // The parser arm sets the same extent mode the app arm does (`2*x` inside the row's step), and

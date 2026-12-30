@@ -226,6 +226,9 @@ test.each<Row>([
   ["xtermjs", "modes.deccolm", "\x1b[?3l\x1b[?40h\x1b[?3h", "getCursor", 3],
   ["vt100", "modes.deccolm", "\x1b[?3l\x1b[?40h\x1b[?3h", "getCursor", 3],
   ["xtermjs", "text.wide.emoji-flags", "\u{1F1FA}\u{1F1F8}X", "getCell", 83],
+  // Of several steps, the one marked as tested: not the cursor move before it, nor the scroll that shows its effect.
+  ["vt100", "charsets.dec-special", "\x1b(0q\x1b(B", "getCell", 4],
+  ["xtermjs", "scrollback.decstbm-reset", "\x1b[r", "getCell", 8],
   // It drops the emoji whole, which its control shows before the sample is drawn.
   ["vt100", "text.wide.emoji-flags", "\u{1F30D}X", "getCursor", 5],
   ["xtermjs", "input.pixel-mouse", "\x1b[?1000h\x1b[?1016h", "encodeMouse", 2],
