@@ -380,12 +380,14 @@ describe("loadReopenedCells", () => {
   // Four rows are new the same day (#34529): the text style xterm.js always answers the same, there, in VS Code and in
   // Cursor, and our own code counted as WezTerm’s library’s.
   // One row is new the same day (#34529): we printed the line already broken, so WezTerm couldn't join it again.
-  // 76 = 2 multiplexer + 74 remeasured.
-  it("the committed file holds the 2 remaining multiplexer rows and 74 remeasured rows, all current (#34674 retired six tmux rows whose exit was met)", async () => {
+  // Two rows are new the same day (#34529): a wheel report five lines off in Warp, and cmux's number pad, which our
+  // test asked without switching mode 1035 off.
+  // 78 = 2 multiplexer + 76 remeasured.
+  it("the committed file holds the 2 remaining multiplexer rows and 76 remeasured rows, all current (#34674 retired six tmux rows whose exit was met)", async () => {
     const content = join(import.meta.dirname, "..", "content")
     const { loadFeatures } = await import("@terminfo/catalog")
     const rows = loadReopenedCells(content, loadFeatures(content))
-    expect(rows).toHaveLength(76)
+    expect(rows).toHaveLength(78)
     // The set, not only the count: a wrong swap keeps the row count, one kind, one os and one reason, so the count
     // alone would stay green while the file names different cells (@dev/11 carve-out on the 34674 GO).
     expect(rows.map((row) => `${row.kind}/${row.id}/${row.os}/${row.featureId}`)).toEqual([
@@ -465,6 +467,8 @@ describe("loadReopenedCells", () => {
       "term/com.microsoft.VSCode/macos/device.decrqss",
       "term/cursor/macos/device.decrqss",
       "term/wezterm/linux/extensions.reflow",
+      "term/warp/macos/input.xtest-wheel",
+      "term/cmux/macos/modes.application-keypad",
     ])
     const criterion = rows.filter((row) => row.exit.kind === "criterion-text")
     expect(criterion).toHaveLength(2)
@@ -550,6 +554,8 @@ describe("loadReopenedCells", () => {
       "com.microsoft.VSCode/device.decrqss",
       "cursor/device.decrqss",
       "wezterm/extensions.reflow",
+      "warp/input.xtest-wheel",
+      "cmux/modes.application-keypad",
     ])
     for (const row of rows) {
       expect(publicReopenedReason(row), cellLabel(row)).not.toMatch(/@|\b[0-9a-f]{7,}\b|#\d|\b\d{5}\b/)

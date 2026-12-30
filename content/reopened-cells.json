@@ -2444,6 +2444,48 @@
           "assertionIndex": 14
         }
       ]
+    },
+    {
+      "kind": "term",
+      "id": "warp",
+      "os": "macos",
+      "featureId": "input.xtest-wheel",
+      "graded": "supported",
+      "reason": "The report names a line five rows away from the pointer, and we don’t know yet whether the app or our test is off",
+      "reopenedOn": "2026-12-30",
+      "ruling": "@cpo/term 2026-12-30 (22d9f1e3-60ab-4052-8a0c-2c9100f806cd), issue 34529; @dev/11 and @dev/37 leave the cell open after reading the record",
+      "evidence": "the click before it reports 48;16, the wheel at the same pointer place 48;21 (run 52807371863)",
+      "exit": {
+        "kind": "remeasured",
+        "suiteIds": ["2ce97085a45a"]
+      },
+      "witnesses": [
+        {
+          "runId": "dc0596148773e6074d1dc75c885a3256",
+          "assertionIndex": 1
+        }
+      ]
+    },
+    {
+      "kind": "term",
+      "id": "cmux",
+      "os": "macos",
+      "featureId": "modes.application-keypad",
+      "graded": "unsupported",
+      "reason": "Ghostty’s engine, which cmux uses, ignores this mode until a program switches mode 1035 off. Our test didn’t do that yet",
+      "reopenedOn": "2026-12-30",
+      "ruling": "@cpo/term 2026-12-30 (22d9f1e3-60ab-4052-8a0c-2c9100f806cd), issue 34529; @dev/11 and @dev/37 leave the cell open after reading the record",
+      "evidence": "+ with the mode on and off after a delivered plain a; Ghostty ships ignore_keypad_with_numlock (mode 1035) on, a program can send CSI ? 1035 l",
+      "exit": {
+        "kind": "remeasured",
+        "suiteIds": ["2ce97085a45a"]
+      },
+      "witnesses": [
+        {
+          "runId": "253473d6988e12eb1eb0ecc7a2d84d89",
+          "assertionIndex": 11
+        }
+      ]
     }
   ]
 }
