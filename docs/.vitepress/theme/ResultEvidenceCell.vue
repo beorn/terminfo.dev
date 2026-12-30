@@ -558,6 +558,8 @@ const testedDate = computed(() => {
   if (partRuns.value.length > 0) return partRunDays(partRuns.value)
   return sourceRun.value?.measuredAt ? displayMeasuredDate(sourceRun.value.measuredAt) : undefined
 })
+/** The same date in the card's foot, held together on a phone: "Dec 23, 2026" broke before the year. */
+const testedDay = computed(() => testedDate.value?.replace(/([A-Z][a-z]{2}) (\d+), (\d{4})/g, "$1\u00a0$2,\u00a0$3"))
 const testedMethod = computed(() =>
   testedMethodOf(
     // A row judged from two others was measured in two ways: the ways stand on their cards.
@@ -1402,9 +1404,9 @@ onBeforeUnmount(() => {
           <template v-if="testedDate">
             <template v-if="testedMethod"
               >Tested by <a :href="withBase('/how-it-works/how-we-measure')">{{ testedMethod }}</a> ·
-              {{ testedDate }}</template
+              {{ testedDay }}</template
             >
-            <template v-else>Tested {{ testedDate }}</template>
+            <template v-else>Tested {{ testedDay }}</template>
           </template>
         </span>
         <button v-if="hasDetails" type="button" class="rc-dl" :aria-expanded="detailsOpen" @click="toggleDetails">
@@ -1486,9 +1488,9 @@ onBeforeUnmount(() => {
           <template v-if="testedDate">
             <template v-if="testedMethod"
               >Tested by <a :href="withBase('/how-it-works/how-we-measure')">{{ testedMethod }}</a> ·
-              {{ testedDate }}</template
+              {{ testedDay }}</template
             >
-            <template v-else>Tested {{ testedDate }}</template>
+            <template v-else>Tested {{ testedDay }}</template>
           </template>
         </span>
         <span class="rc-dl">Technical details ⌄</span>
