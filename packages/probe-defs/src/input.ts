@@ -1009,11 +1009,6 @@ export async function utf8Mouse1005(ctx: TermProbeSource): Promise<ProbeCallback
               }
               return { read: { text: "", bytes: [] as number[] }, matched: null, attempts }
             }
-            const click = () =>
-              injected(/^[\s\S]*a$/, 1000, async () => {
-                await input.injectClick(1, { x: 1300, y: 120 })
-                await input.injectKey("a")
-              })
             const ordinary = await sgrClickControl({ x: 400, y: 300 })
             observed.ordinaryControl = ordinary.read
             observed.ordinaryAttempts = ordinary.attempts
@@ -1025,7 +1020,20 @@ export async function utf8Mouse1005(ctx: TermProbeSource): Promise<ProbeCallback
                 observed,
               )
             }
-            const sensitive = await sgrClickControl({ x: 1300, y: 120 })
+            // GitHub's Mac screen is 1024 wide, so 1300 lies off it. The ordinary click says which column stands at
+            // 400, and the measured cells lead from there to column 96, the first that the two encodings write apart.
+            const textWidth = ctx.captureGeometry?.geometry?.textWidth
+            const far = {
+              x: textWidth ? Math.round(400 + (96.25 - ordinaryX) * (textWidth / before.cols)) : 1300,
+              y: 120,
+            }
+            observed.far = far
+            const click = () =>
+              injected(/^[\s\S]*a$/, 1000, async () => {
+                await input.injectClick(1, far)
+                await input.injectKey("a")
+              })
+            const sensitive = await sgrClickControl(far)
             const control = sensitive.read
             observed.control = control
             observed.controlAttempts = sensitive.attempts
