@@ -88,3 +88,51 @@ test.each(["osc133-a", "osc633-a", "osc133-b", "osc633-b", "osc133-p"])(
     expect(model.writes).toEqual([])
   },
 )
+
+function folderPane(ignore = "", restore = true) {
+  const model = terminal()
+  let cwd = { path: "/private/example", source: "Osc7", is_local: true }
+  const observe = (text: string) => {
+    for (const [, code, value] of text.matchAll(/\x1b\](7|633|7999);([^\x07]+)\x07/g)) {
+      if (code === ignore) continue
+      if (code === "7") cwd = { path: new URL(value!).pathname, source: "Osc7", is_local: true }
+      if (code === "633" && value!.startsWith("P;Cwd="))
+        cwd = { path: value!.slice(6), source: "Vscode", is_local: true }
+    }
+  }
+  return {
+    ...model,
+    write(text: string) {
+      observe(text)
+      model.write(text)
+    },
+    async privateWrite(text: string) {
+      if (restore) observe(text)
+      model.write(text)
+      model.writes.pop()
+    },
+    async pane() {
+      const pane = await model.pane()
+      return { ...pane, command_state: { ...pane.command_state, cwd } }
+    },
+  }
+}
+
+test.each(["osc7-cwd", "osc633-p"])(
+  "%s reads two distinct pane folders and privately restores the original",
+  async (id) => {
+    const model = folderPane()
+    const result = await measure(id, model)
+    expect(result.observation?.outcome).toBe("supported")
+    expect((await model.pane()).command_state.cwd.path).toBe("/private/example")
+    expect(JSON.stringify([result, model.writes])).not.toContain("/private/example")
+    expect(model.writes.filter((s) => s.includes("7999;"))).toHaveLength(2)
+  },
+)
+
+test("folder results need a working control and successful restoration", async () => {
+  expect((await measure("osc633-p", folderPane("633"))).observation?.outcome).toBe("unsupported")
+  expect((await measure("osc633-p", folderPane("7"))).observation).toBeUndefined()
+  expect((await measure("osc7-cwd", folderPane("7"))).observation).toBeUndefined()
+  await expect(measure("osc7-cwd", folderPane("", false))).rejects.toThrow("folder")
+})

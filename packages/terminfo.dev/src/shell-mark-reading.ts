@@ -1,6 +1,7 @@
 import type { AppSemanticReading } from "@terminfo/probe-defs"
 
 const effects = {
+  "extensions.osc7-cwd": "cwd",
   "extensions.osc133-a": "position",
   "extensions.osc133-b": "position",
   "extensions.osc133-c": "phase",

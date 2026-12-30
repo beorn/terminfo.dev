@@ -1,10 +1,12 @@
 import { randomUUID } from "node:crypto"
+import { pathToFileURL } from "node:url"
 import type { AppSemanticReading } from "@terminfo/probe-defs"
 import { shellMarkReading } from "./shell-mark-reading.ts"
 
 type Command = { source?: string; text?: string }
 type State = {
   phase: string
+  cwd?: { path: string; source: string; is_local: boolean } | null
   running?: { command?: Command | null } | null
   last?: { command?: Command | null; exit_code?: number | null } | null
 }
@@ -21,7 +23,8 @@ export async function readZellijMarks(input: {
   featureId: string
   runId: string
   write: (text: string) => void
-  pane: () => Promise<{ id: number; title: string; command_state?: unknown }>
+  privateWrite?: (text: string) => Promise<void>
+  pane: () => Promise<{ id: number; title: string; command_state?: unknown; pane_cwd?: unknown }>
   history: () => Promise<string>
 }): Promise<AppSemanticReading> {
   const { featureId, runId, write, pane, history } = input
@@ -30,12 +33,28 @@ export async function readZellijMarks(input: {
   const protocol = vs || featureId.includes("633") ? "633" : "133"
   const counterpart = protocol === "133" ? "633" : "133"
   const mark = cycle ? "cycle" : featureId.split("-").at(-1)
-  if (mark === "p" && protocol === "633") return unavailable("No qualified folder comparison in this Zellij run")
-  if (mark === "a" || mark === "b" || mark === "p")
+  const folder = featureId === "extensions.osc633-p" || featureId === "extensions.osc7-cwd"
+  if (mark === "a" || mark === "b" || (mark === "p" && !folder))
     return unavailable("A Zellij command phase does not show the column of a shell mark")
   const effect = cycle ? "cycle" : mark === "c" ? "phase" : mark === "d" ? "exit" : "command"
   const first = await pane()
   if (!first.command_state) return unavailable("Zellij returned no command state for its pane")
+  const osc7 = (path: string) => osc("7;" + pathToFileURL(path).href)
+  let restoreFolder: (() => Promise<void>) | undefined
+  const original = (first.command_state as State).cwd
+  const initialPath = original?.path ?? first.pane_cwd
+  if (folder) {
+    const { privateWrite } = input
+    if (
+      !privateWrite ||
+      (original && !original.is_local) ||
+      typeof initialPath !== "string" ||
+      !/^\/[a-zA-Z0-9_./-]*$/.test(initialPath)
+    )
+      return unavailable("Zellij did not give a restorable local folder for its pane")
+    const restore = original?.source === "Vscode" ? osc("633;P;Cwd=" + initialPath) : osc7(initialPath)
+    restoreFolder = () => privateWrite(restore + osc("2;" + first.title))
+  }
   const nonce = randomUUID().slice(0, 8)
   const anchor = "history-" + nonce
   let serial = 0
@@ -50,7 +69,11 @@ export async function readZellijMarks(input: {
       if (current.title === title) {
         const state = current.command_state as State | undefined
         if (!state || typeof state.phase !== "string") throw new Error("Missing Zellij command phase")
-        phases.push({ name, title, phase: state.phase, running: state.running?.command, exit: state.last?.exit_code })
+        phases.push(
+          folder
+            ? { name, title, source: state.cwd?.source }
+            : { name, title, phase: state.phase, running: state.running?.command, exit: state.last?.exit_code },
+        )
         return state
       }
       await Bun.sleep(20)
@@ -61,6 +84,35 @@ export async function readZellijMarks(input: {
   const step = (code: string, suffix: string) => (code ? osc(code + ";" + suffix) : "")
   const sample = async (index: number): Promise<AppSemanticReading> => {
     const start = phases.length
+    if (folder) {
+      const expected = index === 0 ? "/usr" : "/etc"
+      const property = featureId === "extensions.osc633-p"
+      const payload = property ? "P;Cwd=" + expected : pathToFileURL(expected).href
+      const read = async (role: string, bytes: string) => {
+        const { cwd } = await snapshot(role, bytes)
+        // Only the public trial paths can enter the evidence.
+        return cwd?.is_local && ["/tmp", "/var", expected].includes(cwd.path) ? cwd.path : null
+      }
+      const before = await read("seed", osc7("/tmp"))
+      if (before !== "/tmp") return unavailable("Zellij did not show the starting folder")
+      const unknown = await read("made-up", osc("7999;" + payload))
+      if (unknown !== before) return unavailable("The made-up command disturbed the Zellij folder")
+      const handled = await read("control", osc7("/var"))
+      if (handled !== "/var") return unavailable("Zellij did not show the control folder")
+      const after = await read("target", osc((property ? "633;" : "7;") + payload))
+      const detail = { index, before, unknown, handled, after, phases: phases.slice(start) }
+      if (!after || (!property && after !== expected))
+        return unavailable("No qualified Zellij folder comparison", detail)
+      return {
+        status: "measured",
+        reader: "state",
+        runId,
+        detail,
+        unknown: { before, after: unknown },
+        handled: { before, after: handled, expected: "/var" },
+        target: { before: handled, after, expected },
+      }
+    }
     const command = "cmd-" + nonce + index
     const exit = index === 0 ? 17 : 23
     const detail = { index, command, exit, phases: [] as object[] }
@@ -141,14 +193,15 @@ export async function readZellijMarks(input: {
     const samples = [await sample(0), await sample(1)] as const
     return shellMarkReading({
       featureId,
-      effect,
+      effect: folder ? "cwd" : effect,
       control: "mark",
       settings: "default",
       history: { before, after: await saved() },
       samples,
     })
   } finally {
-    write(osc("133;D;0") + "\r\n" + osc("2;" + first.title))
+    if (restoreFolder) await restoreFolder()
+    else write(osc("133;D;0") + "\r\n" + osc("2;" + first.title))
     const deadline = Date.now() + 1500
     let restored = await pane()
     while (restored.id === first.id && restored.title !== first.title && Date.now() < deadline) {
@@ -157,5 +210,7 @@ export async function readZellijMarks(input: {
     }
     if (restored.id !== first.id || restored.title !== first.title)
       throw new Error("Zellij title did not return after the shell marks")
+    if (folder && ((restored.command_state as State | undefined)?.cwd?.path ?? restored.pane_cwd) !== initialPath)
+      throw new Error("Zellij did not restore the original pane folder")
   }
 }

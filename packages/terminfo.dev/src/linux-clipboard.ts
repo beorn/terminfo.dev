@@ -752,6 +752,7 @@ export async function readZellijPaneMarks(
   owner: Pick<ClipboardAdapter, "assertOwned">,
   featureId: string,
   write: (text: string) => void,
+  privateWrite: (text: string) => Promise<void>,
 ): Promise<AppSemanticReading> {
   if (proof.mux !== "zellij") throw new Error("Zellij mark reader lost its owned session")
   const env = { ...process.env, ZELLIJ_SOCKET_DIR: dirname(dirname(proof.socketPath)) }
@@ -769,13 +770,14 @@ export async function readZellijPaneMarks(
   return readZellijMarks({
     featureId,
     write,
+    privateWrite,
     runId: proof.launchRunId,
     async pane() {
       const pane = zellijPane(await action("list-panes", "--json", "--all"))
       if (typeof pane.id !== "number" || !Number.isSafeInteger(pane.id) || pane.id < 0) {
         throw new Error("Owned Zellij pane has no valid id")
       }
-      return { id: pane.id, title: paneTitle(pane.title), command_state: pane.command_state }
+      return { id: pane.id, title: paneTitle(pane.title), command_state: pane.command_state, pane_cwd: pane.pane_cwd }
     },
     history: () => action("dump-screen", "--full"),
   })
