@@ -176,6 +176,15 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     no: "The library keeps no scroll history",
   },
   {
+    // Which output moved the view: the line printed while the view was held back, not the lines before it.
+    test: "scrollback.viewport-hold-output",
+    kind: "term",
+    on: "no",
+    sent: /^[0-9a-f]{4}-o\d+$/,
+    no: "The view jumps back down as soon as a new line is printed",
+    step: /^[0-9a-f]{4}-o\d+$/,
+  },
+  {
     test: "modes.alt-screen.enter",
     when: /failed: modes\.alt-screen\.enter \(primary-marker-restored/,
     expected: "The original screen is back",
