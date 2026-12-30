@@ -33,6 +33,7 @@ import {
   declaredUntestableResult,
   withUnhandledSgrReport,
 } from "./helpers.ts"
+import { decidedOn } from "./deciding-calls.ts"
 import { BLINK_CLASS_MAX_PERIOD_MS, BLINK_CLASS_MIN_PERIOD_MS, uncoveredBlinkPeriod } from "./blink-coverage.ts"
 import { kittyWait } from "./kitty-capture.ts"
 import { captureRegionCallbackResult, cropPositionRefusal } from "./region-readback.ts"
@@ -1099,7 +1100,8 @@ function measuredReset(
   // keeps underline on an engine that exposes neither dim nor italic (criterion C16, routes-48).
   preserveMode: "all" | "any" = "all",
 ): ProbeCallbackResult {
-  ctx.feed(`C${setup}X${reset}Y`)
+  const fed = `C${setup}X${reset}Y`
+  ctx.feed(fed)
   const baseline = ctx.getCell(0, 0)
   const before = ctx.getCell(0, 1)
   const after = ctx.getCell(0, 2)
@@ -1132,13 +1134,16 @@ function measuredReset(
       state,
     )
   }
-  return parserStateResult(
-    cleared && retained,
-    expected,
-    state,
-    unshown.length > 0
-      ? `Graded on the measured setup; ${unshown.join(" and ")} not shown by the styled setup`
-      : undefined,
+  return decidedOn(
+    { sent: fed, read: after },
+    parserStateResult(
+      cleared && retained,
+      expected,
+      state,
+      unshown.length > 0
+        ? `Graded on the measured setup; ${unshown.join(" and ")} not shown by the styled setup`
+        : undefined,
+    ),
   )
 }
 
@@ -1278,13 +1283,13 @@ function namedColorProbe(id: string, channel: ColorChannel, firstCode: number, s
         // An undefined neutral is the default reported as absent, which already differs from an
         // exposed RGB value (#30701, @cto ruling C).
         if (a && b && !sameCellColor(neutral, a) && !sameRgb(a, b)) {
-          return parserStateResult(true, expected, state)
+          return decidedOn({ sent: targetInput, read: secondCell }, parserStateResult(true, expected, state))
         }
         // Both named colors left the cell at an exposed default: the backend ignored them. A neutral
         // and two targets that all read no color show nothing about the color field, so that is a
         // coverage record, as in the truecolor and default-color arms (#30701, @cto cd391424).
         if (neutral && sameCellColor(neutral, a) && sameCellColor(neutral, b)) {
-          return parserStateResult(false, expected, state)
+          return decidedOn({ sent: targetInput, read: secondCell }, parserStateResult(false, expected, state))
         }
         if (
           control?.char === "R" &&
@@ -1532,7 +1537,8 @@ function defaultColorProbe(id: string, channel: ColorChannel): ProbeDefinition {
     ...probe(
       id,
       (ctx) => {
-        ctx.feed(`C\x1b[${setup}mX\x1b[${reset}mR`)
+        const fed = `C\x1b[${setup}mX\x1b[${reset}mR`
+        ctx.feed(fed)
         const baseline = ctx.getCell(0, 0)
         const before = ctx.getCell(0, 1)
         const after = ctx.getCell(0, 2)
@@ -1558,7 +1564,10 @@ function defaultColorProbe(id: string, channel: ColorChannel): ProbeDefinition {
             state,
           )
         }
-        return parserStateResult(sameCellColor(baseColor, resetColor), expected, state)
+        return decidedOn(
+          { sent: fed, read: after },
+          parserStateResult(sameCellColor(baseColor, resetColor), expected, state),
+        )
       },
       sgrTermReadback(
         id,

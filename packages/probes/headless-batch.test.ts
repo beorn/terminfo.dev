@@ -3538,15 +3538,14 @@ test.each([
         },
       },
     ])
-    expect(batch.results).toMatchObject([{ status: disagree ? "probe-invalid" : "probe-todo" }])
+    expect(batch.results).toMatchObject([{ status: disagree ? "probe-invalid" : "unsupported" }])
     const diagnostic =
       batch.observations[0]?.note ?? batch.results[0]?.tests.find((test) => test.id === "criterion")?.reason
     if (disagree) {
       expect(batch.observations).toEqual([])
       expect(diagnostic).toContain("18t/sweep disagreement")
     } else {
-      // The xterm.js adapter leaves setWinLines off, so the sweep cannot move; the row is To do, not a No.
-      expect(diagnostic).toContain("setWinLines")
+      expect(diagnostic).toContain("leaves column switching off by default")
     }
     if (note) {
       expect(diagnostic).toContain(note)
@@ -3558,15 +3557,20 @@ test.each([
   },
 )
 
-// @failure lib/xtermjs is graded Unsupported for DECCOLM although our adapter leaves setWinLines off, so mode 3 cannot
-// move its grid at all.
+// @failure lib/xtermjs is graded Unsupported for DECCOLM without the direct resize that shows the test would see a switch.
 // @level l1
 // @consumer modes.deccolm library arm through the real xterm.js adapter (#45557, LIST-C).
-test("real xtermjs reads modes.deccolm To do: its adapter leaves setWinLines off", async () => {
+test("real xtermjs leaves modes.deccolm off by default, beside a resize that does change the width", async () => {
   const batch = await collectBatch(async () => createXtermBackend(), "xtermjs", registryDefinitions(["modes.deccolm"]))
   expect(batch.results).toMatchObject([
-    { featureId: "modes.deccolm", status: "probe-todo", reason: expect.stringContaining("setWinLines") },
+    { featureId: "modes.deccolm", status: "unsupported", rawReplyRef: "modes.deccolm" },
   ])
+  expect(batch.observations[0]?.note).toContain("leaves column switching off by default")
+  expect(JSON.parse(batch.rawReplies["modes.deccolm"]!)).toMatchObject({
+    enabled: { kind: "width", width: 80 },
+    resized: { kind: "width", width: 132 },
+    back: { kind: "width", width: 80 },
+  })
 })
 
 // Callback-only tests missed the eight real collector refusals. Replay only their retained
