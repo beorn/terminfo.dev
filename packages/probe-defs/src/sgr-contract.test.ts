@@ -98,10 +98,7 @@ const SGR_CONTRACT: GroupContract = [
 const SGR_CONTRACT_SPEC: GroupContractSpec = {
   group: "sgr",
   rows: SGR_CONTRACT,
-  tests: [
-    "packages/probe-defs/src/sgr-contract.test.ts",
-    "packages/probe-defs/src/helper-observations.test.ts",
-  ],
+  tests: ["packages/probe-defs/src/sgr-contract.test.ts", "packages/probe-defs/src/helper-observations.test.ts"],
 }
 
 type InertCell = ReturnType<HeadlessModel["getCell"]>
@@ -463,6 +460,17 @@ test.each(
     }
   },
 )
+
+test.each([
+  ["sgr.fg.bright", /\x1b\[9([14])m/g, "\x1b[3$1m"],
+  ["sgr.bg.bright", /\x1b\[10([14])m/g, "\x1b[4$1m"],
+] as const)("%s stays open for a library that draws it in the plain color", (id, bright, plain) => {
+  const source = libProbeSource(createSemanticSurface())
+  const probe = sgrProbes.find((entry) => entry.id === id)!
+  const result = probe.lib!({ ...source, feed: (text) => source.feed(text.replace(bright, plain)) })
+  expect(result.observation).toMatchObject({ outcome: "inconclusive", note: expect.stringContaining("the plain one") })
+  expect(result.assertions).toBeUndefined()
+})
 
 // DEC 0.13.1 exposes a boolean, not normalized hidden styles.
 // Existing generic style-control tests do not exercise the versioned plain-cell exception.

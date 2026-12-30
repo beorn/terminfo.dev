@@ -238,6 +238,9 @@ const OSC21 = "\x1b]21;foreground=?\x1b\\"
 test.each<readonly [id: string, "supported" | "unsupported", () => TerminalBackend, ...Calls]>([
   // The stop at column 9 still works; only the feature's own one is ignored.
   ["text.hts", "unsupported", () => xterm("\x1b[1;6H\x1bH", "\x1b[1;6H"), "\x1b[1;6H\x1bH\x1b[1;1H", AT, 2],
+  // The stops are looked at again after these two, but the command's own reading decides.
+  ["text.cht", "unsupported", () => xterm("\x1b[2I"), "\x1b[2I", AT, 1],
+  ["text.cbt", "unsupported", () => xterm("\x1b[Z"), "\x1b[Z", AT, 1],
   ["input.x10-mouse", "unsupported", () => xterm("\x1b[?9h"), "\x1b[?9h", "readInput", 1],
   ["input.pixel-mouse", "unsupported", () => xterm("\x1b[?1016h"), "\x1b[?1016h", "readInput", 1],
   ["modes.application-keypad", "unsupported", () => xterm("\x1b="), "\x1b=", "readInput", 1],
@@ -289,6 +292,8 @@ test.each<readonly [id: string, "supported" | "unsupported", () => TerminalBacke
 
 test.each<readonly [id: string, () => TerminalBackend, ...Calls]>([
   ["modes.xtrestore", () => xterm("\x1b[?7r", "\x1b[?7l"), "\x1b[?7r", "getCell", 5],
+  ["text.cht", () => xterm("\x1b[2I"), "\x1b[2I", "getCursor", 1],
+  ["text.cbt", () => xterm("\x1b[Z"), "\x1b[Z", "getCursor", 1],
   ["sgr.fg.standard", () => withDefaultColor(xterm(/\x1b\[3\dm/g)), "C\x1b[31mX\x1b[34mY", "getCell", 3],
 ])("a library without %s", async (id, terminal, ...calls) => {
   expect(await asLibrary(id, terminal())).toEqual({ answer: "unsupported", calls })

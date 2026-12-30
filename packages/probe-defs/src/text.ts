@@ -331,6 +331,43 @@ function tabPositionResult(
   }
 }
 
+/**
+ * CHT and CBT move between the two stops of the fixture. Where a plain Tab from column 1 does not stop at both, the
+ * stops may be missing and not the command, so its No becomes open. A Yes stopped there and needs no such check.
+ */
+function onlyWithStops(result: ProbeCallbackResult, ...tabs: (CursorPosition | null)[]): ProbeCallbackResult {
+  if (tabs.every((at, index) => at?.row === 1 && at.col === [9, 17][index])) return result
+  return {
+    pass: false,
+    response: JSON.stringify({ moved: result.response, tabs }),
+    observation: {
+      outcome: "inconclusive",
+      reason: "insufficient-evidence",
+      assertionType: result.observation!.assertionType,
+      note: "A plain Tab was not seen to stop at columns 9 and 17 either, so the stops may be missing and not this command",
+    },
+  }
+}
+
+function checkStops(ctx: LibProbeSource, result: ProbeCallbackResult): ProbeCallbackResult {
+  if (result.pass) return result
+  const tab = (write: string) => {
+    ctx.feed(write)
+    const { x, y } = ctx.getCursor()
+    return { row: y + 1, col: x + 1 }
+  }
+  return onlyWithStops(result, tab("\x1b[1;1H\t"), tab("\t"))
+}
+
+async function checkAppStops(ctx: TermProbeSource, result: ProbeCallbackResult): Promise<ProbeCallbackResult> {
+  if (result.pass) return result
+  const tab = async (write: string) => {
+    ctx.write(write)
+    return ctx.queryCursorPosition()
+  }
+  return onlyWithStops(result, await tab("\x1b[1;1H\t"), await tab("\t"))
+}
+
 /** Exact declared-width samples measured by the shared termless emoji-width helper. */
 type DeclaredWidthSample = {
   /** The declared sample, written verbatim after setup qualification. */
@@ -1597,10 +1634,11 @@ export const textProbes: ProbeDefinition[] = [
           }
           ctx.feed("\x1b[2I")
           const cursor = ctx.getCursor()
-          return tabPositionResult({ row: cursor.y + 1, col: cursor.x + 1 }, 17, "buffer_state", {
-            sent: "\x1b[2I",
-            read: cursor,
-          })
+          const reading = { sent: "\x1b[2I", read: cursor }
+          return checkStops(
+            ctx,
+            tabPositionResult({ row: cursor.y + 1, col: cursor.x + 1 }, 17, "buffer_state", reading),
+          )
         } finally {
           restoreDefaultTabs(ctx.feed, cols)
         }
@@ -1642,7 +1680,8 @@ export const textProbes: ProbeDefinition[] = [
               "no parsable cursor position reply; the public projection returned null and retained no bytes",
             )
           }
-          return tabPositionResult(position, 17, "query_reply", { sent: "\x1b[2I", read: position })
+          const reading = { sent: "\x1b[2I", read: position }
+          return await checkAppStops(ctx, tabPositionResult(position, 17, "query_reply", reading))
         } finally {
           restoreDefaultTabs(ctx.write, ctx.cols)
         }
@@ -1684,10 +1723,11 @@ export const textProbes: ProbeDefinition[] = [
           }
           ctx.feed("\x1b[Z")
           const cursor = ctx.getCursor()
-          return tabPositionResult({ row: cursor.y + 1, col: cursor.x + 1 }, 17, "buffer_state", {
-            sent: "\x1b[Z",
-            read: cursor,
-          })
+          const reading = { sent: "\x1b[Z", read: cursor }
+          return checkStops(
+            ctx,
+            tabPositionResult({ row: cursor.y + 1, col: cursor.x + 1 }, 17, "buffer_state", reading),
+          )
         } finally {
           restoreDefaultTabs(ctx.feed, cols)
         }
@@ -1730,7 +1770,8 @@ export const textProbes: ProbeDefinition[] = [
               "no parsable cursor position reply; the public projection returned null and retained no bytes",
             )
           }
-          return tabPositionResult(position, 17, "query_reply", { sent: "\x1b[Z", read: position })
+          const reading = { sent: "\x1b[Z", read: position }
+          return await checkAppStops(ctx, tabPositionResult(position, 17, "query_reply", reading))
         } finally {
           restoreDefaultTabs(ctx.write, ctx.cols)
         }
