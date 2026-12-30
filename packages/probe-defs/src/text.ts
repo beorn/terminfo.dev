@@ -5,6 +5,7 @@ import type {
   LibProbeSource,
   ObservationFrame,
   TermProbeSource,
+  DecidedOn,
 } from "./types.ts"
 import { beginCaptureLifecycle, endCaptureLifecycle } from "./region-readback.ts"
 import {
@@ -23,6 +24,7 @@ import {
   columnsWord,
   type GraphemeAttempt,
 } from "./helpers.ts"
+import { DECIDED_ON, decidedOn } from "./deciding-calls.ts"
 import { regionReadbackProbes, type RegionReadbackRow } from "./region-readback-kind.ts"
 import { controlledWrapEffect } from "./modes.ts"
 
@@ -130,6 +132,7 @@ function tabCombinedResult(
   comparison: CursorPosition | null,
   owned: CursorPosition | null,
   cols: number,
+  sent: string,
 ): ProbeCallbackResult {
   const response = JSON.stringify({ cols, home, comparison, owned })
   if (!home) {
@@ -203,6 +206,7 @@ function tabCombinedResult(
           kind: "positive",
           expected,
           observed: JSON.stringify({ home, comparison, owned }),
+          [DECIDED_ON]: { sent, read: owned },
         },
       ],
     }
@@ -222,6 +226,7 @@ function tabCombinedResult(
           kind: "negative",
           expected,
           observed: JSON.stringify({ home, comparison, owned }),
+          [DECIDED_ON]: { sent, read: owned },
         },
       ],
     }
@@ -272,13 +277,19 @@ function tabClearResult(
     }
   }
   const pass = after.row === 1 && after.col === cols
-  const failedClear = after.row === 1 && [1, 9, 17, 25].includes(after.col)
+  // A Tab that stays in column 1 found no stop at all: that is no old stop left standing.
+  const failedClear = after.row === 1 && [9, 17, 25].includes(after.col)
   return {
     pass,
     response,
     observation: {
       outcome: pass ? "supported" : failedClear ? "unsupported" : "inconclusive",
-      ...(pass || failedClear ? {} : { reason: "insufficient-evidence" as const }),
+      ...(pass || failedClear
+        ? {}
+        : {
+            reason: "insufficient-evidence" as const,
+            note: `After clearing all tab stops, Tab stopped at row ${after.row}, column ${after.col}: neither an old stop nor the right margin`,
+          }),
       assertionType,
     },
     ...(pass || failedClear
@@ -300,6 +311,7 @@ function tabPositionResult(
   position: { row: number; col: number },
   expectedCol: number,
   assertionType: AssertionType,
+  reading: DecidedOn,
 ): ProbeCallbackResult {
   const response = JSON.stringify(position)
   const pass = position.row === 1 && position.col === expectedCol
@@ -313,6 +325,7 @@ function tabPositionResult(
         kind: pass ? "positive" : "negative",
         expected: `row 1, col ${expectedCol}`,
         observed: response,
+        [DECIDED_ON]: reading,
       },
     ],
   }
@@ -409,10 +422,17 @@ async function flagDrawing(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
     const split = (pair: typeof letters) => pair.after.left === pair.before.left && pair.after.right === blank.right
     if (!visiblePair(letters) || !split(letters) || !visiblePair(wide) || !cleared(wide))
       return open("Overwriting the second column did not distinguish two letters from a wide character")
-    if (!visiblePair(us) || !visiblePair(ua) || us.before.right === ua.before.right)
+    // Four columns, and both flags begin with the same picture: their shared first letter stands there by itself
+    // (classic Windows console, run 52824498125). The wide character took two columns on the same question. One flag
+    // drawn over four columns would begin differently for two countries, and stays open. The second column says nothing:
+    // there, the A of the UA flag reaches one pixel into it from the third.
+    const fourColumns =
+      [us, ua].every(({ cursor, before }) => cursor?.row === 2 && cursor.col === 7 && before.left !== blank.left) &&
+      us.before.left === ua.before.left
+    if (!fourColumns && (!visiblePair(us) || !visiblePair(ua) || us.before.right === ua.before.right))
       return open("Two distinct flag drawings spanning two columns were not visible")
     const joined = cleared(us) && cleared(ua) && us.before.left !== ua.before.left
-    const separate = split(us) && split(ua) && us.before.left === ua.before.left
+    const separate = fourColumns || (split(us) && split(ua) && us.before.left === ua.before.left)
     if (!joined && !separate) return open("The two flag drawings did not agree on a single or split character")
     const response = JSON.stringify(evidence)
     return {
@@ -529,11 +549,14 @@ function emojiWidthResult(
     // #41761 (@cto 5d781149 Q2a): calibration passed, so a sentinel at home with the scalar gone is a measured drop.
     // probe-todo stays for "can't tell"; an engine that drops a supplementary-plane scalar draws no emoji at all.
     if (controlIndex === 0 && controlCursor.y === 0 && controlCursor.x === 1) {
-      return parserStateResult(
-        false,
-        expected,
-        { control, controlCursor, controlIndex },
-        "The engine dropped the supplementary-plane scalar after ASCII calibration passed, so no emoji was drawn",
+      return decidedOn(
+        { sent: supplementary + marker, read: controlCursor },
+        parserStateResult(
+          false,
+          expected,
+          { control, controlCursor, controlIndex },
+          "The engine dropped the supplementary-plane scalar after ASCII calibration passed, so no emoji was drawn",
+        ),
       )
     }
     if (!controlQualified) {
@@ -563,7 +586,7 @@ function emojiWidthResult(
     // first; a miss tries DECSET 2027 only when the terminal knows the mode (@45557, @cpo/term ef7ef92c).
     const states: object[] = []
     let lastState: object = {}
-    const attempt = (): GraphemeAttempt<{ width: number; wide: boolean; split: boolean; state: object }> => {
+    const attempt = (): GraphemeAttempt<{ width: number; wide: boolean; split: boolean; cell: object }> => {
       ctx.feed(home)
       const cursorBefore = ctx.getCursor()
       ctx.feed(sample + marker)
@@ -592,12 +615,13 @@ function emojiWidthResult(
         return { unmeasured: "Sentinel cursor or cell disagreed; the marker is not a validated one-column glyph" }
       }
       const width = markerColumn
-      const wide = ctx.getCell(0, 0).wide
+      const cell = ctx.getCell(0, 0)
+      const { wide } = cell
       const measured = { ...state, width, wide }
       states.push(measured)
       // #41761 (@cto 5d781149 Q1): two one-column cells never pass as one two-column grapheme, on any engine.
       const split = oneCell === true && width === 2 && !isBlank(target[1] ?? "")
-      return { reading: { width, wide, split, state: measured } }
+      return { reading: { width, wide, split, cell } }
     }
     const passed = (reading: { width: number; wide: boolean; split: boolean }) =>
       reading.width === 2 && !reading.split && reading.wide
@@ -646,7 +670,10 @@ function emojiWidthResult(
         ? "The sample filled two columns as one-column cells, not one wide cell, so no two-column glyph was drawn"
         : "Declared sample measured a width other than two parser columns"
     const pass = outcome.kind === "passed"
-    return parserStateResult(pass, expected, response, pass ? qualifier : `${miss}; ${outcome.why}`)
+    return decidedOn(
+      { sent: sample + marker, read: reading.cell },
+      parserStateResult(pass, expected, response, pass ? qualifier : `${miss}; ${outcome.why}`),
+    )
   } finally {
     ctx.feed(home)
   }
@@ -960,7 +987,7 @@ export const textProbes: ProbeDefinition[] = [
           ctx.write("\x1b[1;6H\x1bH\x1b[1;1H")
           ctx.write("\t")
           const owned = await ctx.queryCursorPosition()
-          return tabCombinedResult(home, comparison, owned, ctx.cols)
+          return tabCombinedResult(home, comparison, owned, ctx.cols, "\t")
         } finally {
           restoreDefaultTabs(ctx.write, ctx.cols)
         }
@@ -1461,7 +1488,7 @@ export const textProbes: ProbeDefinition[] = [
           ctx.write("\x1b[1;6H\x1bH\x1b[1;1H")
           ctx.write("\t")
           const owned = await ctx.queryCursorPosition()
-          return tabCombinedResult(home, comparison, owned, ctx.cols)
+          return tabCombinedResult(home, comparison, owned, ctx.cols, "\x1b[1;6H\x1bH\x1b[1;1H")
         } finally {
           restoreDefaultTabs(ctx.write, ctx.cols)
         }
@@ -1567,7 +1594,10 @@ export const textProbes: ProbeDefinition[] = [
           }
           ctx.feed("\x1b[2I")
           const cursor = ctx.getCursor()
-          return tabPositionResult({ row: cursor.y + 1, col: cursor.x + 1 }, 17, "buffer_state")
+          return tabPositionResult({ row: cursor.y + 1, col: cursor.x + 1 }, 17, "buffer_state", {
+            sent: "\x1b[2I",
+            read: cursor,
+          })
         } finally {
           restoreDefaultTabs(ctx.feed, cols)
         }
@@ -1609,7 +1639,7 @@ export const textProbes: ProbeDefinition[] = [
               "no parsable cursor position reply; the public projection returned null and retained no bytes",
             )
           }
-          return tabPositionResult(position, 17, "query_reply")
+          return tabPositionResult(position, 17, "query_reply", { sent: "\x1b[2I", read: position })
         } finally {
           restoreDefaultTabs(ctx.write, ctx.cols)
         }
@@ -1651,7 +1681,10 @@ export const textProbes: ProbeDefinition[] = [
           }
           ctx.feed("\x1b[Z")
           const cursor = ctx.getCursor()
-          return tabPositionResult({ row: cursor.y + 1, col: cursor.x + 1 }, 17, "buffer_state")
+          return tabPositionResult({ row: cursor.y + 1, col: cursor.x + 1 }, 17, "buffer_state", {
+            sent: "\x1b[Z",
+            read: cursor,
+          })
         } finally {
           restoreDefaultTabs(ctx.feed, cols)
         }
@@ -1694,7 +1727,7 @@ export const textProbes: ProbeDefinition[] = [
               "no parsable cursor position reply; the public projection returned null and retained no bytes",
             )
           }
-          return tabPositionResult(position, 17, "query_reply")
+          return tabPositionResult(position, 17, "query_reply", { sent: "\x1b[Z", read: position })
         } finally {
           restoreDefaultTabs(ctx.write, ctx.cols)
         }

@@ -1140,6 +1140,9 @@ function readAlacrittyTtyCustody(tabTty: string, workerPid: number, when: "befor
  * measurement workflow uses (killed-mid-probe / never-started), fills the identity the daemon cannot
  * know from outside (the launched app's version and launch receipt), and retains the result through the
  * immutable writer. The caller keeps its own cut-off error: the run is incomplete, and says so.
+ *
+ * A collection that failed by itself was not cut off, and nothing of it is retained (#34529): what broke it may have
+ * touched the rows before it. The caller gets its reason, and the draft stays where it is.
  */
 export function retainCutOffProbeRun(args: {
   draftPath: string
@@ -1156,6 +1159,12 @@ export function retainCutOffProbeRun(args: {
   if (typeof rawReplies !== "object" || rawReplies === null || Array.isArray(rawReplies)) {
     throw new Error(`${args.draftPath}: cut-off draft carries no retained replies`)
   }
+  const attempt = JSON.parse(
+    String((rawReplies as Record<string, unknown>)["collector.collectionAttempt"] ?? "null"),
+  ) as { startedAt?: unknown; result?: unknown; error?: unknown } | null
+  if (attempt?.result === "failed") {
+    return { retained: undefined, detail: `nothing retained: the collection failed: ${String(attempt.error)}` }
+  }
   if (!Array.isArray(draft.results)) throw new Error(`${args.draftPath}: cut-off draft carries no results`)
   const selection = JSON.parse(String((rawReplies as Record<string, unknown>)["collector.selection"] ?? "null")) as {
     ids?: unknown
@@ -1163,9 +1172,6 @@ export function retainCutOffProbeRun(args: {
   if (!selection || !Array.isArray(selection.ids) || !selection.ids.every((id) => typeof id === "string")) {
     throw new Error(`${args.draftPath}: cut-off draft names no probe selection, so its missing ids cannot be named`)
   }
-  const attempt = JSON.parse(
-    String((rawReplies as Record<string, unknown>)["collector.collectionAttempt"] ?? "null"),
-  ) as { startedAt?: unknown } | null
   const startedAt = typeof attempt?.startedAt === "string" ? attempt.startedAt : undefined
   if (startedAt === undefined || Number.isNaN(Date.parse(startedAt))) {
     throw new Error(`${args.draftPath}: cut-off draft has no collection start, so its duration cannot be recorded`)

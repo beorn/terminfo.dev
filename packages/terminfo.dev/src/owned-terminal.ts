@@ -123,6 +123,7 @@ import {
   type TerminalTextApp,
   type TerminalTextRead,
 } from "./darwin-terminal-text.ts"
+import { windowsClipboard, type OwnedConsole } from "./windows-clipboard.ts"
 import { readConsoleGeometry } from "./windows-console-geometry.ts"
 import { readITermCells, readITermLinks, withITermPromptSession, type ITermLinkRead } from "./iterm2-protocol.ts"
 import { GHOSTTY_1_4_VIEWPORT_ACTIONS, ghosttyOwnedCwd, ghosttyViewportInput } from "./ghostty-applescript.ts"
@@ -491,16 +492,9 @@ export interface OwnedTerminal {
     readonly lastRead: CmuxLastRead | null
   }
   /**
-   * This run's app was measured to expose no permitted read of its own pane (#31741, @cto 20b9ffed).
-   * Carried on the record so the batch handoff in probes/unified.ts can put it on the probe source once,
-   * where the history rows read it as their declared Untestable reason. Absent where the app has a read;
-   * a later app version that grows one removes the entry.
-   */
-  readonly scrollbackUnavailable?: string
-  /**
-   * Why this arm cannot reach an owned read the app may well expose — a PROBE TODO reason, never the
-   * declaration above (8c084f05). The history rows say "hosted WezTerm pane published no socket" instead of
-   * falling back to a screenshot arm that cannot read retained history, and no grade follows from it.
+   * Why this run has no owned read of the app's history — a PROBE TODO reason, never a grade (8c084f05, #34529).
+   * The history rows say "hosted WezTerm pane published no socket" or "no pane read on this app" instead of
+   * falling back to a screenshot arm that cannot read retained history.
    */
   readonly scrollbackProbeTodo?: string
   /**
@@ -635,13 +629,6 @@ export type HostedDarwinApp = {
   /** A wait after launch, before the first probe, for an app whose frame is measured to move early (37225). */
   launchSettle?: LaunchSettle
   captureWindowSelection?: "largest" | "unique"
-  /**
-   * This app was measured and exposes no permitted read of its own pane (#31741, @cto 20b9ffed). The
-   * history rows return it as their declared Untestable reason instead of falling back to a screenshot
-   * arm that cannot read retained history, and instead of "the first route tried failed". Absent where
-   * the app has a read; a later app version that grows one removes the entry.
-   */
-  scrollbackUnavailable?: string
   scrollbackProbeTodo?: string
 }
 export type AncestryRow = {
@@ -662,7 +649,7 @@ export type AncestryRow = {
   kernelExecutableAttempts?: { reader: string; result: number | string | null; error: string | null }[]
 }
 
-/** @cto 20b9ffed verbatim: the reason text these apps' history rows declare, so one string names the absence. */
+/** The one text for an app without a read of its own pane. An open reason: nobody reviewed it as Untestable (#34529). */
 const NO_PANE_READ = "no pane read on this app"
 const EDITOR_SCROLLBACK_PROBE_TODO =
   "This run has no owned Page Up or wheel capture for the editor terminal's scrollback"
@@ -900,10 +887,9 @@ export function resolveOwnedAppId(input: {
 
 /**
  * History arm for a Linux app that has no installed reader (#34278).
- * Alacritty matches the Darwin declaration (@cto 20b9ffed): the app exposes no pane read.
- * Ghostty stays undeclared: its scrollback-file action is an accepted read (@cto a1663f9d) and this
- * arm does not invoke it, so the row stays work. xterm has no reader among the installed ones
- * (kitty, screen, tmux, wezterm), so that missing arm stays work too, not a measured absence.
+ * Alacritty exposes no pane read, as on macOS. Ghostty's scrollback-file action is an accepted read
+ * (@cto a1663f9d) that this arm does not invoke. xterm has no reader among the installed ones
+ * (kitty, screen, tmux, wezterm). Each is a missing arm, so the row stays work.
  * A reader already installed, or any non-Linux arm, returns nothing so this cannot replace it.
  * The two checks live here so createOwnedTerminal's complexity does not grow.
  */
@@ -911,12 +897,9 @@ export function linuxScrollbackArm(
   linux: object | undefined,
   readScrollback: unknown,
   appId: string | undefined,
-): {
-  readonly scrollbackUnavailable?: string
-  readonly scrollbackProbeTodo?: string
-} {
+): { readonly scrollbackProbeTodo?: string } {
   if (linux === undefined || readScrollback !== undefined) return {}
-  if (appId === "alacritty") return { scrollbackUnavailable: NO_PANE_READ }
+  if (appId === "alacritty") return { scrollbackProbeTodo: NO_PANE_READ }
   if (appId === "ghostty") {
     return { scrollbackProbeTodo: "this Linux arm does not invoke Ghostty's scrollback-file action" }
   }
@@ -945,13 +928,13 @@ const HOSTED_DARWIN_EXECUTABLE: Record<string, HostedDarwinApp> = {
     id: "alacritty",
     comm: "alacritty",
     titleRead: "window",
-    scrollbackUnavailable: NO_PANE_READ,
+    scrollbackProbeTodo: NO_PANE_READ,
   },
   Alacritty: {
     id: "alacritty",
     comm: "alacritty",
     titleRead: "window",
-    scrollbackUnavailable: NO_PANE_READ,
+    scrollbackProbeTodo: NO_PANE_READ,
   },
   // WezTerm.app's CFBundleExecutable is wezterm-gui; the `wezterm` CLI only starts it.
   "wezterm-gui": { id: "wezterm", comm: "wezterm-gui", titleRead: "window" },
@@ -1922,7 +1905,12 @@ export async function createOwnedTerminal(options: {
   /** Retain this outer collector's identity before the launcher attaches a mux. */
   darwinPreflight?: boolean
   darwinHosted?: { receiptPath: string }
-  windowsHosted?: { receiptPath: string; readConsoleCaption?: TermProbeSource["readTitle"] }
+  windowsHosted?: {
+    receiptPath: string
+    readConsoleCaption?: TermProbeSource["readTitle"]
+    /** Present only in a run of the classic console's clipboard tests. It answers once the window has proven keys. */
+    ownedConsole?: () => OwnedConsole
+  }
   /** The collector's already-owned window capture, called before native semantic fixture restoration. */
   appSemanticCapture?: (featureId: string, phase: string) => Promise<unknown>
   /** The collector's one installed Darwin capture owner, bound after this terminal is constructed. */
@@ -2221,6 +2209,8 @@ export async function createOwnedTerminal(options: {
             ? Promise.resolve()
             : Promise.reject(new Error("Darwin pasteboard read left Darwin")),
       })
+    } else if (hostedWindowsApp?.id === "conhost" && windowsHosted?.ownedConsole) {
+      clipboard = windowsClipboard(windowsHosted.ownedConsole)
     }
     if (!clipboard && binding.platform === "darwin" && terminalApp) {
       // @cto 1c7e19df and @dev/3's REVISE: condition 4 is about the machine's SHARED pasteboard, so
@@ -2818,9 +2808,8 @@ export async function createOwnedTerminal(options: {
         binding.platform === "windows" && { consoleWindow: binding.consoleIdentity }),
       ...(hostedApp?.captureChromeBand && { captureChromeBand: hostedApp.captureChromeBand }),
       ...(hostedApp?.launchSettle && { launchSettle: hostedApp.launchSettle }),
-      ...(hostedApp?.scrollbackUnavailable && { scrollbackUnavailable: hostedApp.scrollbackUnavailable }),
       // 34313: chosen here, from the qualified subject, BEFORE any input install, so a failed install keeps the
-      // route (and its named TODO) instead of leaving the rows on the declaration above.
+      // route (and its named TODO) instead of leaving the rows on the missing pane read below.
       ...hostedViewportKeys({
         hostedAppId,
         platform: binding.platform,
@@ -2897,34 +2886,35 @@ export async function createOwnedTerminal(options: {
         },
       }),
       ...(muxAttachmentProof && { muxAttachmentProof }),
-      ...((binding.platform === "linux" || binding.platform === "darwin") &&
-        (() => {
-          // One child-environment read serves both rows (#38699, @cto ee6b7fd9); each call re-checks ownership.
-          const read = async <K extends keyof TerminalChildEnvironment>(key: K, name: string) => {
-            if (!verifiedTerminalOwners.has(owner)) {
-              return { status: "unavailable" as const, reason: `${name} child read has no live owned capture` }
-            }
-            // Reuses this owner's device check; geometry need not be measurable to bind the TTY.
-            await owner.readGeometry()
-            const tty =
-              binding.platform === "linux"
-                ? `tty_nr=${binding.controllingTtyNr};fd=${binding.selectedFd};rdev=${binding.outputRdev}`
-                : binding.controllingTty
-            return readTerminalChildEnvironment(
-              process.env,
-              expectedLaunchRunId,
-              process.pid,
-              tty,
-              muxAttachmentProof ? OSC7577_MUX_SENTINEL_TOKEN : undefined,
-            )[key]
+      ...(() => {
+        // One child-environment read serves both rows (#38699, @cto ee6b7fd9); each call re-checks ownership.
+        const read = async <K extends keyof TerminalChildEnvironment>(key: K, name: string) => {
+          if (!verifiedTerminalOwners.has(owner)) {
+            return { status: "unavailable" as const, reason: `${name} child read has no live owned capture` }
           }
-          return {
-            readTermFeatures: () =>
-              read("termFeatures", "TERM_FEATURES") as Promise<TerminalChildEnvironment["termFeatures"]>,
-            readProgramResumeToken: () =>
-              read("programResumeToken", "OSC7577_TOKEN") as Promise<TerminalChildEnvironment["programResumeToken"]>,
-          }
-        })()),
+          // Reuses this owner's device check; geometry need not be measurable to bind the TTY.
+          await owner.readGeometry()
+          const tty =
+            binding.platform === "linux"
+              ? `tty_nr=${binding.controllingTtyNr};fd=${binding.selectedFd};rdev=${binding.outputRdev}`
+              : binding.platform === "darwin"
+                ? binding.controllingTty
+                : `console=${binding.consoleIdentity}`
+          return readTerminalChildEnvironment(
+            process.env,
+            expectedLaunchRunId,
+            process.pid,
+            tty,
+            muxAttachmentProof ? OSC7577_MUX_SENTINEL_TOKEN : undefined,
+          )[key]
+        }
+        return {
+          readTermFeatures: () =>
+            read("termFeatures", "TERM_FEATURES") as Promise<TerminalChildEnvironment["termFeatures"]>,
+          readProgramResumeToken: () =>
+            read("programResumeToken", "OSC7577_TOKEN") as Promise<TerminalChildEnvironment["programResumeToken"]>,
+        }
+      })(),
       ...(nativeEditorId !== undefined && {
         async readAppSemanticState(
           featureId: string,

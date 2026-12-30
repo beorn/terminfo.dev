@@ -6,6 +6,7 @@
  */
 import { createHmac } from "node:crypto"
 import type { ProbeCallbackResult, ProbeDefinition, TermProbeSource } from "./types.ts"
+import { DECIDED_ON } from "./deciding-calls.ts"
 import { declaredUntestableResult, notTestedResult, probe } from "./helpers.ts"
 import { silentOscProbe } from "./osc-silence.ts"
 
@@ -91,6 +92,7 @@ async function tokenAppResult(ctx: TermProbeSource): Promise<ProbeCallbackResult
           expected:
             "multiplexer does not pass the outer sentinel OSC7577_TOKEN on (R7577-059) and mints its own well-formed OSC7577_TOKEN (R7577-060)",
           observed,
+          [DECIDED_ON]: { read: reading },
         },
       ],
       tests: [
@@ -128,6 +130,7 @@ async function tokenAppResult(ctx: TermProbeSource): Promise<ProbeCallbackResult
         kind: supported ? "positive" : "negative",
         expected: "a well-formed OSC7577_TOKEN exported by the terminal into the pane's first process",
         observed,
+        [DECIDED_ON]: { read: reading },
       },
     ],
   }

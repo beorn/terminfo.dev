@@ -1,4 +1,5 @@
 import type {
+  DecidedOn,
   CaptureCells,
   CaptureRectangle,
   ObservationFrame,
@@ -9,6 +10,7 @@ import type {
 } from "./types.ts"
 import { frameDigests } from "./types.ts"
 import { extensionsProbes, hasAuditedOscInterfaceAbsence } from "./extensions.ts"
+import { DECIDED_ON, decidedOn } from "./deciding-calls.ts"
 import { sourceNow } from "./source-clock.ts"
 import {
   activeScreenRow,
@@ -534,12 +536,18 @@ function targetMatchedIgnored(id: string, fixture: string, result: ProbeCallback
   return digests.after === digests.ignored
 }
 
-/** One row's grade from its fixture readings, with every fixture's frames kept as its evidence. */
+/**
+ * One row's grade from its fixture readings, with every fixture's frames kept as its evidence. The check was decided on
+ * the picture of the row's `own` fixture; the other fixtures are its controls. `command` is that fixture's tested
+ * sequence where the capture writes it on its own (`trackedStack`), otherwise the picture's whole text.
+ */
 function captureStackResult(
   operation: "push" | "pop",
   expected: string,
   readings: { pop: StackReading; push: StackReading },
   reads: readonly CaptureRead[],
+  own: CaptureRead,
+  command?: string,
   decided: { pass: boolean | null; note?: string } = decideStackOperation(operation, readings.pop, readings.push),
 ): ProbeCallbackResult {
   const frames = reads.flatMap((read) => read.result.observation?.frames ?? [])
@@ -565,12 +573,21 @@ function captureStackResult(
   }
   const signal = `${operation}-observed`
   const status = decided.pass ? ("supported" as const) : ("unsupported" as const)
+  const compared = own.result.assertions?.[0]?.[DECIDED_ON]
   return {
     pass: decided.pass,
     criterionBranch: signal,
     tests: [{ id: signal, status, assertionRefs: [0] }],
     response: observed,
-    assertions: [{ assertionType: "screenshot", kind: decided.pass ? "positive" : "negative", expected, observed }],
+    assertions: [
+      {
+        assertionType: "screenshot",
+        kind: decided.pass ? "positive" : "negative",
+        expected,
+        observed,
+        ...(compared && { [DECIDED_ON]: { ...compared, ...(command && { sent: command }) } }),
+      },
+    ],
     observation: { outcome: status, ...evidence, ...(decided.note && { note: decided.note }) },
   }
 }
@@ -586,6 +603,7 @@ async function captureStackRow(
   operation: "push" | "pop",
   id: string,
   expected: string,
+  command: string,
   popSpec: CaptureSpec,
   pushSpec: (contrast: "earlier" | "persisted") => CaptureSpec,
 ): Promise<ProbeCallbackResult> {
@@ -594,15 +612,17 @@ async function captureStackRow(
   const pop: StackReading =
     popRead.match === "expected" ? "restored" : popRead.match === "ignored" ? "persisted" : "other"
   const reads = [popRead]
+  let own = popRead
   let push: StackReading = "other"
   for (const contrast of ["earlier", "persisted"] as const) {
     const pushRead = await captureStackFixture(ctx, id, `PUSH fixture (${contrast} contrast)`, pushSpec(contrast))
     if (!("match" in pushRead)) return pushRead
     reads.push(pushRead)
+    if (operation === "push") own = pushRead
     push = pushRead.match === "expected" ? "restored" : pushRead.match === "ignored" ? contrast : "other"
     if (push !== "other") break
   }
-  return captureStackResult(operation, expected, { pop, push }, reads)
+  return captureStackResult(operation, expected, { pop, push }, reads, own, command)
 }
 
 /** Route stack writes through a tracker so a capture failure pops only a push that is still open. */
@@ -659,6 +679,7 @@ async function xtSgrStackCapture(ctx: TermProbeSource, operation: "push" | "pop"
       operation,
       id,
       `${id}: ${STACK_EXPECTED.sgr[operation]}`,
+      operation === "push" ? "\x1b[#{" : "\x1b[#}",
       spec("\x1b[1m\x1b[#{\x1b[0m\x1b[3mX\x1b[#}", "\x1b[1m", "\x1b[3m"),
       (contrast) => spec("\x1b[1m\x1b[3m\x1b[#{\x1b[0mX\x1b[#}", "\x1b[1;3m", contrast === "earlier" ? "\x1b[1m" : ""),
     )
@@ -711,6 +732,8 @@ async function xtModeSaveCapture(ctx: TermProbeSource, operation: "push" | "pop"
   const overwrite = await fixture("overwrite test", [ON, SAVE, OFF, SAVE, ON, RESTORE], false)
   if (!("match" in overwrite)) return overwrite
   const reads = [control, onControl, overwrite]
+  // Restoring shows first in the off fixture; once that one restored, in the on fixture.
+  const own = operation === "push" ? overwrite : control.match === "expected" ? onControl : control
   const pop: StackReading =
     control.match === "ignored"
       ? "persisted"
@@ -726,7 +749,7 @@ async function xtModeSaveCapture(ctx: TermProbeSource, operation: "push" | "pop"
           : "persisted"
         : "other"
   if (control.match === "expected" && onControl.match === "ignored") {
-    return captureStackResult(operation, expected, { pop, push }, reads, {
+    return captureStackResult(operation, expected, { pop, push }, reads, own, undefined, {
       pass: operation === "pop" ? false : null,
       note:
         operation === "pop"
@@ -735,7 +758,7 @@ async function xtModeSaveCapture(ctx: TermProbeSource, operation: "push" | "pop"
     })
   }
   const verdict = decideStackOperation(operation, pop, push)
-  return captureStackResult(operation, expected, { pop, push }, reads, {
+  return captureStackResult(operation, expected, { pop, push }, reads, own, undefined, {
     pass: verdict.pass,
     note:
       pop === "persisted" && push === "persisted"
@@ -787,6 +810,7 @@ async function xtColorStackCapture(ctx: TermProbeSource, operation: "push" | "po
       operation,
       id,
       `${id}: ${STACK_EXPECTED.color[operation]}`,
+      operation === "push" ? "\x1b[#P" : "\x1b[#Q",
       spec(BLUE, BLUE, GREEN),
       (contrast) => spec(`${BLUE}${MAGENTA}`, MAGENTA, contrast === "earlier" ? BLUE : GREEN),
     )
@@ -926,18 +950,22 @@ function xtSgrStackHeadless(ctx: LibProbeSource, operation: "push" | "pop"): Pro
     const pushCells = fixture("\x1b[1m", "\x1b[3m", "")
     if (typeof pushCells === "string") return stackOutputResult(pushCells)
     const state = { control, popFixture: popCells, pushFixture: pushCells }
+    const own = operation === "push" ? { sent: "\x1b[#{", read: pushCells.y } : { sent: "\x1b[#}", read: popCells.y }
     if (!charsIntact(popCells) || !charsIntact(pushCells)) {
       return parserStateResult(null, expected, state, "Stack sequence disturbed the B, X, Y cells")
     }
     if (!attributesCalibrated) {
       if (plain(popCells.y) && plain(pushCells.y)) {
-        return stackStateResult(
-          {
-            pass: false,
-            note: "Push/pop jointly left both post-pop fixtures plain after a passing bold control; italic clause unobservable on this reader",
-          },
-          expected,
-          state,
+        return decidedOn(
+          own,
+          stackStateResult(
+            {
+              pass: false,
+              note: "Push/pop jointly left both post-pop fixtures plain after a passing bold control; italic clause unobservable on this reader",
+            },
+            expected,
+            state,
+          ),
         )
       }
       return notTestedResult("italic cell attributes in the headless readback (control frame not calibrated)", state)
@@ -951,7 +979,7 @@ function xtSgrStackHeadless(ctx: LibProbeSource, operation: "push" | "pop"): Pro
           ? "persisted"
           : "other"
     const verdict = decideStackOperation(operation, pop, push)
-    return stackStateResult(verdict, expected, { ...state, pop, push })
+    return decidedOn(own, stackStateResult(verdict, expected, { ...state, pop, push }))
   } finally {
     if (pushed) ctx.feed("\x1b[#}")
     ctx.feed("\x1b[0m\x1b[2J\x1b[H")
@@ -1048,17 +1076,17 @@ function xtModeSaveHeadless(ctx: LibProbeSource, operation: "push" | "pop"): Pro
       pop,
       push,
     }
+    const own =
+      operation === "push"
+        ? { sent: SAVE, read: overwrite.next }
+        : { sent: RESTORE, read: (stayed(control) ? onControl : control).next }
     // A restore that returns off after on was saved fails the pop claim itself, but hides any save
     // behind it, so only the restore row is negative (@cto 972a8462).
     if (stayed(control) && stayed(onControl)) {
-      if (operation === "pop") {
-        return parserStateResult(false, expected, state, "restore returned DECAWM off after on was saved")
-      }
+      const alwaysOff = (note: string) => decidedOn(own, parserStateResult(false, expected, state, note))
+      if (operation === "pop") return alwaysOff("restore returned DECAWM off after on was saved")
       if (hasAuditedOscInterfaceAbsence(ctx, "vterm-d2")) {
-        return parserStateResult(
-          false,
-          expected,
-          state,
+        return alwaysOff(
           "saving DECAWM on and saving DECAWM off restored the same value (DECAWM off); vterm screen.ts:2949 treats CSI ? Pm s and r as reset",
         )
       }
@@ -1076,7 +1104,7 @@ function xtModeSaveHeadless(ctx: LibProbeSource, operation: "push" | "pop"): Pro
       pop === "persisted" && push === "persisted"
         ? "save then restore restored no earlier state"
         : verdict.note?.replace("push saved no current snapshot", "save kept the earlier saved state")
-    return stackStateResult({ pass: verdict.pass, note }, expected, state)
+    return decidedOn(own, stackStateResult({ pass: verdict.pass, note }, expected, state))
   } finally {
     ctx.feed(`${ON}\x1b[0m\x1b[2J\x1b[H`)
   }
@@ -1167,7 +1195,8 @@ function xtColorStackHeadless(ctx: LibProbeSource, operation: "push" | "pop"): P
           ? "persisted"
           : "other"
     const verdict = decideStackOperation(operation, pop, push)
-    return stackStateResult(verdict, expected, { ...state, pop, push })
+    const own = operation === "push" ? { sent: "\x1b[#P", read: pushCells.y } : { sent: "\x1b[#Q", read: popCells.y }
+    return decidedOn(own, stackStateResult(verdict, expected, { ...state, pop, push }))
   } finally {
     if (pushed) ctx.feed("\x1b[#Q")
     ctx.feed("\x1b]104\x07\x1b[0m\x1b[2J\x1b[H")
@@ -1179,11 +1208,11 @@ const ALT_1049_SEED_B = "PRIMARY-B"
 const ALT_1049_MARK = "ALT-MARK"
 
 /** Read the exact characters of a horizontal span; never an inequality shortcut. */
-function readAlt1049Span(ctx: LibProbeSource, row: number, length: number): string {
+function readAlt1049Span(ctx: LibProbeSource, row: number, length: number, cells: object[] = []): string {
   const activeRow = activeScreenRow(ctx, row)
-  let text = ""
-  for (let index = 0; index < length; index += 1) text += ctx.getCell(activeRow, index).char
-  return text
+  const span = Array.from({ length }, (_, index) => ctx.getCell(activeRow, index))
+  cells.push(...span)
+  return span.map(({ char }) => char).join("")
 }
 
 function alt1049SpanBlank(ctx: LibProbeSource, row: number, length: number): boolean {
@@ -1344,12 +1373,13 @@ function altScreenRoundtrip(
     let blankA: boolean
     let blankB: boolean
     let seedShown: boolean
+    const cells: object[] = []
     try {
       blankA = alt1049SpanBlank(ctx, 0, ALT_1049_SEED_A.length)
       blankB = alt1049SpanBlank(ctx, 2, ALT_1049_SEED_B.length)
       seedShown =
-        readAlt1049Span(ctx, 0, ALT_1049_SEED_A.length) === ALT_1049_SEED_A ||
-        readAlt1049Span(ctx, 2, ALT_1049_SEED_B.length) === ALT_1049_SEED_B
+        readAlt1049Span(ctx, 0, ALT_1049_SEED_A.length, cells) === ALT_1049_SEED_A ||
+        readAlt1049Span(ctx, 2, ALT_1049_SEED_B.length, cells) === ALT_1049_SEED_B
     } catch (error) {
       return alt1049ReadbackInconclusive(expected, "Alternate-buffer readback failed", error)
     }
@@ -1367,13 +1397,17 @@ function altScreenRoundtrip(
           state,
         )
       }
-      return parserStateResult(
-        false,
-        expected,
-        state,
-        screen.clearsOnEnter
-          ? `CSI ? ${screen.mode} h did not clear the seeded primary spans`
-          : `CSI ? ${screen.mode} h left a seeded primary span visible`,
+      const last = cells.at(-1)
+      return decidedOn(
+        last && { sent: enter, read: last },
+        parserStateResult(
+          false,
+          expected,
+          state,
+          screen.clearsOnEnter
+            ? `CSI ? ${screen.mode} h did not clear the seeded primary spans`
+            : `CSI ? ${screen.mode} h left a seeded primary span visible`,
+        ),
       )
     }
     ctx.feed("\x1b[1;1H" + ALT_1049_MARK)
@@ -1754,6 +1788,8 @@ interface DecssclsPair {
   rectangles: readonly [CaptureRectangle, CaptureRectangle]
   /** Whether the marker band was found at its settled row in each frame. */
   band: readonly [boolean, boolean]
+  /** The band's first frame, and the text it was taken after: the reading that says whether the scroll was slowed. */
+  firstBand: DecidedOn
   bandDigests: readonly [string, string]
 }
 
@@ -1851,7 +1887,7 @@ async function decsscls(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
     role: ObservationFrame["role"],
     label: string,
     cells: CaptureCells,
-  ): Promise<{ cells: string; rectangle: CaptureRectangle; ref: string }> => {
+  ): Promise<{ cells: string; rectangle: CaptureRectangle; ref: string; frame: ObservationFrame }> => {
     const frame = await captureCallback({ role, label, cells, pixelGeometry: geometry })
     frames.push(frame)
     if (frame.kind === "text-cells") {
@@ -1865,7 +1901,7 @@ async function decsscls(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
         `${label}: the capture adapter returned a pixels frame with no digest for the requested cells (cells ${String(digests.cells)}, whole ${String(digests.whole)}, rectangle ${String(frame.regionRectangle)})`,
       )
     }
-    return { cells: digests.cells, rectangle: frame.regionRectangle, ref: frame.ref }
+    return { cells: digests.cells, rectangle: frame.regionRectangle, ref: frame.ref, frame }
   }
   const capture = (role: ObservationFrame["role"], label: string) => captureRegion(role, label, witness)
   const captureBand = (role: ObservationFrame["role"], label: string) => captureRegion(role, label, markerCells)
@@ -1878,7 +1914,8 @@ async function decsscls(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
   ): Promise<DecssclsPair> => {
     ctx.write(DECSSCLM_SMOOTH)
     const startedAt = sourceNow(ctx)
-    ctx.write("\x1b[2J\x1b[H" + setting + burst.text)
+    const sent = "\x1b[2J\x1b[H" + setting + burst.text
+    ctx.write(sent)
     const first = await capture(role, `${label} t0`)
     const firstElapsedMs = sourceNow(ctx) - startedAt
     const firstBand = await captureBand(role, `${label} t0 band`)
@@ -1902,6 +1939,7 @@ async function decsscls(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
       screenshotRef: second.ref,
       rectangles: [first.rectangle, second.rectangle],
       band: [firstBand.cells === markerRef, secondBand.cells === markerRef],
+      firstBand: { sent, read: firstBand.frame },
       bandDigests: [firstBand.cells, secondBand.cells],
     }
   }
@@ -2004,7 +2042,15 @@ async function decsscls(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
           frames,
           note,
         },
-        assertions: [{ assertionType: "screenshot" as const, kind: "negative", expected: note, observed: response }],
+        assertions: [
+          {
+            assertionType: "screenshot" as const,
+            kind: "negative",
+            expected: note,
+            observed: response,
+            [DECIDED_ON]: target.firstBand,
+          },
+        ],
       }
     }
     if (target.band[1] && target.changed) {
@@ -2019,7 +2065,15 @@ async function decsscls(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
           frames,
           note,
         },
-        assertions: [{ assertionType: "screenshot" as const, kind: "positive", expected: note, observed: response }],
+        assertions: [
+          {
+            assertionType: "screenshot" as const,
+            kind: "positive",
+            expected: note,
+            observed: response,
+            [DECIDED_ON]: target.firstBand,
+          },
+        ],
       }
     }
     const note = target.band[1]
@@ -3115,11 +3169,10 @@ const modeDefinitions: ProbeDefinition[] = [
           ctx.feed("\x1b[?1048l") // restore this fixture's saved cursor
         }
         const after = ctx.getCursor()
-        return parserStateResult(after.y === 4 && after.x === 9, expected, {
-          before,
-          displaced,
-          after,
-        })
+        return decidedOn(
+          { sent: "\x1b[?1048l", read: after },
+          parserStateResult(after.y === 4 && after.x === 9, expected, { before, displaced, after }),
+        )
       },
       async (ctx) => {
         if (!Number.isSafeInteger(ctx.rows) || !Number.isSafeInteger(ctx.cols) || ctx.rows < 15 || ctx.cols < 20) {
@@ -3196,6 +3249,7 @@ const modeDefinitions: ProbeDefinition[] = [
               kind: pass ? "positive" : "negative",
               expected: "?1048 restores cursor from 15;20 to 5;10",
               observed: JSON.stringify(measured),
+              [DECIDED_ON]: { sent: "\x1b[?1048l", read: pos },
             },
           ],
         }

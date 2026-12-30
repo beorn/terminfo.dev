@@ -141,11 +141,8 @@ export function osc7501QueryResult(raw: string, sentinel?: { atMs: number; grace
     }
   }
 
-  const silent = sentinelNegativeResult(
-    raw,
-    read.kind === "answered" && read.match === null ? (sentinel ?? { atMs: 0, graceMs: 0 }) : sentinel,
-    OSC7501_EXPECTED,
-  )
+  // Without times the wait was cut short, and that silence proves nothing.
+  const silent = sentinelNegativeResult(raw, sentinel, OSC7501_EXPECTED)
   if (silent) return silent
   if (raw.length === 0) {
     return { ...replyFailure("no-response"), response: raw }

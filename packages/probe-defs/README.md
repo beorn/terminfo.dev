@@ -113,9 +113,22 @@ No test types a number. The code that writes a verdict wraps it in
 context call returned to it. Leave `sent` out when the reading call asked its own question.
 The collector finds both calls in the replayed log, an object by identity and never by its
 contents. What the verdict compared stands under the symbol `DECIDED_ON`, so no JSON text of
-a result holds it. A grid is many calls, and its last one stands for it. A check decided on
-several separate readings hands nothing over; `decidedOn(undefined, result)` takes off what a
-shared grader handed over for one of them.
+a result holds it.
+
+Name the reading that can turn the verdict around by itself:
+
+- A reading that can only void the test is a control. Don't name it.
+- A grid is many calls, and its last one stands for it.
+- A verdict that needs several separate answers names none. `decidedOn(undefined, result)`
+  takes off what a shared grader handed over for one of them.
+- Where any of several readings can say no, name the first one that did.
+- Saving and restoring run together. Each feature names its own command and the reading of its
+  own fixture.
+- A callback inside a recorded call, such as `withClipboardFixture`, returns a stored copy on a
+  replay, and a copy names no reading. Name it outside that call.
+
+[The readings test](../probes/headless-batch-deciding-readings.test.ts) runs a feature on a real
+library, as an app and as a library, and checks both calls. Add a row for each new place.
 
 When the log does not settle which calls decided, the check has no `decidingCalls` and a
 reader names no step. Runs collected before the field stay without it, and so does an
@@ -292,6 +305,11 @@ open. With no answer nothing is pressed, and the result stays at PROBE TODO with
 the multiplexer itself has read the switch. Focus changes, window resizes and the viewport
 route get no question.
 
+A desktop notification can come late, and a record that has stopped is as empty as one that got nothing. So the
+notification rows ask the cursor position right after the command and count their second from the answer. After the
+wait one more control notification must reach the record. Without the answer or without that control the result stays
+at PROBE TODO, and an earlier result stands.
+
 On GitHub's rented Mac a run refuses every click, move and wheel until it has proved one. Once its text grid is
 measured, it clicks at two points far apart with mouse reports on, and each must come back as a press and a release
 in the cell it was aimed at, at most one cell off. Then, with mouse reports off, the same click and a key must bring
@@ -356,6 +374,14 @@ refuses every declared silence rule until the suite manifest carries it to the c
 For XTGETTCAP, a refused terminal name followed by silence on the color count stays To do.
 Both replies are retained. A valid color count still establishes support.
 Untestable still uses its separate declared-result path.
+
+An answer can come after its question has run out of time, and it would then be read as the
+answer to the next one. So the reader in [tty.ts](../terminfo.dev/src/tty.ts) remembers an
+unanswered question for the rest of the run, also when its row was cut off. Before the next
+question or key it sends a marker, the status question `CSI 5 n`. Terminals answer in order,
+so the marker's answer shows that the late one has come or never will. Until then nothing
+else goes out, and every row that held a question or a key back stays To do, whatever its
+callback returned.
 
 The canonical reader decodes stored results through
 [run-parser](../run-parser/src/index.ts). The result may later contribute to the public

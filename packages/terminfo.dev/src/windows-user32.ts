@@ -1,9 +1,9 @@
 /**
- * The user32 binding behind the hosted Windows input route (#30723), and the one production
- * `Win32InputOs` built on it.
+ * The user32 binding behind the hosted Windows input route (#30723) with the one production `Win32InputOs` built on
+ * it, and the clipboard calls for the classic console (`loadWin32ClipboardOs`).
  *
  * Loaded on demand through `process.getBuiltinModule("bun:ffi")`, the way windows-kernel32.ts is:
- * importing this module makes no native call, so nothing that does not call `loadWin32InputOs()`
+ * importing this module makes no native call, so nothing that does not call one of the two loaders
  * changes. Every HANDLE (HWND, HDESK, DPI_AWARENESS_CONTEXT) is a `u64` and comes back as a BigInt;
  * every real pointer stays `ptr` (the same rule and reason as kernel32Declaration).
  *
@@ -11,6 +11,7 @@
  * the hosted Windows runner is x64 and nothing can assert them on Windows until a hosted run happens.
  */
 import type { OwnedFrame } from "./input-fixture.ts"
+import type { Win32ClipboardOs } from "./windows-clipboard.ts"
 import type { Win32InputEvent, Win32InputOs } from "./windows-input.ts"
 
 export type User32Symbol = (...args: never[]) => number
@@ -54,7 +55,7 @@ interface TokenSymbols {
   GetTokenInformation: User32Symbol
 }
 
-interface FfiModule {
+export interface FfiModule {
   dlopen(
     path: string,
     symbols: Record<string, { args: readonly unknown[]; returns: unknown }>,
@@ -374,6 +375,148 @@ export function loadWin32InputOs(): Win32InputOs {
     sendInput(events) {
       const bytes = encodeInputs(events)
       return user32.SendInput(num(events.length), ptr(bytes), num(INPUT_SIZE))
+    },
+  }
+}
+
+interface ClipboardSymbols {
+  OpenClipboard(owner: bigint): number
+  CloseClipboard(): number
+  EmptyClipboard(): number
+  CountClipboardFormats(): number
+  GetClipboardOwner(): bigint
+  GetClipboardData(format: number): bigint
+  SetClipboardData(format: number, memory: bigint): bigint
+  GetSystemMenu(hwnd: bigint, revert: number): bigint
+  GetSubMenu(menu: bigint, position: number): bigint
+  GetMenuItemCount(menu: bigint): number
+  GetMenuItemID(menu: bigint, position: number): number
+  GetMenuStringW(menu: bigint, item: number, text: unknown, units: number, flags: number): number
+  SendMessageTimeoutW(
+    hwnd: bigint,
+    message: number,
+    wParam: bigint,
+    lParam: bigint,
+    flags: number,
+    ms: number,
+    result: unknown,
+  ): bigint
+}
+
+interface MemorySymbols {
+  GlobalAlloc(flags: number, bytes: bigint): bigint
+  GlobalFree(memory: bigint): bigint
+  GlobalLock(memory: bigint): bigint
+  GlobalUnlock(memory: bigint): number
+  GlobalSize(memory: bigint): bigint
+  RtlMoveMemory(to: bigint, from: bigint, bytes: bigint): void
+  GetLastError(): number
+}
+
+const CF_UNICODETEXT = 13
+const GMEM_MOVEABLE = 0x0002
+const MF_BYPOSITION = 0x0400
+const WM_SYSCOMMAND = 0x0112
+const SMTO_ABORTIFHUNG_ERRORONEXIT = 0x22
+/** Our own test texts need 110 bytes. Longer text is another program's, and is not even copied. */
+const TEST_TEXT_BYTES = 1024
+const MENU_TEXT_UNITS = 128
+
+/** The clipboard and window menu calls behind the classic console's clipboard tests (windows-clipboard.ts). */
+export function loadWin32ClipboardOs(ffi: FfiModule = resolveBunFfi()): Win32ClipboardOs {
+  const { ptr, u32, i32, u64, void: nothing } = ffi.FFIType
+  // Windows, menus and memory blocks are handles: u64, never ptr, for the reason at the top of this file.
+  const user32 = ffi.dlopen("user32.dll", {
+    OpenClipboard: { args: [u64], returns: i32 },
+    CloseClipboard: { args: [], returns: i32 },
+    EmptyClipboard: { args: [], returns: i32 },
+    CountClipboardFormats: { args: [], returns: i32 },
+    GetClipboardOwner: { args: [], returns: u64 },
+    GetClipboardData: { args: [u32], returns: u64 },
+    SetClipboardData: { args: [u32, u64], returns: u64 },
+    GetSystemMenu: { args: [u64, i32], returns: u64 },
+    GetSubMenu: { args: [u64, i32], returns: u64 },
+    GetMenuItemCount: { args: [u64], returns: i32 },
+    GetMenuItemID: { args: [u64, i32], returns: u32 },
+    GetMenuStringW: { args: [u64, u32, ptr, i32, u32], returns: i32 },
+    SendMessageTimeoutW: { args: [u64, u32, u64, u64, u32, u32, ptr], returns: u64 },
+  }).symbols as unknown as ClipboardSymbols
+  const kernel32 = ffi.dlopen("kernel32.dll", {
+    GlobalAlloc: { args: [u32, u64], returns: u64 },
+    GlobalFree: { args: [u64], returns: u64 },
+    GlobalLock: { args: [u64], returns: u64 },
+    GlobalUnlock: { args: [u64], returns: i32 },
+    GlobalSize: { args: [u64], returns: u64 },
+    RtlMoveMemory: { args: [u64, u64, u64], returns: nothing },
+    GetLastError: { args: [], returns: u32 },
+  }).symbols as unknown as MemorySymbols
+
+  const failed = (call: string) => new Error(`${call} failed (GetLastError ${kernel32.GetLastError()})`)
+  const addressOf = (bytes: Uint8Array) => BigInt(ffi.ptr(bytes) as number)
+  const locked = (memory: bigint, use: (address: bigint) => void) => {
+    const address = kernel32.GlobalLock(memory)
+    if (address === 0n) throw failed("GlobalLock")
+    try {
+      use(address)
+    } finally {
+      kernel32.GlobalUnlock(memory)
+    }
+  }
+  const menuItems = (menu: bigint) =>
+    Array.from({ length: menu === 0n ? 0 : Math.max(0, user32.GetMenuItemCount(menu)) }, (_, position) => {
+      const text = Buffer.alloc(MENU_TEXT_UNITS * 2)
+      const units = user32.GetMenuStringW(menu, position, ffi.ptr(text), MENU_TEXT_UNITS, MF_BYPOSITION)
+      return {
+        text: text.toString("utf16le", 0, units * 2),
+        id: user32.GetMenuItemID(menu, position),
+        submenu: user32.GetSubMenu(menu, position),
+      }
+    })
+
+  return {
+    open: () => user32.OpenClipboard(0n) !== 0,
+    close() {
+      if (user32.CloseClipboard() === 0) throw failed("CloseClipboard")
+    },
+    content() {
+      const formats = user32.CountClipboardFormats()
+      const owner = user32.GetClipboardOwner()
+      const memory = formats === 0 ? 0n : user32.GetClipboardData(CF_UNICODETEXT)
+      const bytes = memory === 0n ? 0 : Number(kernel32.GlobalSize(memory))
+      if (bytes === 0 || bytes > TEST_TEXT_BYTES) return { formats, owner, text: null }
+      const copy = Buffer.alloc(bytes)
+      locked(memory, (address) => kernel32.RtlMoveMemory(addressOf(copy), address, BigInt(bytes)))
+      return { formats, owner, text: copy.toString("utf16le").split("\0")[0]! }
+    },
+    replace(text) {
+      if (user32.EmptyClipboard() === 0) throw failed("EmptyClipboard")
+      if (text === null) return
+      const bytes = Buffer.from(`${text}\0`, "utf16le")
+      const memory = kernel32.GlobalAlloc(GMEM_MOVEABLE, BigInt(bytes.length))
+      if (memory === 0n) throw failed("GlobalAlloc")
+      locked(memory, (address) => kernel32.RtlMoveMemory(address, addressOf(bytes), BigInt(bytes.length)))
+      // Microsoft's page says this fails when no window opened the clipboard. Vim has long written it this way.
+      if (user32.SetClipboardData(CF_UNICODETEXT, memory) === 0n) {
+        const error = failed("SetClipboardData")
+        kernel32.GlobalFree(memory)
+        throw error
+      }
+    },
+    windowMenu: (hwnd) => menuItems(user32.GetSystemMenu(hwnd, 0)),
+    menuItems,
+    menuCommand(hwnd, id) {
+      // This proves delivery only. What the program then reads decides the test.
+      const result = new Uint8Array(8)
+      const delivered = user32.SendMessageTimeoutW(
+        hwnd,
+        WM_SYSCOMMAND,
+        BigInt(id),
+        0n,
+        SMTO_ABORTIFHUNG_ERRORONEXIT,
+        1000,
+        ffi.ptr(result),
+      )
+      if (delivered === 0n) throw failed(`WM_SYSCOMMAND ${id}`)
     },
   }
 }

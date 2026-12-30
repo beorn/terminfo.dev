@@ -32,7 +32,19 @@ test("only an explicit selection of supported console actions can install input"
   expect(conhostInputSelection(["scrollback.total-lines", "input.xtest-key"])).toBeUndefined()
   expect(conhostInputSelection(["scrollback.future"])).toBeUndefined()
   expect(conhostInputSelection(["erase.screen.scrollback", "scrollback.total-lines"])).toBe("scroll")
+  expect(conhostInputSelection(["modes.bracketed-paste", "input.xtest-key"])).toBeUndefined()
+  expect(conhostInputSelection(["extensions.osc52-write", "extensions.osc52-future"])).toBeUndefined()
+  expect(
+    conhostInputSelection([
+      "extensions.clipboard-paste",
+      "extensions.osc52-clipboard",
+      "extensions.osc52-read",
+      "extensions.osc52-write",
+      "modes.bracketed-paste",
+    ]),
+  ).toBe("clipboard")
   expect(conhostInputSelection(["input.xtest-key", "modes.application-keypad"])).toBe("keys")
+  expect(conhostInputSelection(["sgr.blink"])).toBe("keys")
   expect(conhostInputSelection(["input.xtest-key", "modes.mouse-all"])).toBe("pointer")
 })
 
@@ -114,6 +126,17 @@ test("scroll steps target the same owned window and never post keys", async () =
     [123n, (11 << 16) | 4],
   ])
   expect(posted).toEqual([])
+})
+
+test("with less than a page written, the way back goes to the buffer's first line", async () => {
+  const { options } = consoleFixture()
+  const scrolls: number[] = []
+  options.os.scrollConsole = (_hwnd, step) => {
+    scrolls.push(step)
+  }
+  options.readConsole = async () => ({ left: 0, top: 0, right: 79, bottom: 29, bufferRows: 9001, cursorRow: 5 })
+  await consoleScrollInput(options).injectKey("SB_THUMBPOSITION")
+  expect(scrolls).toEqual([4])
 })
 
 test("a timed-out scrollbar command stops any later action on that window", async () => {

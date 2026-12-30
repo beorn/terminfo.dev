@@ -3150,6 +3150,8 @@ describe("private finite daemon startup", () => {
       { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true, input: "clicks" },
       { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true, input: "scroll" },
       { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true, input: "other-build" },
+      { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true, input: "clipboard" },
+      { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true, input: "full-clipboard" },
       { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true, input: "vt-drift" },
       { arm: "terminalApp", app: "terminal-app", route: "absent", retained: false, pid: true },
       { arm: "darwinHosted", app: "iterm2", route: "absent", retained: false, pid: true },
@@ -3217,7 +3219,10 @@ describe("private finite daemon startup", () => {
       const consoleClicks = process.env.FIXTURE_INPUT === "clicks"
       const consoleScroll = process.env.FIXTURE_INPUT === "scroll"
       const otherBuild = process.env.FIXTURE_INPUT === "other-build"
-      const consoleKeys = covered || vtOff || vtDrift || consoleClicks || consoleScroll || otherBuild
+      const consoleClipboard = process.env.FIXTURE_INPUT === "clipboard"
+      // The same tests with the switch for keys: nobody has emptied this machine's clipboard.
+      const fullClipboard = process.env.FIXTURE_INPUT === "full-clipboard"
+      const consoleKeys = covered || vtOff || vtDrift || consoleClicks || consoleScroll || otherBuild || consoleClipboard
       let modeReads = 0
       let stopConsole, stopDraft, stopPicture = false
       const routeOwnInput = process.env.FIXTURE_ROUTE_INPUT === "yes"
@@ -3263,6 +3268,13 @@ describe("private finite daemon startup", () => {
       mock.module("./packages/terminfo.dev/src/detect.ts", () => ({
         detectTerminal: () => ({ name: app, version: "", os: arm === "windowsHosted" ? "windows" : "macos", osVersion: "fixture" })
       }))
+      const { windowsClipboard } = await import("./packages/terminfo.dev/src/windows-clipboard.ts")
+      const ownedClipboard = ownedConsole => {
+        assert.equal(ownedConsole !== undefined, consoleClipboard, "only a clipboard run is handed the console")
+        // The window isn't captured yet, so its console can't answer here.
+        if (ownedConsole) assert.throws(ownedConsole, /No console window for the clipboard/)
+        return ownedConsole && windowsClipboard(ownedConsole)
+      }
       mock.module("./packages/terminfo.dev/src/owned-terminal.ts", () => ({ ...owned,
         ownedTerminalVerifiedFor: () => true,
         createOwnedTerminal: async options => {
@@ -3279,6 +3291,7 @@ describe("private finite daemon startup", () => {
           // manufacture the serve-to-capture bridge that the regression asserts.
           ...(arm === "process" && { readTitle: options.readDarwinTitle }),
           ...(app === "conhost" && { consoleWindow: String(0x301cc), readTitle: options.windowsHosted.readConsoleCaption }),
+          ...(app === "conhost" && { clipboard: ownedClipboard(options.windowsHosted.ownedConsole) }),
           ...(consoleScroll && { viewportKeys: { route: "scroll fixture", keys: { pageUp: "SB_PAGEUP" } } }),
           geometryAtGrant: { status: "measured", rows: 24, cols: 80 },
           readGeometry: async () => ({ status: "measured", rows: 24, cols: 80 }),
@@ -3374,14 +3387,34 @@ describe("private finite daemon startup", () => {
           },
         }))
         const windowsInput = await import("./packages/terminfo.dev/src/windows-input.ts")
-        mock.module("./packages/terminfo.dev/src/windows-user32.ts", () => ({ loadWin32InputOs: () => {
-          assert.ok(consoleScroll)
-          return {}
-        } }))
+        mock.module("./packages/terminfo.dev/src/windows-user32.ts", () => ({
+          loadWin32InputOs: () => {
+            assert.ok(consoleScroll || consoleClipboard)
+            return {}
+          },
+          loadWin32ClipboardOs: () => {
+            assert.ok(consoleClipboard)
+            let text = null
+            return {
+              open: () => true,
+              close: () => {},
+              content: () => ({ formats: text === null ? 0 : 1, owner: 0n, text }),
+              replace: next => { text = next },
+              windowMenu: hwnd => hwnd === 0x301ccn ? [{ text: "&Edit", id: 0, submenu: 1n }] : [],
+              menuItems: () => [{ text: "&Paste\tCtrl-V", id: 65521, submenu: 0n }],
+              menuCommand: (hwnd, id) => pressed.push([hwnd, id]),
+            }
+          },
+        }))
         mock.module("./packages/terminfo.dev/src/windows-input.ts", () => ({ ...windowsInput,
           consoleScrollInput(options) {
             assert.equal(options.consoleWindow.hwnd, 0x301ccn)
             return { injectKey: async (step) => pressed.push(step) }
+          },
+          consoleStep(options) {
+            assert.equal(options.pid, 7991)
+            assert.equal(options.consoleWindow.lost, stopConsole, "a failed paste must stop this run")
+            return async act => { pressed.push("checked"); act() }
           },
           installWindowsInput: async options => {
             assert.ok(consoleKeys, "input must be off by default")
@@ -3434,7 +3467,17 @@ describe("private finite daemon startup", () => {
           captureKind = options.captureKind ?? "absent"
           if (app === "conhost") {
             assert.equal(await options.ownedTerminal.readTitle(), "console caption")
-            assert.equal(options.input, covered || vtDrift || consoleClicks ? fixtureInput : undefined)
+            assert.equal(options.input, covered || vtDrift || consoleClicks || consoleClipboard ? fixtureInput : undefined)
+            if (consoleClipboard) {
+              const { clipboard } = options.ownedTerminal
+              await clipboard.assertOwned()
+              await clipboard.withClipboardFixture(async fixture => {
+                await fixture.writeText("terminfo-paste-853ca488-ab73-48b3-95c8-18c743cd7bba")
+                await clipboard.pasteRoute.press()
+                return { pass: true }
+              }, () => {}, async () => {})
+              assert.deepEqual(pressed, ["checked", [0x301ccn, 65521]])
+            }
             assert.equal(modeReads, consoleKeys ? 1 : 0)
             if (consoleScroll) {
               await options.viewportScroll.press("pageUp")
@@ -3571,7 +3614,7 @@ describe("private finite daemon startup", () => {
                 : { flag: "--run", value: launchRunId } },
               tty: "/dev/ttys004", intendedVersion: "1.4.0"
             } })
-          : collectProbeRun({ ids: [consoleScroll || otherBuild ? "scrollback.total-lines" : consoleClicks || vtOff ? "input.xtest-click" : consoleKeys ? "input.xtest-key" : "device.xtversion"] })
+          : collectProbeRun({ ids: [consoleClipboard || fullClipboard ? "extensions.clipboard-paste" : consoleScroll || otherBuild ? "scrollback.total-lines" : consoleClicks || vtOff ? "input.xtest-click" : consoleKeys ? "input.xtest-key" : "device.xtversion"] })
       if (vtDrift) {
         await assert.rejects(collect(), /VT input changed/)
         assert.equal(modeReads, 2)
@@ -3670,9 +3713,12 @@ describe("private finite daemon startup", () => {
               "clicks",
               "scroll",
               "other-build",
+              "full-clipboard",
             ].includes(input ?? "")
               ? "conhost"
-              : "0",
+              : input === "clipboard"
+                ? "conhost-clipboard"
+                : "0",
             FIXTURE_ROUTE_INPUT: routeInput ?? "",
             FIXTURE_SIGNING: signing ? "yes" : "",
             TERMINFO_CAPTURE_DIRECTORY: retained ? join(home, "capture") : "",
@@ -3693,7 +3739,7 @@ describe("private finite daemon startup", () => {
       expect(result.status, result.stderr).toBe(0)
       if (input === "covered" || input === "detached" || input === "vt-drift") return
       const windowsTextAbsent = !retained && arm === "windowsHosted" && app !== "alacritty"
-      const consoleNotice = ["vt-off", "clicks", "scroll", "other-build"].includes(input ?? "")
+      const consoleNotice = ["vt-off", "clicks", "scroll", "other-build", "full-clipboard"].includes(input ?? "")
       expect(lines, result.stderr).toHaveLength(windowsTextAbsent || consoleNotice ? 1 : 0)
       // 33587: an owned Terminal.app run installs keyboard input too, so with a pid and no helper it
       // reaches the adapter and refuses there by name. A refused platform or owner stops the run first.
@@ -3711,6 +3757,12 @@ describe("private finite daemon startup", () => {
         expect(result.stderr).toContain("collector.inputInstall installed: scroll fixture")
       } else if (arm === "windowsHosted" && input === "other-build") {
         expect(result.stderr).toContain("collector.inputInstall refused: scrolling needs the owned console on build")
+      } else if (arm === "windowsHosted" && input === "clipboard") {
+        expect(result.stderr).not.toContain("collector.inputInstall")
+      } else if (arm === "windowsHosted" && input === "full-clipboard") {
+        expect(result.stderr).toContain(
+          "collector.inputInstall refused: classic console input needs its captured window",
+        )
       } else if (arm === "windowsHosted" && input === "vt-off") {
         expect(result.stderr).toContain("collector.inputInstall refused: VT input is off (mode 8)")
       } else if (arm === "windowsHosted") {
