@@ -7,13 +7,14 @@
 import { createHash, randomUUID } from "node:crypto"
 import { expect, test } from "vitest"
 import { ALL_PROBES, type TermProbeSource } from "@terminfo/probe-defs"
-import { viewportScrollRoute } from "./darwin-input.ts"
+import { viewportScrollRoute, WINDOW_SIZE_LOST } from "./darwin-input.ts"
 import { createHeldViewportReader } from "./held-viewport.ts"
 import { hostedViewportKeys } from "./owned-terminal.ts"
 import { readConsoleInputMode, readWindowsConsolePosition } from "./windows-console-ffi.ts"
 import { INVALID_HANDLE_VALUE, kernel32Declaration, type Kernel32 } from "./windows-kernel32.ts"
 import {
   conhostInputSelection,
+  consoleResizeInput,
   consoleScrollInput,
   createWindowsInputMechanism,
   installWindowsInput,
@@ -45,6 +46,9 @@ test("only an explicit selection of supported console actions can install input"
   ).toBe("clipboard")
   expect(conhostInputSelection(["input.xtest-key", "modes.application-keypad"])).toBe("keys")
   expect(conhostInputSelection(["sgr.blink"])).toBe("keys")
+  expect(conhostInputSelection(["extensions.reflow"])).toBe("keys")
+  expect(conhostInputSelection(["extensions.reflow", "modes.utf8-mouse-1005"])).toBe("pointer")
+  expect(conhostInputSelection(["extensions.reflow", "extensions.osc52-write"])).toBeUndefined()
   expect(conhostInputSelection(["input.xtest-key", "modes.mouse-all"])).toBe("pointer")
 })
 
@@ -160,6 +164,96 @@ test("a console that can't be read is not scrolled back by guess, and the run st
   }
   options.readConsole = () => Promise.reject(new Error("buffer unreadable"))
   await expect(consoleScrollInput(options).injectKey("SB_THUMBPOSITION")).rejects.toThrow(/unreadable/)
+  expect(lost.signal.aborted).toBe(true)
+})
+
+/** A console window with a 16x39 border that takes whole 8x16 cells and is at most as wide as `widest`. */
+function resizeFixture(widest = 2000) {
+  const { options, state, posted, lost } = consoleFixture()
+  const client = { x: 20, y: 30, width: 960, height: 480 }
+  const asked: [bigint, number, number][] = []
+  const announced: { width: number; height: number }[] = []
+  const window = { stuck: false }
+  options.os.clientFrame = () => ({ ...client })
+  options.os.windowFrame = () => ({ x: 12, y: 0, width: client.width + 16, height: client.height + 39 })
+  options.os.resizeWindow = (hwnd, width, height) => {
+    asked.push([hwnd, width, height])
+    if (window.stuck) return
+    client.width = Math.floor(Math.min(width - 16, widest) / 8) * 8
+    client.height = Math.floor((height - 39) / 16) * 16
+  }
+  const resized = (size: { width: number; height: number }) => {
+    announced.push({ width: size.width, height: size.height })
+  }
+  const input = consoleResizeInput({ ...options, consoleWindow: { ...options.consoleWindow, resized } })
+  return { resizeWindow: input.resizeWindow!, options, state, posted, lost, client, asked, announced, window }
+}
+
+test("resize only the run's own console by its text area, say the real size, and go back", async () => {
+  const { resizeWindow, asked, announced, posted, lost } = resizeFixture()
+  expect(await resizeWindow(485, 480)).toMatchObject({ width: 960, height: 480 })
+  await resizeWindow(960, 480)
+  expect(asked).toEqual([
+    [123n, 501, 519],
+    [123n, 976, 519],
+  ])
+  expect(announced).toEqual([
+    { width: 480, height: 480 },
+    { width: 960, height: 480 },
+  ])
+  expect(posted).toEqual([])
+  expect(lost.signal.aborted).toBe(false)
+})
+
+test("a screen too small for the asked size gives its real size", async () => {
+  const { resizeWindow, announced } = resizeFixture(1264)
+  await resizeWindow(1400, 600)
+  expect(announced).toEqual([{ width: 1264, height: 592 }])
+})
+
+test("less than a cell more changes nothing and is no error, but a window that can't go back ends the run", async () => {
+  const { resizeWindow, announced, window, lost } = resizeFixture()
+  await resizeWindow(485, 480)
+  expect(await resizeWindow(486, 480)).toMatchObject({ width: 480, height: 480 })
+  expect(announced).toEqual([
+    { width: 480, height: 480 },
+    { width: 480, height: 480 },
+  ])
+  expect(lost.signal.aborted).toBe(false)
+  window.stuck = true
+  await expect(resizeWindow(960, 480)).rejects.toThrow(WINDOW_SIZE_LOST)
+}, 10_000)
+
+test("a window that takes a moment is read until its size stands still", async () => {
+  const { resizeWindow, options, client, announced } = resizeFixture()
+  const sizes = [960, 800, 600, 480]
+  options.os.resizeWindow = () => {
+    options.os.clientFrame = () => ({ ...client, width: sizes.length > 1 ? sizes.shift()! : sizes[0]! })
+  }
+  await resizeWindow(480, 480)
+  expect(announced).toEqual([{ width: 480, height: 480 }])
+})
+
+test.each(["foreground", "focus", "stillOwned"] as const)(
+  "no resize once the console has lost its %s",
+  async (what) => {
+    const { resizeWindow, state, asked, lost } = resizeFixture()
+    if (what === "stillOwned") state.stillOwned = false
+    else state[what] = 456n
+    await expect(resizeWindow(480, 480)).rejects.toThrow()
+    expect(asked).toEqual([])
+    expect(lost.signal.aborted).toBe(true)
+  },
+)
+
+test("stop if the console changes while it is resized", async () => {
+  const { resizeWindow, options, state, lost } = resizeFixture()
+  const resize = options.os.resizeWindow!
+  options.os.resizeWindow = (...size) => {
+    resize(...size)
+    state.foreground = 456n
+  }
+  await expect(resizeWindow(480, 480)).rejects.toThrow()
   expect(lost.signal.aborted).toBe(true)
 })
 

@@ -13,6 +13,7 @@
 import type { OwnedFrame } from "./input-fixture.ts"
 import type { Win32ClipboardOs } from "./windows-clipboard.ts"
 import type { Win32InputEvent, Win32InputOs } from "./windows-input.ts"
+import { queryWindowsProcessExecutablePath } from "./windows-process-ancestry.ts"
 
 export type User32Symbol = (...args: never[]) => number
 export type User32HandleSymbol = (...args: never[]) => bigint
@@ -26,6 +27,7 @@ export interface User32Symbols {
   SetForegroundWindow: User32Symbol
   AttachThreadInput: User32Symbol
   GetClientRect: User32Symbol
+  SetWindowPos: User32Symbol
   GetWindowRect: User32Symbol
   ClientToScreen: User32Symbol
   GetCursorPos: User32Symbol
@@ -80,6 +82,10 @@ const SM_XVIRTUALSCREEN = 76
 const SM_YVIRTUALSCREEN = 77
 const SM_CXVIRTUALSCREEN = 78
 const SM_CYVIRTUALSCREEN = 79
+const SWP_NOMOVE = 0x0002
+const SWP_NOZORDER = 0x0004
+const SWP_NOACTIVATE = 0x0010
+const SWP_ASYNCWINDOWPOS = 0x4000
 const GA_ROOT = 2
 const UOI_NAME = 2
 const DESKTOP_READOBJECTS = 0x0001
@@ -110,6 +116,10 @@ export function user32Declaration(types: {
     // idAttach DWORD, idAttachTo DWORD, fAttach BOOL -> BOOL.
     AttachThreadInput: { args: [types.u32, types.u32, types.i32], returns: types.i32 },
     GetClientRect: { args: [types.u64, types.ptr], returns: types.i32 },
+    SetWindowPos: {
+      args: [types.u64, types.u64, types.i32, types.i32, types.i32, types.i32, types.u32],
+      returns: types.i32,
+    },
     GetWindowRect: { args: [types.u64, types.ptr], returns: types.i32 },
     ClientToScreen: { args: [types.u64, types.ptr], returns: types.i32 },
     GetCursorPos: { args: [types.ptr], returns: types.i32 },
@@ -372,6 +382,13 @@ export function loadWin32InputOs(): Win32InputOs {
       )
       if (delivered === 0n) throw new Error(`WM_VSCROLL ${wParam} failed or timed out`)
     },
+    resizeWindow(hwnd, width, height) {
+      // Size only: no move, no change of order, no activation, and no waiting for a window that hangs.
+      const flags = SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS
+      if (user32.SetWindowPos(handle(hwnd), handle(0n), num(0), num(0), num(width), num(height), num(flags)) === 0) {
+        throw new Error(`SetWindowPos ${width}x${height} failed (GetLastError ${kernel32.GetLastError()})`)
+      }
+    },
     sendInput(events) {
       const bytes = encodeInputs(events)
       return user32.SendInput(num(events.length), ptr(bytes), num(INPUT_SIZE))
@@ -384,6 +401,10 @@ interface ClipboardSymbols {
   CloseClipboard(): number
   EmptyClipboard(): number
   CountClipboardFormats(): number
+  EnumClipboardFormats(after: number): number
+  GetClipboardFormatNameW(format: number, text: unknown, units: number): number
+  GetClassNameW(hwnd: bigint, text: unknown, units: number): number
+  GetWindowThreadProcessId(hwnd: bigint, pid: unknown): number
   GetClipboardOwner(): bigint
   GetClipboardData(format: number): bigint
   SetClipboardData(format: number, memory: bigint): bigint
@@ -421,9 +442,15 @@ const SMTO_ABORTIFHUNG_ERRORONEXIT = 0x22
 /** Our own test texts need 110 bytes. Longer text is another program's, and is not even copied. */
 const TEST_TEXT_BYTES = 1024
 const MENU_TEXT_UNITS = 128
+/** From here on a format is one a program registered by name; below, the number says what it is. */
+const REGISTERED_FORMATS = 0xc000
+const NAMED_FORMATS = 16
 
 /** The clipboard and window menu calls behind the classic console's clipboard tests (windows-clipboard.ts). */
-export function loadWin32ClipboardOs(ffi: FfiModule = resolveBunFfi()): Win32ClipboardOs {
+export function loadWin32ClipboardOs(
+  ffi: FfiModule = resolveBunFfi(),
+  programOf: (pid: number) => string = queryWindowsProcessExecutablePath,
+): Win32ClipboardOs {
   const { ptr, u32, i32, u64, void: nothing } = ffi.FFIType
   // Windows, menus and memory blocks are handles: u64, never ptr, for the reason at the top of this file.
   const user32 = ffi.dlopen("user32.dll", {
@@ -431,6 +458,10 @@ export function loadWin32ClipboardOs(ffi: FfiModule = resolveBunFfi()): Win32Cli
     CloseClipboard: { args: [], returns: i32 },
     EmptyClipboard: { args: [], returns: i32 },
     CountClipboardFormats: { args: [], returns: i32 },
+    EnumClipboardFormats: { args: [u32], returns: u32 },
+    GetClipboardFormatNameW: { args: [u32, ptr, i32], returns: i32 },
+    GetClassNameW: { args: [u64, ptr, i32], returns: i32 },
+    GetWindowThreadProcessId: { args: [u64, ptr], returns: u32 },
     GetClipboardOwner: { args: [], returns: u64 },
     GetClipboardData: { args: [u32], returns: u64 },
     SetClipboardData: { args: [u32, u64], returns: u64 },
@@ -462,6 +493,23 @@ export function loadWin32ClipboardOs(ffi: FfiModule = resolveBunFfi()): Win32Cli
       kernel32.GlobalUnlock(memory)
     }
   }
+  const named = (read: (text: unknown, units: number) => number) => {
+    const text = Buffer.alloc(MENU_TEXT_UNITS * 2)
+    return JSON.stringify(text.toString("utf16le", 0, read(ffi.ptr(text), MENU_TEXT_UNITS) * 2))
+  }
+  const filledBy = (hwnd: bigint) => {
+    if (hwnd === 0n) return "no window"
+    const owner = Buffer.alloc(4)
+    user32.GetWindowThreadProcessId(hwnd, ffi.ptr(owner))
+    const pid = owner.readUInt32LE(0)
+    let program: string
+    try {
+      program = programOf(pid).split("\\").at(-1)!
+    } catch (error) {
+      program = error instanceof Error ? error.message : String(error)
+    }
+    return `window class ${named((text, units) => user32.GetClassNameW(hwnd, text, units))} of pid ${pid} (${program})`
+  }
   const menuItems = (menu: bigint) =>
     Array.from({ length: menu === 0n ? 0 : Math.max(0, user32.GetMenuItemCount(menu)) }, (_, position) => {
       const text = Buffer.alloc(MENU_TEXT_UNITS * 2)
@@ -487,6 +535,19 @@ export function loadWin32ClipboardOs(ffi: FfiModule = resolveBunFfi()): Win32Cli
       const copy = Buffer.alloc(bytes)
       locked(memory, (address) => kernel32.RtlMoveMemory(addressOf(copy), address, BigInt(bytes)))
       return { formats, owner, text: copy.toString("utf16le").split("\0")[0]! }
+    },
+    holder() {
+      const found: string[] = []
+      for (let format = user32.EnumClipboardFormats(0); format; format = user32.EnumClipboardFormats(format)) {
+        if (found.length === NAMED_FORMATS) break
+        found.push(
+          format < REGISTERED_FORMATS
+            ? String(format)
+            : named((text, units) => user32.GetClipboardFormatNameW(format, text, units)),
+        )
+      }
+      const count = user32.CountClipboardFormats()
+      return `${count} formats (${found.join(", ")}) from ${filledBy(user32.GetClipboardOwner())}`
     },
     replace(text) {
       if (user32.EmptyClipboard() === 0) throw failed("EmptyClipboard")

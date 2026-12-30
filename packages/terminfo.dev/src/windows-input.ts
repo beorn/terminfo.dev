@@ -40,6 +40,7 @@ import {
   type OwnedFrame,
 } from "./input-fixture.ts"
 import { POINTER_NOT_QUALIFIED, type InputFixture } from "@terminfo/probe-defs"
+import { windowSteps } from "./darwin-input.ts"
 import type { ConsolePosition } from "./windows-console-ffi.ts"
 import { classifyPowerShellReply, runPowerShell, type PowerShellReply } from "./windows-terminal-text.ts"
 
@@ -75,6 +76,8 @@ export interface Win32InputOs {
   sendInput(events: readonly Win32InputEvent[]): number
   /** Send one WM_VSCROLL: the command in the low word of `wParam`, a line for the thumb in the high word. */
   scrollConsole?(hwnd: bigint, wParam: number): void
+  /** Ask for a new outer size, in pixels. It doesn't wait, so the size is read back afterwards. */
+  resizeWindow?(hwnd: bigint, width: number, height: number): void
 }
 
 /** One UIA reading of the run's TermControl. */
@@ -787,6 +790,7 @@ const consoleKeys = new Set([
   "input.modify-other-keys-3",
   "modes.application-cursor",
   "modes.application-keypad",
+  "extensions.reflow",
   // The console blinks text only while its window has the focus, which the key check proves.
   "sgr.blink",
 ])
@@ -881,6 +885,59 @@ export function consoleScrollInput(
       })
     },
   }
+}
+
+const RESIZE_POLL_MS = 50
+const RESIZE_POLLS = 20
+
+/**
+ * Resize the run's own console window. Sizes are those of the text area, going in and coming back. The console takes
+ * whole cells and no more than the screen has, so it may give less than was asked, or not change at all: `resized` and
+ * the caller's own reading get the size it really has. A window that doesn't get its old size back ends the run.
+ */
+export function consoleResizeInput(
+  options: WindowsInputOptions & {
+    consoleWindow: ConsoleInputWindow & { resized(size: { width: number; height: number }): void }
+  },
+): Pick<InputFixture, "resizeWindow"> {
+  const step = consoleStep(options)
+  const { os, consoleWindow } = options
+  const { hwnd } = consoleWindow
+  const frame = (read: (hwnd: bigint) => OwnedFrame | null) => {
+    const found = read(hwnd)
+    if (!found) throw new Error(`the console window ${hex(hwnd)} has no readable size`)
+    return found
+  }
+  const geometry = async () => frame(os.clientFrame)
+  const { resizeWindow } = windowSteps(
+    {
+      geometry,
+      focus: () => Promise.reject(new Error("resizing the console never moves the focus")),
+      async resize(width, height) {
+        if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 1 || height < 1) {
+          throw new Error(`a console window can't be ${width}x${height}`)
+        }
+        const before = await geometry()
+        let after = before
+        await step(async () => {
+          const outer = frame(os.windowFrame)
+          consoleWindow.assertOwned()
+          os.resizeWindow!(hwnd, width + outer.width - before.width, height + outer.height - before.height)
+          for (let poll = 0; poll < RESIZE_POLLS; poll++) {
+            await new Promise((resolve) => setTimeout(resolve, RESIZE_POLL_MS))
+            const now = await geometry()
+            const settled = now.width === after.width && now.height === after.height
+            after = now
+            if (settled && (now.width !== before.width || now.height !== before.height)) break
+          }
+          consoleWindow.resized(after)
+        })
+        return { before, after }
+      },
+    },
+    String(hwnd),
+  )
+  return { resizeWindow: resizeWindow! }
 }
 
 /**

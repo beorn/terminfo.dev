@@ -3247,6 +3247,7 @@ describe("private finite daemon startup", () => {
         return "clicks proved: fixture"
       }
       const pressed = []
+      const resizeConsole = async () => ({ width: 77, height: 30 })
       const fixtureInput = { mechanism: "CGEvent", injectKey: async (keysym) => { pressed.push(keysym); if (leakedKey) process.stdin.emit("data", Buffer.from(leakedKey)) }, injectClick: async () => {} }
       const hostedClipboard = { profile: "default", config: null, permissions: "fixture", summary: "{}", pasteboard: "darwin", pasteboardApp: app, assertOwned: async () => {} }
       const routeOwnKeys = { injectKey: async () => {} }
@@ -3389,7 +3390,7 @@ describe("private finite daemon startup", () => {
         const windowsInput = await import("./packages/terminfo.dev/src/windows-input.ts")
         mock.module("./packages/terminfo.dev/src/windows-user32.ts", () => ({
           loadWin32InputOs: () => {
-            assert.ok(consoleScroll || consoleClipboard)
+            assert.ok(consoleKeys)
             return {}
           },
           loadWin32ClipboardOs: () => {
@@ -3399,6 +3400,7 @@ describe("private finite daemon startup", () => {
               open: () => true,
               close: () => {},
               content: () => ({ formats: text === null ? 0 : 1, owner: 0n, text }),
+              holder: () => "fixture",
               replace: next => { text = next },
               windowMenu: hwnd => hwnd === 0x301ccn ? [{ text: "&Edit", id: 0, submenu: 1n }] : [],
               menuItems: () => [{ text: "&Paste\tCtrl-V", id: 65521, submenu: 0n }],
@@ -3410,6 +3412,14 @@ describe("private finite daemon startup", () => {
           consoleScrollInput(options) {
             assert.equal(options.consoleWindow.hwnd, 0x301ccn)
             return { injectKey: async (step) => pressed.push(step) }
+          },
+          consoleResizeInput(options) {
+            assert.ok(!consoleScroll && !consoleClipboard, "only key and click runs may resize their window")
+            assert.equal(options.pid, 7991)
+            assert.equal(options.consoleWindow.hwnd, 0x301ccn)
+            assert.equal(options.consoleWindow.lost, stopConsole, "a failed resize must stop this run")
+            options.consoleWindow.resized({ width: 77, height: 30 })
+            return { resizeWindow: resizeConsole }
           },
           consoleStep(options) {
             assert.equal(options.pid, 7991)
@@ -3437,6 +3447,7 @@ describe("private finite daemon startup", () => {
             windowId: "0x301cc",
             ...(app === "conhost" && { consoleWindow: {
               hwnd: options.consoleHwnd, ownerPid: 7991, readTitle: () => "console caption",
+              resized: size => { announced = size.width },
               assertOwned() { if (detached && stopConsole?.signal.aborted) throw new Error("console detached") },
             }}),
             writesDuringSettle: false,
@@ -3467,7 +3478,9 @@ describe("private finite daemon startup", () => {
           captureKind = options.captureKind ?? "absent"
           if (app === "conhost") {
             assert.equal(await options.ownedTerminal.readTitle(), "console caption")
-            assert.equal(options.input, covered || vtDrift || consoleClicks || consoleClipboard ? fixtureInput : undefined)
+            const resizes = covered || vtDrift || consoleClicks
+            assert.deepEqual(options.input, resizes ? { ...fixtureInput, resizeWindow: resizeConsole } : consoleClipboard ? fixtureInput : undefined)
+            if (resizes) assert.equal(announced, 77, "the pictures must be told the new size")
             if (consoleClipboard) {
               const { clipboard } = options.ownedTerminal
               await clipboard.assertOwned()
