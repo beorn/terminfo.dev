@@ -1906,7 +1906,8 @@ async function runProbeBatchInRun(
         let reading: Awaited<ReturnType<typeof readGhosttyMarks>> | undefined
         await primary(async (fixture) => {
           reading = await readGhosttyMarks(featureId, primaryWindow, probeSource, write, fixture, verify)
-          return { pass: reading.status === "measured" }
+          // The transaction wants a row result. This row is graded from the reading, so nothing uses this one.
+          return { pass: false, notTested: { reason: "no-semantic-observable", noObservable: "see the reading" } }
         }, (event) => clipboardEvents.push(event), verify)
         if (!reading) throw new Error("No Ghostty PRIMARY selection reading")
         return reading

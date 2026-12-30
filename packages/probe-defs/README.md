@@ -242,6 +242,11 @@ as it does the made-up one in the same run, is Unsupported, not Untestable. A st
 the same run names that prerequisite and its recorded result under **no setup**. A plain
 inconclusive observation stays unmeasured.
 
+A reason prepared for one App version in
+[`app-semantic-state.ts`](../terminfo.dev/src/app-semantic-state.ts) decides only when its entry
+names a review: the date and the exact build examined. Without one, a test that ends with no
+result, cut off at its time limit or without a reader, stays PROBE TODO with its own reason.
+
 On Windows, the [capture writer](../terminfo.dev/src/capture-writer.ts) keeps an app
 or mux result at PROBE TODO when the console host could have answered, filtered the
 commands, or redrawn the screen. The recorded observations remain with the result.
