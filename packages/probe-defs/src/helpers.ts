@@ -3506,27 +3506,7 @@ export function decrpmModeProbe(
         }
       }
       const effectGap = MODE_EFFECT_GAPS[modeNum]
-      if (effectGap) {
-        if (ps === 4) {
-          const response = JSON.stringify(state)
-          const note = `DECRPM mode ${modeNum} reported permanently reset: the terminal states this mode cannot be enabled`
-          return {
-            pass: false,
-            response,
-            note,
-            observation: { outcome: "unsupported", assertionType: "query_reply", note },
-            assertions: [
-              {
-                assertionType: "query_reply",
-                kind: "negative",
-                expected: `DECRPM mode ${modeNum} not permanently reset`,
-                observed: response,
-              },
-            ],
-          }
-        }
-        return notTestedResult(effectGap, state)
-      }
+      if (effectGap) return ps === 4 ? noEffectRoute(ps, modeNum, effectGap) : notTestedResult(effectGap, state)
       const response = JSON.stringify(state)
       const supported = ps === 1 || ps === 3
       const reading = decrpmReading(ps)

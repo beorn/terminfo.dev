@@ -31,7 +31,6 @@ import {
   isBlank,
   queryDecrpm,
   decrpmReading,
-  decrpmResult,
   decrpmEffectNote,
   noEffectRoute,
   decrpmPs,
@@ -3091,8 +3090,7 @@ const modeDefinitions: ProbeDefinition[] = [
           return primaryRestoreCapture(ctx, "modes.altscreen-1047", 1047, "MAIN47", "ALT1047")
         }
         const ps = await queryDecrpm(ctx, 1047)
-        // Ps 4 says the terminal knows 1047 and cannot set it: the shared grader marks it unsupported (#30557 r2).
-        if (ps === 4) return decrpmResult(ps, 1047)
+        if (ps === 4) return noEffectRoute(ps, 1047, "alternate-screen effect needs owned marker readback")
         if (ps === null) {
           return replyFailure(
             "no usable DECRPM reply; alternate-buffer clearing was not measured; the public projection returned null and retained no bytes",
