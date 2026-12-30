@@ -795,21 +795,25 @@ function decrqssFacilityProbe(): ProbeDefinition {
       const previous = style + (marginsRefused ? "; DECSTBM refused" : "; DECSTBM did not report rows 3 to 6")
       earlier += second.raw
       const third = query(DECRQSS_DECSCL.query, decsclPattern)
-      if (!refusedFrame(DECRQSS_DECSCL, replyFrame(third))) {
-        return describeDeviceReply(
-          decrqssAfterRefusal(DECRQSS_DECSCL, third, previous, earlier),
-          "DECSCL reported the conformance level",
-        )
+      const levelRefused = refusedFrame(DECRQSS_DECSCL, replyFrame(third))
+      if (!levelRefused) {
+        const level = decrqssAfterRefusal(DECRQSS_DECSCL, third, previous, earlier)
+        if (!level.pass) return level
       }
+      // A fixed DECSCL answer says nothing about a change. Try a setting we can change and restore.
+      const prior = previous + (levelRefused ? "; DECSCL refused" : "; DECSCL answered without a change of level")
       const cursor = decrqssAfterRefusal(
         DECRQSS_DECSCUSR,
         askUnder("\x1b[6 q", "\x1b[0 q", DECRQSS_DECSCUSR, decscusrPattern),
-        previous + "; DECSCL refused",
+        prior,
         earlier + third.raw,
       )
       // Only four explicit refusals establish that the whole facility was refused.
       const staleCursor = cursor.pass && cursor.assertions?.[0]?.observed !== "\x1bP1$r6 q\x1b\\"
-      if (staleCursor || ((!refused || !marginsRefused) && cursor.observation?.outcome === "unsupported")) {
+      if (
+        staleCursor ||
+        ((!refused || !marginsRefused || !levelRefused) && cursor.observation?.outcome === "unsupported")
+      ) {
         return {
           pass: false,
           response: cursor.response,
@@ -817,7 +821,7 @@ function decrqssFacilityProbe(): ProbeDefinition {
             outcome: "inconclusive",
             reason: "insufficient-evidence",
             assertionType: "query_reply",
-            note: staleCursor ? previous + "; DECSCUSR did not report the requested cursor style" : cursor.note,
+            note: staleCursor ? prior + "; DECSCUSR did not report the requested cursor style" : cursor.note,
           },
         }
       }

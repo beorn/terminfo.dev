@@ -753,7 +753,11 @@ export function libraryKeyUnderFlags(
   const action = stored ? "kitty-keyboard:" + check.key : "csi-u:ctrl+i"
   const expected = stored
     ? check.key + " sends " + check.changedForm + " under flags " + check.flags
-    : "The library encodes Ctrl+I as CSI 105;5u after the Kitty or xterm commands"
+    : "The library encodes Ctrl+I as CSI 105;5u"
+  if (!stored) {
+    const report = send(event)
+    if (check.changed.test(report)) return interactionResult(action, expected, { ...key, command: null, report })
+  }
   let sentXterm = false
   ctx.feed("\x1b[>" + check.flags + "u")
   try {

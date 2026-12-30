@@ -415,7 +415,7 @@ it.each([
   ["fixed plain", "DECSTBM", "supported"],
   ["fixed bold", "DECSTBM", "supported"],
   ["colour index 1", "DECSTBM", "supported"],
-  ["conformance only", "DECSCL", "supported"],
+  ["conformance only", "", "inconclusive"],
   ["cursor only", "DECSCUSR", "supported"],
   ["fixed cursor", "", "inconclusive"],
   ["fixed margins", "", "inconclusive"],
@@ -455,9 +455,9 @@ it.each([
   if (selector) expect(result.observation?.note).toContain(selector + " reported")
   if (selector === "SGR") expect(result.assertions?.[0]?.observed).toBe(reply(mode === "bold" ? "0;1m" : "0;22;1m"))
   if (selector === "DECSTBM") expect(result.assertions?.[0]?.observed).toBe(reply("3;6r"))
-  if (selector === "DECSCL") {
-    expect(result.assertions?.[0]?.observed).toBe(reply('62;1"p'))
-    expect(result.response).toContain(refused + refused)
+  if (mode === "conformance only") {
+    expect(result.response).toContain(refused + refused + reply('62;1"p'))
+    expect(result.observation?.note).toContain("DECSCL")
   }
 })
 

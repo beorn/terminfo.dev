@@ -254,6 +254,22 @@ test("a failed plain a control stops the test before anything is pushed for the 
   expect(writes).toEqual(["\x1b[>25u", "\x1b[<u"])
 })
 
+test("a library that already sends CSI u needs no keyboard command", () => {
+  const writes: string[] = []
+  const result = definition("input.csi-u").lib({
+    ...inertLibProbeSource(),
+    feed(data) {
+      writes.push(data)
+    },
+    encodeKey(event) {
+      return new TextEncoder().encode(event.key === "a" ? "a" : "\x1b[105;5u")
+    },
+  })
+  expect(result.observation?.outcome).toBe("supported")
+  expect(JSON.parse(result.response!)).toMatchObject({ command: null, report: "\x1b[105;5u" })
+  expect(writes).toEqual([])
+})
+
 test.each([
   ["\x1b[105;5u", "\t", "supported"],
   ["\t", "\x1b[105;5u", "supported"],
@@ -270,7 +286,7 @@ test.each([
         writes.push(data)
       },
       encodeKey(event) {
-        const key = event.key === "a" ? control : writes.at(-1) === "\x1b[>4;2m" ? xterm : kitty
+        const key = event.key === "a" ? control : !writes.length ? "\t" : writes.at(-1) === "\x1b[>4;2m" ? xterm : kitty
         if (event.key !== "a") expect(event).toMatchObject({ key: "i", ctrl: true })
         return new TextEncoder().encode(key)
       },
