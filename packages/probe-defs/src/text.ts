@@ -400,14 +400,14 @@ async function flagDrawing(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
       )
     )
       return open("The flag comparison needs the same two measured cell rectangles throughout")
-    const visiblePair = (pair: typeof letters) =>
-      pair.cursor?.row === 2 &&
-      pair.cursor.col === 5 &&
-      pair.before.left !== blank.left &&
-      pair.before.right !== blank.right
+    const visibleStart = (pair: typeof letters) =>
+      pair.cursor?.row === 2 && pair.cursor.col === 5 && pair.before.left !== blank.left
+    const visiblePair = (pair: typeof letters) => visibleStart(pair) && pair.before.right !== blank.right
     const cleared = (pair: typeof letters) => pair.after.left === blank.left && pair.after.right === blank.right
     const split = (pair: typeof letters) => pair.after.left === pair.before.left && pair.after.right === blank.right
-    if (!visiblePair(letters) || !split(letters) || !visiblePair(wide) || !cleared(wide))
+    // The wide character is one character when its first half disappears although only the second column was
+    // overwritten. Its second half may be empty before that: without a Chinese font, Ghostty on Linux draws a narrow "?".
+    if (!visiblePair(letters) || !split(letters) || !visibleStart(wide) || !cleared(wide))
       return open("Overwriting the second column did not distinguish two letters from a wide character")
     // Four columns, and both flags begin with the same picture: their shared first letter stands there by itself
     // (classic Windows console, run 52824498125). The wide character took two columns on the same question. One flag
