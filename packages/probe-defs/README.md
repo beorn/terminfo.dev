@@ -205,6 +205,9 @@ Silence under mode 1003 decides Unsupported only after the same row has seen the
 move: with a button held, mode 1002 must report the movement. A click proves only the
 button. Without that movement the row stays open on every system.
 
+A No for `extensions.font-ligatures` needs a font with ligatures. Alacritty names it in
+its launch arguments. On Linux xterm gets JetBrains Mono only in a run of that test alone.
+
 SGR 2 on black text can look unchanged because black cannot get darker. `sgr.faint`
 then takes its samples again in light text on black and decides by those.
 
