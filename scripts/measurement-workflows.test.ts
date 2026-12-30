@@ -2582,57 +2582,23 @@ test("the direct-binary arms launch under the TERM_FEATURES marker helper, which
 })
 
 // 30723 (@cto 505d8c89, 43d2e5ed): hosted Windows input is on by default since its keys-only route qualified (run
-// 46158937517). The classic console needs a separate opt-in and a selection of input tests.
-const consoleClipboard = JSON.stringify([
-  "extensions.clipboard-paste",
-  "extensions.osc52-clipboard",
-  "extensions.osc52-read",
-  "extensions.osc52-write",
-  "modes.bracketed-paste",
-])
+// 46158937517). The classic console needs a separate switch. The workflow passes the switch on and names no test;
+// serve.test.ts proves that the collector refuses a selection that isn't on its own list.
 test.each([
   { input: "false", app: "windows-terminal", expected: "0" },
   { input: "true", app: "windows-terminal", expected: "1" },
-  { input: "true", app: "alacritty", expected: "0" },
-  { input: "true", app: "wezterm", expected: "0" },
+  { input: "true", app: "windows-terminal", optIn: "true", clipboard: "true", expected: "1" },
+  { input: "true", app: "alacritty", optIn: "true", expected: "0" },
+  { input: "true", app: "wezterm", clipboard: "true", expected: "0" },
   { input: "true", app: "conhost", expected: "0" },
-  { input: "true", app: "conhost", probes: '["input.xtest-click"]', expected: "0" },
-  { input: "true", app: "conhost", optIn: "true", probes: '["input.xtest-click"]', expected: "conhost" },
-  { input: "true", app: "conhost", probes: '["scrollback.total-lines"]', expected: "0" },
-  { input: "true", app: "conhost", optIn: "true", probes: '["scrollback.total-lines"]', expected: "conhost" },
-  { input: "true", app: "conhost", optIn: "true", probes: '["scrollback.future"]', expected: "0" },
-  {
-    input: "true",
-    app: "conhost",
-    optIn: "true",
-    probes: '["scrollback.total-lines","input.xtest-key"]',
-    expected: "0",
-  },
-  { input: "true", app: "conhost", optIn: "true", probes: '["sgr.blink"]', expected: "conhost" },
-  { input: "true", app: "conhost", optIn: "true", probes: "null", expected: "0" },
-  { input: "true", app: "conhost", optIn: "true", probes: "[]", expected: "0" },
-  { input: "true", app: "conhost", optIn: "true", probes: '[["input.xtest-key"]]', expected: "0" },
-  { input: "true", app: "conhost", optIn: "true", probes: '["input.xtest-key","sgr.bold"]', expected: "0" },
-  { input: "false", app: "conhost", optIn: "true", probes: '["input.xtest-key"]', expected: "0" },
-  { input: "true", app: "conhost", clipboard: "true", probes: consoleClipboard, expected: "conhost-clipboard" },
-  { input: "true", app: "conhost", probes: consoleClipboard, expected: "0" },
-  { input: "true", app: "conhost", optIn: "true", probes: consoleClipboard, expected: "0" },
-  { input: "false", app: "conhost", clipboard: "true", probes: consoleClipboard, expected: "0" },
-  { input: "true", app: "windows-terminal", clipboard: "true", probes: consoleClipboard, expected: "1" },
-  { input: "true", app: "wezterm", clipboard: "true", probes: consoleClipboard, expected: "0" },
-  { input: "true", app: "conhost", clipboard: "true", probes: "null", expected: "0" },
-  { input: "true", app: "conhost", clipboard: "true", probes: "[]", expected: "0" },
-  { input: "true", app: "conhost", clipboard: "true", probes: '["extensions.osc52-future"]', expected: "0" },
-  {
-    input: "true",
-    app: "conhost",
-    clipboard: "true",
-    probes: '["modes.bracketed-paste","input.xtest-key"]',
-    expected: "0",
-  },
+  { input: "true", app: "conhost", optIn: "true", expected: "conhost" },
+  { input: "false", app: "conhost", optIn: "true", expected: "0" },
+  { input: "true", app: "conhost", clipboard: "true", expected: "conhost-clipboard" },
+  { input: "true", app: "conhost", optIn: "true", clipboard: "true", expected: "conhost-clipboard" },
+  { input: "false", app: "conhost", clipboard: "true", expected: "0" },
 ])(
-  "Windows input opt-in $input on $app with $probes writes TERMINFO_WINDOWS_INPUT=$expected",
-  ({ input, app, expected, optIn = "false", clipboard = "false", probes = "null" }) => {
+  "Windows input $input on $app (keys $optIn, clipboard $clipboard) writes TERMINFO_WINDOWS_INPUT=$expected",
+  ({ input, app, expected, optIn = "false", clipboard = "false" }) => {
     const workflow = parse(readFileSync(join(root, ".github/workflows/windows-measurement.yml"), "utf8"))
     const declared = workflow.on.workflow_dispatch.inputs.windows_input
     expect(declared, "windows_input is a dispatch input").toBeDefined()
@@ -2654,7 +2620,6 @@ test.each([
         CONHOST_INPUT: optIn,
         CONHOST_CLIPBOARD: clipboard,
         APP_ID: app,
-        PROBE_IDS: probes,
       },
       encoding: "utf8",
     })

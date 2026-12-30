@@ -366,23 +366,20 @@ jobs:
             *) echo "Unknown Windows collection app: $APP_ID" >&2; exit 1 ;;
           esac
 
-          # The collector checks the exact console test IDs again before installing input.
+          # The switches only. The collector alone knows which console tests may use input, and refuses any other
+          # selection before it installs anything (conhostInputSelection in windows-input.ts).
           WINDOWS_INPUT_FLAG=0
-          if [[ "$WINDOWS_INPUT" == true && "$APP_ID" == windows-terminal ]]; then
-            WINDOWS_INPUT_FLAG=1
-          elif [[ "$WINDOWS_INPUT" == true && "$APP_ID" == conhost && "$CONHOST_CLIPBOARD" == true ]] &&
-            jq -e 'type == "array" and length > 0 and
-              all(.[]; . == "extensions.clipboard-paste" or . == "extensions.osc52-clipboard" or
-                . == "extensions.osc52-read" or . == "extensions.osc52-write" or
-                . == "modes.bracketed-paste")' <<< "$PROBE_IDS" > /dev/null; then
-            WINDOWS_INPUT_FLAG=conhost-clipboard
-          elif [[ "$WINDOWS_INPUT" == true && "$APP_ID" == conhost && "$CONHOST_INPUT" == true ]] &&
-            jq -e 'type == "array" and length > 0 and
-              (all(.[]; type == "string" and (startswith("input.") or startswith("modes.") or . == "sgr.blink")) or
-               all(.[]; . == "erase.screen.scrollback" or . == "extensions.osc720-scroll-up" or
-                 . == "scrollback.accumulate" or . == "scrollback.alt-screen" or
-                 . == "scrollback.total-lines" or . == "scrollback.viewport-hold-output"))' <<< "$PROBE_IDS" > /dev/null; then
-            WINDOWS_INPUT_FLAG=conhost
+          if [[ "$WINDOWS_INPUT" == true ]]; then
+            case "$APP_ID" in
+              windows-terminal) WINDOWS_INPUT_FLAG=1 ;;
+              conhost)
+                if [[ "$CONHOST_CLIPBOARD" == true ]]; then
+                  WINDOWS_INPUT_FLAG=conhost-clipboard
+                elif [[ "$CONHOST_INPUT" == true ]]; then
+                  WINDOWS_INPUT_FLAG=conhost
+                fi
+                ;;
+            esac
           fi
 
           PROBE_IDS_ARGS=""
