@@ -1086,9 +1086,23 @@ describe("37257 Terminal.app close sheet", () => {
       "no-terminate",
       [],
     ],
-  ] as [string, [string, boolean][], string, number[]][])(
+    [
+      "a second window with the owned title, the owned one missing from the accessibility list,",
+      [["mine", true]],
+      "no-terminate",
+      [],
+      ["mine", "mine"],
+    ],
+    [
+      "the owned window beside one whose name cannot be read",
+      [["mine", true]],
+      "no-terminate",
+      [],
+      ["mine", undefined],
+    ],
+  ] as [string, [string, boolean][], string, number[], (string | undefined)[]?][])(
     "Terminate is pressed for the owned window only (%s asks)",
-    (_, windows, status, expected) => {
+    (_, windows, status, expected, own = ["mine", "other"]) => {
       type Element = { [name: string]: unknown }
       const pressed: number[] = []
       const array = (items: unknown[]) => ({ count: items.length, objectAtIndex: (at: number) => items[at] })
@@ -1139,7 +1153,16 @@ describe("37257 Terminal.app close sheet", () => {
               castRefToObject: (value: unknown) => value,
               unwrap: (text: { value: string }) => text.value,
             },
-            Application: () => ({ running: () => true, windows: [{ id: () => 1380, name: () => "mine" }] }),
+            Application: () => ({
+              running: () => true,
+              windows: own.map((title, at) => ({
+                id: () => 1380 + at,
+                name: () => {
+                  if (title === undefined) throw new Error("no name")
+                  return title
+                },
+              })),
+            }),
           }),
         ),
       }))

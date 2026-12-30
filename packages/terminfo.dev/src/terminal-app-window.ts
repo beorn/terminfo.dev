@@ -649,9 +649,10 @@ function run(argv) {
     if (Number(running.count) !== 1) return JSON.stringify({ status: "refused", reason: Number(running.count) + " running Terminal processes" });
     var list = attribute($.AXUIElementCreateApplication(Number(running.objectAtIndex(0).processIdentifier)), "AXWindows");
     if (list.error !== 0) return JSON.stringify({ status: "refused", reason: "AXWindows AXError " + list.error });
-    // Terminate ends somebody's program, so it is pressed only when a single window has the owned window's title.
-    // Several can have it, or the asking one another title (measured 2026-11-26: candidates 4, sheets 0 while the
-    // sheet was on the owned window). Then nothing is pressed, the window stays, and the reply says so.
+    // Terminate ends somebody's program, so it is pressed only when a single window has the owned window's title,
+    // here and in Terminal's own list: this list can lack the owned window. Several can have it, or the asking one
+    // another title (measured 2026-11-26: candidates 4, sheets 0 while the sheet was on the owned window). Then
+    // nothing is pressed, the window stays, and the reply says so.
     var windows = ObjC.castRefToObject(list.value), candidates = 0, sheets = 0, elsewhere = 0, mine = null;
     var observed = [];
     function sheetButtons(win) {
@@ -695,13 +696,20 @@ function run(argv) {
         elsewhere += 1;
       }
     }
-    var pressed = candidates === 1 ? press(mine) : 0;
+    var named = 0;
+    for (var n = 0; n < app.windows.length; n++) {
+      var other = null;
+      try { other = app.windows[n].name(); } catch (unread) {}
+      if (typeof other !== "string" || other === name) named += 1;
+    }
+    var pressed = candidates === 1 && named === 1 ? press(mine) : 0;
     return JSON.stringify({
       status: pressed > 0 ? "pressed" : candidates === 0 && elsewhere === 0 ? "no-window" : sheets === 0 && elsewhere === 0 ? "no-sheet" : "no-terminate",
       candidates: candidates,
       sheets: sheets,
       pressed: pressed,
       elsewhere: elsewhere,
+      named: named,
       windows: observed,
     });
   } catch (error) {
