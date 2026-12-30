@@ -34,7 +34,13 @@ import {
 } from "./helpers.ts"
 import { DECIDED_ON } from "./deciding-calls.ts"
 import { hasAuditedOscInterfaceAbsence, unhandledOscReportResult } from "./extensions.ts"
-import { queryPixelGeometry, type PixelGeometry } from "./region-readback.ts"
+import {
+  beginCaptureLifecycle,
+  captureRegionGeometry,
+  collectorRegionRead,
+  queryPixelGeometry,
+  type PixelGeometry,
+} from "./region-readback.ts"
 import { graphemeModeQualifier } from "./grapheme-mode-qualifier.ts"
 
 const inputDefinitions: ProbeDefinition[] = [
@@ -1192,11 +1198,20 @@ export async function utf8Mouse1005(ctx: TermProbeSource): Promise<ProbeCallback
   const observed: Record<string, unknown> = { decrpm, before }
   let original: { width: number; height: number } | undefined
   let restored = false
+  let sideBarHidden = false
   let result: ProbeCallbackResult
   try {
     original = await resizeWindow(1400, 600)
-    const resized = await poll((reading) => reading.cols > 95)
+    let resized = await poll((reading) => reading.cols > 95)
     observed.resized = resized
+    // Column 96 at the window's very edge takes no click (cmux, Mac run 52822861469).
+    if (resized.reading && resized.reading.cols < 100 && input.toggleSideBar) {
+      const narrow = resized.reading.cols
+      sideBarHidden = true
+      await input.toggleSideBar()
+      resized = await poll((reading) => reading.cols > Math.max(95, narrow))
+      observed.withoutSideBar = resized
+    }
     if (!resized.reading) {
       result = invalidInteraction("UTF8 mouse resized-window CSI18t read is missing or invalid", observed)
     } else if (!resized.matched || resized.reading.cols <= 95) {
@@ -1228,14 +1243,14 @@ export async function utf8Mouse1005(ctx: TermProbeSource): Promise<ProbeCallback
             // than only their motion arm, so the encoding must be re-asserted WITH normal tracking
             // or every later click is silently unreported (#32915 AC4, all three probe images).
             ctx.write("\x1b[?1000h\x1b[?1006h")
-            const sgrClick = (position: { x: number; y: number }) =>
+            const sgrClick = (position?: { x: number; y: number }) =>
               injected(/^\x1b\[<0;\d+;\d+M\x1b\[<0;\d+;\d+m$/, 2000, () => input.injectClick(1, position))
             // A click injected right after a resize can be dropped before the App applies the
             // mode write, and a loaded host can answer past the first read window. Retry the
             // SAME control click a bounded number of times and keep every read as evidence, so a
             // dropped click reads as harness noise instead of a terminal that cannot report it.
             const sgrPair = /^\x1b\[<0;(\d+);(\d+)M\x1b\[<0;\1;\2m$/
-            const sgrClickControl = async (position: { x: number; y: number }) => {
+            const sgrClickControl = async (position?: { x: number; y: number }) => {
               const attempts: string[] = []
               for (let attempt = 1; attempt <= 3; attempt++) {
                 const read = await sgrClick(position)
@@ -1250,8 +1265,7 @@ export async function utf8Mouse1005(ctx: TermProbeSource): Promise<ProbeCallback
               }
               return { read: { text: "", bytes: [] as number[] }, matched: null, attempts }
             }
-            const near = { x: 400, y: 300 }
-            const ordinary = await sgrClickControl(near)
+            const ordinary = await sgrClickControl()
             observed.ordinaryControl = ordinary.read
             observed.ordinaryAttempts = ordinary.attempts
             const ordinaryX = Number(ordinary.matched?.[1])
@@ -1270,7 +1284,7 @@ export async function utf8Mouse1005(ctx: TermProbeSource): Promise<ProbeCallback
               y: 120,
             }
             observed.far = far
-            const click = (at = far) =>
+            const click = (at?: { x: number; y: number }) =>
               injected(/^[\s\S]*a$/, 1000, async () => {
                 await input.injectClick(1, at)
                 await input.injectKey("a")
@@ -1289,9 +1303,9 @@ export async function utf8Mouse1005(ctx: TermProbeSource): Promise<ProbeCallback
               )
             }
             ctx.write("\x1b[?1006l\x1b[?1005h")
-            const enabled = await click()
+            const enabled = await click(far)
             ctx.write("\x1b[?1005l")
-            const reset = await click()
+            const reset = await click(far)
             const same = (actual: number[], expected: number[]) =>
               actual.length === expected.length && actual.every((byte, i) => byte === expected[i])
             const encoded = (utf8: boolean, [col, row] = [x, y]) => {
@@ -1302,9 +1316,9 @@ export async function utf8Mouse1005(ctx: TermProbeSource): Promise<ProbeCallback
             }
             // The classic Windows console sends the old form only up to column 95 and is silent past it. A click at the
             // ordinary spot then has to show that clicks are still reported, in the old form.
-            const resetNear = same(reset.bytes, [97]) ? await click(near) : undefined
+            const resetNear = same(reset.bytes, [97]) ? await click() : undefined
             ctx.write("\x1b[?1000l")
-            const trackingReset = await click()
+            const trackingReset = await click(far)
             Object.assign(observed, { enabled, reset, ...(resetNear && { resetNear }), trackingReset })
             const oldFormStopsBefore =
               resetNear !== undefined && same(resetNear.bytes, encoded(false, [ordinaryX, ordinaryY]))
@@ -1333,6 +1347,7 @@ export async function utf8Mouse1005(ctx: TermProbeSource): Promise<ProbeCallback
   } finally {
     ctx.write("\x1b[?1000l\x1b[?1005l\x1b[?1006l")
     if (original) {
+      if (sideBarHidden) await input.toggleSideBar?.()
       await resizeWindow(original.width, original.height)
       const restoration = await poll((reading) => reading.cols === before.cols && reading.rows === before.rows)
       observed.restoration = restoration
@@ -1486,7 +1501,7 @@ export async function allMotion1003(ctx: TermProbeSource): Promise<ProbeCallback
         for (const x of points) await injectMove(x, y)
       })
     }
-    const readDrag = async (): Promise<{ reports?: string; error?: string }> => {
+    const readDrag = async (): Promise<{ reports?: string | undefined; error?: string }> => {
       const { injectDrag } = input
       if (!injectDrag) return { error: "this run cannot move the pointer with a button held" }
       ctx.write("\x1b[?1002h")
@@ -1522,6 +1537,8 @@ export async function allMotion1003(ctx: TermProbeSource): Promise<ProbeCallback
     if (reports.length) return interactionResult("all-motion-1003", expected, observed)
     // Silence is a No only when this row has seen the pointer move: a click proves the button, not the movement.
     // Mode 1002 reports movement while a button is held (#34529, one rule on every system).
+    // A run that proved its silent moves has already seen a drag before them and after them.
+    if (silent) return unsupportedInteraction("all-motion-1003", `${expected}; ${silent.evidence}`, observed)
     const drag = await readDrag()
     const withDrag = { ...observed, drag }
     if (!drag.reports?.match(new RegExp(SGR_MOUSE.source, "g"))?.some(isButtonEventMotion)) {
@@ -1605,6 +1622,41 @@ export function libraryAltScroll1007(ctx: LibProbeSource): ProbeCallbackResult {
 
 const ALT_SCROLL_NOTCHES = 5
 
+/**
+ * Whether this terminal changes to the alternate screen and back, by picture, for one that does not answer the mode 1049
+ * question (Terminal.app). Text on the main screen must go away with the switch and come back the same. Called and left
+ * on the alternate screen.
+ */
+async function alternateScreenByPicture(ctx: TermProbeSource, id: string) {
+  const read = collectorRegionRead(ctx)
+  if (!read || ctx.captureKind === "text-cells" || ctx.insideMultiplexer) return undefined
+  const region = { top: 3, left: 1, bottom: 3, right: 12 }
+  ctx.write(ALT_SCREEN_RESET)
+  try {
+    const measured = await captureRegionGeometry(ctx, id, { region, sentinel: { row: 1, col: 1 }, cursorRow: 2 }, true)
+    if ("pass" in measured) return undefined
+    const picture = async (label: string) =>
+      (
+        await read({
+          role: "control",
+          label: `${id}: ${label}`,
+          region,
+          ...(measured.geometry && { pixelGeometry: measured.geometry }),
+        })
+      ).regionDigest
+    ctx.write("\x1b[0m\x1b[2J\x1b[3;1HMAIN SCREEN\x1b[1;1H")
+    beginCaptureLifecycle(ctx)
+    const main = await picture("main screen")
+    ctx.write(ALT_SCREEN_SET)
+    const alternate = await picture("alternate screen")
+    ctx.write(ALT_SCREEN_RESET)
+    const restored = await picture("main screen again")
+    return { main, alternate, restored, switches: main !== undefined && alternate !== main && restored === main }
+  } finally {
+    ctx.write(ALT_SCREEN_SET)
+  }
+}
+
 export async function altScroll1007(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
   const input = ctx.input
   const readInput = ctx.readInput
@@ -1665,12 +1717,11 @@ export async function altScroll1007(ctx: TermProbeSource): Promise<ProbeCallback
     // The same quiet answer every time is what an alternate screen that is not on looks like: the mode question decides.
     if (reset === "a" && set === "a" && again === "a") {
       const alternate = await ctx.queryMode(1049)
-      return alternate === "set"
-        ? unsupportedInteraction("alt-scroll-1007:4", expected, { ...observed, alternate })
-        : notTestedResult("The run could not verify that the wheel stimulus ran in the alternate screen", {
-            ...observed,
-            alternate,
-          })
+      const pictures = alternate === "set" ? undefined : await alternateScreenByPicture(ctx, "modes.alt-scroll-1007")
+      const seen = { ...observed, alternate, ...(pictures && { pictures }) }
+      return alternate === "set" || pictures?.switches
+        ? unsupportedInteraction("alt-scroll-1007:4", expected, seen)
+        : notTestedResult("The run could not verify that the wheel stimulus ran in the alternate screen", seen)
     }
     return notTestedResult(
       "The wheel sent the same answer with mode 1007 off, on and off again in a form this test does not decide, or a different answer in one arm",

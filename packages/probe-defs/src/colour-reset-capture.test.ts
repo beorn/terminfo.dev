@@ -9,6 +9,7 @@
  */
 import { createHash } from "node:crypto"
 import { expect, test } from "vitest"
+import { parseObservationFrames } from "../../run-parser/src/observations.ts"
 import { COLOUR_NOT_CHANGED_FIRST, NO_COLOUR_TO_RESET } from "./extensions.ts"
 import { ALL_PROBES } from "./index.ts"
 import { inertLibProbeSource } from "./testing/group-harness.ts"
@@ -533,8 +534,9 @@ test.each(["extensions.osc30001-color-stack-push", "modes.deccolm", "extensions.
 )
 
 /** A console that answers no colour question and shows its cursor in the colour OSC 12 set. */
-function silentCursorConsole(reset: "works" | "ignored" | "third") {
+function silentCursorConsole(reset: "works" | "ignored" | "third", takes: boolean | "goes away" = true) {
   let shown = true
+  let cell = ""
   let colour = "default"
   const writes: string[] = []
   return {
@@ -542,21 +544,29 @@ function silentCursorConsole(reset: "works" | "ignored" | "third") {
     requests: [] as CaptureRequest[],
     write(text: string) {
       writes.push(text)
-      for (const [piece] of text.matchAll(/\x1b\[\?25[hl]|\x1b\]12;rgb:12\/34\/56\x07|\x1b\]112\x07/g)) {
+      if (text.startsWith("\x1b[48;2;")) cell = "drawn"
+      else if (text.startsWith(" ")) cell = ""
+      for (const [piece, asked] of text.matchAll(/\x1b\[\?25[hl]|\x1b\]12;rgb:([0-9a-f/]+)\x07|\x1b\]112\x07/g)) {
         if (piece.startsWith("\x1b[?25")) shown = piece.endsWith("h")
-        else if (piece.startsWith("\x1b]12;")) colour = "set"
+        else if (asked && takes === "goes away") shown = false
+        else if (asked) colour = takes ? asked : colour
         else if (reset !== "ignored") colour = reset === "works" ? "default" : "third"
       }
     },
-    witness: () => digest(`cursor:${shown ? colour : "hidden"}`),
+    witness: () => digest(`cursor:${shown ? colour : `hidden${cell}`}`),
     region: () => digest("canvas"),
   }
 }
 
-async function runCursorRow(reset: "works" | "ignored" | "third", insideMultiplexer = false) {
-  const read = ALL_PROBES.find((entry) => entry.id === "extensions.osc112-reset-cursor")?.term
-  if (!read) throw new Error("OSC 112 has no term arm")
-  const ctx = source(silentCursorConsole(reset) as never, "pixels", () => "")
+async function runCursorRow(
+  reset: "works" | "ignored" | "third",
+  insideMultiplexer = false,
+  id = "extensions.osc112-reset-cursor",
+  takes: boolean | "goes away" = true,
+) {
+  const read = ALL_PROBES.find((entry) => entry.id === id)?.term
+  if (!read) throw new Error(`${id} has no term arm`)
+  const ctx = source(silentCursorConsole(reset, takes) as never, "pixels", () => "\x1b[?62;22c")
   const { capture, queryWithSentinelOutcome } = ctx
   return read(
     Object.assign(ctx, {
@@ -564,7 +574,9 @@ async function runCursorRow(reset: "works" | "ignored" | "third", insideMultiple
       queryCursorPosition: async () => ({ row: 2, col: 3 }),
       queryWithSentinelOutcome: async (...args: Parameters<typeof queryWithSentinelOutcome>) => {
         const outcome = await queryWithSentinelOutcome(...args)
-        return outcome.match ? outcome : { ...outcome, reason: "sentinel" as const }
+        return outcome.match
+          ? outcome
+          : { ...outcome, reason: "sentinel" as const, sentinel: { atMs: 3, graceMs: 250 } }
       },
       capture: async (request: CaptureRequest) => ({
         ...(await capture!(request)),
@@ -590,4 +602,50 @@ test.each([
   const result = await runCursorRow(reset, insideMultiplexer)
   expect(result.tests).toBeUndefined()
   expect(result.notTested?.noObservable).toContain("OSC 112 left the cursor colour changed")
+})
+
+/** A terminal that keeps the first colour asked for, whatever OSC 112 says, still shows the second one. */
+test.each([
+  ["takes the colour", true, "works", false, "supported"],
+  ["takes the colour and ignores OSC 112", true, "ignored", false, "supported"],
+  ["takes the colour around a multiplexer", true, "works", true, "supported"],
+  ["ignores the colour", false, "works", false, "unsupported"],
+  ["ignores the colour around a multiplexer", false, "works", true, undefined],
+  ["stops showing its cursor", "goes away", "works", false, undefined],
+] as const)("OSC 12 without an answer, on a console that %s", async (_name, takes, reset, mux, status) => {
+  const result = await runCursorRow(reset, mux, "extensions.osc12-cursor-color", takes)
+  if (!status) return expect(result.notTested?.noObservable).toMatch(/no control shows another color|went away/)
+  expect(result.observation).toMatchObject({ outcome: status, assertionType: "screenshot" })
+  const { frames, screenshotRef, assertionType } = result.observation!
+  // The reader of a run refuses a picture result whose frames do not carry it.
+  expect(
+    parseObservationFrames(
+      frames,
+      "run.json",
+      "extensions.osc12-cursor-color",
+      frames!.map(({ ref }) => ref),
+      [],
+      screenshotRef,
+      assertionType,
+    ),
+  ).toHaveLength(6)
+})
+
+/** The background in the painted cells: OSC 11 sets it, OSC 111 puts it back or doesn't. */
+test.each([
+  [true, "supported"],
+  [false, "unsupported"],
+] as const)("OSC 111 without an answer to OSC 11, reset works %s: %s", async (reset, status) => {
+  const model = silentTextConsole(reset)
+  const { write } = model
+  model.write = (text) =>
+    write(
+      text
+        .replaceAll("\x1b]11;", "\x1b]10;")
+        .replaceAll("\x1b]111\x07", "\x1b]110\x07")
+        .replaceAll("48;2;18;52;86m", "38;5;12m"),
+    )
+  const { result, refused } = await runTextRow("extensions.osc111-reset-bg", model)
+  expect(result.tests).toEqual([{ id: "reset", status, assertionRefs: [0] }])
+  expect(refused).toEqual(reset ? [] : [expect.stringContaining("set the background color")])
 })

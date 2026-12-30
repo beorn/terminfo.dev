@@ -1268,7 +1268,9 @@ function oscColorQueryProbe(id: string, oscCode: number, index?: number): ProbeD
     ),
     libAssertionType: "query_reply",
     // #44175 B2: this probe sets a colour after a silent first read, so the terminal must be disposable.
-    ...(oscCode === 12 ? { termWrites: undefined, termNeedsDisposable: true as const } : {}),
+    ...(oscCode === 12
+      ? { termWrites: undefined, termNeedsDisposable: true as const, termNeedsGeometry: true as const }
+      : {}),
     ...(hostInput === undefined
       ? {}
       : { libHostRecipes: [{ recipe: "color-request" as const, query: querySeq, missing: [hostInput] }] }),
@@ -2149,10 +2151,13 @@ async function cursorColorQueryApp(
       ? /rgb:[0-9a-f]{1,4}\/[0-9a-f]{1,4}\/[0-9a-f]{1,4}/i.exec(after.match[0])?.[0]
       : undefined
     if (!colour || !sameRgbText(colour, seed)) {
-      return colorReadbackReviewResult(
+      const open = colorReadbackReviewResult(
         "OSC 12 did not report the seeded colour, and this run did not observe the painted cursor",
         { initial: first.raw, set: after.raw },
       )
+      // Put back before the pictures, which ask for another colour: a kept seed can then not pass for an ignored set.
+      ctx.write("\x1b]112\x07")
+      return after.reason === "sentinel" ? cursorColorSetupAppCapture(ctx, open, "extensions.osc12-cursor-color") : open
     }
     return {
       pass: true,
@@ -2267,7 +2272,8 @@ async function colorSetupAppCapture(
   const left = stack ? 3 : 2
   const at = `\x1b[0m\x1b[3;${left}H`
   const paint = `${at}${palette ? `\x1b[38;5;${PALETTE_SAMPLE_INDEX}m` : ""}XX\x1b[0m`
-  const expected = `${at}\x1b[38;5;12mXX\x1b[0m`
+  const background = setCode === 11
+  const expected = `${at}\x1b[${background ? "48;2;18;52;86" : "38;5;12"}mXX\x1b[0m`
   const spec = {
     region: { top: 3, left, bottom: 3, right: left + 1 },
     sentinel: { row: 1, col: 1 },
@@ -2303,7 +2309,7 @@ async function colorSetupAppCapture(
     } catch (error) {
       cause = `the picture of default text failed: ${error instanceof Error ? error.message : String(error)}`
     }
-    const reason = `${id} set the text color and could not show that it was put back: ${cause}`
+    const reason = `${id} set the ${background ? "background" : "text"} color and could not show that it was put back: ${cause}`
     if (!ctx.refuseLaterCaptures) throw colourRestoreRefused(reason)
     ctx.refuseLaterCaptures(reason)
   }
@@ -2464,12 +2470,17 @@ async function fontMessageApp(ctx: TermProbeSource): Promise<ProbeCallbackResult
   }
 }
 
-/** OSC112 keeps the cursor visible at its measured cell, as cursor.shape does. */
+const CURSOR_COLOR_SET = "The cursor takes the color OSC 12 asks for. The terminal does not report its cursor color."
+const CURSOR_COLOR_IGNORED =
+  "The cursor looks the same after OSC 12 asked for another color. A cell drawn in that color looks different."
+
+/** OSC112 keeps the cursor visible at its measured cell, as cursor.shape does. The OSC 12 row reads the set alone. */
 async function cursorColorSetupAppCapture(
   ctx: TermProbeSource,
   fallback: ProbeCallbackResult,
+  id: "extensions.osc112-reset-cursor" | "extensions.osc12-cursor-color" = "extensions.osc112-reset-cursor",
 ): Promise<ProbeCallbackResult> {
-  const id = "extensions.osc112-reset-cursor"
+  const setOnly = id === "extensions.osc12-cursor-color"
   const read = collectorRegionRead(ctx)
   if (!ctx.capture || ctx.captureKind === "text-cells" || !read) return fallback
   const region = { top: 2, left: 3, bottom: 2, right: 3 }
@@ -2495,13 +2506,19 @@ async function cursorColorSetupAppCapture(
     if (pair.refusal) return pair.refusal
     ctx.write("\x1b[?25l")
     const hidden = await capture("hidden")
+    let drawn: typeof hidden | undefined
+    if (setOnly) {
+      ctx.write(`\x1b[48;2;192;64;32m \x1b[0m${restoreAfterPaint}`)
+      drawn = await capture("cell drawn in the asked color")
+      ctx.write(` ${restoreAfterPaint}`)
+    }
     ctx.write("\x1b[?25h")
     const restored = await capture("shown restored")
     ctx.write("\x1b]7110;rgb:12/34/56\x07")
     const unknown = await capture("made-up OSC")
-    ctx.write("\x1b]12;rgb:12/34/56\x07")
+    ctx.write(`\x1b]12;rgb:${setOnly ? "c0/40/20" : "12/34/56"}\x07`)
     const target = await capture("colour set", "target")
-    const readings = [pair.second, hidden, restored, unknown, target]
+    const readings = [pair.second, hidden, ...(drawn ? [drawn] : []), restored, unknown, target]
     const frames = readings.map((entry) => entry.frame)
     const state = { initial: fallback.response, cursor, stability: pair.stability, frames }
     const cropped = cropPositionRefusal({
@@ -2525,6 +2542,39 @@ async function cursorColorSetupAppCapture(
         "Cursor-colour shown/hidden/restored or made-up OSC controls failed; no visible unchanged cursor was qualified",
         state,
       )
+    }
+    if (setOnly) {
+      if (target.regionDigest === hidden.regionDigest) {
+        return notTestedResult("The cursor went away after OSC 12, so its color was not seen", state)
+      }
+      const pass = target.regionDigest !== before
+      // Around a multiplexer another program draws the cursor, and nothing here shows that it could take a color.
+      if (!pass && (drawn?.regionDigest === before || ctx.insideMultiplexer)) {
+        return notTestedResult("The cursor looks the same after OSC 12, and no control shows another color here", state)
+      }
+      const note = pass ? CURSOR_COLOR_SET : CURSOR_COLOR_IGNORED
+      const response = JSON.stringify(state)
+      return {
+        pass,
+        note,
+        response,
+        tests: [{ id: "color", status: pass ? "supported" : "unsupported", assertionRefs: [0] }],
+        assertions: [
+          {
+            assertionType: "screenshot" as const,
+            kind: pass ? ("positive" as const) : ("negative" as const),
+            expected: "The cursor is drawn in another color after OSC 12",
+            observed: response,
+          },
+        ],
+        observation: {
+          outcome: pass ? ("supported" as const) : ("unsupported" as const),
+          assertionType: "screenshot" as const,
+          screenshotRef: target.frame.ref,
+          frames,
+          note,
+        },
+      }
     }
     if (target.regionDigest === before) {
       // Every visible-cursor control passed and OSC 12 still left the cursor cell unchanged: nothing to reset.
@@ -3192,7 +3242,7 @@ async function colorResetAppProbe(
         ? noColorSetupResult(ctx, reset, spec.setCode, before.outcome, result)
         : spec.setCode === 12
           ? cursorColorSetupAppCapture(ctx, result)
-          : spec.setCode === 4 || spec.setCode === 10
+          : spec.setCode === 4 || spec.setCode === 10 || spec.setCode === 11
             ? colorSetupAppCapture(ctx, `extensions.osc${spec.resetCode}`, spec.setCode, spec.resetCode, reset, result)
             : result
     }
@@ -3325,7 +3375,7 @@ function resetProbe(id: string, setCode: number, resetCode: number, index?: numb
       "query_reply",
     ),
     termNeedsDisposable: true,
-    ...([4, 10, 12].includes(setCode) ? { termNeedsGeometry: true } : {}),
+    ...([4, 10, 11, 12].includes(setCode) ? { termNeedsGeometry: true } : {}),
     ...([4, 10, 11, 12].includes(setCode)
       ? {
           libHostRecipes: [
