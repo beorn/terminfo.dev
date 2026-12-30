@@ -26,6 +26,7 @@ import {
   type DetailPaneSide,
 } from "./bar-layout.ts"
 import ResultEvidenceCell from "./ResultEvidenceCell.vue"
+import { fetchAhead, traceOf } from "./trace-documents.ts"
 import { systemName } from "./row-facts.ts"
 import { barNames, barSubject } from "./bar-names.ts"
 import ResultList, { type ResultItem } from "./ResultList.vue"
@@ -162,7 +163,7 @@ function place(anchor?: HTMLElement | null) {
   popCoords.value = { left, top, flipped, maxHeight }
 }
 
-function onViewportChange() {
+function onViewportChange(event: Event) {
   if (!open.value) return
   const box = root.value?.getBoundingClientRect()
   if (!box || box.bottom < 0 || box.top > window.innerHeight) {
@@ -170,11 +171,24 @@ function onViewportChange() {
     return
   }
   place()
-  if (activeFeatureId.value) void nextTick(() => updateDetailPlacement())
+  if (!activeFeatureId.value) return
+  if (event.type === "resize") placeDetail()
+  else void nextTick(updateDetailPlacement)
 }
 
-function updateDetailPlacement(rowEl?: HTMLElement | null) {
+/** The pane is placed anew for another row, or when the reader unfolds something in it; else it stays (#34529). */
+let detailStands = false
+function placeDetail(rowEl?: HTMLElement | null) {
   if (rowEl !== undefined) detailRow = rowEl
+  detailStands = false
+  detailMaxHeight.value = undefined
+  void nextTick(() => {
+    updateDetailPlacement()
+    detailStands = true
+  })
+}
+
+function updateDetailPlacement() {
   const page = document.documentElement.clientWidth
   const box = pop.value?.getBoundingClientRect()
   const popLeft = box?.left ?? popCoords.value.left
@@ -195,6 +209,7 @@ function updateDetailPlacement(rowEl?: HTMLElement | null) {
       rowHeight: rowBox.height,
       paneHeight: detail.value?.offsetHeight ?? 0,
       viewportHeight: window.innerHeight,
+      standingTop: detailStands ? detailTop.value : undefined,
     })
     detailTop.value = placed.top
     detailNotchTop.value = placed.notchTop
@@ -204,14 +219,6 @@ function updateDetailPlacement(rowEl?: HTMLElement | null) {
     detailNotchTop.value = 24
   }
 }
-
-// The pane's height changes as its evidence and screenshots load: place it again whenever it resizes.
-watch(detail, (pane, _old, onCleanup) => {
-  if (!pane || typeof ResizeObserver === "undefined") return
-  const observer = new ResizeObserver(() => updateDetailPlacement())
-  observer.observe(pane)
-  onCleanup(() => observer.disconnect())
-})
 
 function onOutside(event: PointerEvent) {
   const target = event.target as Node | null
@@ -278,6 +285,8 @@ function openPopover(id: CategoryId, pin: boolean, anchor?: HTMLElement | null) 
   }
   registerActivePopover(closeFromCoordinator)
   open.value = true
+  // The list is open, its cards come next.
+  for (const item of items.value) fetchAhead(traceOf(props.version, item.id))
   document.dispatchEvent(new CustomEvent("terminfo:close-previews"))
   document.addEventListener("pointerdown", onOutside, true)
   document.addEventListener("keydown", onDocKeydown, true)
@@ -421,7 +430,7 @@ watch(activeFeatureId, (id) => {
 function onHoverItem(item: ResultItem, rowEl: HTMLElement | null) {
   if (!props.version || quietHover) return
   activeFeatureId.value = item.id
-  updateDetailPlacement(rowEl)
+  placeDetail(rowEl)
 }
 
 function onSelectItem(item: ResultItem, event: MouseEvent) {
@@ -579,6 +588,7 @@ onBeforeUnmount(close)
           :aria-label="`${activeItem.name} result for ${label}`"
           aria-live="polite"
           @mouseenter="stay"
+          @toggle.capture="placeDetail()"
         >
           <ResultEvidenceCell
             inline
@@ -590,6 +600,7 @@ onBeforeUnmount(close)
             :cell="activeCell"
             :title-href="activeItem.href"
             @title="onSelectItem(activeItem, $event)"
+            @unfold="placeDetail()"
           />
         </div>
       </div>

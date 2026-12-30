@@ -188,19 +188,20 @@ test("without a working OSC 7 control Herdr cannot give a negative", async () =>
 
 test("an unsettled Herdr folder following a title fence stays open", async () => {
   const model = herdrFolder("633")
-  let late = false
+  const firstRead = new Set<string>()
   const result = await readPaneMarks({
     ...model,
     featureId: "extensions.osc633-p",
     async pane() {
       const snapshot = await model.pane()
-      if (model.writes.at(-1)?.includes("633;P") && snapshot.title !== "Pane #1") {
-        if (late) return { ...snapshot, pane_cwd: "/etc" }
-        late = true
+      const target = model.writes.at(-1)?.match(/633;P;Cwd=([^\x07]+)/)?.[1]
+      if (target && snapshot.title !== "Pane #1") {
+        if (firstRead.has(target)) return { ...snapshot, pane_cwd: target }
+        firstRead.add(target)
       }
       return snapshot
     },
   })
-  expect(late).toBe(true)
+  expect([...firstRead]).toEqual(["/nix/store", "/etc"])
   expect(gradeAppSemanticState(result).observation).toBeUndefined()
 })

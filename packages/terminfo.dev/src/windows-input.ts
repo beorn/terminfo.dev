@@ -40,6 +40,7 @@ import {
   type OwnedFrame,
 } from "./input-fixture.ts"
 import { POINTER_NOT_QUALIFIED, type InputFixture } from "@terminfo/probe-defs"
+import type { ConsolePosition } from "./windows-console-ffi.ts"
 import { classifyPowerShellReply, runPowerShell, type PowerShellReply } from "./windows-terminal-text.ts"
 
 export type Win32InputEvent =
@@ -72,6 +73,8 @@ export interface Win32InputOs {
   keyScan(char: string): { vk: number; shiftState: number } | null
   scanCode(vk: number): number
   sendInput(events: readonly Win32InputEvent[]): number
+  /** Send one WM_VSCROLL: the command in the low word of `wParam`, a line for the thumb in the high word. */
+  scrollConsole?(hwnd: bigint, wParam: number): void
 }
 
 /** One UIA reading of the run's TermControl. */
@@ -799,9 +802,58 @@ const consolePointer = new Set([
   "modes.utf8-mouse-1005",
 ])
 
-export function conhostInputSelection(ids: readonly string[] | undefined): "keys" | "pointer" | undefined {
+const consoleScroll = new Set([
+  "erase.screen.scrollback",
+  "extensions.osc720-scroll-up",
+  "scrollback.accumulate",
+  "scrollback.alt-screen",
+  "scrollback.total-lines",
+  "scrollback.viewport-hold-output",
+])
+
+export function conhostInputSelection(ids: readonly string[] | undefined): "keys" | "pointer" | "scroll" | undefined {
+  if (ids?.length && ids.every((id) => consoleScroll.has(id))) return "scroll"
   if (!ids?.length || !ids.every((id) => consoleKeys.has(id) || consolePointer.has(id))) return undefined
   return ids.some((id) => consolePointer.has(id)) ? "pointer" : "keys"
+}
+
+/**
+ * Use the existing owned viewport step queue, with no injected key and no focus transfer. The way back is the
+ * scrollbar's thumb, dragged to the window that ends on the cursor's line. SB_BOTTOM goes to the end of the whole
+ * buffer, thousands of empty lines below our last one (window.cpp VerticalScroll, microsoft/terminal v1.22.10352.0).
+ */
+export function consoleScrollInput(
+  options: WindowsInputOptions & { consoleWindow: ConsoleInputWindow; readConsole: () => Promise<ConsolePosition> },
+) {
+  const { mechanism } = createWindowsInputMechanism(options)
+  const { os, consoleWindow, readConsole } = options
+  const commands = new Map([
+    ["SB_PAGEUP", 2],
+    ["SB_PAGEDOWN", 3],
+    ["SB_THUMBPOSITION", 4],
+    ["SB_TOP", 6],
+  ])
+  return {
+    async injectKey(name: string) {
+      const step = commands.get(name)
+      if (step === undefined || !os.scrollConsole) throw new Error(`Unknown console scroll action ${name}`)
+      await mechanism.focus()
+      consoleWindow.lost.signal.throwIfAborted()
+      try {
+        let line = 0
+        if (name === "SB_THUMBPOSITION") {
+          const { top, bottom, cursorRow } = await readConsole()
+          line = Math.max(0, cursorRow - (bottom - top))
+        }
+        consoleWindow.assertOwned()
+        os.scrollConsole(consoleWindow.hwnd, (line << 16) | step)
+      } catch (error) {
+        consoleWindow.lost.abort(error)
+        throw error
+      }
+      await mechanism.focus()
+    },
+  }
 }
 
 /**

@@ -383,6 +383,8 @@ export interface DarwinInputOptions {
    * pointer verb refuses by name.
    */
   readonly pointer?: (prove: (terminal: PointerTerminal, grid: PointerGrid) => Promise<string>) => void
+  /** Told the size the window really has after each resize of the run's own, so its pictures expect that one. */
+  readonly resized?: (size: { width: number; height: number }) => void
   /** Test seam: the platform operations, in place of the built helper. */
   readonly mechanism?: DarwinInputMechanism
   /**
@@ -921,7 +923,7 @@ export async function createDarwinInput(options: DarwinInputOptions): Promise<In
     ...input,
     injectMove: (x, y) => proved("move", () => injectMove(x, y)),
     injectDrag: (button) => proved("drag", () => injectDrag(button)),
-    ...windowSteps(unlimited, String(options.windowId)),
+    ...windowSteps(unlimited, String(options.windowId), options.resized),
   }
 }
 
@@ -929,6 +931,7 @@ export async function createDarwinInput(options: DarwinInputOptions): Promise<In
 function windowSteps(
   mechanism: DarwinInputMechanism,
   ownedWindowId: string,
+  resized?: DarwinInputOptions["resized"],
 ): Pick<InputFixture, "focusRoundTrip" | "resizeWindow"> {
   const resize = mechanism.resize?.bind(mechanism)
   const away = mechanism.away?.bind(mechanism)
@@ -942,6 +945,7 @@ function windowSteps(
         const goingBack = original !== undefined && width === original.width && height === original.height
         try {
           const { before, after } = await resize(width, height)
+          resized?.(after)
           if (goingBack && !same(after, start)) throw new Error(`it is ${after.width}x${after.height}`)
           original = goingBack ? undefined : (original ?? before)
           return { ...before }

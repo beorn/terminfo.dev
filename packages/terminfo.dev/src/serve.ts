@@ -51,6 +51,7 @@ import {
   type ViewportScroll,
   LINUX_GHOSTTY_1_4_VIEWPORT_ROUTE,
   LINUX_KITTY_HOLD_ROUTE,
+  HOSTED_PAGE_ROUTES,
 } from "@terminfo/probe-defs"
 import { CLIPBOARD_READ_ALLOWED_KEY, clipboardConfigAgrees, parseXtermReadAllowedReply } from "./clipboard-config.ts"
 import { readThroughSentinel, SentinelPaintWiderThanCell } from "./sentinel-read.ts"
@@ -123,7 +124,7 @@ import {
 } from "./owned-terminal.ts"
 import { cmuxHistoryEvidence } from "./cmux-history-record.ts"
 import type { ConsoleCellRead } from "./windows-console-cells.ts"
-import { conhostInputSelection, installWindowsInput, WINDOWS_INPUT_ENV } from "./windows-input.ts"
+import { conhostInputSelection, consoleScrollInput, installWindowsInput, WINDOWS_INPUT_ENV } from "./windows-input.ts"
 import type { TerminalTextRead } from "./darwin-terminal-text.ts"
 import { holdLaunchSettle, stampMsAfterLaunchSettle } from "./launch-settle.ts"
 import {
@@ -1166,6 +1167,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
     const sentinelFallbackRows = new Set<string>()
     /** The window the Darwin capture install selected; keys-only viewport input targets exactly it (34313). */
     let darwinCaptureWindowId: number | undefined
+    let darwinCaptureResize: Awaited<ReturnType<typeof createDarwinCapture>>["ownResize"] | undefined
     /** The subject owner's viewport route, never the public input fixture: only the history rows read it (34313). */
     let viewportScroll: ViewportScroll | undefined
     const installPixelCapture = (
@@ -1545,6 +1547,12 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                 createHeldViewportReader({
                   featureId: rowId,
                   route: () => rowSource.viewportScroll,
+                  ...(consoleSelection === "scroll" && {
+                    readConsoleWindow: async () => {
+                      const { readWindowsConsolePosition } = await import("./windows-console-ffi.ts")
+                      return readWindowsConsolePosition()
+                    },
+                  }),
                   geometry: () => {
                     if (!textOrigin) return undefined
                     const { cellWidth, cellHeight, textWidth, textHeight } = textOrigin.pixelGeometry
@@ -1566,6 +1574,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                   },
                   mark: currentTTYTraceMark,
                   timeoutMs: DEFAULT_TIMEOUT_MS,
+                  ...(rowSource.viewportScroll?.route === HOSTED_PAGE_ROUTES.cursor && { passingHintMs: 11_000 }),
                 })
             }
             /**
@@ -1912,6 +1921,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
           ...owned,
           ...(route === "ownedHost" ? { ownedHost: true } : { keysOnly: true }),
           ...(route === "keysOnly" && kind === "darwinHosted" && { pointer: (prove) => (proveClicks = prove) }),
+          ...(route === "keysOnly" && kind === "darwinHosted" && { resized: (size) => darwinCaptureResize?.(size) }),
           log: (line) => process.stderr.write(`collector.input ${line}\n`),
           // Both self-test probes post a printable key and expect its echo; the pattern covers
           // exactly those two (z, then x by bare keycode), so unrelated traffic cannot satisfy it.
@@ -1964,6 +1974,21 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
       const pid = consoleWindow?.ownerPid ?? terminal.appPid
       if (!pid) return record("refused: the verified Windows window has no owner PID", true)
       try {
+        if (consoleSelection === "scroll") {
+          if (!consoleWindow || !consoleStop || !terminal.viewportKeys) {
+            return record("refused: scrolling needs the owned console on build 10.0.26100.34029", true)
+          }
+          const { loadWin32InputOs } = await import("./windows-user32.ts")
+          const { readWindowsConsolePosition } = await import("./windows-console-ffi.ts")
+          const scroll = consoleScrollInput({
+            pid,
+            consoleWindow: { ...consoleWindow, lost: consoleStop },
+            os: loadWin32InputOs(),
+            readConsole: () => readWindowsConsolePosition(),
+          })
+          viewportScroll = viewportScrollRoute(terminal.viewportKeys, { input: scroll })
+          return record(`installed: ${viewportScroll.route}`, false)
+        }
         return await installWindowsInput({
           pid,
           ...(consoleWindow && consoleStop && { consoleWindow: { ...consoleWindow, lost: consoleStop } }),
@@ -2036,6 +2061,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
       // #30723 rev 2 (@cto 914b7e68): keys-only input also targets the window the capture install selected, so the
       // id is kept for a hosted run with no viewport route; the pixel route still declares it only when qualified.
       darwinCaptureWindowId = darwinCapture.installCensus.window.id
+      darwinCaptureResize = darwinCapture.ownResize
       if (nativeAppRead) nativeAppCapture = async (checkpoint) => (await darwinCapture.captureRaw(checkpoint)).result
       installPixelCapture(
         darwinCapture,
@@ -2376,6 +2402,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
           if (!(start & vt)) {
             input = undefined
             proveClicks = undefined
+            if (consoleSelection === "scroll") viewportScroll = undefined
             inputInstallFact = `refused: VT input is off (mode ${start}). ${inputInstallFact ?? ""}`.trim()
             process.stderr.write(`collector.inputInstall ${inputInstallFact}\n`)
           }

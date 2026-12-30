@@ -12,7 +12,9 @@ import {
   LINUX_KITTY_HOLD_ROUTE,
   LINUX_WEZTERM_HOLD_ROUTE,
   heldAltScreen,
+  heldEraseScrollback,
   heldOsc720,
+  heldTotalLines,
   heldViewportHoldOutput,
   heldViewportReader,
 } from "./held-viewport-rows.ts"
@@ -91,7 +93,7 @@ function terminal(
   }
   const frame = (label: string, content: readonly string[], role: "control" | "target" = "control") => {
     const key = content.join("\u0000")
-    captured += 1
+    captured += label.endsWith("held with no output") ? 500 : 1
     const ref = `sha256:${hex(key)}`
     const built: HeldViewportFrame = {
       ref,
@@ -372,11 +374,30 @@ test("a missing cursor reply around 1049 decides nothing, and both resets are st
   expect(model.writes.join("")).toContain("\x1b[?25h")
 })
 
-test.each(["ordinary", "synchronized", "neither", "snap on output"])(
+test.each([
+  ["history", heldTotalLines, "after growth, pageUp"],
+  ["erase", heldEraseScrollback, "before ED3, top"],
+] as const)("conhost %s needs both routes over all ten additional lines", async (_label, run, absent) => {
+  const { source } = terminal("separate")
+  const { readHeldViewport } = source
+  source.viewportScroll = { ...source.viewportScroll!, route: WINDOWS_CONHOST_VIEWPORT_ROUTE }
+  const success = await run(source, heldViewportReader(source)!)
+  expect(success.observation?.outcome).toBe("supported")
+  source.readHeldViewport = async (step, label, bottom) =>
+    label.endsWith(absent)
+      ? { status: "unavailable", reason: "route-rejected", restored: "not-held", frames: [], detail: "lost step" }
+      : readHeldViewport!(step, label, bottom)
+  const refusal = await run(source, heldViewportReader(source)!)
+  expect(refusal.tests?.[0]?.status).toBe("probe-todo")
+  expect(refusal.note).toContain("lost step")
+})
+
+test.each(["ordinary", "synchronized", "neither", "snap on output", "late snap"])(
   "conhost checks for movement without output before attributing a snap to output (%s)",
   async (drift) => {
     // "ignored" shows the bottom after the output: the view snapped back.
-    const { source, firstPage } = terminal("separate", drift === "snap on output" ? "ignored" : undefined)
+    const snap = drift === "snap on output" || drift === "late snap"
+    const { source, firstPage } = terminal("separate", snap ? "ignored" : undefined)
     const { write, readViewportReference, readHeldViewport } = source
     let held = false
     let outputs = 0
@@ -397,14 +418,19 @@ test.each(["ordinary", "synchronized", "neither", "snap on output"])(
     }
     source.readViewportReference = async (label) => {
       if (!held || label === drift + ": held with no output") return readViewportReference!(label)
-      return { status: "reference", frame: firstPage(label) }
+      const frame = firstPage(label)
+      if (label.endsWith("held with no output")) source.now = () => frame.capturedAt
+      return { status: "reference", frame }
     }
     source.readHeldViewport = async (step, ...rest) => {
-      const reading = await readHeldViewport!(
-        step === "already-held" && drift !== "snap on output" ? "pageUp" : step,
-        ...rest,
-      )
+      const reading = await readHeldViewport!(step === "already-held" && !snap ? "pageUp" : step, ...rest)
       held = false
+      if (drift === "late snap" && reading.status === "unavailable") {
+        return {
+          ...reading,
+          frames: reading.frames.map((frame) => ({ ...frame, capturedAt: frame.capturedAt + 1000 })),
+        }
+      }
       return reading
     }
     source.write = (text) => {
@@ -419,6 +445,9 @@ test.each(["ordinary", "synchronized", "neither", "snap on output"])(
         outputs,
       )
       expect(citations(result).missing).toEqual([])
+    } else if (drift === "late snap") {
+      expect(result.tests?.[0]?.status).toBe("probe-todo")
+      expect(result.note).toContain("quiet interval")
     } else {
       expect(result.tests?.[0]?.status).toBe("probe-todo")
       expect(result.note).toContain("still view without output")

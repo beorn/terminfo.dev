@@ -24,7 +24,7 @@ on:
         required: false
         default: true
       conhost_input:
-        description: "Try input in the classic Windows console for an explicit selection of key and mouse tests only."
+        description: "Try classic Windows console input for selected key and mouse tests or a separate scroll trial."
         type: boolean
         required: false
         default: false
@@ -354,7 +354,10 @@ jobs:
             WINDOWS_INPUT_FLAG=1
           elif [[ "$WINDOWS_INPUT" == true && "$APP_ID" == conhost && "$CONHOST_INPUT" == true ]] &&
             jq -e 'type == "array" and length > 0 and
-              all(.[]; type == "string" and (startswith("input.") or startswith("modes.")))' <<< "$PROBE_IDS" > /dev/null; then
+              (all(.[]; type == "string" and (startswith("input.") or startswith("modes."))) or
+               all(.[]; . == "erase.screen.scrollback" or . == "extensions.osc720-scroll-up" or
+                 . == "scrollback.accumulate" or . == "scrollback.alt-screen" or
+                 . == "scrollback.total-lines" or . == "scrollback.viewport-hold-output"))' <<< "$PROBE_IDS" > /dev/null; then
             WINDOWS_INPUT_FLAG=conhost
           fi
 

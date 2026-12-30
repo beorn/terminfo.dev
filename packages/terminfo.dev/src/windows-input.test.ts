@@ -4,11 +4,17 @@
  * @consumer Hosted Windows console input
  * @testonly none
  */
+import { createHash, randomUUID } from "node:crypto"
 import { expect, test } from "vitest"
-import { readConsoleInputMode } from "./windows-console-ffi.ts"
+import { ALL_PROBES, type TermProbeSource } from "@terminfo/probe-defs"
+import { viewportScrollRoute } from "./darwin-input.ts"
+import { createHeldViewportReader } from "./held-viewport.ts"
+import { hostedViewportKeys } from "./owned-terminal.ts"
+import { readConsoleInputMode, readWindowsConsolePosition } from "./windows-console-ffi.ts"
 import { INVALID_HANDLE_VALUE, kernel32Declaration, type Kernel32 } from "./windows-kernel32.ts"
 import {
   conhostInputSelection,
+  consoleScrollInput,
   createWindowsInputMechanism,
   installWindowsInput,
   type Win32InputOs,
@@ -23,6 +29,9 @@ test("only an explicit selection of supported console actions can install input"
   expect(conhostInputSelection(["input.xtest-key", "input.future"])).toBeUndefined()
   expect(conhostInputSelection(["input.button-event-mouse"])).toBeUndefined()
   expect(conhostInputSelection(["modes.focus-tracking"])).toBeUndefined()
+  expect(conhostInputSelection(["scrollback.total-lines", "input.xtest-key"])).toBeUndefined()
+  expect(conhostInputSelection(["scrollback.future"])).toBeUndefined()
+  expect(conhostInputSelection(["erase.screen.scrollback", "scrollback.total-lines"])).toBe("scroll")
   expect(conhostInputSelection(["input.xtest-key", "modes.application-keypad"])).toBe("keys")
   expect(conhostInputSelection(["input.xtest-key", "modes.mouse-all"])).toBe("pointer")
 })
@@ -58,6 +67,89 @@ test("read the mode of stdin without opening, changing or closing a handle", () 
   expect(read).toThrow(/stdin/)
 })
 
+test("the console's answer gives the window, the buffer's height and the cursor's row", async () => {
+  // CONSOLE_SCREEN_BUFFER_INFO: size, cursor, attributes, window (left, top, right, bottom), largest window.
+  const answer = [120, 9001, 5, 40, 7, 0, 11, 119, 40, 120, 63]
+  let closed = 0
+  const kernel = {
+    ptr: (bytes: Buffer) => bytes,
+    symbols: {
+      CreateFileW: () => 7n,
+      CloseHandle: () => ++closed,
+      GetConsoleScreenBufferInfo: (_handle: bigint, info: Buffer) => {
+        answer.forEach((value, index) => info.writeInt16LE(value, index * 2))
+        return 1
+      },
+    },
+  }
+  expect(await readWindowsConsolePosition(kernel as unknown as Kernel32)).toEqual({
+    left: 0,
+    top: 11,
+    right: 119,
+    bottom: 40,
+    bufferRows: 9001,
+    cursorRow: 40,
+  })
+  expect(closed).toBe(1)
+})
+
+test("scroll steps target the same owned window and never post keys", async () => {
+  const { options, posted, state, lost } = consoleFixture()
+  const scrolls: [bigint, number][] = []
+  options.os.scrollConsole = (hwnd, step) => {
+    scrolls.push([hwnd, step])
+  }
+  const scroll = consoleScrollInput(options)
+  for (const name of ["SB_TOP", "SB_PAGEUP", "SB_PAGEDOWN", "SB_THUMBPOSITION"]) await scroll.injectKey(name)
+  for (const name of ["a", "SB_BOTTOM"]) await expect(scroll.injectKey(name)).rejects.toThrow(/Unknown/)
+  state.foreground = 456n
+  await expect(scroll.injectKey("SB_TOP")).rejects.toThrow()
+  expect(lost.signal.aborted).toBe(true)
+  state.foreground = 123n
+  await expect(scroll.injectKey("SB_THUMBPOSITION")).rejects.toThrow()
+  expect(scrolls).toEqual([
+    [123n, 6],
+    [123n, 2],
+    [123n, 3],
+    [123n, (11 << 16) | 4],
+  ])
+  expect(posted).toEqual([])
+})
+
+test("a timed-out scrollbar command stops any later action on that window", async () => {
+  const { options, lost } = consoleFixture()
+  let calls = 0
+  options.os.scrollConsole = () => {
+    calls++
+    throw new Error("WM_VSCROLL timed out")
+  }
+  const scroll = consoleScrollInput(options)
+  await expect(scroll.injectKey("SB_TOP")).rejects.toThrow(/timed out/)
+  expect(lost.signal.aborted).toBe(true)
+  await expect(scroll.injectKey("SB_PAGEUP")).rejects.toThrow(/timed out/)
+  expect(calls).toBe(1)
+})
+
+test("a console that can't be read is not scrolled back by guess, and the run stops", async () => {
+  const { options, lost } = consoleFixture()
+  options.os.scrollConsole = () => {
+    throw new Error("nothing may be sent")
+  }
+  options.readConsole = () => Promise.reject(new Error("buffer unreadable"))
+  await expect(consoleScrollInput(options).injectKey("SB_THUMBPOSITION")).rejects.toThrow(/unreadable/)
+  expect(lost.signal.aborted).toBe(true)
+})
+
+test("stop if the console changes during a scrollbar post", async () => {
+  const { options, state, lost } = consoleFixture()
+  options.os.scrollConsole = () => {
+    state.stillOwned = false
+  }
+  const scroll = consoleScrollInput(options)
+  await expect(scroll.injectKey("SB_PAGEUP")).rejects.toThrow(/console changed/)
+  expect(lost.signal.aborted).toBe(true)
+})
+
 function consoleFixture() {
   const posted: Win32InputEvent[] = []
   const client = { x: 20, y: 30, width: 800, height: 480 }
@@ -91,6 +183,8 @@ function consoleFixture() {
   const options = {
     os,
     pid: owner.pid,
+    // Scrolled up over 41 written lines: the window that ends on the cursor's line starts at 11.
+    readConsole: async () => ({ left: 0, top: 0, right: 79, bottom: 29, bufferRows: 9001, cursorRow: 40 }),
     consoleWindow: {
       hwnd: owner.hwnd,
       lost,
@@ -101,6 +195,170 @@ function consoleFixture() {
   }
   return { options, state, posted, lost }
 }
+
+/**
+ * The classic console as Microsoft moves its window (microsoft/terminal v1.22.10352.0): 30 lines shown of a
+ * 9,001-line buffer. `scroll` is VerticalScroll in window.cpp. New lines, ED2 and ED3 move the window as in
+ * adaptDispatch.cpp. `holds` is a console that would keep its view while output arrives, which this one doesn't.
+ */
+function conhost(holds = false) {
+  const rows = 30
+  const cols = 120
+  const history = 9001
+  let bufferRows = history
+  let lines: string[] = []
+  // The page is where the program writes. The window can show another part of the buffer.
+  let page = 0
+  let top = 0
+  let cursor = 0
+  let main = { lines, page, cursor }
+  const lineFeed = () => {
+    cursor++
+    if (cursor < page + rows) return
+    if (cursor === bufferRows) {
+      lines.shift()
+      cursor--
+      return
+    }
+    page++
+    if (!holds || top === page - 1) top = page
+  }
+  return {
+    rows,
+    cols,
+    onLastLine: () => top === page,
+    write(text: string) {
+      for (const token of text.match(/\x1b\][^\x07]*\x07|\x1bc|\x1b\[[0-9;?]*[A-Za-z]|\r\n|[^\x1b\r]+/g) ?? []) {
+        const place = /^\x1b\[(\d+);1H$/.exec(token)
+        if (token === "\r\n") lineFeed()
+        else if (place) cursor = page + Number(place[1]) - 1
+        else if (token === "\x1b[H") cursor = page
+        else if (token === "\x1b[2K") lines[cursor] = ""
+        else if (token === "\x1bc") {
+          lines = []
+          page = top = cursor = 0
+        } else if (token === "\x1b[2J") {
+          const below = lines.findLastIndex(Boolean) + 1
+          cursor += below - page
+          page = top = below
+        } else if (token === "\x1b[3J") {
+          lines = lines.slice(page, page + rows)
+          cursor -= page
+          page = top = 0
+        } else if (token === "\x1b[?1049h") {
+          main = { lines, page, cursor }
+          lines = []
+          page = top = cursor = 0
+          bufferRows = rows
+        } else if (token === "\x1b[?1049l") {
+          ;({ lines, page, cursor } = main)
+          top = page
+          bufferRows = history
+        } else if (!token.startsWith("\x1b")) lines[cursor] = (lines[cursor] ?? "") + token
+      }
+    },
+    scroll(_hwnd: bigint, wParam: number) {
+      const absolute = wParam >>> 16
+      const end = bufferRows - rows
+      const target = new Map([
+        [2, top - (rows - 1)],
+        [3, top + (rows - 1)],
+        [4, absolute],
+        [6, 0],
+        [7, end],
+      ]).get(wParam & 0xffff)
+      if (target === undefined) throw new Error(`no such scroll command: ${wParam}`)
+      top = Math.max(0, Math.min(target, end))
+    },
+    read: async () => ({ left: 0, top, right: cols - 1, bottom: top + rows - 1, bufferRows, cursorRow: cursor }),
+    picture() {
+      const rgba = new Uint8Array(rows * cols * 4)
+      for (let row = 0; row < rows; row++) {
+        const line = lines[top + row] ?? ""
+        for (let col = 0; col < line.length; col++) rgba[(row * cols + col) * 4] = line.charCodeAt(col)
+      }
+      return { rgba, width: cols, height: rows }
+    },
+  }
+}
+
+/** The run's own reader, route and scrollbar adapter over that console. */
+function scrolledConsole(featureId: string, holds?: boolean) {
+  const console = conhost(holds)
+  const { options } = consoleFixture()
+  options.os.scrollConsole = console.scroll
+  const { viewportKeys } = hostedViewportKeys({
+    hostedAppId: "conhost",
+    platform: "windows",
+    targetVersion: "10.0.26100.34029",
+    runId: "run",
+    expectedLaunchRunId: "run",
+    multiplexed: false,
+  })!
+  const input = consoleScrollInput({ ...options, readConsole: console.read })
+  const viewportScroll = viewportScrollRoute(viewportKeys, { input })
+  let last = 0
+  const now = () => (last = Math.max(last + 1, Date.now()))
+  const { read, reference } = createHeldViewportReader({
+    featureId,
+    route: () => viewportScroll,
+    geometry: () => ({
+      origin: { x: 0, y: 0 },
+      cell: { width: 1, height: 1 },
+      cols: console.cols,
+      rows: console.rows,
+      window: "fixture",
+    }),
+    captureRaw: async (label, _deadline, role) => {
+      const decoded = console.picture()
+      const ref = `sha256:${createHash("sha256").update(decoded.rgba).digest("hex")}`
+      return { recorded: { label, role, ref, capturedAt: now() }, decoded }
+    },
+    mark: () => ({ mode: "record", started: 0, unsettled: 0, abandoned: false }),
+    timeoutMs: 5000,
+    readConsoleWindow: console.read,
+  })
+  const source = {
+    rows: console.rows,
+    cols: console.cols,
+    now,
+    randomUUID,
+    write: console.write,
+    queryCursorPosition: async () => "\x1b[30;1R",
+    viewportScroll,
+    readHeldViewport: read,
+    readViewportReference: reference,
+  } as unknown as TermProbeSource
+  return { console, viewportScroll, source }
+}
+
+test.each([
+  ["scrollback.accumulate", "supported"],
+  ["scrollback.total-lines", "supported"],
+  ["erase.screen.scrollback", "supported"],
+  ["scrollback.alt-screen", "supported"],
+  ["extensions.osc720-scroll-up", "unsupported"],
+  ["scrollback.viewport-hold-output", "unsupported"],
+  ["scrollback.viewport-hold-output", "supported", true],
+])("%s is %s on a 9,001-line console, and the window ends on the last line", async (id, outcome, holds?: boolean) => {
+  const { console, source } = scrolledConsole(id, holds)
+  const result = await ALL_PROBES.find((probe) => probe.id === id)!.term!(source)
+  expect(result.observation?.outcome, result.note).toBe(outcome)
+  expect(console.onLastLine()).toBe(true)
+  // The buffer's height travels with every picture: the whole buffer, or the one page of the alternate screen.
+  for (const { label } of result.observation?.frames ?? [])
+    expect(label).toMatch(/console rows \d+-\d+ of (9001|30)\)$/)
+})
+
+test("a row that stops while scrolled up still gets back to the last line, also after more output", async () => {
+  const { console, viewportScroll } = scrolledConsole("scrollback.accumulate", true)
+  console.write(Array.from({ length: 40 }, (_, line) => `line ${line}`).join("\r\n"))
+  await viewportScroll.press("pageUp")
+  console.write("\r\nmore")
+  expect(console.onLastLine()).toBe(false)
+  expect(await viewportScroll.returnToBottom!()).toBe("bottom-pressed")
+  expect(console.onLastLine()).toBe(true)
+})
 
 test("a captured console is checked again between pointer placement and click", async () => {
   const { options, posted, state, lost } = consoleFixture()

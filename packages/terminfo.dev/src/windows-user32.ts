@@ -30,6 +30,7 @@ export interface User32Symbols {
   GetCursorPos: User32Symbol
   GetSystemMetrics: User32Symbol
   SendInput: User32Symbol
+  SendMessageTimeoutW: User32HandleSymbol
   VkKeyScanW: User32Symbol
   MapVirtualKeyW: User32Symbol
   SetProcessDpiAwarenessContext: User32Symbol
@@ -114,6 +115,10 @@ export function user32Declaration(types: {
     GetSystemMetrics: { args: [types.i32], returns: types.i32 },
     // cInputs UINT, pInputs LPINPUT, cbSize int -> the count inserted (UINT).
     SendInput: { args: [types.u32, types.ptr, types.i32], returns: types.u32 },
+    SendMessageTimeoutW: {
+      args: [types.u64, types.u32, types.u64, types.u64, types.u32, types.u32, types.ptr],
+      returns: types.u64,
+    },
     // ch WCHAR -> SHORT (i16: the upper half of a 32-bit return is undefined for a SHORT): the low byte
     // is the virtual key, the high byte the shift state, -1 for none.
     VkKeyScanW: { args: [types.u16], returns: types.i16 },
@@ -351,6 +356,21 @@ export function loadWin32InputOs(): Win32InputOs {
       return short === 0xffff ? null : { vk: short & 0xff, shiftState: (short >> 8) & 0xff }
     },
     scanCode: (vk) => user32.MapVirtualKeyW(num(vk), num(0)),
+    scrollConsole(hwnd, wParam) {
+      // WM_VSCROLL, window's own vertical bar (lParam=0). Abort on a hung or lost receiver.
+      // The API return is delivery only. Two pictures and the console buffer check the effect.
+      const result = new Uint8Array(8)
+      const delivered = user32.SendMessageTimeoutW(
+        handle(hwnd),
+        num(0x115),
+        handle(BigInt(wParam)),
+        handle(0n),
+        num(0x22),
+        num(1000),
+        ptr(result),
+      )
+      if (delivered === 0n) throw new Error(`WM_VSCROLL ${wParam} failed or timed out`)
+    },
     sendInput(events) {
       const bytes = encodeInputs(events)
       return user32.SendInput(num(events.length), ptr(bytes), num(INPUT_SIZE))

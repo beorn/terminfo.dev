@@ -204,6 +204,34 @@ test.each([
   expect(linuxViewportKeys({ ...subject, targetVersion: targetVersion + "-other" })).toBeUndefined()
 })
 
+test("bind the Windows scrollbar to this conhost build and its own unmultiplexed run", () => {
+  const subject = {
+    hostedAppId: "conhost",
+    platform: "windows",
+    targetVersion: "10.0.26100.34029",
+    runId: "a".repeat(32),
+    expectedLaunchRunId: "a".repeat(32),
+    multiplexed: false,
+  }
+  const viewport = hostedViewportKeys(subject)!.viewportKeys
+  expect(viewport.route).toContain(subject.targetVersion)
+  expect(viewport.keys).toEqual({
+    pageUp: "SB_PAGEUP",
+    pageDown: "SB_PAGEDOWN",
+    top: "SB_TOP",
+    bottom: "SB_THUMBPOSITION",
+  })
+  for (const change of [
+    { targetVersion: "10.0.26100.34030" },
+    { targetVersion: undefined },
+    { hostedAppId: "windows-terminal" },
+    { platform: "darwin" },
+    { runId: "other" },
+    { multiplexed: true },
+  ])
+    expect(hostedViewportKeys({ ...subject, ...change })).toBeUndefined()
+})
+
 test.each([
   ["cursor", "3.35.4", "cmd+Home", "cmd+End"],
   ["com.microsoft.VSCode", "1.151.0", "cmd+Home", "cmd+End"],

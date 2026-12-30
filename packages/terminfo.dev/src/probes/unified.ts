@@ -1302,7 +1302,12 @@ async function runProbeBatchInRun(
       if (readAppSemanticState && (semanticFeatures === undefined || semanticFeatures.has(probe.id))) {
         probeSource.readAppSemanticState = (featureId, write) => {
           appSemanticRead = true
-          return readAppSemanticState(featureId, write, (captured) => recordReaderCapture(featureId, captured))
+          return readAppSemanticState(
+            featureId,
+            write,
+            (captured) => recordReaderCapture(featureId, captured),
+            probeSource,
+          )
         }
       }
       const read = options.ownedTerminal?.getScrollback

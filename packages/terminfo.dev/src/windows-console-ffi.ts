@@ -18,6 +18,8 @@ import type { ConsoleGeometry } from "./windows-console-geometry.ts"
 
 /** The console screen buffer info, as the two windows the collector needs. */
 export const CSBI_BYTES = 32
+const BUFFER_ROWS = 2
+const CURSOR_ROW = 6
 const SR_WINDOW_LEFT = 10
 const SR_WINDOW_TOP = 12
 const SR_WINDOW_RIGHT = 14
@@ -47,6 +49,12 @@ export interface ConsoleWindowRect {
   readonly top: number
   readonly right: number
   readonly bottom: number
+}
+
+/** The window with the buffer it moves over: the buffer's height and the cursor's row in it. */
+export interface ConsolePosition extends ConsoleWindowRect {
+  readonly bufferRows: number
+  readonly cursorRow: number
 }
 
 /** Decode a CSBI read into its window rectangle. Both window reads start here, so the offsets are
@@ -279,13 +287,22 @@ export async function writeConsoleCellsRaw(text: string, kernel?: Kernel32): Pro
 
 /** Open this process's CONOUT$ and read the visible window off it. */
 export async function readWindowsConsoleGeometry(kernel?: Kernel32): Promise<ConsoleGeometry> {
+  const { left, top, right, bottom } = await readWindowsConsolePosition(kernel)
+  return { cols: right - left + 1, rows: bottom - top + 1 }
+}
+
+export async function readWindowsConsolePosition(kernel?: Kernel32): Promise<ConsolePosition> {
   return withConsoleOutputHandle((handle, { symbols, ptr }) => {
     const info = Buffer.alloc(CSBI_BYTES)
     if (symbols.GetConsoleScreenBufferInfo(handle as never, ptr(info) as never) === 0) {
       const code = symbols.GetLastError()
       throw new Error(`GetConsoleScreenBufferInfo failed with error ${String(code)}`)
     }
-    return decodeConsoleScreenBufferInfo(info)
+    return {
+      ...decodeConsoleWindowRect(info),
+      bufferRows: info.readInt16LE(BUFFER_ROWS),
+      cursorRow: info.readInt16LE(CURSOR_ROW),
+    }
   }, kernel)
 }
 
