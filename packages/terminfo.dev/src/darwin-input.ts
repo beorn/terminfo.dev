@@ -18,15 +18,18 @@ import {
 import { basename, dirname, isAbsolute, join, resolve } from "node:path"
 import { homedir } from "node:os"
 
-import type { InputFixture, TermProbeSource, ViewportScroll, ViewportStep } from "@terminfo/probe-defs"
+import type { InputFixture, ViewportScroll, ViewportStep } from "@terminfo/probe-defs"
 import { POINTER_NOT_QUALIFIED } from "@terminfo/probe-defs"
 import { command } from "./capture-core.ts"
 import {
   createInjectedInput,
-  DEFAULT_POINTER,
   type InputButton,
   type InputMechanism,
   type OwnedFrame,
+  type PointerGrid,
+  type PointerTerminal,
+  proveMove,
+  provePointer,
 } from "./input-fixture.ts"
 import { currentTTYTraceMark } from "./tty.ts"
 
@@ -492,8 +495,8 @@ export const POINTER_OVER_OTHER_WINDOW = "another window lies over the run's own
 /**
  * The keys-only limit over any mechanism (34313): a hosted app's window is proved only for keys, so a
  * pointer verb never reaches the mechanism, and keys keep the owned-host pre-delivery restriction.
- * `pointerRefusal` returns undefined once this run has proved a click (`provePointer`); moves, clicks and the
- * wheel then pass. A drag stays refused: it is a press and a release in two posts that nothing holds together.
+ * `pointerRefusal` returns undefined once this run has proved a click (`provePointer`); clicks and the wheel
+ * then pass, and a move once `proveMove` holds too. A drag stays refused: it is a press and a release in two posts that nothing holds together.
  */
 export function keysOnlyMechanism(
   mechanism: InputMechanism,
@@ -510,7 +513,7 @@ export function keysOnlyMechanism(
       return await post()
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error)
-      if (!/hit-tests to window|hit test names window/u.test(reason)) throw error
+      if (!/hit-tests to window|names window/u.test(reason)) throw error
       throw new Error(`${POINTER_OVER_OTHER_WINDOW}: ${reason}`)
     }
   }
@@ -525,89 +528,6 @@ export function keysOnlyMechanism(
     press: () => drag("a button press"),
     release: () => drag("a button release"),
     key: (keys) => owned.key(keys),
-  }
-}
-
-/** Where the run's measured text grid lies in its own window, in window points (one point is one captured pixel). */
-export interface PointerGrid {
-  readonly origin: { readonly x: number; readonly y: number }
-  readonly cell: { readonly width: number; readonly height: number }
-  readonly cols: number
-  readonly rows: number
-}
-
-type PointerTerminal = Required<Pick<TermProbeSource, "write" | "queryCursorPosition" | "readInjected">>
-
-/**
- * Prove that this run's clicks arrive where they are aimed (#30723, @cto 3acd596a), in the window the tests use:
- * 1. with mouse reports on, a click at each of two points far apart comes back as a press and a release of button 0,
- *    in the cell that lies at that point, at most one off in each direction;
- * 2. with mouse reports off, the same click followed by a key brings the key alone.
- * The first point is the one every test clicks. Returns what was seen; throws with the reason when one part is missing.
- */
-export async function provePointer(
-  input: Pick<InputFixture, "injectClick" | "injectKey">,
-  terminal: PointerTerminal,
-  grid: PointerGrid,
-): Promise<string> {
-  const { origin, cell, cols, rows } = grid
-  const column = Math.floor((DEFAULT_POINTER.x - origin.x) / cell.width) + 1
-  const row = Math.floor((DEFAULT_POINTER.y - origin.y) / cell.height) + 1
-  const size = `the measured text grid of ${cols}x${rows} cells at ${origin.x},${origin.y}`
-  if (column < 1 || column > cols || row < 1 || row > rows) {
-    throw new Error(`the point the tests click, ${DEFAULT_POINTER.x},${DEFAULT_POINTER.y}, lies outside ${size}`)
-  }
-  const farFrom = (at: number, count: number) => Math.ceil((at > count / 2 ? 0.25 : 0.75) * count)
-  const other = { column: farFrom(column, cols), row: farFrom(row, rows) }
-  if (Math.abs(other.column - column) < 4 || Math.abs(other.row - row) < 4) {
-    throw new Error(`${size} is too small for two points far enough apart`)
-  }
-  const targets = [
-    { x: DEFAULT_POINTER.x, y: DEFAULT_POINTER.y, column, row },
-    {
-      x: Math.floor(origin.x + (other.column - 0.5) * cell.width),
-      y: Math.floor(origin.y + (other.row - 0.5) * cell.height),
-      ...other,
-    },
-  ]
-  // A click goes through the window system and can overtake what was written just before it (#44175 A).
-  const applied = async () => {
-    if ((await terminal.queryCursorPosition()) === null) throw new Error("the position question got no answer")
-  }
-  const seen: string[] = []
-  try {
-    terminal.write("\x1b[?1002l\x1b[?1003l\x1b[?1000h\x1b[?1006h")
-    for (const target of targets) {
-      let raw = ""
-      // Only silence is tried again; a report from a wrong place is final.
-      for (let attempt = 1; attempt <= 3 && raw === ""; attempt++) {
-        await applied()
-        raw = (
-          await terminal.readInjected(/^\x1b\[<0;\d+;\d+M\x1b\[<0;\d+;\d+m$/, 2000, () =>
-            input.injectClick(1, { x: target.x, y: target.y }),
-          )
-        ).raw
-      }
-      const point = `${target.x},${target.y}`
-      const report = /^\x1b\[<0;(\d+);(\d+)M\x1b\[<0;\1;\2m$/.exec(raw)
-      if (!report) throw new Error(`a click at ${point} came back as ${raw === "" ? "nothing" : JSON.stringify(raw)}`)
-      const at = { column: Number(report[1]), row: Number(report[2]) }
-      const aimed = `a click at ${point} aimed at cell ${target.column},${target.row} arrived in cell ${at.column},${at.row}`
-      if (Math.abs(at.column - target.column) > 1 || Math.abs(at.row - target.row) > 1) throw new Error(aimed)
-      seen.push(aimed)
-    }
-    terminal.write("\x1b[?1006l\x1b[?1000l")
-    await applied()
-    const quiet = await terminal.readInjected(/a$/, 2000, async () => {
-      await input.injectClick(1, { x: DEFAULT_POINTER.x, y: DEFAULT_POINTER.y })
-      await input.injectKey("a")
-    })
-    if (quiet.raw !== "a") {
-      throw new Error(`with mouse reports off, a click and the key a came back as ${JSON.stringify(quiet.raw)}`)
-    }
-    return `${seen.join("; ")}; with mouse reports off, the same click and the key a brought the key alone`
-  } finally {
-    terminal.write("\x1b[?1006l\x1b[?1000l")
   }
 }
 
@@ -853,6 +773,20 @@ export async function createDarwinInput(options: DarwinInputOptions): Promise<In
           " (a rebuilt host must re-create it)"
         : ""),
   )
+  // A click has its own control in every test, a move has none, so it needs a proof of its own.
+  let moveRefusal: string | undefined = "this run has not proved a move yet"
+  const openMoves = async (...proving: Parameters<typeof proveMove>): Promise<string> => {
+    try {
+      const seen = await proveMove(...proving)
+      moveRefusal = undefined
+      return `moves proved: ${seen}`
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error)
+      if (reason.includes(POINTER_OVER_OTHER_WINDOW)) throw error
+      moveRefusal = `this run could not prove a move: ${reason}`
+      return `moves refused: ${reason}`
+    }
+  }
   options.pointer?.(async (terminal, grid) => {
     const proving = createInjectedInput(
       keysOnlyMechanism(
@@ -865,7 +799,7 @@ export async function createDarwinInput(options: DarwinInputOptions): Promise<In
     try {
       const seen = await provePointer(proving, terminal, grid)
       pointerRefusal = undefined
-      return `clicks proved: ${seen}`
+      return `clicks proved: ${seen}; ${await openMoves(proving, terminal, grid)}`
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error)
       pointerRefusal = `this run could not prove a click: ${reason}`
@@ -873,7 +807,15 @@ export async function createDarwinInput(options: DarwinInputOptions): Promise<In
       return `clicks refused: ${reason}`
     }
   })
-  return input
+  const { injectMove } = input
+  if (!options.pointer || !injectMove) return input
+  return {
+    ...input,
+    injectMove: (x, y) =>
+      moveRefusal === undefined
+        ? injectMove(x, y)
+        : Promise.reject(new Error(`macOS pointer movement refused: ${POINTER_NOT_QUALIFIED}; ${moveRefusal}`)),
+  }
 }
 
 /**

@@ -1,4 +1,4 @@
-import type { InputFixture } from "@terminfo/probe-defs"
+import type { InputFixture, TermProbeSource } from "@terminfo/probe-defs"
 
 /** The pointer position a click or drag starts from, in owned-window pixels. */
 export const DEFAULT_POINTER = { x: 400, y: 300 } as const
@@ -106,5 +106,129 @@ export function createInjectedInput(mechanism: InputMechanism, label: string): I
         lastPrimaryButtonAt = Date.now()
       }
     },
+  }
+}
+
+/** Where the run's measured text grid lies in its own window, in window points (one point is one captured pixel). */
+export interface PointerGrid {
+  readonly origin: { readonly x: number; readonly y: number }
+  readonly cell: { readonly width: number; readonly height: number }
+  readonly cols: number
+  readonly rows: number
+}
+
+export type PointerTerminal = Required<Pick<TermProbeSource, "write" | "queryCursorPosition" | "readInjected">>
+
+/** The point every test clicks and a second one far from it, each with the cell the measured grid puts there. */
+function proofPoints(grid: PointerGrid) {
+  const { origin, cell, cols, rows } = grid
+  const column = Math.floor((DEFAULT_POINTER.x - origin.x) / cell.width) + 1
+  const row = Math.floor((DEFAULT_POINTER.y - origin.y) / cell.height) + 1
+  const size = `the measured text grid of ${cols}x${rows} cells at ${origin.x},${origin.y}`
+  if (column < 1 || column > cols || row < 1 || row > rows) {
+    throw new Error(`the point the tests click, ${DEFAULT_POINTER.x},${DEFAULT_POINTER.y}, lies outside ${size}`)
+  }
+  const farFrom = (at: number, count: number) => Math.ceil((at > count / 2 ? 0.25 : 0.75) * count)
+  const other = { column: farFrom(column, cols), row: farFrom(row, rows) }
+  if (Math.abs(other.column - column) < 4 || Math.abs(other.row - row) < 4) {
+    throw new Error(`${size} is too small for two points far enough apart`)
+  }
+  return [
+    { x: DEFAULT_POINTER.x, y: DEFAULT_POINTER.y, column, row },
+    {
+      x: Math.floor(origin.x + (other.column - 0.5) * cell.width),
+      y: Math.floor(origin.y + (other.row - 0.5) * cell.height),
+      ...other,
+    },
+  ]
+}
+
+type ProofPoint = ReturnType<typeof proofPoints>[number]
+
+/** What came back for one point, with the cell it names; more than one cell away from the aim is refused. */
+function landed(what: string, target: ProofPoint, column: string, row: string): string {
+  const aimed = `${what} at ${target.x},${target.y} aimed at cell ${target.column},${target.row} arrived in cell ${column},${row}`
+  if (Math.abs(Number(column) - target.column) > 1 || Math.abs(Number(row) - target.row) > 1) throw new Error(aimed)
+  return aimed
+}
+
+/** A click goes through the window system and can overtake what was written just before it (#44175 A). */
+async function applied(terminal: PointerTerminal): Promise<void> {
+  if ((await terminal.queryCursorPosition()) === null) throw new Error("the position question got no answer")
+}
+
+/**
+ * Prove that this run's clicks arrive where they are aimed (#30723, @cto 3acd596a), in the window the tests use:
+ * 1. with mouse reports on, a click at each of two points far apart comes back as a press and a release of button 0,
+ *    in the cell that lies at that point, at most one off in each direction;
+ * 2. with mouse reports off, the same click followed by a key brings the key alone.
+ * The first point is the one every test clicks. Returns what was seen; throws with the reason when one part is missing.
+ */
+export async function provePointer(
+  input: Pick<InputFixture, "injectClick" | "injectKey">,
+  terminal: PointerTerminal,
+  grid: PointerGrid,
+): Promise<string> {
+  const seen: string[] = []
+  try {
+    terminal.write("\x1b[?1002l\x1b[?1003l\x1b[?1000h\x1b[?1006h")
+    for (const target of proofPoints(grid)) {
+      let raw = ""
+      // Only silence is tried again; a report from a wrong place is final.
+      for (let attempt = 1; attempt <= 3 && raw === ""; attempt++) {
+        await applied(terminal)
+        raw = (
+          await terminal.readInjected(/^\x1b\[<0;\d+;\d+M\x1b\[<0;\d+;\d+m$/, 2000, () =>
+            input.injectClick(1, { x: target.x, y: target.y }),
+          )
+        ).raw
+      }
+      const report = /^\x1b\[<0;(\d+);(\d+)M\x1b\[<0;\1;\2m$/.exec(raw)
+      if (!report) {
+        const came = raw === "" ? "nothing" : JSON.stringify(raw)
+        throw new Error(`a click at ${target.x},${target.y} came back as ${came}`)
+      }
+      seen.push(landed("a click", target, report[1]!, report[2]!))
+    }
+    terminal.write("\x1b[?1006l\x1b[?1000l")
+    await applied(terminal)
+    const quiet = await terminal.readInjected(/a$/, 2000, async () => {
+      await input.injectClick(1, { x: DEFAULT_POINTER.x, y: DEFAULT_POINTER.y })
+      await input.injectKey("a")
+    })
+    if (quiet.raw !== "a") {
+      throw new Error(`with mouse reports off, a click and the key a came back as ${JSON.stringify(quiet.raw)}`)
+    }
+    return `${seen.join("; ")}; with mouse reports off, the same click and the key a brought the key alone`
+  } finally {
+    terminal.write("\x1b[?1006l\x1b[?1000l")
+  }
+}
+
+/**
+ * Prove that a move without a button arrives where it is aimed, after `provePointer`: with every movement reported
+ * (1003), one move to the far point and a key bring a movement report from the cell there, at most one off, and the
+ * key. A terminal without 1003 fails here too, so its silence stays unmeasured instead of reading as a missing feature.
+ */
+export async function proveMove(
+  input: Pick<InputFixture, "injectKey" | "injectMove">,
+  terminal: PointerTerminal,
+  grid: PointerGrid,
+): Promise<string> {
+  const { injectMove } = input
+  const target = proofPoints(grid)[1]!
+  if (!injectMove) throw new Error("this route has no move")
+  try {
+    terminal.write("\x1b[?1003h\x1b[?1006h")
+    await applied(terminal)
+    const { raw } = await terminal.readInjected(/a$/, 2000, async () => {
+      await injectMove(target.x, target.y)
+      await input.injectKey("a")
+    })
+    const report = /^(?:\x1b\[<35;\d+;\d+M)*\x1b\[<35;(\d+);(\d+)Ma$/.exec(raw)
+    if (!report) throw new Error(`a move to ${target.x},${target.y} and the key a came back as ${JSON.stringify(raw)}`)
+    return landed("a move", target, report[1]!, report[2]!)
+  } finally {
+    terminal.write("\x1b[?1006l\x1b[?1003l")
   }
 }

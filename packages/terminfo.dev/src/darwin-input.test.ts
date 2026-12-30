@@ -132,12 +132,17 @@ describe("clicks on a hosted Mac open only after this run proved one (#30723)", 
     deaf?: boolean
     loseFirst?: boolean
     alwaysReports?: boolean
-    covered?: boolean
+    covered?: string
+    movesLost?: boolean
+    coveredMove?: string
   }) => {
     const drawnAt = faults.drawnAt ?? grid.origin
     const { reached, mechanism } = spy()
     let pointer = { x: 0, y: 0 }
     let reports = false
+    let everyMove = false
+    const cellAt = ({ x, y }: { x: number; y: number }) =>
+      `${Math.floor((x - drawnAt.x) / 7) + 1};${Math.floor((y - drawnAt.y) / 17) + 1}`
     let arrived = ""
     let lose = faults.loseFirst ?? false
     let prove: Prove | undefined
@@ -153,19 +158,21 @@ describe("clicks on a hosted Mac open only after this run proved one (#30723)", 
         ...mechanism,
         geometry: async () => ({ x: 200, y: 100, width: 562, height: 455 }),
         moveTo: async (x, y) => {
+          reached.push(`move:${x},${y}`)
           pointer = { x, y }
+          if (!everyMove) return
+          if (faults.coveredMove) throw new Error(faults.coveredMove)
+          if (!faults.movesLost) arrived += `\x1b[<35;${cellAt(pointer)}M`
         },
         click: async (button) => {
           reached.push(`click:${button}`)
-          if (faults.covered) throw new Error("point 600,400 hit-tests to window 9 owned by pid 1, not the run's own")
+          if (faults.covered) throw new Error(faults.covered)
           if (lose) {
             lose = false
             return
           }
           if (faults.deaf || !(reports || faults.alwaysReports)) return
-          const column = Math.floor((pointer.x - drawnAt.x) / 7) + 1
-          const row = Math.floor((pointer.y - drawnAt.y) / 17) + 1
-          arrived += `\x1b[<0;${column};${row}M\x1b[<0;${column};${row}m`
+          arrived += `\x1b[<0;${cellAt(pointer)}M\x1b[<0;${cellAt(pointer)}m`
         },
         key: async (keys) => {
           arrived += keys
@@ -183,6 +190,8 @@ describe("clicks on a hosted Mac open only after this run proved one (#30723)", 
             write: (text) => {
               if (text.includes("?1000h")) reports = true
               if (text.includes("?1000l")) reports = false
+              if (text.includes("?1003h")) everyMove = true
+              if (text.includes("?1003l")) everyMove = false
             },
             queryCursorPosition: async () => ({ row: 1, col: 1 }),
             readInjected: async (_pattern, _timeout, inject) => {
@@ -203,6 +212,9 @@ describe("clicks on a hosted Mac open only after this run proved one (#30723)", 
     const fact = await mac.prove()
     expect(fact).toContain("a click at 400,300 aimed at cell 58,16 arrived in cell 58,16")
     expect(fact).toContain("a click at 137,139 aimed at cell 20,7 arrived in cell 20,7")
+    expect(fact).toContain("moves proved: a move at 137,139 aimed at cell 20,7 arrived in cell 20,7")
+    await mac.input.injectMove!(50, 60)
+    expect(mac.reached.at(-1)).toBe("move:50,60")
     await mac.input.injectClick(1)
     await mac.input.injectClick(4)
     expect(mac.reached.filter((verb) => verb.startsWith("click")).slice(-2)).toEqual(["click:1", "click:4"])
@@ -227,7 +239,25 @@ describe("clicks on a hosted Mac open only after this run proved one (#30723)", 
     expect(await (await hosted({ loseFirst: true })).prove()).toMatch(/^clicks proved/u)
   })
 
-  it("ends the run when another window lies over the pointer", async () => {
-    await expect((await hosted({ covered: true })).prove()).rejects.toThrow(POINTER_OVER_OTHER_WINDOW)
+  it("opens clicks and keeps moves refused when only the moves get lost", async () => {
+    const mac = await hosted({ movesLost: true })
+    expect(await mac.prove()).toMatch(
+      /^clicks proved: .*moves refused: a move to 137,139 and the key a came back as "a"$/u,
+    )
+    await mac.input.injectClick(1)
+    const posted = mac.reached.length
+    await expect(mac.input.injectMove!(50, 60)).rejects.toThrow(POINTER_NOT_QUALIFIED)
+    expect(mac.reached.slice(posted)).toEqual([])
+  })
+
+  // The three sentences native/darwin-input/main.swift prints when its hit test meets another window.
+  const covered = [
+    "the mouse-down hit test at point 600,400 names window 9, which the on-screen list does not carry, so its owner cannot be proved; refusing the mouse click",
+    "point 600,400 hit-tests to window 9 owned by pid 1 at layer 0, not the run's own window 77 of pid 4242; refusing the mouse click",
+    "the hit test names window 77 while the front-to-back rectangle walk names window 9 owned by pid 1 at layer 25; the two readings disagree at point 600,400, so the receiver is not proved; refusing the mouse click",
+  ]
+  it.each(covered)("ends the run when another window lies over the pointer: %s", async (sentence) => {
+    await expect((await hosted({ covered: sentence })).prove()).rejects.toThrow(POINTER_OVER_OTHER_WINDOW)
+    await expect((await hosted({ coveredMove: sentence })).prove()).rejects.toThrow(POINTER_OVER_OTHER_WINDOW)
   })
 })
