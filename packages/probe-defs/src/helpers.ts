@@ -2527,13 +2527,9 @@ export const SYNC_OUTPUT_PAINT_WAIT_MS = 2000
  * - after the final reset, the colour is gone and DECRPM reads Ps 2 (when snapshot === 2) or stays silent/Ps 2
  *   (when snapshot === null).
  *
- * When snapshot === null and the control paint worked and cleared, the paint after DECSET 2026 appeared immediately
- * (showing no hold), and the final restore succeeded, neither DECRPM nor the paint pair can distinguish an unsupported
- * mode from a hold shorter than capture latency; this arm returns an explained declared Untestable naming both refusals
- * instead of grading Unsupported on silence alone (34568). Every other failure (including all unresolved snapshot === 2
- * cases) stays open with its reason; this arm states no negative. The claim is the observed hold and release in this
- * sequence, not tear-free rendering or scroll cadence in general. The callback runs only on a disposable terminal, and
- * the painted cell is left blank.
+ * A direct app that does not report the mode available needs three matching visible paint pairs inside 100 ms
+ * to establish a missing hold. A silent Screen session cannot distinguish a dropped marker from an outer app
+ * that ignores it. The callback runs only on a disposable terminal and leaves the painted cell blank.
  */
 async function syncOutputRenderedHold(ctx: TermProbeSource, snapshot: DecrpmPs | null): Promise<ProbeCallbackResult> {
   const open = (reason: string, evidence?: object): ProbeCallbackResult => ({
@@ -2578,10 +2574,12 @@ async function syncOutputRenderedHold(ctx: TermProbeSource, snapshot: DecrpmPs |
     phase: string
     ref: string
     requestedMs: number
+    capturedMs: number
     returnedMs: number
     located: CaptureLocated | null
   }[] = []
   const evidence = { snapshot, cell, rgb: sentinel.rgb, form: sentinel.form, writes, reads }
+  const checkEarlyPaint = !ctx.mux && !ctx.insideMultiplexer && (snapshot === null || snapshot === 0 || snapshot === 4)
   type Read = { frame: ObservationFrame; requestedMs: number; returnedMs: number; located: CaptureLocated | null }
   type HoldMeasure =
     | { kind: "held"; held: Read; control: Read; controlAt: number; heldAt: number }
@@ -2599,11 +2597,19 @@ async function syncOutputRenderedHold(ctx: TermProbeSource, snapshot: DecrpmPs |
       role: phase === "held" ? "target" : "control",
       label: `synchronized-output ${phase}`,
       locate: { rgb: sentinel.rgb },
+      ...(checkEarlyPaint && ctx.captureDuringSettle && (phase === "held" || phase === "control") && { settleMs: 0 }),
     })
     const returnedMs = elapsed()
     if (frame.located === undefined) return `the capture arm returned no located field for the ${phase} frame`
     frames.push(frame)
-    reads.push({ phase, ref: frame.ref, requestedMs, returnedMs, located: frame.located })
+    reads.push({
+      phase,
+      ref: frame.ref,
+      requestedMs,
+      capturedMs: frame.capturedAt - start,
+      returnedMs,
+      located: frame.located,
+    })
     return { frame, requestedMs, returnedMs, located: frame.located }
   }
   // Read until the colour is present (or absent), within SYNC_OUTPUT_PAINT_WAIT_MS of `since`.
@@ -2618,10 +2624,12 @@ async function syncOutputRenderedHold(ctx: TermProbeSource, snapshot: DecrpmPs |
   }
   const whole = (r: Read) => frameDigests(r.frame).whole
   let measured: HoldMeasure
+  const earlyPaintMs: number[] = []
+  const capturedAfter = (r: Read, at: number) => r.frame.capturedAt - start - at
   // A blinking cursor would make two frames of one unchanged screen differ.
   write("hide cursor", "\x1b[?25l")
   try {
-    measured = await (async (): Promise<HoldMeasure> => {
+    const measure = async (): Promise<HoldMeasure> => {
       const baseline = await read("baseline")
       if (typeof baseline === "string") return { kind: "unresolved", reason: baseline }
       if (baseline.located !== null) {
@@ -2648,7 +2656,12 @@ async function syncOutputRenderedHold(ctx: TermProbeSource, snapshot: DecrpmPs |
         if (typeof r === "string") return { kind: "unresolved", reason: r }
         held = r
         count++
-        if (held.located !== null) return { kind: "not-held", held, control, controlAt, heldAt }
+        if (held.located !== null) {
+          if (checkEarlyPaint && !sameFrame(cleared.frame, baseline.frame)) {
+            return { kind: "unresolved", reason: "the control did not return to its blank baseline" }
+          }
+          return { kind: "not-held", held, control, controlAt, heldAt }
+        }
         if (whole(held) !== whole(cleared)) {
           return { kind: "unresolved", reason: "a held frame differs from the cleared baseline" }
         }
@@ -2660,7 +2673,27 @@ async function syncOutputRenderedHold(ctx: TermProbeSource, snapshot: DecrpmPs |
         return { kind: "unresolved", reason: "the released paint does not have the control's footprint" }
       }
       return { kind: "held", held, control, controlAt, heldAt }
-    })()
+    }
+    measured = await measure()
+    while (checkEarlyPaint && measured.kind === "not-held") {
+      const { held, heldAt, control, controlAt } = measured
+      const timely = (r: Read, at: number) =>
+        r.requestedMs >= at &&
+        r.frame.capturedAt >= start + r.requestedMs &&
+        r.frame.capturedAt <= start + r.returnedMs &&
+        capturedAfter(r, at) <= 100
+      if (
+        !timely(held, heldAt) ||
+        !timely(control, controlAt) ||
+        !sameFrame(held.frame, control.frame) ||
+        JSON.stringify(held.located) !== JSON.stringify(control.located)
+      )
+        break
+      earlyPaintMs.push(capturedAfter(held, heldAt))
+      if (earlyPaintMs.length === 3) break
+      write("clear before repeat", `\x1b[?2026l${blank}`)
+      measured = await measure()
+    }
   } finally {
     write("restore", `${blank}\x1b[?2026l\x1b[?25h`)
   }
@@ -2671,9 +2704,9 @@ async function syncOutputRenderedHold(ctx: TermProbeSource, snapshot: DecrpmPs |
   if (measured.kind === "unresolved") {
     return open(`synchronized-output rendered hold unresolved: ${measured.reason}`, response)
   }
-  if (measured.kind === "not-held" && (snapshot !== null || ctx.mux !== "screen")) {
+  if (measured.kind === "not-held" && earlyPaintMs.length !== 3 && (snapshot !== null || ctx.mux !== "screen")) {
     return open(
-      `synchronized-output rendered hold unresolved: the held paint appeared ${measured.held.requestedMs - measured.heldAt} ms after DECSET 2026`,
+      `The picture ${capturedAfter(measured.held, measured.heldAt)} ms after DECSET 2026 showed the paint. Three matching controls within 100 ms and an unrecognized or unavailable mode are required to rule out a hold.`,
       response,
     )
   }
@@ -2685,9 +2718,40 @@ async function syncOutputRenderedHold(ctx: TermProbeSource, snapshot: DecrpmPs |
     )
   }
   if (typeof restored === "string") return open(`synchronized-output restoration unproven: ${restored}`, response)
+  if (earlyPaintMs.length > 0) {
+    if (
+      earlyPaintMs.length !== 3 ||
+      measured.kind !== "not-held" ||
+      afterRestore !== snapshot ||
+      reads.some((reading, i) => i > 0 && reading.capturedMs <= reads[i - 1]!.capturedMs)
+    )
+      return open("The repeated holds, picture times or mode replies disagreed", response)
+    const note = `Before release, the paint matched the ordinary paint after ${earlyPaintMs.join(", ")} ms in three trials.`
+    const observed = JSON.stringify(response)
+    return {
+      pass: false,
+      note,
+      response: observed,
+      observation: {
+        outcome: "unsupported",
+        assertionType: "screenshot",
+        note,
+        frames,
+        screenshotRef: measured.held.frame.ref,
+      },
+      assertions: [
+        {
+          assertionType: "screenshot",
+          kind: "negative",
+          expected: "The new paint stays hidden until release",
+          observed,
+        },
+      ],
+    }
+  }
   if (measured.kind === "not-held") {
     const controlMs = measured.control.returnedMs - measured.controlAt
-    const heldMs = measured.held.requestedMs - measured.heldAt
+    const heldMs = capturedAfter(measured.held, measured.heldAt)
     const muxNote = ctx.mux
       ? ` (and under ${ctx.mux}, an unheld paint cannot separate mux drop from outer-terminal behaviour)`
       : ""
@@ -2744,11 +2808,8 @@ async function syncOutputRenderedHold(ctx: TermProbeSource, snapshot: DecrpmPs |
  *   footprint;
  * - restored: DECRPM 2026 reads Ps 2 and the colour is gone.
  *
- * Supported needs all of it. A paint that shows while the hold was live — a floor shorter than the declared timeout,
- * or the chosen cadence at which the same-run control already shows a plain paint — is the arm's one negative. A
- * paint that shows when the floor is at or past the declared timeout, and no cadence was chosen, stays open with
- * both numbers, because that frame cannot tell a flush from a hold. Every marker write is timestamped in the
- * evidence, so what the grade relied on stays re-readable (@cto 739d3e63 item 2).
+ * This arm is used when the terminal reports mode 2026 available. Paint seen before release leaves that
+ * disagreement open even when the control shows an ordinary paint at the same cadence.
  */
 async function syncOutputHeldWindow(ctx: TermProbeSource, flushMs: number): Promise<ProbeCallbackResult> {
   const open = (reason: string, evidence?: object): ProbeCallbackResult => ({
@@ -2869,29 +2930,19 @@ async function syncOutputHeldWindow(ctx: TermProbeSource, flushMs: number): Prom
     })
     return { requestedMs, returnedMs, located: frame.located, whole, changedPixels, settleMs: extra?.settleMs, frame }
   }
-  type Measured =
-    | {
-        kind: "held"
-        /**
-         * #39407: the last held (target) read, which a supported observation cites as its screenshot. The no-set
-         * control frame is role "control", and the run-parser refuses a control frame as a screenshot primary.
-         */
-        heldRef: string
-        control: Read
-        controlAt: number
-        heldMs: number
-        floorMs: number
-        /** #39364: the wait at which the control's paint showed, reused by both held reads. */
-        controlSettleMs: number | undefined
-      }
-    | {
-        kind: "early"
-        seenAfterMs: number
-        floorMs: number
-        ref: string
-        /** #39364: set when the negative rests on the same-cadence control, not on a floor comparison. */
-        adapterCadenceMs?: number
-      }
+  type Measured = {
+    /**
+     * #39407: the last held (target) read, which a supported observation cites as its screenshot. The no-set
+     * control frame is role "control", and the run-parser refuses a control frame as a screenshot primary.
+     */
+    heldRef: string
+    control: Read
+    controlAt: number
+    heldMs: number
+    floorMs: number
+    /** #39364: the wait at which the control's paint showed, reused by both held reads. */
+    controlSettleMs: number | undefined
+  }
   // #33204 (@cto 14ecc7a0 item B): where the run's adapter writes a request's duringSettle bytes, the
   // marker and the paint travel with the READ, and the adapter writes them at the start of its own
   // settle - so the frame is taken at least the settle after the write, by construction. Where it
@@ -3013,32 +3064,7 @@ async function syncOutputHeldWindow(ctx: TermProbeSource, flushMs: number): Prom
       heldRef = held.frame.ref
       heldMs = held.returnedMs - heldAt
       if (held.located !== null) {
-        const seenAfterMs = held.requestedMs - heldAt
-        if (adapterWrites) {
-          // #39364 (@cto 08997476): the control showed a plain paint at this SAME wait, so a held paint showing
-          // here is not "the terminal had not drawn yet" - the marker deferred nothing at this cadence, inside a
-          // declared flush window the frame provably lands in.
-          if (controlSettleMs !== undefined) {
-            return { kind: "early", seenAfterMs, floorMs, ref: held.frame.ref, adapterCadenceMs: controlSettleMs }
-          }
-          // The paint landed before a read that began no earlier than the settle after the adapter's own
-          // write; this frame cannot say when the terminal released it, so the row stays open with its
-          // numbers. Stating a negative needs a same-run terminal that HOLDS (@cto 14ecc7a0).
-          return (
-            `synchronized-output held window unresolved at this cadence: the paint after DECSET 2026 showed on a read ` +
-            `requested ${seenAfterMs} ms after the adapter wrote it inside its ${String(settleMs)} ms settle against the ` +
-            `declared ${flushMs} ms flush timeout, so this frame cannot place the paint inside the window; a negative ` +
-            `needs a same-run terminal whose paint stays off screen`
-          )
-        }
-        if (floorMs >= flushMs) {
-          return (
-            `synchronized-output held window unreadable at this cadence: the paint after DECSET 2026 showed on a read ` +
-            `requested ${seenAfterMs} ms after the marker, but one capture costs ${floorMs} ms in this run against the ` +
-            `declared ${flushMs} ms flush timeout, so the frame cannot be placed inside the window`
-          )
-        }
-        return { kind: "early", seenAfterMs, floorMs, ref: held.frame.ref }
+        return "the paint appeared before release but the terminal reports mode 2026 available"
       }
       if (held.whole === undefined) return "a held frame carries no whole-frame digest"
       if (held.whole !== cleared.whole) return "a held frame differs from the cleared baseline"
@@ -3061,43 +3087,12 @@ async function syncOutputHeldWindow(ctx: TermProbeSource, flushMs: number): Prom
     if (JSON.stringify(released.located) !== JSON.stringify(control.located)) {
       return "the released paint does not have the control's footprint"
     }
-    return { kind: "held", heldRef, control, controlAt, heldMs, floorMs, controlSettleMs }
+    return { heldRef, control, controlAt, heldMs, floorMs, controlSettleMs }
   })().finally(() => write("restore", `${blank}${endMarker}\x1b[?25h`))
   const afterRestore = await queryDecrpm(ctx, 2026)
   const response = { ...evidence, afterRestore }
   const restored = await read("restored")
   if (typeof measured === "string") return open(`synchronized-output held window unresolved: ${measured}`, response)
-  if (measured.kind === "early") {
-    // The one negative. Where the adapter honours a per-request wait (#39364), it rests on a same-run control
-    // that showed a PLAIN paint at exactly this cadence, so the held paint behaved like an unheld one. Elsewhere
-    // it rests on this run's floor being inside the declared window: the read started while the hold was live and
-    // the paint was still on screen. Stating anything stronger would be a claim the frame cannot carry.
-    const note =
-      measured.adapterCadenceMs === undefined
-        ? `synchronized-output not held: the paint appeared ${measured.seenAfterMs} ms after DECSET 2026 on a read whose ` +
-          `own acquisition began inside the declared ${flushMs} ms flush timeout (this run's capture floor ` +
-          `${measured.floorMs} ms)`
-        : `synchronized-output not held: the paint after DECSET 2026 showed on the first held read taken at the same ` +
-          `${String(measured.adapterCadenceMs)} ms capture settle where the no-set control's paint is already on screen ` +
-          `(that control read took ${measured.floorMs} ms), so the marker deferred no paint inside the declared ` +
-          `${flushMs} ms flush timeout`
-    const observed = JSON.stringify(response)
-    return {
-      pass: false,
-      response: observed,
-      note,
-      observation: { outcome: "unsupported", assertionType: "screenshot", note, frames, screenshotRef: measured.ref },
-      assertions: [
-        {
-          assertionType: "screenshot",
-          kind: "negative",
-          expected:
-            "the paint written after DECSET 2026 stays off screen while a read that starts inside the declared flush timeout can see the screen",
-          observed,
-        },
-      ],
-    }
-  }
   if (afterRestore !== 2) {
     return open(
       `synchronized-output restoration unproven: DECRPM 2026 read ${String(afterRestore)} after the reset`,
@@ -3160,6 +3155,142 @@ async function syncOutputHeldWindow(ctx: TermProbeSource, flushMs: number): Prom
   }
 }
 
+/** Follow the same painted cell through a paced control and three pairs of nine-line scrolls. */
+async function scrollCadence(ctx: TermProbeSource, snapshot: DecrpmPs | null): Promise<ProbeCallbackResult> {
+  const capture = ctx.capture
+  const sentinel = ctx.captureGeometry?.sentinel
+  const raster = ctx.captureGeometry?.geometry
+  const frames: ObservationFrame[] = []
+  const samples: { label: string; ref: string; afterMs: number; y?: number }[] = []
+  let afterSet: DecrpmPs | null = null
+  const evidence = () => JSON.stringify({ snapshot, afterSet, samples })
+  const open = (reason: string): ProbeCallbackResult => ({
+    pass: false,
+    note: reason,
+    response: evidence(),
+    tests: [{ id: "criterion", status: "probe-todo", reason }],
+  })
+  if (!capture || ctx.captureKind === "text-cells" || !sentinel || !raster || ctx.mux || ctx.insideMultiplexer) {
+    return open("Measuring scroll cadence needs calibrated pictures of the app's own window")
+  }
+  const rows = raster.textHeight / raster.cellHeight
+  if (!Number.isSafeInteger(rows) || rows < 10 || !(raster.cellHeight > 0))
+    return open("No room to follow nine lines of scrolling")
+  const paint = `\x1b[2J\x1b[${rows};1H${CALIBRATION_SOLID_PAINT[sentinel.form]}\x1b[0m\r`
+  let validTimes = true
+  const shot = async (label: string, role: "control" | "target", sent?: number) => {
+    const requested = sourceNow(ctx)
+    const frame = await capture({
+      label,
+      role,
+      locate: { rgb: sentinel.rgb },
+      ...(ctx.captureDuringSettle && { settleMs: 60 }),
+    })
+    const afterMs = frame.capturedAt - (sent ?? requested)
+    validTimes &&=
+      Number.isFinite(afterMs) &&
+      requested >= (sent ?? requested) &&
+      frame.capturedAt >= requested &&
+      frame.capturedAt <= sourceNow(ctx) &&
+      (frames.length === 0 || frame.capturedAt > frames[frames.length - 1]!.capturedAt)
+    frames.push(frame)
+    samples.push({ label, ref: frame.ref, afterMs, y: frame.located?.box.y })
+    return { frame, afterMs }
+  }
+  const off = "\x1b[?4l"
+  const on = "\x1b[?4h"
+  try {
+    ctx.write(`\x1b[?25l\x1b[0m${off}\x1b[2J`)
+    if ((await shot("blank", "control")).frame.located !== null)
+      return open("The marker colour was already visible or could not be located")
+    ctx.write(paint)
+    const first = (await shot("marker at bottom", "control")).frame.located
+    if (!first || first.pixels <= 0) return open("The painted marker did not appear")
+    const distance = (frame: ObservationFrame) => {
+      const mark = frame.located
+      if (
+        !mark ||
+        mark.pixels !== first.pixels ||
+        mark.box.x !== first.box.x ||
+        mark.box.width !== first.box.width ||
+        mark.box.height !== first.box.height
+      )
+        return NaN
+      return (first.box.y - mark.box.y) / raster.cellHeight
+    }
+    for (const [lines, expected] of [
+      [3, 3],
+      [6, 9],
+    ] as const) {
+      ctx.write("\n".repeat(lines))
+      if (distance((await shot(`paced control at ${expected} lines`, "control")).frame) !== expected) {
+        return open(`The paced control did not show the marker ${expected} lines up`)
+      }
+    }
+    const motion: boolean[] = []
+    for (let trial = 1; trial <= 3; trial++) {
+      for (const enabled of [false, true]) {
+        const label = `trial ${trial}, mode ${enabled ? "on" : "off"}`
+        ctx.write(enabled ? on : off)
+        if (trial === 1 && enabled) afterSet = await queryDecrpm(ctx, 4)
+        ctx.write(paint)
+        if (distance((await shot(`${label}: bottom`, "control")).frame) !== 0)
+          return open(`${label}: the marker did not return to the bottom`)
+        const sent = sourceNow(ctx)
+        ctx.write("\n".repeat(9))
+        let previous = 0
+        let intermediate = false
+        for (;;) {
+          const { frame, afterMs } = await shot(`${label}: scroll`, enabled ? "target" : "control", sent)
+          const moved = distance(frame)
+          if (!validTimes || !Number.isFinite(moved) || moved < previous || moved > 9 || afterMs > 2000) {
+            return open(`${label}: the marker or picture time was inconsistent`)
+          }
+          if (moved === 9) {
+            if (!intermediate && afterMs > 250)
+              return open(`${label}: the full jump was visible only after ${afterMs} ms`)
+            break
+          }
+          if (!enabled || moved === 0) return open(`${label}: the scroll did not show a clear jump or progression`)
+          intermediate = true
+          previous = moved
+        }
+        if (enabled) motion.push(intermediate)
+      }
+    }
+    const smooth = motion.every(Boolean)
+    if (!smooth && (motion.some(Boolean) || [snapshot, afterSet].some((ps) => ps === 1 || ps === 2 || ps === 3))) {
+      return open("The pictures or mode reports disagree about smooth scrolling")
+    }
+    const note = smooth
+      ? "Only with mode 4 on did all three scrolls show intermediate positions."
+      : "The text jumped, with the mode on just as without it. All nine lines moved within 250 ms in all three pairs."
+    const observed = evidence()
+    return {
+      pass: smooth,
+      note,
+      response: observed,
+      observation: {
+        outcome: smooth ? "supported" : "unsupported",
+        assertionType: "screenshot",
+        frames,
+        screenshotRef: frames.find((frame) => frame.role === "target")?.ref,
+        note,
+      },
+      assertions: [
+        {
+          assertionType: "screenshot",
+          kind: smooth ? "positive" : "negative",
+          expected: "Only mode 4 shows intermediate motion while scrolling nine lines",
+          observed,
+        },
+      ],
+    }
+  } finally {
+    ctx.write(`${snapshot === 1 || snapshot === 3 ? on : off}\x1b[0m\x1b[2J\x1b[H\x1b[?25h`)
+  }
+}
+
 const MODE_EFFECT_GAPS: Readonly<Partial<Record<number, string>>> = {
   4: "Timed captures of scroll cadence in smooth and jump modes remain unmeasured.",
   2031: "An unsolicited scheme-change report (CSI ? 997 ; Ps n) after a light or dark theme switch remains unmeasured.",
@@ -3213,11 +3344,12 @@ export function decrpmModeProbe(
   return {
     id,
     ...(verifySet ? { termNeedsDisposable: true as const } : { termWrites: "query" as const }),
-    termAssertionType: "query_reply",
+    termAssertionType: verifySet && (modeNum === 4 || modeNum === 2026) ? "screenshot" : "query_reply",
     lib: termlessFn && zeroReplyUndecided(termlessFn),
     async term(ctx) {
       if (!verifySet) return decrpmResult(await queryDecrpm(ctx, modeNum), modeNum)
       const snapshot = await queryDecrpm(ctx, modeNum)
+      if (modeNum === 4) return scrollCadence(ctx, snapshot)
       if (modeNum === 2026) {
         if (snapshot === 2 && ctx.syncOutputFlushMs !== undefined) {
           return syncOutputHeldWindow(ctx, ctx.syncOutputFlushMs)

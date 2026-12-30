@@ -734,15 +734,9 @@ it.each([
       return ps === null ? null : pattern.exec(received)
     },
   } as unknown as TermProbeSource)
-  const permanentlyReset = ps === 4
   expect(writes).toEqual([])
-  if (permanentlyReset) {
-    expect(callback.observation?.outcome).toBe("unsupported")
-    expect(callback.note).toContain("permanently reset")
-  } else {
-    expect(callback.observation).toBeUndefined()
-    expect(callback.assertions).toBeUndefined()
-  }
+  expect(callback.observation).toBeUndefined()
+  expect(callback.assertions).toBeUndefined()
   if (id !== "reset.soft" || ps === 0) expect(callback).not.toHaveProperty("replyFailureTestIds")
   else expect(callback).toHaveProperty("replyFailureTestIds", ["criterion"])
   const stored = callback.notTested
@@ -766,8 +760,8 @@ it.each([
           ],
         }),
       )
-  expect(stored.status).toBe(permanentlyReset ? "unsupported" : "probe-todo")
-  if (id !== "reset.soft" && !permanentlyReset) {
+  expect(stored.status).toBe("probe-todo")
+  if (id !== "reset.soft") {
     const reason = id === "modes.decsclm" ? "scroll cadence" : ps === null ? "no DECRPM reply" : "scheme-change report"
     expect(stored.reason).toContain(reason)
   } else if (id === "reset.soft" && ps === 0) {
@@ -788,6 +782,71 @@ it.each([
     })
   }
   expect(stored).not.toHaveProperty("replyFailureTestIds")
+})
+
+it.each([
+  ["smooth", 2, "supported"],
+  ["jump", 2, "probe-todo"],
+  ["jump", 0, "unsupported"],
+  ["jump", 4, "unsupported"],
+  ["jump", null, "unsupported"],
+  ["jump at limit", 0, "unsupported"],
+  ["mixed", 0, "probe-todo"],
+  ["stale", 0, "probe-todo"],
+  ["stale control", 0, "probe-todo"],
+  ["invalid", 0, "probe-todo"],
+  ["late third", 0, "probe-todo"],
+  ["no movement", 0, "probe-todo"],
+  ["always smooth", 0, "probe-todo"],
+] as const)("measures DECSCLM scroll cadence (%s, report %s)", async (behavior, ps, expected) => {
+  let clock = 0
+  let smooth = false
+  let remaining = 0
+  let row = -1
+  let trials = 0
+  const source: Partial<TermProbeSource> = {
+    now: () => clock,
+    captureKind: "pixels",
+    captureGeometry: {
+      geometry: { cellWidth: 8, cellHeight: 16, textWidth: 640, textHeight: 384 },
+      source: "measured by complete raster calibration",
+      sentinel: { form: "basic", rgb: [181, 0, 181] },
+    },
+    queryWithSentinel: async (_, pattern) =>
+      ps === null ? null : pattern.exec(`\x1b[?4;${ps === 2 && smooth ? 1 : ps}$y`),
+    write: (text) => {
+      if (text.includes("\x1b[?4h")) smooth = true
+      if (text.includes("\x1b[?4l")) smooth = false
+      if (text.includes("\x1b[2J")) row = -1
+      if (text.includes("\x1b[45m ")) row = 23
+      const lines = text.split("\n").length - 1
+      if (lines === 9 && smooth) trials++
+      if (behavior !== "no movement") remaining += lines
+    },
+    capture: async ({ role, label }) => {
+      clock += behavior === "late third" && trials === 3 ? 251 : behavior === "jump at limit" ? 250 : 100
+      const step =
+        behavior === "always smooth" || (smooth && (behavior === "smooth" || (behavior === "mixed" && trials === 2)))
+          ? Math.min(3, remaining)
+          : remaining
+      row -= step
+      remaining -= step
+      const stale = behavior === "stale" || (behavior === "stale control" && label.includes("paced control"))
+      const capturedAt = stale ? clock - 101 : behavior === "invalid" ? NaN : clock
+      return {
+        kind: "pixels",
+        role,
+        label,
+        capturedAt,
+        ref: `frame:${clock}`,
+        located: row < 0 ? null : { box: { x: 2, y: 2 + 16 * row, width: 8, height: 16 }, pixels: 128 },
+      }
+    },
+  }
+  const callback = await modesProbes.find((item) => item.id === "modes.decsclm")!.term!(source as TermProbeSource)
+  expect(callback.observation?.outcome ?? callback.tests?.[0]?.status).toBe(expected)
+  if (expected !== "probe-todo") expect(trials).toBe(3)
+  expect(smooth).toBe(false)
 })
 
 it("retains unusable cursor-style reply evidence without a pixel fallback", async () => {
