@@ -219,6 +219,12 @@ A positive query reply attributed to the terminal can decide the result. The hol
 exempts `conhost`'s own measurements and the backend-only `reset.method`, which is
 Untestable in apps and muxes on every OS.
 
+Classic conhost title tests read the visible caption of the captured console
+window. The reader checks the console handle and window owner before and
+after each read. It compares the first caption with the internal console
+title for diagnostics. The visible caption decides the title checks.
+An icon name needs separate evidence.
+
 For the App colour reset route, only an unchanged measured setup qualifies for the
 **Untestable (no setup)** declaration. The callback retains the attempted set and its
 readback as evidence for that reason. [Colour reset implementation](src/extensions.ts)
