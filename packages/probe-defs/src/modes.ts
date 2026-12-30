@@ -3250,7 +3250,7 @@ const modeDefinitions: ProbeDefinition[] = [
         if (decrpmRaw && decrpm === null) {
           replyNotes.push(`Malformed or out-of-range DECRPM mode 3 reply: ${JSON.stringify(decrpmRaw)}`)
         }
-        const result = cellWidthTransition({
+        const reads = {
           initial,
           gateBefore,
           enabled,
@@ -3258,27 +3258,50 @@ const modeDefinitions: ProbeDefinition[] = [
           gateAfter,
           decrpm,
           reply18t: { initial: initial18t, enabled: enabled18t, restored: restored18t },
-        })
+        }
+        const result = cellWidthTransition(reads)
         if (ctx.backendName === "xterm" && result.observation?.outcome === "unsupported") {
-          // xterm.js ignores mode 3 unless Terminal is built with windowOptions.setWinLines, and our adapter leaves it
-          // off so the standard reset string cannot shrink a 120-column terminal. That is our adapter's gap, not a
-          // measured No (#45557, LIST-C modes.deccolm); the probe-only option gets its own issue.
-          const note = [
-            "Open: our xterm.js adapter leaves windowOptions.setWinLines off, so mode 3 cannot resize its grid; the probe-only adapter option needs its own change under #45557",
-            ...replyNotes,
-          ].join("; ")
-          return {
-            pass: false,
-            response: result.response,
-            note,
-            observation: {
-              outcome: "inconclusive",
-              reason: "insufficient-evidence",
-              assertionType: "buffer_state",
-              note,
-            },
-            tests: [{ id: "criterion", status: "probe-todo", reason: note }],
+          const rows = ctx.getScrollback().screenLines
+          if (
+            !ctx.resize ||
+            !Number.isSafeInteger(rows) ||
+            rows < 2 ||
+            initial.kind !== "width" ||
+            enabled.kind !== "width" ||
+            enabled.width !== initial.width ||
+            restored.kind !== "width" ||
+            restored.width !== initial.width
+          )
+            return notTestedResult("No stable baseline for a direct resize control", { ...reads, rows })
+          const target = mirror ? 80 : 132
+          let resized
+          try {
+            ctx.resize(target, rows)
+            resized = sweepCellWidth(ctx)
+          } finally {
+            ctx.resize(initial.width, rows)
           }
+          const back = sweepCellWidth(ctx)
+          const evidence = { ...reads, resized, back }
+          if (
+            resized.kind !== "width" ||
+            resized.width !== target ||
+            back.kind !== "width" ||
+            back.width !== initial.width
+          )
+            return notTestedResult(
+              "The direct resize did not show both widths and return to the starting width",
+              evidence,
+            )
+          return parserStateResult(
+            false,
+            "Mode 3 changes the column count with mode 40 enabled",
+            evidence,
+            [
+              `Headless xterm.js leaves column switching off by default. Mode 3 kept ${initial.width} columns. A direct resize reached ${target} and returned to ${initial.width}.`,
+              ...replyNotes,
+            ].join(" "),
+          )
         }
         if (replyNotes.length) {
           if (result.observation) {
