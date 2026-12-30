@@ -649,11 +649,11 @@ function run(argv) {
     if (Number(running.count) !== 1) return JSON.stringify({ status: "refused", reason: Number(running.count) + " running Terminal processes" });
     var list = attribute($.AXUIElementCreateApplication(Number(running.objectAtIndex(0).processIdentifier)), "AXWindows");
     if (list.error !== 0) return JSON.stringify({ status: "refused", reason: "AXWindows AXError " + list.error });
-    // Terminate ends somebody's program, so it is pressed only when exactly one window with the owned window's title
-    // asks. A title is not unique, and the owned window's can differ here (measured 2026-11-26: candidates 4, sheets
-    // 0 while the sheet was on the owned window). Then nothing is pressed, the window stays, and the reply says so.
-    var windows = ObjC.castRefToObject(list.value), candidates = 0, sheets = 0, elsewhere = 0;
-    var observed = [], asking = [];
+    // Terminate ends somebody's program, so it is pressed only when a single window has the owned window's title.
+    // Several can have it, or the asking one another title (measured 2026-11-26: candidates 4, sheets 0 while the
+    // sheet was on the owned window). Then nothing is pressed, the window stays, and the reply says so.
+    var windows = ObjC.castRefToObject(list.value), candidates = 0, sheets = 0, elsewhere = 0, mine = null;
+    var observed = [];
     function sheetButtons(win) {
       var children = attribute(win, "AXChildren");
       if (children.error !== 0) return null;
@@ -690,18 +690,17 @@ function run(argv) {
       if (title === name) {
         candidates += 1;
         sheets += found.sheets;
-        if (found.buttons.length > 0) asking.push(found);
+        mine = found;
       } else if (found.buttons.length > 0) {
         elsewhere += 1;
       }
     }
-    var pressed = asking.length === 1 ? press(asking[0]) : 0;
+    var pressed = candidates === 1 ? press(mine) : 0;
     return JSON.stringify({
       status: pressed > 0 ? "pressed" : candidates === 0 && elsewhere === 0 ? "no-window" : sheets === 0 && elsewhere === 0 ? "no-sheet" : "no-terminate",
       candidates: candidates,
       sheets: sheets,
       pressed: pressed,
-      asking: asking.length,
       elsewhere: elsewhere,
       windows: observed,
     });

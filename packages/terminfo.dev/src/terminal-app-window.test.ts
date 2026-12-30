@@ -1078,9 +1078,9 @@ describe("37257 Terminal.app close sheet", () => {
     ],
     ["only a window with another title", [["other", true]], "no-terminate", []],
     [
-      "two windows with the owned title",
+      "one of two windows with the owned title",
       [
-        ["mine", true],
+        ["mine", false],
         ["mine", true],
       ],
       "no-terminate",
