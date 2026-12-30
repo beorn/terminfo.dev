@@ -386,17 +386,17 @@ describe("loadReopenedCells", () => {
   // Two rows are new the same day (#34529): a wheel report five lines off in Warp, and cmux's number pad, which our
   // test asked without switching mode 1035 off.
   // iTerm2’s pixel mouse row left the same day: a repaired run answers it.
-  // Fourteen rows are new the same day (#34529): Nos that rested only on "I don’t know this mode", and WezTerm’s old
+  // Eleven rows are new the same day (#34529): Nos that rested only on "I don’t know this mode", and WezTerm’s old
   // Yes for the cursor past the edge, which only asked for the position.
   // Five more: smooth scrolling was a Yes only because the mode can be switched on and off.
-  // 96 = 2 multiplexer + 94 remeasured.
-  it("the committed file holds the 2 remaining multiplexer rows and 94 remeasured rows, all current (#34674 retired six tmux rows whose exit was met)", async () => {
+  // 93 = 2 multiplexer + 91 remeasured.
+  it("the committed file holds the 2 remaining multiplexer rows and 91 remeasured rows, all current (#34674 retired six tmux rows whose exit was met)", async () => {
     const content = join(import.meta.dirname, "..", "content")
     const { loadFeatures } = await import("@terminfo/catalog")
     const all = loadReopenedCells(content, loadFeatures(content))
     const byRun = (row: ReopenedCell) => row.witnesses.every(({ assertionIndex }) => assertionIndex === undefined)
     const [rows, unmeasured] = [all.filter((row) => !byRun(row)), all.filter(byRun)]
-    expect(rows).toHaveLength(96)
+    expect(rows).toHaveLength(93)
     // #34529 (2026-12-30): 223 Untestable results no test decided: notes from the programs' source, or a test that couldn't see the effect.
     expect(new Set(unmeasured.map((row) => `${row.graded}/${row.exit.kind}`))).toEqual(
       new Set(["untestable/remeasured"]),
@@ -508,9 +508,6 @@ describe("loadReopenedCells", () => {
       "term/alacritty/linux/modes.synchronized-output",
       "term/alacritty/macos/modes.decsclm",
       "term/com.microsoft.VSCode/macos/modes.decsclm",
-      "term/conhost/windows/modes.decsclm",
-      "term/conhost/windows/modes.synchronized-output",
-      "term/cursor/macos/modes.decsclm",
       "term/kitty/linux/modes.decsclm",
       "term/wezterm/linux/cursor.cup-boundaries",
       "term/wezterm/linux/modes.decsclm",
@@ -613,9 +610,6 @@ describe("loadReopenedCells", () => {
       "alacritty/modes.synchronized-output",
       "alacritty/modes.decsclm",
       "com.microsoft.VSCode/modes.decsclm",
-      "conhost/modes.decsclm",
-      "conhost/modes.synchronized-output",
-      "cursor/modes.decsclm",
       "kitty/modes.decsclm",
       "wezterm/cursor.cup-boundaries",
       "wezterm/modes.decsclm",
