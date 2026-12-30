@@ -826,7 +826,8 @@ it.each([
     capture: async ({ role, label }) => {
       clock += behavior === "late third" && trials === 3 ? 251 : behavior === "jump at limit" ? 250 : 100
       const step =
-        behavior === "always smooth" || (smooth && (behavior === "smooth" || (behavior === "mixed" && trials === 2)))
+        (behavior === "always smooth" && label.endsWith(": scroll")) ||
+        (smooth && (behavior === "smooth" || (behavior === "mixed" && trials === 2)))
           ? Math.min(3, remaining)
           : remaining
       row -= step
@@ -845,6 +846,7 @@ it.each([
   }
   const callback = await modesProbes.find((item) => item.id === "modes.decsclm")!.term!(source as TermProbeSource)
   expect(callback.observation?.outcome ?? callback.tests?.[0]?.status).toBe(expected)
+  if (behavior === "always smooth") expect(callback.note).toContain("trial 1, mode off")
   if (expected !== "probe-todo") expect(trials).toBe(3)
   expect(smooth).toBe(false)
 })
