@@ -6,7 +6,7 @@
  * @reach fs-walk vendor/terminfo.dev/.github/workflows/macos-measurement.yml vendor/terminfo.dev/.github/workflows/windows-measurement.yml
  * @testonly none
  */
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { basename, dirname, join, matchesGlob } from "node:path"
 import { runInNewContext } from "node:vm"
@@ -16,6 +16,7 @@ import { parse, stringify } from "yaml"
 import { shellQuote } from "../packages/terminfo.dev/src/daemon-client.ts"
 import { prepareCliLaunch } from "../packages/admin/src/app.ts"
 import { censusDarwinWindows } from "../packages/terminfo.dev/src/darwin-capture.ts"
+import { parseNonDefaultSetting } from "../packages/run-parser/src/index.ts"
 import { expect, test } from "vitest"
 
 // The workflow snippets this file executes call Bun.* APIs, so every child and shim must be Bun. Under
@@ -240,6 +241,65 @@ test("iTerm2's keypad setting reaches its profile only when the run asks for it"
   }
 })
 
+// #34529: a run with a setting on may hold only the tests that setting is for, and names it with the line read back.
+test("a setting is turned on only for its own app and tests, and the collector gets it as read back", () => {
+  const workflow = parse(readFileSync(join(root, ".github/workflows/macos-measurement.yml"), "utf8"))
+  const steps = workflow.jobs["measure-macos"].steps as { run?: string }[]
+  const launch = steps.map((step) => step.run ?? "").find((run) => run.includes('SETTING_STORE=""'))!
+  const between = (from: string, to: string) =>
+    launch.slice(launch.indexOf(from), launch.indexOf(to, launch.indexOf(from)))
+  const choose = between('SETTING_STORE=""', 'cat > "$COMMAND_PATH"')
+  const handOver = between("if [ -n '${SETTING_STORE:+set}' ]", "printf 'phase=entry")
+  const home = mkdtempSync(join(tmpdir(), "tf-run-setting-"))
+  try {
+    mkdirSync(join(home, ".config/ghostty"), { recursive: true })
+    mkdirSync(join(home, "packages/admin"), { recursive: true })
+    symlinkSync(join(root, "packages/admin/src"), join(home, "packages/admin/src"))
+    writeFileSync(join(home, ".config/ghostty/config"), "font-size = 12\nclipboard-read = allow\n")
+    const bash = (input: string, env: Record<string, string> = {}) =>
+      spawnSync("/bin/bash", ["-eu"], {
+        input,
+        encoding: "utf8",
+        env: { PATH: process.env.PATH, HOME: home, OUT: home, APPARATUS: home, ...env },
+      })
+    const run = (setting: string, app: string, ids: string[] | null) =>
+      bash(`${choose}\ncat <<SCRIPT\n${handOver}\nprintenv TERMINFO_NON_DEFAULT_SETTING || echo none\nSCRIPT\n`, {
+        RUN_SETTING: setting,
+        APP_ID: app,
+        PROBE_IDS: JSON.stringify(ids),
+      })
+    const read = ["extensions.osc52-read"]
+    const erase = ["erase.screen.scrollback"]
+    const cmux = run("cmux-clipboard-read", "cmux", read)
+    expect(cmux.status, cmux.stderr).toBe(0)
+    expect(parseNonDefaultSetting(JSON.parse(bash(cmux.stdout).stdout), "run")).toMatchObject({
+      setting: "clipboard-read",
+      default: "asks-first",
+      launchEvidence: "clipboard-read = allow",
+    })
+    expect(run("iterm2-clear-history", "iterm2", erase).stdout).toContain("defaults read com.googlecode.iterm2")
+    for (const args of [
+      ["", "warp", null],
+      ["iterm2-clear-asks", "iterm2", erase],
+    ] as const) {
+      const plain = run(args[0], args[1], args[2] && [...args[2]])
+      expect(plain.status, plain.stderr).toBe(0)
+      expect(bash(plain.stdout).stdout).toBe("none\n")
+    }
+    for (const [setting, app, ids] of [
+      ["cmux-clipboard-read", "iterm2", read],
+      ["cmux-clipboard-read", "cmux", [...read, ...erase]],
+      ["cmux-clipboard-read", "cmux", null],
+      ["cmux-anything", "cmux", read],
+      ["iterm2-clear-asks", "iterm2", read],
+    ] as const) {
+      expect(run(setting, app, ids && [...ids]).stderr).toContain("launch refused")
+    }
+  } finally {
+    rmSync(home, { recursive: true, force: true })
+  }
+})
+
 // 34567: timeout-minutes went from 35 to 70, but the collect step kept its own JOB_LIMIT_S=35*60 and flushed
 // cursor and VS Code at ~31.6 min (run 44112785444). The poll budget is the job wall, counted from the first step.
 test("the hosted collector's poll budget is the job wall, measured from job start", () => {
@@ -434,7 +494,12 @@ test("spent iTerm consent action is absent from the workflow", () => {
   expect(workflow).not.toContain("iterm_consent_check")
 })
 
-test.each(["1", "0"])("iTerm API preference readback %s controls launch after the existing checks", (readback) => {
+test.each([
+  ["1", "", "true"],
+  ["0", "", undefined],
+  ["1", "iterm2-clear-history", "false"],
+  ["1", "iterm2-clear-asks", undefined],
+])("iTerm API preference readback %s controls launch, with the setting %j", (readback, asked, refusesClear) => {
   const workflow = parse(readFileSync(join(root, ".github/workflows/macos-measurement.yml"), "utf8"))
   const collect = workflow.jobs["measure-macos"].steps.find((step: { id?: string }) => step.id === "collect").run
   const script = collect.match(/<<'ITERM_STARTUP'\n([\s\S]*?)\n\s*ITERM_STARTUP/u)?.[1]
@@ -445,6 +510,7 @@ test.each(["1", "0"])("iTerm API preference readback %s controls launch after th
       Buffer,
       process: {
         argv: ["node", "-", "/Applications/iTerm.app", "--command=fixture", "0123456789abcdef0123456789abcdef"],
+        env: { RUN_SETTING: asked },
         stdout: { write() {} },
       },
       require: () => ({
@@ -472,6 +538,9 @@ test.each(["1", "0"])("iTerm API preference readback %s controls launch after th
   if (!first) throw new Error("API preference write absent")
   expect(calls.findIndex(({ file }) => file.endsWith("pgrep"))).toBeLessThan(calls.indexOf(first))
   expect(calls.some(({ file }) => file.endsWith("/open"))).toBe(readback === "1")
+  expect(calls.find(({ args }) => args.includes("PreventEscapeSequenceFromClearingHistory"))?.args.at(-1)).toBe(
+    refusesClear,
+  )
   if (readback === "1") {
     // #38933 (@cto c743635d): the one open carries both marker variables, right after a second pgrep.
     expect(calls.at(-2)?.file).toBe("/usr/bin/pgrep")
