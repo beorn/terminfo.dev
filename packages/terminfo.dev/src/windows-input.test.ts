@@ -33,6 +33,7 @@ test("only an explicit selection of supported console actions can install input"
   expect(conhostInputSelection(["scrollback.future"])).toBeUndefined()
   expect(conhostInputSelection(["erase.screen.scrollback", "scrollback.total-lines"])).toBe("scroll")
   expect(conhostInputSelection(["input.xtest-key", "modes.application-keypad"])).toBe("keys")
+  expect(conhostInputSelection(["sgr.blink"])).toBe("keys")
   expect(conhostInputSelection(["input.xtest-key", "modes.mouse-all"])).toBe("pointer")
 })
 

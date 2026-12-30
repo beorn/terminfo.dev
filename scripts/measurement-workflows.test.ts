@@ -2587,6 +2587,7 @@ test.each([
     probes: '["scrollback.total-lines","input.xtest-key"]',
     expected: "0",
   },
+  { input: "true", app: "conhost", optIn: "true", probes: '["sgr.blink"]', expected: "conhost" },
   { input: "true", app: "conhost", optIn: "true", probes: "null", expected: "0" },
   { input: "true", app: "conhost", optIn: "true", probes: "[]", expected: "0" },
   { input: "true", app: "conhost", optIn: "true", probes: '[["input.xtest-key"]]', expected: "0" },

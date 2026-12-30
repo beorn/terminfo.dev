@@ -787,6 +787,8 @@ const consoleKeys = new Set([
   "input.modify-other-keys-3",
   "modes.application-cursor",
   "modes.application-keypad",
+  // The console blinks text only while its window has the focus, which the key check proves.
+  "sgr.blink",
 ])
 const consolePointer = new Set([
   "input.kitty-click-events",
