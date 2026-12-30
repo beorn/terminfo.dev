@@ -734,7 +734,7 @@ export function hostedViewportKeys(subject: {
     return {
       viewportKeys: {
         route: WINDOWS_CONHOST_VIEWPORT_ROUTE,
-        keys: { pageUp: "SB_PAGEUP", pageDown: "SB_PAGEDOWN", top: "SB_TOP", bottom: "SB_BOTTOM" },
+        keys: { pageUp: "SB_PAGEUP", pageDown: "SB_PAGEDOWN", top: "SB_TOP", bottom: "SB_THUMBPOSITION" },
       },
     }
   }

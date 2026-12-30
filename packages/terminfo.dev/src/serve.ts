@@ -1549,8 +1549,8 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                   route: () => rowSource.viewportScroll,
                   ...(consoleSelection === "scroll" && {
                     readConsoleWindow: async () => {
-                      const { readWindowsConsoleRect } = await import("./windows-console-ffi.ts")
-                      return readWindowsConsoleRect()
+                      const { readWindowsConsolePosition } = await import("./windows-console-ffi.ts")
+                      return readWindowsConsolePosition()
                     },
                   }),
                   geometry: () => {
@@ -1979,10 +1979,12 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
             return record("refused: scrolling needs the owned console on build 10.0.26100.34029", true)
           }
           const { loadWin32InputOs } = await import("./windows-user32.ts")
+          const { readWindowsConsolePosition } = await import("./windows-console-ffi.ts")
           const scroll = consoleScrollInput({
             pid,
             consoleWindow: { ...consoleWindow, lost: consoleStop },
             os: loadWin32InputOs(),
+            readConsole: () => readWindowsConsolePosition(),
           })
           viewportScroll = viewportScrollRoute(terminal.viewportKeys, { input: scroll })
           return record(`installed: ${viewportScroll.route}`, false)

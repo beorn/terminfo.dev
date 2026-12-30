@@ -215,7 +215,12 @@ test("bind the Windows scrollbar to this conhost build and its own unmultiplexed
   }
   const viewport = hostedViewportKeys(subject)!.viewportKeys
   expect(viewport.route).toContain(subject.targetVersion)
-  expect(viewport.keys).toEqual({ pageUp: "SB_PAGEUP", pageDown: "SB_PAGEDOWN", top: "SB_TOP", bottom: "SB_BOTTOM" })
+  expect(viewport.keys).toEqual({
+    pageUp: "SB_PAGEUP",
+    pageDown: "SB_PAGEDOWN",
+    top: "SB_TOP",
+    bottom: "SB_THUMBPOSITION",
+  })
   for (const change of [
     { targetVersion: "10.0.26100.34030" },
     { targetVersion: undefined },
