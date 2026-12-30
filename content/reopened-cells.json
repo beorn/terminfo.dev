@@ -2902,6 +2902,112 @@
           "assertionIndex": 184
         }
       ]
+    },
+    {
+      "kind": "lib",
+      "id": "libvterm",
+      "os": "linux",
+      "featureId": "extensions.osc52-read",
+      "graded": "supported",
+      "reason": "The library passes a question for the clipboard on to the app that uses it. In our run our own code gave the answer, so it doesn’t show what the library does by itself",
+      "reopenedOn": "2026-12-30",
+      "ruling": "@cpo/term 2026-12-30 by @cto's rule for libraries (ee7eb947, 6010b286), issue 34529; found by @agy/1, tried by @dev/53 (2f1fca12)",
+      "evidence": "ESC ] 52 ; c ; ? gets an answer from our C code even when nothing was ever set",
+      "exit": {
+        "kind": "remeasured",
+        "suiteIds": [
+          "7d22c8ab616d",
+          "8c4bbc38ab81",
+          "9da5eafbde2d",
+          "d51e84f09228",
+          "d8263c417943",
+          "f0fca74e00c1",
+          "fe54d1d1f3d3"
+        ]
+      },
+      "witnesses": [
+        {
+          "runId": "da6c3113-6bfb-4dbe-a765-b405c4d70090",
+          "assertionIndex": 239
+        },
+        {
+          "runId": "2d974adf-5345-4aa6-bafa-980953111cd2",
+          "assertionIndex": 239
+        },
+        {
+          "runId": "fe07f7b2-ca2a-424a-86c8-e176fff6f846",
+          "assertionIndex": 241
+        },
+        {
+          "runId": "42de3ebd-afa2-4e37-b91e-7fdb481f333a",
+          "assertionIndex": 240
+        },
+        {
+          "runId": "30552210-868d-421f-9266-c898dcabf70e",
+          "assertionIndex": 234
+        },
+        {
+          "runId": "4d404ce7-40f5-409c-8af7-0f303818fd4d",
+          "assertionIndex": 228
+        },
+        {
+          "runId": "31fabebd-42dd-4121-a1d3-a52a8a6a090d",
+          "assertionIndex": 241
+        }
+      ]
+    },
+    {
+      "kind": "lib",
+      "id": "libvterm",
+      "os": "linux",
+      "featureId": "extensions.osc52-clipboard",
+      "graded": "supported",
+      "reason": "The library passes a question for the clipboard on to the app that uses it. In our run our own code gave the answer, so it doesn’t show what the library does by itself",
+      "reopenedOn": "2026-12-30",
+      "ruling": "@cpo/term 2026-12-30 by @cto's rule for libraries (ee7eb947, 6010b286), issue 34529; found by @agy/1, tried by @dev/53 (2f1fca12)",
+      "evidence": "ESC ] 52 ; c ; ? gets an answer from our C code even when nothing was ever set",
+      "exit": {
+        "kind": "remeasured",
+        "suiteIds": [
+          "7d22c8ab616d",
+          "8c4bbc38ab81",
+          "9da5eafbde2d",
+          "d51e84f09228",
+          "d8263c417943",
+          "f0fca74e00c1",
+          "fe54d1d1f3d3"
+        ]
+      },
+      "witnesses": [
+        {
+          "runId": "da6c3113-6bfb-4dbe-a765-b405c4d70090",
+          "assertionIndex": 237
+        },
+        {
+          "runId": "2d974adf-5345-4aa6-bafa-980953111cd2",
+          "assertionIndex": 237
+        },
+        {
+          "runId": "fe07f7b2-ca2a-424a-86c8-e176fff6f846",
+          "assertionIndex": 239
+        },
+        {
+          "runId": "42de3ebd-afa2-4e37-b91e-7fdb481f333a",
+          "assertionIndex": 238
+        },
+        {
+          "runId": "30552210-868d-421f-9266-c898dcabf70e",
+          "assertionIndex": 232
+        },
+        {
+          "runId": "4d404ce7-40f5-409c-8af7-0f303818fd4d",
+          "assertionIndex": 226
+        },
+        {
+          "runId": "31fabebd-42dd-4121-a1d3-a52a8a6a090d",
+          "assertionIndex": 239
+        }
+      ]
     }
   ],
   "unmeasured": [

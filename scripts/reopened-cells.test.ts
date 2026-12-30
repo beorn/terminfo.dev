@@ -389,14 +389,15 @@ describe("loadReopenedCells", () => {
   // Eleven rows are new the same day (#34529): Nos that rested only on "I don’t know this mode", and WezTerm’s old
   // Yes for the cursor past the edge, which only asked for the position.
   // Five more: smooth scrolling was a Yes only because the mode can be switched on and off.
-  // 93 = 2 multiplexer + 91 remeasured.
-  it("the committed file holds the 2 remaining multiplexer rows and 91 remeasured rows, all current (#34674 retired six tmux rows whose exit was met)", async () => {
+  // libvterm's two clipboard reads were answered by our own code.
+  // 95 = 2 multiplexer + 93 remeasured.
+  it("the committed file holds the 2 remaining multiplexer rows and 93 remeasured rows, all current (#34674 retired six tmux rows whose exit was met)", async () => {
     const content = join(import.meta.dirname, "..", "content")
     const { loadFeatures } = await import("@terminfo/catalog")
     const all = loadReopenedCells(content, loadFeatures(content))
     const byRun = (row: ReopenedCell) => row.witnesses.every(({ assertionIndex }) => assertionIndex === undefined)
     const [rows, unmeasured] = [all.filter((row) => !byRun(row)), all.filter(byRun)]
-    expect(rows).toHaveLength(93)
+    expect(rows).toHaveLength(95)
     // #34529 (2026-12-30): 223 Untestable results no test decided: notes from the programs' source, or a test that couldn't see the effect.
     expect(new Set(unmeasured.map((row) => `${row.graded}/${row.exit.kind}`))).toEqual(
       new Set(["untestable/remeasured"]),
@@ -518,6 +519,8 @@ describe("loadReopenedCells", () => {
       "term/ghostty/linux/modes.decsclm",
       "term/ghostty/macos/modes.decsclm",
       "term/xterm/linux/modes.decsclm",
+      "lib/libvterm/linux/extensions.osc52-read",
+      "lib/libvterm/linux/extensions.osc52-clipboard",
     ])
     const criterion = rows.filter((row) => row.exit.kind === "criterion-text")
     expect(criterion).toHaveLength(2)
@@ -620,6 +623,8 @@ describe("loadReopenedCells", () => {
       "ghostty/modes.decsclm",
       "ghostty/modes.decsclm",
       "xterm/modes.decsclm",
+      "libvterm/extensions.osc52-read",
+      "libvterm/extensions.osc52-clipboard",
     ])
     for (const row of rows) {
       expect(publicReopenedReason(row), cellLabel(row)).not.toMatch(/@|\b[0-9a-f]{7,}\b|#\d|\b\d{5}\b/)
