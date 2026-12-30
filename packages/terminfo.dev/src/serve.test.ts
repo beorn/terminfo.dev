@@ -3232,9 +3232,9 @@ describe("private finite daemon startup", () => {
       const caretBlinkMs = { "blink-never": 0xffffffff, "blink-fast": 125 }[process.env.FIXTURE_INPUT] ?? 530
       const unblinking = stuck || caretBlinkMs !== 530
       const blink = still || process.env.FIXTURE_INPUT === "blink" || caretBlinkMs !== 530
-      if (still && !stuck) process.env.TERMINFO_ANIMATION_EFFECTS_FOUND = "false"
-      else delete process.env.TERMINFO_ANIMATION_EFFECTS_FOUND
-      const animationEffects = { found: !still, measured: !stuck, caretBlinkMs }
+      if (stuck) delete process.env.TERMINFO_ANIMATION_EFFECTS_FOUND
+      else process.env.TERMINFO_ANIMATION_EFFECTS_FOUND = String(!still)
+      const animationEffects = { ...(!stuck && { found: !still }), measured: !stuck, caretBlinkMs }
       const vtDrift = process.env.FIXTURE_INPUT === "vt-drift"
       let driftPath
       const consoleClicks = process.env.FIXTURE_INPUT === "clicks"

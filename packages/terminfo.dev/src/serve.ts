@@ -2432,14 +2432,15 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
           const start = readConsoleInputMode()
           // Without these effects the console keeps blinking text still, and that would look like a missing feature.
           // It reads the switch when its window opens, so the job turns it on before that and names what it found.
-          let animationEffects: { found: boolean; measured: boolean; caretBlinkMs: number } | undefined
+          let animationEffects: { found?: boolean; measured: boolean; caretBlinkMs: number } | undefined
           let blinkRefusal: string | undefined
           if (options.ids?.includes("sgr.blink")) {
             const os = (await import("./windows-user32.ts")).loadWin32InputOs()
             const measured = os.animationEffects!()
             const before = process.env.TERMINFO_ANIMATION_EFFECTS_FOUND
             const caretBlinkMs = os.caretBlinkMs!()
-            animationEffects = { found: before === undefined ? measured : before === "true", measured, caretBlinkMs }
+            // Without the job's word nothing is known about the state as delivered, and the record names none.
+            animationEffects = { ...(before && { found: before === "true" }), measured, caretBlinkMs }
             // Text goes on and off at half the cursor's rate (ToggleBlinkRendition, microsoft/terminal v1.22.10352.0).
             const period = caretBlinkMs * 4
             if (!measured) {

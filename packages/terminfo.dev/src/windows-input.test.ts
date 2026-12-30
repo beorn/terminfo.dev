@@ -262,23 +262,29 @@ function focusFixture() {
   const { options, state, posted, lost } = consoleFixture()
   const own = 789n
   const steps: string[] = []
-  const windows = { refuses: 0n, unfocused: 0n }
+  const windows = { refuses: 0n, unfocused: 0n, nobodyBefore: 0n, nobodyMs: 30 }
   options.os.foreground = () => ({ hwnd: state.foreground, pid: state.foreground === own ? 1 : 42, tid: 5 })
   options.os.focusedWindow = () => ({ hwnd: state.focus, pid: state.focus === own ? 1 : 42 })
   options.os.setForeground = (hwnd) => {
     steps.push(`front ${hwnd}`)
     if (hwnd === windows.refuses) return false
-    state.foreground = hwnd
+    state.foreground = hwnd === windows.nobodyBefore ? 0n : hwnd
+    if (state.foreground === 0n) setTimeout(() => (state.foreground = hwnd), windows.nobodyMs)
     // The keyboard focus follows a moment later.
     if (hwnd !== windows.unfocused) setTimeout(() => (state.focus = hwnd), 20)
     return true
+  }
+  const attached: number[] = []
+  options.os.attachThreadInput = (_from, to) => {
+    attached.push(to)
+    return false
   }
   options.os.openWindow = () => {
     steps.push("open")
     return { hwnd: own, show: () => void steps.push("show"), hide: () => void steps.push("hide") }
   }
   const input = consoleWindowInput({ ...options, consoleWindow: { ...options.consoleWindow, resized: () => {} } })
-  return { focusRoundTrip: input.focusRoundTrip!, state, posted, lost, steps, windows }
+  return { focusRoundTrip: input.focusRoundTrip!, state, posted, lost, steps, windows, attached }
 }
 
 test("the focus goes to a second window of this process and back, and nothing is typed there", async () => {
@@ -343,6 +349,32 @@ test.each([
   expect(steps).toEqual(["open", "show", "front 789", "hide"])
   expect(lost.signal.aborted).toBe(true)
 })
+
+test.each([789n, 123n])("a moment with no window in front isn't another program (on the way to %s)", async (hwnd) => {
+  // Run 52845372603 ended here: it tried to attach to thread 0.
+  const { focusRoundTrip, state, steps, lost, windows, attached } = focusFixture()
+  windows.nobodyBefore = hwnd
+  await focusRoundTrip()
+  expect(steps).toEqual(["open", "show", "front 789", "front 123", "hide"])
+  expect(state.foreground).toBe(123n)
+  expect(attached).toEqual([])
+  expect(lost.signal.aborted).toBe(false)
+})
+
+test("the way back waits for a window in front, and ends the run if none comes", async () => {
+  const moment = focusFixture()
+  await moment.focusRoundTrip(async () => {
+    moment.state.foreground = 0n
+    setTimeout(() => (moment.state.foreground = 789n), 30)
+  })
+  expect(moment.lost.signal.aborted).toBe(false)
+
+  const never = focusFixture()
+  Object.assign(never.windows, { nobodyBefore: 123n, nobodyMs: 60_000 })
+  await expect(never.focusRoundTrip()).rejects.toThrow(/0x7b\) did not take, and no window came to the front/)
+  expect(never.attached).toEqual([])
+  expect(never.lost.signal.aborted).toBe(true)
+}, 10_000)
 
 test("no second window is opened while another program is in front", async () => {
   const { focusRoundTrip, state, steps, lost } = focusFixture()
