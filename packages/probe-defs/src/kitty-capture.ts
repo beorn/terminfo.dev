@@ -144,13 +144,28 @@ export function kittyPixelPayload(width: number, height: number, rgb: readonly [
   return bytes.toString("base64")
 }
 
-/** Direct payload chunks share only m/q after the first header; frame chunks also retain a=f. */
-function kittyPayloadTransfer(action: "t" | "T" | "f", control: string, payload: string, quiet = action !== "T"): string {
+/** Direct payload chunks share only m/q after the first header; frame chunks also retain a=f without q. */
+function kittyPayloadTransfer(
+  action: "t" | "T" | "f",
+  control: string,
+  payload: string,
+  quiet: boolean | null = action === "f" ? null : action !== "T",
+): string {
   const chunks: string[] = []
   for (let offset = 0; offset < payload.length; offset += 4096) {
-    const header = offset === 0 ? `a=${action},${control}` : action === "f" ? "a=f,q=1" : `q=${quiet ? 1 : 0}`
+    const header =
+      offset === 0
+        ? `a=${action},${control}`
+        : action === "f"
+          ? quiet === null
+            ? "a=f"
+            : `a=f,q=${quiet ? 1 : 0}`
+          : quiet === null
+            ? ""
+            : `q=${quiet ? 1 : 0}`
     const more = offset + 4096 < payload.length ? 1 : 0
-    chunks.push(`\x1b_G${header},m=${more};${payload.slice(offset, offset + 4096)}\x1b\\`)
+    const prefix = header.length > 0 ? `${header},` : ""
+    chunks.push(`\x1b_G${prefix}m=${more};${payload.slice(offset, offset + 4096)}\x1b\\`)
   }
   return chunks.join("")
 }
@@ -188,20 +203,23 @@ export function kittyBlockPixels(geometry: { readonly cellWidth: number; readonl
  *
  * The ROOT frame is different and is NOT given a gap here: the spec states the first frame is created
  * with the base image data and "has no gap, so its gap must be set using this control code" — that is
- * `kittyRootGap` below. q=1 suppresses successful acknowledgements but preserves terminal errors;
- * pixels still decide support.
+ * `kittyRootGap` below. Non-root animation frames (`a=f`) omit `q` completely so no terminal silences
+ * an `a=f` refusal or acknowledgement (#34529 Piece 65); unqueried root setup keeps `q=1` unless `quiet: false`.
  */
 export function kittyFrameTransfer(
   imageId: number,
   frame: { readonly width: number; readonly height: number; readonly rgb: readonly [number, number, number] },
-  options: { readonly root?: boolean; readonly gapMs?: number } = {},
+  options: { readonly root?: boolean; readonly gapMs?: number; readonly quiet?: boolean } = {},
 ): string {
   const size = `,s=${frame.width},v=${frame.height}`
   const gap = options.root ? "" : `,z=${String(options.gapMs ?? KITTY_GAP_MS)}`
+  const useQuiet = options.root ? (options.quiet ?? true) : false
+  const quietSuffix = useQuiet ? ",q=1" : ""
   return kittyPayloadTransfer(
     options.root ? "t" : "f",
-    `i=${imageId},f=24${size}${gap},q=1`,
+    `i=${imageId},f=24${size}${gap}${quietSuffix}`,
     kittyPixelPayload(frame.width, frame.height, frame.rgb),
+    useQuiet ? true : null,
   )
 }
 
@@ -210,9 +228,10 @@ export function kittyFrameTransfer(
  * transfer time (kitty graphics protocol, "Controlling animations": "the first frame or root frame is
  * created with the base image data and has no gap, so its gap must be set using this control code").
  * Without it the root would run on the zero default and two equal captures would mean nothing.
+ * Omits `q` so no terminal silences a refusal (#34529 Piece 65).
  */
 export function kittyRootGap(imageId: number, gapMs: number = KITTY_GAP_MS): string {
-  return `\x1b_Ga=a,i=${imageId},r=1,z=${String(gapMs)},q=1\x1b\\`
+  return `\x1b_Ga=a,i=${imageId},r=1,z=${String(gapMs)}\x1b\\`
 }
 
 /** Place the image. The ack is read as the live placement path, never as pixels. */
@@ -220,19 +239,19 @@ export function kittyPlace(imageId: number): string {
   return `\x1b_Ga=p,i=${imageId},c=${KITTY_BLOCK_COLS},r=${KITTY_BLOCK_ROWS},C=1\x1b\\`
 }
 
-/** Start terminal-driven playback: `s=3` with the explicit loop count. */
+/** Start terminal-driven playback: `s=3` with the explicit loop count, omitting `q` so refusals arrive. */
 export function kittyStartPlayback(imageId: number): string {
-  return `\x1b_Ga=a,i=${imageId},s=3,v=${KITTY_LOOP_FOREVER},q=1\x1b\\`
+  return `\x1b_Ga=a,i=${imageId},s=3,v=${KITTY_LOOP_FOREVER}\x1b\\`
 }
 
-/** Stop playback, so the client-driven control can select a frame itself. */
+/** Stop playback, so the client-driven control can select a frame itself, omitting `q`. */
 export function kittyStopPlayback(imageId: number): string {
-  return `\x1b_Ga=a,i=${imageId},s=1,q=1\x1b\\`
+  return `\x1b_Ga=a,i=${imageId},s=1\x1b\\`
 }
 
-/** Client-driven frame selection. This is the update CONTROL, never the animation observation. */
+/** Client-driven frame selection. This is the update CONTROL, never the animation observation; omits `q`. */
 export function kittySelectFrame(imageId: number, frame: number): string {
-  return `\x1b_Ga=a,i=${imageId},c=${frame},q=1\x1b\\`
+  return `\x1b_Ga=a,i=${imageId},c=${frame}\x1b\\`
 }
 
 /** Free one image, and only the image this row allocated. */
@@ -330,6 +349,13 @@ export const KITTY_FIRST_FRAME_ONLY_BRANCH = "kitty-first-frame-only"
 export const KITTY_FIRST_FRAME_ONLY_CRITERION =
   "Unsupported: the multiplexer accepted the animation, but only the first image shows across playback, retry, and manual frame-2 selection while the outer terminal plays Kitty animation directly."
 
+/** Generic criterion text for the direct-app first-frame-only negative (#34529 Piece 65). */
+export const KITTY_DIRECT_FIRST_FRAME_ONLY_CRITERION =
+  "Unsupported: the still image showed, pictures over several full turns were all equal over the whole window, and choosing the second frame by hand changed nothing, while the same bytes played in Kitty."
+
+/** Minimum number of full 2-frame animation turns (each 2 * KITTY_GAP_MS) that equal playback pictures must span. */
+export const KITTY_MIN_FULL_TURNS = 2
+
 /** The same-comparison rule both rows share: byte inequality of the region digest, never a tolerance. */
 export type KittyDigestPair = readonly [string | undefined, string | undefined]
 
@@ -339,8 +365,14 @@ export interface KittyAnimationEvidence {
   readonly playback: KittyDigestPair
   /** Arm 1's later samples (sampleKittyPlayback), only taken when the first pair was equal: the second and the last. */
   readonly retry: KittyDigestPair | null
-  /** Client-driven frame selection: must differ for a positive animation result. */
+  /** Whole-window digests across every playback sample; all must be defined and equal for No (#34529 Piece 65). */
+  readonly playbackWhole?: readonly (string | undefined)[]
+  /** Total elapsed milliseconds from the first playback sample to the last (must cover >= KITTY_MIN_FULL_TURNS full turns for No). */
+  readonly playbackTotalElapsedMs?: number
+  /** Client-driven frame selection: must differ for a positive animation result, and match for No. */
   readonly clientFrame: KittyDigestPair
+  /** Whole-window digests of the two client-driven frame selections; must be equal for No (#34529 Piece 65). */
+  readonly clientFrameWhole?: KittyDigestPair
   /** One-frame image over the same intervals: must be equal and match the independent reference. */
   readonly still: KittyDigestPair
   readonly blank: string | undefined
@@ -353,11 +385,13 @@ export interface KittyAnimationEvidence {
   readonly redraw: KittyDigestPair
   /** Milliseconds actually elapsed between the playback pair, measured from the first capture. */
   readonly playbackElapsedMs: number
-  /** Refusal of this image's second frame, root timing or playback start; later controls do not qualify. */
+  /** Refusal of this image's animation commands (`a=f` or `a=a`). */
   readonly refusal?: string
+  /** Whether the measured subject is a multiplexer (chooses mux vs direct-app wording). */
+  readonly isMux?: boolean
   /**
-   * For a multiplexer run only: stored direct outer-terminal control run proving the outer terminal plays
-   * Kitty animation directly (#34529 Piece 43 Step 3). Absent on direct terminals or unproven outer terminals.
+   * Stored direct Kitty control run proving the same animation bytes play in Kitty
+   * (#34529 Piece 43 Step 3 for muxes; Piece 65 Commit 2 for direct non-Kitty apps such as cmux).
    */
   readonly outerPlaysAnimation?: {
     readonly terminalId: string
@@ -376,10 +410,11 @@ export interface KittyCaptureDecision {
 /** The most playback captures one read takes, the first included (34792). */
 export const KITTY_PLAYBACK_SAMPLES = 5
 
-/** One playback capture: its region digest, when it completed, and how long the capture itself took. */
+/** One playback capture: its region digest, whole-window digest, when it completed, and how long the capture itself took. */
 export interface KittyPlaybackSample<F> {
   readonly frame: F
   readonly digest: string | undefined
+  readonly wholeDigest: string | undefined
   readonly completedAtMs: number
   readonly captureMs: number
 }
@@ -393,8 +428,12 @@ export interface KittyPlaybackRead<F> {
   readonly playback: KittyDigestPair
   /** Taken only when the first two were equal: the second sample and the last one taken. */
   readonly retry: KittyDigestPair | null
+  /** Whole-window digests of all samples taken, in capture order. */
+  readonly playbackWhole: readonly (string | undefined)[]
   /** Milliseconds between the first two captures' completions. */
   readonly elapsedMs: number
+  /** Milliseconds between the first and last captures' completions. */
+  readonly totalElapsedMs: number
 }
 
 /**
@@ -414,7 +453,9 @@ export function kittyPlaybackWait(captureMs: number): number {
  * completion), capture again, until a digest differs from the first, a capture has no region digest, or
  * KITTY_PLAYBACK_SAMPLES captures were taken. Every sample keeps its completion time and capture duration.
  */
-export async function sampleKittyPlayback<F extends { readonly regionDigest?: string | undefined }>(io: {
+export async function sampleKittyPlayback<
+  F extends { readonly regionDigest?: string | undefined; readonly pixelsDigest?: string | undefined },
+>(io: {
   readonly shoot: (index: number) => Promise<F>
   readonly wait: (ms: number) => Promise<void>
   readonly now: () => number
@@ -423,7 +464,13 @@ export async function sampleKittyPlayback<F extends { readonly regionDigest?: st
     const started = io.now()
     const frame = await io.shoot(index)
     const completedAtMs = io.now()
-    return { frame, digest: frame.regionDigest, completedAtMs, captureMs: completedAtMs - started }
+    return {
+      frame,
+      digest: frame.regionDigest,
+      wholeDigest: frame.pixelsDigest,
+      completedAtMs,
+      captureMs: completedAtMs - started,
+    }
   }
   const first = await take(0)
   const samples: KittyPlaybackSample<F>[] = [first]
@@ -439,7 +486,9 @@ export async function sampleKittyPlayback<F extends { readonly regionDigest?: st
     last,
     playback: [first.digest, second?.digest],
     retry: second !== undefined && samples.length > 2 ? [second.digest, last.digest] : null,
+    playbackWhole: samples.map((sample) => sample.wholeDigest),
     elapsedMs: second ? second.completedAtMs - first.completedAtMs : 0,
+    totalElapsedMs: last.completedAtMs - first.completedAtMs,
   }
 }
 
@@ -565,37 +614,94 @@ export function decideKittyAnimation(evidence: KittyAnimationEvidence): KittyCap
       decidedBy: KITTY_FRAME_TWO_ONLY,
     }
   }
-  if (!evidence.refusal) {
-    // #34529 Piece 43 Step 3 (four conditions for a multiplexer such as Herdr that accepts a=f/a=a with OK
-    // while forwarding only frame 1): (1) still one-frame image qualified above, (2) playback + retry all
-    // stayed equal to frame 1, (3) selecting frame 2 by hand stayed equal to frame 1 (while frame 2's SGR
-    // reference is distinct from frame 1 and blank), (4) stored direct outer-terminal control run proves the
-    // outer terminal plays Kitty animation directly.
-    const outer = evidence.outerPlaysAnimation
-    const outerProved =
-      outer !== undefined && outer.terminalId.trim().length > 0 && outer.controlRunId.trim().length > 0
-    const retryOnFrameOne = evidence.retry[0] === evidence.still[0] && evidence.retry[1] === evidence.still[0]
-    const handSelectionOnFrameOne =
-      evidence.clientFrame[0] === evidence.clientFrame[1] && evidence.clientFrame[0] === evidence.still[0]
-    const secondColorDistinct =
-      evidence.secondReference !== evidence.reference && evidence.secondReference !== evidence.blank
-    if (outerProved && retryOnFrameOne && handSelectionOnFrameOne && secondColorDistinct) {
-      return {
-        outcome: "unsupported",
-        note: `${KITTY_FIRST_FRAME_ONLY_CRITERION} (outer ${outer.terminalId}${outer.version ? ` ${outer.version}` : ""} control run ${outer.controlRunId}; still ${evidence.still[0]}, playback ${pairNames(evidence.playback)}, retry ${pairNames(evidence.retry)}, hand selection ${pairNames(evidence.clientFrame)})`,
-        decidedBy: KITTY_FIRST_FRAME_ONLY,
-      }
-    }
+  // #34529 Piece 65 Commit 2: any change between two pictures (whole window during playback, or region/whole
+  // window on manual frame-2 selection) stays Open, never No — whether backed by a refusal or a control run.
+  const minPlaybackSpanMs = KITTY_MIN_FULL_TURNS * 2 * KITTY_GAP_MS
+  const wholeSamples = evidence.playbackWhole
+  if (
+    !wholeSamples ||
+    wholeSamples.length < KITTY_PLAYBACK_SAMPLES ||
+    wholeSamples.some((digest) => digest === undefined)
+  ) {
     return {
       outcome: "inconclusive",
-      note: "Kitty animation: the playback pair and delayed retry were equal, but no exact animation-command refusal was observed; unchanged pixels alone cannot establish Unsupported",
-      decidedBy: "a missing animation-command refusal",
+      note: "Kitty animation: missing whole-window digests across the playback samples; cannot prove the whole window stayed unchanged",
+      decidedBy: "missing whole-window playback digests",
+    }
+  }
+  if (wholeSamples.some((digest) => digest !== wholeSamples[0])) {
+    return {
+      outcome: "inconclusive",
+      note: "Kitty animation: the whole-window picture changed between playback samples; any change between two pictures stays open, never No",
+      decidedBy: "a whole-window change during playback",
+    }
+  }
+  if (evidence.playbackTotalElapsedMs === undefined || evidence.playbackTotalElapsedMs < minPlaybackSpanMs) {
+    return {
+      outcome: "inconclusive",
+      note: `Kitty animation: playback samples spanned ${String(evidence.playbackTotalElapsedMs ?? 0)} ms, under the ${String(minPlaybackSpanMs)} ms required for several full turns`,
+      decidedBy: "insufficient playback span",
+    }
+  }
+  const retryOnFrameOne = evidence.retry[0] === evidence.still[0] && evidence.retry[1] === evidence.still[0]
+  if (!retryOnFrameOne) {
+    return {
+      outcome: "inconclusive",
+      note: `Kitty animation: delayed retry did not hold the still image (retry ${pairNames(evidence.retry)}, still ${evidence.still[0]})`,
+      decidedBy: "retry diverged from the still image",
+    }
+  }
+  const handSelectionOnFrameOne =
+    evidence.clientFrame[0] === evidence.clientFrame[1] && evidence.clientFrame[0] === evidence.still[0]
+  const handWhole = evidence.clientFrameWhole
+  const handSelectionWholeEqual =
+    handWhole !== undefined &&
+    handWhole[0] !== undefined &&
+    handWhole[1] !== undefined &&
+    handWhole[0] === handWhole[1]
+  if (!handSelectionOnFrameOne || !handSelectionWholeEqual) {
+    return {
+      outcome: "inconclusive",
+      note: `Kitty animation: choosing frame 2 by hand changed the picture (region ${pairNames(evidence.clientFrame)}, whole ${handWhole ? pairNames(handWhole) : "missing"}); any change stays open, never No`,
+      decidedBy: "hand selection changed the picture",
+    }
+  }
+  const secondColorDistinct =
+    evidence.secondReference !== evidence.reference && evidence.secondReference !== evidence.blank
+  if (!secondColorDistinct) {
+    return {
+      outcome: "inconclusive",
+      note: `Kitty animation: the second frame's SGR reference (${evidence.secondReference}) is not distinct from frame 1 (${evidence.reference}) and blank (${evidence.blank})`,
+      decidedBy: "the second-frame reference control",
+    }
+  }
+  if (evidence.refusal) {
+    return {
+      outcome: "unsupported",
+      note: `Kitty animation: the playback image matches the verified one-frame image and every later sample was equal over the whole window (${pairNames(evidence.retry)}, whole ${wholeSamples[0]}); hand selection changed nothing, and the terminal refused the tested animation command: ${evidence.refusal}`,
+      decidedBy: "the animation-command refusal, with an equal retry and static image setup qualified",
+    }
+  }
+  // #34529 Piece 43 Step 3 (multiplexers such as Herdr) and Piece 65 Commit 2 (direct non-Kitty apps such as cmux):
+  // when all three in-run conditions hold (still image shows, playback over several full turns stays equal over the
+  // whole window, hand-selecting frame 2 changes nothing) AND a stored Kitty control run proves the same bytes play
+  // in Kitty, grade Unsupported naming that control run id.
+  const outer = evidence.outerPlaysAnimation
+  const outerProved =
+    outer !== undefined && outer.terminalId.trim().length > 0 && outer.controlRunId.trim().length > 0
+  if (outerProved) {
+    const criterion =
+      evidence.isMux === false ? KITTY_DIRECT_FIRST_FRAME_ONLY_CRITERION : KITTY_FIRST_FRAME_ONLY_CRITERION
+    return {
+      outcome: "unsupported",
+      note: `${criterion} (control ${outer.terminalId}${outer.version ? ` ${outer.version}` : ""} run ${outer.controlRunId}; still ${evidence.still[0]}, playback ${pairNames(evidence.playback)}, retry ${pairNames(evidence.retry)}, whole ${wholeSamples[0]}, hand selection ${pairNames(evidence.clientFrame)})`,
+      decidedBy: KITTY_FIRST_FRAME_ONLY,
     }
   }
   return {
-    outcome: "unsupported",
-    note: `Kitty animation: the playback image matches the verified one-frame image and every later sample was equal (${pairNames(evidence.retry)}); hand selection ${evidence.clientFrame[0] === evidence.clientFrame[1] ? "did not change" : "changed"} the rectangle, and the terminal refused the tested animation command: ${evidence.refusal}`,
-    decidedBy: "the animation-command refusal, with an equal retry and static image setup qualified",
+    outcome: "inconclusive",
+    note: "Kitty animation: the playback pair and delayed retry were equal over the whole window, but neither an animation-command refusal nor a stored Kitty control run was observed; unchanged pixels alone cannot establish Unsupported",
+    decidedBy: "a missing animation-command refusal",
   }
 }
 

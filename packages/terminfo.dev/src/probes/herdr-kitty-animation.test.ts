@@ -66,7 +66,16 @@ function baseEvidence() {
   return {
     playback: ["sha256:frame1", "sha256:frame1"] as const,
     retry: ["sha256:frame1", "sha256:frame1"] as const,
+    playbackWhole: [
+      "sha256:whole1",
+      "sha256:whole1",
+      "sha256:whole1",
+      "sha256:whole1",
+      "sha256:whole1",
+    ] as const,
+    playbackTotalElapsedMs: 1600,
     clientFrame: ["sha256:frame1", "sha256:frame1"] as const,
+    clientFrameWhole: ["sha256:whole1", "sha256:whole1"] as const,
     still: ["sha256:frame1", "sha256:frame1"] as const,
     blank: "sha256:blank",
     reference: "sha256:frame1",
@@ -75,6 +84,7 @@ function baseEvidence() {
     redraw: ["sha256:whole1", "sha256:whole2"] as const,
     playbackElapsedMs: 400,
     refusal: "",
+    isMux: true,
     outerPlaysAnimation: KITTY_CONTROL,
   }
 }

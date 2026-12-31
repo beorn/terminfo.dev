@@ -2803,7 +2803,7 @@ if [[ -n "$mux_kind" && -n "${TERMINFO_OUTER_IMAGE_CONTROL_RUN:-}" ]]; then
   outer_image_control_env=(--env "TERMINFO_OUTER_IMAGE_CONTROL_RECORD=/receipt/outer-image-control.json")
 fi
 outer_kitty_anim_control_env=()
-if [[ -n "$mux_kind" && -n "${TERMINFO_OUTER_KITTY_ANIMATION_CONTROL_RUN:-}" ]]; then
+if [[ ( -n "$mux_kind" || "$target_id" != kitty ) && -n "${TERMINFO_OUTER_KITTY_ANIMATION_CONTROL_RUN:-}" ]]; then
   extract_outer_kitty_animation_control_record "$TERMINFO_OUTER_KITTY_ANIMATION_CONTROL_RUN" "$prep/receipt/outer-kitty-animation-control.json"
   outer_kitty_anim_control_env=(--env "TERMINFO_OUTER_KITTY_ANIMATION_CONTROL_RECORD=/receipt/outer-kitty-animation-control.json")
 fi
