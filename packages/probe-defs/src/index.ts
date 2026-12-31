@@ -417,6 +417,11 @@ export {
   TRACED_COMMANDS,
 } from "./console-facts.ts"
 export {
+  TERMINAL_APP_NO_MARK_CARD,
+  TERMINAL_APP_PROMPT_MARK_FEATURES,
+  gradeTerminalAppPromptMark,
+} from "./terminal-app-prompt-marks.ts"
+export {
   OSC7577_2048_BYTE_64_ARGV_REPORT,
   OSC7577_CUT_SHORT_REPORT,
   OSC7577_MUX_SENTINEL_TOKEN,

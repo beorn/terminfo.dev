@@ -42,6 +42,7 @@ import {
   EDITOR_LOG_TRACED_PROBES,
   ITERM2_DEBUG_LOG_PROBES,
   CMUX_NOTIFICATION_PROBES,
+  TERMINAL_APP_PROMPT_MARK_FEATURES,
   TRACED_COMMANDS,
   collectorIds,
   resolveProbeIds,
@@ -2980,6 +2981,20 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                       log: (line) => process.stderr.write(`collector.input ${line}\n`),
                     })
                   : undefined
+              const macTerminalAppMark =
+                kind === "darwinHosted" &&
+                !muxSubject &&
+                measuredTerminal.name === "terminal-app" &&
+                capture !== undefined &&
+                input !== undefined &&
+                selectedIds.some((id) => TERMINAL_APP_PROMPT_MARK_FEATURES.has(id))
+                  ? {
+                      markKey: "super+u" as const,
+                      postMarkKey: async () => {
+                        await input.key("super+u")
+                      },
+                    }
+                  : undefined
               const macOsc0 =
                 kind === "darwinHosted" &&
                 isMacTitleAppId(measuredTerminal.name) &&
@@ -3097,6 +3112,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                 ...(input && { input }),
                 ...(macLinkClick && { macLinkClick }),
                 ...(macCmuxMarks && { macCmuxMarks }),
+                ...(macTerminalAppMark && { macTerminalAppMark }),
                 ...(macOsc0 && { macOsc0 }),
                 ...(macOsc1 && { macOsc1 }),
                 ...(viewportScroll && { viewportScroll }),

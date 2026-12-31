@@ -11,6 +11,7 @@ import {
   ALL_PROBES as PROBE_DEFS,
   ONE_WINDOW_TITLE,
   CMUX_NOTIFICATION_PROBES,
+  TERMINAL_APP_PROMPT_MARK_FEATURES,
   HOSTED_PAGE_ROUTES,
   resolveProbeIds,
   recordExecutedProbe,
@@ -865,6 +866,8 @@ async function runProbeBatchInRun(
     readParserTrace?: TermProbeSource["readParserTrace"]
     /** cmux's `notification.list` reading over the `cmuxOnly` control socket (#34529 Piece 38). */
     readCmuxNotifications?: TermProbeSource["readCmuxNotifications"]
+    /** Terminal.app 2.15 prompt-mark visual reader using `Command-U` (`super+u`) as positive control (#34529 Piece 45 point 2). */
+    macTerminalAppMark?: TermProbeSource["terminalAppPromptMark"]
     /**
      * 34753: the response that asked for this run is gone. Checked between rows and never allowed to
      * become a row's own collector-error, so a cancelled collection stops instead of finishing a batch
@@ -1524,6 +1527,15 @@ async function runProbeBatchInRun(
           appSemanticRead = true
           return cmuxNotifications()
         }
+      }
+      if (
+        options.macTerminalAppMark &&
+        options.subject?.kind === "term" &&
+        options.subject.id === "terminal-app" &&
+        options.subject.os === "macos" &&
+        TERMINAL_APP_PROMPT_MARK_FEATURES.has(probe.id)
+      ) {
+        probeSource.terminalAppPromptMark = options.macTerminalAppMark
       }
       const read = options.ownedTerminal?.getScrollback
       if (read) probeSource.getScrollback = () => withTTYOperation(read, out, verify)

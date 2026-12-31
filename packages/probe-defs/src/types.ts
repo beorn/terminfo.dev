@@ -2463,6 +2463,14 @@ export interface TermProbeSource {
    * other subject keeps the cursor arm, and the flag is the collector's statement about the frame, not a grade.
    */
   promptMarkBoundaryRendering?: true
+  /**
+   * #34529 Piece 45 point 2: Terminal.app 2.15 prompt-mark visual reader using whole-window captures and
+   * Terminal's delivered `Command-U` (`super+u`) mark key as opening and closing positive controls.
+   */
+  terminalAppPromptMark?: {
+    readonly markKey: "super+u"
+    readonly postMarkKey: () => Promise<void>
+  }
   /** The owned synchronized-output route can attempt the hold-and-release comparison with captured pixels. */
   syncOutputRenderedHold?: true
   /**
