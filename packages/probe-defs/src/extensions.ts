@@ -9590,11 +9590,18 @@ const extensionDefinitions: ProbeDefinition[] = [
           const playbackId = kittyImageNumber(ctx)
           ids.push(playbackId)
           const replies: Array<{ label: string; readback: TerminalQueryOutcome }> = []
+          const replyForId = kittyReplyFrame({ i: String(playbackId) })
+          // Match either a reply keyed with our playbackId OR a bare-key refusal (`ESC _ G ; <non-OK> ST`),
+          // so an unimplemented-action error that omits `i=` is still captured as an exact refusal.
+          const animationReplyPattern = new RegExp(`${replyForId.source}|\\x1b_G();(?!OK\\x1b\\\\)([^\\x1b]+)\\x1b\\\\`)
           const command = async (label: string, bytes: string) => {
-            const readback = await ctx.queryWithSentinelOutcome(bytes, kittyReplyFrame({ i: String(playbackId) }))
+            const readback = await ctx.queryWithSentinelOutcome(bytes, animationReplyPattern)
             replies.push({ label, readback })
           }
-          await command("base image", kittyFrameTransfer(playbackId, { ...size, rgb: colours.image }, { root: true }))
+          await command(
+            "base image",
+            kittyFrameTransfer(playbackId, { ...size, rgb: colours.image }, { root: true, quiet: false }),
+          )
           await command("second frame", kittyFrameTransfer(playbackId, { ...size, rgb: colours.second }))
           // The root frame carries no gap at transfer time; its gap is set by the control code.
           await command("root frame gap", kittyRootGap(playbackId))
@@ -9633,21 +9640,33 @@ const extensionDefinitions: ProbeDefinition[] = [
           )
           ctx.write(kittyDeleteImage(playbackId))
           const errors = replies.flatMap(({ label, readback }) => {
-            const message = readback.match?.[2]
+            const message = readback.match?.[2] ?? readback.match?.[4]
             return readback.reason === "reply" && message && message !== "OK" ? [{ label, message }] : []
           })
           const animationRefusal = errors
-            .filter(({ label }) => label === "second frame" || label === "root frame gap" || label === "start playback")
+            .filter(
+              ({ label }) =>
+                label === "second frame" ||
+                label === "root frame gap" ||
+                label === "start playback" ||
+                label === "stop playback" ||
+                label === "select frame 1" ||
+                label === "select frame 2",
+            )
             .map(({ label, message }) => `${label}: ${message}`)
             .join("; ")
+          const isMux = Boolean(ctx.mux || ctx.insideMultiplexer)
           const outerPlaysAnimation =
-            (ctx.mux || ctx.insideMultiplexer) && ctx.outerKittyAnimationControl
+            ctx.outerKittyAnimationControl && (isMux || ctx.backendName !== "kitty")
               ? ctx.outerKittyAnimationControl
               : undefined
           const captureDecision = decideKittyAnimation({
             playback: playbackRead.playback,
             retry,
+            playbackWhole: playbackRead.playbackWhole,
+            playbackTotalElapsedMs: playbackRead.totalElapsedMs,
             clientFrame: [clientFirst.regionDigest, clientSecond.regionDigest],
+            clientFrameWhole: [clientFirst.pixelsDigest, clientSecond.pixelsDigest],
             still: [stillFirst.regionDigest, stillSecond.regionDigest],
             blank: blank.regionDigest,
             reference: reference.regionDigest,
@@ -9656,13 +9675,14 @@ const extensionDefinitions: ProbeDefinition[] = [
             redraw: [redrawFirst.pixelsDigest, redrawSecond.pixelsDigest],
             playbackElapsedMs,
             refusal: animationRefusal,
+            isMux,
             ...(outerPlaysAnimation ? { outerPlaysAnimation } : {}),
           })
           const replyNotes = replies
-            .map(
-              ({ label, readback }) =>
-                `${label}: ${readback.match?.[2] ?? readback.reason} (${readback.reason}), raw ${JSON.stringify(readback.raw)}`,
-            )
+            .map(({ label, readback }) => {
+              const message = readback.match?.[2] ?? readback.match?.[4]
+              return `${label}: ${message ?? readback.reason} (${readback.reason}), raw ${JSON.stringify(readback.raw)}`
+            })
             .join("; ")
           const note = `${captureDecision.note}; observed replies: ${replyNotes}`
           // A refusal decides from the terminal's reply; pixel-only negatives decide from screenshots.
@@ -9678,8 +9698,10 @@ const extensionDefinitions: ProbeDefinition[] = [
             gapMs: KITTY_GAP_MS,
             loop: KITTY_LOOP_FOREVER,
             playbackElapsedMs,
-            playbackSamples: playbackRead.samples.map(({ digest, completedAtMs, captureMs }) => ({
+            playbackTotalElapsedMs: playbackRead.totalElapsedMs,
+            playbackSamples: playbackRead.samples.map(({ digest, wholeDigest, completedAtMs, captureMs }) => ({
               digest,
+              wholeDigest,
               completedAtMs,
               captureMs,
             })),
@@ -9694,7 +9716,9 @@ const extensionDefinitions: ProbeDefinition[] = [
               still: [stillFirst.regionDigest, stillSecond.regionDigest],
               playback: playbackRead.playback,
               retry,
+              playbackWhole: playbackRead.playbackWhole,
               clientFrame: [clientFirst.regionDigest, clientSecond.regionDigest],
+              clientFrameWhole: [clientFirst.pixelsDigest, clientSecond.pixelsDigest],
             },
             frames: frames.map((frame) => ({ role: frame.role, ref: frame.ref, label: frame.label })),
           })

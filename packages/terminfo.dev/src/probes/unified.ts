@@ -863,8 +863,10 @@ export function readOuterImageControlRecord(recordPath: string): OuterImageContr
 }
 
 /**
- * Read the extracted outer-terminal Kitty animation control record written by `scripts/linux-container-run.sh`
- * from a single stored control run file (#34529 Piece 43 Step 3). Never falls back to target env vars.
+ * Read a verified direct-terminal Kitty animation control record (#34529 Piece 43 Step 3 & Piece 65 Commit 2):
+ * accepts either the extracted control record written by `scripts/linux-container-run.sh` (`{ terminalId,
+ * controlRunId, version }`) OR a full stored direct Kitty control `run.json` (`TERMINFO_OUTER_KITTY_ANIMATION_CONTROL_RUN`).
+ * Never falls back to target env vars or guesses missing fields.
  */
 export function readOuterKittyAnimationControlRecord(recordPath: string): OuterKittyAnimationControl | undefined {
   let parsed: unknown
@@ -876,14 +878,40 @@ export function readOuterKittyAnimationControlRecord(recordPath: string): OuterK
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return undefined
   const record = parsed as Record<string, unknown>
   if ("missing" in record) return undefined
-  if (typeof record.terminalId !== "string" || record.terminalId.trim().length === 0) return undefined
-  if (typeof record.controlRunId !== "string" || record.controlRunId.trim().length === 0) return undefined
-  if (typeof record.version !== "string" || record.version.trim().length === 0) return undefined
-  return {
-    terminalId: record.terminalId.trim(),
-    controlRunId: record.controlRunId.trim(),
-    version: record.version.trim(),
+  if (
+    typeof record.terminalId === "string" &&
+    record.terminalId.trim().length > 0 &&
+    typeof record.controlRunId === "string" &&
+    record.controlRunId.trim().length > 0 &&
+    typeof record.version === "string" &&
+    record.version.trim().length > 0
+  ) {
+    return {
+      terminalId: record.terminalId.trim(),
+      controlRunId: record.controlRunId.trim(),
+      version: record.version.trim(),
+    }
   }
+  const runId = typeof record.runId === "string" ? record.runId.trim() : ""
+  const subject =
+    record.subject && typeof record.subject === "object" && !Array.isArray(record.subject)
+      ? (record.subject as Record<string, unknown>)
+      : undefined
+  const results = Array.isArray(record.results) ? record.results : undefined
+  if (!runId || !subject || !results) return undefined
+  if (subject.kind !== "term" || subject.mux != null || subject.outerTerminal != null) return undefined
+  const terminalId = typeof subject.id === "string" ? subject.id.trim() : ""
+  const version = typeof subject.version === "string" ? subject.version.trim() : ""
+  if (!terminalId || !version) return undefined
+  const animationSupported = results.some(
+    (entry) =>
+      entry &&
+      typeof entry === "object" &&
+      (entry as Record<string, unknown>).featureId === "extensions.kitty-graphics.animation" &&
+      (entry as Record<string, unknown>).status === "supported",
+  )
+  if (!animationSupported) return undefined
+  return { terminalId, controlRunId: runId, version }
 }
 
 function parseXtermTraceCommandVerdict(raw: unknown): XtermTraceCommandVerdict | undefined {
@@ -1940,22 +1968,32 @@ async function runProbeBatchInRun(
           return parserTrace(commands)
         }
       }
-      if (options.subject?.kind === "mux" && probe.id === "extensions.kitty-graphics.animation") {
+      if (probe.id === "extensions.kitty-graphics.animation") {
         const recordPath =
           options.outerKittyAnimationControlRecordPath?.trim() ||
-          process.env.TERMINFO_OUTER_KITTY_ANIMATION_CONTROL_RECORD?.trim()
+          process.env.TERMINFO_OUTER_KITTY_ANIMATION_CONTROL_RECORD?.trim() ||
+          process.env.TERMINFO_OUTER_KITTY_ANIMATION_CONTROL_RUN?.trim()
         const candidate =
           options.outerKittyAnimationControl ??
           (recordPath ? readOuterKittyAnimationControlRecord(recordPath) : undefined)
-        const currentOuterVersion = options.outerVersion ?? process.env.TERMINFO_TARGET_VERSION
-        if (
-          candidate &&
-          options.subject.outerTerminal &&
-          candidate.terminalId === options.subject.outerTerminal &&
-          currentOuterVersion &&
-          candidate.version === currentOuterVersion
-        ) {
-          probeSource.outerKittyAnimationControl = candidate
+        if (options.subject?.kind === "mux") {
+          const currentOuterVersion = options.outerVersion ?? process.env.TERMINFO_TARGET_VERSION
+          if (
+            candidate &&
+            options.subject.outerTerminal &&
+            candidate.terminalId === options.subject.outerTerminal &&
+            currentOuterVersion &&
+            candidate.version === currentOuterVersion
+          ) {
+            probeSource.outerKittyAnimationControl = candidate
+          }
+        } else if (options.subject?.kind === "term" && options.subject.id !== "kitty") {
+          // #34529 Piece 65 Commit 2: direct non-Kitty apps (such as cmux) may use a verified stored
+          // direct Kitty control run proving the same animation bytes play in Kitty. A direct Kitty run
+          // never uses a stored Kitty run against itself.
+          if (candidate && candidate.terminalId === "kitty" && candidate.controlRunId && candidate.version) {
+            probeSource.outerKittyAnimationControl = candidate
+          }
         }
       }
       if (
