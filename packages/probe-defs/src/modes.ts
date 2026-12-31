@@ -353,6 +353,10 @@ async function primaryRestoreCapture(
   )
   if (!lastObservation) return { ...last, response }
   const allFrames = parts.flatMap((part) => part.observation?.frames ?? [])
+  const withAllFrames = (obs: typeof lastObservation) =>
+    obs.assertionType === "screenshot" || obs.assertionType === "buffer_state"
+      ? { ...obs, frames: allFrames }
+      : obs
   if (retentionEmpties && lastObservation.outcome === "unsupported") {
     // Mode 47 emptied the second screen too, so leftover text on re-entry stays Open, never Unsupported.
     const note =
@@ -364,11 +368,10 @@ async function primaryRestoreCapture(
       assertions: [],
       response,
       observation: {
-        ...lastObservation,
+        ...withAllFrames(lastObservation),
         outcome: "inconclusive",
         reason: "insufficient-evidence",
         note,
-        ...(keepsFramesOnObservation ? { frames: allFrames } : {}),
       },
     }
   }
@@ -406,11 +409,10 @@ async function primaryRestoreCapture(
     tests,
     assertions: scoredParts.flatMap((part) => part.assertions ?? []),
     response,
-    observation: {
-      ...lastObservation,
-      ...(retentionNote !== undefined ? { note: retentionNote } : {}),
-      ...(keepsFramesOnObservation ? { frames: allFrames } : {}),
-    },
+    observation:
+      retentionNote !== undefined
+        ? { ...withAllFrames(lastObservation), note: retentionNote }
+        : withAllFrames(lastObservation),
   }
 }
 
