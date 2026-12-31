@@ -1271,14 +1271,14 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
       }
       const captureRawFrame = async (featureId: string, label: string, deadline: number, noOtherWindow?: true) => {
         const raw = await captureRawRecorded(featureId, label, deadline, "control", noOtherWindow)
-        return {
-          ...raw.decoded,
+        // The frame itself, not a copy: a reading compares frames by identity.
+        return Object.assign(raw.decoded, {
           retained: {
             ref: raw.result.frame.ref,
             ...(raw.result.frame.sourceRef !== undefined && { sourceRef: raw.result.frame.sourceRef }),
             capturedAt: raw.result.frame.capturedAt,
           },
-        }
+        })
       }
       captureChromeFrame = async (featureId, phase) => {
         if (calibrationError) throw calibrationError
