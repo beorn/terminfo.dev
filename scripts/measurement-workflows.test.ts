@@ -2684,8 +2684,8 @@ test("Accessibility grant for the four open-started apps is written before the l
   // exact key that was written: a row under another client_type or indirect object cannot be mistaken for it.
   expect(grant.run).toContain("'kTCCServiceAccessibility','$bundle_id',0,2,4,1,X'$csreq_hex'")
   expect(grant.run).toContain("client_type=0 AND indirect_object_identifier='UNUSED';")
-  expect(grant.run).toContain('grant_a11y sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db"')
-  expect(grant.run).toContain('grant_a11y sqlite3 "$HOME/Library/Application Support/com.apple.TCC/TCC.db"')
+  expect(grant.run).toContain('grant_a11y sudo sqlite3 -cmd ".timeout 10000" "/Library/Application Support/com.apple.TCC/TCC.db"')
+  expect(grant.run).toContain('grant_a11y sqlite3 -cmd ".timeout 10000" "$HOME/Library/Application Support/com.apple.TCC/TCC.db"')
   // The same two variables gate it as gate the collector's own write, and they are read before anything is written.
   expect(grant.run).toContain('case "${RUNNER_ENVIRONMENT:-}:${GITHUB_ACTIONS:-}" in')
   expect(grant.run).toContain("github-hosted:true)")
@@ -2716,7 +2716,7 @@ test("a non-hosted run of the four open-started apps stops before writing the Ac
     fixture("csreq", `cat > /dev/null; printf 'csreq' > "$3"`)
     fixture("xxd", `od -An -tx1 "$2" | tr -d ' '`)
     fixture("sudo", `exec "$@"`)
-    fixture("sqlite3", `case "$2" in SELECT*) echo 2 ;; esac`)
+    fixture("sqlite3", `case "$4" in SELECT*) echo 2 ;; esac`)
     fixture("defaults", "")
     const run = spawnSync(
       "/bin/bash",
@@ -2767,7 +2767,7 @@ test.each(["granted", "unreadable", "other-app"] as const)(
       fixture("csreq", `cat > /dev/null; printf 'csreq' > "$3"`)
       fixture("xxd", `od -An -tx1 "$2" | tr -d ' '`)
       fixture("sudo", `exec "$@"`)
-      fixture("sqlite3", `case "$2" in SELECT*) ${scenario === "unreadable" ? "true" : "echo 2"} ;; esac`)
+      fixture("sqlite3", `case "$4" in SELECT*) ${scenario === "unreadable" ? "true" : "echo 2"} ;; esac`)
       fixture("defaults", "")
       const appId = scenario === "other-app" ? "iterm2" : "terminal-app"
       const run = spawnSync(
@@ -2800,13 +2800,13 @@ test.each(["granted", "unreadable", "other-app"] as const)(
       const system = "/Library/Application Support/com.apple.TCC/TCC.db"
       const user = `${directory}/Library/Application Support/com.apple.TCC/TCC.db`
       expect(calls).toContain(
-        `sudo sqlite3 ${system} INSERT OR REPLACE INTO access VALUES('kTCCServiceScreenCapture','com.example.term',0,2,4,1,X'${Buffer.from("csreq").toString("hex")}'`,
+        `sudo sqlite3 -cmd .timeout 10000 ${system} INSERT OR REPLACE INTO access VALUES('kTCCServiceScreenCapture','com.example.term',0,2,4,1,X'${Buffer.from("csreq").toString("hex")}'`,
       )
       if (scenario === "unreadable") {
         expect(run.stderr).toContain(`Screen Recording grant for com.example.term did not read back from ${system}`)
-        expect(calls).not.toContain(`sqlite3 ${user}`)
+        expect(calls).not.toContain(`sqlite3 -cmd .timeout 10000 ${user}`)
       } else {
-        expect(calls).toContain(`sqlite3 ${user} INSERT OR REPLACE`)
+        expect(calls).toContain(`sqlite3 -cmd .timeout 10000 ${user} INSERT OR REPLACE`)
         expect(calls).toContain("defaults write")
         expect(calls).toContain("/Applications/Term.app/Contents/MacOS/Term -date")
         // The access table takes 17 values. A row with 16 is refused by sqlite and set -e kills the
@@ -2864,7 +2864,7 @@ test.each([
       fixture("csreq", `cat > /dev/null; printf 'csreq' > "$3"`)
       fixture("xxd", `od -An -tx1 "$2" | tr -d ' '`)
       fixture("sudo", `exec "$@"`)
-      fixture("sqlite3", `case "$2" in SELECT*) ${readsBack ? "echo 2" : "true"} ;; esac`)
+      fixture("sqlite3", `case "$4" in SELECT*) ${readsBack ? "echo 2" : "true"} ;; esac`)
       const run = spawnSync(
         "/bin/bash",
         ["-c", grant.run.replaceAll("/usr/libexec/PlistBuddy", join(bin, "PlistBuddy"))],
@@ -2889,7 +2889,7 @@ test.each([
       const system = "/Library/Application Support/com.apple.TCC/TCC.db"
       const user = `${directory}/Library/Application Support/com.apple.TCC/TCC.db`
       const events = `'kTCCServiceAppleEvents','/opt/hca/hosted-compute-agent',1,2,4,1,NULL,NULL,0,'${bundleId}',X'${Buffer.from("csreq").toString("hex")}'`
-      expect(calls).toContain(`sudo sqlite3 ${system} INSERT OR REPLACE INTO access VALUES(${events}`)
+      expect(calls).toContain(`sudo sqlite3 -cmd .timeout 10000 ${system} INSERT OR REPLACE INTO access VALUES(${events}`)
       const inserts = [...calls.matchAll(/INSERT OR REPLACE INTO access VALUES\(([^)]*)\)/gu)].map(
         (match) => (match[1] ?? "").split(",").length,
       )
@@ -2897,13 +2897,13 @@ test.each([
       expect(calls).not.toContain("kTCCServiceScreenCapture")
       if (readsBack) {
         expect(run.status, run.stderr).toBe(0)
-        expect(calls).toContain(`sqlite3 ${user} INSERT OR REPLACE INTO access VALUES(${events}`)
+        expect(calls).toContain(`sqlite3 -cmd .timeout 10000 ${user} INSERT OR REPLACE INTO access VALUES(${events}`)
       } else {
         expect(run.status).toBe(1)
         expect(run.stderr).toContain(
           `Automation grant for /opt/hca/hosted-compute-agent to ${bundleId} did not read back from ${system}`,
         )
-        expect(calls).not.toContain(`sqlite3 ${user}`)
+        expect(calls).not.toContain(`sqlite3 -cmd .timeout 10000 ${user}`)
       }
     } finally {
       rmSync(directory, { recursive: true, force: true })
@@ -3442,7 +3442,7 @@ test("the hosted Mac job writes the app's Accessibility row before the app start
   expect(install?.run, "the install step writes the app's Accessibility row").toContain(
     "a11y_row=\"'kTCCServiceAccessibility','$bundle_id',0,2,4,1,X'$csreq_hex'",
   )
-  expect(install?.run).toContain('grant_a11y sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db"')
+  expect(install?.run).toContain('grant_a11y sudo sqlite3 -cmd ".timeout 10000" "/Library/Application Support/com.apple.TCC/TCC.db"')
   expect(install?.run).toContain("did not read back from")
   // The order is the evidence: the row is written before the launch step, not after it (run 51663893989).
   const order = steps.map((step) => step.name ?? "")

@@ -345,6 +345,7 @@ jobs:
           csreq_hex="$(xxd -p "$RUNNER_TEMP/screen-capture.csreq" | tr -d '\n')"
           now="$(date +%s)"
           row="'kTCCServiceScreenCapture','$bundle_id',0,2,4,1,X'$csreq_hex',NULL,0,'UNUSED',NULL,0,$now,NULL,NULL,'UNUSED',$now"
+          # macOS writes these files too: without a waiting time one such moment ends the run ("database is locked").
           grant() {
             local db="${*: -1}"
             "$@" "INSERT OR REPLACE INTO access VALUES($row);"
@@ -352,8 +353,8 @@ jobs:
             test "$granted" = 2 || { echo "Screen Recording grant for $bundle_id did not read back from $db (got '$granted')" >&2; exit 1; }
             printf 'Screen Recording granted to %s in %s\n' "$bundle_id" "$db"
           }
-          grant sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db"
-          grant sqlite3 "$HOME/Library/Application Support/com.apple.TCC/TCC.db"
+          grant sudo sqlite3 -cmd ".timeout 10000" "/Library/Application Support/com.apple.TCC/TCC.db"
+          grant sqlite3 -cmd ".timeout 10000" "$HOME/Library/Application Support/com.apple.TCC/TCC.db"
           approvals="$HOME/Library/Group Containers/group.com.apple.replayd/ScreenCaptureApprovals.plist"
           mkdir -p "$(dirname "$approvals")"
           defaults write "$approvals" "$executable" -date "3024-01-01 00:00:00 +0000"
@@ -379,9 +380,9 @@ jobs:
                 test "$granted" = 2 || { echo "Accessibility grant for $bundle_id did not read back from $db (got '$granted')" >&2; exit 1; }
                 printf 'Accessibility granted to %s in %s\n' "$bundle_id" "$db"
               }
-              grant_a11y sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db"
-              grant_a11y sqlite3 "$HOME/Library/Application Support/com.apple.TCC/TCC.db"
-              printf 'Accessibility rows for %s: %s\n' "$bundle_id" "$(sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "SELECT client_type||'/'||coalesce(indirect_object_identifier,'-')||'/'||auth_value FROM access WHERE service='kTCCServiceAccessibility' AND client='$bundle_id';" | tr '\n' ' ')"
+              grant_a11y sudo sqlite3 -cmd ".timeout 10000" "/Library/Application Support/com.apple.TCC/TCC.db"
+              grant_a11y sqlite3 -cmd ".timeout 10000" "$HOME/Library/Application Support/com.apple.TCC/TCC.db"
+              printf 'Accessibility rows for %s: %s\n' "$bundle_id" "$(sudo sqlite3 -cmd ".timeout 10000" "/Library/Application Support/com.apple.TCC/TCC.db" "SELECT client_type||'/'||coalesce(indirect_object_identifier,'-')||'/'||auth_value FROM access WHERE service='kTCCServiceAccessibility' AND client='$bundle_id';" | tr '\n' ' ')"
               ;;
           esac
 
@@ -416,8 +417,8 @@ jobs:
             test "$granted" = 2 || { echo "Automation grant for /opt/hca/hosted-compute-agent to $bundle_id did not read back from $db (got '$granted')" >&2; exit 1; }
             printf 'Automation granted to /opt/hca/hosted-compute-agent for %s in %s\n' "$bundle_id" "$db"
           }
-          grant_events sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db"
-          grant_events sqlite3 "$HOME/Library/Application Support/com.apple.TCC/TCC.db"
+          grant_events sudo sqlite3 -cmd ".timeout 10000" "/Library/Application Support/com.apple.TCC/TCC.db"
+          grant_events sqlite3 -cmd ".timeout 10000" "$HOME/Library/Application Support/com.apple.TCC/TCC.db"
 
       - name: Launch, emit the receipt, and collect as the last mutating step
         id: collect
