@@ -2953,13 +2953,13 @@ export async function readITermPromptMarks(input: {
         if (typeof control === "string") return blind(control)
         controls.push(control.projection)
       }
-      detail.column = "not observable: iTerm2 prompt marks are line marks (prompt_range x is always 0)"
+      detail.column = "iTerm2 marks whole lines; the column wasn't tested."
       detail.controls = controls
-      // An A control that registers no mark leaves the reader blind here: unavailable, never unsupported.
-      if (!controls.every((control) => control.mark === "new")) {
+      // An A control that registers no mark at its own line leaves the reader blind here: unavailable, never unsupported.
+      if (!controls.every((control, index) => control.mark === "new" && control.line === cells[index]![0])) {
         return {
           status: "unavailable",
-          reason: `iTerm2 did not register a new prompt mark for both OSC 133 A controls (${JSON.stringify(controls)}); P cannot be graded here`,
+          reason: `iTerm2 did not register a new prompt mark on each target line for both OSC 133 A controls (${JSON.stringify(controls)}); P cannot be graded here`,
           detail,
         }
       }
@@ -2988,17 +2988,11 @@ export async function readITermPromptMarks(input: {
         preserved = kept && JSON.stringify(added) === JSON.stringify(targetIds) ? "unchanged" : "changed"
         detail.history = { before: before.size, after: after.size, added: added.length, preserved }
       }
-      // Supported needs a new mark at each exact target cell. A line mark matching its A control's line cannot
-      // show the column, so any P movement stays a TODO (@cto osc133p-r2 clarification); only a P that added
-      // nothing is graded.
-      if (targets.some((target) => target.mark !== "same")) {
-        return {
-          status: "unavailable",
-          reason: `iTerm2 OSC 133 P targets read ${JSON.stringify(targets)} (history ${preserved}); a line mark cannot show the target column Supported needs`,
-          detail,
-        }
-      }
+      // #34529 Piece 46 Step 1 (@cpo/term Dec 31 07:59 ruling): iTerm2 marks whole lines, so a new prompt mark
+      // standing on the command's line at two different lines with 133;Z setting none and history unchanged decides
+      // Supported with "iTerm2 marks whole lines; the column wasn't tested." Unsupported stays strictly unchanged.
       const unmoved = { marks: cells.map(() => start), history: "unchanged" }
+      const expectedMarks = cells.map(([line]) => ({ mark: "new", line }))
       return {
         status: "measured",
         reader: "state",
@@ -3006,17 +3000,18 @@ export async function readITermPromptMarks(input: {
         unknown: { before: JSON.stringify(start), after: JSON.stringify(unknown.projection) },
         handled: {
           before: JSON.stringify(cells.map(() => start)),
-          after: JSON.stringify(controls.map(({ mark }) => ({ mark }))),
-          expected: JSON.stringify(cells.map(() => ({ mark: "new" }))),
+          after: JSON.stringify(controls.map(({ mark, line }) => ({ mark, line }))),
+          expected: JSON.stringify(expectedMarks),
         },
         target: {
           before: JSON.stringify(unmoved),
           after: JSON.stringify({ marks: targets, history: preserved }),
           expected: JSON.stringify({
-            marks: controls.map(({ line }) => ({ mark: "new", line })),
+            marks: expectedMarks,
             history: "unchanged",
           }),
         },
+        note: "iTerm2 marks whole lines; the column wasn't tested.",
         detail,
       }
     }
@@ -3731,12 +3726,12 @@ async function readNativeEditorState(input: {
       let unknown: { before: string; after: string }
       let handled: { before: string; after: string; expected: string }
       let target: { before: string; after: string; expected: string }
-      // A qualified positive on an A, B or P row: the API shows no position or history (@cto 34861 ruling 2).
-      let positive = false
+      let note: string | undefined
       if (row.mark === "a" || row.mark === "p") {
+        // #34529 Piece 46 Step 1 (@cpo/term Dec 31 07:59 ruling): state counts.
         // VS Code reads Medium only with a prompt start, a command start past column 0 and a one-line command
-        // (commandDetectionCapability.ts:93-123), so A moves the start event's confidence from Low to Medium.
-        // Two fresh positives bracket the target and the omission runs last; it is the separate Low negative.
+        // (commandDetectionCapability.ts:93-123), so A/P moves the start event's confidence from Low to Medium.
+        // Both omission and a made-up selector (9999) must stay Low in the same run, and the twin selector must work.
         const promptTrial = async (phase: string, mark: string | undefined) => {
           const marks = { b: `${row.control};B`, c: `${row.control};C`, d: `${row.control};D;0` }
           const result = await prompted(phase, mark === undefined ? marks : { a: mark, ...marks })
@@ -3747,16 +3742,16 @@ async function readNativeEditorState(input: {
         const result = await promptTrial("target", row.mark === "a" ? `${row.selector};A` : "133;P")
         const after = await promptTrial("handled-after", late)
         const omitted = await promptTrial("omitted", undefined)
-        // `unknown` carries the omission control here: without A the start must read Low.
-        unknown = { before: "low", after: omitted }
+        const madeUp = await promptTrial("unknown-selector", row.mark === "a" ? "9999;A" : "9999;P")
+        unknown = { before: "low|low", after: `${omitted}|${madeUp}` }
         handled = { before: "low|low", after: `${before}|${after}`, expected: "medium|medium" }
-        // No reading equals this expected state, so the grader can only return Unsupported (Low) or PROBE TODO.
-        target = { before: "low", after: result, expected: "medium-at-known-positions" }
-        positive = result === "medium"
+        target = { before: "low", after: result, expected: "medium" }
+        note = "The column wasn't tested."
       } else if (row.mark === "b") {
-        // With no command start VS Code fires no execution event at all (UnixPtyHeuristics.handleCommandExecuted,
-        // commandDetectionCapability.ts:574-589), so B decides whether one execution starts. Each window is read
-        // to its full deadline, so an empty trial is a complete observation, never an invented end.
+        // #34529 Piece 46 Step 1 (@cpo/term Dec 31 07:59 ruling): state counts.
+        // With no command start (or a made-up selector 9999;B) VS Code fires no execution event at all
+        // (UnixPtyHeuristics.handleCommandExecuted, commandDetectionCapability.ts:574-589), so B decides whether
+        // one execution starts while the twin selector works.
         const commandTrial = async (phase: string, mark: string | undefined) => {
           const marks = { a: `${row.control};A`, c: `${row.control};C`, d: `${row.control};D;0` }
           const result = await prompted(phase, mark === undefined ? marks : { ...marks, b: mark }, { complete: true })
@@ -3766,10 +3761,11 @@ async function readNativeEditorState(input: {
         const result = await commandTrial("target", `${row.selector};B`)
         const after = await commandTrial("handled-after", `${row.control};B`)
         const omitted = await commandTrial("omitted", undefined)
-        unknown = { before: "none", after: omitted }
+        const madeUp = await commandTrial("unknown-selector", "9999;B")
+        unknown = { before: "none|none", after: `${omitted}|${madeUp}` }
         handled = { before: "none|none", after: `${before}|${after}`, expected: "start|start" }
-        target = { before: "none", after: result, expected: "start-at-known-positions" }
-        positive = result === "start"
+        target = { before: "none", after: result, expected: "start" }
+        note = "The column wasn't tested."
       } else if (row.mark === "semantic") {
         // Prompt start (Medium against the no-A Low control), output start (a start in the C-stage window and
         // none before) and command end at both exit codes. Without C, and with an unknown letter in its place,
@@ -3866,17 +3862,15 @@ async function readNativeEditorState(input: {
       }
       detail.captures.push({ phase: "target", observation: await input.editor.capture(input.featureId, "target") })
       executionCaptured = true
-      const qualified =
-        unknown.before === unknown.after && handled.before !== handled.expected && handled.after === handled.expected
-      if (positive && qualified) {
-        detail.executionStates = { unknown, handled, target }
-        availability.reason =
-          row.mark === "b"
-            ? "Native editor started one execution after the target B with qualified controls; the execution API shows neither the mark's exact position nor earlier history, so the positive branch stays PROBE TODO"
-            : "Native editor read Medium command-line confidence after the target with qualified controls; the execution API shows neither exact prompt positions nor earlier history, so the positive branch stays PROBE TODO"
-        executionReading = { status: "unavailable", reason: availability.reason, detail }
-      } else {
-        executionReading = { status: "measured", reader: "state", runId: input.runId, unknown, handled, target, detail }
+      executionReading = {
+        status: "measured",
+        reader: "state",
+        runId: input.runId,
+        unknown,
+        handled,
+        target,
+        ...(note !== undefined && { note }),
+        detail,
       }
     } catch (error) {
       executionReading = {
