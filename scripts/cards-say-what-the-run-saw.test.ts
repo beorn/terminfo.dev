@@ -9,6 +9,8 @@ import { buildCardModel, muxForwardingNamesItsFailure, testedMethodOf } from "..
 import { evidenceFacts, evidenceSentences, type StoredEvidence } from "../docs/data/evidence-messages.ts"
 import { proveRedCard } from "../docs/.vitepress/theme/card-proof.ts"
 import { appSuppliesNote } from "../docs/data/app-supplies.ts"
+import { currentTrace } from "../docs/data/run-trace.ts"
+import { runTraceFacts } from "@terminfo/run-parser"
 
 interface Stored {
   readonly status: "supported" | "unsupported"
@@ -127,6 +129,69 @@ describe("a row decided by the Windows console's own report (#34529)", () => {
     expect(() => sentences(report([{ body: "133;A", bel: "FAIL" }]))).toThrow("doesn't prove")
     expect(() => sentences(report(fail, { unknown: answer("7779;x", "OK") }))).toThrow("doesn't prove")
     expect(() => sentences(report(fail, { known: { ...answer("2;t", "OK"), effect: false } }))).toThrow("doesn't prove")
+  })
+})
+
+describe("the reply a card shows, from an app's stored calls (#34529)", () => {
+  type Reply = readonly [sequence: string, match: readonly (string | null)[] | null]
+  function shown(featureId: string, assertionType: string, replies: readonly Reply[], observed: object) {
+    const queries = replies.map(([sequence, match]) => ({
+      sequence,
+      reason: match ? "reply" : "sentinel",
+      raw: match?.[0] ?? "\x1b[?1;2c",
+      match,
+      ...(!match && { sentinel: { atMs: 1, graceMs: 250 } }),
+    }))
+    const raw = {
+      schemaVersion: 4,
+      runId: "0".repeat(32),
+      sha256: "0".repeat(64),
+      subject: { kind: "term", id: "terminal-app", os: "macos" },
+      identity: { subject: { kind: "term", id: "terminal-app", os: "macos" } },
+      results: [
+        {
+          featureId,
+          status: "supported",
+          assertionType,
+          attempt: { scope: "probe" },
+          rawReplyRef: featureId,
+          tests: [{ id: "criterion", status: "supported", assertionRefs: [0], rawReplyRef: featureId }],
+        },
+      ],
+      assertions: [
+        {
+          featureId,
+          assertionType,
+          kind: "positive",
+          expected: "",
+          observed: JSON.stringify(observed),
+          rawReplyRef: featureId,
+        },
+      ],
+      rawReplies: { [featureId]: JSON.stringify({ writes: [], queries }) },
+    }
+    const trace = currentTrace({ ...raw, readRaw: () => runTraceFacts(raw as never) } as never)
+    return trace!.document.featureResults[featureId]!
+  }
+
+  it("shows the key that came after the soft reset, not the one from before it", () => {
+    const keys = ["\x1b[Aa", "\x1bOAa", "\x1b[Aa"].map((key): Reply => ["", [key]])
+    const observed = { before: null, control: "\x1b[Aa", enabled: "\x1bOAa", after: "\x1b[Aa" }
+    expect(shown("reset.soft", "input_bytes", keys, observed).decidingReply).toBe("\x1b[Aa")
+  })
+
+  it("reads a reply in which an optional part didn't occur", () => {
+    const reply = "\x1b]7501;?\x1b\\"
+    const cell = shown(
+      "extensions.osc7501-query",
+      "query_reply",
+      [
+        ["\x1b]7501;?\x1b\\\x1b[c", [reply, null]],
+        ["\x1b]7999;?\x1b\\\x1b[c", null],
+      ],
+      {},
+    )
+    expect(cell.evidence?.[0]).toContain("all five states; all three kinds")
   })
 })
 

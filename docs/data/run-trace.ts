@@ -243,7 +243,10 @@ function exchange(value: unknown, where: string): StoredExchange | undefined {
   const stored = value as Record<string, unknown>
   if (stored.writes === undefined && stored.queries === undefined && stored.events === undefined) return undefined
   const match = (raw: unknown, at: string): { match?: string[] | null } =>
-    raw === undefined ? {} : { match: raw === null ? null : strings(raw, at) }
+    raw === undefined
+      ? {}
+      : // A part of the pattern that didn't occur in the reply is stored as null.
+        { match: raw === null ? null : strings(Array.isArray(raw) ? raw.map((part) => part ?? "") : raw, at) }
   const item = (raw: unknown, at: string): Record<string, unknown> => {
     if (raw === null || typeof raw !== "object" || Array.isArray(raw)) throw new Error(`${at}: expected an object`)
     return raw as Record<string, unknown>
@@ -356,6 +359,8 @@ const DECISIVE_READ_FIELD: Readonly<Record<string, string>> = {
   "extensions.osc30101-color-stack-pop": "restored",
   "modes.application-cursor": "set",
   "modes.auto-wrap": "set",
+  // The key was read before the mode, with it on, and after the reset; the last one decides.
+  "reset.soft": "after",
 }
 
 function decidingReply(
