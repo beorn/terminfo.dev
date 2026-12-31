@@ -276,8 +276,9 @@ const TITLE_LOOKS = 3
  * Pure grader for Terminal.app's in-run after-D observation (#34529 Piece 66 & Piece 76).
  *
  * Returns Untestable ONLY if in this same run all three pairs (D;0, D;17, made-up Z) stayed unchanged with
- * CSI 6 n answered, Terminal's own mark showed, our own title showed, the title came back, AND the running
- * Terminal.app version is in `REVIEWED_TERMINAL_APP_VERSIONS`. Anything else stays Open (`probe-todo`), never
+ * CSI 6 n answered, Terminal's own mark showed, our own title showed, the title came back, every one of these
+ * pictures is stored, AND the running Terminal.app version is in `REVIEWED_TERMINAL_APP_VERSIONS`. A control counts
+ * as shown only when the cursor questions around it were answered too: a changed picture alone doesn't say what moved. Anything else stays Open (`probe-todo`), never
  * Supported or Unsupported, and all picture references stay in the record.
  */
 export function gradeTerminalAppCommandEnd(
@@ -286,10 +287,15 @@ export function gradeTerminalAppCommandEnd(
   frames: readonly ObservationFrame[] = [],
 ): ProbeCallbackResult {
   const { ownMarkControl, titleControl, titleBack, afterZero, afterNonZero, afterUnknown } = reading
-  const same = (pair: TerminalAppMarkPair) =>
-    pair.beforeDigest !== undefined && pair.beforeDigest === pair.afterDigest && pair.cursorUnchanged
-  const changed = (pair: TerminalAppMarkPair | undefined) =>
-    pair?.beforeDigest !== undefined && pair.afterDigest !== undefined && pair.beforeDigest !== pair.afterDigest
+  const kept = (ref: string | undefined) => ref !== undefined && frames.some((frame) => frame.ref === ref)
+  const read = (pair: TerminalAppMarkPair | undefined): pair is TerminalAppMarkPair =>
+    pair?.beforeDigest !== undefined &&
+    pair.afterDigest !== undefined &&
+    pair.cursorUnchanged &&
+    kept(pair.beforeRef) &&
+    kept(pair.afterRef)
+  const same = (pair: TerminalAppMarkPair) => read(pair) && pair.beforeDigest === pair.afterDigest
+  const changed = (pair: TerminalAppMarkPair | undefined) => read(pair) && pair.beforeDigest !== pair.afterDigest
 
   const reviewed =
     subject.backendName === "terminal-app"
@@ -393,9 +399,13 @@ export async function terminalAppCommandEndObservation(
     ctx.write(NO_TITLE)
     let titleBack = false
     for (let look = 1; look <= TITLE_LOOKS && !titleBack; look++) {
-      await queryCursor(ctx)
+      const answered = (await queryCursor(ctx)) !== undefined
       const seen = await capture({ role: "control", label: `terminal-after-d-title-back-${look}` })
-      titleBack = titleControl.beforeDigest !== undefined && digestOfFrame(seen) === titleControl.beforeDigest
+      titleBack =
+        answered &&
+        seen.ref !== undefined &&
+        titleControl.beforeDigest !== undefined &&
+        digestOfFrame(seen) === titleControl.beforeDigest
     }
 
     const reading: TerminalAppCommandEndReading = {

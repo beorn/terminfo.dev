@@ -21,7 +21,9 @@ import {
   REVIEWED_TERMINAL_APP_VERSIONS,
   type ObservationFrame,
   type TerminalAppCommandEndReading,
+  type TermProbeSource,
 } from "@terminfo/probe-defs"
+import { terminalAppCommandEndObservation } from "../../probe-defs/src/terminal-app-prompt-marks.ts"
 import { parseRun } from "@terminfo/run-parser"
 import { parseObservation, validateCurrentAssertions } from "../../run-parser/src/observations.ts"
 import { derivedSuiteManifest, probeSuiteSnapshot } from "../../admin/versions.ts"
@@ -39,7 +41,9 @@ const ROOT = fileURLToPath(new URL("../../../", import.meta.url))
 
 // Samples copied verbatim from GitHub hosted run 53049010064:
 // ops-53049010064/apps/macos-terminal-app-53049010064-1/run.json (runId 6d9bbd08de553a243320f78a46bfbf77, Terminal.app 2.15, macOS 26.7.3).
-const RUN_53049010064_SAMPLES: Readonly<Record<"extensions.osc133-d" | "extensions.osc633-d", TerminalAppCommandEndReading>> = {
+const RUN_53049010064_SAMPLES: Readonly<
+  Record<"extensions.osc133-d" | "extensions.osc633-d", TerminalAppCommandEndReading>
+> = {
   "extensions.osc133-d": {
     featureId: "extensions.osc133-d",
     markZero: "\x1b]133;D;0\x07",
@@ -337,8 +341,22 @@ describe("Piece 66: cmux osc3008-context, Terminal.app osc666-termprop, after-D 
         suiteId: suite.probeHash,
         probeHash: suite.probeHash,
         sourceRevision: "0658a4ae5fced72e5c5b1759b19590e4fd97dc25",
-        intendedSubject: { ...terminalApp, osVersion: "26.7.3", outerTerminal: null, mux: null, config: null, permissions: null },
-        subject: { ...terminalApp, osVersion: "26.7.3", outerTerminal: null, mux: null, config: null, permissions: null },
+        intendedSubject: {
+          ...terminalApp,
+          osVersion: "26.7.3",
+          outerTerminal: null,
+          mux: null,
+          config: null,
+          permissions: null,
+        },
+        subject: {
+          ...terminalApp,
+          osVersion: "26.7.3",
+          outerTerminal: null,
+          mux: null,
+          config: null,
+          permissions: null,
+        },
         identity: "verified" as const,
         measuredAt: "2026-12-31T22:55:00.000Z",
         origin: { kind: "collector" as const },
@@ -441,16 +459,26 @@ describe("Piece 66: cmux osc3008-context, Terminal.app osc666-termprop, after-D 
     (featureId) => {
       const sample = RUN_53049010064_SAMPLES[featureId]
       const reviewed = { backendName: "terminal-app", backendVersion: "2.15" }
-      const frameStub: ObservationFrame[] = [
-        {
-          kind: "pixels",
-          role: "target",
-          label: "terminal-after-d-nonzero-after-row-8",
-          capturedAt: 1798756736915,
-          ref: sample.afterNonZero.afterRef!,
-          pixelsDigest: sample.afterNonZero.afterDigest,
-        },
+      const pairs = [
+        sample.ownMarkControl!,
+        sample.afterZero,
+        sample.afterNonZero,
+        sample.afterUnknown,
+        sample.titleControl,
       ]
+      const frameStub: ObservationFrame[] = pairs.flatMap((pair, i) =>
+        [
+          [pair.beforeRef!, pair.beforeDigest],
+          [pair.afterRef!, pair.afterDigest],
+        ].map(([ref, pixelsDigest], j) => ({
+          kind: "pixels" as const,
+          role: "control" as const,
+          label: `row-${pair.row}-${j}`,
+          capturedAt: 1798756736915 + 2 * i + j,
+          ref: ref!,
+          pixelsDigest: pixelsDigest!,
+        })),
+      )
 
       const decided = gradeTerminalAppCommandEnd(sample, reviewed, frameStub)
       expect(decided.tests).toEqual([
@@ -464,14 +492,34 @@ describe("Piece 66: cmux osc3008-context, Terminal.app osc666-termprop, after-D 
       expect(decided.observation?.screenshotRef).toBe(sample.afterNonZero.afterRef)
 
       // Taking out EACH condition of requirement 1 one by one must leave the row Open (probe-todo), never supported/unsupported.
-      const cases: readonly [string, TerminalAppCommandEndReading, { backendName?: string; backendVersion?: string }][] = [
+      const cases: readonly [
+        string,
+        TerminalAppCommandEndReading,
+        { backendName?: string; backendVersion?: string },
+      ][] = [
         ["D;0 changed", { ...sample, afterZero: { ...sample.afterZero, afterDigest: "sha256:changed" } }, reviewed],
         ["D;0 missing digest", { ...sample, afterZero: { ...sample.afterZero, beforeDigest: undefined } }, reviewed],
         ["D;0 cursor unanswered", { ...sample, afterZero: { ...sample.afterZero, cursorUnchanged: false } }, reviewed],
-        ["D;17 changed", { ...sample, afterNonZero: { ...sample.afterNonZero, afterDigest: "sha256:changed" } }, reviewed],
-        ["D;17 cursor unanswered", { ...sample, afterNonZero: { ...sample.afterNonZero, cursorUnchanged: false } }, reviewed],
-        ["made-up Z changed", { ...sample, afterUnknown: { ...sample.afterUnknown, afterDigest: "sha256:changed" } }, reviewed],
-        ["made-up Z cursor unanswered", { ...sample, afterUnknown: { ...sample.afterUnknown, cursorUnchanged: false } }, reviewed],
+        [
+          "D;17 changed",
+          { ...sample, afterNonZero: { ...sample.afterNonZero, afterDigest: "sha256:changed" } },
+          reviewed,
+        ],
+        [
+          "D;17 cursor unanswered",
+          { ...sample, afterNonZero: { ...sample.afterNonZero, cursorUnchanged: false } },
+          reviewed,
+        ],
+        [
+          "made-up Z changed",
+          { ...sample, afterUnknown: { ...sample.afterUnknown, afterDigest: "sha256:changed" } },
+          reviewed,
+        ],
+        [
+          "made-up Z cursor unanswered",
+          { ...sample, afterUnknown: { ...sample.afterUnknown, cursorUnchanged: false } },
+          reviewed,
+        ],
         ["own mark absent", { ...sample, ownMarkControl: undefined }, reviewed],
         [
           "own mark unseen",
@@ -484,6 +532,21 @@ describe("Piece 66: cmux osc3008-context, Terminal.app osc666-termprop, after-D 
         [
           "own title unseen",
           { ...sample, titleControl: { ...sample.titleControl, afterDigest: sample.titleControl.beforeDigest } },
+          reviewed,
+        ],
+        [
+          "own mark's cursor unanswered",
+          { ...sample, ownMarkControl: { ...sample.ownMarkControl!, cursorUnchanged: false } },
+          reviewed,
+        ],
+        [
+          "own title's cursor unanswered",
+          { ...sample, titleControl: { ...sample.titleControl, cursorUnchanged: false } },
+          reviewed,
+        ],
+        [
+          "a picture without a reference",
+          { ...sample, afterZero: { ...sample.afterZero, afterRef: undefined } },
           reviewed,
         ],
         ["titleBack false", { ...sample, titleBack: false }, reviewed],
@@ -505,6 +568,50 @@ describe("Piece 66: cmux osc3008-context, Terminal.app osc666-termprop, after-D 
       }
     },
   )
+
+  test("a command end stays Open without any one of its cursor answers or stored pictures", async () => {
+    const id = "extensions.osc133-d"
+    const statusWithout = async (unanswered: readonly number[]) => {
+      let asked = 0
+      let row = 1
+      let title = ""
+      let marked = false
+      let taken = 0
+      const result = await terminalAppCommandEndObservation(
+        {
+          backendName: "terminal-app",
+          backendVersion: "2.15",
+          write: (text: string) => {
+            if (text.includes("\x1b[2J")) marked = false
+            row = Number(/^\x1b\[(\d+);1H$/.exec(text)?.[1] ?? row)
+            title = /^\x1b\]2;(.*)\x07$/.exec(text)?.[1] ?? title
+          },
+          queryCursorPosition: async () => (unanswered.includes(++asked) ? null : { row, col: 1 }),
+          capture: async ({ role, label }: { role: ObservationFrame["role"]; label: string }) => ({
+            kind: "pixels" as const,
+            role,
+            label,
+            capturedAt: ++taken,
+            ref: digest(`picture ${taken}`),
+            pixelsDigest: digest(`${title} ${marked}`),
+          }),
+          terminalAppPromptMark: { postMarkKey: async () => void (marked = true) },
+        } as unknown as TermProbeSource,
+        { id, markZero: "\x1b]133;D;0\x07", markNonZero: "\x1b]133;D;17\x07", unknownMark: "\x1b]133;Z\x07" },
+        async () => ({ pass: false }),
+      )
+      return result.tests?.[0]?.status
+    }
+    expect(await statusWithout([]), "every answer there").toBe("untestable")
+    // Two questions for each of the five pairs, then one for each look at the title's return.
+    for (let asked = 1; asked <= 10; asked++) expect(await statusWithout([asked]), `answer ${asked}`).toBe("probe-todo")
+    expect(await statusWithout([11, 12, 13])).toBe("probe-todo")
+    expect(await statusWithout([11]), "the second look confirms the title").toBe("untestable")
+
+    const sample = RUN_53049010064_SAMPLES[id]
+    const noFrames = gradeTerminalAppCommandEnd(sample, { backendName: "terminal-app", backendVersion: "2.15" }, [])
+    expect(noFrames.tests?.[0]?.status).toBe("probe-todo")
+  })
 
   test("Point 4: semantic-prompts and osc-633-vscode grade Unsupported on Terminal.app when A is Unsupported (even alongside D Untestable), and pass parseObservation + validateCurrentAssertions", async () => {
     const { batch } = await runTerminalPromptSetBatch({
