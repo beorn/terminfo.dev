@@ -2210,8 +2210,10 @@ function osc9ProgressPixelsReading(stored: StoredEvidence): EvidenceFacts | unde
     if (typeof label === "string" && isDigest(digest)) byLabel.set(label, digest)
   }
   const get = (suffix: string) => byLabel.get(`extensions.osc9-progress: ${suffix}`)
-  const base1 = get("stable first")
+  // Where the first two pictures differ, the test goes on until the window is at rest and numbers those pictures.
+  const settled = [...byLabel].filter(([label]) => label.includes(": stable settle ")).at(-1)?.[1]
   const base2 = get("stable second")
+  const base1 = settled ?? get("stable first")
   const madeUp = get("made-up OSC control")
   const notice = get("numbered text-notification control")
   const p37a = get("normal 37 first")
@@ -2225,7 +2227,7 @@ function osc9ProgressPixelsReading(stored: StoredEvidence): EvidenceFacts | unde
   const cr37 = get("normal 37 replay cleared")
   if (!base1 || !p37a || !p73a || !r37a) return undefined
   const ok =
-    base1 === base2 &&
+    (settled !== undefined || base1 === base2) &&
     madeUp === base1 &&
     notice === base1 &&
     p37a === p37b &&
@@ -2409,8 +2411,14 @@ function bareRecordReading(stored: StoredEvidence): EvidenceFacts | undefined {
     }
   }
 
-  // 4b. The older CSI 3 J form: five pictures around a wheel turn before and after it.
-  if (stored.featureId === "erase.screen.scrollback" && stored.status === "supported" && isDigest(cb.erased)) {
+  // 4b. The older CSI 3 J form: five pictures around a wheel turn before and after it. Where a multiplexer's own
+  // count of its history decided, its copy mode may draw something of its own into the last picture (tmux).
+  if (
+    stored.featureId === "erase.screen.scrollback" &&
+    stored.status === "supported" &&
+    isDigest(cb.erased) &&
+    cb.muxHistory === undefined
+  ) {
     const { bottom, history, restored, erased, after } = cb
     // The bottom may look different after CSI 3 J where the app draws a scrollbar (Ghostty), so it is its own control.
     if (
