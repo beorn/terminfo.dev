@@ -9107,8 +9107,8 @@ const extensionDefinitions: ProbeDefinition[] = [
     ),
     termNeedsGeometry: true,
     libAssertionType: null,
-    // Hosted Mac run 42836445788 still had this callback running at 30s.
-    wallMs: 120_000,
+    // 72 captures with the 0gQ1& font check plus CoreText control on hosted macOS.
+    wallMs: 150_000,
   },
 
   // Kitty keyboard protocol
@@ -9935,9 +9935,8 @@ const extensionDefinitions: ProbeDefinition[] = [
       null,
     ),
     termNeedsGeometry: true,
-    // #34529 13 b): hosted macOS OSC 8 runs a cold-start Safari warm-up (up to 60 s), then the 10 s self-test
-    // on running Safari, then 5 Cmd-click steps with re-front proofs and 3x-selfTest waits.
-    wallMs: 180_000,
+    // 60 s Safari warm-up, 10 s self-test, and five 3x click waits with re-fronts.
+    wallMs: 270_000,
 
     libAssertionType: "buffer_state",
   },
@@ -10515,6 +10514,8 @@ const extensionDefinitions: ProbeDefinition[] = [
         })
       },
     ),
+    // Four cmux shell marks (40 triple-click + Cmd+C selections + 4 captures).
+    wallMs: 210_000,
     libAssertionType: "buffer_state",
   },
 
@@ -10882,6 +10883,8 @@ const extensionDefinitions: ProbeDefinition[] = [
       },
       "query_reply",
     ),
+    // Two exhausted 40-read title settles on cmux census plus controls and restore.
+    wallMs: 60_000,
     libAssertionType: { when: readsIconTitleState, then: ["buffer_state"], otherwise: ["buffer_state", "query_reply"] },
   },
 
@@ -11113,6 +11116,8 @@ const extensionDefinitions: ProbeDefinition[] = [
         })
       },
     ),
+    // Three cmux 633 marks (30 triple-click + Cmd+C selections + 3 captures).
+    wallMs: 150_000,
     libAssertionType: "buffer_state",
   },
 
@@ -11136,6 +11141,8 @@ const extensionDefinitions: ProbeDefinition[] = [
           kind: "prompt-start",
         }),
     ),
+    // Ten cmux triple-click + Cmd+C selections plus origin capture.
+    wallMs: 60_000,
     libAssertionType: "buffer_state",
   },
 
@@ -11155,6 +11162,8 @@ const extensionDefinitions: ProbeDefinition[] = [
           kind: "command-start",
         }),
     ),
+    // Ten cmux triple-click + Cmd+C selections plus origin capture.
+    wallMs: 60_000,
     libAssertionType: "buffer_state",
   },
 
@@ -11174,6 +11183,8 @@ const extensionDefinitions: ProbeDefinition[] = [
           kind: "output-start",
         }),
     ),
+    // Ten cmux triple-click + Cmd+C selections plus origin capture.
+    wallMs: 60_000,
     libAssertionType: "buffer_state",
   },
 
@@ -11192,6 +11203,8 @@ const extensionDefinitions: ProbeDefinition[] = [
           kind: "command-finished",
         }),
     ),
+    // Ten cmux triple-click + Cmd+C selections plus origin capture.
+    wallMs: 60_000,
     libAssertionType: "buffer_state",
   },
 
@@ -11211,6 +11224,8 @@ const extensionDefinitions: ProbeDefinition[] = [
           kind: "secondary-prompt",
         }),
     ),
+    // Ten cmux triple-click + Cmd+C selections plus origin capture.
+    wallMs: 60_000,
     libAssertionType: "buffer_state",
   },
 
@@ -11233,6 +11248,8 @@ const extensionDefinitions: ProbeDefinition[] = [
           kind: "prompt-start",
         }),
     ),
+    // Ten cmux triple-click + Cmd+C selections plus origin capture.
+    wallMs: 60_000,
     libAssertionType: "buffer_state",
   },
 
@@ -11252,6 +11269,8 @@ const extensionDefinitions: ProbeDefinition[] = [
           kind: "command-start",
         }),
     ),
+    // Ten cmux triple-click + Cmd+C selections plus origin capture.
+    wallMs: 60_000,
     libAssertionType: "buffer_state",
   },
 
@@ -11271,6 +11290,8 @@ const extensionDefinitions: ProbeDefinition[] = [
           kind: "output-start",
         }),
     ),
+    // Ten cmux triple-click + Cmd+C selections plus origin capture.
+    wallMs: 60_000,
     libAssertionType: "buffer_state",
   },
 
@@ -11289,6 +11310,8 @@ const extensionDefinitions: ProbeDefinition[] = [
           kind: "command-finished",
         }),
     ),
+    // Ten cmux triple-click + Cmd+C selections plus origin capture.
+    wallMs: 60_000,
     libAssertionType: "buffer_state",
   },
 
@@ -11793,6 +11816,8 @@ const extensionDefinitions: ProbeDefinition[] = [
         })
       },
     ),
+    // Two 40-read title settles, four raw chrome pictures, and two minimize trips.
+    wallMs: 90_000,
     libAssertionType: "buffer_state",
   },
 
