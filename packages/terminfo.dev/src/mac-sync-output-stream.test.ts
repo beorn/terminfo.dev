@@ -149,10 +149,7 @@ interface SyntheticSyncOptions {
  * writes retained candidate PNGs for `sync-blank`, `sync-control`, `sync-held`, `sync-released`,
  * and outputs the final JSON summary on `stop`.
  */
-function makeSyntheticSyncHelper(
-  clock: { now: number },
-  opts: SyntheticSyncOptions,
-): DarwinCaptureStreamRunner {
+function makeSyntheticSyncHelper(clock: { now: number }, opts: SyntheticSyncOptions): DarwinCaptureStreamRunner {
   const controlLat = opts.controlLatencyMs ?? 30
   const releaseDelay = opts.releaseDelayMs ?? 30
   const defaultHeld: readonly [number | null, number | null, number | null] =
@@ -324,12 +321,7 @@ function makeSyntheticSyncHelper(
           pushFrame(start + dt, "complete", BLANK_SHA, null, 0)
         }
       }
-      const emitHeldAndRelease = (
-        heldIdx: number,
-        relIdx: number,
-        roundNum: number,
-        retainSlots: boolean,
-      ) => {
+      const emitHeldAndRelease = (heldIdx: number, relIdx: number, roundNum: number, retainSlots: boolean) => {
         const held = spanOf(heldIdx)
         const rel = spanOf(relIdx)
         const markerAt = heldAt[roundNum - 1]!
@@ -384,9 +376,7 @@ function makeSyntheticSyncHelper(
 
         // Release phase:
         const targetRelDt =
-          opts.releaseAtFromPaintMs !== undefined
-            ? Math.max(8, opts.releaseAtFromPaintMs - held.span)
-            : releaseDelay
+          opts.releaseAtFromPaintMs !== undefined ? Math.max(8, opts.releaseAtFromPaintMs - held.span) : releaseDelay
         for (let dt = 12; dt < targetRelDt && dt < rel.span; dt += 16) {
           if (markerAt !== null) {
             pushFrame(rel.start + dt, "complete", MARKER_SHA, MARKER_Y, 120)
@@ -455,6 +445,11 @@ async function runMacSyncBatch(options: {
   dropCprOnCall?: number
   env?: Record<string, string | undefined>
   capture?: ProbeCapture
+  throwInWait?: Error
+  /** The driver's own clock and waiting, as in a real run. */
+  ownClock?: boolean
+  /** The helper is cancelled and never reports its end. */
+  helperNeverCloses?: boolean
   removeTempDir?: (dir: string) => void
   onHelperOutDir?: (outDir: string) => void
 }) {
@@ -462,7 +457,14 @@ async function runMacSyncBatch(options: {
   const dir = mkdtempSync(join(tmpdir(), "terminfo-mac-sync-"))
   const captureDirectory = join(dir, "artifacts")
   mkdirSync(captureDirectory, { recursive: true })
-  const clock = { now: 500_000 }
+  const clock = options.ownClock
+    ? {
+        get now() {
+          return Date.now()
+        },
+        set now(_passed: number) {},
+      }
+    : { now: 500_000 }
   const written = stubOwnedMacTty({
     decrpmSnapshot: options.decrpmSnapshot,
     dropDecrpmEndMarker: options.dropDecrpmEndMarker,
@@ -478,15 +480,22 @@ async function runMacSyncBatch(options: {
     appLabel: appId === "warp" ? "Warp" : "Terminal",
     readGrid: async () => ({ rows: 24, cols: 80 }),
     env: options.env ?? { GITHUB_ACTIONS: "true", RUNNER_ENVIRONMENT: "github-hosted" },
-    epochNow: () => clock.now,
-    waitMs: async (ms) => {
-      clock.now += ms
-    },
+    ...(!options.ownClock && {
+      epochNow: () => clock.now,
+      waitMs: async (ms: number) => {
+        if (options.throwInWait) throw options.throwInWait
+        clock.now += ms
+      },
+    }),
+    ...(options.helperNeverCloses && { closeTimeoutMs: 20 }),
     ...(options.removeTempDir && { removeTempDir: options.removeTempDir }),
     runHelper: (helperPath, args, timeoutMs, onReady, onProbeMarker) => {
       const idx = args.indexOf("--out-dir")
       if (idx >= 0) options.onHelperOutDir?.(args[idx + 1]!)
-      return baseHelper(helperPath, args, timeoutMs, onReady, onProbeMarker)
+      const helper = baseHelper(helperPath, args, timeoutMs, onReady, onProbeMarker)
+      if (!options.helperNeverCloses) return helper
+      helper.result.catch(() => {})
+      return { ...helper, cancel: () => {}, result: new Promise(() => {}) }
     },
   })
   const subject: Pick<ProbeSubject, "kind" | "id" | "version" | "os"> = {
@@ -683,7 +692,9 @@ describe("macOS fast SCStream for modes.synchronized-output (#34529 Piece 67)", 
     })
     const yesRow = yesRun.batch.results.find((e) => e.featureId === "modes.synchronized-output")!
     expect(yesRow.status).toBe("supported")
-    const yesObs = JSON.parse(yesRun.batch.assertions.find((a) => a.featureId === "modes.synchronized-output")!.observed)
+    const yesObs = JSON.parse(
+      yesRun.batch.assertions.find((a) => a.featureId === "modes.synchronized-output")!.observed,
+    )
     expect(yesObs.roundHeldWaitMs).toBe(80)
     expect(yesObs.selfReleaseProbeMs).toBe(160)
     expect(yesObs.selfReleaseNote).toBe("Warp shows held output after about 160 ms even without the end.")
@@ -852,32 +863,131 @@ describe("macOS fast SCStream for modes.synchronized-output (#34529 Piece 67)", 
       probeClearPosAnswered: true,
       probeClearEndMs: 1200,
       frames: [
-        { index: 0, status: "complete", tMs: 10, displayMs: 10, receivedMs: 11, sha256: BLANK_SHA, markerY: null, markerPixels: 0 },
-        { index: 1, status: "complete", tMs: 30, displayMs: 30, receivedMs: 31, sha256: BLANK_SHA, markerY: null, markerPixels: 0 },
-        { index: 2, status: "complete", tMs: 100, displayMs: 100, receivedMs: 101, sha256: BLANK_SHA, markerY: null, markerPixels: 0 },
-        { index: 3, status: "complete", tMs: 500, displayMs: 500, receivedMs: 501, sha256: BLANK_SHA, markerY: null, markerPixels: 0 },
-        { index: 4, status: "complete", tMs: 900, displayMs: 900, receivedMs: 901, sha256: BLANK_SHA, markerY: null, markerPixels: 0 },
-        { index: 5, status: "complete", tMs: 1100, displayMs: 1100, receivedMs: 1101, sha256: BLANK_SHA, markerY: null, markerPixels: 0 },
-        { index: 6, status: "complete", tMs: 1150, displayMs: 1150, receivedMs: 1151, sha256: BLANK_SHA, markerY: null, markerPixels: 0 },
+        {
+          index: 0,
+          status: "complete",
+          tMs: 10,
+          displayMs: 10,
+          receivedMs: 11,
+          sha256: BLANK_SHA,
+          markerY: null,
+          markerPixels: 0,
+        },
+        {
+          index: 1,
+          status: "complete",
+          tMs: 30,
+          displayMs: 30,
+          receivedMs: 31,
+          sha256: BLANK_SHA,
+          markerY: null,
+          markerPixels: 0,
+        },
+        {
+          index: 2,
+          status: "complete",
+          tMs: 100,
+          displayMs: 100,
+          receivedMs: 101,
+          sha256: BLANK_SHA,
+          markerY: null,
+          markerPixels: 0,
+        },
+        {
+          index: 3,
+          status: "complete",
+          tMs: 500,
+          displayMs: 500,
+          receivedMs: 501,
+          sha256: BLANK_SHA,
+          markerY: null,
+          markerPixels: 0,
+        },
+        {
+          index: 4,
+          status: "complete",
+          tMs: 900,
+          displayMs: 900,
+          receivedMs: 901,
+          sha256: BLANK_SHA,
+          markerY: null,
+          markerPixels: 0,
+        },
+        {
+          index: 5,
+          status: "complete",
+          tMs: 1100,
+          displayMs: 1100,
+          receivedMs: 1101,
+          sha256: BLANK_SHA,
+          markerY: null,
+          markerPixels: 0,
+        },
+        {
+          index: 6,
+          status: "complete",
+          tMs: 1150,
+          displayMs: 1150,
+          receivedMs: 1151,
+          sha256: BLANK_SHA,
+          markerY: null,
+          markerPixels: 0,
+        },
       ],
       rounds: [
         {
-          round: 1, heldFirst: false, controlSentMs: 1210, controlPosAnswered: true, controlEndMs: 1400,
-          controlClearSentMs: 1400, controlClearPosAnswered: true, controlClearEndMs: 1500,
-          heldSentMs: 1510, heldPosAnswered: true, releaseSentMs: 1810, releasePosAnswered: true, releaseEndMs: 2000,
-          heldClearSentMs: 2000, heldClearPosAnswered: true, heldClearEndMs: 2100,
+          round: 1,
+          heldFirst: false,
+          controlSentMs: 1210,
+          controlPosAnswered: true,
+          controlEndMs: 1400,
+          controlClearSentMs: 1400,
+          controlClearPosAnswered: true,
+          controlClearEndMs: 1500,
+          heldSentMs: 1510,
+          heldPosAnswered: true,
+          releaseSentMs: 1810,
+          releasePosAnswered: true,
+          releaseEndMs: 2000,
+          heldClearSentMs: 2000,
+          heldClearPosAnswered: true,
+          heldClearEndMs: 2100,
         },
         {
-          round: 2, heldFirst: false, controlSentMs: 2110, controlPosAnswered: true, controlEndMs: 2300,
-          controlClearSentMs: 2300, controlClearPosAnswered: true, controlClearEndMs: 2400,
-          heldSentMs: 2410, heldPosAnswered: true, releaseSentMs: 2710, releasePosAnswered: true, releaseEndMs: 2900,
-          heldClearSentMs: 2900, heldClearPosAnswered: true, heldClearEndMs: 3000,
+          round: 2,
+          heldFirst: false,
+          controlSentMs: 2110,
+          controlPosAnswered: true,
+          controlEndMs: 2300,
+          controlClearSentMs: 2300,
+          controlClearPosAnswered: true,
+          controlClearEndMs: 2400,
+          heldSentMs: 2410,
+          heldPosAnswered: true,
+          releaseSentMs: 2710,
+          releasePosAnswered: true,
+          releaseEndMs: 2900,
+          heldClearSentMs: 2900,
+          heldClearPosAnswered: true,
+          heldClearEndMs: 3000,
         },
         {
-          round: 3, heldFirst: false, controlSentMs: 3010, controlPosAnswered: true, controlEndMs: 3200,
-          controlClearSentMs: 3200, controlClearPosAnswered: true, controlClearEndMs: 3300,
-          heldSentMs: 3310, heldPosAnswered: true, releaseSentMs: 3610, releasePosAnswered: true, releaseEndMs: 3800,
-          heldClearSentMs: 3800, heldClearPosAnswered: true, heldClearEndMs: 3900,
+          round: 3,
+          heldFirst: false,
+          controlSentMs: 3010,
+          controlPosAnswered: true,
+          controlEndMs: 3200,
+          controlClearSentMs: 3200,
+          controlClearPosAnswered: true,
+          controlClearEndMs: 3300,
+          heldSentMs: 3310,
+          heldPosAnswered: true,
+          releaseSentMs: 3610,
+          releasePosAnswered: true,
+          releaseEndMs: 3800,
+          heldClearSentMs: 3800,
+          heldClearPosAnswered: true,
+          heldClearEndMs: 3900,
         },
       ],
       blankPicture: { ref: shaRef(BLANK_PNG), pixelsSha256: BLANK_SHA, tMs: 30, capturedAt: 500_030 },
@@ -887,5 +997,31 @@ describe("macOS fast SCStream for modes.synchronized-output (#34529 Piece 67)", 
     })
     expect(verdict.outcome).toBe("open")
     expect(verdict.reason).toMatch(/round 2 order mismatch/)
+  })
+
+  test("a run with the driver's own clock is graded: its replay reads the recorded times", async () => {
+    const { batch } = await runMacSyncBatch({ ownClock: true, streamOpts: {} })
+    const row = batch.results.find((e) => e.featureId === "modes.synchronized-output")!
+    expect(row.reason ?? "").not.toContain("Incomplete")
+    expect(row.status).not.toBe("probe-invalid")
+  })
+
+  test("a helper that isn't known to be closed is named beside the error and a folder left behind", async () => {
+    const { batch, storedPngs } = await runMacSyncBatch({
+      helperNeverCloses: true,
+      throwInWait: Object.assign(new Error("EIO: write '/private/x'"), { code: "EIO" }),
+      removeTempDir: (dir) => {
+        rmSync(dir, { recursive: true, force: true })
+        throw Object.assign(new Error(`EACCES: rmdir '${dir}'`), { code: "EACCES" })
+      },
+      streamOpts: {},
+    })
+    const row = batch.results.find((e) => e.featureId === "modes.synchronized-output")!
+    expect(row.status).not.toMatch(/supported/)
+    expect(row.reason).toContain("code EIO")
+    expect(row.reason).toContain("helper close unconfirmed")
+    expect(row.reason).toContain("code EACCES")
+    expect(row.reason).not.toContain("/private/")
+    expect(storedPngs).toEqual([])
   })
 })

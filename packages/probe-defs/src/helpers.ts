@@ -3701,7 +3701,15 @@ const SCROLL_MODE_READ: readonly { app: string; version: string; read: string }[
     version: "0.9.5",
     read: "v0.9.5 vendor/libghostty-vt/src/terminal/modes.zig:292 and stream_terminal.zig:1504-1516, 1563-1648 store and report slow_scroll, and nothing acts on it",
   },
+  {
+    app: "cmux",
+    version: "0.65.2",
+    read: "v0.65.2 pins ghostty cb1ef7091cde, whose src/terminal/modes.zig:247 stores and reports slow_scroll, and nothing in it or in cmux acts on it",
+  },
 ]
+
+const scrollModeSourceRead = (ctx: TermProbeSource): string | undefined =>
+  SCROLL_MODE_READ.find(({ app, version }) => app === ctx.backendName && version === ctx.backendVersion)?.read
 
 /** Lines in one write for the time measurement, and how much longer they must take with the mode on. */
 const PACE_LINES = 400
@@ -3788,9 +3796,7 @@ async function scrollCadence(ctx: TermProbeSource, snapshot: DecrpmPs | null): P
         }
       }
       const claimed = [snapshot, afterSet].some((ps) => ps === 1 || ps === 2 || ps === 3)
-      const documented = claimed
-        ? SCROLL_MODE_READ.find(({ app, version }) => app === ctx.backendName && version === ctx.backendVersion)?.read
-        : undefined
+      const documented = claimed ? scrollModeSourceRead(ctx) : undefined
       return waitingForOuterLog(MUX_SMOOTH_SCROLL_ROW, {
         snapshot,
         afterSet,
@@ -3907,12 +3913,10 @@ async function scrollCadence(ctx: TermProbeSource, snapshot: DecrpmPs | null): P
       const { pairs, verdict } = pace
       const times = pairs.map((pair) => `${pair.on} ms on, ${pair.off} ms off`).join("; ")
       // A No against the app's own claim needs someone who has read its documentation (@cpo/term, Dec 30).
-      const documented =
-        verdict === "same" &&
-        SCROLL_MODE_READ.find(({ app, version }) => app === ctx.backendName && version === ctx.backendVersion)
+      const documented = verdict === "same" && scrollModeSourceRead(ctx)
       if (documented) {
         const note = `The text jumped, and ${PACE_LINES} lines took about as long with the mode on (${times}). The app names mode 4 without acting on it.`
-        const observed = JSON.stringify({ ...JSON.parse(evidence()), documented: documented.read })
+        const observed = JSON.stringify({ ...JSON.parse(evidence()), documented })
         return {
           pass: false,
           note,
@@ -4197,7 +4201,7 @@ export function decrpmModeProbe(
         const snapOutcome = await ctx.queryWithSentinelOutcome("\x1b[?4$p", decrpmReplyPattern(4, "private"))
         const snapshot = decrpmPs(snapOutcome.match?.[1])
         const snapshotEndAnswered = snapOutcome.reason === "reply" || snapOutcome.reason === "sentinel"
-        return macSmoothScrollStreamResult(ctx, snapshot, snapshotEndAnswered)
+        return macSmoothScrollStreamResult(ctx, snapshot, snapshotEndAnswered, scrollModeSourceRead(ctx))
       }
       if (modeNum === 2026 && ctx.macSyncOutputStream && !ctx.mux && !ctx.insideMultiplexer) {
         const snapOutcome = await ctx.queryWithSentinelOutcome("\x1b[?2026$p", decrpmReplyPattern(2026, "private"))

@@ -84,6 +84,8 @@ export interface MacOsc555StreamInput {
   readonly stillPicture: MacOsc555RetainedPicture | null
   readonly ownFlashPicture: MacOsc555RetainedPicture | null
   readonly effectPicture: MacOsc555RetainedPicture | null
+  /** Where the first picture that differs after OSC 555 differs from the still one, for the reason of an open row. */
+  readonly changedArea?: string
 }
 
 export interface MacOsc555RoundEvaluation {
@@ -392,7 +394,7 @@ export function gradeMacOsc555Stream(input: MacOsc555StreamInput): MacOsc555Stre
   const changed7999 = roundEvals.find((r) => r.osc7999Changed)
   if (changed7999) {
     return open(
-      `OSC 555 stream saw a window change after made-up OSC 7999 in round ${changed7999.round}`,
+      `OSC 555 stream saw a window change after made-up OSC 7999 in round ${changed7999.round}${input.changedArea ? `; ${input.changedArea}` : ""}`,
       roundEvals,
       overallMaxGapMs,
     )
@@ -545,11 +547,6 @@ export function gradeMacOsc555Stream(input: MacOsc555StreamInput): MacOsc555Stre
   }
 }
 
-const defaultWaitMs = (ms: number) =>
-  new Promise<void>((resolve) => {
-    setTimeout(resolve, ms)
-  })
-
 function buildOwnFlashPaint(rows: number, cols: number): string {
   const safeRows = Math.max(1, rows)
   const safeCols = Math.max(1, cols)
@@ -576,22 +573,22 @@ export async function macOsc555StreamResult(ctx: TermProbeSource): Promise<Probe
       ],
     }
   }
-  const waitMs = driver.waitMs ?? defaultWaitMs
-  const nowEpochMs = driver.epochNow ?? (() => Date.now())
+  const waitMs = driver.waitMs
+  const nowEpochMs = driver.epochNow
   const ownFlashMs = driver.ownFlashMs ?? MAC_OSC555_OWN_FLASH_MS
   const targetWindowMs = driver.targetWindowMs ?? MAC_OSC555_TARGET_WINDOW_MS
   const unknownWindowMs = driver.unknownWindowMs ?? MAC_OSC555_UNKNOWN_WINDOW_MS
   const settleMs = driver.settleMs ?? MAC_OSC555_SETTLE_MS
   const stillSettleMs = driver.stillSettleMs ?? MAC_OSC555_STILL_SETTLE_MS
 
-  // Hide cursor and clear screen before opening the stream so the still picture has no cursor blink.
-  ctx.write("\x1b[?25l\x1b[0m\x1b[2J\x1b[H")
-  await ctx.queryCursorPosition()
-
   const flashPaint = buildOwnFlashPaint(ctx.rows, ctx.cols)
   const clearScreen = "\x1b[0m\x1b[2J\x1b[H"
 
   try {
+    // No blinking cursor, and the second screen: Terminal keeps every cleared first screen in its history, so its
+    // scroll bar gets shorter with each of our own flashes and the window never looks the same again.
+    ctx.write("\x1b[?25l\x1b[?1049h\x1b[0m\x1b[2J\x1b[H")
+    await ctx.queryCursorPosition()
     let sessionStartedAtEpochMs = 0
     const streamResult = await driver.run(async (session) => {
       sessionStartedAtEpochMs = session.startedAtEpochMs
@@ -749,6 +746,6 @@ export async function macOsc555StreamResult(ctx: TermProbeSource): Promise<Probe
     }
   } finally {
     // Always restore a clean screen and visible cursor even on stream refusal or error.
-    ctx.write("\x1b[0m\x1b[2J\x1b[H\x1b[?25h")
+    ctx.write("\x1b[0m\x1b[2J\x1b[H\x1b[?1049l\x1b[?25h")
   }
 }

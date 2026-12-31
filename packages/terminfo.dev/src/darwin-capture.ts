@@ -22,6 +22,7 @@ import {
   type NamedTextOrigin,
   type OriginResolver,
 } from "./capture-core.ts"
+import { decodePngBytes } from "./png-decode.ts"
 import type { ProbeCapture } from "./probes/unified.ts"
 
 /**
@@ -1895,6 +1896,29 @@ function createStreamFrameCommitter(
   }
 }
 
+/** Which part of our window differs between two pictures of it, in numbers only. */
+function changedArea(before: Buffer | undefined, after: Buffer | undefined): string {
+  if (!before || !after) return "changed area unknown (picture missing)"
+  try {
+    const [a, b] = [decodePngBytes(before), decodePngBytes(after)]
+    if (a.width !== b.width || a.height !== b.height) return "the window changed its size"
+    let [left, top, right, bottom, pixels] = [a.width, a.height, -1, -1, 0]
+    for (let at = 0; at < a.rgba.length; at += 4) {
+      if (a.rgba[at] === b.rgba[at] && a.rgba[at + 1] === b.rgba[at + 1] && a.rgba[at + 2] === b.rgba[at + 2]) continue
+      const [x, y] = [(at / 4) % a.width, Math.floor(at / 4 / a.width)]
+      pixels++
+      left = Math.min(left, x)
+      right = Math.max(right, x)
+      top = Math.min(top, y)
+      bottom = Math.max(bottom, y)
+    }
+    if (pixels === 0) return "no pixel differs from the still picture"
+    return `${pixels} pixels differ from the still picture, x ${left} to ${right}, y ${top} to ${bottom} of ${a.width}x${a.height}`
+  } catch (error) {
+    return `changed area unknown (picture unreadable, code ${errorCodeOf(error)})`
+  }
+}
+
 /**
  * Shared hosted-macOS ScreenCaptureKit stream session lifecycle used by OSC 555 (Piece 64 Commit 1),
  * smooth scrolling (Piece 64 Commit 2), and synchronized output (Piece 67).
@@ -1952,6 +1976,7 @@ async function runDarwinCaptureStreamSession<T>(
       pictures: emptyPictures,
     }
   }
+  let helperClosed = false
   let cleanedUp = false
   const cleanupTempDir = (): string | null => {
     if (cleanedUp) return null
@@ -2049,7 +2074,6 @@ async function runDarwinCaptureStreamSession<T>(
           }),
         ])
       }
-      let execThrew = false
       try {
         timing = await execute({
           startedAtEpochMs,
@@ -2057,17 +2081,15 @@ async function runDarwinCaptureStreamSession<T>(
           queryMarkerTMs,
         })
       } catch (error) {
-        execThrew = true
-        throw error
-      } finally {
         handle.writeLine("stop")
-        if (execThrew) {
-          await cancelAndConfirmClose(handle, closeTimeoutMs)
-        }
+        helperClosed = await cancelAndConfirmClose(handle, closeTimeoutMs)
+        throw error
       }
+      handle.writeLine("stop")
     }
 
     const helperResult = readyOutcome.kind === "exited" ? readyOutcome.result : await handle.result
+    helperClosed = true
     let parsed: DarwinCaptureStreamHelperOutput
     try {
       parsed = parseDarwinCaptureStreamOutput(helperResult.stdout)
@@ -2147,7 +2169,8 @@ async function runDarwinCaptureStreamSession<T>(
     }
   } catch (error) {
     // Every way out above has removed the folder already; only an error thrown on the way gets here.
-    throw captureStreamError(error, cleanupTempDir())
+    const leftBehind = [helperClosed ? null : "helper close unconfirmed", cleanupTempDir()].filter((s) => s !== null)
+    throw captureStreamError(error, leftBehind.length > 0 ? leftBehind.join("; ") : null)
   }
 }
 
@@ -2173,8 +2196,8 @@ export function createDarwinOsc555StreamDriver(
     pendingPngs,
   )
   return {
-    ...(options.waitMs && { waitMs: options.waitMs }),
-    ...(options.epochNow && { epochNow: options.epochNow }),
+    waitMs: options.waitMs ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))),
+    epochNow: options.epochNow ?? (() => Date.now()),
     ...(options.ownFlashMs !== undefined && { ownFlashMs: options.ownFlashMs }),
     ...(options.targetWindowMs !== undefined && { targetWindowMs: options.targetWindowMs }),
     ...(options.unknownWindowMs !== undefined && { unknownWindowMs: options.unknownWindowMs }),
@@ -2209,6 +2232,10 @@ export function createDarwinOsc555StreamDriver(
         stillPicture: res.pictures.still ?? null,
         ownFlashPicture: res.pictures["own-flash"] ?? null,
         effectPicture: res.pictures.osc555 ?? null,
+        ...(res.pictures.still &&
+          res.pictures.osc555 && {
+            changedArea: changedArea(pendingPngs.get(res.pictures.still.ref), pendingPngs.get(res.pictures.osc555.ref)),
+          }),
       }
     },
     commitFrames,
@@ -2236,8 +2263,8 @@ export function createDarwinSmoothScrollStreamDriver(
   )
   return {
     readGrid: options.readGrid,
-    ...(options.waitMs && { waitMs: options.waitMs }),
-    ...(options.epochNow && { epochNow: options.epochNow }),
+    waitMs: options.waitMs ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))),
+    epochNow: options.epochNow ?? (() => Date.now()),
     ...(options.settleMs !== undefined && { settleMs: options.settleMs }),
     ...(options.trialWindowMs !== undefined && { trialWindowMs: options.trialWindowMs }),
     run: async (execute) => {
@@ -2330,8 +2357,8 @@ export function createDarwinSyncOutputStreamDriver(
   return {
     ...(options.appLabel !== undefined && { appLabel: options.appLabel }),
     readGrid: options.readGrid,
-    ...(options.waitMs && { waitMs: options.waitMs }),
-    ...(options.epochNow && { epochNow: options.epochNow }),
+    waitMs: options.waitMs ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))),
+    epochNow: options.epochNow ?? (() => Date.now()),
     ...(options.longHoldMs !== undefined && { longHoldMs: options.longHoldMs }),
     ...(options.controlWindowMs !== undefined && { controlWindowMs: options.controlWindowMs }),
     ...(options.releaseWindowMs !== undefined && { releaseWindowMs: options.releaseWindowMs }),

@@ -342,6 +342,10 @@ async function runMacOsc555Batch(options: {
   env?: Record<string, string | undefined>
   capture?: ProbeCapture
   extraLateMs?: number
+  /** The driver's own clock and waiting, as in a real run. */
+  ownClock?: boolean
+  /** The helper is cancelled and never reports its end. */
+  helperNeverCloses?: boolean
   throwInWait?: Error
   removeTempDir?: (dir: string) => void
   onHelperOutDir?: (outDir: string) => void
@@ -350,7 +354,14 @@ async function runMacOsc555Batch(options: {
   const captureDirectory = join(dir, "artifacts")
   mkdirSync(captureDirectory, { recursive: true })
   const retainedPaths: string[] = []
-  const clock = { now: 100_000 }
+  const clock = options.ownClock
+    ? {
+        get now() {
+          return Date.now()
+        },
+        set now(_passed: number) {},
+      }
+    : { now: 100_000 }
   const written = stubOwnedMacTty({ ...(options.dropCprAfter && { dropCprAfter: options.dropCprAfter }) })
   const baseHelper = makeSyntheticStreamHelper(clock, options.streamOpts)
   const driver = createDarwinOsc555StreamDriver({
@@ -360,17 +371,23 @@ async function runMacOsc555Batch(options: {
     captureDirectory,
     onRetained: (artifact) => retainedPaths.push(artifact.path),
     env: options.env ?? { GITHUB_ACTIONS: "true", RUNNER_ENVIRONMENT: "github-hosted" },
-    epochNow: () => clock.now,
-    waitMs: async (ms) => {
-      if (options.throwInWait) throw options.throwInWait
-      clock.now += ms
-    },
+    ...(!options.ownClock && {
+      epochNow: () => clock.now,
+      waitMs: async (ms: number) => {
+        if (options.throwInWait) throw options.throwInWait
+        clock.now += ms
+      },
+    }),
+    ...(options.helperNeverCloses && { closeTimeoutMs: 20 }),
     targetWindowMs: 1000 + (options.extraLateMs ?? 0),
     ...(options.removeTempDir && { removeTempDir: options.removeTempDir }),
     runHelper: (helperPath, args, timeoutMs, onReady) => {
       const idx = args.indexOf("--out-dir")
       if (idx >= 0) options.onHelperOutDir?.(args[idx + 1]!)
-      return baseHelper(helperPath, args, timeoutMs, onReady)
+      const helper = baseHelper(helperPath, args, timeoutMs, onReady)
+      if (!options.helperNeverCloses) return helper
+      helper.result.catch(() => {})
+      return { ...helper, cancel: () => {}, result: new Promise(() => {}) }
     },
   })
   const subject: Pick<ProbeSubject, "kind" | "id" | "version" | "os"> = {
@@ -485,7 +502,7 @@ describe("macOS fast SCStream for extensions.osc555-flash (#34529 Piece 64 Commi
 
     const joined = written.join("")
     expect(joined).toContain("\x1b[?25l")
-    expect(joined.endsWith("\x1b[0m\x1b[2J\x1b[H\x1b[?25h")).toBe(true)
+    expect(joined.endsWith("\x1b[0m\x1b[2J\x1b[H\x1b[?1049l\x1b[?25h")).toBe(true)
     expect(joined.match(/\x1b\]7999\x1b\\/g)).toHaveLength(3)
     expect(joined.match(/\x1b\]555\x1b\\/g)).toHaveLength(3)
     expect(joined).not.toContain("\x07")
@@ -831,5 +848,30 @@ describe("macOS fast SCStream for extensions.osc555-flash (#34529 Piece 64 Commi
         }),
       ),
     ).toThrow(/malformed/)
+  })
+
+  test("a run with the driver's own clock is graded: its replay reads the recorded times", async () => {
+    const { batch } = await runMacOsc555Batch({ ownClock: true })
+    const row = batch.results.find((e) => e.featureId === "extensions.osc555-flash")!
+    expect(row.reason ?? "").not.toContain("Incomplete")
+    expect(row.status).not.toBe("probe-invalid")
+  })
+
+  test("a helper that isn't known to be closed is named beside the error and a folder left behind", async () => {
+    const { batch, storedPngs } = await runMacOsc555Batch({
+      helperNeverCloses: true,
+      throwInWait: Object.assign(new Error("EIO: write '/private/x'"), { code: "EIO" }),
+      removeTempDir: (dir) => {
+        rmSync(dir, { recursive: true, force: true })
+        throw Object.assign(new Error(`EACCES: rmdir '${dir}'`), { code: "EACCES" })
+      },
+    })
+    const row = batch.results.find((e) => e.featureId === "extensions.osc555-flash")!
+    expect(row.status).not.toMatch(/supported/)
+    expect(row.reason).toContain("code EIO")
+    expect(row.reason).toContain("helper close unconfirmed")
+    expect(row.reason).toContain("code EACCES")
+    expect(row.reason).not.toContain("/private/")
+    expect(storedPngs).toEqual([])
   })
 })

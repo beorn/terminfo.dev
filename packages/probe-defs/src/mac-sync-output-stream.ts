@@ -712,7 +712,9 @@ export function gradeMacSyncOutputStream(input: MacSyncOutputStreamInput): MacSy
       )
     }
     // Rule 1c: marker after CSI ? 2026 l must arrive at least 40 ms before T counted from the paint.
-    const releaseCeilingMs = roundTwo((selfReleaseProbeMs ?? MAC_SYNC_OUTPUT_LONG_HOLD_MS) - MAC_SYNC_OUTPUT_RELEASE_MARGIN_MS)
+    const releaseCeilingMs = roundTwo(
+      (selfReleaseProbeMs ?? MAC_SYNC_OUTPUT_LONG_HOLD_MS) - MAC_SYNC_OUTPUT_RELEASE_MARGIN_MS,
+    )
     const lateRelease = roundEvals.find((r) => r.releasedFromPaintMs! > releaseCeilingMs)
     if (lateRelease) {
       return open(
@@ -846,11 +848,6 @@ export function gradeMacSyncOutputStream(input: MacSyncOutputStreamInput): MacSy
   }
 }
 
-const defaultWaitMs = (ms: number) =>
-  new Promise<void>((resolve) => {
-    setTimeout(resolve, ms)
-  })
-
 /**
  * Run the Piece 67 fast-picture stream for `modes.synchronized-output` (mode 2026) on hosted macOS (Terminal & Warp).
  * Never falls back to single-picture capture on stream failure.
@@ -896,8 +893,8 @@ export async function macSyncOutputStreamResult(
     }
   }
 
-  const waitMs = driver.waitMs ?? defaultWaitMs
-  const nowEpochMs = driver.epochNow ?? (() => Date.now())
+  const waitMs = driver.waitMs
+  const nowEpochMs = driver.epochNow
   const longHoldMs = driver.longHoldMs ?? MAC_SYNC_OUTPUT_LONG_HOLD_MS
   const controlWindowMs = driver.controlWindowMs ?? MAC_SYNC_OUTPUT_CONTROL_WINDOW_MS
   const releaseWindowMs = driver.releaseWindowMs ?? MAC_SYNC_OUTPUT_RELEASE_WINDOW_MS
@@ -909,10 +906,10 @@ export async function macSyncOutputStreamResult(
   const paintMarker = `\x1b[2;2H\x1b[48;2;${mr};${mg};${mb}m${" ".repeat(markerWidth)}\x1b[0m`
   const clearScreen = "\x1b[0m\x1b[2J\x1b[H"
 
-  ctx.write(`\x1b[?25l\x1b[?2026l${clearScreen}`)
-  await ctx.queryWithSentinelOutcome("\x1b[6n", /\x1b\[\d+;\d+R/, 2000)
-
   try {
+    ctx.write(`\x1b[?25l\x1b[?2026l${clearScreen}`)
+    await ctx.queryWithSentinelOutcome("\x1b[6n", /\x1b\[\d+;\d+R/, 2000)
+
     let sessionStartedAtEpochMs = 0
     const streamResult = await driver.run(async (session) => {
       sessionStartedAtEpochMs = session.startedAtEpochMs

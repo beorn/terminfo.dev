@@ -366,8 +366,14 @@ async function runMacSmoothBatch(options: {
   decrpmAfterSet?: MacSmoothScrollDecrpmPs | null
   dropDecrpmEndMarkerOnCall?: number
   dropCprOnCall?: number
+  /** cmux 0.65.2 is on SCROLL_MODE_READ, any other version isn't. */
+  version?: string
   env?: Record<string, string | undefined>
   capture?: ProbeCapture
+  /** The driver's own clock and waiting, as in a real run. */
+  ownClock?: boolean
+  /** The helper is cancelled and never reports its end. */
+  helperNeverCloses?: boolean
   throwInWait?: Error
   removeTempDir?: (dir: string) => void
   onHelperOutDir?: (outDir: string) => void
@@ -375,7 +381,14 @@ async function runMacSmoothBatch(options: {
   const dir = mkdtempSync(join(tmpdir(), "terminfo-mac-smooth-"))
   const captureDirectory = join(dir, "artifacts")
   mkdirSync(captureDirectory, { recursive: true })
-  const clock = { now: 300_000 }
+  const clock = options.ownClock
+    ? {
+        get now() {
+          return Date.now()
+        },
+        set now(_passed: number) {},
+      }
+    : { now: 300_000 }
   const written = stubOwnedMacTty({
     decrpmSnapshot: options.decrpmSnapshot,
     decrpmAfterSet: options.decrpmAfterSet,
@@ -391,22 +404,28 @@ async function runMacSmoothBatch(options: {
     onRetained: () => {},
     readGrid: async () => ({ rows: 24, cols: 80 }),
     env: options.env ?? { GITHUB_ACTIONS: "true", RUNNER_ENVIRONMENT: "github-hosted" },
-    epochNow: () => clock.now,
-    waitMs: async (ms) => {
-      if (options.throwInWait) throw options.throwInWait
-      clock.now += ms
-    },
+    ...(!options.ownClock && {
+      epochNow: () => clock.now,
+      waitMs: async (ms: number) => {
+        if (options.throwInWait) throw options.throwInWait
+        clock.now += ms
+      },
+    }),
+    ...(options.helperNeverCloses && { closeTimeoutMs: 20 }),
     ...(options.removeTempDir && { removeTempDir: options.removeTempDir }),
     runHelper: (helperPath, args, timeoutMs, onReady) => {
       const idx = args.indexOf("--out-dir")
       if (idx >= 0) options.onHelperOutDir?.(args[idx + 1]!)
-      return baseHelper(helperPath, args, timeoutMs, onReady)
+      const helper = baseHelper(helperPath, args, timeoutMs, onReady)
+      if (!options.helperNeverCloses) return helper
+      helper.result.catch(() => {})
+      return { ...helper, cancel: () => {}, result: new Promise(() => {}) }
     },
   })
   const subject: Pick<ProbeSubject, "kind" | "id" | "version" | "os"> = {
     kind: "term",
     id: "cmux",
-    version: "0.65.2",
+    version: options.version ?? "0.65.2",
     os: "macos",
   }
   const batch = await runProbeBatch({
@@ -727,8 +746,23 @@ describe("macOS fast SCStream for modes.decsclm smooth scrolling (#34529 Piece 6
     expect(storedPngs).toEqual([])
   })
 
+  test("finished NO for a version that names mode 4 and whose source was read: the reason says where", async () => {
+    const { batch, storedPngs } = await runMacSmoothBatch({
+      streamOpts: { onIntermediates: [0, 0, 0], offIntermediates: [0, 0, 0] },
+      decrpmSnapshot: 2,
+      decrpmAfterSet: 1,
+    })
+    expect(batch.results.find((e) => e.featureId === "modes.decsclm")?.status).toBe("unsupported")
+    const observation = batch.observations.find((e) => e.featureId === "modes.decsclm")!
+    expect(JSON.stringify(observation)).toContain("modes.zig:247")
+    expect(JSON.stringify(observation)).not.toContain("does not name mode 4")
+    expect(storedPngs).toHaveLength(2)
+    await verifyThroughParseRun(batch, "unsupported")
+  })
+
   test("OPEN when app names mode 4 in DECRPM even though lines jumped (ruling of Dec 30 18:56)", async () => {
     const { batch, storedPngs } = await runMacSmoothBatch({
+      version: "0.65.3",
       streamOpts: { onIntermediates: [0, 0, 0], offIntermediates: [0, 0, 0] },
       decrpmSnapshot: 2,
       decrpmAfterSet: 1,
@@ -916,5 +950,30 @@ describe("macOS fast SCStream for modes.decsclm smooth scrolling (#34529 Piece 6
     })
     expect(verdict.outcome).toBe("open")
     expect(verdict.reason).toMatch(/did not reverse off\/on order/)
+  })
+
+  test("a run with the driver's own clock is graded: its replay reads the recorded times", async () => {
+    const { batch } = await runMacSmoothBatch({ ownClock: true })
+    const row = batch.results.find((e) => e.featureId === "modes.decsclm")!
+    expect(row.reason ?? "").not.toContain("Incomplete")
+    expect(row.status).not.toBe("probe-invalid")
+  })
+
+  test("a helper that isn't known to be closed is named beside the error and a folder left behind", async () => {
+    const { batch, storedPngs } = await runMacSmoothBatch({
+      helperNeverCloses: true,
+      throwInWait: Object.assign(new Error("EIO: write '/private/x'"), { code: "EIO" }),
+      removeTempDir: (dir) => {
+        rmSync(dir, { recursive: true, force: true })
+        throw Object.assign(new Error(`EACCES: rmdir '${dir}'`), { code: "EACCES" })
+      },
+    })
+    const row = batch.results.find((e) => e.featureId === "modes.decsclm")!
+    expect(row.status).not.toMatch(/supported/)
+    expect(row.reason).toContain("code EIO")
+    expect(row.reason).toContain("helper close unconfirmed")
+    expect(row.reason).toContain("code EACCES")
+    expect(row.reason).not.toContain("/private/")
+    expect(storedPngs).toEqual([])
   })
 })

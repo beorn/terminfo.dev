@@ -72,6 +72,8 @@ export interface MacSmoothScrollStreamInput {
   readonly startedAtEpochMs?: number
   readonly snapshot: MacSmoothScrollDecrpmPs | null
   readonly snapshotEndAnswered: boolean
+  /** The source line that shows this very version only stores mode 4 (SCROLL_MODE_READ in helpers.ts). */
+  readonly modeSourceRead?: string
   readonly afterSet: MacSmoothScrollDecrpmPs | null
   readonly afterSetEndAnswered: boolean
   readonly blankStartMs: number
@@ -584,7 +586,7 @@ export function gradeMacSmoothScrollStream(input: MacSmoothScrollStreamInput): M
   }
 
   const claimed = [input.snapshot, input.afterSet].some((ps) => ps === 1 || ps === 2 || ps === 3)
-  if (claimed) {
+  if (claimed && !input.modeSourceRead) {
     return open(
       `Smooth scrolling lines jumped in all three pairs (max jump gap ${overallMaxJumpGapMs} ms <= ${MAC_SMOOTH_SCROLL_MAX_GAP_MS} ms), but the app names mode 4 in DECRPM (snapshot=${String(input.snapshot)}, afterSet=${String(input.afterSet)})`,
       trialEvals,
@@ -604,7 +606,7 @@ export function gradeMacSmoothScrollStream(input: MacSmoothScrollStreamInput): M
 
   return {
     outcome: "unsupported",
-    reason: `In all three pairs (off/on order reversed once), the nine lines jumped straight from the old place to the new one (${totalMovePx} px) on and off alike with max gap ${overallMaxJumpGapMs} ms <= ${MAC_SMOOTH_SCROLL_MAX_GAP_MS} ms, and the app does not name mode 4.`,
+    reason: `In all three pairs (off/on order reversed once), the nine lines jumped straight from the old place to the new one (${totalMovePx} px) on and off alike with max gap ${overallMaxJumpGapMs} ms <= ${MAC_SMOOTH_SCROLL_MAX_GAP_MS} ms, and ${claimed ? `the app names mode 4 but does nothing with it (${input.modeSourceRead})` : "the app does not name mode 4"}.`,
     glidedWithModeOff: false,
     totalMovePx,
     maxJumpGapMs: overallMaxJumpGapMs,
@@ -613,11 +615,6 @@ export function gradeMacSmoothScrollStream(input: MacSmoothScrollStreamInput): M
     observedEvidence: summaryEvidence(trialEvals, overallMaxJumpGapMs, false, false),
   }
 }
-
-const defaultWaitMs = (ms: number) =>
-  new Promise<void>((resolve) => {
-    setTimeout(resolve, ms)
-  })
 
 function parseDecrpmReply(raw: string, mode: number): MacSmoothScrollDecrpmPs | null {
   const match = new RegExp(`\\x1b\\[\\?${mode};(\\d+)\\$y`).exec(raw)
@@ -634,6 +631,7 @@ export async function macSmoothScrollStreamResult(
   ctx: TermProbeSource,
   snapshot: MacSmoothScrollDecrpmPs | null,
   snapshotEndAnswered: boolean,
+  modeSourceRead?: string,
 ): Promise<ProbeCallbackResult> {
   const driver = ctx.macSmoothScrollStream
   if (!driver) {
@@ -656,8 +654,8 @@ export async function macSmoothScrollStreamResult(
     }
   }
 
-  const waitMs = driver.waitMs ?? defaultWaitMs
-  const nowEpochMs = driver.epochNow ?? (() => Date.now())
+  const waitMs = driver.waitMs
+  const nowEpochMs = driver.epochNow
   const settleMs = driver.settleMs ?? MAC_SMOOTH_SCROLL_SETTLE_MS
   const trialWindowMs = driver.trialWindowMs ?? MAC_SMOOTH_SCROLL_TRIAL_WINDOW_MS
   const off = "\x1b[?4l"
@@ -669,10 +667,10 @@ export async function macSmoothScrollStreamResult(
 
   let afterSet: MacSmoothScrollDecrpmPs | null = null
   let afterSetEndAnswered = false
-  ctx.write(`\x1b[?25l\x1b[0m${off}\x1b[2J\x1b[H`)
-  await ctx.queryWithSentinelOutcome("\x1b[6n", /\x1b\[\d+;\d+R/, 2000)
-
   try {
+    ctx.write(`\x1b[?25l\x1b[0m${off}\x1b[2J\x1b[H`)
+    await ctx.queryWithSentinelOutcome("\x1b[6n", /\x1b\[\d+;\d+R/, 2000)
+
     let sessionStartedAtEpochMs = 0
     const streamResult = await driver.run(async (session) => {
       sessionStartedAtEpochMs = session.startedAtEpochMs
@@ -761,6 +759,7 @@ export async function macSmoothScrollStreamResult(
       startedAtEpochMs,
       snapshot,
       snapshotEndAnswered,
+      ...(modeSourceRead !== undefined && { modeSourceRead }),
       afterSet: streamResult.afterSet,
       afterSetEndAnswered: streamResult.afterSetEndAnswered,
     })

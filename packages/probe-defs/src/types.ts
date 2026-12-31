@@ -2679,8 +2679,9 @@ export interface TermProbeSource {
     }>
     /** Register the final observation frames (2 on No, 3 on Yes) into the run's screenshotRefs and captures. */
     readonly commitFrames?: (frames: readonly ObservationFrame[]) => void | Promise<void>
-    readonly waitMs?: (ms: number) => Promise<void>
-    readonly epochNow?: () => number
+    /** Both go through the driver: a row is replayed from its recorded calls, and a clock read past it would differ. */
+    readonly waitMs: (ms: number) => Promise<void>
+    readonly epochNow: () => number
     readonly ownFlashMs?: number
     readonly targetWindowMs?: number
     readonly unknownWindowMs?: number
@@ -2789,8 +2790,9 @@ export interface TermProbeSource {
     }>
     /** Register the final observation frames (2 on No, 3 on Yes) into the run's screenshotRefs and captures. */
     readonly commitFrames?: (frames: readonly ObservationFrame[]) => void | Promise<void>
-    readonly waitMs?: (ms: number) => Promise<void>
-    readonly epochNow?: () => number
+    /** Both go through the driver: a row is replayed from its recorded calls, and a clock read past it would differ. */
+    readonly waitMs: (ms: number) => Promise<void>
+    readonly epochNow: () => number
     readonly settleMs?: number
     readonly trialWindowMs?: number
   }
@@ -2805,7 +2807,9 @@ export interface TermProbeSource {
     readonly run: (
       execute: (session: {
         readonly startedAtEpochMs: number
-        readonly mark: (phase: "sync-blank" | "sync-probe" | "sync-control" | "sync-held" | "sync-released" | "idle") => void
+        readonly mark: (
+          phase: "sync-blank" | "sync-probe" | "sync-control" | "sync-held" | "sync-released" | "idle",
+        ) => void
         /** Query the live helper for the first marker frame timestamp during `sync-probe` (null if none). */
         readonly queryMarkerTMs: () => Promise<number | null>
       }) => Promise<{
@@ -2914,8 +2918,9 @@ export interface TermProbeSource {
     }>
     /** Register the final observation frames (3 on No, 4 on Yes) into the run's screenshotRefs and captures. */
     readonly commitFrames?: (frames: readonly ObservationFrame[]) => void | Promise<void>
-    readonly waitMs?: (ms: number) => Promise<void>
-    readonly epochNow?: () => number
+    /** Both go through the driver: a row is replayed from its recorded calls, and a clock read past it would differ. */
+    readonly waitMs: (ms: number) => Promise<void>
+    readonly epochNow: () => number
     readonly longHoldMs?: number
     readonly controlWindowMs?: number
     readonly releaseWindowMs?: number
