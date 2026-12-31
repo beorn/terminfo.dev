@@ -756,6 +756,13 @@ function retainComparisonRegion(
   }
 }
 
+/** Non-destructive read of a retained region crop (e.g. for same-run font-shape verification, #34529). */
+export function getComparisonRegion(
+  key: string,
+): { readonly cells: string; readonly width: number; readonly height: number; readonly rgba: Uint8Array } | undefined {
+  return comparisonRegions.get(key)
+}
+
 /** Finish one acquired frame; currency and capture scheduling belong to the caller. */
 export async function finishCapture(input: {
   directory: string
@@ -874,6 +881,14 @@ export async function finishCapture(input: {
     ]
     regionDigest = region.digest
     frameRendering = renderedAxes(region.rendering)
+    if (checkpoint.featureId === "extensions.font-ligatures") {
+      retainComparisonRegion(ref, {
+        cells: JSON.stringify(cells),
+        width: rectangle.width,
+        height: rectangle.height,
+        rgba: new Uint8Array(region.cropped),
+      })
+    }
     if (checkpoint.layoutGuard !== undefined) {
       const crop = {
         cells: JSON.stringify(cells),

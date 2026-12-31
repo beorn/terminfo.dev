@@ -833,6 +833,11 @@ async function runProbeBatchInRun(
      */
     colourControl?: { outer: OuterColourControl; harnessProfile: string; muxConfig: string }
     qualifiedLigatureFont?: string
+    /** Hosted macOS ligature font setup + same-run shape/CoreText verifier (#34529). */
+    darwinLigatureFont?: {
+      readonly family: string
+      readonly verify: NonNullable<TermProbeSource["verifyLigatureFont"]>
+    }
   } = {},
 ): Promise<ProbeBatch> {
   const out = options.out ?? process.stdout
@@ -1508,6 +1513,15 @@ async function runProbeBatchInRun(
     if (captureGeometry) probeSource.captureGeometry = captureGeometry
     if (probe.id === "extensions.font-ligatures" && ownsTerminal && options.qualifiedLigatureFont) {
       Object.assign(probeSource, { qualifiedLigatureFont: options.qualifiedLigatureFont })
+    }
+    if (probe.id === "extensions.font-ligatures" && ownsTerminal && options.darwinLigatureFont) {
+      const darwinFont = options.darwinLigatureFont
+      probeSource.configuredLigatureFont = darwinFont.family
+      probeSource.verifyLigatureFont = async (args) => {
+        const res = await darwinFont.verify(args)
+        batch.rawReplies["collector.darwinFontProof"] = JSON.stringify(res.proof)
+        return res
+      }
     }
     if (
       probe.id === "modes.synchronized-output" &&

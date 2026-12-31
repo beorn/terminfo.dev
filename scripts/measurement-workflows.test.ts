@@ -323,6 +323,44 @@ test("a setting is turned on only for its own app and tests, and the collector g
       expect(run(settingName, appId, [...blink, "sgr.bold"]).stderr).toContain("launch refused")
       expect(run(settingName, appId, null).stderr).toContain("launch refused")
     }
+    const ligatures = ["extensions.font-ligatures"]
+    for (const [settingName, appId, prefix] of [
+      ["com.microsoft.VSCode-font-ligatures", "com.microsoft.VSCode", "vscode"],
+      ["cursor-font-ligatures", "cursor", "cursor"],
+    ] as const) {
+      const runDir = join(home, `${prefix}-lig-run`)
+      const runId = "e".repeat(32)
+      const userDir = join(runDir, `${prefix}-${runId}`, "User")
+      mkdirSync(userDir, { recursive: true })
+      const settingsFile = join(userDir, "settings.json")
+      writeFileSync(join(home, "editor-launch.json"), JSON.stringify({ appId, run: { id: runId, directory: runDir } }))
+      writeFileSync(
+        settingsFile,
+        JSON.stringify({
+          "update.mode": "none",
+          "terminal.integrated.fontFamily": "JetBrains Mono",
+          "terminal.integrated.fontLigatures.enabled": true,
+        }),
+      )
+      const editor = run(settingName, appId, ligatures)
+      expect(editor.status, editor.stderr).toBe(0)
+      expect(parseNonDefaultSetting(JSON.parse(bash(editor.stdout).stdout), "run")).toMatchObject({
+        setting: "terminal.integrated.fontLigatures.enabled",
+        value: "true",
+        default: "off",
+        features: ["extensions.font-ligatures"],
+      })
+      writeFileSync(
+        settingsFile,
+        JSON.stringify({ "update.mode": "none", "terminal.integrated.fontLigatures.enabled": false }),
+      )
+      expect(() => parseNonDefaultSetting(JSON.parse(bash(editor.stdout, {}, "-u").stdout), "run")).toThrow(
+        /launchEvidence/,
+      )
+      const otherApp = appId === "cursor" ? "com.microsoft.VSCode" : "cursor"
+      expect(run(settingName, otherApp, ligatures).stderr).toContain("launch refused")
+      expect(run(settingName, appId, [...ligatures, "sgr.bold"]).stderr).toContain("launch refused")
+    }
     for (const args of [
       ["", "warp", null],
       ["iterm2-clear-asks", "iterm2", erase],

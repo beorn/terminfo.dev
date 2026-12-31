@@ -15,6 +15,7 @@ import { parseNonDefaultSetting } from "@terminfo/run-parser"
 import {
   filledSupportNote,
   hiddenScrollbarNote,
+  ligatureFontNote,
   nonDefaultSettingQualifier,
   rowSettingQualifier,
   secondProfileNote,
@@ -258,6 +259,15 @@ describe("second profile wording", () => {
     // The same run's other rows have nothing to do with the bar.
     expect(hiddenScrollbarNote(ghostty, "sgr.bold")).toBeUndefined()
     expect(hiddenScrollbarNote(ghostty, "erase.screen.all")).toBeUndefined()
+  })
+
+  it("names JetBrains Mono on the font-ligatures card (#34529)", () => {
+    const note = "Measured with JetBrains Mono, a font with ligatures."
+    expect(ligatureFontNote("JetBrains Mono", "extensions.font-ligatures")).toBe(note)
+    expect(ligatureFontNote(`JetBrains Mono (${"a".repeat(64)})`, "extensions.font-ligatures")).toBe(note)
+    expect(ligatureFontNote("ghostty --font-family='JetBrains Mono' -e bun", "extensions.font-ligatures")).toBe(note)
+    expect(ligatureFontNote("JetBrains Mono", "sgr.bold")).toBeUndefined()
+    expect(ligatureFontNote(null, "extensions.font-ligatures")).toBeUndefined()
   })
 
   it("the card prints the sentence under the name line, in the bold line's place and never beside it", () => {

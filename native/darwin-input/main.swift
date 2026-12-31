@@ -32,9 +32,11 @@
 // back through the app's own TTY.
 
 import AppKit
+import CoreGraphics
+import CoreText
+import CryptoKit
 import Darwin
 import ApplicationServices
-import CoreGraphics
 import Foundation
 import Security
 
@@ -1335,6 +1337,190 @@ case "color-scheme":
     default:
         fail("unknown color-scheme operation: \(arguments[2])")
     }
+case "font-control":
+    // #34529: verify the pinned JetBrains Mono TTF, prove CoreText shapes "!= -> => <= ==" at the measured
+    // cell size, and render 0/1 ink masks of "0gQ1&" for JetBrains Mono and macOS usual monospace fonts.
+    guard arguments.count >= 6 else {
+        fail("usage: darwin-input-helper font-control <ttf-path> <expected-sha256> <cell-width> <cell-height> [extra-font-path...]")
+    }
+    let ttfPath = arguments[2]
+    let expectedSha = arguments[3].lowercased()
+    guard let cellWidth = Int(arguments[4]), let cellHeight = Int(arguments[5]), cellWidth >= 4, cellHeight >= 6 else {
+        fail("font-control requires integer cell-width >= 4 and cell-height >= 6")
+    }
+    let extraFontPaths = Array(arguments.dropFirst(6))
+    let ttfUrl = URL(fileURLWithPath: ttfPath)
+    guard let ttfData = try? Data(contentsOf: ttfUrl) else {
+        fail("font-control could not read font file at \(ttfPath)")
+    }
+    let actualSha = SHA256.hash(data: ttfData).map { String(format: "%02x", $0) }.joined()
+    guard actualSha == expectedSha else {
+        fail("font-control sha256 mismatch for \(ttfPath): expected \(expectedSha), got \(actualSha)")
+    }
+    guard let descs = CTFontManagerCreateFontDescriptorsFromURL(ttfUrl as CFURL) as? [CTFontDescriptor],
+          let jbDesc = descs.first else {
+        fail("font-control could not load CTFontDescriptor from \(ttfPath)")
+    }
+    func fontAtCellWidth(_ descriptor: CTFontDescriptor, cellWidth: Int) -> (CTFont, CGFloat) {
+        let probeFont = CTFontCreateWithFontDescriptor(descriptor, 10.0, nil)
+        let probeAttr = NSAttributedString(string: "0", attributes: [kCTFontAttributeName as NSAttributedString.Key: probeFont])
+        let probeLine = CTLineCreateWithAttributedString(probeAttr)
+        let adv10 = CGFloat(CTLineGetTypographicBounds(probeLine, nil, nil, nil))
+        let pt = max(4.0, 10.0 * CGFloat(cellWidth) / max(0.1, adv10))
+        return (CTFontCreateWithFontDescriptor(descriptor, pt, nil), pt)
+    }
+    func featureDisabledFont(_ base: CTFont) -> CTFont {
+        let features: [[CFString: Any]] = [
+            [
+                kCTFontFeatureTypeIdentifierKey: kContextualAlternatesType,
+                kCTFontFeatureSelectorIdentifierKey: kContextualAlternatesOffSelector,
+            ],
+            [
+                kCTFontFeatureTypeIdentifierKey: kLigaturesType,
+                kCTFontFeatureSelectorIdentifierKey: kCommonLigaturesOffSelector,
+            ],
+        ]
+        let desc = CTFontDescriptorCreateCopyWithAttributes(
+            CTFontCopyFontDescriptor(base),
+            [kCTFontFeatureSettingsAttribute: features] as CFDictionary
+        )
+        return CTFontCreateWithFontDescriptor(desc, CTFontGetSize(base), nil)
+    }
+    func rasterizeLine(_ font: CTFont, text: String, width: Int, height: Int) -> (glyphs: [Int], sha256: String, pixels: [UInt8]) {
+        let white = CGColor(gray: 1.0, alpha: 1.0)
+        let attr = NSAttributedString(string: text, attributes: [
+            kCTFontAttributeName as NSAttributedString.Key: font,
+            kCTForegroundColorAttributeName as NSAttributedString.Key: white,
+        ])
+        let line = CTLineCreateWithAttributedString(attr)
+        var glyphs: [Int] = []
+        if let runs = CTLineGetGlyphRuns(line) as? [CTRun] {
+            for run in runs {
+                let count = CTRunGetGlyphCount(run)
+                var buf = [CGGlyph](repeating: 0, count: count)
+                CTRunGetGlyphs(run, CFRange(location: 0, length: count), &buf)
+                glyphs.append(contentsOf: buf.map { Int($0) })
+            }
+        }
+        var pixels = [UInt8](repeating: 0, count: width * height)
+        let colorSpace = CGColorSpaceCreateDeviceGray()
+        pixels.withUnsafeMutableBytes { rawBuf in
+            guard let ctx = CGContext(
+                data: rawBuf.baseAddress,
+                width: width,
+                height: height,
+                bitsPerComponent: 8,
+                bytesPerRow: width,
+                space: colorSpace,
+                bitmapInfo: CGImageAlphaInfo.none.rawValue
+            ) else {
+                fail("font-control could not create grayscale CGContext")
+            }
+            ctx.setFillColor(gray: 0.0, alpha: 1.0)
+            ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
+            ctx.setAllowsAntialiasing(true)
+            ctx.setShouldAntialias(true)
+            ctx.setShouldSmoothFonts(false)
+            let ascent = CTFontGetAscent(font)
+            let descent = CTFontGetDescent(font)
+            let baselineY = floor((CGFloat(height) - (ascent + descent)) / 2.0 + descent)
+            ctx.textPosition = CGPoint(x: 0, y: max(1.0, baselineY))
+            CTLineDraw(line, ctx)
+        }
+        let digest = SHA256.hash(data: Data(pixels)).map { String(format: "%02x", $0) }.joined()
+        return (glyphs, digest, pixels)
+    }
+    func maskBits(_ pixels: [UInt8]) -> String {
+        let maxVal = pixels.max() ?? 0
+        if maxVal < 20 { return String(repeating: "0", count: pixels.count) }
+        let threshold = Double(maxVal) * 0.5
+        return String(pixels.map { Double($0) >= threshold ? Character("1") : Character("0") })
+    }
+    func resolveNamedFont(_ label: String, candidates: [String]) -> CTFontDescriptor? {
+        for name in candidates {
+            let query = CTFontDescriptorCreateWithNameAndSize(name as CFString, 10.0)
+            if let matched = CTFontDescriptorCreateMatchingFontDescriptor(query, nil) {
+                let f = CTFontCreateWithFontDescriptor(matched, 10.0, nil)
+                let ps = (CTFontCopyPostScriptName(f) as String).lowercased()
+                let fam = (CTFontCopyFamilyName(f) as String).lowercased()
+                let wanted = label.lowercased().replacingOccurrences(of: " ", with: "")
+                if ps.replacingOccurrences(of: " ", with: "").contains(wanted) ||
+                   fam.replacingOccurrences(of: " ", with: "").contains(wanted) {
+                    return matched
+                }
+            }
+        }
+        if label == "SF Mono" {
+            let sys = NSFont.monospacedSystemFont(ofSize: 10.0, weight: .regular)
+            return sys.fontDescriptor as CTFontDescriptor
+        }
+        for path in extraFontPaths {
+            let url = URL(fileURLWithPath: path)
+            if let list = CTFontManagerCreateFontDescriptorsFromURL(url as CFURL) as? [CTFontDescriptor],
+               let first = list.first {
+                let f = CTFontCreateWithFontDescriptor(first, 10.0, nil)
+                let ps = (CTFontCopyPostScriptName(f) as String).lowercased()
+                let fam = (CTFontCopyFamilyName(f) as String).lowercased()
+                let wanted = label.lowercased().replacingOccurrences(of: " ", with: "")
+                if ps.contains(wanted) || fam.contains(wanted) {
+                    return first
+                }
+            }
+        }
+        return nil
+    }
+    let (jbFont, jbPt) = fontAtCellWidth(jbDesc, cellWidth: cellWidth)
+    let sample = "!= -> => <= =="
+    let sampleWidth = max(sample.count * cellWidth + 4, cellWidth * 16)
+    let shapedOn = rasterizeLine(jbFont, text: sample, width: sampleWidth, height: cellHeight)
+    let shapedOff = rasterizeLine(featureDisabledFont(jbFont), text: sample, width: sampleWidth, height: cellHeight)
+    let ligaturesProven = shapedOn.glyphs != shapedOff.glyphs && shapedOn.sha256 != shapedOff.sha256
+    let fingerprint = "0gQ1&"
+    func templateFor(_ descriptor: CTFontDescriptor) -> [String: Any] {
+        let (font, pt) = fontAtCellWidth(descriptor, cellWidth: cellWidth)
+        let cells = fingerprint.map { ch in
+            maskBits(rasterizeLine(font, text: String(ch), width: cellWidth, height: cellHeight).pixels)
+        }
+        return [
+            "postScriptName": CTFontCopyPostScriptName(font) as String,
+            "familyName": CTFontCopyFamilyName(font) as String,
+            "pointSize": Double((pt * 100).rounded() / 100),
+            "cells": cells,
+        ]
+    }
+    var templates: [String: Any] = ["JetBrains Mono": templateFor(jbDesc)]
+    var missingCandidates: [String] = []
+    let usualSpecs: [(String, [String])] = [
+        ("Menlo", ["Menlo-Regular", "Menlo"]),
+        ("SF Mono", ["SFMono-Regular", "SF Mono"]),
+        ("Monaco", ["Monaco"]),
+        ("Hack", ["Hack-Regular", "Hack"]),
+    ]
+    for (label, names) in usualSpecs {
+        if let desc = resolveNamedFont(label, candidates: names) {
+            templates[label] = templateFor(desc)
+        } else {
+            missingCandidates.append(label)
+        }
+    }
+    out(serialize([
+        "ttfPath": ttfPath,
+        "sha256": actualSha,
+        "family": CTFontCopyFamilyName(jbFont) as String,
+        "postScriptName": CTFontCopyPostScriptName(jbFont) as String,
+        "sample": sample,
+        "cellWidth": cellWidth,
+        "cellHeight": cellHeight,
+        "pointSize": Double((jbPt * 100).rounded() / 100),
+        "ligaturesProven": ligaturesProven,
+        "glyphsOn": shapedOn.glyphs,
+        "glyphsOff": shapedOff.glyphs,
+        "bitmapShaOn": shapedOn.sha256,
+        "bitmapShaOff": shapedOff.sha256,
+        "fingerprint": fingerprint,
+        "templates": templates,
+        "missingCandidates": missingCandidates,
+    ]))
 default:
     fail("unknown command: \(arguments[1])")
 }

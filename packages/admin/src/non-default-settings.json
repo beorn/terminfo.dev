@@ -43,5 +43,17 @@
     "value": "true",
     "default": "off",
     "features": ["sgr.blink"]
+  },
+  "com.microsoft.VSCode-font-ligatures": {
+    "setting": "terminal.integrated.fontLigatures.enabled",
+    "value": "true",
+    "default": "off",
+    "features": ["extensions.font-ligatures"]
+  },
+  "cursor-font-ligatures": {
+    "setting": "terminal.integrated.fontLigatures.enabled",
+    "value": "true",
+    "default": "off",
+    "features": ["extensions.font-ligatures"]
   }
 }

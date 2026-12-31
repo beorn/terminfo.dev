@@ -8649,7 +8649,11 @@ const extensionDefinitions: ProbeDefinition[] = [
           1000,
         )
         const font = fontReply.match?.[1] ?? "unreported"
-        const { qualifiedLigatureFont } = ctx as typeof ctx & { qualifiedLigatureFont?: string }
+        const { qualifiedLigatureFont, configuredLigatureFont, verifyLigatureFont } = ctx as typeof ctx & {
+          qualifiedLigatureFont?: string
+        }
+        let resolvedQualifiedLigatureFont = qualifiedLigatureFont
+        let fontProof: Record<string, unknown> | undefined
         const phases = [
           { name: "first", text: "!  -  =  <  = ", columns: [3, 6, 9, 12, 15] },
           { name: "second", text: " =  >  >  =  =", columns: [4, 7, 10, 13, 16] },
@@ -8669,7 +8673,9 @@ const extensionDefinitions: ProbeDefinition[] = [
           const response = JSON.stringify({
             font,
             fontReply,
-            qualifiedLigatureFont,
+            ...(configuredLigatureFont ? { configuredLigatureFont } : {}),
+            qualifiedLigatureFont: resolvedQualifiedLigatureFont,
+            ...(fontProof ? { fontProof } : {}),
             pixelGeometry,
             geometrySource: reported.source,
             samples,
@@ -8850,7 +8856,74 @@ const extensionDefinitions: ProbeDefinition[] = [
               "Contiguous operators changed " + changed + " of ten same-cell character digests",
             )
           }
-          if (!qualifiedLigatureFont) {
+          if (!resolvedQualifiedLigatureFont && verifyLigatureFont) {
+            // #34529 condition 1 & 2: only needed for a No. Draw the plain "0gQ1&" fingerprint,
+            // verify paint + stability, capture the 5-cell strip, and prove both CoreText ligature
+            // shaping and ±1px ink-shape closeness to JetBrains Mono over every usual macOS font.
+            const fpRegion = { top: 3, left: 3, bottom: 3, right: 7 }
+            const fpWitnessCell = { top: 3, left: 3, bottom: 3, right: 3 }
+            const fpLabel = id + ": font-fingerprint"
+            ctx.write("\x1b[0m\x1b[2J\x1b[2;1H")
+            const fpBaseline = await read({
+              role: "control",
+              label: fpLabel + " cleared",
+              region: fpWitnessCell,
+              pixelGeometry,
+            })
+            frames.push(fpBaseline.frame)
+            const fpPaint = "\x1b[3;3H0gQ1&\x1b[2;1H"
+            ctx.write(fpPaint)
+            const fpOptions = {
+              read,
+              now: () => sourceNow(ctx),
+              id,
+              label: fpLabel,
+              witnessCell: fpWitnessCell,
+              pixelGeometry,
+              geometrySource: reported.source,
+              baseline: fpBaseline,
+              timeoutMs: 5000,
+              pollMs: 250,
+              requireSameCrop: true,
+            }
+            const fpPainted = await awaitPaintWitness(fpOptions)
+            if (!("witness" in fpPainted)) {
+              return finish("inconclusive", fpPainted.observation?.note ?? fpLabel + ": no paint witness")
+            }
+            frames.push(fpPainted.witness.frame)
+            const fpStable = async () => {
+              const value = await read({
+                role: "control",
+                label: fpLabel + " stability",
+                region: fpRegion,
+                pixelGeometry,
+              })
+              frames.push(value.frame)
+              return value
+            }
+            const fpPair = await captureStabilityPair(id, "screenshot", fpStable, fpStable)
+            if (fpPair.refusal) {
+              return finish("inconclusive", fpPair.refusal.observation?.note ?? fpLabel + ": unstable pixels")
+            }
+            const fpShot = await read({
+              role: "control",
+              label: fpLabel + " 0gQ1&",
+              region: fpRegion,
+              pixelGeometry,
+            })
+            frames.push(fpShot.frame)
+            const verified = await verifyLigatureFont({
+              ref: fpShot.frame.ref,
+              cellWidth: pixelGeometry.cellWidth,
+              cellHeight: pixelGeometry.cellHeight,
+            })
+            fontProof = verified.proof
+            if (!verified.qualified || !verified.qualifiedLigatureFont) {
+              return finish("inconclusive", verified.reason)
+            }
+            resolvedQualifiedLigatureFont = verified.qualifiedLigatureFont
+          }
+          if (!resolvedQualifiedLigatureFont) {
             return finish(
               "inconclusive",
               "The operator cells matched the isolated controls. This run did not verify a ligature-capable font with shaping enabled.",

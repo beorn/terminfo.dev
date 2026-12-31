@@ -21,6 +21,7 @@ import { contextLine } from "./context-label"
 import {
   evenWithSettingNote,
   hiddenScrollbarNote,
+  ligatureFontNote,
   secondProfileSentence,
   testedWithSentence,
 } from "../../data/non-default-setting"
@@ -281,6 +282,14 @@ const conditionNote = computed(() =>
     ? `${capitalizeFirst(settingQualifier.value)}.`
     : undefined,
 )
+const ligatureFontOf = computed(() => {
+  const ev = cellTrace.value?.cell.evidence as
+    | { configuredLigatureFont?: unknown; qualifiedLigatureFont?: unknown }
+    | undefined
+  if (typeof ev?.configuredLigatureFont === "string" && ev.configuredLigatureFont) return ev.configuredLigatureFont
+  if (typeof ev?.qualifiedLigatureFont === "string" && ev.qualifiedLigatureFont) return ev.qualifiedLigatureFont
+  return sourceRun.value?.subject.config
+})
 // #44175: a result a profile's run filled that is not Supported says in its card which setting it was tested with.
 // A card graded from its parts already says in its own words what asks first.
 const testedWith = computed(() =>
@@ -289,7 +298,8 @@ const testedWith = computed(() =>
     : (testedWithSentence(effectiveStatus.value, currentResult.value?.supplement) ??
       settingThatWasOn.value ??
       conditionNote.value ??
-      hiddenScrollbarNote(sourceRun.value?.subject.config, sourceFeatureId.value ?? props.featureId)),
+      hiddenScrollbarNote(sourceRun.value?.subject.config, sourceFeatureId.value ?? props.featureId) ??
+      ligatureFontNote(ligatureFontOf.value, sourceFeatureId.value ?? props.featureId)),
 )
 
 // #45070 (@cto d54497f6): a cell carried over a typed host refusal names the older measurement and the refusal.

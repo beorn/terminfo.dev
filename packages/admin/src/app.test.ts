@@ -2963,3 +2963,71 @@ describe("editor text-blinking non-default setting (#34529)", () => {
     },
   )
 })
+
+describe("editor font-ligatures setup and non-default setting (#34529)", () => {
+  const run = { id: "d".repeat(32), directory: "/private/run", scriptPath: "/private/run/serve.sh" }
+
+  test.each([
+    ["com.microsoft.VSCode", "com.microsoft.VSCode-font-ligatures", "vscode"],
+    ["cursor", "cursor-font-ligatures", "cursor"],
+  ] as const)(
+    "writes JetBrains Mono into %s's run-scoped User/settings.json for ligatures and enables fontLigatures only when named",
+    (appId, settingName, prefix) => {
+      const settingsPath = `/private/run/${prefix}-${run.id}/User/settings.json`
+      const prevFont = process.env.TERMINFO_LIGATURE_FONT_FAMILY
+      const prevSetting = process.env.RUN_SETTING
+      const prevProbes = process.env.PROBE_IDS
+      const written = new Map<string, string>()
+      const origWrite = vi.mocked(writeFileSync).getMockImplementation()
+      const origRead = vi.mocked(readFileSync).getMockImplementation()
+      vi.mocked(writeFileSync).mockImplementation(((path: string, data: string) => {
+        written.set(String(path), String(data))
+      }) as never)
+      vi.mocked(readFileSync).mockImplementation(((path: string, ...rest: unknown[]) =>
+        written.has(String(path))
+          ? written.get(String(path))!
+          : origRead
+            ? (origRead as (...args: unknown[]) => unknown)(path, ...rest)
+            : "/dev/ttys009\n") as never)
+      try {
+        // Default ligature run: font alone, no fontLigatures.enabled switch.
+        process.env.TERMINFO_LIGATURE_FONT_FAMILY = "JetBrains Mono"
+        delete process.env.RUN_SETTING
+        process.env.PROBE_IDS = JSON.stringify(["extensions.font-ligatures"])
+        const fontOnly = prepareCliLaunch(appId, run)
+        expect(fontOnly.env.TERMINFO_NON_DEFAULT_SETTING).toBeUndefined()
+        const fontOnlySettings = JSON.parse(written.get(settingsPath)!)
+        expect(fontOnlySettings["terminal.integrated.fontFamily"]).toBe("JetBrains Mono")
+        expect(fontOnlySettings).not.toHaveProperty("terminal.integrated.fontLigatures.enabled")
+        expect([...written.keys()].every((path) => path.startsWith(run.directory + "/"))).toBe(true)
+
+        // Switch-on run: both font and terminal.integrated.fontLigatures.enabled = true.
+        written.clear()
+        process.env.RUN_SETTING = settingName
+        const switchOn = prepareCliLaunch(appId, run)
+        const switchSettings = JSON.parse(written.get(settingsPath)!)
+        expect(switchSettings["terminal.integrated.fontFamily"]).toBe("JetBrains Mono")
+        expect(switchSettings["terminal.integrated.fontLigatures.enabled"]).toBe(true)
+        const handedOver = JSON.parse(switchOn.env.TERMINFO_NON_DEFAULT_SETTING!)
+        expect(handedOver).toEqual({
+          ...APP_NON_DEFAULT_SETTINGS[settingName],
+          launchEvidence: written.get(settingsPath),
+        })
+        expect(launchEvidenceApplies(handedOver, handedOver.launchEvidence)).toBe(true)
+
+        // Refuses ligature font on any run that selects another probe.
+        delete process.env.RUN_SETTING
+        expect(() => prepareCliLaunch(appId, run, ["extensions.font-ligatures", "sgr.bold"])).toThrow(/launch refused/)
+      } finally {
+        if (origWrite) vi.mocked(writeFileSync).mockImplementation(origWrite)
+        if (origRead) vi.mocked(readFileSync).mockImplementation(origRead)
+        if (prevFont === undefined) delete process.env.TERMINFO_LIGATURE_FONT_FAMILY
+        else process.env.TERMINFO_LIGATURE_FONT_FAMILY = prevFont
+        if (prevSetting === undefined) delete process.env.RUN_SETTING
+        else process.env.RUN_SETTING = prevSetting
+        if (prevProbes === undefined) delete process.env.PROBE_IDS
+        else process.env.PROBE_IDS = prevProbes
+      }
+    },
+  )
+})

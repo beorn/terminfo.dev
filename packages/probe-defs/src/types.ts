@@ -2222,6 +2222,26 @@ export interface TermProbeSource {
    * Absent on Linux so existing Linux DECRPM-gated behavior stays unchanged.
    */
   switchColorSchemeAlways?: boolean
+  /**
+   * The ligature-capable font configured in the setup for `extensions.font-ligatures` (#34529), always recorded
+   * in the row's evidence even on a Yes (where the pair itself proves ligatures without a shape check).
+   */
+  configuredLigatureFont?: string
+  /**
+   * Same-run macOS font-in-use and CoreText ligature verifier (#34529). Called by `extensions.font-ligatures`
+   * ONLY on a candidate No (0/10 operator cells changed) after capturing the plain "0gQ1&" fingerprint.
+   */
+  verifyLigatureFont?: (args: {
+    readonly ref: string
+    readonly cellWidth: number
+    readonly cellHeight: number
+  }) => Promise<{
+    readonly font: string
+    readonly qualified: boolean
+    readonly qualifiedLigatureFont?: string
+    readonly reason: string
+    readonly proof: Record<string, unknown>
+  }>
   /** Present only when an owned OS capture adapter is installed for this run. */
   capture?: (request: CaptureRequest) => Promise<ObservationFrame>
   /**
