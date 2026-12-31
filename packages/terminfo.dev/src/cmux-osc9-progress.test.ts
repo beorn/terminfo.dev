@@ -44,6 +44,10 @@ interface SimOpts {
   readonly focusLost?: boolean
   readonly configChanged?: boolean
   readonly dropPositionOn?: number
+  /** sidebar-state fails on these calls, counted from 1. */
+  readonly sidebarStateFailsOn?: (call: number) => boolean
+  /** The form shows only from this look on. */
+  readonly oscShowsAtLook?: number
 }
 
 async function runCmuxOsc9Progress(opts: SimOpts = {}) {
@@ -55,6 +59,8 @@ async function runCmuxOsc9Progress(opts: SimOpts = {}) {
   let socketProgressValue: number | null = null
   let frameIdx = 0
   let cprCalls = 0
+  let sidebarReads = 0
+  let looks = 0
   const cliCalls: string[][] = []
 
   const origWrite = process.stdout.write
@@ -79,7 +85,7 @@ async function runCmuxOsc9Progress(opts: SimOpts = {}) {
   const capture: ProbeCapture = async ({ role, label, cells }) => {
     frameIdx += 1
     let state = painted ? "cmux:painted" : "cmux:blank"
-    if (opts.oscShowsOn && oscProgress === opts.oscShowsOn) {
+    if (opts.oscShowsOn && oscProgress === opts.oscShowsOn && ++looks >= (opts.oscShowsAtLook ?? 1)) {
       oscStickyShown = true
       state = `cmux:osc-progress:${oscProgress}`
     } else if (opts.oscClearFails && oscStickyShown) {
@@ -123,10 +129,11 @@ async function runCmuxOsc9Progress(opts: SimOpts = {}) {
     spawn: (args) => {
       cliCalls.push([...args])
       if (args[0] === "sidebar-state") {
+        if (opts.sidebarStateFailsOn?.(++sidebarReads)) return { status: 1, stdout: "", stderr: "timed out" }
         const progressVal =
           socketProgressValue !== null
             ? `${socketProgressValue.toFixed(2)} Secret Progress Label`
-            : opts.oscShowsOn && oscProgress === opts.oscShowsOn
+            : opts.oscShowsOn && oscProgress === opts.oscShowsOn && looks >= (opts.oscShowsAtLook ?? 1)
               ? "0.50"
               : "none"
         const stdout = [
@@ -292,6 +299,29 @@ describe("cmux 0.65.2 OSC 9;4 sidebar progress (#34529 Piece 59)", () => {
     const leftBar = await runCmuxOsc9Progress({ socketClearLeavesBar: true })
     expect(progressRow(leftBar.batch).status).toBe("probe-todo")
     expect(progressRow(leftBar.batch).reason).toMatch(/did not restore the start picture/)
+  })
+
+  it("a failed read of sidebar-state is unknown, never no progress", async () => {
+    // The last look at 9;4;1;50 is the one that counts: baseline 1 and 2, made-up 3, then 4 to 6.
+    const last = await runCmuxOsc9Progress({ sidebarStateFailsOn: (call) => call === 6 })
+    expect(progressRow(last.batch).status).toBe("probe-todo")
+    expect(progressRow(last.batch).reason).toMatch(/at some steps and not at others/)
+
+    const never = await runCmuxOsc9Progress({ sidebarStateFailsOn: () => true })
+    expect(progressRow(never.batch).status).toBe("unsupported")
+    expect(never.batch.assertions.at(-1)?.observed).toMatch(/changed nothing in the picture of cmux's whole window/)
+    expect(never.batch.assertions.at(-1)?.observed).not.toMatch(/sidebar-state/)
+  })
+
+  it("gives every form the control's three looks and cites the picture that changed", async () => {
+    for (const form of ["9;4;2;50", "9;4;3"] as const) {
+      const late = await runCmuxOsc9Progress({ oscShowsOn: form, oscShowsAtLook: 3 })
+      expect(progressRow(late.batch).status).toBe("supported")
+      const observed = late.batch.observations.find((o) => o.featureId === "extensions.osc9-progress")!
+      const cited = observed.frames?.find((frame) => frame.ref === observed.screenshotRef)
+      expect(cited?.label).toBe(form === "9;4;3" ? "cmux-osc9-indeterminate-3" : "cmux-osc9-error-50-3")
+      expect(late.batch.assertions.at(-1)?.observed).toContain(`OSC ${form} picture: ${observed.screenshotRef}`)
+    }
   })
 
   it("stays Open when sidebar is hidden as delivered, made-up 99999 changes pixels, clear fails, focus lost, config changed, or CSI 6 n drops", async () => {

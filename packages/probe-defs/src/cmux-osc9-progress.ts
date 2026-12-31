@@ -191,6 +191,13 @@ export function gradeCmuxOsc9Progress(
       return notTestedResult(`Open: ${label}: cmux did not answer CSI 6 n`, reading)
     }
   }
+  // A read of sidebar-state that failed is unknown, never "no progress": it is readable everywhere or used nowhere.
+  const control = reading.socketControl
+  const socketReads = [...requiredSnaps.map(([, snap]) => snap), ...(control ? [control.afterSet, control.afterClear] : [])]
+  const socketReadable = baseline.socketProgress.readable
+  if (socketReads.some((snap) => snap.socketProgress.readable !== socketReadable)) {
+    return notTestedResult("Open: cmux sidebar-state could be read at some steps and not at others", reading)
+  }
   if (!sameSnapshot(baseline, baselineRepeat)) {
     return notTestedResult("Open: cmux baseline across whole window and sidebar-state was not stable", reading)
   }
@@ -224,12 +231,13 @@ export function gradeCmuxOsc9Progress(
         reading,
       )
     }
-    const states = [
-      normalWindowChanged ? "9;4;1;50" : undefined,
-      errorWindowChanged ? "9;4;2;50" : undefined,
-      indetWindowChanged ? "9;4;3" : undefined,
-    ].filter((s): s is string => s !== undefined)
-    const note = `OSC 9;4 (${states.join(", ")}) changed cmux's sidebar in the whole-window picture and cleared back on 9;4;0 while made-up OSC 99999 left it unchanged`
+    const shown = [
+      ...(normalWindowChanged ? [{ state: "9;4;1;50", snap: normal50 }] : []),
+      ...(errorWindowChanged ? [{ state: "9;4;2;50", snap: error50 }] : []),
+      ...(indetWindowChanged ? [{ state: "9;4;3", snap: indeterminate }] : []),
+    ]
+    const picture = shown[0]!
+    const note = `OSC 9;4 (${shown.map((one) => one.state).join(", ")}) changed the picture of cmux's whole window and cleared back on 9;4;0 while made-up OSC 99999 left it unchanged`
     return {
       pass: true,
       note,
@@ -239,15 +247,15 @@ export function gradeCmuxOsc9Progress(
         outcome: "supported",
         assertionType: "screenshot",
         ...(frames.length > 0 && { frames: [...frames] }),
-        ...(normal50.windowRef && { screenshotRef: normal50.windowRef }),
+        ...(picture.snap.windowRef && { screenshotRef: picture.snap.windowRef }),
         note,
       },
       assertions: [
         {
           assertionType: "screenshot",
           kind: "positive",
-          expected: "OSC 9;4 changes cmux's sidebar and clears back on 9;4;0 while made-up OSC 99999 changes nothing",
-          observed: `${note}. Picture at 50 percent: ${normal50.windowRef}`,
+          expected: "OSC 9;4 changes cmux's window and clears back on 9;4;0 while made-up OSC 99999 changes nothing",
+          observed: `${note}. OSC ${picture.state} picture: ${picture.snap.windowRef}`,
         },
       ],
     }
@@ -265,7 +273,6 @@ export function gradeCmuxOsc9Progress(
   }
 
   // Nothing changed on OSC 9;4 anywhere: a No requires the in-run `cmux set-progress` control to have worked.
-  const control = reading.socketControl
   if (!control) {
     return notTestedResult("Open: OSC 9;4 changed nothing, and no cmux set-progress control ran", reading)
   }
@@ -307,7 +314,8 @@ export function gradeCmuxOsc9Progress(
   }
 
   const note =
-    "OSC 9;4 (1;50, 2;50, 3) changed neither cmux's whole window/sidebar nor sidebar-state, while cmux set-progress visibly drew progress in the same sidebar and cmux clear-progress restored the start picture"
+    `OSC 9;4 (1;50, 2;50, 3) changed ${socketReadable ? "neither the picture of cmux's whole window nor sidebar-state" : "nothing in the picture of cmux's whole window"}, ` +
+    "while cmux set-progress visibly drew progress in the same sidebar and cmux clear-progress restored the start picture"
   return {
     pass: false,
     note,
@@ -437,11 +445,20 @@ export async function cmuxOsc9ProgressResult(
       normal50 = await snap("target", `cmux-osc9-normal-50-${attempt}`, normalPos)
     }
 
+    // Each form gets as many looks as the set-progress control below: a silent one must have had the same time.
     const errorPos = await sendAndSettle("\x1b]9;4;2;50\x07")
-    const error50 = await snap("target", "cmux-osc9-error-50", errorPos)
+    let error50 = await snap("target", "cmux-osc9-error-50", errorPos)
+    for (let attempt = 2; error50.windowDigest === baseline.windowDigest && attempt <= 3; attempt += 1) {
+      await waitMs(CMUX_OSC9_SETTLE_MS)
+      error50 = await snap("target", `cmux-osc9-error-50-${attempt}`, errorPos)
+    }
 
     const indetPos = await sendAndSettle("\x1b]9;4;3\x07")
-    const indeterminate = await snap("target", "cmux-osc9-indeterminate", indetPos)
+    let indeterminate = await snap("target", "cmux-osc9-indeterminate", indetPos)
+    for (let attempt = 2; indeterminate.windowDigest === baseline.windowDigest && attempt <= 3; attempt += 1) {
+      await waitMs(CMUX_OSC9_SETTLE_MS)
+      indeterminate = await snap("target", `cmux-osc9-indeterminate-${attempt}`, indetPos)
+    }
 
     const clearPos = await sendAndSettle("\x1b]9;4;0\x07")
     let cleared = await snap("control", "cmux-osc9-cleared", clearPos)
