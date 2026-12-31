@@ -11,7 +11,12 @@ import { ALL_PROBES, type TermProbeSource } from "@terminfo/probe-defs"
 import { viewportScrollRoute, WINDOW_SIZE_LOST } from "./darwin-input.ts"
 import { createHeldViewportReader } from "./held-viewport.ts"
 import { hostedViewportKeys } from "./owned-terminal.ts"
-import { readConsoleInputMode, readWindowsConsolePosition } from "./windows-console-ffi.ts"
+import {
+  LOCALE_NAME_MAX_LENGTH,
+  readConsoleInputMode,
+  readWindowsConsolePosition,
+  readWindowsOsLocale,
+} from "./windows-console-ffi.ts"
 import { INVALID_HANDLE_VALUE, kernel32Declaration, type Kernel32 } from "./windows-kernel32.ts"
 import {
   conhostInputSelection,
@@ -109,6 +114,78 @@ test("the console's answer gives the window, the buffer's height and the cursor'
     cursorRow: 40,
   })
   expect(closed).toBe(1)
+})
+
+test("read the Windows OS locale and console code page without changing either", () => {
+  const decl = kernel32Declaration({ u32: "DWORD", u64: "HANDLE", i32: "int", ptr: "ptr" })
+  expect(decl.GetUserDefaultLocaleName).toEqual({ args: ["ptr", "int"], returns: "int" })
+  expect(decl.GetConsoleOutputCP).toEqual({ args: [], returns: "DWORD" })
+
+  const mockLocaleKernel = (tag: string | null, cp: number, tagErr = 0, cpErr = 0) => {
+    let lastError = 0
+    return {
+      ptr: (bytes: Buffer) => bytes,
+      symbols: {
+        SetLastError: (code: number) => {
+          lastError = code
+          return 0
+        },
+        GetLastError: () => lastError,
+        GetUserDefaultLocaleName: (buf: Buffer, maxChars: number) => {
+          expect(maxChars).toBe(LOCALE_NAME_MAX_LENGTH)
+          if (tag === null) {
+            lastError = tagErr
+            return 0
+          }
+          const written = Buffer.from(`${tag}\0`, "utf16le")
+          written.copy(buf)
+          return tag.length + 1
+        },
+        GetConsoleOutputCP: () => {
+          if (cp === 0) lastError = cpErr
+          return cp
+        },
+      },
+    } as unknown as Kernel32
+  }
+
+  expect(readWindowsOsLocale(mockLocaleKernel("en-US", 65001))).toEqual({
+    locale: "en-US.UTF-8",
+    languageTag: "en-US",
+    outputCodePage: 65001,
+  })
+  expect(readWindowsOsLocale(mockLocaleKernel("ja-JP", 65001))).toEqual({
+    locale: "ja-JP.UTF-8",
+    languageTag: "ja-JP",
+    outputCodePage: 65001,
+  })
+  const nonUtf8 = readWindowsOsLocale(mockLocaleKernel("en-US", 437))
+  expect(nonUtf8.locale).toBeNull()
+  expect(nonUtf8.languageTag).toBe("en-US")
+  expect(nonUtf8.outputCodePage).toBe(437)
+  expect(nonUtf8.reason).toMatch(/437.*65001/)
+
+  const badTag = readWindowsOsLocale(mockLocaleKernel(null, 65001, 122))
+  expect(badTag.locale).toBeNull()
+  expect(badTag.languageTag).toBeNull()
+  expect(badTag.outputCodePage).toBe(65001)
+  expect(badTag.reason).toMatch(/GetUserDefaultLocaleName.*122/)
+
+  const badCp = readWindowsOsLocale(mockLocaleKernel("en-US", 0, 0, 6))
+  expect(badCp.locale).toBeNull()
+  expect(badCp.languageTag).toBe("en-US")
+  expect(badCp.outputCodePage).toBeNull()
+  expect(badCp.reason).toMatch(/GetConsoleOutputCP.*6/)
+
+  const emptyTag = readWindowsOsLocale(mockLocaleKernel("", 65001))
+  expect(emptyTag.locale).toBeNull()
+  expect(emptyTag.languageTag).toBeNull()
+  expect(emptyTag.reason).toMatch(/invalid length/)
+
+  const weirdTag = readWindowsOsLocale(mockLocaleKernel("not a tag!", 65001))
+  expect(weirdTag.locale).toBeNull()
+  expect(weirdTag.languageTag).toBeNull()
+  expect(weirdTag.reason).toMatch(/unexpected tag/)
 })
 
 test("scroll steps target the same owned window and never post keys", async () => {

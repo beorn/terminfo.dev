@@ -59,12 +59,23 @@ export const unicodeProbes: ProbeDefinition[] = [
         return parserStateResult(width === under.expected, expected, { before, setup, after, locale, width })
       },
       async (ctx) => {
-        const locale = ctx.locale?.() ?? null
+        const reading = ctx.localeReading?.()
+        const locale = reading ? reading.locale : (ctx.locale?.() ?? null)
+        const windowsOs = reading?.source === "windows-os"
+        const localeEvidence = windowsOs
+          ? {
+              locale,
+              localeSource: reading.source,
+              languageTag: reading.languageTag ?? null,
+              outputCodePage: reading.outputCodePage ?? null,
+              ...(reading.reason !== undefined && { localeReason: reading.reason }),
+            }
+          : { locale }
         const under = ambiguousWidthUnder(locale)
         if ("untestable" in under) {
           return locale
-            ? declaredUntestableResult(under.untestable, { locale })
-            : notTestedResult(under.untestable, { locale })
+            ? declaredUntestableResult(under.untestable, localeEvidence)
+            : notTestedResult(reading?.reason ?? under.untestable, localeEvidence)
         }
         if (!validSize(ctx.cols, 3)) {
           return {
@@ -81,17 +92,20 @@ export const unicodeProbes: ProbeDefinition[] = [
           return renderedWidthFailure(width, "unicode.east-asian-ambiguous", "sample", JSON.stringify({ width }))
         }
         const pass = width === under.expected
+        const osNote = windowsOs
+          ? ` (Windows OS: languageTag=${reading.languageTag}, outputCodePage=${reading.outputCodePage})`
+          : ""
         return {
           pass,
-          note: `width=${width}; ${locale}'s wcwidth gives ${under.expected}`,
-          response: JSON.stringify({ width, locale, expected: under.expected }),
+          note: `width=${width}; ${locale}'s wcwidth gives ${under.expected}${osNote}`,
+          response: JSON.stringify({ width, ...localeEvidence, expected: under.expected }),
           observation: { outcome: pass ? "supported" : "unsupported", assertionType: "query_reply" },
           assertions: [
             {
               assertionType: "query_reply" as const,
               kind: pass ? "positive" : "negative",
               expected: `width ${under.expected}, as ${locale}'s wcwidth gives`,
-              observed: JSON.stringify({ width, locale }),
+              observed: JSON.stringify({ width, ...localeEvidence }),
               [DECIDED_ON]: { sent: "●", read: width },
             },
           ],

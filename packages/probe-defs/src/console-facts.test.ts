@@ -12,6 +12,7 @@ import {
   gradeParserTrace,
   NOT_HANDLED,
   ONE_WINDOW_TITLE,
+  TRACED_COMMANDS,
   withConsoleFacts,
 } from "./console-facts.ts"
 import { notTestedResult, parserStateResult } from "./helpers.ts"
@@ -176,5 +177,53 @@ describe("OSC 0 and OSC 1 where a window has one title", () => {
     })
     const stuck = await run(id, ["0", "1", "2"], undefined, false)
     expect(stuck).toMatchObject({ outcome: "open", note: expect.stringMatching(/not put back/) })
+  })
+})
+
+describe("Piece 71: classic Windows console trace covers extensions.osc8 and extensions.osc52-read", () => {
+  test.each([
+    ["extensions.osc8", "8;;https://example.com/terminfo-osc8"],
+    ["extensions.osc52-read", "52;c;?"],
+  ] as const)("%s: FAIL with both endings beside good controls is Unsupported; OK stays open (never Yes)", async (id, body) => {
+    expect(TRACED_COMMANDS[id]).toEqual([body])
+    const ownOpen = notTestedResult("nothing visible", {})
+    const row = {
+      id,
+      term: async () => ownOpen,
+    } satisfies Pick<ProbeDefinition, "id" | "term">
+    const wrapped = withConsoleFacts(row as ProbeDefinition)
+
+    const failReading: Read = {
+      known: { body: "2;t", bel: "OK", st: "OK", effect: true },
+      unknown: { body: "7779;n", bel: "FAIL", st: "FAIL" },
+      commands: [{ body, bel: "FAIL", st: "FAIL" }],
+    }
+    const noResult = await wrapped.term!({
+      readParserTrace: async (commands) => {
+        expect(commands).toEqual([body])
+        return failReading
+      },
+    } as TermProbeSource)
+    expect(outcome(noResult)).toBe("unsupported")
+    expect(noResult.note).toBe(NOT_HANDLED)
+
+    const okReading: Read = {
+      ...failReading,
+      commands: [{ body, bel: "OK", st: "OK" }],
+    }
+    const openResult = await wrapped.term!({
+      readParserTrace: async () => okReading,
+    } as TermProbeSource)
+    expect(outcome(openResult)).toBe("open")
+    expect(openResult.note).toContain(`handles OSC ${body}`)
+
+    const mixedReading: Read = {
+      ...failReading,
+      commands: [{ body, bel: "FAIL", st: "OK" }],
+    }
+    const mixedResult = await wrapped.term!({
+      readParserTrace: async () => mixedReading,
+    } as TermProbeSource)
+    expect(outcome(mixedResult)).toBe("open")
   })
 })

@@ -76,6 +76,7 @@ import {
   type ProbeDefinition,
   type ProbeCallbackResult,
   type TermProbeSource,
+  type LocaleReading,
   type UngradedDiagnostic,
   type Utf8DecodingReading,
   type ViewportScroll,
@@ -90,6 +91,7 @@ import { declaredAlacrittySyncOutputFlushMs } from "../alacritty-sync-output-rev
 
 import { SentinelFrameMoved } from "../sentinel-read.ts"
 import { readInstalledFont } from "../windows-fonts.ts"
+import { readWindowsOsLocale, type WindowsLocaleReading } from "../windows-console-ffi.ts"
 import {
   ANSWER_STILL_OWED,
   query,
@@ -164,6 +166,7 @@ export function createTermProbeSource({
   onWrite,
   backendName,
   backendVersion,
+  readWindowsLocale,
 }: {
   onWrite?: (text: string) => void
   probe: ProbeDefinition
@@ -173,7 +176,24 @@ export function createTermProbeSource({
   /** The run subject's own id, when it names an app; an app-only rule reads it from the source. */
   backendName?: string
   backendVersion?: string
+  /** Read-only Windows OS locale fallback when POSIX locale env vars are unset (#34529 Piece 71). */
+  readWindowsLocale?: () => WindowsLocaleReading
 }): TermProbeSource {
+  const readLocale = (): LocaleReading => {
+    const envLocale = localeOf(process.env)
+    if (envLocale !== null) return { source: "env", locale: envLocale }
+    if (readWindowsLocale !== undefined || process.platform === "win32") {
+      const win = (readWindowsLocale ?? readWindowsOsLocale)()
+      return {
+        source: "windows-os",
+        locale: win.locale,
+        languageTag: win.languageTag,
+        outputCodePage: win.outputCodePage,
+        ...(win.reason !== undefined && { reason: win.reason }),
+      }
+    }
+    return { source: "env", locale: null }
+  }
   const size = () => {
     if (probe.termNeedsGeometry !== true || !geometry) {
       const error = new Error(`App callback ${probe.id} accessed undeclared or unavailable terminal geometry`)
@@ -214,7 +234,8 @@ export function createTermProbeSource({
       return size().rows
     },
     utf8Decoding,
-    locale: () => localeOf(process.env),
+    locale: () => readLocale().locale,
+    localeReading: readLocale,
     captureGeometryRefusal,
   }
 }
@@ -1212,6 +1233,8 @@ async function runProbeBatchInRun(
     }
     /** The subject owner's viewport route (34313); only the history rows read it, never the public input fixture. */
     viewportScroll?: ViewportScroll
+    /** Read-only Windows OS locale fallback when POSIX locale env vars are unset (#34529 Piece 71). */
+    readWindowsLocale?: () => WindowsLocaleReading
     /** Hosted disposable macOS Light/Dark appearance switcher (#34529); only `modes.color-scheme-reporting`. */
     darwinColorScheme?: DarwinColorSchemeSwitcher
     ownedTerminal?: OwnedTerminal
@@ -1939,6 +1962,7 @@ async function runProbeBatchInRun(
       geometry: preGeometry?.status === "measured" ? preGeometry : undefined,
       utf8Decoding: readUtf8Decoding,
       captureGeometryRefusal: rowCaptureGeometryRefusal,
+      ...(options.readWindowsLocale !== undefined && { readWindowsLocale: options.readWindowsLocale }),
       ...(options.subject?.kind === "term" && {
         backendName: options.subject.id,
         backendVersion: options.subject.version,
