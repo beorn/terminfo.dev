@@ -56,6 +56,8 @@ export type {
   CmuxNotificationTextField,
   CmuxUnexpectedWindow,
   MuxOuterImageContext,
+  MuxViewportHoldPhaseReading,
+  MuxViewportHoldReading,
   OuterImageControlRun,
   OuterKittyAnimationControl,
   ParserTraceReading,
@@ -405,6 +407,13 @@ export { MUX_TITLE_ROWS, MUX_TITLE_STEPS, muxTitleStepName, type MuxTitleStep } 
 
 export { OSC22_CURRENT_QUERY, OSC22_SHAPE_REPLY } from "./extensions.ts"
 export { settledTitle } from "./title-settle.ts"
+export {
+  gradeMuxViewportHold,
+  MUX_VIEWPORT_HOLD_ROUTES,
+  MUX_VIEWPORT_MIN_HISTORY_LINES,
+  MUX_VIEWPORT_QUIET_MIN_MS,
+  parseFirstVisibleLineNumber,
+} from "./mux-viewport-hold.ts"
 export {
   CMUX_DOC_OSC99_ONLY_NOTE,
   CMUX_NOTIFICATION_MIN_WAIT_MS,

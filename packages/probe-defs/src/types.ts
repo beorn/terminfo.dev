@@ -2243,6 +2243,35 @@ export interface OuterKittyAnimationControl {
   readonly controlRunId: string
 }
 
+/** One phase (ordinary or synchronized) of a multiplexer viewport-hold reading (#34529 Piece 43 Step 5). */
+export interface MuxViewportHoldPhaseReading {
+  readonly phase: "ordinary" | "synchronized"
+  readonly bottomBeforeFirstLine: number | null
+  readonly controlScrolledFirstLine: number | null
+  readonly controlRestoredFirstLine: number | null
+  readonly beforeOutputFirstLine: number | null
+  readonly beforeOutputRowIndex: number | null
+  readonly quietFirstLine: number | null
+  readonly quietWaitMs: number
+  readonly positionAnswered: boolean
+  readonly afterOutputFirstLine: number | null
+  readonly afterOutputRowIndex: number | null
+  readonly afterOutputFirstLineConfirm: number | null
+  readonly bottomAfterFirstLine: number | null
+}
+
+/** Multiplexer `scrollback.viewport-hold-output` reading across ordinary and synchronized output (#34529 Piece 43 Step 5). */
+export type MuxViewportHoldReading =
+  | { readonly unavailable: string; readonly route?: string }
+  | {
+      readonly mux: "tmux" | "screen" | "zellij" | "herdr"
+      readonly route: string
+      readonly phases: {
+        readonly ordinary: MuxViewportHoldPhaseReading
+        readonly synchronized: MuxViewportHoldPhaseReading
+      }
+    }
+
 export interface TermProbeSource {
   readonly kind: ProbeSourceKind
   /**
@@ -2310,6 +2339,8 @@ export interface TermProbeSource {
   readParserTrace?: (commands: readonly string[]) => Promise<ParserTraceReading>
   /** cmux's `notification.list` reading over the `cmuxOnly` control socket (#34529 Piece 38). */
   readCmuxNotifications?: () => Promise<CmuxNotificationReading>
+  /** Owned Linux multiplexer viewport-hold reader reading exact first visible line numbers (#34529 Piece 43 Step 5). */
+  readMuxViewportHold?: () => Promise<MuxViewportHoldReading>
   /** One allowlisted export, qualified by the fresh launch and this child's run/PID/TTY. */
   readTermFeatures?: () => Promise<TermFeaturesReading>
   /** OSC7577_TOKEN from the same child read as TERM_FEATURES; never carries the token itself. */

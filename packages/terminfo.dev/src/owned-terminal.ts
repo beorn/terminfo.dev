@@ -24,6 +24,7 @@ import {
   type TerminalScrollbackReading,
   type TermProbeSource,
 } from "@terminfo/probe-defs"
+import { createLinuxKittyMuxViewportDriver, readMuxViewportHold } from "./mux-viewport-hold.ts"
 import { readTerminalChildEnvironment, type TerminalChildEnvironment } from "./terminal-child-environment.ts"
 import {
   ITERM_PROMPT_FEATURES,
@@ -429,6 +430,9 @@ export interface OwnedTerminal {
   readonly titleRereads?: TermProbeSource["titleRereads"]
   readonly readMuxProgress?: TermProbeSource["readMuxProgress"]
   readonly readMuxClient?: TermProbeSource["readMuxClient"]
+  readonly readMuxViewportHold?: (
+    ctx: Pick<TermProbeSource, "rows" | "cols" | "write" | "queryCursorPosition">,
+  ) => Promise<import("@terminfo/probe-defs").MuxViewportHoldReading>
   readonly readTermFeatures?: TermProbeSource["readTermFeatures"]
   readonly readProgramResumeToken?: TermProbeSource["readProgramResumeToken"]
   /**
@@ -3295,6 +3299,26 @@ export async function createOwnedTerminal(options: {
                   ...(ownedAppId === "wezterm" ? ["extensions.osc8"] : []),
                 ],
           ),
+        }),
+      ...(linux &&
+        clipboard &&
+        ownedAppId === "kitty" &&
+        muxAttachmentProof?.platform === "linux" &&
+        (kittySocket || expectedLaunchRunId) && {
+          readMuxViewportHold: async (ctx) => {
+            const socket = kittySocket ?? `unix:/out/kitty-${expectedLaunchRunId}.sock`
+            const driver = createLinuxKittyMuxViewportDriver({
+              proof: muxAttachmentProof,
+              kittyExecutablePath: linux.executable.path,
+              kittySocket: socket,
+              ...(kittyWindow ? { kittyWindowId: kittyWindow } : {}),
+              assertOwned: async () => {
+                if (!verifiedTerminalOwners.has(owner)) throw new Error("Mux viewport hold lost live terminal owner")
+                await clipboard.assertOwned()
+              },
+            })
+            return readMuxViewportHold({ driver, ctx })
+          },
         }),
       ...((linux ||
         (ownedAppId === "wezterm" && (binding.platform === "linux" || binding.platform === "darwin")) ||

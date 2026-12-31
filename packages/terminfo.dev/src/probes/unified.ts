@@ -1616,6 +1616,21 @@ async function runProbeBatchInRun(
           probeSource.outerKittyAnimationControl = candidate
         }
       }
+      const readMuxViewportHold = options.ownedTerminal?.readMuxViewportHold
+      if (readMuxViewportHold && probe.id === "scrollback.viewport-hold-output") {
+        // Capture un-proxied write/queryCursorPosition before withDecidingCalls wraps probeSource so the single
+        // readMuxViewportHold() call is the deciding call without recording 90+ inner fixture writes as unconsumed.
+        const rawViewportCtx: Pick<TermProbeSource, "rows" | "cols" | "write" | "queryCursorPosition"> = {
+          rows: probeSource.rows,
+          cols: probeSource.cols,
+          write: probeSource.write.bind(probeSource),
+          queryCursorPosition: probeSource.queryCursorPosition.bind(probeSource),
+        }
+        probeSource.readMuxViewportHold = () => {
+          appSemanticRead = true
+          return readMuxViewportHold(rawViewportCtx)
+        }
+      }
       const cmuxNotifications = options.readCmuxNotifications
       if (cmuxNotifications && CMUX_NOTIFICATION_PROBES.includes(probe.id)) {
         probeSource.readCmuxNotifications = () => {
