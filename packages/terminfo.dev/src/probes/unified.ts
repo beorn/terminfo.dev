@@ -770,12 +770,12 @@ async function runProbeBatchInRun(
      * undersized terminal) — one name per concept (@cto, 28785 REVISE round 2, must 4).
      */
     captureGeometryRefusal?: string
-    input?: InputFixture
-    /** Hosted macOS OSC 8 Cmd-click driver (GitHub-hosted Mac only, #34529 Piece 13). */
-    macLinkClick?: MacLinkClickDriver & {
+    input?: InputFixture & {
       resizeWindow?(width: number, height: number, featureId?: string): Promise<{ width: number; height: number }>
       toggleSideBar?(): Promise<void>
     }
+    /** Hosted macOS OSC 8 Cmd-click driver (GitHub-hosted Mac only, #34529 Piece 13). */
+    macLinkClick?: MacLinkClickDriver
     /** The subject owner's viewport route (34313); only the history rows read it, never the public input fixture. */
     viewportScroll?: ViewportScroll
     ownedTerminal?: OwnedTerminal

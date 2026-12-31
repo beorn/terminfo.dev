@@ -6,6 +6,7 @@
  * @consumer runProbeBatch -> extensions.osc8 -> readMacLinks -> createLoopbackLinkServer (hosted macOS only)
  * @testonly none
  */
+import { setTimeout as sleep } from "node:timers/promises"
 import { describe, expect, test, vi } from "vitest"
 import { ALL_PROBES } from "@terminfo/probe-defs"
 import type { InputFixture, TermProbeSource } from "@terminfo/probe-defs"
@@ -79,6 +80,8 @@ interface HarnessOptions {
   readonly lateTargetDuringBeside?: boolean
   readonly safariStaysInFrontOnStep?: number
   readonly asksFirstQuestion?: string
+  readonly preExistingWindows?: readonly Record<string, unknown>[]
+  readonly browserRequestsFavicon?: boolean
   readonly selftestStalls?: boolean
   readonly selftestDelayMs?: number
 }
@@ -94,6 +97,8 @@ async function runOsc8ProbeThroughRealCaller(options: HarnessOptions) {
     lateTargetDuringBeside = false,
     safariStaysInFrontOnStep,
     asksFirstQuestion,
+    preExistingWindows = [],
+    browserRequestsFavicon = false,
     selftestStalls = false,
     selftestDelayMs = 20,
   } = options
@@ -111,6 +116,11 @@ async function runOsc8ProbeThroughRealCaller(options: HarnessOptions) {
 
   const hitLoopback = async (url: string) => {
     await fetch(url)
+    if (browserRequestsFavicon) {
+      const origin = new URL(url).origin
+      await fetch(`${origin}/favicon.ico`)
+      await fetch(`${origin}/apple-touch-icon.png`)
+    }
   }
 
   const input: InputFixture = {
@@ -133,7 +143,7 @@ async function runOsc8ProbeThroughRealCaller(options: HarnessOptions) {
     },
     openUrl: async (url) => {
       if (selftestStalls) return
-      if (selftestDelayMs > 0) await Bun.sleep(selftestDelayMs)
+      if (selftestDelayMs > 0) await sleep(selftestDelayMs)
       await hitLoopback(url)
     },
     cmdClick: async (clickCount) => {
@@ -172,11 +182,16 @@ async function runOsc8ProbeThroughRealCaller(options: HarnessOptions) {
       dialogOpen
         ? {
             frontmostPid: 4242,
-            otherWindows: [{ id: 901, x: 100, y: 100, width: 320, height: 140 }],
+            otherWindows: [...preExistingWindows, { id: 901, x: 100, y: 100, width: 320, height: 140 }],
             sheets: 1,
             question: asksFirstQuestion ?? null,
           }
-        : { frontmostPid: 4242, otherWindows: [], sheets: 0, question: null },
+        : {
+            frontmostPid: 4242,
+            otherWindows: [...preExistingWindows],
+            sheets: 0,
+            question: preExistingWindows.length > 0 ? "Pre-existing helper window" : null,
+          },
     captureDialog: async () => {
       dialogScreenshots++
       return "artifacts/dialog-asks-first.png"
@@ -305,6 +320,92 @@ describe("hosted macOS OSC 8 Cmd-click reader (Piece 13)", () => {
     expect(late.result.observation).toBeUndefined()
     expect(late.result.tests?.[0]?.status).toBe("probe-invalid")
     expect(late.result.tests?.[0]?.reason).toMatch(/Late request for earlier step target/)
+  })
+
+  test("browser /favicon.ico and /apple-touch-icon.png requests go into detail.otherRequests without breaking Yes or No", async () => {
+    const yes = await runOsc8ProbeThroughRealCaller({
+      appId: "cmux",
+      supportsOsc8: true,
+      supportsPlainUrl: false,
+      browserRequestsFavicon: true,
+    })
+    expect(yes.result.observation?.outcome).toBe("supported")
+    const yesReading = JSON.parse(yes.result.response!) as {
+      target: { opened: string; expected: string }
+      detail: { otherRequests: Array<{ pathname: string }> }
+    }
+    expect(yesReading.target.opened).toBe(yesReading.target.expected)
+    expect(yesReading.detail.otherRequests.map((r) => r.pathname)).toContain("/favicon.ico")
+    expect(yesReading.detail.otherRequests.map((r) => r.pathname)).toContain("/apple-touch-icon.png")
+
+    const no = await runOsc8ProbeThroughRealCaller({
+      appId: "terminal-app",
+      supportsOsc8: false,
+      supportsPlainUrl: true,
+      browserRequestsFavicon: true,
+    })
+    expect(no.result.observation?.outcome).toBe("unsupported")
+    const noReading = JSON.parse(no.result.response!) as {
+      visible: { opened: string; expected: string }
+      detail: { otherRequests: Array<{ pathname: string }> }
+    }
+    expect(noReading.visible.opened).toBe(noReading.visible.expected)
+    expect(noReading.detail.otherRequests.map((r) => r.pathname)).toContain("/favicon.ico")
+  })
+
+  test("pre-existing other windows do not trigger asks-first; only a new window or sheet after the click does", async () => {
+    const preexisting = [{ id: 77, x: 0, y: 0, width: 200, height: 200 }]
+    const yes = await runOsc8ProbeThroughRealCaller({
+      appId: "warp",
+      supportsOsc8: true,
+      supportsPlainUrl: false,
+      preExistingWindows: preexisting,
+    })
+    expect(yes.result.observation?.outcome).toBe("supported")
+    expect(yes.dialogScreenshots).toBe(0)
+
+    const asks = await runOsc8ProbeThroughRealCaller({
+      appId: "com.microsoft.VSCode",
+      preExistingWindows: preexisting,
+      asksFirstQuestion: "Do you want Code to open the external website?",
+    })
+    expect(asks.result.observation).toBeUndefined()
+    expect(asks.result.tests?.[0]?.status).toBe("probe-todo")
+    expect(asks.result.tests?.[0]?.reason).toContain("Asks first")
+    expect(asks.dialogScreenshots).toBe(1)
+  })
+
+  test("an unavailable reading with detail from another app (not reader='link-click') still falls through to the ordinary OSC 8 probe", async () => {
+    const probe = ALL_PROBES.find((entry) => entry.id === "extensions.osc8")
+    if (!probe?.term) throw new Error("extensions.osc8 probe missing")
+    const writes: string[] = []
+    const source: TermProbeSource = {
+      kind: "live",
+      now: () => Date.now(),
+      randomUUID: () => "00000000-0000-4000-8000-000000000000",
+      rows: 24,
+      cols: 80,
+      write: (text) => void writes.push(text),
+      queryCursorPosition: async () => ({ row: 1, col: 5 }),
+      measureRenderedWidth: async () => null,
+      query: async () => null,
+      queryOutcome: async () => ({ raw: "", rawBase64: "", match: null, reason: "timeout" }),
+      queryWithSentinel: async () => null,
+      queryWithSentinelOutcome: async () => ({ raw: "", rawBase64: "", match: null, reason: "timeout" }),
+      queryMode: async () => null,
+      readInput: async () => null,
+      utf8Decoding: async () => ({ status: "single-cell", width: 1, queries: [] }),
+      locale: () => "en_US.UTF-8",
+      readAppSemanticState: async () => ({
+        status: "unavailable",
+        reason: "No semantic reader for this App",
+        detail: { commands: [], phases: [] },
+      }),
+    }
+    const result = await probe.term(source)
+    // Ordinary OSC 8 term probe ran (wrote OSC 8 link) instead of returning the semantic reader's unavailable reason.
+    expect(writes.some((chunk) => chunk.includes("\x1b]8;;"))).toBe(true)
+    expect(result.tests?.[0]?.reason).not.toBe("No semantic reader for this App")
   })
 
   test("asks first: a confirmation dialog opens nothing, presses nothing, captures a picture, and records the question as open", async () => {

@@ -147,7 +147,7 @@ export function withAppSemanticObservation(definition: ProbeDefinition): ProbeDe
             definition.id === "extensions.osc7-cwd" &&
             reading.reason.startsWith("OSC 7 did not reach shellIntegration.cwd")
           ) &&
-          !(definition.id === "extensions.osc8" && reading.detail !== undefined)
+          !(definition.id === "extensions.osc8" && reading.reader === "link-click")
         ) {
           return term(ctx)
         }

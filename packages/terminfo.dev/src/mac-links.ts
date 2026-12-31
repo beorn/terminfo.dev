@@ -15,6 +15,7 @@
  * - If a click opens nothing and the app opened a confirmation dialog/sheet, nothing is pressed: the
  *   question text and optional retained screenshot are recorded as `asks first` (`status: "unavailable"`).
  */
+import { createServer, type AddressInfo } from "node:http"
 import { setTimeout as sleep } from "node:timers/promises"
 import type { AppSemanticReading, TermProbeSource } from "@terminfo/probe-defs"
 
@@ -61,13 +62,14 @@ export const MAC_LINK_GESTURES: Readonly<Record<MacLinkAppId, MacLinkGesture>> =
     clickCount: 1,
     label: "Cmd+click",
     documentation:
-      "VS Code Terminal Basics documentation (code.visualstudio.com, Links): Cmd+click on macOS to follow links.",
+      "VS Code Terminal Basics documentation (code.visualstudio.com, Links): Cmd+click on macOS to follow links. Checked in microsoft/vscode src/vs/platform/url/common/trustedDomains.ts (isURLDomainTrusted -> isLocalhostAuthority matches localhost, 127.0.0.1, [::1] with optional port) and src/vs/workbench/contrib/url/browser/trustedDomainsValidator.ts: only loopback addresses are implicitly exempt from link protection; external HTTP(S) addresses prompt 'Do you want Visual Studio Code to open the external website?' unless trusted, so the card must note that outside addresses ask first.",
   },
   cursor: {
     appId: "cursor",
     clickCount: 1,
     label: "Cmd+click",
-    documentation: "VS Code integrated terminal surface shipped by Cursor on macOS: Cmd+click to follow links.",
+    documentation:
+      "VS Code integrated terminal surface shipped by Cursor on macOS: Cmd+click to follow links. Inherits VS Code's trustedDomains link protection (microsoft/vscode src/vs/platform/url/common/trustedDomains.ts isLocalhostAuthority exempts localhost, 127.0.0.1, [::1]; trustedDomainsValidator.ts prompts for external untrusted HTTP(S) addresses), so the card must note that outside addresses ask first.",
   },
 }
 
@@ -87,26 +89,38 @@ export interface LoopbackLinkServer {
   readonly close: () => void
 }
 
-export function createLoopbackLinkServer(now: () => number = () => Date.now()): LoopbackLinkServer {
+export async function createLoopbackLinkServer(now: () => number = () => Date.now()): Promise<LoopbackLinkServer> {
   const recorded: LoopbackLinkHit[] = []
-  const server = Bun.serve({
-    hostname: "127.0.0.1",
-    port: 0,
-    fetch(req) {
-      const parsed = new URL(req.url)
-      recorded.push({
-        url: `http://127.0.0.1:${server.port}${parsed.pathname}`,
-        pathname: parsed.pathname,
-        atMs: now(),
-      })
-      return new Response("ok\n", { status: 200, headers: { "content-type": "text/plain" } })
-    },
+  let port = 0
+  const server = createServer((req, res) => {
+    const parsed = new URL(req.url ?? "/", `http://127.0.0.1:${port}`)
+    recorded.push({
+      url: `http://127.0.0.1:${port}${parsed.pathname}`,
+      pathname: parsed.pathname,
+      atMs: now(),
+    })
+    res.writeHead(200, { "content-type": "text/plain", connection: "close" })
+    res.end("ok\n")
   })
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject)
+    server.listen(0, "127.0.0.1", () => {
+      server.off("error", reject)
+      resolve()
+    })
+  })
+  const address = server.address() as AddressInfo | null
+  if (!address || typeof address.port !== "number") {
+    server.close()
+    throw new Error("Loopback link server bound without a numeric port")
+  }
+  port = address.port
   return {
-    baseUrl: `http://127.0.0.1:${server.port}`,
+    baseUrl: `http://127.0.0.1:${port}`,
     hits: () => [...recorded],
     close: () => {
-      server.stop(true)
+      server.closeAllConnections?.()
+      server.close()
     },
   }
 }
@@ -125,7 +139,7 @@ export interface MacLinkClickDriver {
   readonly inspectDialogs: () => Promise<MacLinkDialogCheck>
   readonly openUrl: (url: string) => Promise<void>
   readonly captureDialog?: (label: string) => Promise<string | undefined>
-  readonly createServer?: () => LoopbackLinkServer
+  readonly createServer?: () => LoopbackLinkServer | Promise<LoopbackLinkServer>
   readonly now?: () => number
   readonly pollMs?: number
   readonly settleAfterWriteMs?: number
@@ -142,15 +156,27 @@ export async function readMacLinks(
 ): Promise<AppSemanticReading> {
   const gesture = MAC_LINK_GESTURES[driver.appId]
   const steps: Record<string, unknown>[] = []
+  const otherRequests: LoopbackLinkHit[] = []
   const detail: Record<string, unknown> = {
     runId,
     appId: driver.appId,
     opener: "macOS default http handler against collector-owned 127.0.0.1 loopback HTTP server",
     gesture,
     steps,
+    otherRequests,
   }
-  const unavailable = (reason: string): AppSemanticReading => ({ status: "unavailable", reason, detail })
-  const invalid = (reason: string): AppSemanticReading => ({ status: "invalid", reason, detail })
+  const unavailable = (reason: string): AppSemanticReading => ({
+    status: "unavailable",
+    reader: "link-click",
+    reason,
+    detail,
+  })
+  const invalid = (reason: string): AppSemanticReading => ({
+    status: "invalid",
+    reader: "link-click",
+    reason,
+    detail,
+  })
 
   const { input, readInjected } = source
   if (featureId !== FEATURE || !runId || !input || !readInjected) {
@@ -163,9 +189,29 @@ export async function readMacLinks(
   const selfTestTimeoutMs = driver.selfTestTimeoutMs ?? DEFAULT_SELFTEST_TIMEOUT_MS
   const minWaitAfterClickMs = driver.minWaitAfterClickMs ?? MIN_WAIT_AFTER_CLICK_MS
 
-  const server = (driver.createServer ?? (() => createLoopbackLinkServer(now)))()
+  const server = await (driver.createServer ?? (() => createLoopbackLinkServer(now)))()
   const key = runId.slice(0, 10)
+  const stepPathPrefix = `/${key}-`
+  const isStepHit = (hit: LoopbackLinkHit): boolean => hit.pathname.startsWith(stepPathPrefix)
   const address = (step: string) => `${server.baseUrl}/${key}-${step}`
+  let otherSyncedThrough = 0
+  const syncOtherRequests = (): readonly LoopbackLinkHit[] => {
+    const all = server.hits()
+    for (let i = otherSyncedThrough; i < all.length; i++) {
+      const hit = all[i]!
+      if (!isStepHit(hit)) otherRequests.push(hit)
+    }
+    otherSyncedThrough = all.length
+    return all
+  }
+  const stepHitsSince = (fromIndex: number): LoopbackLinkHit[] => syncOtherRequests().slice(fromIndex).filter(isStepHit)
+  const otherWindowIds = (check: MacLinkDialogCheck | undefined): Set<number> => {
+    const ids = new Set<number>()
+    for (const row of check?.otherWindows ?? []) {
+      if (typeof row.id === "number") ids.add(row.id)
+    }
+    return ids
+  }
 
   try {
     // 1. Live opener self-test before clicking the terminal: proves default http handler hits 127.0.0.1
@@ -182,10 +228,7 @@ export async function readMacLinks(
     }
     let selftestHit: LoopbackLinkHit | undefined
     while (now() - selfTestStart < selfTestTimeoutMs) {
-      selftestHit = server
-        .hits()
-        .slice(baselineCount)
-        .find((hit) => hit.url === selftestUrl)
+      selftestHit = stepHitsSince(baselineCount).find((hit) => hit.url === selftestUrl)
       if (selftestHit) break
       await sleep(pollMs)
     }
@@ -199,10 +242,10 @@ export async function readMacLinks(
     detail.timing = { selfTestMs, waitAfterClickMs, multiplier: 3, minimumMs: minWaitAfterClickMs }
 
     const priorStepByUrl = new Map<string, string>([[selftestUrl, "selftest"]])
-    let seenHits = server.hits().length
+    let seenHits = syncOtherRequests().length
 
     const checkStrayHits = (allowedUrl?: string): { readonly late: string; readonly url: string } | undefined => {
-      const fresh = server.hits().slice(seenHits)
+      const fresh = stepHitsSince(seenHits)
       for (const hit of fresh) {
         if (allowedUrl !== undefined && hit.url === allowedUrl) continue
         const fromStep = priorStepByUrl.get(hit.url) ?? "unknown"
@@ -273,7 +316,9 @@ export async function readMacLinks(
         }
       }
 
-      const startCount = server.hits().length
+      // Snapshot existing app windows and sheets right before this click so only NEW ones count as "asks first".
+      const dialogsBefore = await driver.inspectDialogs().catch(() => undefined)
+      const startCount = syncOtherRequests().length
       seenHits = startCount
       try {
         await driver.cmdClick(gesture.clickCount)
@@ -289,10 +334,10 @@ export async function readMacLinks(
       const clickStart = now()
       let stepHits: LoopbackLinkHit[] = []
       while (now() - clickStart < waitAfterClickMs) {
-        stepHits = server.hits().slice(startCount)
+        stepHits = stepHitsSince(startCount)
         const late = stepHits.find((hit) => hit.url !== step.expectedUrl && priorStepByUrl.has(hit.url))
         if (late) {
-          seenHits = server.hits().length
+          seenHits = syncOtherRequests().length
           return {
             ok: false,
             reading: invalid(
@@ -305,8 +350,8 @@ export async function readMacLinks(
         }
         await sleep(pollMs)
       }
-      stepHits = server.hits().slice(startCount)
-      seenHits = server.hits().length
+      stepHits = stepHitsSince(startCount)
+      seenHits = syncOtherRequests().length
       if (step.issueUrl) priorStepByUrl.set(step.issueUrl, step.name)
 
       // Re-check for late hits from earlier steps across the whole wait window.
@@ -323,24 +368,35 @@ export async function readMacLinks(
       const opened = stepHits.map((hit) => hit.url).join("\n")
       steps.push({ step: step.name, col, row, text, gesture: gesture.label, opened })
 
-      // If nothing opened, check read-only whether the app opened a confirmation sheet/dialog ("asks first").
-      if (opened === "") {
-        const dialogs = await driver.inspectDialogs().catch(() => undefined)
-        if (dialogs && (dialogs.otherWindows.length > 0 || dialogs.sheets > 0 || Boolean(dialogs.question))) {
-          const screenshotRef = await driver
-            .captureDialog?.(`extensions.osc8: asks-first after ${step.name}`)
-            .catch(() => undefined)
-          const question = dialogs.question ?? "confirmation dialog or sheet appeared (no readable AX text)"
-          detail.asksFirst = {
-            step: step.name,
-            question,
-            sheets: dialogs.sheets,
-            otherWindowCount: dialogs.otherWindows.length,
-            ...(screenshotRef ? { screenshotRef } : {}),
-          }
-          return {
-            ok: false,
-            reading: unavailable(`Asks first: app showed a dialog after ${gesture.label} on ${step.name}: ${question}`),
+      // If nothing opened, check read-only whether this click created a NEW window or added a sheet ("asks first").
+      if (opened === "" && dialogsBefore !== undefined) {
+        const dialogsAfter = await driver.inspectDialogs().catch(() => undefined)
+        if (dialogsAfter !== undefined) {
+          const beforeIds = otherWindowIds(dialogsBefore)
+          const newWindows = dialogsAfter.otherWindows.filter(
+            (row) => typeof row.id !== "number" || !beforeIds.has(row.id),
+          )
+          const newSheets = Math.max(0, dialogsAfter.sheets - dialogsBefore.sheets)
+          if (newWindows.length > 0 || newSheets > 0) {
+            const screenshotRef = await driver
+              .captureDialog?.(`extensions.osc8: asks-first after ${step.name}`)
+              .catch(() => undefined)
+            const question = dialogsAfter.question ?? "confirmation dialog or sheet appeared (no readable AX text)"
+            detail.asksFirst = {
+              step: step.name,
+              question,
+              sheetsBefore: dialogsBefore.sheets,
+              sheetsAfter: dialogsAfter.sheets,
+              newSheets,
+              newWindowCount: newWindows.length,
+              ...(screenshotRef ? { screenshotRef } : {}),
+            }
+            return {
+              ok: false,
+              reading: unavailable(
+                `Asks first: app showed a dialog after ${gesture.label} on ${step.name}: ${question}`,
+              ),
+            }
           }
         }
       }
@@ -429,6 +485,7 @@ export async function readMacLinks(
       detail,
     }
   } finally {
+    syncOtherRequests()
     server.close()
   }
 }
