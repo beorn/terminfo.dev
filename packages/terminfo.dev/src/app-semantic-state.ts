@@ -980,7 +980,6 @@ export const declarations: readonly AppSemanticCapability[] = [
       "extensions.osc633-b",
       "extensions.osc633-c",
       "extensions.osc633-d",
-      "extensions.osc633-e",
       "extensions.osc-633-vscode",
     ].map((featureId) => ({
       kind: "term" as const,
@@ -990,6 +989,33 @@ export const declarations: readonly AppSemanticCapability[] = [
       featureId,
       reason:
         'Untestable (no way): cmux 0.65.2 has no OSC 633 parser — the fork OSC command table lists 133 and no 633 — so the sequence is dropped without a target-state reading or a report. Read tag v0.65.2 (9d01f956c51cd895e10e7d56b6dd7b5f6fcce625) and the vendored ghostty fork cb1ef7091cdef0b581ee2cbd83742b653253523e: src/terminal/osc.zig:371 lists @"133" in the command table (with @"8" at :335) and the file has zero occurrences of 633. No read surface carries a mark: the control-socket read plane (ControlCommandExecutionPolicy+ReadPlane.swift) enumerates only surface/workspace/window/pane/system list-and-text methods, cmux-tui/spec/sdk-schema.json (protocol 12, 118 commands, 50 events) has zero case-insensitive "prompt", and docs/cli-contract.md has no mark verb (read-screen returns {text}, vt-state returns the PTY byte stream, jump-to-last-prompt only focuses).',
+    })),
+    // #34529 Piece 45 point 4 (@cpo/term Dec 31): cmux 0.65.2 (build 113, cmux.dmg SHA-256
+    // 18e8848e19d4e08ff0aefb30f180fdb3eafb3f32f0b361394351a58e505d397f, executable SHA-256
+    // 5976e09cd8d5af3f3f165728bd2b67118b4935f2395fbd8e71cf2d2988cfe667, tag v0.65.2 9d01f956c51c) embeds
+    // manaflow-ai/ghostty@cb1ef7091cdef0b581ee2cbd83742b653253523e. Its OSC parser drops 176 (src/terminal/osc.zig:578,
+    // 619,656,670-672), 666 (:583,695-696,701-705), and 633 (:583,695-698) into state .invalid (:555 ignores remaining
+    // bytes; :797 returns null with zero log.* calls) so Parser.zig:270-273 emits null and never reaches
+    // stream.zig:2410's log.debug("unimplemented OSC callback: {}", .{cmd}) (unlike OSC 3008 .context_signal at :2408).
+    // OSC 440 also drops at osc.zig:581,651,670-672,797 but stays open here for Point 5 (host audio capture check).
+    ...(
+      [
+        ["extensions.osc176-app-id", "an application id (OSC 176)"],
+        ["extensions.osc666-termprop", "a terminal property (OSC 666)"],
+        ["extensions.osc633-e", "a recorded command line (OSC 633 E)"],
+      ] as const
+    ).map(([featureId, what]) => ({
+      kind: "term" as const,
+      id: "cmux",
+      version,
+      os: "macos",
+      featureId,
+      reason: `Untestable (no way): cmux ${version} on macOS drops ${what} silently inside its embedded parser with no reply, screen change, log line, or control-socket read. Unlike OSC 3008, this sequence never reaches the parser's unimplemented-OSC log call.`,
+      reviewed: {
+        on: "2026-12-31",
+        build:
+          "cmux 0.65.2 (build 113, v0.65.2 9d01f956c51c, vendored ghostty@cb1ef7091, executable SHA-256 5976e09cd8d5af3f3f165728bd2b67118b4935f2395fbd8e71cf2d2988cfe667, cmux.dmg SHA-256 18e8848e19d4e08ff0aefb30f180fdb3eafb3f32f0b361394351a58e505d397f)",
+      },
     })),
     {
       kind: "term" as const,
@@ -1021,22 +1047,21 @@ export const declarations: readonly AppSemanticCapability[] = [
     reason:
       "Untestable (no way): Ghostty 1.4.0 on macOS stores OSC 8 hyperlinks in core page state and no Mac surface reads a URI back. Read tag v1.4.0 (SHA256 d692bb9b, the source of the bundle version the hosted run records): src/terminal/osc.zig:447,1160 and src/terminal/osc/parsers/hyperlink.zig parse and store the link in page.hyperlink_set (src/terminal/Screen.zig:2199,2222), read internally only by Surface.osc8URI (src/Surface.zig:4603-4613) for the hover and open-url paths. The one Mac consumer is the click action, macos/Sources/Ghostty/Ghostty.App.swift:808 openURL routing the osc8 kind to openUntrustedURL (:860-883), and hover only sets dirty.hyperlink_hover (src/Surface.zig:1717). There is no readback: src/apprt/embedded.zig and macos/Sources contain zero occurrences of hyperlink, so no C API, Swift API, AppleScript property (macos/Ghostty.sdef:89-100) or Shortcuts intent (macos/Sources/Features/App Intents/GetTerminalDetailsIntent.swift:35-47) returns a URI, and hyperlink-emitting serialization is reached only from the snapshot serializers (src/terminal/snapshot/grid.zig:405,412, src/terminal/snapshot/screen.zig:2526, src/terminal/snapshot/page.zig:1140,1145,1242) which have no CLI state-dump verb. The instrument's link-metadata read has no macOS provider, and its plain term fallback cannot stand in: it writes the link, reads the cursor, and always returns probe-todo because cursor movement cannot verify OSC 8 link metadata or click behaviour (packages/probe-defs/src/extensions.ts:7395-7402).",
   },
-  // 34841 (@cto Warp Q2 evidence class; REVISE 2 04:34 Nov 18): closed-source Terminal.app, so each row names the
-  // exact-version surfaces exercised on an owned Mac. OSC 133/633 A, D, semantic-prompts and 633 P stay open.
+  // #34529 Piece 45 point 1 (@cpo/term Dec 31): Terminal.app 2.15 (470.2) on macOS. Exercised on macOS 26.6.2 build
+  // 25G83 (2026-11-18, TERMINAL_APP_215_INVENTORY); Terminal.sdef (SHA-256 efc515ecd1be) and MainMenu.nib compared
+  // unchanged on macOS 26.7.3 build 25G342 (executable SHA-256 dc8af3c42d67, CDHash arm64 7616c741d6e8 / x86_64
+  // bfb1cab192a8) on 2026-12-31 by @cpo/term. Accessibility tree walked only on 25G83; 176 and 3008 still need a
+  // hosted run selecting them so the declaration comes from a live run's record. OSC 133 P moved out to Point 2
+  // alongside 133 A and 633 A (View > Show Marks / Select Between Marks).
   ...(
     [
-      ["extensions.osc133-b", "an OSC 133 B prompt-end boundary inside the prompt line"],
-      ["extensions.osc633-b", "an OSC 633 B prompt-end boundary inside the prompt line"],
+      ["extensions.osc133-b", "an OSC 133 B prompt-end boundary"],
+      ["extensions.osc633-b", "an OSC 633 B prompt-end boundary"],
       ["extensions.osc133-c", "an OSC 133 C output-start region"],
       ["extensions.osc633-c", "an OSC 633 C output-start region"],
-      // @cto batch 1534 Nov 18: the P criterion is bare secondary-prompt start (new marks at two positions, history
-      // unchanged), not a prompt property; the only candidate surface, the mark store, is covered by the inventory.
-      ["extensions.osc133-p", "an OSC 133 P secondary-prompt start (a new prompt mark at each emitted position)"],
       ["extensions.osc633-e", "an OSC 633 E recorded command line"],
-      // 34936 (@cpo/term b348b7a3, the 34871 rule: no readback, then a declaration): Wayland and systemd identities
-      // have no macOS surface. osc440 stays open (a host audio-device read is a candidate), as do osc710 and osc666.
-      ["extensions.osc176-app-id", "an OSC 176 application id (a Wayland app-id)"],
-      ["extensions.osc3008-context", "an OSC 3008 systemd context"],
+      ["extensions.osc176-app-id", "an application id (OSC 176)"],
+      ["extensions.osc3008-context", "a systemd context (OSC 3008)"],
     ] as const
   ).map(([featureId, effect]) => ({
     kind: "term" as const,
@@ -1044,7 +1069,12 @@ export const declarations: readonly AppSemanticCapability[] = [
     version: "2.15",
     os: "macos",
     featureId,
-    reason: `Untestable (no way): Terminal.app 2.15 on macOS exposes no observable in this version and setup that could carry ${effect}. ${TERMINAL_APP_215_INVENTORY} No reachable read shows this sequence's effect; this records the observation surface, not whether Terminal.app parses the sequence.`,
+    reason: `Untestable (no way): Terminal.app 2.15 (470.2) on macOS exposes no reply, menu, scripting property, or accessibility attribute that reads back ${effect}. Its scripting dictionary and menus match across macOS 26.6.2 (25G83) and 26.7.3 (25G342), though the accessibility tree was walked only on 25G83.`,
+    reviewed: {
+      on: "2026-12-31",
+      build:
+        "Terminal.app 2.15 (470.2): exercised on macOS 26.6.2 build 25G83 (CDHash arm64 113489a0, x86_64 df446fa4, Terminal.sdef SHA-256 efc515ec); Terminal.sdef (efc515ecd1be) and MainMenu.nib compared unchanged on macOS 26.7.3 build 25G342 (executable SHA-256 dc8af3c42d67, CDHash arm64 7616c741d6e8 / x86_64 bfb1cab192a8) on 2026-12-31 by @cpo/term; accessibility tree walked only on 25G83",
+    },
   })),
   // 34882 (@chief 48acc556; inventory /hh/var/@dev11/34867-OSC8-READER-INVENTORY-2026-11-18.md, sha256 a62cf79d):
   // A per-cell link read decides it and replaces the row (WezTerm 20240203, 34646; iTerm2 3.7.9 now via readITermLinks).
@@ -1132,6 +1162,31 @@ export const declarations: readonly AppSemanticCapability[] = [
     reviewed: {
       on: "2026-12-30",
       build: "iTerm2 3.7.10, executable SHA-256 cd9f91eb8c5322a37f2a5f72d19f4aeffa7ef263175a2d126ef1a27ffa29f883",
+    },
+  })),
+  // #34529 Piece 45 point 8 (@cpo/term Dec 31): Warp v0.2026.12.09.08.19.stable_01 on macOS (closed-source;
+  // executable SHA-256 db9dd4b5349d8befcde377de0141c800b1b786b5fb0d18a59e5b05d083276941, Warp.dmg SHA-256
+  // 727a732973121f3d23c1c766b73418e5290ac00672eb95201cfbf087799d0c94) has no observable surface for OSC 176,
+  // 3008 or 666: no terminal reply, no window change, no default-launch parser log, write-only launch YAML,
+  // and warpctrl (warpdotdev/warp #12327, specs/warp-control-cli/PRODUCT.md) is off by default on Stable with
+  // no app-id, context or termprop read among its 84 default-authorized actions.
+  ...(
+    [
+      ["extensions.osc176-app-id", "an application id (OSC 176)"],
+      ["extensions.osc3008-context", "a systemd context (OSC 3008)"],
+      ["extensions.osc666-termprop", "a terminal property (OSC 666)"],
+    ] as const
+  ).map(([featureId, what]) => ({
+    kind: "term" as const,
+    id: "warp",
+    version: "v0.2026.12.09.08.19.stable_01",
+    os: "macos",
+    featureId,
+    reason: `Untestable (no way): Warp v0.2026.12.09.08.19.stable_01 on macOS (Warp.dmg SHA-256 727a73297312) offers no way to read back ${what}. It gives no reply, changes nothing on screen, writes no default parser log, and its launch config is write-only while warpctrl is off by default with no read for this state.`,
+    reviewed: {
+      on: "2026-12-31",
+      build:
+        "Warp v0.2026.12.09.08.19.stable_01, executable SHA-256 db9dd4b5349d8befcde377de0141c800b1b786b5fb0d18a59e5b05d083276941, Warp.dmg SHA-256 727a732973121f3d23c1c766b73418e5290ac00672eb95201cfbf087799d0c94",
     },
   })),
   // 34596 (REVISION 3): a no-setup reason, not a no-way one.

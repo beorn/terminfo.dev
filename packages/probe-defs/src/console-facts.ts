@@ -59,6 +59,15 @@ export const EDITOR_LOG_TRACED_PROBES: readonly string[] = [
 
 export const NOT_HANDLED = "The console itself reports this command as not handled."
 export const EDITOR_LOG_NOT_HANDLED = "The editor's own log lists the command as unknown."
+export const ITERM2_LOG_NOT_HANDLED = "iTerm2's own debug log lists the command as not supported."
+
+/** The macOS iTerm2 rows decided from iTerm2's own debug log (#34529 Piece 45 point 3). */
+export const ITERM2_DEBUG_LOG_PROBES: readonly string[] = [
+  "extensions.osc176-app-id",
+  "extensions.osc440-audio",
+  "extensions.osc666-termprop",
+  "extensions.osc3008-context",
+]
 
 /**
  * Only a FAIL decides, and only as Unsupported: OK says that the parser called something, not that anything follows.
