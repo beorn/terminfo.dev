@@ -491,6 +491,22 @@ extract_xterm_trace_control_record() {
     '. + {traceSha256: $traceSha, controls: $parsed.controls, commands: $parsed.commands}' <<<"$meta" > "$output"
 }
 
+# #34529 Piece 56A: the zone rows count as delivered, so a direct WezTerm run of them leaves the keyboard setting out,
+# unless a row that needs the setting is asked for too. Every other WezTerm run keeps its start file: the image runs
+# compare its SHA-256 with the one of the WezTerm around a multiplexer.
+wezterm_setting_declaration() {
+  local declaration=$1 ids=$2 mux=$3
+  if [[ -n "$declaration" && -z "$mux" ]]; then
+    jq -cn --argjson decl "$declaration" --argjson ids "$ids" '
+      if ($ids != null)
+        and ($ids | any(test("^extensions\\.(osc133-[abcdp]|semantic-prompts)$")))
+        and ($ids - ($ids - ($decl.features // [])) == [])
+      then empty else $decl end'
+  elif [[ -n "$declaration" ]]; then
+    printf '%s\n' "$declaration"
+  fi
+}
+
 # #34529 Piece 56A: write WezTerm's return {} start file with only a file-triggered reader for our pane's
 # semantic zones. Changes no key, no colour, no other option; counts as delivered, with this file and its
 # SHA-256 recorded on the run.
@@ -2825,13 +2841,8 @@ if [[ "$target_id" == xterm && "$preset" == trace ]]; then
 fi
 non_default_setting_declaration=$(jq -c --arg id "$non_default_setting_key" '.[$id] // empty' \
   "$vendor_root/packages/admin/src/non-default-settings.json")
-# #34529 Piece 56A: a direct WezTerm run whose selected probe IDs do not include any non-default setting feature
-# (such as OSC 133 zone runs) keeps WezTerm's config at return {} and omits nonDefaultSetting.
-if [[ "$target_id" == wezterm && -z "$mux_kind" && "$probe_ids" != null && -n "$non_default_setting_declaration" ]]; then
-  if ! jq -en --argjson decl "$non_default_setting_declaration" --argjson ids "$probe_ids" \
-      '($ids | any(. as $id | ($decl.features // []) | index($id) != null))' >/dev/null; then
-    non_default_setting_declaration=""
-  fi
+if [[ "$target_id" == wezterm ]]; then
+  non_default_setting_declaration=$(wezterm_setting_declaration "$non_default_setting_declaration" "$probe_ids" "$mux_kind")
 fi
 theme_files_declaration=$(jq -ce '.["kitty-theme-files"]' "$vendor_root/packages/admin/src/non-default-settings.json")
 container_id=$(docker create --user "$container_user" --network none --read-only \

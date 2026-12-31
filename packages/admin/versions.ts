@@ -72,6 +72,7 @@ const ADAPTER_SOURCE_PATHS = [
   "packages/terminfo.dev/src/herdr-output.ts",
   "packages/terminfo.dev/src/mux-keypad.ts",
   "packages/terminfo.dev/src/wezterm-linux-reviewed.ts",
+  "packages/terminfo.dev/src/wezterm-zones.ts",
   "packages/terminfo.dev/src/alacritty-sync-output-reviewed.ts",
   "packages/terminfo.dev/src/owned-process.ts",
   // #41973: Rex's owner facts and session close, reached through terminal-app-window.ts and owned-terminal.ts.

@@ -396,38 +396,35 @@ describe("Piece 56A: WezTerm 0-unstable-2026-12-10 semantic zones (6 rows)", () 
       const proof = verifyWezTermZonesConfig({ configPath: luaPath, expectedSha256: sha })
       expect(proof).toEqual({ configFile: "wezterm-config.lua", configSha256: sha })
 
-      // Host-side non_default_setting_declaration omits enable_kitty_keyboard when only OSC 133 rows are selected.
+      // The launcher's own function: only a direct run of the zone rows leaves the keyboard setting out.
       const declJson = readFileSync(join(ROOT, "packages", "admin", "src", "non-default-settings.json"), "utf8")
       const weztermDecl = JSON.stringify((JSON.parse(declJson) as Record<string, unknown>).wezterm)
-      const runHostFilter = (probeIdsJson: string) =>
+      const runHostFilter = (probeIdsJson: string, mux = "") =>
         execFileSync(
           "bash",
           [
             "-euo",
             "pipefail",
             "-c",
-            `
-target_id=wezterm
-mux_kind=""
-probe_ids="$1"
-non_default_setting_declaration="$2"
-if [[ "$target_id" == wezterm && -z "$mux_kind" && "$probe_ids" != null && -n "$non_default_setting_declaration" ]]; then
-  if ! jq -en --argjson decl "$non_default_setting_declaration" --argjson ids "$probe_ids" \
-      '($ids | any(. as $id | ($decl.features // []) | index($id) != null))' >/dev/null; then
-    non_default_setting_declaration=""
-  fi
-fi
-printf '%s' "$non_default_setting_declaration"
-`,
+            `source <(sed -n '/^wezterm_setting_declaration()/,/^}/p' "$1"); wezterm_setting_declaration "$2" "$3" "$4"`,
             "_",
-            probeIdsJson,
+            launcher,
             weztermDecl,
+            probeIdsJson,
+            mux,
           ],
           { encoding: "utf8" },
-        )
+        ).trim()
       expect(runHostFilter(JSON.stringify(WEZTERM_ZONES_FEATURES))).toBe("")
+      expect(runHostFilter(JSON.stringify(["extensions.osc133-a", "sgr.bold"]))).toBe("")
+      expect(runHostFilter(JSON.stringify(["extensions.osc133-a", "extensions.kitty-keyboard"]))).toBe(weztermDecl)
       expect(runHostFilter(JSON.stringify(["extensions.kitty-keyboard"]))).toBe(weztermDecl)
       expect(runHostFilter("null")).toBe(weztermDecl)
+      expect(runHostFilter(JSON.stringify(WEZTERM_ZONES_FEATURES), "tmux")).toBe(weztermDecl)
+      // Run 217 is the image runs' control: its start file must stay the one the WezTerm around a multiplexer gets.
+      const images = JSON.stringify(["extensions.iterm2-images", "extensions.sixel", "sgr.hidden"])
+      expect(runHostFilter(images)).toBe(runHostFilter(images, "zellij"))
+      expect(runHostFilter(images)).toBe(weztermDecl)
 
       // Rejects non-empty option table.
       const nonEmptyPath = join(dir, "non-empty.lua")
