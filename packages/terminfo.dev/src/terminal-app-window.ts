@@ -1083,22 +1083,37 @@ function run(argv) {
       if (title.error === 0 && String(text(title.value)).indexOf(fence) >= 0) matches.push(axWindows.objectAtIndex(i));
     }
     if (matches.length !== 1) return reply({ status: "refused", phase: "ax-match", reason: matches.length + " accessibility windows carry the fence", trusted: trusted });
+    var roleAttr = attribute(matches[0], "AXRole");
+    var axRole = roleAttr.error === 0 ? text(roleAttr.value) : null;
     var document = attribute(matches[0], "AXDocument");
-    if (document.error !== 0) return reply({ status: "ax-error", phase: "AXDocument", axError: document.error, trusted: trusted });
-    var uri = text(document.value);
-    if (uri === null) return reply({ status: "refused", phase: "AXDocument", reason: "AXDocument is neither a URL nor a string", trusted: trusted });
+    var uri = null;
+    if (document.error === -25212) {
+      uri = null;
+    } else if (document.error !== 0) {
+      return reply({ status: "ax-error", phase: "AXDocument", axError: document.error, trusted: trusted });
+    } else {
+      uri = text(document.value);
+      if (uri === null) return reply({ status: "refused", phase: "AXDocument", reason: "AXDocument is neither a URL nor a string", trusted: trusted });
+    }
     var after = owned(app);
     if (after.length !== 1 || Number(after[0].id()) !== windowId || after[0].tabs.length !== 1) {
       return reply({ status: "refused", phase: "owner", reason: "the owned Terminal window changed during the read" });
     }
-    return reply({ status: "read", document: uri, windowId: windowId, trusted: trusted });
+    return reply({ status: "read", document: uri, windowId: windowId, trusted: trusted, axRole: axRole, axTitleMatched: true });
   } catch (error) {
     return reply({ status: "refused", phase: "script", reason: "the read raised", errorNumber: error && typeof error.errorNumber === "number" ? error.errorNumber : null, message: String(error && error.message ? error.message : error) });
   }
 }`
 
 export type TerminalAppDocumentReply =
-  | { status: "read"; document: string; windowId: number; trusted: boolean }
+  | {
+      status: "read"
+      document: string | null
+      windowId: number
+      trusted: boolean
+      axRole?: string | null
+      axTitleMatched?: boolean
+    }
   | { status: "fence-pending"; windowId: number }
   | {
       status: "refused"
@@ -1174,7 +1189,9 @@ export function readTerminalAppDocument(
   const ok =
     typeof reply === "object" &&
     reply !== null &&
-    ((reply.status === "read" && typeof reply.document === "string" && typeof reply.trusted === "boolean") ||
+    ((reply.status === "read" &&
+      (typeof reply.document === "string" || reply.document === null) &&
+      typeof reply.trusted === "boolean") ||
       (reply.status === "fence-pending" && typeof reply.windowId === "number") ||
       (reply.status === "refused" && typeof reply.phase === "string" && typeof reply.reason === "string") ||
       (reply.status === "ax-error" &&
@@ -1401,7 +1418,79 @@ export function terminalAppOwnedCwd(options: {
       throw error
     }
     const last = reads.at(-1) as TerminalAppDocumentReply
-    if (last.status === "read") return { uri: last.document, detail: { tty: options.tty, fence, reads } }
+    if (last.status === "read") {
+      if (last.document === null) {
+        throw new OwnedCwdReadError(
+          "AXDocument",
+          `AXError -25212 (process trusted for Accessibility: ${String(last.trusted)})`,
+          JSON.stringify(reads),
+        )
+      }
+      return { uri: last.document, detail: { tty: options.tty, fence, reads } }
+    }
+    if (last.status === "ax-error") {
+      throw new OwnedCwdReadError(
+        last.phase,
+        `AXError ${last.axError} (process trusted for Accessibility: ${String(last.trusted)})`,
+        JSON.stringify(reads),
+      )
+    }
+    if (last.status === "refused") {
+      const number = last.errorNumber === undefined || last.errorNumber === null ? "" : ` (error ${last.errorNumber})`
+      throw new OwnedCwdReadError(last.phase, `${last.reason}${number}`, JSON.stringify(reads))
+    }
+    throw new Error(`Terminal.app document read ended on ${last.status}`)
+  }
+}
+
+/**
+ * The owned AXDocument reader for Terminal.app OSC 7 (#34529 Piece 21 c). Unlike `terminalAppOwnedCwd` (used by
+ * OSC 633 P), an unset baseline (`AXError -25212` / `kAXErrorNoValue`) is returned as `uri: null` rather than
+ * throwing, and the same AX window's `axRole` and `axTitleMatched` are returned as the same-run route control.
+ */
+export function terminalAppOwnedDocument(options: {
+  readonly tty: string
+  readonly write: (text: string) => void
+  readonly check: () => void
+  readonly run?: TerminalAppDocumentRun
+}) {
+  return async (phase: string) => {
+    const safePhase = phase.replace(/[^A-Za-z0-9-]/g, "-")
+    const fence = `terminfo-osc7-${safePhase}-${randomUUID().slice(0, 8)}`
+    const reads: TerminalAppDocumentReply[] = []
+    options.check()
+    options.write(`\x1b]2;${fence}\x07`)
+    try {
+      await untilAppSemanticRead(
+        () => {
+          options.check()
+          const reply = readTerminalAppDocument(options.tty, fence, options.run)
+          reads.push(reply)
+          options.check()
+          return reply.status
+        },
+        (status) => status !== "fence-pending",
+        "Terminal.app title fence",
+        [],
+      )
+    } catch (error) {
+      if (error instanceof OwnedCwdReadError) throw error
+      if (reads.at(-1)?.status === "fence-pending") {
+        throw new OwnedCwdReadError("fence", "the window title never carried the fence", JSON.stringify(reads))
+      }
+      throw error
+    }
+    const last = reads.at(-1) as TerminalAppDocumentReply
+    if (last.status === "read") {
+      return {
+        uri: last.document,
+        windowId: last.windowId,
+        trusted: last.trusted,
+        axRole: last.axRole ?? null,
+        axTitleMatched: last.axTitleMatched === true,
+        detail: { tty: options.tty, fence, reads },
+      }
+    }
     if (last.status === "ax-error") {
       throw new OwnedCwdReadError(
         last.phase,

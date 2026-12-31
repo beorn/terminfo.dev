@@ -2035,10 +2035,25 @@ export type AppSemanticReading =
       detail: object
     }
   | {
+      status: "measured"
+      reader: "mac-osc7"
+      runId: string
+      surface: "terminal-app-axdocument" | "iterm2-session-path"
+      programFolderUnchanged: "yes" | "no"
+      expectedA: string
+      expectedB: string
+      before: readonly [string | null, string | null]
+      unknown: readonly [string | null, string | null]
+      targetA: readonly [string | null, string | null]
+      targetB: readonly [string | null, string | null]
+      routeControl: { readonly kind: string; readonly verified: boolean; readonly detail?: string }
+      detail: object
+    }
+  | {
       status: "unavailable" | "invalid"
       reason: string
       detail?: object
-      reader?: "link-click" | "mac-osc0" | "mac-osc1"
+      reader?: "link-click" | "mac-osc0" | "mac-osc1" | "mac-osc7"
     }
 
 /** One OSC command in the console parser's trace: its verdict when it ended with BEL and with ESC \. Absent: not there. */

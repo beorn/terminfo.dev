@@ -129,10 +129,12 @@ import {
   readITermCells,
   readITermLinks,
   readITermTabTitleState,
+  withITermOsc7Session,
   withITermPromptSession,
   type ITermLinkRead,
   type ITermTabTitleState,
 } from "./iterm2-protocol.ts"
+import { readITermOsc7, readMacOsc7 } from "./mac-osc7.ts"
 import { GHOSTTY_1_4_VIEWPORT_ACTIONS, ghosttyOwnedCwd, ghosttyViewportInput } from "./ghostty-applescript.ts"
 import {
   HOSTED_WINDOWS_EXECUTABLE,
@@ -148,6 +150,7 @@ import {
   assertOwnedTerminalWindow,
   createTerminalAppTabTitleReader,
   terminalAppOwnedCwd,
+  terminalAppOwnedDocument,
 } from "./terminal-app-window.ts"
 import {
   assertOwnedProcess,
@@ -3051,20 +3054,20 @@ export async function createOwnedTerminal(options: {
           }
         },
       }),
-      // 34870 (@cto 34870-terminalapp-cwd-r1): the hosted Terminal.app 2.15 tab's OSC 633 P, read through its owned
-      // window's AXDocument (JXA Accessibility, never System Events). The owner re-proves itself around every read,
-      // and restoration goes through the private TTY writer so the session's directory stays out of the trace.
+      // 34870 (@cto 34870-terminalapp-cwd-r1) & #34529 Piece 21 c): the hosted Terminal.app 2.15 tab's OSC 633 P
+      // and OSC 7, read through its owned window's AXDocument (JXA Accessibility, never System Events). The owner
+      // re-proves itself around every read, and private writes keep machine hostnames and paths out of the trace.
       ...(darwinTextApp === "terminal-app" &&
         darwinTextTty !== undefined &&
         muxAttachmentProof === undefined && {
-          appSemanticStateFeatures: new Set(["extensions.osc633-p"]),
+          appSemanticStateFeatures: new Set(["extensions.osc633-p", "extensions.osc7-cwd"]),
           async readAppSemanticState(featureId: string, write: (text: string) => void) {
             const check = () => {
               if (!verifiedTerminalOwners.has(owner)) {
                 throw new Error("Terminal.app cwd read has no live owned terminal")
               }
             }
-            if (featureId !== "extensions.osc633-p") {
+            if (featureId !== "extensions.osc633-p" && featureId !== "extensions.osc7-cwd") {
               return {
                 status: "unavailable" as const,
                 reason: "No owned Terminal.app semantic reader for this feature",
@@ -3078,7 +3081,50 @@ export async function createOwnedTerminal(options: {
             ) {
               return {
                 status: "invalid" as const,
+                ...(featureId === "extensions.osc7-cwd" ? { reader: "mac-osc7" as const } : {}),
                 reason: "Terminal.app cwd has no reviewed 2.15 version bound to this App launch",
+              }
+            }
+            if (featureId === "extensions.osc7-cwd") {
+              const captureDirectory = process.env.TERMINFO_CAPTURE_DIRECTORY
+              if (!captureDirectory || !isAbsolute(captureDirectory)) {
+                return {
+                  status: "invalid" as const,
+                  reader: "mac-osc7" as const,
+                  reason: "Terminal.app OSC 7 needs an absolute capture directory for run-owned folders",
+                }
+              }
+              try {
+                check()
+                const readDoc = terminalAppOwnedDocument({ tty: darwinTextTty, write, check })
+                return await readMacOsc7({
+                  surface: "terminal-app-axdocument",
+                  runId: expectedLaunchRunId,
+                  folderParent: dirname(captureDirectory),
+                  privateWrite(text) {
+                    check()
+                    out.write(text)
+                    check()
+                  },
+                  readOnce: async (phase) => {
+                    const doc = await readDoc(phase)
+                    return {
+                      path: doc.uri,
+                      rawUri: doc.uri,
+                      routeControl: {
+                        kind: "terminal-app-ax-window",
+                        verified: doc.trusted && doc.axTitleMatched && doc.axRole === "AXWindow",
+                        detail: `trusted=${String(doc.trusted)} axRole=${String(doc.axRole)} axTitleMatched=${String(doc.axTitleMatched)}`,
+                      },
+                    }
+                  },
+                })
+              } catch (error) {
+                return {
+                  status: "invalid" as const,
+                  reader: "mac-osc7" as const,
+                  reason: error instanceof Error ? error.message : String(error),
+                }
               }
             }
             if (hostedAppExecutablePath === undefined || onRetained === undefined) {
@@ -3109,8 +3155,8 @@ export async function createOwnedTerminal(options: {
           },
         }),
       // 34570: the hosted iTerm2 tab's own prompt marks, through the same API owner and TTY-matched
-      // session as its cell read. Only the prompt rows (OSC 133, and OSC 633 since 34866) take it; every
-      // other row keeps its own callback.
+      // session as its cell read. Only the prompt rows (OSC 133, and OSC 633 since 34866) and OSC 7
+      // (#34529 Piece 21 c) take it; every other row keeps its own callback.
       ...(darwinTextApp === "iterm2" &&
         muxAttachmentProof === undefined && {
           observers: ["iterm2: EnableAPIServer true"] as const,
@@ -3118,7 +3164,7 @@ export async function createOwnedTerminal(options: {
       ...(darwinTextApp === "iterm2" &&
         darwinTextTty !== undefined &&
         muxAttachmentProof === undefined && {
-          appSemanticStateFeatures: ITERM_PROMPT_FEATURES,
+          appSemanticStateFeatures: new Set([...ITERM_PROMPT_FEATURES, "extensions.osc7-cwd"]),
           async readAppSemanticState(featureId: string, write: (text: string) => void) {
             const check = () => {
               if (!verifiedTerminalOwners.has(owner)) throw new Error("iTerm2 prompt read has no live owned terminal")
@@ -3134,6 +3180,7 @@ export async function createOwnedTerminal(options: {
             ) {
               return {
                 status: "invalid" as const,
+                ...(featureId === "extensions.osc7-cwd" ? { reader: "mac-osc7" as const } : {}),
                 reason:
                   "iTerm2 prompt read requires a reviewed target (3.6.11, 3.7.9 or 3.7.10), this run's launch id and a capture directory",
               }
@@ -3141,6 +3188,41 @@ export async function createOwnedTerminal(options: {
             try {
               check()
               await owner.readGeometry()
+              if (featureId === "extensions.osc7-cwd") {
+                return await readITermOsc7({
+                  runId: expectedLaunchRunId,
+                  folderParent: dirname(captureDirectory),
+                  privateWrite(text) {
+                    check()
+                    out.write(text)
+                    check()
+                  },
+                  withSession: (work) =>
+                    withITermOsc7Session(
+                      {
+                        tty: darwinTextTty,
+                        deadlineMs: 45_000,
+                        onReply: (bytes) => {
+                          retain(captureDirectory, Buffer.from(bytes), "bin", onRetained)
+                        },
+                      },
+                      async (session) => {
+                        const reading = await work({
+                          readPath: async () => {
+                            check()
+                            return session.readPath()
+                          },
+                          readUserVariable: async (name) => {
+                            check()
+                            return session.readUserVariable(name)
+                          },
+                        })
+                        check()
+                        return reading
+                      },
+                    ),
+                })
+              }
               return await readITermPromptMarks({
                 featureId,
                 runId: expectedLaunchRunId,

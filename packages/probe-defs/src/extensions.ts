@@ -1338,6 +1338,74 @@ function oscColorQueryProbe(id: string, oscCode: number, index?: number): ProbeD
  * so at most one can equal the colour a run starts on and a distinct change is always available.
  */
 const HIGHLIGHT_TEST_COLOURS = ["3030/6060/9090", "9090/3030/6060", "6060/9090/3030"] as const
+const OSC17_QUERY = "\x1b]17;?\x07"
+const OSC17_REPLY = /\x1b\]17;(rgb:[0-9a-f]{1,4}\/[0-9a-f]{1,4}\/[0-9a-f]{1,4})(?:\x07|\x1b\\)/i
+
+/**
+ * Same-run positive control for colour-reset rows whose query answers a fixed colour that setting does not move
+ * (#34529 Piece 21 b): proves this run can set and read back a colour the terminal DOES accept (OSC 17) in the same
+ * way, then restores OSC 17 and proves restoration. Without this control, our own set path could be at fault, so the
+ * reset row stays open rather than reading Untestable.
+ */
+async function proveOsc17SetControl(ctx: TermProbeSource): Promise<{
+  readonly ok: boolean
+  readonly reason?: string
+  readonly initial?: string
+  readonly target?: string
+  readonly applied?: string
+  readonly restored?: string
+}> {
+  const read17 = async () => {
+    const outcome = await ctx.queryWithSentinelOutcome(OSC17_QUERY, OSC17_REPLY)
+    return { outcome, rgb: outcome.match?.[1] ?? null }
+  }
+  const initial = await read17()
+  if (!initial.rgb || initial.outcome.reason !== "reply" || passedOnReply(ctx, initial.outcome)) {
+    return { ok: false, reason: "OSC 17 initial query did not answer directly" }
+  }
+  const targetShort = HIGHLIGHT_TEST_COLOURS.find((c) => !sameRgbText(`rgb:${c}`, initial.rgb!))
+  if (!targetShort) return { ok: false, reason: "No distinct OSC 17 test colour available" }
+  const target = `rgb:${targetShort}`
+  let mutated = false
+  let appliedRgb: string | null = null
+  let appliedPassedOn = false
+  let restoredRgb: string | null = null
+  try {
+    ctx.write(`\x1b]17;${target}\x07`)
+    mutated = true
+    const applied = await read17()
+    appliedRgb = applied.rgb
+    appliedPassedOn = applied.outcome.reason === "reply" && Boolean(passedOnReply(ctx, applied.outcome))
+  } finally {
+    if (mutated) {
+      ctx.write(`\x1b]17;${initial.rgb}\x07`)
+      const restored = await read17()
+      restoredRgb = restored.rgb
+      if (!restored.rgb || !sameRgbText(restored.rgb, initial.rgb)) {
+        throw colourRestoreRefused(
+          `OSC 17 control cleanup could not restore starting colour ${initial.rgb}; read back ${JSON.stringify(restored.outcome.raw)}`,
+        )
+      }
+    }
+  }
+  if (!appliedRgb || appliedPassedOn || !sameRgbText(appliedRgb, target)) {
+    return {
+      ok: false,
+      reason: "OSC 17 set did not read back the requested colour in the same run",
+      initial: initial.rgb,
+      target,
+      ...(appliedRgb !== null ? { applied: appliedRgb } : {}),
+      ...(restoredRgb !== null ? { restored: restoredRgb } : {}),
+    }
+  }
+  return {
+    ok: true,
+    initial: initial.rgb,
+    target,
+    applied: appliedRgb,
+    ...(restoredRgb !== null ? { restored: restoredRgb } : {}),
+  }
+}
 
 function noColorSetupResult(
   ctx: LibProbeSource | TermProbeSource,
@@ -1434,7 +1502,7 @@ function highlightResetProbe(id: string, setCode: number, resetCode: number): Pr
     }
     // A set that the terminal reports back as the initial colour would let both readings agree
     // while the reset is ignored, so the changed state has to be distinct from the initial one.
-    const known = HIGHLIGHT_TEST_COLOURS.find((candidate) => candidate !== initial.rgb)
+    const known = HIGHLIGHT_TEST_COLOURS.find((candidate) => !sameRgbText(`rgb:${candidate}`, `rgb:${initial.rgb}`))
     if (!known) {
       return inconclusive(
         `${id}: every candidate test colour equals the initial ${initial.rgb}, so no observable change is available to grade a reset against`,
@@ -1450,7 +1518,52 @@ function highlightResetProbe(id: string, setCode: number, resetCode: number): Pr
           appliedRead.reply,
         )
       }
-      if (applied.rgb !== known) {
+      if (!sameRgbText(`rgb:${applied.rgb}`, `rgb:${known}`)) {
+        // #34529 Piece 21 b): for OSC 19, if the app answers before and after with the exact old colour across two
+        // clearly different test colours AND OSC 17 changes and reads back in the same run, there is nothing to reset
+        // (Untestable, no setup). Otherwise stay open as today.
+        if (
+          setCode === 19 &&
+          appliedRead.reply.reason === "reply" &&
+          sameRgbText(`rgb:${applied.rgb}`, `rgb:${initial.rgb}`) &&
+          !passedOnReply(ctx, initialRead.reply) &&
+          !passedOnReply(ctx, appliedRead.reply)
+        ) {
+          const known2 = HIGHLIGHT_TEST_COLOURS.find(
+            (candidate) =>
+              !sameRgbText(`rgb:${candidate}`, `rgb:${initial.rgb}`) &&
+              !sameRgbText(`rgb:${candidate}`, `rgb:${known}`),
+          )
+          if (known2) {
+            ctx.write(`\x1b]${setCode};rgb:${known2}\x07`)
+            const secondRead = await read(ctx)
+            const second = secondRead.colour
+            if (
+              second &&
+              secondRead.reply.reason === "reply" &&
+              sameRgbText(`rgb:${second.rgb}`, `rgb:${initial.rgb}`) &&
+              !passedOnReply(ctx, secondRead.reply)
+            ) {
+              const osc17Control = await proveOsc17SetControl(ctx)
+              const detail = {
+                initial: initial.raw,
+                set: applied.raw,
+                known,
+                secondSet: second.raw,
+                known2,
+                osc17Control,
+              }
+              if (osc17Control.ok) {
+                return noSetupResult(
+                  colourNotChangedFirstResult(JSON.stringify(detail)),
+                  `Untestable (no setup): OSC ${setCode} colour setup does not work on this app, so this command has nothing to act on.`,
+                  detail,
+                )
+              }
+              return colourNotChangedFirstResult(JSON.stringify(detail))
+            }
+          }
+        }
         // The query kept answering a colour other than the one just set: this run never had a change to reset.
         return colourNotChangedFirstResult(JSON.stringify({ initial: initial.raw, set: applied.raw, known }))
       }
@@ -3450,6 +3563,51 @@ async function colorResetAppProbe(
     // starting point. A pixel capture decides: a set the paint proves the terminal ignored leaves nothing to
     // reset and reads Untestable, and every arm without that proof stays To do.
     const notChanged = colourNotChangedFirstResult(response)
+    // #34529 Piece 21 b): for OSC 13 / 14, if the app answers before and after with the exact old colour across two
+    // clearly different test colours AND OSC 17 changes and reads back in the same run, there is nothing to reset
+    // (Untestable, no setup). Otherwise stay open as today.
+    if (
+      (spec.setCode === 13 || spec.setCode === 14) &&
+      before.outcome.reason === "reply" &&
+      changed.outcome.reason === "reply" &&
+      sameRgbText(changed.rgb, start) &&
+      !passedOnReply(ctx, before.outcome) &&
+      !passedOnReply(ctx, changed.outcome)
+    ) {
+      const requested2Short = HIGHLIGHT_TEST_COLOURS.find(
+        (candidate) => !sameRgbText(`rgb:${candidate}`, start) && !sameRgbText(`rgb:${candidate}`, requested),
+      )
+      if (requested2Short) {
+        const requested2 = `rgb:${requested2Short}`
+        ctx.write(`\x1b]${spec.setCode};${indexPart}${requested2}\x07`)
+        const changed2 = await read()
+        if (
+          changed2.rgb &&
+          changed2.outcome.reason === "reply" &&
+          sameRgbText(changed2.rgb, start) &&
+          !passedOnReply(ctx, changed2.outcome)
+        ) {
+          const osc17Control = await proveOsc17SetControl(ctx)
+          const detail = {
+            ...state,
+            requested,
+            requested2,
+            secondChangedRaw: changed2.outcome.raw,
+            osc17Control,
+          }
+          if (osc17Control.ok) {
+            return noSetupResult(
+              colourNotChangedFirstResult(JSON.stringify(detail)),
+              `Untestable (no setup): OSC ${spec.setCode} colour setup does not work on this app, so this command has nothing to act on.`,
+              detail,
+            )
+          }
+          return colourNotChangedFirstResult(JSON.stringify(detail))
+        }
+        // If the second attempt unexpectedly mutated the colour, restore start before staying open.
+        if (!changed2.rgb || !sameRgbText(changed2.rgb, start)) await putBackAndProve()
+      }
+    }
     if ((spec.setCode === 4 || spec.setCode === 10) && ctx.capture && ctx.captureKind !== "text-cells") {
       // #44175 (conhost, @cpo/term): a console that answers this query from its own table cannot see that the set
       // landed, so its ignored reset leaves palette entry 0 — the console's window background — showing the
@@ -10923,6 +11081,8 @@ const extensionDefinitions: ProbeDefinition[] = [
       },
       "buffer_state",
     ),
+    // #34529 Piece 21 c): Terminal.app AXDocument & iTerm2 session path read twice 1 s apart across 4 phases + restore.
+    wallMs: 60_000,
     libAssertionType: "buffer_state",
   },
 
