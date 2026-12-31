@@ -56,7 +56,8 @@ vi.mock("./linux-capture.ts", () => ({
   kittyAncestor: () => process.pid,
 }))
 
-vi.mock("node:child_process", () => ({
+vi.mock("node:child_process", async (original) => ({
+  ...(await original<object>()),
   execFileSync: (file: string, args: readonly string[]) => {
     if (args[0] === "--version") return `kitty ${kittyState.version} created by Kovid Goyal\n`
     if (!file.endsWith("kitten")) throw new Error(`unexpected executable ${file}`)
