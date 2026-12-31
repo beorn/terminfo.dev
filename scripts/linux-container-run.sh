@@ -221,10 +221,10 @@ compose_receipt() {
   mv "$output.partial" "$output"
 }
 
-# #34529 Piece 43 Step 1: extract WezTerm direct image control facts from ONE stored control-run file.
-# Reads runId, subject.version, sha256(nonDefaultSetting.launchEvidence), and the image rows that proved
-# BOTH red and blue (bothColorsVerified == true) strictly from that record; zero fallback. Missing or
-# mismatched fields yield {missing: ...}, so mux image demotion stays in force.
+# #34529 Piece 43 Step 1 & Piece 49 Part 3: extract WezTerm direct control facts from ONE stored control-run file.
+# Reads runId, subject.version, sha256(nonDefaultSetting.launchEvidence), image rows that proved BOTH red and blue
+# (bothColorsVerified == true), and sgr.hidden when supported strictly from that record; zero fallback. Missing or
+# mismatched fields yield {missing: ...}, so mux demotion stays in force.
 extract_outer_image_control_record() {
   local control_run=$1 output=$2
   if [[ -z "$control_run" || ! -r "$control_run" ]]; then
@@ -239,6 +239,8 @@ extract_outer_image_control_record() {
         (($run.rawReplies[$fid + ".callbackResponse"] // null) | if type == "string" then (try fromjson catch null) else null end)
         | (type == "object" and .bothColorsVerified == true)
       );
+    def has_sgr_hidden($run):
+      (($run.results // []) | any(.featureId == "sgr.hidden" and .status == "supported"));
     . as $run |
     if (.runId | type) != "string" or (.runId | length) == 0 then
       {missing: "control run lacks runId"}
@@ -251,9 +253,12 @@ extract_outer_image_control_record() {
     elif (.nonDefaultSetting.launchEvidence | type) != "string" or (.nonDefaultSetting.launchEvidence | length) == 0 then
       {missing: "control run lacks nonDefaultSetting.launchEvidence for start-settings hash"}
     else
-      (["extensions.iterm2-images", "extensions.sixel"] | map(select(has_both_colors($run; .)))) as $features |
+      (
+        (["extensions.iterm2-images", "extensions.sixel"] | map(select(has_both_colors($run; .))))
+        + (if has_sgr_hidden($run) then ["sgr.hidden"] else [] end)
+      ) as $features |
       if ($features | length) == 0 then
-        {missing: "control run proved neither extensions.iterm2-images nor extensions.sixel with both red and blue images"}
+        {missing: "control run proved none of extensions.iterm2-images, extensions.sixel (both colors), or sgr.hidden"}
       else
         {
           terminalId: "wezterm",

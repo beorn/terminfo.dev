@@ -2247,16 +2247,16 @@ export type CmuxNotificationReading =
       readonly cleanupErrors: readonly string[]
     }
 
-/** Stored direct outer-terminal control run proving the outer terminal draws both red and blue images (#34529 Piece 43 Step 1). */
+/** Stored direct outer-terminal control run proving the outer terminal draws images (red + blue) and/or hides text (`sgr.hidden`) (#34529 Piece 43 Step 1 & Piece 49 Part 3). */
 export interface OuterImageControlRun {
   readonly terminalId: "wezterm"
   readonly version: string
   /** SHA-256 of the outer terminal's start settings (`wezterm-config.lua`), matching this run's start settings. */
   readonly configSha256: string
-  /** Stored direct control run id where this WezTerm (same version + start-settings hash) proved red and blue images directly. */
+  /** Stored direct control run id where this WezTerm (same version + start-settings hash) proved those features directly. */
   readonly controlRunId: string
-  /** Protocols verified Supported (red and blue) in that stored direct control run. */
-  readonly supportedFeatures: readonly ("extensions.iterm2-images" | "extensions.sixel")[]
+  /** Features verified Supported directly in that stored control run (`bothColorsVerified` for images, `supported` for `sgr.hidden`). */
+  readonly supportedFeatures: readonly ("extensions.iterm2-images" | "extensions.sixel" | "sgr.hidden")[]
 }
 
 /** Attribution witness passed to `finalizeVisualResult` for mux image negatives inside WezTerm (#34529 Piece 43 Step 1). */

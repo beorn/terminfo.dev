@@ -825,8 +825,8 @@ export function readOuterImageControlRecord(recordPath: string): OuterImageContr
   if (typeof record.configSha256 !== "string" || !SHA256_HEX_PATTERN.test(record.configSha256)) return undefined
   if (!Array.isArray(record.supportedFeatures)) return undefined
   const supportedFeatures = record.supportedFeatures.filter(
-    (entry): entry is "extensions.iterm2-images" | "extensions.sixel" =>
-      entry === "extensions.iterm2-images" || entry === "extensions.sixel",
+    (entry): entry is "extensions.iterm2-images" | "extensions.sixel" | "sgr.hidden" =>
+      entry === "extensions.iterm2-images" || entry === "extensions.sixel" || entry === "sgr.hidden",
   )
   if (supportedFeatures.length === 0) return undefined
   return {
@@ -3475,7 +3475,10 @@ async function runProbeBatchInRun(
       let finalized = recorded
       if (subject?.kind === "term" || subject?.kind === "mux") {
         let muxOuterImage: MuxOuterImageContext | undefined
-        if (subject.kind === "mux" && (probe.id === "extensions.iterm2-images" || probe.id === "extensions.sixel")) {
+        if (
+          subject.kind === "mux" &&
+          (probe.id === "extensions.iterm2-images" || probe.id === "extensions.sixel" || probe.id === "sgr.hidden")
+        ) {
           const recordPath =
             options.outerImageControlRecordPath?.trim() || process.env.TERMINFO_OUTER_IMAGE_CONTROL_RECORD?.trim()
           const control: OuterImageControlRun | undefined =
@@ -3483,7 +3486,7 @@ async function runProbeBatchInRun(
             (subject.outerTerminal === "wezterm" && recordPath ? readOuterImageControlRecord(recordPath) : undefined)
           const rawCallback = batch.rawReplies[`${probe.id}.callbackResponse`]
           let redAndBlueVerified = false
-          if (typeof rawCallback === "string") {
+          if (probe.id !== "sgr.hidden" && typeof rawCallback === "string") {
             try {
               const parsed = JSON.parse(rawCallback) as {
                 muxImageNegative?: { ordinaryColorControlSeen?: boolean; red?: string | null; blue?: string | null }
