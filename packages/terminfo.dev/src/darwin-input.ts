@@ -1545,8 +1545,10 @@ export function createDarwinAudioOutputReader(options: {
   readonly helperPath: string
   readonly log?: (line: string) => void
   readonly run?: (helperPath: string, args: readonly string[]) => Promise<string>
+  readonly fileExists?: (path: string) => boolean
 }) {
   const { helperPath, log } = options
+  const fileExists = options.fileExists ?? existsSync
   const runHelper =
     options.run ??
     (async (file: string, args: readonly string[]) => {
@@ -1562,6 +1564,13 @@ export function createDarwinAudioOutputReader(options: {
     async pollOutputRunning(intervalMs: number, durationMs: number) {
       const raw = await runHelper(helperPath, ["audio-output-poll", String(intervalMs), String(durationMs)])
       return JSON.parse(raw)
+    },
+    async waitOutputSilent(intervalMs: number, maxWaitMs: number) {
+      const raw = await runHelper(helperPath, ["audio-output-wait-silent", String(intervalMs), String(maxWaitMs)])
+      return JSON.parse(raw)
+    },
+    async soundFileExists(path: string) {
+      return fileExists(path)
     },
   }
 }

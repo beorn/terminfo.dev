@@ -2595,6 +2595,16 @@ export interface TermProbeSource {
       readonly runningOutputBundles: readonly string[]
       readonly firstRunningOffsetMs: number | null
     }>
+    readonly waitOutputSilent: (
+      intervalMs: number,
+      maxWaitMs: number,
+    ) => Promise<{
+      readonly silent: boolean
+      readonly waitedMs: number
+      readonly sampleCount: number
+      readonly runningOutputBundles: readonly string[]
+    }>
+    readonly soundFileExists: (path: string) => Promise<boolean>
   }
   /**
    * #34529 Piece 45 point 7: hosted macOS OSC 5522 write probe driver for Terminal.app & iTerm2

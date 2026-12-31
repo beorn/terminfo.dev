@@ -919,6 +919,42 @@ func pollCoreAudioOutput(intervalMs: Int, durationMs: Int) -> [String: Any] {
     ]
 }
 
+/// Wait until CoreAudio reports no output running (up to maxWaitMs) so a previous bell tail never bleeds into the next step.
+func waitCoreAudioSilent(intervalMs: Int, maxWaitMs: Int) -> [String: Any] {
+    let clampedInterval = max(5, min(intervalMs, 250))
+    let clampedMaxWait = max(clampedInterval, min(maxWaitMs, 15_000))
+    let start = DispatchTime.now().uptimeNanoseconds
+    let end = start + UInt64(clampedMaxWait) * 1_000_000
+    var sampleCount = 0
+    var lastBundles: [String] = []
+
+    while true {
+        let now = DispatchTime.now().uptimeNanoseconds
+        let snap = coreAudioOutputSnapshot()
+        sampleCount += 1
+        let running = (snap["anyRunningSomewhere"] as? Bool) ?? false
+        lastBundles = (snap["runningOutputBundles"] as? [String]) ?? []
+        let waitedMs = Int((now - start) / 1_000_000)
+        if !running {
+            return [
+                "silent": true,
+                "waitedMs": waitedMs,
+                "sampleCount": sampleCount,
+                "runningOutputBundles": [],
+            ]
+        }
+        if now >= end {
+            return [
+                "silent": false,
+                "waitedMs": waitedMs,
+                "sampleCount": sampleCount,
+                "runningOutputBundles": lastBundles.sorted(),
+            ]
+        }
+        usleep(useconds_t(clampedInterval * 1000))
+    }
+}
+
 /// Minimize our own window via kAXMinimizedAttribute (rentedMac only) and read Dock AXMinimizedWindowDockItem titles.
 func minimizeOwnedWindow(_ pid: pid_t, _ target: Int) -> [String: Any] {
     guard rentedMac else { fail("window minimize is only permitted on a GitHub-hosted Mac (#34529)") }
@@ -1661,6 +1697,13 @@ case "audio-output-poll":
         fail("usage: darwin-input-helper audio-output-poll <interval-ms> <duration-ms>")
     }
     out(serialize(pollCoreAudioOutput(intervalMs: intervalMs, durationMs: durationMs)))
+case "audio-output-wait-silent":
+    guard arguments.count == 4,
+          let intervalMs = Int(arguments[2]),
+          let maxWaitMs = Int(arguments[3]) else {
+        fail("usage: darwin-input-helper audio-output-wait-silent <interval-ms> <max-wait-ms>")
+    }
+    out(serialize(waitCoreAudioSilent(intervalMs: intervalMs, maxWaitMs: maxWaitMs)))
 case "minimize":
     guard arguments.count == 4 else { fail("usage: darwin-input-helper minimize <pid> <window-id>") }
     requireTrust()
