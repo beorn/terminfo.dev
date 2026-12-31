@@ -38,6 +38,8 @@ async function measure(fault = "", at = { col: 40, row: 12 }) {
     calls.push(args)
     if (args[0] === "getwindowfocus") return Buffer.from(fault === "focus" && calls.length > 1 ? "713" : "712")
     if (args[0] === "keydown") {
+      // The real xdotool drops the held Ctrl from a click with "--window 0".
+      expect(args).toEqual(["keydown", "ctrl", "click", "1"])
       ctrl = true
       clicks++
       const text = Array.from({ length: 100 }, (_, index) => line[index]?.char ?? " ").join("")

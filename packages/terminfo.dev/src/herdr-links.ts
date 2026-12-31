@@ -59,7 +59,8 @@ export async function readHerdrLinks(
       throw new Error("The owned window lost the focus before Ctrl-click")
     const seen = (await opened()).length
     try {
-      await command("xdotool", ["keydown", "ctrl", "click", "--window", "0", "1"])
+      // Without "--window 0": with it xdotool sends the click without the held Ctrl.
+      await command("xdotool", ["keydown", "ctrl", "click", "1"])
     } finally {
       await command("xdotool", ["keyup", "ctrl"])
     }
