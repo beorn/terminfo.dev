@@ -26,6 +26,7 @@ import {
   MUX_CURSOR_COLOR_ROW,
   MUX_FOCUS_ROW,
   MUX_OSC633E_ROW,
+  SCREEN_KITTY_LOG_ROWS,
   MUX_OSC720_ROW,
   MUX_OUTER_LOG_ROWS,
   MUX_SMOOTH_SCROLL_ROW,
@@ -240,6 +241,7 @@ export const declarations: readonly AppSemanticCapability[] = [
         "modes.focus-tracking",
         "modes.xtpushcolors",
         "modes.xtpopcolors",
+        ...Object.keys(SCREEN_KITTY_LOG_ROWS),
       ],
     },
     {
@@ -494,15 +496,6 @@ export const declarations: readonly AppSemanticCapability[] = [
     reason:
       "Untestable (no way): GNU Screen 5.0.2 drops OSC 133/633 without storing, reporting or forwarding a prompt mark. Read ansi.c:1267-1289, mark.c, comm.c, doc/screen.texinfo and doc/screen.1 in screen-5.0.2.tar.gz (SHA256 ca9a2c7e); its character search does not read prompt marks.",
   })),
-  ...promptFeatures.map((featureId) => ({
-    kind: "mux",
-    id: "screen",
-    version: "5.0.3",
-    os: "linux",
-    featureId,
-    reason:
-      "Untestable (no way): GNU Screen 5.0.3 drops OSC 133/633 without storing, reporting or forwarding a prompt mark. Read StringEnd in ansi.c:1228-1294 in screen-5.0.3.tar.gz (SHA256 941c98ff); OSC allowlist is 83 and 0, 1, 2, 11, 20, 39, 49 at :1272 and its character search does not read prompt marks.",
-  })),
   {
     kind: "term",
     id: "kitty",
@@ -747,15 +740,6 @@ export const declarations: readonly AppSemanticCapability[] = [
     featureId: "extensions.osc7-cwd",
     reason:
       "Untestable (no way): GNU Screen 5.0.2 drops OSC 7 without storing, forwarding or reporting a working directory. Read the complete StringEnd OSC dispatch in ansi.c:1233-1307 in screen-5.0.2.tar.gz (SHA256 ca9a2c7e); OSC 7 is outside the accepted title/colour list and reaches the non-title break. The outer terminal cannot supply Screen's missing own directory reading.",
-  },
-  {
-    kind: "mux",
-    id: "screen",
-    version: "5.0.3",
-    os: "linux",
-    featureId: "extensions.osc7-cwd",
-    reason:
-      "Untestable (no way): GNU Screen 5.0.3 drops OSC 7 without storing, forwarding or reporting a working directory. Read the complete StringEnd OSC dispatch in ansi.c:1242-1294 in screen-5.0.3.tar.gz (SHA256 941c98ff); OSC 7 is outside the accepted title/colour list at :1272 and reaches the non-title break at :1293-1294. The outer terminal cannot supply Screen's missing own directory reading.",
   },
   {
     kind: "mux",
@@ -1321,15 +1305,6 @@ export const declarations: readonly AppSemanticCapability[] = [
     featureId: "extensions.osc8",
     reason:
       "Untestable (no way): GNU Screen 5.0.2 drops OSC 8 without storing, forwarding or reporting a hyperlink. Read StringEnd in ansi.c:1237-1289 in screen-5.0.2.tar.gz (SHA256 ca9a2c7e): OSC 8 is outside Screen's accepted OSC 83 and title/colour list (0, 1, 2, 11, 20, 39, 49) and hits the non-title break at :1288-1289 without calling SetXtermOSC.",
-  },
-  {
-    kind: "mux",
-    id: "screen",
-    version: "5.0.3",
-    os: "linux",
-    featureId: "extensions.osc8",
-    reason:
-      "Untestable (no way): GNU Screen 5.0.3 drops OSC 8 without storing, forwarding or reporting a hyperlink. Read StringEnd in ansi.c:1242-1294 in screen-5.0.3.tar.gz (SHA256 941c98ff): OSC 8 is outside Screen's accepted OSC 83 and title/colour list (0, 1, 2, 11, 20, 39, 49) at :1272 and hits the non-title break at :1293-1294 without calling SetXtermOSC.",
   },
   ...XTERM_LINUX_412_ONLY.map(({ version, sha256, codes, dispatch, unknown, colours }) => ({
     kind: "term",
@@ -2236,6 +2211,32 @@ const outerCommandMatchers: Readonly<Record<string, OuterCommandMatcher>> = {
     target: { write: MUX_OSC633E_ROW.write, match: kittyNames("633") },
     artifact: "mux-outer-row",
   }),
+  // #34529 Piece 51 Step 2: GNU Screen 5.0.3's 15 additional rows read from Kitty 0.51.1's --dump-commands log.
+  // Only Screen 5.0.3 enables these in declarations; tmux, Zellij, and Herdr keep their own readers untouched.
+  ...Object.fromEntries(
+    Object.entries(SCREEN_KITTY_LOG_ROWS)
+      .filter(([id]) => id !== "extensions.osc633-e")
+      .map(([id, row]) => {
+        const match =
+          id.startsWith("extensions.osc133") || id === "extensions.semantic-prompts"
+            ? /^shell_prompt_marking 133 /
+            : id.startsWith("extensions.osc633") || id === "extensions.osc-633-vscode"
+              ? kittyNames("633")
+              : id === "extensions.osc7-cwd"
+                ? /^process_cwd_notification 7 /
+                : id === "extensions.osc8"
+                  ? /^set_active_hyperlink /
+                  : /^(?:clipboard_control 5522 |report_mode_status 5522 )/
+        return [
+          id,
+          controlTargetMatcher({
+            label: row.label,
+            target: { write: row.write, match },
+            artifact: "mux-outer-row",
+          }),
+        ]
+      }),
+  ),
   "extensions.osc22-pointer": controlTargetMatcher({
     label: "OSC 22",
     target: { write: "\x1b]22;pointer\x1b\\", line: "set_dynamic_color 22 pointer" },

@@ -688,7 +688,7 @@ export const MUX_OSC633E_ROW: MuxOuterRow = {
   label: "OSC 633;E",
   write: "\u001b]633;E;ls -la;nonce123\u0007",
 }
-export const muxOsc633eGrade = muxOuterRowGrade(MUX_OSC633E_ROW, {
+const defaultMuxOsc633eGrade = muxOuterRowGrade(MUX_OSC633E_ROW, {
   passedOn:
     "Open: the multiplexer passed OSC 633;E on to the outer terminal; whether it was applied was not read here.",
   dropped: "The multiplexer does not pass OSC 633;E on",
@@ -697,6 +697,216 @@ export const muxOsc633eGrade = muxOuterRowGrade(MUX_OSC633E_ROW, {
       ? undefined
       : "No cursor-position answer came back after OSC 633;E, so the multiplexer may not have read the command yet",
 })
+export function muxOsc633eGrade(read: OuterCommandRead, callback?: ProbeCallbackResult): ProbeCallbackResult {
+  const seen = callback?.response ? (JSON.parse(callback.response) as { screenKittyLog?: unknown }) : undefined
+  if (seen?.screenKittyLog === true) return screenKittyLogGrade("extensions.osc633-e")(read, callback)
+  return defaultMuxOsc633eGrade(read, callback)
+}
+
+/** Exact card wording required for GNU Screen 5.0.3's 16 outer-Kitty-log rows (#34529 Piece 51 Step 2). */
+export const SCREEN_KITTY_LOG_NOTE = "Screen neither uses this command nor passes it on."
+
+/** Screen 5.0.3 StringEnd OSC dispatch source lines audited in piece49-screen-marks.md (#34529 Piece 51). */
+export const SCREEN_KITTY_LOG_SOURCE = "screen-5.0.3/ansi.c:1242-1294 (SHA256 941c98ff)"
+
+/** Kitty v0.51.1 OSC 133 dump line covering all 133 sub-letters including B and P (#34529 Piece 51 Step 2). */
+export const SCREEN_KITTY_LOG_133_SOURCE = "kitty v0.51.1 vt-parser.c:661-665"
+
+/**
+ * The 16 GNU Screen 5.0.3 rows read from outer Kitty 0.51.1's `--dump-commands` log (#34529 Piece 51 Step 2).
+ * Only GNU Screen uses these arms (`ctx.mux === "screen" && ctx.outerCommandLog === true`); tmux, Zellij, and
+ * Herdr keep their own readers untouched.
+ */
+export const SCREEN_KITTY_LOG_ROWS: Readonly<Record<string, MuxOuterRow>> = {
+  "extensions.osc133-a": {
+    branch: "screen-kitty-log",
+    label: "OSC 133;A",
+    write: "\u001b]133;A\u0007",
+  },
+  "extensions.osc133-b": {
+    branch: "screen-kitty-log",
+    label: "OSC 133;B",
+    write: "\u001b]133;B\u0007",
+  },
+  "extensions.osc133-c": {
+    branch: "screen-kitty-log",
+    label: "OSC 133;C",
+    write: "\u001b]133;C\u0007",
+  },
+  "extensions.osc133-d": {
+    branch: "screen-kitty-log",
+    label: "OSC 133;D",
+    write: "\u001b]133;D;0\u0007",
+  },
+  "extensions.osc133-p": {
+    branch: "screen-kitty-log",
+    label: "OSC 133;P",
+    write: "\u001b]133;P\u0007",
+  },
+  "extensions.semantic-prompts": {
+    branch: "screen-kitty-log",
+    label: "OSC 133",
+    write: "\u001b]133;A\u0007",
+  },
+  "extensions.osc633-a": {
+    branch: "screen-kitty-log",
+    label: "OSC 633;A",
+    write: "\u001b]633;A\u0007",
+  },
+  "extensions.osc633-b": {
+    branch: "screen-kitty-log",
+    label: "OSC 633;B",
+    write: "\u001b]633;B\u0007",
+  },
+  "extensions.osc633-c": {
+    branch: "screen-kitty-log",
+    label: "OSC 633;C",
+    write: "\u001b]633;C\u0007",
+  },
+  "extensions.osc633-d": {
+    branch: "screen-kitty-log",
+    label: "OSC 633;D",
+    write: "\u001b]633;D;0\u0007",
+  },
+  "extensions.osc633-e": {
+    branch: MUX_OSC633E_ROW.branch,
+    label: MUX_OSC633E_ROW.label,
+    write: MUX_OSC633E_ROW.write,
+  },
+  "extensions.osc633-p": {
+    branch: "screen-kitty-log",
+    label: "OSC 633;P",
+    write: "\u001b]633;P;Cwd=/tmp\u0007",
+  },
+  "extensions.osc-633-vscode": {
+    branch: "screen-kitty-log",
+    label: "OSC 633",
+    write: "\u001b]633;A\u0007",
+  },
+  "extensions.osc7-cwd": {
+    branch: "screen-kitty-log",
+    label: "OSC 7",
+    write: "\u001b]7;file://localhost/terminfo-cwd\u0007",
+  },
+  "extensions.osc8": {
+    branch: "screen-kitty-log",
+    label: "OSC 8",
+    write: "\u001b]8;id=terminfo;https://terminfo.dev/osc8\u0007LINK\u001b]8;;\u0007",
+  },
+  "extensions.osc5522-clipboard": {
+    branch: "screen-kitty-log",
+    label: "OSC 5522",
+    write: "\u001b]5522;type=write\u0007",
+  },
+}
+
+/**
+ * Grader for GNU Screen 5.0.3's 16 rows read via Kitty's outer command log (#34529 Piece 51 Step 2).
+ * Grades Unsupported ONLY when:
+ * - outer Kitty log was measured (not missing/unreadable/no printed control),
+ * - the target command did NOT arrive in Kitty's log (`targetSent === false`; if it did -> Open),
+ * - the same-run OSC 2 title Screen passes on arrived (`passedOn === "title"`),
+ * - the cursor-position end marker behind the command was answered (`seen.fence` present).
+ */
+export function screenKittyLogGrade(featureId: string) {
+  const row = SCREEN_KITTY_LOG_ROWS[featureId]
+  if (row === undefined) throw new Error(`No Screen Kitty-log row declared for ${featureId}`)
+  const cites133Line = featureId === "extensions.osc133-b" || featureId === "extensions.osc133-p"
+  return (read: OuterCommandRead, callback?: ProbeCallbackResult): ProbeCallbackResult => {
+    const seen: unknown = callback?.response ? JSON.parse(callback.response) : undefined
+    const state = {
+      outerCommands: read,
+      ...(seen !== undefined && { seen }),
+      screenSource: SCREEN_KITTY_LOG_SOURCE,
+      ...(cites133Line && { kittyLogSource: SCREEN_KITTY_LOG_133_SOURCE }),
+    }
+    const open = (status: "probe-todo" | "probe-invalid", reason: string): ProbeCallbackResult => ({
+      pass: false,
+      response: JSON.stringify(state),
+      criterionBranch: row.branch,
+      tests: [{ id: "outer-command-record", status, reason }],
+    })
+    if (read.status !== "measured") {
+      if (read.noReader) return open("probe-todo", MUX_OUTER_NO_READER)
+      if (read.noPrintedControl) return open("probe-todo", read.reason)
+      return open("probe-invalid", `${MUX_OUTER_NO_RECORD} ${read.reason}`)
+    }
+    const outer = `${read.outer.app} ${read.outer.version}`
+    if (read.targetSent) {
+      return open(
+        "probe-todo",
+        `Open: Screen passed ${row.label} on to ${outer}; whether ${outer} applied it was not read here.`,
+      )
+    }
+    const trace = outerTrace(read)
+    if (trace === undefined) {
+      return open("probe-invalid", `${MUX_OUTER_NO_RECORD} The record carries no trace digest for this window.`)
+    }
+    if (read.passedOn !== "title") {
+      return open(
+        "probe-todo",
+        `Open: the outer terminal's log did not show this run's OSC 2 title arriving through Screen (${read.passedOn ?? "none"}).`,
+      )
+    }
+    if (!(seen as { fence?: unknown } | undefined)?.fence) {
+      return open(
+        "probe-todo",
+        `Open: no cursor-position answer came back after ${row.label}, so Screen may not have read the command yet.`,
+      )
+    }
+    const sources = cites133Line
+      ? `${SCREEN_KITTY_LOG_SOURCE}; ${SCREEN_KITTY_LOG_133_SOURCE}`
+      : SCREEN_KITTY_LOG_SOURCE
+    const note =
+      `${SCREEN_KITTY_LOG_NOTE} (${sources}; outer terminal's command record shows ${muxOuterProof(read)}, ` +
+      `and no ${row.label} line in that invocation's window: ${trace.lines} lines; trace sha256 ${trace.sha256}).`
+    return {
+      ...parserStateResult(
+        false,
+        `the outer terminal's command record shows ${muxOuterProof(read)}, and no ${row.label} line`,
+        state,
+        note,
+      ),
+      criterionBranch: row.branch,
+    }
+  }
+}
+
+/**
+ * Wrap the 16 GNU Screen 5.0.3 rows so that ONLY Screen with Kitty's outer command log (`ctx.mux === "screen" &&
+ * ctx.outerCommandLog === true`) sends the target command, waits for the CPR end marker, writes the printed + title
+ * controls, and grades from Kitty's log (#34529 Piece 51 Step 2). tmux, Zellij, Herdr, and direct apps stay untouched.
+ */
+export function withScreenKittyLogRows(definition: ProbeDefinition): ProbeDefinition {
+  const row = SCREEN_KITTY_LOG_ROWS[definition.id]
+  const term = definition.term
+  if (row === undefined || typeof term !== "function") return definition
+  const is5522 = definition.id === "extensions.osc5522-clipboard"
+  const is633e = definition.id === "extensions.osc633-e"
+  return {
+    ...definition,
+    term: async (ctx) => {
+      if (ctx.mux !== "screen" || ctx.outerCommandLog !== true) return term(ctx)
+      let decrqmRaw: string | undefined
+      if (is5522) {
+        const reply = await ctx.queryWithSentinelOutcome("\u001b[?5522$p", /\u001b\[\?5522;([0-4])\$y/)
+        if (reply.match !== null && reply.sentinel === undefined) return term(ctx)
+        decrqmRaw = reply.raw
+      }
+      ctx.write(row.write)
+      const fence = await ctx.queryCursorPosition()
+      writeMuxOuterControls(ctx)
+      return waitingForOuterLog(row, {
+        screenKittyLog: true,
+        command: row.write,
+        ...(decrqmRaw !== undefined && { decrqmRaw }),
+        fence,
+        screenSource: SCREEN_KITTY_LOG_SOURCE,
+      })
+    },
+    ...(is633e ? {} : { outerCommands: { branch: row.branch, grade: screenKittyLogGrade(definition.id) } }),
+  }
+}
 
 /**
  * Smooth scrolling (DEC mode 4, DECSCLM) in a multiplexer (#34529, @cpo/term 4f1311bf / 7422e370):

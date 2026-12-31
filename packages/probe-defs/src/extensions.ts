@@ -43,6 +43,7 @@ import {
   muxOuterProof,
   waitingForOuterLog,
   withMuxOuterRows,
+  withScreenKittyLogRows,
   writeMuxOuterControls,
   writeMuxOuterRow,
 } from "./mux-outer-rows.ts"
@@ -12806,6 +12807,7 @@ export const extensionsProbes: ProbeDefinition[] = extensionDefinitions
   .map(withMuxOuterRows(MUX_OUTER_ROWS, (ctx) => ctx.mux === "tmux" || ctx.mux === "screen"))
   .map(withMuxOuterRows(MUX_OUTER_LOG_ROWS_WITHOUT_PROGRESS, (ctx) => ctx.outerCommandLog === true))
   .map(withMuxTitleRows)
+  .map(withScreenKittyLogRows)
 
 // Operator D2 / CTO Nov 5 11:16: these exact feeds and normalized codes were
 // measured on the audited real addon. Delivery effects and OSC52 read are not negatives.
