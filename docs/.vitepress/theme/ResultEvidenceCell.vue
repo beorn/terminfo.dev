@@ -290,6 +290,7 @@ const ligatureFontOf = computed(() => {
   if (typeof ev?.qualifiedLigatureFont === "string" && ev.qualifiedLigatureFont) return ev.qualifiedLigatureFont
   return sourceRun.value?.subject.config
 })
+const ligatureFont = computed(() => ligatureFontNote(ligatureFontOf.value, sourceFeatureId.value ?? props.featureId))
 // #44175: a result a profile's run filled that is not Supported says in its card which setting it was tested with.
 // A card graded from its parts already says in its own words what asks first.
 const testedWith = computed(() =>
@@ -298,8 +299,7 @@ const testedWith = computed(() =>
     : (testedWithSentence(effectiveStatus.value, currentResult.value?.supplement) ??
       settingThatWasOn.value ??
       conditionNote.value ??
-      hiddenScrollbarNote(sourceRun.value?.subject.config, sourceFeatureId.value ?? props.featureId) ??
-      ligatureFontNote(ligatureFontOf.value, sourceFeatureId.value ?? props.featureId)),
+      hiddenScrollbarNote(sourceRun.value?.subject.config, sourceFeatureId.value ?? props.featureId)),
 )
 
 // #45070 (@cto d54497f6): a cell carried over a typed host refusal names the older measurement and the refusal.
@@ -1191,6 +1191,7 @@ onBeforeUnmount(() => {
     <template v-else>
       <p v-if="profileNote" class="rc-profile">{{ secondProfileSentence(profileNote) }}</p>
       <p v-else-if="testedWith" class="rc-tested">{{ testedWith }}</p>
+      <p v-if="ligatureFont" class="rc-tested">{{ ligatureFont }}</p>
 
       <p v-if="carriedNote" class="rc-carried">{{ carriedNote }}</p>
 

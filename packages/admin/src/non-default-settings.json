@@ -55,5 +55,17 @@
     "value": "true",
     "default": "off",
     "features": ["extensions.font-ligatures"]
+  },
+  "iterm2-font-ligatures": {
+    "setting": "ASCII Ligatures",
+    "value": "true",
+    "default": "off",
+    "features": ["extensions.font-ligatures"]
+  },
+  "warp-font-ligatures": {
+    "setting": "ligature_rendering_enabled",
+    "value": "true",
+    "default": "off",
+    "features": ["extensions.font-ligatures"]
   }
 }
