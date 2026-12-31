@@ -395,18 +395,28 @@ export async function terminalAppCommandEndObservation(
     const afterZero = await send(4, "target", "terminal-after-d-zero", spec.markZero)
     const afterNonZero = await send(8, "target", "terminal-after-d-nonzero", spec.markNonZero)
     const afterUnknown = await send(6, "control", "terminal-after-d-unknown", spec.unknownMark)
-    const titleControl = await send(10, "control", "terminal-after-d-own-title", "\x1b]2;terminfo-title-control\x07")
-    ctx.write(NO_TITLE)
-    let titleBack = false
-    for (let look = 1; look <= TITLE_LOOKS && !titleBack; look++) {
-      const answered = (await queryCursor(ctx)) !== undefined
-      const seen = await capture({ role: "control", label: `terminal-after-d-title-back-${look}` })
-      titleBack =
-        answered &&
-        seen.ref !== undefined &&
-        titleControl.beforeDigest !== undefined &&
-        digestOfFrame(seen) === titleControl.beforeDigest
+    // Terminal draws its own title anew after ours is taken away, and on run 53054966953 one shade lighter than at the
+    // start. A second round starts from that newly drawn title, so before and after are drawn the same way.
+    const titleRound = async (label: string) => {
+      const pair = await send(10, "control", `terminal-after-d-own-title${label}`, "\x1b]2;terminfo-title-control\x07")
+      ctx.write(NO_TITLE)
+      let back = false
+      let allAnswered = pair.cursorUnchanged
+      for (let look = 1; look <= TITLE_LOOKS && !back; look++) {
+        const answered = (await queryCursor(ctx)) !== undefined
+        allAnswered &&= answered
+        const seen = await capture({ role: "control", label: `terminal-after-d-title-back${label}-${look}` })
+        back =
+          answered &&
+          seen.ref !== undefined &&
+          pair.beforeDigest !== undefined &&
+          digestOfFrame(seen) === pair.beforeDigest
+      }
+      return { pair, back, allAnswered }
     }
+    const first = await titleRound("")
+    const { pair: titleControl, back: titleBack } =
+      first.back || !first.allAnswered ? first : await titleRound("-again")
 
     const reading: TerminalAppCommandEndReading = {
       featureId: spec.id,

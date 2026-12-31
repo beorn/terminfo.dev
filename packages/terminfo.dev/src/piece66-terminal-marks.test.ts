@@ -571,8 +571,9 @@ describe("Piece 66: cmux osc3008-context, Terminal.app osc666-termprop, after-D 
 
   test("a command end stays Open without any one of its cursor answers or stored pictures", async () => {
     const id = "extensions.osc133-d"
-    const statusWithout = async (unanswered: readonly number[]) => {
+    const statusWithout = async (unanswered: readonly number[], redrawn: (resets: number) => number = () => 0) => {
       let asked = 0
+      let resets = 0
       let row = 1
       let title = ""
       let marked = false
@@ -584,7 +585,9 @@ describe("Piece 66: cmux osc3008-context, Terminal.app osc666-termprop, after-D 
           write: (text: string) => {
             if (text.includes("\x1b[2J")) marked = false
             row = Number(/^\x1b\[(\d+);1H$/.exec(text)?.[1] ?? row)
-            title = /^\x1b\]2;(.*)\x07$/.exec(text)?.[1] ?? title
+            const named = /^\x1b\]2;(.*)\x07$/.exec(text)?.[1]
+            if (named === "") resets += 1
+            title = named ?? title
           },
           queryCursorPosition: async () => (unanswered.includes(++asked) ? null : { row, col: 1 }),
           capture: async ({ role, label }: { role: ObservationFrame["role"]; label: string }) => ({
@@ -593,7 +596,7 @@ describe("Piece 66: cmux osc3008-context, Terminal.app osc666-termprop, after-D 
             label,
             capturedAt: ++taken,
             ref: digest(`picture ${taken}`),
-            pixelsDigest: digest(`${title} ${marked}`),
+            pixelsDigest: digest(`${title} ${marked} ${redrawn(resets)}`),
           }),
           terminalAppPromptMark: { postMarkKey: async () => void (marked = true) },
         } as unknown as TermProbeSource,
@@ -607,6 +610,13 @@ describe("Piece 66: cmux osc3008-context, Terminal.app osc666-termprop, after-D 
     for (let asked = 1; asked <= 10; asked++) expect(await statusWithout([asked]), `answer ${asked}`).toBe("probe-todo")
     expect(await statusWithout([11, 12, 13])).toBe("probe-todo")
     expect(await statusWithout([11]), "the second look confirms the title").toBe("untestable")
+
+    // Run 53054966953: the title came back one shade lighter than before, and stayed that way.
+    const once = (resets: number) => Math.min(resets, 1)
+    expect(await statusWithout([], once), "the second round starts from the newly drawn title").toBe("untestable")
+    expect(await statusWithout([14], once), "an answer missing in the second round").toBe("probe-todo")
+    expect(await statusWithout([12], once), "no second round after a missing answer").toBe("probe-todo")
+    expect(await statusWithout([], (resets) => resets), "another title after every reset").toBe("probe-todo")
 
     const sample = RUN_53049010064_SAMPLES[id]
     const noFrames = gradeTerminalAppCommandEnd(sample, { backendName: "terminal-app", backendVersion: "2.15" }, [])
