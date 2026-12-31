@@ -35,8 +35,8 @@ describe("hosted macOS probe wallMs budgets", () => {
     const cmuxSingleMarkMs = cmuxP90CaptureMs + 10 * cmuxSelectMs + 200
 
     const requiredFloorMs: Array<readonly [string, number]> = [
-      // Links: 60 s Safari warm-up + 10 s self-test + 5 x 30 s max 3x-selfTest waits + ~19 s re-fronts/clicks/settles.
-      ["extensions.osc8", 60_000 + 10_000 + 5 * 30_000 + 19_000],
+      // Links: 60 s Safari warm-up + 10 s self-test + 5 x 30 s max 3x-selfTest waits + 10 before/hover proof pictures + ~19.8 s re-fronts/hovers/clicks/settles.
+      ["extensions.osc8", 60_000 + 10_000 + 5 * 30_000 + 10 * slowAnchoredCaptureMs + 19_800],
       // Light/dark: 4 x 2 s report waits + 4 x 1 s 996n waits + 4 x 250 ms switches + 4 captures + DECRPM.
       ["modes.color-scheme-reporting", 4 * (2_000 + 1_000 + 250 + cmuxP90CaptureMs) + 1_000],
       // Titles OSC 0: made-up OSC 7999 + No target both exhaust TITLE_SETTLE_REREADS, plus controls and restore.

@@ -40,7 +40,10 @@ import ApplicationServices
 import Foundation
 import Security
 
+var onFailCleanup: (() -> Void)? = nil
+
 func fail(_ message: String) -> Never {
+    onFailCleanup?()
     FileHandle.standardError.write(Data((message + "\n").utf8))
     exit(2)
 }
@@ -407,9 +410,47 @@ func postMouse(_ type: CGEventType, at point: CGPoint) {
 /// Device-independent Command mask plus the left-Command side bit (NX_DEVICELCMDKEYMASK = 0x0008).
 let cmdClickFlags: CGEventFlags = [.maskCommand, CGEventFlags(rawValue: 0x0008)]
 
+/// Read one newline-terminated control line from stdin within `timeoutMs` (used by `cmd-click --hold-for-shot`).
+func readControlLine(timeoutMs: Int32) -> String? {
+    var buffer: [UInt8] = []
+    let deadline = Date().addingTimeInterval(Double(timeoutMs) / 1000.0)
+    while true {
+        let remainingMs = Int32(max(0, Int(deadline.timeIntervalSinceNow * 1000.0)))
+        if remainingMs <= 0 { return nil }
+        var pfd = pollfd(fd: STDIN_FILENO, events: Int16(POLLIN), revents: 0)
+        let ready = Darwin.poll(&pfd, 1, remainingMs)
+        if ready < 0 {
+            if errno == EINTR { continue }
+            return nil
+        }
+        if ready == 0 { return nil }
+        var byte: UInt8 = 0
+        let count = Darwin.read(STDIN_FILENO, &byte, 1)
+        if count < 0 {
+            if errno == EINTR { continue }
+            return nil
+        }
+        if count == 0 {
+            return buffer.isEmpty ? nil : String(bytes: buffer, encoding: .utf8)
+        }
+        if byte == 0x0a {
+            return String(bytes: buffer, encoding: .utf8)
+        }
+        if byte != 0x0d {
+            buffer.append(byte)
+        }
+    }
+}
+
 /// Post a Cmd+click (clickCount=1) or Cmd+double-click (clickCount=2, Apple Terminal User Guide) at `point`,
-/// holding Left Command across hover movement and clicks and always releasing Command in `defer` (#34529).
-func postCmdClick(at point: CGPoint, clickCount: Int) {
+/// holding Left Command across a human-paced hover (Cmd down, 80 ms, ~20 px move onto the word, 200 ms)
+/// and optional pre-press hover capture handshake, always releasing Command on exit or failure (#34529 Piece 28).
+func postCmdClick(
+    at point: CGPoint,
+    from hoverFrom: CGPoint,
+    clickCount: Int,
+    beforePress: (() -> Bool)? = nil
+) -> Bool {
     guard let source = CGEventSource(stateID: .hidSystemState) else {
         fail("the WindowServer returned no HID event source")
     }
@@ -422,17 +463,43 @@ func postCmdClick(at point: CGPoint, clickCount: Int) {
         ev.flags = flags
         ev.post(tap: .cghidEventTap)
     }
+    // Position the pointer ~20 px beside the target before pressing Command so the hover move crosses onto the word.
+    postMouse(.mouseMoved, at: hoverFrom)
+    Thread.sleep(forTimeInterval: 0.02)
+
+    var cmdHeld = false
+    let releaseCmd = {
+        if cmdHeld {
+            cmdHeld = false
+            onFailCleanup = nil
+            postFlags([])
+        }
+    }
     postFlags(cmdClickFlags)
-    defer { postFlags([]) }
-    // Brief hover motion with Cmd held so apps that arm link-click on Cmd-hover (VS Code, Cursor, cmux) highlight it.
-    let nudge = mouseEvent(.mouseMoved, at: CGPoint(x: point.x + 1, y: point.y))
-    nudge.flags = cmdClickFlags
-    nudge.post(tap: .cghidEventTap)
-    Thread.sleep(forTimeInterval: 0.04)
-    let settle = mouseEvent(.mouseMoved, at: point)
-    settle.flags = cmdClickFlags
-    settle.post(tap: .cghidEventTap)
+    cmdHeld = true
+    onFailCleanup = releaseCmd
+    defer { releaseCmd() }
+
+    // Cmd down -> 80 ms -> smooth move from ~20 px beside onto the word -> 200 ms hover settle (#34529 Piece 28).
     Thread.sleep(forTimeInterval: 0.08)
+    let hoverSteps = 4
+    for step in 1...hoverSteps {
+        let fraction = Double(step) / Double(hoverSteps)
+        let pos = CGPoint(
+            x: hoverFrom.x + (point.x - hoverFrom.x) * fraction,
+            y: hoverFrom.y + (point.y - hoverFrom.y) * fraction
+        )
+        let move = mouseEvent(.mouseMoved, at: pos)
+        move.flags = cmdClickFlags
+        move.post(tap: .cghidEventTap)
+        if step < hoverSteps { Thread.sleep(forTimeInterval: 0.005) }
+    }
+    Thread.sleep(forTimeInterval: 0.20)
+
+    if let beforePress, !beforePress() {
+        return false
+    }
+
     for clickState in 1...clickCount {
         let down = mouseEvent(.leftMouseDown, at: point)
         down.flags = cmdClickFlags
@@ -445,6 +512,7 @@ func postCmdClick(at point: CGPoint, clickCount: Int) {
         up.post(tap: .cghidEventTap)
         if clickState < clickCount { Thread.sleep(forTimeInterval: 0.05) }
     }
+    return true
 }
 
 /// Post a plain left triple-click (no modifiers) at `point` with explicit click-state 1, 2, 3 so AppKit delivers
@@ -1492,8 +1560,8 @@ case "mouse":
         // Read after the release: a window that lost the front on the way makes this drag no evidence.
         out("posted=drag \(owned.proof) \(requireKeyWindow(pid, target))")
     case "cmd-click":
-        guard arguments.count == 6 else {
-            fail("usage: darwin-input-helper mouse cmd-click <pid> <window-id> <single|double>")
+        guard arguments.count == 6 || arguments.count == 8 || (arguments.count == 9 && arguments[8] == "--hold-for-shot") else {
+            fail("usage: darwin-input-helper mouse cmd-click <pid> <window-id> <single|double> [<x> <y> [--hold-for-shot]]")
         }
         guard rentedMac else {
             fail("mouse cmd-click is only permitted on a GitHub-hosted Mac (#34529)")
@@ -1504,18 +1572,59 @@ case "mouse":
         case "double": clickCount = 2
         default: fail("mouse cmd-click requires single or double; got \(arguments[5])")
         }
+        let holdForShot = arguments.count == 9
         let owned = requireOwnedWindow(pid, target)
-        let pointer = currentPointer()
+        let pointer: CGPoint
+        if arguments.count >= 8 {
+            guard let x = Double(arguments[6]), let y = Double(arguments[7]), x.isFinite, y.isFinite else {
+                fail("mouse cmd-click requires finite window-relative coordinates; got \(arguments[6]),\(arguments[7])")
+            }
+            pointer = CGPoint(x: owned.frame.minX + x, y: owned.frame.minY + y)
+        } else {
+            pointer = currentPointer()
+        }
         guard insideWindow(pointer, owned.frame) else {
             fail("the pointer is at \(pointer.x),\(pointer.y), outside the run's own window \(target) at " +
                 "\(describe(owned.frame)); refusing the cmd-click")
         }
+        let hoverOffset: CGFloat = 20
+        let hoverX: CGFloat =
+            pointer.x - hoverOffset >= owned.frame.minX + 2
+                ? pointer.x - hoverOffset
+                : min(owned.frame.maxX - 2, pointer.x + hoverOffset)
+        let hoverFrom = CGPoint(x: hoverX, y: pointer.y)
+        requireTopmost(hoverFrom, pid, target, "cmd-click")
         requireTopmost(pointer, pid, target, "cmd-click")
-        let keyProof = requireKeyWindow(pid, target)
-        postCmdClick(at: pointer, clickCount: clickCount)
+        var keyProof = requireKeyWindow(pid, target)
+        let relX = Int(pointer.x - owned.frame.minX)
+        let relY = Int(pointer.y - owned.frame.minY)
+        let pressed = postCmdClick(
+            at: pointer,
+            from: hoverFrom,
+            clickCount: clickCount,
+            beforePress: holdForShot ? {
+                out("hover-ready \(owned.proof) \(keyProof) point=\(relX),\(relY)")
+                fflush(stdout)
+                guard let reply = readControlLine(timeoutMs: 15_000)?.trimmingCharacters(in: .whitespacesAndNewlines) else {
+                    fail("mouse cmd-click --hold-for-shot timed out waiting for press/cancel")
+                }
+                if reply == "cancel" {
+                    return false
+                }
+                guard reply == "press" else {
+                    fail("mouse cmd-click --hold-for-shot received unexpected control line: \(reply)")
+                }
+                requireTopmost(pointer, pid, target, "cmd-click")
+                keyProof = requireKeyWindow(pid, target)
+                return true
+            } : nil
+        )
         Thread.sleep(forTimeInterval: postSettleSeconds)
-        out("posted=cmd-click count=\(clickCount) \(owned.proof) \(keyProof) point=\(Int(pointer.x - owned.frame.minX))," +
-            "\(Int(pointer.y - owned.frame.minY))")
+        if pressed {
+            out("posted=cmd-click count=\(clickCount) \(owned.proof) \(keyProof) point=\(relX),\(relY)")
+        } else {
+            out("cancelled=cmd-click \(owned.proof) \(keyProof) point=\(relX),\(relY)")
+        }
     case "triple-click":
         guard arguments.count == 6, arguments[5] == "1" else {
             fail("usage: darwin-input-helper mouse triple-click <pid> <window-id> 1")

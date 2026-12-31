@@ -1401,9 +1401,13 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
           // #34529: modes.color-scheme-reporting switches macOS light/dark, so its plain-cell background may
           // legitimately differ from calibration's background and must not paint sentinels or refuse on mismatch.
           const readsThemeSwitchArea = checkpoint.featureId === "modes.color-scheme-reporting"
+          // #34529 Piece 28: extensions.osc8 captures our own window before the word is written and while Cmd is
+          // held on the hovered link, so it crops against calibration without writing sentinel bytes into the PTY.
+          const readsOsc8LinkHover = checkpoint.featureId === "extensions.osc8"
           const wouldAnchor =
             !listensForMuxReflow &&
             !readsThemeSwitchArea &&
+            !readsOsc8LinkHover &&
             sentinel !== undefined &&
             source !== undefined &&
             regions.length > 0

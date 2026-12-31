@@ -1144,8 +1144,86 @@ export function createDarwinLinkClickDriver(options: {
     async refront() {
       await run("front", String(appPid), String(windowId))
     },
-    async cmdClick(clickCount) {
-      await run("mouse", "cmd-click", String(appPid), String(windowId), clickCount === 2 ? "double" : "single")
+    async cmdClick(clickCount, point, beforePress) {
+      const args = [
+        "mouse",
+        "cmd-click",
+        String(appPid),
+        String(windowId),
+        clickCount === 2 ? "double" : "single",
+        String(point.x),
+        String(point.y),
+        "--hold-for-shot",
+      ]
+      await new Promise<void>((resolvePromise, rejectPromise) => {
+        const child = spawn(helperPath, args, { stdio: ["pipe", "pipe", "pipe"] })
+        let stdoutBuffer = ""
+        let stderrText = ""
+        let hoverHandled = false
+        let callbackError: unknown
+        let settled = false
+        const finishError = (error: unknown) => {
+          if (settled) return
+          settled = true
+          rejectPromise(error instanceof Error ? error : new Error(String(error)))
+        }
+        const finishOk = () => {
+          if (settled) return
+          settled = true
+          resolvePromise()
+        }
+        const sendControl = (verb: "press" | "cancel") => {
+          if (child.stdin && !child.stdin.destroyed && !child.stdin.writableEnded) {
+            child.stdin.end(`${verb}\n`)
+          }
+        }
+        child.stderr?.on("data", (chunk: Buffer | string) => {
+          stderrText += typeof chunk === "string" ? chunk : chunk.toString("utf8")
+        })
+        child.stdout?.on("data", (chunk: Buffer | string) => {
+          stdoutBuffer += typeof chunk === "string" ? chunk : chunk.toString("utf8")
+          let newline = stdoutBuffer.indexOf("\n")
+          while (newline !== -1) {
+            const line = stdoutBuffer.slice(0, newline).trim()
+            stdoutBuffer = stdoutBuffer.slice(newline + 1)
+            if (line) log?.(line)
+            if (!hoverHandled && line.startsWith("hover-ready ")) {
+              hoverHandled = true
+              void Promise.resolve()
+                .then(() => beforePress())
+                .then(
+                  (shouldPress) => sendControl(shouldPress ? "press" : "cancel"),
+                  (error) => {
+                    callbackError = error
+                    sendControl("cancel")
+                  },
+                )
+            }
+            newline = stdoutBuffer.indexOf("\n")
+          }
+        })
+        child.once("error", (error) => {
+          finishError(error)
+        })
+        child.once("close", (code, signal) => {
+          const rest = stdoutBuffer.trim()
+          if (rest) log?.(rest)
+          if (callbackError !== undefined) {
+            finishError(callbackError)
+            return
+          }
+          if (code === 0) {
+            if (!hoverHandled) {
+              finishError(new Error("darwin-input-helper cmd-click exited before hover-ready"))
+              return
+            }
+            finishOk()
+            return
+          }
+          const detail = stderrText.trim() || `exit ${code ?? signal ?? "unknown"}`
+          finishError(new Error(`darwin-input-helper ${args.join(" ")} failed: ${detail}`))
+        })
+      })
     },
     async inspectDialogs() {
       const raw = await run("dialogs", String(appPid), String(windowId))
