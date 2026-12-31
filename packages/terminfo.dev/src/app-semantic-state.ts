@@ -990,27 +990,33 @@ export const declarations: readonly AppSemanticCapability[] = [
       reason:
         'Untestable (no way): cmux 0.65.2 has no OSC 633 parser — the fork OSC command table lists 133 and no 633 — so the sequence is dropped without a target-state reading or a report. Read tag v0.65.2 (9d01f956c51cd895e10e7d56b6dd7b5f6fcce625) and the vendored ghostty fork cb1ef7091cdef0b581ee2cbd83742b653253523e: src/terminal/osc.zig:371 lists @"133" in the command table (with @"8" at :335) and the file has zero occurrences of 633. No read surface carries a mark: the control-socket read plane (ControlCommandExecutionPolicy+ReadPlane.swift) enumerates only surface/workspace/window/pane/system list-and-text methods, cmux-tui/spec/sdk-schema.json (protocol 12, 118 commands, 50 events) has zero case-insensitive "prompt", and docs/cli-contract.md has no mark verb (read-screen returns {text}, vt-state returns the PTY byte stream, jump-to-last-prompt only focuses).',
     })),
-    // #34529 Piece 45 point 4 (@cpo/term Dec 31): cmux 0.65.2 (build 113, cmux.dmg SHA-256
+    // #34529 Piece 45 points 4 & 5 (@cpo/term Dec 31): cmux 0.65.2 (build 113, cmux.dmg SHA-256
     // 18e8848e19d4e08ff0aefb30f180fdb3eafb3f32f0b361394351a58e505d397f, executable SHA-256
     // 5976e09cd8d5af3f3f165728bd2b67118b4935f2395fbd8e71cf2d2988cfe667, tag v0.65.2 9d01f956c51c) embeds
     // manaflow-ai/ghostty@cb1ef7091cdef0b581ee2cbd83742b653253523e. Its OSC parser drops 176 (src/terminal/osc.zig:578,
-    // 619,656,670-672), 666 (:583,695-696,701-705), and 633 (:583,695-698) into state .invalid (:555 ignores remaining
-    // bytes; :797 returns null with zero log.* calls) so Parser.zig:270-273 emits null and never reaches
-    // stream.zig:2410's log.debug("unimplemented OSC callback: {}", .{cmd}) (unlike OSC 3008 .context_signal at :2408).
-    // OSC 440 also drops at osc.zig:581,651,670-672,797 but stays open here for Point 5 (host audio capture check).
+    // 619,656,670-672), 440 (:581,651,670-672), 666 (:583,695-696,701-705), and 633 (:583,695-698) into state .invalid
+    // (:555 ignores remaining bytes; :797 returns null with zero log.* calls) so Parser.zig:270-273 emits null and
+    // never reaches stream.zig:2410's log.debug("unimplemented OSC callback: {}", .{cmd}) (unlike OSC 3008
+    // .context_signal at :2408). For OSC 440, GitHub's macos-26-arm64 image ships no virtual loopback audio device
+    // (actions/runner-images macos-26-arm64-Readme.md) and reading system/process or input audio requires macOS TCC
+    // permission (kTCCServiceAudioCapture for AudioHardwareCreateProcessTap or kTCCServiceMicrophone for audio input),
+    // which we never write or click Allow on.
     ...(
       [
-        ["extensions.osc176-app-id", "an application id (OSC 176)"],
-        ["extensions.osc666-termprop", "a terminal property (OSC 666)"],
-        ["extensions.osc633-e", "a recorded command line (OSC 633 E)"],
+        ["extensions.osc176-app-id", "an application id (OSC 176)", false],
+        ["extensions.osc440-audio", "sound playback (OSC 440)", true],
+        ["extensions.osc666-termprop", "a terminal property (OSC 666)", false],
+        ["extensions.osc633-e", "a recorded command line (OSC 633 E)", false],
       ] as const
-    ).map(([featureId, what]) => ({
+    ).map(([featureId, what, isAudio]) => ({
       kind: "term" as const,
       id: "cmux",
       version,
       os: "macos",
       featureId,
-      reason: `Untestable (no way): cmux ${version} on macOS drops ${what} silently inside its embedded parser with no reply, screen change, log line, or control-socket read. Unlike OSC 3008, this sequence never reaches the parser's unimplemented-OSC log call.`,
+      reason: isAudio
+        ? `Untestable (no way): cmux ${version} on macOS drops ${what} silently without logging it, and our macOS 26 runner ships no virtual audio loopback device. Capturing app or input audio on macOS requires System Audio Recording (kTCCServiceAudioCapture) or Microphone (kTCCServiceMicrophone) permission, which we do not grant.`
+        : `Untestable (no way): cmux ${version} on macOS drops ${what} silently inside its embedded parser with no reply, screen change, log line, or control-socket read. Unlike OSC 3008, this sequence never reaches the parser's unimplemented-OSC log call.`,
       reviewed: {
         on: "2026-12-31",
         build:
@@ -1076,6 +1082,25 @@ export const declarations: readonly AppSemanticCapability[] = [
         "Terminal.app 2.15 (470.2): exercised on macOS 26.6.2 build 25G83 (CDHash arm64 113489a0, x86_64 df446fa4, Terminal.sdef SHA-256 efc515ec); Terminal.sdef (efc515ecd1be) and MainMenu.nib compared unchanged on macOS 26.7.3 build 25G342 (executable SHA-256 dc8af3c42d67, CDHash arm64 7616c741d6e8 / x86_64 bfb1cab192a8) on 2026-12-31 by @cpo/term; accessibility tree walked only on 25G83",
     },
   })),
+  // #34529 Piece 45 point 5 (@cpo/term Dec 31): OSC 440 sound playback on Terminal.app 2.15 (470.2) macOS.
+  // GitHub's macos-26-arm64 image ships no virtual loopback audio device (actions/runner-images macos-26-arm64-Readme.md);
+  // reading audio via Core Audio process taps (AudioHardwareCreateProcessTap) requires kTCCServiceAudioCapture
+  // (NSAudioCaptureUsageDescription), and reading an audio input device requires kTCCServiceMicrophone, neither of
+  // which we write or grant. (iTerm2 3.7.10 is NOT declared here because its debug log tests OSC 440 in point 3.)
+  {
+    kind: "term" as const,
+    id: "terminal-app",
+    version: "2.15",
+    os: "macos",
+    featureId: "extensions.osc440-audio",
+    reason:
+      "Untestable (no setup): Terminal.app 2.15 (470.2) on macOS gives no reply or log for sound playback (OSC 440), and our macOS 26 runner has no virtual audio loopback device. Capturing app or input audio on macOS requires System Audio Recording (kTCCServiceAudioCapture) or Microphone (kTCCServiceMicrophone) permission, which we do not grant.",
+    reviewed: {
+      on: "2026-12-31",
+      build:
+        "Terminal.app 2.15 (470.2), macOS 26.7.3 build 25G342 (executable SHA-256 dc8af3c42d67, actions/runner-images macos-26-arm64-Readme.md)",
+    },
+  },
   // 34882 (@chief 48acc556; inventory /hh/var/@dev11/34867-OSC8-READER-INVENTORY-2026-11-18.md, sha256 a62cf79d):
   // A per-cell link read decides it and replaces the row (WezTerm 20240203, 34646; iTerm2 3.7.9 now via readITermLinks).
   ...(
@@ -1189,6 +1214,21 @@ export const declarations: readonly AppSemanticCapability[] = [
         "Warp v0.2026.12.09.08.19.stable_01, executable SHA-256 db9dd4b5349d8befcde377de0141c800b1b786b5fb0d18a59e5b05d083276941, Warp.dmg SHA-256 727a732973121f3d23c1c766b73418e5290ac00672eb95201cfbf087799d0c94",
     },
   })),
+  // #34529 Piece 45 point 5 (@cpo/term Dec 31): OSC 440 sound playback on Warp v0.2026.12.09.08.19.stable_01 macOS.
+  {
+    kind: "term" as const,
+    id: "warp",
+    version: "v0.2026.12.09.08.19.stable_01",
+    os: "macos",
+    featureId: "extensions.osc440-audio",
+    reason:
+      "Untestable (no setup): Warp v0.2026.12.09.08.19.stable_01 on macOS (Warp.dmg SHA-256 727a73297312) gives no reply or default parser log for sound playback (OSC 440), and our macOS 26 runner has no virtual audio loopback device. Capturing app or input audio on macOS requires System Audio Recording (kTCCServiceAudioCapture) or Microphone (kTCCServiceMicrophone) permission, which we do not grant.",
+    reviewed: {
+      on: "2026-12-31",
+      build:
+        "Warp v0.2026.12.09.08.19.stable_01, executable SHA-256 db9dd4b5349d8befcde377de0141c800b1b786b5fb0d18a59e5b05d083276941, Warp.dmg SHA-256 727a732973121f3d23c1c766b73418e5290ac00672eb95201cfbf087799d0c94",
+    },
+  },
   // 34596 (REVISION 3): a no-setup reason, not a no-way one.
   ...["extensions.osc133-d", "extensions.semantic-prompts"].map((featureId) => ({
     kind: "term" as const,

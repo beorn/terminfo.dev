@@ -344,14 +344,15 @@ describe("Warp v0.2026.12.09.08.19.stable_01 on macOS has no observable for OSC 
   }
   const ids = ["extensions.osc176-app-id", "extensions.osc3008-context", "extensions.osc666-termprop"] as const
 
-  it("selects only the three reviewed rows for this exact Warp build on macOS", () => {
+  it("selects the reviewed rows for this exact Warp build on macOS", () => {
     const selected = appSemanticDeclarations(warp)
-    expect(Object.keys(selected).sort()).toEqual([...ids].sort())
+    expect(Object.keys(selected).sort()).toEqual([...ids, "extensions.osc440-audio"].sort())
     for (const id of ids) {
       expect(selected[id]).toContain("Warp v0.2026.12.09.08.19.stable_01")
       expect(selected[id]).toContain("727a73297312")
       expect(selected[id]).toContain("warpctrl")
     }
+    expect(selected["extensions.osc440-audio"]).toContain("kTCCServiceAudioCapture")
     expect(appSemanticDeclarations({ ...warp, version: "v0.2026.11.18.08.17.stable_05" })).toEqual({})
     expect(appSemanticDeclarations({ ...warp, os: "linux" })).toEqual({})
   })
@@ -406,9 +407,9 @@ describe("Terminal.app 2.15 on macOS reviewed no-way declarations (Piece 45 poin
     "extensions.osc3008-context",
   ] as const
 
-  it("selects the seven reviewed rows (excluding osc133-p) and names both builds and open caveats", () => {
+  it("selects the reviewed rows (excluding osc133-p) and names both builds and open caveats", () => {
     const selected = appSemanticDeclarations(terminalApp)
-    expect(Object.keys(selected).sort()).toEqual([...reviewedIds].sort())
+    expect(Object.keys(selected).sort()).toEqual([...reviewedIds, "extensions.osc440-audio"].sort())
     expect(selected["extensions.osc133-p"]).toBeUndefined()
     for (const id of reviewedIds) {
       expect(selected[id]).toContain("25G83")
@@ -416,6 +417,7 @@ describe("Terminal.app 2.15 on macOS reviewed no-way declarations (Piece 45 poin
       expect(selected[id]).toContain("accessibility tree was walked only on 25G83")
       expect(selected[id]).not.toContain("still has to select")
     }
+    expect(selected["extensions.osc440-audio"]).toContain("kTCCServiceAudioCapture")
     expect(appSemanticDeclarations({ ...terminalApp, version: "2.16" })).toEqual({})
     expect(appSemanticDeclarations({ ...terminalApp, os: "linux" })).toEqual({})
   })
@@ -456,41 +458,48 @@ describe("cmux 0.65.2 on macOS drops OSC 176, 666 and 633 E silently (Piece 45 p
   }
   const reviewedIds = ["extensions.osc176-app-id", "extensions.osc666-termprop", "extensions.osc633-e"] as const
 
-  it("selects only 176, 666 and 633-e for cmux 0.65.2 on macOS and leaves 440 open for point 5", () => {
+  it("selects 176, 440, 666 and 633-e for cmux 0.65.2 on macOS", () => {
     const selected = appSemanticDeclarations(cmux)
-    expect(Object.keys(selected).sort()).toEqual([...reviewedIds].sort())
-    expect(selected["extensions.osc440-audio"]).toBeUndefined()
+    expect(Object.keys(selected).sort()).toEqual([...reviewedIds, "extensions.osc440-audio"].sort())
     for (const id of reviewedIds) {
       expect(selected[id]).toContain("cmux 0.65.2")
       expect(selected[id]).toContain("Unlike OSC 3008")
     }
+    expect(selected["extensions.osc440-audio"]).toContain("kTCCServiceAudioCapture")
     expect(appSemanticDeclarations({ ...cmux, version: "0.66.0" })).toEqual({})
     expect(appSemanticDeclarations({ ...cmux, os: "linux" })).toEqual({})
   })
 
-  it.each(reviewedIds)("records %s as untestable through runProbeBatch and leaves osc440-audio open", async (id) => {
-    verifiedBatchFixture()
-    const origWrite = process.stdout.write
-    process.stdout.write = ((chunk: string | Uint8Array) => {
-      answerPosition(chunk)
-      return true
-    }) as typeof process.stdout.write
-    try {
-      const batch = await runProbeBatch({
-        ids: [id, "extensions.osc440-audio"],
-        subject: cmux,
-        appDeclarations: appSemanticDeclarations(cmux),
-        ownedTerminal: geometryOwner(measured(30, 100)),
-      })
-      expect(batch.results.find((result) => result.featureId === id)).toMatchObject({
-        status: "untestable",
-        reason: appSemanticDeclarations(cmux)[id],
-      })
-      expect(batch.results.find((result) => result.featureId === "extensions.osc440-audio")?.status).toBe("probe-todo")
-    } finally {
-      process.stdout.write = origWrite
-    }
-  })
+  it.each([...reviewedIds, "extensions.osc440-audio"] as const)(
+    "records %s as untestable through runProbeBatch and leaves iTerm2 osc440-audio testable",
+    async (id) => {
+      verifiedBatchFixture()
+      const origWrite = process.stdout.write
+      process.stdout.write = ((chunk: string | Uint8Array) => {
+        answerPosition(chunk)
+        return true
+      }) as typeof process.stdout.write
+      try {
+        const batch = await runProbeBatch({
+          ids: [id],
+          subject: cmux,
+          appDeclarations: appSemanticDeclarations(cmux),
+          ownedTerminal: geometryOwner(measured(30, 100)),
+        })
+        expect(batch.results.find((result) => result.featureId === id)).toMatchObject({
+          status: "untestable",
+          reason: appSemanticDeclarations(cmux)[id],
+        })
+        expect(
+          appSemanticDeclarations({ kind: "term", id: "iterm2", version: "3.7.10", os: "macos" })[
+            "extensions.osc440-audio"
+          ],
+        ).toBeUndefined()
+      } finally {
+        process.stdout.write = origWrite
+      }
+    },
+  )
 })
 
 // @failure An owned pointer route missing from this run reads as a decided App property.
