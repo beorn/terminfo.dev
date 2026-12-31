@@ -12,7 +12,12 @@ import {
 } from "./osc5522.ts"
 import { OSC720_SCROLL_UP, heldOsc720, heldViewportReader } from "./held-viewport-rows.ts"
 import { warpPromptMarkAppResult, type WarpMarkKind } from "./warp-prompt-marks.ts"
-import { TERMINAL_APP_PROMPT_MARK_FEATURES, terminalAppPromptMarkResult } from "./terminal-app-prompt-marks.ts"
+import {
+  TERMINAL_APP_COMMAND_END_FEATURES,
+  TERMINAL_APP_PROMPT_MARK_FEATURES,
+  terminalAppCommandEndObservation,
+  terminalAppPromptMarkResult,
+} from "./terminal-app-prompt-marks.ts"
 import { macOsc9ProgressResult } from "./mac-osc9-progress.ts"
 import { macOsc555StreamResult } from "./mac-osc555-stream.ts"
 import { cmuxOsc9ProgressResult } from "./cmux-osc9-progress.ts"
@@ -4587,6 +4592,19 @@ async function promptMarkAppResult(
   if (ctx.terminalAppPromptMark && TERMINAL_APP_PROMPT_MARK_FEATURES.has(spec.id)) {
     const unknownMark = spec.id.startsWith("extensions.osc633") ? "\x1b]633;Z\x07" : "\x1b]133;Z\x07"
     return terminalAppPromptMarkResult(ctx, { id: spec.id, mark: sequence, unknownMark }, cursorArm)
+  }
+  if (ctx.backendName === "terminal-app" && TERMINAL_APP_COMMAND_END_FEATURES.has(spec.id) && ctx.capture) {
+    const is633 = spec.id.startsWith("extensions.osc633")
+    return terminalAppCommandEndObservation(
+      ctx,
+      {
+        id: spec.id,
+        markZero: is633 ? "\x1b]633;D;0\x07" : "\x1b]133;D;0\x07",
+        markNonZero: is633 ? "\x1b]633;D;17\x07" : "\x1b]133;D;17\x07",
+        unknownMark: is633 ? "\x1b]633;Z\x07" : "\x1b]133;Z\x07",
+      },
+      cursorArm,
+    )
   }
   if (ctx.promptMarkBoundaryRendering !== true) return cursorArm()
   return warpPromptMarkAppResult(ctx, { id: spec.id, mark: sequence, kind: spec.kind }, cursorArm)

@@ -964,6 +964,23 @@ export const declarations: readonly AppSemanticCapability[] = [
           "cmux 0.65.2 (build 113, v0.65.2 9d01f956c51c, vendored ghostty@cb1ef7091, executable SHA-256 5976e09cd8d5af3f3f165728bd2b67118b4935f2395fbd8e71cf2d2988cfe667, cmux.dmg SHA-256 18e8848e19d4e08ff0aefb30f180fdb3eafb3f32f0b361394351a58e505d397f)",
       },
     })),
+    // #34529 Piece 66 point 1 (@cpo/term Dec 31): cmux 0.65.2's embedded ghostty@cb1ef7091 parses OSC 3008 into
+    // .context_signal and hits src/terminal/stream.zig:2408-2410 log.debug("unimplemented OSC callback: {}", .{cmd}).
+    // src/main_c.zig:32 sets pub const std_options = main.std_options, and src/main_ghostty.zig:179-182 fixes
+    // .log_level = switch (builtin.mode) { .Debug => .debug, else => .info }, compiling .debug out in release builds.
+    {
+      kind: "term" as const,
+      id: "cmux",
+      version,
+      os: "macos",
+      featureId: "extensions.osc3008-context",
+      reason: `Untestable (no way): cmux ${version} on macOS parses OSC 3008 into an unimplemented callback that logs only at .debug (src/terminal/stream.zig:2408-2410), while libghostty inherits main.std_options (src/main_c.zig:32) which fixes .log_level to .info in every non-debug build (src/main_ghostty.zig:179-182). The delivered release build leaves no reply, screen change, macOS log line, or control-socket read.`,
+      reviewed: {
+        on: "2026-12-31",
+        build:
+          "cmux 0.65.2 (build 113, v0.65.2 9d01f956c51c, vendored ghostty@cb1ef7091cdef0b581ee2cbd83742b653253523e: src/terminal/stream.zig:2408-2410 .debug call, src/main_c.zig:32 std_options, src/main_ghostty.zig:179-182 .log_level fixed to .info in release builds; executable SHA-256 5976e09cd8d5af3f3f165728bd2b67118b4935f2395fbd8e71cf2d2988cfe667, cmux.dmg SHA-256 18e8848e19d4e08ff0aefb30f180fdb3eafb3f32f0b361394351a58e505d397f)",
+      },
+    },
     {
       kind: "term" as const,
       id: "cmux",
@@ -1009,6 +1026,7 @@ export const declarations: readonly AppSemanticCapability[] = [
       ["extensions.osc633-e", "an OSC 633 E recorded command line"],
       ["extensions.osc176-app-id", "an application id (OSC 176)"],
       ["extensions.osc3008-context", "a systemd context (OSC 3008)"],
+      ["extensions.osc666-termprop", "a terminal property (OSC 666)"],
     ] as const
   ).map(([featureId, effect]) => ({
     kind: "term" as const,

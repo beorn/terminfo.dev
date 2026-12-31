@@ -4234,6 +4234,7 @@ async function runProbeBatchInRun(
     applyColourSiblingSeparation(batch, { mux: runMux, runId: options.captureRunId, ...options.colourControl })
   }
   applyWholeSetPromptRule(batch)
+  applyPromptSetRequiresMarkA(batch, options.subject)
   applyUnreachedSteps(batch)
   return batch
 }
@@ -4283,6 +4284,75 @@ export function applyWholeSetPromptRule(
       coverage,
       assertions: [],
       tests: [{ id: "criterion", status: "probe-todo", reason, assertionRefs: [] }],
+      rawReplyRef,
+    })
+  }
+}
+
+/**
+ * First-mark requirement for prompt sets (#34529 Piece 66 point 4, @cpo/term Dec 31 ruling for every app):
+ * a prompt set (`extensions.semantic-prompts` or `extensions.osc-633-vscode`) is No (`unsupported`) as soon as
+ * its first mark (`A`: `extensions.osc133-a` or `extensions.osc633-a`) is itself a proven No in the same run.
+ * Without A no program can use the set, whatever the other marks do. When A is not No, the old rules stay.
+ */
+export const PROMPT_SET_FIRST_MARK: Readonly<Record<string, string>> = {
+  "extensions.semantic-prompts": "extensions.osc133-a",
+  "extensions.osc-633-vscode": "extensions.osc633-a",
+}
+
+export const PROMPT_SET_NEEDS_MARK_A_BRANCH = "prompt-set-requires-mark-a"
+
+export function applyPromptSetRequiresMarkA(
+  batch: Pick<ProbeBatch, "results" | "observations" | "assertions" | "notTested" | "rawReplies">,
+  subject?: { readonly kind?: string; readonly id?: string },
+): void {
+  if (subject?.kind && subject.kind !== "term" && subject.kind !== "mux") return
+  for (const [wholeSetId, markAId] of Object.entries(PROMPT_SET_FIRST_MARK)) {
+    const setIndex = batch.results.findIndex((result) => result.featureId === wholeSetId)
+    const setRow = batch.results[setIndex]
+    if (setRow === undefined || setRow.attempt.scope === "none") continue
+    // Only decide an open set row; already-decided rows keep their own verdict.
+    if (setRow.status !== "probe-todo" && setRow.status !== "probe-invalid") continue
+    const markA = batch.results.find((result) => result.featureId === markAId)
+    if (markA?.status !== "unsupported") continue
+    const markAObs = batch.observations.find((entry) => entry.featureId === markAId && entry.outcome === "unsupported")
+    const markAAssertion = batch.assertions.find((entry) => entry.featureId === markAId && entry.kind === "negative")
+    if (!markAObs || !markAAssertion) continue
+    const rawReplyRef = markAAssertion.rawReplyRef ?? markA.rawReplyRef ?? markAId
+    if (!batch.rawReplies[rawReplyRef]) continue
+    const reason =
+      subject?.id === "terminal-app"
+        ? "Terminal doesn't take the command that marks the start of a prompt (A), and the set needs it."
+        : "This terminal doesn't take the command that marks the start of a prompt (A), and the set needs it."
+    const setObservation: Observation = {
+      ...markAObs,
+      featureId: wholeSetId,
+      rawReplyRef,
+      note: reason,
+    }
+    const setAssertion: ProbeAssertion = {
+      assertionType: markAAssertion.assertionType,
+      featureId: wholeSetId,
+      rawReplyRef,
+      kind: "negative",
+      expected: `${wholeSetId} requires its first mark (${markAId}) to be supported`,
+      observed: `${reason} First mark ${markAId}: ${markAAssertion.observed}`,
+      ...(markAAssertion.note !== undefined && { note: markAAssertion.note }),
+    }
+    const obsIndex = batch.observations.findIndex((entry) => entry.featureId === wholeSetId)
+    if (obsIndex >= 0) batch.observations[obsIndex] = setObservation
+    else batch.observations.push(setObservation)
+    // Append rather than splicing so existing assertionRefs for other rows never shift.
+    const existingAssertionIndex = batch.assertions.findIndex((entry) => entry.featureId === wholeSetId)
+    if (existingAssertionIndex >= 0) batch.assertions[existingAssertionIndex] = setAssertion
+    else batch.assertions.push(setAssertion)
+    batch.notTested = batch.notTested.filter((entry) => entry.featureId !== wholeSetId)
+    batch.results[setIndex] = recordExecutedProbe({
+      featureId: wholeSetId,
+      attempt: setRow.attempt,
+      observation: setObservation,
+      assertions: batch.assertions,
+      criterionBranch: PROMPT_SET_NEEDS_MARK_A_BRANCH,
       rawReplyRef,
     })
   }

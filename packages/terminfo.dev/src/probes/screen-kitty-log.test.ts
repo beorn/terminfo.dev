@@ -326,6 +326,19 @@ describe("GNU Screen 5.0.3 16 rows via Kitty 0.51.1 log (#34529 Piece 51 Step 2)
     expect(alone.results.find((entry) => entry.featureId === "extensions.semantic-prompts")?.status).toBe("probe-todo")
     expect(alone.results.find((entry) => entry.featureId === "extensions.osc-633-vscode")?.status).toBe("probe-todo")
 
+    // A arrived in Kitty's log (open), C and D No -> old rule stays, whole set stays open.
+    const aArrived = await runScreenKittyBatch({
+      ids: ["extensions.osc133-a", "extensions.osc133-c", "extensions.osc133-d", "extensions.semantic-prompts"],
+      extraKittyLinesForWrite: (chunk) => (chunk === "\x1b]133;A\x07" ? ["shell_prompt_marking 133 A"] : []),
+    })
+    expect(aArrived.results.find((entry) => entry.featureId === "extensions.osc133-a")?.status).toBe("probe-todo")
+    expect(aArrived.results.find((entry) => entry.featureId === "extensions.osc133-c")?.status).toBe("unsupported")
+    expect(aArrived.results.find((entry) => entry.featureId === "extensions.osc133-d")?.status).toBe("unsupported")
+    expect(aArrived.results.find((entry) => entry.featureId === "extensions.semantic-prompts")?.status).toBe(
+      "probe-todo",
+    )
+
+    // A No, D arrived (open) -> Piece 66 mark-A rule grades the whole set No because the set needs A.
     const dArrived = await runScreenKittyBatch({
       ids: ["extensions.osc133-a", "extensions.osc133-c", "extensions.osc133-d", "extensions.semantic-prompts"],
       extraKittyLinesForWrite: (chunk) => (chunk === "\x1b]133;D;0\x07" ? ["shell_prompt_marking 133 D;0"] : []),
@@ -334,7 +347,7 @@ describe("GNU Screen 5.0.3 16 rows via Kitty 0.51.1 log (#34529 Piece 51 Step 2)
     expect(dArrived.results.find((entry) => entry.featureId === "extensions.osc133-c")?.status).toBe("unsupported")
     expect(dArrived.results.find((entry) => entry.featureId === "extensions.osc133-d")?.status).toBe("probe-todo")
     expect(dArrived.results.find((entry) => entry.featureId === "extensions.semantic-prompts")?.status).toBe(
-      "probe-todo",
+      "unsupported",
     )
   })
 
