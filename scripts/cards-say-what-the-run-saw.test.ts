@@ -1418,7 +1418,7 @@ describe("Piece 70: cards for the five new picture tests (#34529)", () => {
       "The text jumps, with the mode on just as without it; the app names the mode, but does nothing with it",
     )
     expect(noNamed.model.received?.modeValue).toBeUndefined()
-    expect(noNamed.model.expected?.codeNote).toBeUndefined()
+    expect(noNamed.model.expected?.codeNote).toBe("Compared picture by picture, with the mode on and off")
 
     expect(() =>
       evidenceFacts(storedFor("modes.decsclm", "unsupported", { ...base, maxJumpGapMs: 45, trials: trials(0) })),

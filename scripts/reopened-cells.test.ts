@@ -399,13 +399,13 @@ describe("loadReopenedCells", () => {
   // tmux's 132 columns and iTerm2's OSC 5522 rested on "always off" alone.
   // Warp’s drag row: only the first drag of a run ever reports its movement, so silence proves nothing.
   // 94 = 3 multiplexer + 91 remeasured.
-  it("the committed file holds the 3 remaining multiplexer rows and 87 remeasured rows, all current (#34674 retired six tmux rows whose exit was met)", async () => {
+  it("the committed file holds the remaining multiplexer row and 88 remeasured rows, all current (#34674 retired six tmux rows whose exit was met)", async () => {
     const content = join(import.meta.dirname, "..", "content")
     const { loadFeatures } = await import("@terminfo/catalog")
     const all = loadReopenedCells(content, loadFeatures(content))
     const byRun = (row: ReopenedCell) => row.witnesses.every(({ assertionIndex }) => assertionIndex === undefined)
     const [rows, unmeasured] = [all.filter((row) => !byRun(row)), all.filter(byRun)]
-    expect(rows).toHaveLength(90)
+    expect(rows).toHaveLength(89)
     // #34529 (2026-12-30): 223 Untestable results no test decided: notes from the programs' source, or a test that couldn't see the effect.
     expect(new Set(unmeasured.map((row) => `${row.graded}/${row.exit.kind}`))).toEqual(
       new Set(["untestable/remeasured"]),
@@ -433,7 +433,6 @@ describe("loadReopenedCells", () => {
     // The set, not only the count: a wrong swap keeps the row count, one kind, one os and one reason, so the count
     // alone would stay green while the file names different cells (@dev/11 carve-out on the 34674 GO).
     expect(rows.map((row) => `${row.kind}/${row.id}/${row.os}/${row.featureId}`)).toEqual([
-      "mux/screen/linux/editing.decrqcra",
       "mux/screen/linux/sgr.underline-color-reset",
       "term/iterm2/macos/sgr.blink",
       "term/ghostty/linux/sgr.overline",
@@ -525,13 +524,10 @@ describe("loadReopenedCells", () => {
       "term/iterm2/macos/extensions.osc5522-clipboard",
     ])
     const criterion = rows.filter((row) => row.exit.kind === "criterion-text")
-    expect(criterion).toHaveLength(2)
+    expect(criterion).toHaveLength(1)
     expect(new Set(criterion.map((row) => row.kind))).toEqual(new Set(["mux"]))
     expect(new Set(criterion.map((row) => row.reason))).toEqual(
-      new Set([
-        "The multiplexer may have blocked the question or the answer; it gets measured again",
-        "The colored underline didn’t get through the multiplexer, so there was nothing to reset",
-      ]),
+      new Set(["The colored underline didn’t get through the multiplexer, so there was nothing to reset"]),
     )
     expect(rows.filter((row) => row.exit.kind === "remeasured").map((row) => `${row.id}/${row.featureId}`)).toEqual([
       "iterm2/sgr.blink",

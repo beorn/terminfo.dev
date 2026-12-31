@@ -6,35 +6,6 @@
       "kind": "mux",
       "id": "screen",
       "os": "linux",
-      "featureId": "editing.decrqcra",
-      "graded": "unsupported",
-      "reason": "The multiplexer may have blocked the question or the answer; it gets measured again",
-      "reopenedOn": "2026-11-10",
-      "ruling": "@cto 2026-11-10 14:56 PST (04bc641a), issue 33165; first reopened by @cto 2026-11-10 12:21 PST (0a45cb8b) and 12:32 PST (caba4489), issue 33164",
-      "evidence": "@dev/16 issue 33165 reopened-65.md: no same-run outer command record; first: @dev/8 audit reopen-18-silence-rows.json sha256 1b777fc0842154f3b9a07c363aec49cfdec87f5d21f8cd292c34428bb5ce8f9a; earlier reason: multiplexer: silence may have stopped at the hop",
-      "exit": {
-        "kind": "criterion-text",
-        "criterionSha256": "710c32a219ae534789db62418220ee62a4c144b49b11cfcc59a239a7ec586419"
-      },
-      "witnesses": [
-        {
-          "runId": "0e8cba22ab70bee4199764afc304b87a",
-          "assertionIndex": 127
-        },
-        {
-          "runId": "ff1d93308fe7f5044d692f7da0fcfe2b",
-          "assertionIndex": 88
-        },
-        {
-          "runId": "38fe936ce745c9906840a50b8ea25138",
-          "assertionIndex": 72
-        }
-      ]
-    },
-    {
-      "kind": "mux",
-      "id": "screen",
-      "os": "linux",
       "featureId": "sgr.underline-color-reset",
       "graded": "unsupported",
       "reason": "The colored underline didn’t get through the multiplexer, so there was nothing to reset",

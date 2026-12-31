@@ -3837,6 +3837,8 @@ describe("card-explain #38777 — command under test, deciding values, library s
       const bare = cardFor(KITTY, "extensions.osc9-progress").card
       expect(bare.received).toEqual({
         ownSentence: true,
+        value:
+          "Compared pictures of the whole window at 37% and 73% progress, after clearing, and after a made-up command and a plain OSC 9 notice",
         words: "The window looks different at 37% and 73%, and as before once it’s cleared",
       })
     })

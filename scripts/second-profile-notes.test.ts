@@ -305,8 +305,8 @@ test("tmux's set-titles profile also decides the five results read from the oute
   expect(tmux.cells[DECIDED]?.origin).toEqual({ runId: TMUX_DEFAULT, resultId: DECIDED })
   expect(tmux.cells[DECIDED]?.featureResult?.status).toBe("supported")
   expect(tmux.cells[DECIDED]?.supplement).toMatchObject({ runId: TITLES_RUN, filled: false, noted: "unsupported" })
-  // The profile's rows by name: the pointer row and these five, no other.
-  expect([...SET_TITLES_ON.featureIds].sort()).toEqual([POINTER, ...OUTER].sort())
+  // The profile's rows by name: the pointer row, the checksum row and these five, no other.
+  expect([...SET_TITLES_ON.featureIds].sort()).toEqual([POINTER, "editing.decrqcra", ...OUTER].sort())
 }, 60_000)
 
 test("a default launch that was refused the clipboard read keeps its no, with the allow launch's yes beside it", () => {

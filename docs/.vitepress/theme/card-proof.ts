@@ -203,6 +203,13 @@ const READ_STEPS: readonly ReadStep[] = [
       "clipboard still held the control text (mac45-terminal-clipboard, #34529)",
   },
   {
+    feature: "extensions.osc22-pointer",
+    step: "ESC ]22;crosshair BEL",
+    why:
+      "the run sets a made-up name, crosshair and pointer; macOS showed the same pointer each time, and crosshair is the " +
+      "name that decides (Terminal.app, #34529)",
+  },
+  {
     feature: "extensions.osc9-progress",
     step: "ESC ]9;4;1;50 BEL",
     why:
@@ -353,9 +360,7 @@ export function decidingTry(steps: readonly CardStepRow[], featureId: string, ma
   const failed = mark === "fail" ? ALL_FAILED[featureId] : undefined
   if (failed) {
     return steps.flatMap((step, i) =>
-      step.code.startsWith(failed) && !(featureId === "device.xtgetxres" && step.words.includes("made-up"))
-        ? [i]
-        : [],
+      step.code.startsWith(failed) && !(featureId === "device.xtgetxres" && step.words.includes("made-up")) ? [i] : [],
     )
   }
   if (featureId !== "modes.deccolm") return []
