@@ -1431,6 +1431,15 @@ describe("cmux's own list of notifications", () => {
     expect(said("extensions.osc99-kitty-notify", callback)).toContain('the text "text-again". The app added it')
   })
 
+  test("names how many forms stayed silent when each was tried twice (cmux 0.65.2, run 53016075450)", () => {
+    const once = record({ "777": true })
+    const twice = (key: string) => ({ ...step(`text-${key}`, false), retry: step(`again-${key}`, false) })
+    const steps = { ...once.steps, "99": twice("99"), "99-doc-3part": twice("99-doc-3part") }
+    expect(said("extensions.osc99-kitty-notify", { ...once, steps })).toBe(
+      "Sent a desktop notification in 2 forms, twice each, the first with the text \"text-99\". The app's own list of notifications didn't show any of them within 2000 ms.",
+    )
+  })
+
   test("a text that never arrived reads as such, and another command's arrival changes nothing", () => {
     expect(said("extensions.osc99-kitty-notify", record({ "777": true }))).toBe(
       "Sent a desktop notification with the text \"text-99\". The app's own list of notifications didn't show it within 2000 ms.",

@@ -2312,6 +2312,10 @@ function untestableCauseExplanation(
       return "This is a library API call, not an escape sequence; running terminals are tested with the full reset command (RIS) instead."
     case "progress-outside-grid":
       return "Progress bars appear in the tab bar or taskbar outside the text grid, where our screenshots cannot observe them."
+    case "progress-nowhere":
+      return "Nothing changed in the window, the tab bar, the title bar or the Dock, and the terminal gives no answer. Our test has nowhere else to look."
+    case "macos-asks-first":
+      return "macOS asks the person before an app may show notifications. Our test never presses Allow, so it can’t see whether one would arrive."
     case "no-decrqm-baseline":
       return "The terminal never answers questions about modes, so silence here doesn’t tell us anything."
     case "prereq-deccara-absent":
@@ -7529,7 +7533,7 @@ export function resetColorNamesItsSamePicture(
  * such line keeps the sentence it has.
  */
 const NOTIFICATION_NEVER_REACHED =
-  /No notification with that text reached the desktop|own list of notifications didn't show it/
+  /No notification with that text reached the desktop|own list of notifications didn't show (?:it|any of them)/
 
 export function notificationNamesItsDelivery(
   model: CardModel,

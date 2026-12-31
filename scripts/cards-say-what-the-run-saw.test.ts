@@ -1027,9 +1027,53 @@ describe("a color that is right, but not to the last digit (#34529)", () => {
     ])
   })
 
+  it("says it for reverse video too (Terminal 2.15, run 53015833521)", () => {
+    const reversed = {
+      ...{ ok: true, decidedBy: "nearest", found: { on: "#e6e6e6", off: "#212734" } },
+      references: { swapped: "#dcdcdd", normal: "#212734" },
+    }
+    expect(say("modes.reverse-video", reversed)).toEqual([
+      "Compared the background with reverse video on and with it off.",
+      "On, the app draws it in #e6e6e6, almost the text's own color #dcdcdd, and off brings #212734 back.",
+    ])
+  })
+
   it("stays out of an exact match, and stops when a color is missing", () => {
     expect(say("extensions.sixel", { ...images, decidedBy: "exact" }).join(" ")).not.toContain("slightly")
     expect(() => say("extensions.sixel", { ...images, found: { red: "#ff2500" } })).toThrow(/without its two colors/)
+  })
+})
+
+describe("Terminal's own prompt mark beside the command (#34529, run 53015833521)", () => {
+  const row = (changed: boolean) => ({ beforeDigest: "sha256:a", afterDigest: changed ? "sha256:b" : "sha256:a" })
+  const say = (status: string, marks: readonly boolean[]) => {
+    const [ownStart, ownEnd, targetRow1, targetRow2, unknown] = marks.map(row)
+    const stored = {
+      ...{ runId: "r", featureId: "extensions.osc133-a", subjectKind: "app", os: "macos", status, writes: [] },
+      ...{ callback: { ownStart, ownEnd, targetRow1, targetRow2, unknown }, frameKinds: ["pixels"], queries: [] },
+      ...{ exchangeExtra: {}, assertionType: "screenshot" },
+      ...{ assertions: [{ kind: "negative", expected: "", observed: "{}" }] },
+    } as unknown as StoredEvidence
+    return evidenceSentences("extensions.osc133-a", evidenceFacts(stored))[1]
+  }
+
+  it("says whether the command left the same mark", () => {
+    expect(say("unsupported", [true, true, false, false, false])).toBe(
+      "The app's own marks showed up both times, but this command left none.",
+    )
+    expect(say("supported", [true, true, true, true, false])).toBe(
+      "All four lines got the same mark, and a made-up command left none.",
+    )
+  })
+
+  it("stops where the marks don't fit the result", () => {
+    for (const marks of [
+      [true, false, false, false, false],
+      [true, true, true, false, false],
+      [true, true, false, false, true],
+    ]) {
+      expect(() => say("unsupported", marks)).toThrow(/prompt marks that don't fit/)
+    }
   })
 })
 

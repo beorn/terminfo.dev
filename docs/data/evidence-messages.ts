@@ -52,7 +52,13 @@ export type ScreenDetail =
   | { kind: "flags"; drawn: "character" | "picture" | "letters" }
   /** Light and dark, switched four times: a report with the mode on, or how the app showed that it followed (#34529). */
   | { kind: "theme-switch"; seen: "report" | "answer" | "background" }
-  | { kind: "nearest-color"; of: "images" | "erased"; pairs: readonly { found: string; reference: string }[] }
+  | {
+      kind: "nearest-color"
+      of: "images" | "erased" | "reversed"
+      pairs: readonly { found: string; reference: string }[]
+    }
+  /** The app marks two lines by its own menu command; the test's command had two other lines of the same screen (#34529). */
+  | { kind: "own-marks"; made: boolean }
   | { kind: "scroll-up"; stayedAtBottom: boolean }
   | { kind: "animation"; elapsedMs: number; refused: string | false; samplesEqual: boolean }
   | { kind: "reflow"; fromCols: number; toCols: number; shrink: string; grow: string }
@@ -144,7 +150,7 @@ export type EvidenceFacts =
   /** The clipboard after a write that changed nothing: still the text the run had put there itself. */
   | { kind: "app-state"; read: "clipboard-kept" }
   /** `listed`: read from the app's own list of notifications, not on the desktop. */
-  | { kind: "notification"; text: CardValue; delivered: boolean; deadlineMs: number; listed?: true }
+  | { kind: "notification"; text: CardValue; delivered: boolean; deadlineMs: number; listed?: true; forms?: number }
   | { kind: "untestable"; sent: number; answered: number; reasonCode?: string }
   | { kind: "library-state"; state: CardValue | { block: true }; clipboardHeld?: true }
   | {
@@ -1459,19 +1465,39 @@ function nearestColorScreen(stored: StoredEvidence): ScreenResult | undefined {
   const decision = at(stored.callback, "colorDecision")
   if (at(decision, "decidedBy") !== "nearest" || stored.status !== "supported") return undefined
   const [found, references] = [at(decision, "found"), at(decision, "references")]
-  const erased = stored.featureId === "erase.el-with-attrs"
-  const pairs = (
-    erased
-      ? [[found, at(references, "setBackground")]]
-      : [
-          [at(found, "red"), at(references, "first")],
-          [at(found, "blue"), at(references, "second")],
-        ]
-  ).map(([seen, reference]) => ({ found: String(seen), reference: String(reference) }))
+  const of =
+    stored.featureId === "erase.el-with-attrs"
+      ? "erased"
+      : stored.featureId === "modes.reverse-video"
+        ? "reversed"
+        : "images"
+  const pairs = {
+    erased: [[found, at(references, "setBackground")]],
+    reversed: [
+      [at(found, "on"), at(references, "swapped")],
+      [at(found, "off"), at(references, "normal")],
+    ],
+    images: [
+      [at(found, "red"), at(references, "first")],
+      [at(found, "blue"), at(references, "second")],
+    ],
+  }[of].map(([seen, reference]) => ({ found: String(seen), reference: String(reference) }))
   if (!pairs.every((pair) => [pair.found, pair.reference].every((color) => /^#[0-9a-f]{6}$/.test(color)))) {
     fail(stored, "screen", "a nearest color without its two colors")
   }
-  return { outcome: "expected", detail: { kind: "nearest-color", of: erased ? "erased" : "images", pairs } }
+  return { outcome: "expected", detail: { kind: "nearest-color", of, pairs } }
+}
+
+/** Terminal's own mark on two lines shows what a mark looks like in this run; the command had two others. */
+function ownMarkScreen(stored: StoredEvidence): ScreenResult | undefined {
+  const rows = ["ownStart", "ownEnd", "targetRow1", "targetRow2", "unknown"].map((key) => at(stored.callback, key))
+  if (!rows[0] || !rows[2]) return undefined
+  const changed = rows.map((row) => at(row, "beforeDigest") !== at(row, "afterDigest"))
+  const made = stored.status === "supported"
+  if (!rows.every(Boolean) || changed.join() !== [true, true, made, made, false].join()) {
+    fail(stored, "screen", "prompt marks that don't fit their result")
+  }
+  return { outcome: made ? "expected" : "unchanged", detail: { kind: "own-marks", made } }
 }
 
 function screenResult(stored: StoredEvidence, kind: "screen" | "text-readback"): ScreenResult {
@@ -1480,6 +1506,7 @@ function screenResult(stored: StoredEvidence, kind: "screen" | "text-readback"):
     ligatureScreen(stored, captures[0]) ??
     flagScreen(stored) ??
     nearestColorScreen(stored) ??
+    ownMarkScreen(stored) ??
     screenTripleOutcome(stored, captures) ??
     screenSamplesOutcome(stored, captures) ??
     screenSpecializedDetail(stored, captures[0])
@@ -1999,6 +2026,7 @@ function cmuxNotification(stored: StoredEvidence): EvidenceFacts | undefined {
     delivered: arrived !== undefined,
     deadlineMs: waited as number,
     listed: true,
+    ...(arrived === undefined && steps.length > 2 && { forms: steps.filter((step) => step.retry).length }),
   }
 }
 
@@ -2317,6 +2345,12 @@ function screenDetailSentences(detail: ScreenDetail, region?: Region): string[] 
       ]
     case "nearest-color": {
       const [first, second] = detail.pairs.map(({ found, reference }) => `${found} instead of ${reference}`)
+      if (detail.of === "reversed") {
+        return [
+          "Compared the background with reverse video on and with it off.",
+          `On, the app draws it in ${detail.pairs[0]!.found}, almost the text's own color ${detail.pairs[0]!.reference}, and off brings ${detail.pairs[1]!.found} back.`,
+        ]
+      }
       return detail.of === "erased"
         ? [
             "Compared the erased cells with cells written on the same background color.",
@@ -2327,6 +2361,13 @@ function screenDetailSentences(detail: ScreenDetail, region?: Region): string[] 
             `The app draws image colors slightly differently: red as ${first}, blue as ${second}.`,
           ]
     }
+    case "own-marks":
+      return [
+        "Had the app mark two lines itself with its own menu command, and sent this command on two other lines.",
+        detail.made
+          ? "All four lines got the same mark, and a made-up command left none."
+          : "The app's own marks showed up both times, but this command left none.",
+      ]
     case "theme-switch":
       return [
         "Switched the system between light and dark four times, twice with the mode on, and listened after each switch.",
@@ -2624,12 +2665,14 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
       }`,
     ]
   },
-  notification: ({ text, delivered, deadlineMs, listed }) => [
-    `Sent a desktop notification with the text ${quoted(text)}.`,
+  notification: ({ text, delivered, deadlineMs, listed, forms }) => [
+    forms
+      ? `Sent a desktop notification in ${forms} forms, twice each, the first with the text ${quoted(text)}.`
+      : `Sent a desktop notification with the text ${quoted(text)}.`,
     listed
       ? delivered
         ? `The app added it to its own list of notifications within ${deadlineMs} ms.`
-        : `The app's own list of notifications didn't show it within ${deadlineMs} ms.`
+        : `The app's own list of notifications didn't show ${forms ? "any of them" : "it"} within ${deadlineMs} ms.`
       : delivered
         ? `It reached the desktop within ${deadlineMs} ms.`
         : `No notification with that text reached the desktop within ${deadlineMs} ms.`,
