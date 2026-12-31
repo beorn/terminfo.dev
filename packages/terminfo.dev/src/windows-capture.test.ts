@@ -239,6 +239,41 @@ test("refuses a picture when the console window's owner changes between the star
   }
 })
 
+test("waits longer for a raw picture of an app that draws on its own than for a timed one", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "slow-drawing-"))
+  try {
+    let written = 0
+    const pictures: number[] = []
+    const capture = await createWindowsCapture(directory, {
+      appPid: APP_PID,
+      os: {
+        ...fakeOs(() => [consoleWindow({ ownerPid: APP_PID, className: "CASCADIA_HOSTING_WINDOW_CLASS" })], []),
+        captureClientBgra(_hwnd, width, height) {
+          pictures.push(performance.now())
+          return new Uint8Array(width * height * 4).fill(performance.now() - written >= 120 ? 2 : 1)
+        },
+      },
+      onRetained: () => {},
+    })
+    written = performance.now()
+    expect((await capture.captureRaw(checkpoint("slow.drawing"))).decoded.rgba[0]).toBe(2)
+    // A test with a time limit reads through this one. The best of three, so a busy machine can't fail it.
+    const gaps: number[] = []
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      pictures.length = 0
+      await capture
+        .capture(checkpoint("slow.drawing"), () => {
+          throw new Error("no origin in this fixture")
+        })
+        .catch(() => {})
+      gaps.push(pictures[1]! - pictures[0]!)
+    }
+    expect(Math.min(...gaps)).toBeLessThan(120)
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
+
 test("shows the screen of now when the picture comes one late", async () => {
   const directory = mkdtempSync(join(tmpdir(), "late-picture-"))
   try {

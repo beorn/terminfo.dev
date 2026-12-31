@@ -254,6 +254,47 @@ export function keyEvents(keys: string, os: Pick<Win32InputOs, "keyScan" | "scan
 }
 
 /**
+ * What Windows Terminal does itself as delivered, by measured version, from that version's defaults.json and
+ * userDefaults.json, the settings it writes on its first start: tabs, windows, panes, scrolling, menus, clipboard and
+ * font size. Keys this module has no name for (F4, F11, Menu) can't be sent anyway. 1.25.261109001 is what the program
+ * of release 1.25.3131.0 calls itself.
+ */
+export const WINDOWS_TERMINAL_KEYS: Readonly<Record<string, readonly string[]>> = {
+  "1.25.261109001": [
+    ..."acdfkmnptvw123456789".split("").map((key) => `ctrl+shift+${key}`),
+    ...["space", "comma", "period", "Tab", "Down", "Up", "Next", "Prior", "Home", "End"].map(
+      (key) => `ctrl+shift+${key}`,
+    ),
+    ...["comma", "Tab", "Insert", "equal", "minus", "KP_Add", "KP_Subtract", "0"].map((key) => `ctrl+${key}`),
+    ...["comma", "Left", ..."123456789"].map((key) => `ctrl+alt+${key}`),
+    ...["Return", "space", "Down", "Left", "Right", "Up"].map((key) => `alt+${key}`),
+    ...["minus", "equal", "Down", "Left", "Right", "Up"].map((key) => `alt+shift+${key}`),
+    "shift+Insert",
+    // From userDefaults.json: copy, paste and duplicate pane.
+    "ctrl+c",
+    "ctrl+v",
+    "alt+shift+d",
+  ],
+}
+
+/**
+ * Windows Terminal's keys never reach the program in it, and some open a shell in the same window: Ctrl+Shift+D did in
+ * run 52871415766, and the keys after it were typed there. So they are refused before anything is sent. A version
+ * without a list loses every key with Alt or with Ctrl and Shift.
+ */
+function windowsTerminalKeeps(version: string | undefined, os: Pick<Win32InputOs, "keyScan" | "scanCode">) {
+  const pressed = (keys: string) =>
+    new Set(keyEvents(keys, os).flatMap((event) => (event.kind === "key" ? [event.vk] : [])))
+  const named = (vks: Set<number>) => [...vks].sort((a, b) => a - b).join()
+  const listed = version !== undefined && Object.hasOwn(WINDOWS_TERMINAL_KEYS, version)
+  const own = listed ? new Set(WINDOWS_TERMINAL_KEYS[version]!.map((keys) => named(pressed(keys)))) : undefined
+  return (keys: string) => {
+    const vks = pressed(keys)
+    return own ? own.has(named(vks)) : vks.has(VK_MENU) || (vks.has(VK_CONTROL) && vks.has(VK_SHIFT))
+  }
+}
+
+/**
  * The releases still owed after `inserted` of `events` went in: each press inserted whose release was
  * not. `inserted` null means SendInput threw and the count is unknown, so every press is released.
  */
@@ -1069,6 +1110,8 @@ export interface WindowsInputInstallOptions {
   /** The process Windows names as the bound window's owner. */
   readonly pid: number
   readonly consoleWindow?: ConsoleInputWindow
+  /** Windows Terminal's own version, which decides the keys it keeps for itself. */
+  readonly appVersion?: string
   /** Post the self-test key through the fresh adapter and return what the run's own TTY echoed, or null. */
   readonly selfTest: (inject: () => Promise<void>, read: WindowsSelfTestRead) => Promise<string | null>
   /** Records the route and self-test outcome on the run; never silent. */
@@ -1086,13 +1129,27 @@ export interface WindowsInputInstallOptions {
 export async function installWindowsInput(options: WindowsInputInstallOptions): Promise<InputFixture> {
   // user32 is loaded only here, so importing this module makes no native call off Windows.
   const os = options.os ?? (await import("./windows-user32.ts")).loadWin32InputOs()
-  const { mechanism, binding } = createWindowsInputMechanism({
+  const { mechanism: windowKeys, binding } = createWindowsInputMechanism({
     pid: options.pid,
     os,
     ...(options.consoleWindow
       ? { consoleWindow: options.consoleWindow }
       : { readControl: options.readControl ?? (() => readTermControl({ pid: options.pid })) }),
   })
+  const keepsForItself = options.consoleWindow ? undefined : windowsTerminalKeeps(options.appVersion, os)
+  const mechanism = keepsForItself
+    ? {
+        ...windowKeys,
+        async key(keys: string) {
+          if (keepsForItself(keys)) {
+            throw new WindowsInputRefused(
+              `Windows key ${JSON.stringify(keys)} refused: Windows Terminal keeps it for itself`,
+            )
+          }
+          return windowKeys.key(keys)
+        },
+      }
+    : windowKeys
   let proven = false
   const input = createWindowsInput(windowsKeysOnly(mechanism, () => proven))
   const echoed = await options.selfTest(() => input.injectKey(WINDOWS_INPUT_SELF_TEST_KEYSYM), "raw")
@@ -1110,9 +1167,13 @@ export async function installWindowsInput(options: WindowsInputInstallOptions): 
   proven = true
   options.report?.(
     `windows input installed (keys only until this context's hosted qualification gives a pointer witness): ` +
-      `pid ${options.pid}, ${binding.evidence}, self-test echoed ${JSON.stringify(echoed)}`,
+      `pid ${options.pid}, ${binding.evidence}, self-test echoed ${JSON.stringify(echoed)}` +
+      (keepsForItself
+        ? `, refusing ${Object.hasOwn(WINDOWS_TERMINAL_KEYS, options.appVersion ?? "") ? "the keys" : "every Alt and Ctrl+Shift key, for lack of a list,"} of Windows Terminal ${options.appVersion}`
+        : ""),
   )
   const consoleWindow = options.consoleWindow
+  if (keepsForItself) return { ...input, keepsForItself }
   if (!consoleWindow || !options.pointer) return input
 
   // Only the shared proof can use the pointer before the run has witnessed delivery.

@@ -542,6 +542,8 @@ export interface KittyKeyCheck {
    * moment. The protocol keeps Enter's byte under flag 1 and gives Enter no release report without flag 8; a
    * letter can bring a release report of its own. */
   readonly thenEnter?: true
+  /** The key for an app that keeps `key` for itself. */
+  readonly instead?: Pick<KittyKeyCheck, "key" | "changedForm" | "changed" | "old">
 }
 
 /** Everything up to Enter, which a raw terminal line delivers as CR or as LF. */
@@ -556,7 +558,7 @@ const ANYTHING_THEN_ENTER = /^[\s\S]*[\r\n]$/
  * Kitty sends CSI 97;;97u. A release names the modifiers held at that moment: the Linux key route lets go of Ctrl
  * before the letter (xdotool releases in the order it pressed), the Mac route after it. The alternate-key test
  * presses Ctrl+Shift+D because Kitty and Ghostty keep Ctrl+Shift+A for themselves, and because its old form would be
- * Ctrl+A, GNU Screen's command key.
+ * Ctrl+A, GNU Screen's command key. Windows Terminal opens a tab on Ctrl+Shift+D, so Ctrl+Shift+G is pressed there.
  */
 export const KITTY_KEY_CHECKS = {
   1: {
@@ -580,6 +582,12 @@ export const KITTY_KEY_CHECKS = {
     changedForm: "CSI 100:68;6u",
     changed: /^\x1b\[100:68(?::\d+)?;6u$/,
     old: /^(?:\x04|\x1b\[27;6;\d+~|\x1b\[\d+;6u)$/,
+    instead: {
+      key: "ctrl+shift+g",
+      changedForm: "CSI 103:71;6u",
+      changed: /^\x1b\[103:71(?::\d+)?;6u$/,
+      old: /^(?:\x07|\x1b\[27;6;\d+~|\x1b\[\d+;6u)$/,
+    },
   },
   9: { flags: 9, key: "a", changedForm: "CSI 97u or CSI 97;1u", changed: /^\x1b\[97(?:;1)?u$/, old: /^a$/ },
   25: {
@@ -619,10 +627,11 @@ export async function keyUnderKittyFlags(
   ctx: TermProbeSource,
   asked: KittyKeyCheck,
 ): Promise<ProbeCallbackResult | undefined> {
-  const check = asked.flags === 1 ? DISAMBIGUATE_CHECK : asked
   const input = ctx.input
   const readInput = ctx.readInput
   if (!input || !readInput) return undefined
+  const usual = asked.flags === 1 ? DISAMBIGUATE_CHECK : asked
+  const check = usual.instead && input.keepsForItself?.(usual.key) ? { ...usual, ...usual.instead } : usual
   const control = await deliveryControl(
     () => input.injectKey("a"),
     readInput,

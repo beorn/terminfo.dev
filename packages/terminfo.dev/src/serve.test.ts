@@ -3150,6 +3150,7 @@ describe("private finite daemon startup", () => {
       { arm: "windowsHosted", app: "alacritty", route: "pixels", retained: true, pid: true },
       { arm: "windowsHosted", app: "alacritty", route: "pixels", retained: true, pid: false },
       { arm: "windowsHosted", app: "windows-terminal", route: "pixels", retained: true, pid: true },
+      { arm: "windowsHosted", app: "windows-terminal", route: "pixels", retained: true, pid: true, input: "app-keys" },
       { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true },
       { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true, input: "traced" },
       { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true, input: "traced-silent" },
@@ -3260,6 +3261,7 @@ describe("private finite daemon startup", () => {
         }))
       }
       let driftPath
+      const appKeys = process.env.FIXTURE_INPUT === "app-keys"
       const consoleClicks = process.env.FIXTURE_INPUT === "clicks"
       const consoleScroll = process.env.FIXTURE_INPUT === "scroll"
       const otherBuild = process.env.FIXTURE_INPUT === "other-build"
@@ -3317,7 +3319,8 @@ describe("private finite daemon startup", () => {
         collectorRevision: "b".repeat(40)
       }
       mock.module("./packages/terminfo.dev/src/detect.ts", () => ({
-        detectTerminal: () => ({ name: app, version: "", os: arm === "windowsHosted" ? "windows" : "macos", osVersion: "fixture" })
+        // GitHub's machine has a Windows Terminal of its own, and detection finds that one (run 52877649252).
+        detectTerminal: () => ({ name: app, version: appKeys ? "1.23.20211.0" : "", os: arm === "windowsHosted" ? "windows" : "macos", osVersion: "fixture" })
       }))
       const { windowsClipboard } = await import("./packages/terminfo.dev/src/windows-clipboard.ts")
       const ownedClipboard = ownedConsole => {
@@ -3434,6 +3437,16 @@ describe("private finite daemon startup", () => {
           }
         }
       }))
+      if (appKeys) {
+        const keys = await import("./packages/terminfo.dev/src/windows-input.ts")
+        mock.module("./packages/terminfo.dev/src/windows-user32.ts", () => ({ loadWin32InputOs: () => ({}) }))
+        mock.module("./packages/terminfo.dev/src/windows-input.ts", () => ({ ...keys,
+          installWindowsInput: async options => {
+            options.report("self-test ok, keys of " + options.appVersion)
+            return fixtureInput
+          },
+        }))
+      }
       if (app === "conhost") {
         mock.module("./packages/terminfo.dev/src/windows-console-ffi.ts", () => ({
           readConsoleInputMode: () => {
@@ -3816,7 +3829,10 @@ describe("private finite daemon startup", () => {
               ? "conhost"
               : input?.startsWith("clipboard")
                 ? "conhost-clipboard"
-                : "0",
+                : input === "app-keys"
+                  ? "1"
+                  : "0",
+            ...(input === "app-keys" && { TERMINFO_TARGET_VERSION: "1.25.261109001" }),
             FIXTURE_ROUTE_INPUT: routeInput ?? "",
             FIXTURE_SIGNING: signing ? "yes" : "",
             TERMINFO_CAPTURE_DIRECTORY: retained ? join(home, "capture") : "",
@@ -3842,7 +3858,9 @@ describe("private finite daemon startup", () => {
       )
       const consoleNotice =
         refusedSelection ||
-        ["vt-off", "still-off", "blink-never", "blink-fast", "clicks", "scroll", "other-build"].includes(input ?? "")
+        ["app-keys", "vt-off", "still-off", "blink-never", "blink-fast", "clicks", "scroll", "other-build"].includes(
+          input ?? "",
+        )
       expect(lines, result.stderr).toHaveLength(windowsTextAbsent || consoleNotice ? 1 : 0)
       // 33587: an owned Terminal.app run installs keyboard input too, so with a pid and no helper it
       // reaches the adapter and refuses there by name. A refused platform or owner stops the run first.
@@ -3854,7 +3872,9 @@ describe("private finite daemon startup", () => {
       // @cto 75732b9d P2-3: hosted Windows input is off without the opt-in and says so. Since #30723 rev 2
       // (@cto 914b7e68) a hosted Darwin run installs keys-only input too, so a pid with no helper reaches the
       // adapter and refuses there by name; a run with no pid stops at capture first.
-      if (arm === "windowsHosted" && input === "clicks") {
+      if (input === "app-keys") {
+        expect(result.stderr).toContain("keys of 1.25.261109001")
+      } else if (arm === "windowsHosted" && input === "clicks") {
         expect(result.stderr).toContain("collector.inputInstall clicks proved: fixture")
       } else if (arm === "windowsHosted" && input === "scroll") {
         expect(result.stderr).toContain("collector.inputInstall installed: scroll fixture")
