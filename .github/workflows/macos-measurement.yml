@@ -48,7 +48,7 @@ on:
         required: false
         default: false
       setting:
-        description: "Turn on one setting for the tests it names, and only for those (#34529): iterm2-clear-history or cmux-clipboard-read from packages/admin/src/non-default-settings.json. iterm2-clear-asks turns nothing on; it leaves out our own refusal, so iTerm2 asks as delivered"
+        description: "Turn on one setting for the tests it names, and only for those (#34529): iterm2-clear-history, cmux-clipboard-read, com.microsoft.VSCode-text-blinking or cursor-text-blinking from packages/admin/src/non-default-settings.json. iterm2-clear-asks turns nothing on; it leaves out our own refusal, so iTerm2 asks as delivered"
         type: string
         required: false
         default: ""
@@ -519,6 +519,8 @@ jobs:
             case "$RUN_SETTING" in
               iterm2-clear-history) SETTING_STORE="/usr/bin/defaults read com.googlecode.iterm2 | tr -d ';'" ;;
               cmux-*) SETTING_STORE='cat "$HOME/.config/ghostty/config"' ;;
+              com.microsoft.VSCode-text-blinking) SETTING_STORE="cat \"\$(jq -er '.run | \"\\(.directory)/vscode-\\(.id)/User/settings.json\"' \"$OUT/editor-launch.json\")\"" ;;
+              cursor-text-blinking) SETTING_STORE="cat \"\$(jq -er '.run | \"\\(.directory)/cursor-\\(.id)/User/settings.json\"' \"$OUT/editor-launch.json\")\"" ;;
               iterm2-clear-asks) ;; # the app as delivered: nothing is written, so nothing is read back
               *)
                 echo "Setting $RUN_SETTING has no way to switch it on here; launch refused" >&2

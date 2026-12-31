@@ -291,7 +291,10 @@ export interface RunNonDefaultSetting extends NonDefaultSettingDeclaration {
 export function launchEvidenceApplies(setting: NonDefaultSetting, launchEvidence: string): boolean {
   const name = setting.setting.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
   const value = setting.value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
-  return new RegExp(`(^|[\\s{,=])${name}\\s*=\\s*${value}(\\s|[,}]|$)`).test(launchEvidence)
+  return (
+    new RegExp(`(^|[\\s{,=])${name}\\s*=\\s*${value}(\\s|[,}]|$)`).test(launchEvidence) ||
+    new RegExp(`"${name}"\\s*:\\s*${value}(\\s|[,}]|$)`).test(launchEvidence)
+  )
 }
 
 /** A private in-flight run; intended subject is never measured identity/provenance. */
