@@ -514,6 +514,7 @@ export const REPLY_SHAPES: Readonly<Record<string, readonly ReplyShape[]>> = {
       "extensions.osc633-e",
       "extensions.osc633-p",
       "extensions.osc66-text-sizing",
+      "extensions.osc7-cwd",
       "extensions.osc702-version",
       "extensions.osc710-font-normal",
       "extensions.osc720-scroll-up",
