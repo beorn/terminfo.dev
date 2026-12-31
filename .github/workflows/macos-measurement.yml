@@ -625,11 +625,11 @@ jobs:
           # (Ghostty, WezTerm, Alacritty, Warp). This job's receipt run id, read from the job-start sample and refused when
           # absent, goes into the app's own launch environment with TERM_FEATURES removed; an app already running
           # from this bundle is refused, because a reused process cannot carry this run's marker. The child reader
-          # (terminal-child-environment.ts) measures only when both variables equal the run id. Terminal.app opens
-          # its window inside an AppleScript-started process and keeps its named PROBE TODO. iTerm2 and cmux start
-          # through LaunchServices, which drops this shell's environment, so they carry the two variables as
-          # `open --env` (#38933, @cto c743635d): the running-process refusal runs again immediately before that
-          # open, and an `open` that rejects --env fails the step by name; there is no plain-open fallback.
+          # (terminal-child-environment.ts) measures only when both variables equal the run id. Terminal.app (on
+          # GitHub's throwaway runner only, #34529 Piece 21 a), iTerm2 and cmux start through LaunchServices, which
+          # drops this shell's environment, so they carry the two variables as `open --env` (#38933, @cto c743635d):
+          # the running-process refusal runs again immediately before that open, and an `open` that rejects --env
+          # fails the step by name; there is no plain-open fallback.
           term_features_launch_env() {
             local run_id
             run_id="$(node --experimental-strip-types "$APPARATUS/scripts/hosted-runner-receipt.ts" run-id "$OUT/job-start.json")" || {
@@ -645,10 +645,55 @@ jobs:
           }
           case "$APP_ID" in
             terminal-app)
-              COMMAND_PATH="$COMMAND_PATH" bun --eval "$(cat <<'HOSTED_TERMINAL_LAUNCH'
+              TERMINAL_LAUNCH_RUN_ID=""
+              if [ "${GITHUB_ACTIONS:-}" = true ] && [ "${RUNNER_ENVIRONMENT:-}" = github-hosted ]; then
+                APP_BUNDLE="${APP_BUNDLE:-/System/Applications/Utilities/Terminal.app}"
+                term_features_launch_env || exit 1
+                TERMINAL_LAUNCH_RUN_ID="$TERM_FEATURES_RUN_ID"
+              fi
+              COMMAND_PATH="$COMMAND_PATH" TERMINFO_LAUNCH_RUN_ID="$TERMINAL_LAUNCH_RUN_ID" bun --eval "$(cat <<'HOSTED_TERMINAL_LAUNCH'
+          const { spawnSync } = require("node:child_process");
           const { writeFileSync } = require("node:fs");
           const { join } = require("node:path");
           const { launchTerminalWindowCensus } = require(process.cwd() + "/packages/admin/src/terminal-app-receipt.ts");
+          // #34529 Piece 21 a): on a GitHub-hosted throwaway runner only, cold-start Terminal.app with open --env
+          // so its child inherits TERMINFO_TERM_FEATURES_LAUNCH and TERMINFO_RUN_ID without touching any app
+          // setting. Refuse an already-running Terminal or an open --env failure by name (no fallback); on a
+          // kept machine, the start stays as it is.
+          if (process.env.GITHUB_ACTIONS === "true" && process.env.RUNNER_ENVIRONMENT === "github-hosted") {
+            const runId = process.env.TERMINFO_LAUNCH_RUN_ID ?? "";
+            if (!/^[0-9a-f]{32}$/.test(runId)) throw new Error("Terminal.app clean-launch marker: no receipt run id");
+            const existing = spawnSync("/usr/bin/pgrep", ["-x", "Terminal"], { encoding: "utf8", timeout: 5000 });
+            if (existing.error || existing.signal) {
+              throw new Error(`Terminal.app pgrep before open failed: ${existing.error?.message || existing.signal}`);
+            }
+            if (existing.status === 0) {
+              throw new Error("Terminal.app is already running immediately before open; a reused process cannot carry this run's marker");
+            }
+            if (existing.status !== 1) throw new Error(`Terminal.app pgrep before open failed (${existing.status})`);
+            const bundle = process.env.APP_BUNDLE || "/System/Applications/Utilities/Terminal.app";
+            const opened = spawnSync(
+              "/usr/bin/open",
+              ["-a", bundle, "--env", `TERMINFO_TERM_FEATURES_LAUNCH=${runId}`, "--env", `TERMINFO_RUN_ID=${runId}`],
+              { encoding: "utf8", timeout: 10000 },
+            );
+            if (opened.error || opened.signal || opened.status !== 0) {
+              throw new Error(
+                `Terminal.app open --env failed (${opened.status ?? opened.signal ?? opened.error?.message}): ${(opened.stderr ?? "").trim()}; no plain-open fallback`,
+              );
+            }
+            let started = false;
+            const deadline = Date.now() + 15000;
+            while (Date.now() < deadline) {
+              const probe = spawnSync("/usr/bin/pgrep", ["-x", "Terminal"], { encoding: "utf8", timeout: 5000 });
+              if (probe.status === 0) {
+                started = true;
+                break;
+              }
+              Bun.sleepSync(250);
+            }
+            if (!started) throw new Error("Terminal.app did not appear after open --env within 15000 ms; launch refused");
+          }
           // The owned-window launch replaces `open -a`: the window id and exact tab TTY are the close handle.
           // #33152 (@cto 5c2b1f65): the launch transaction census goes in the launch record.
           // #34529 condition 3: when JetBrains Mono is installed for ligatures, launchTerminalWindowCensus reads

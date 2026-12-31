@@ -16,6 +16,7 @@ import { parse, stringify } from "yaml"
 import { shellQuote } from "../packages/terminfo.dev/src/daemon-client.ts"
 import { prepareCliLaunch } from "../packages/admin/src/app.ts"
 import { censusDarwinWindows } from "../packages/terminfo.dev/src/darwin-capture.ts"
+import { readTerminalChildEnvironment } from "../packages/terminfo.dev/src/terminal-child-environment.ts"
 import { parseNonDefaultSetting } from "../packages/run-parser/src/index.ts"
 import { expect, test } from "vitest"
 
@@ -2770,10 +2771,111 @@ test("the direct-binary arms launch under the TERM_FEATURES marker helper, which
       /^\s*(?:nohup )?"\$\{APP_ARGV\[@\]\}"/mu,
     )
   }
-  expect(arms.get("terminal-app"), "terminal-app arm").not.toContain("term_features_launch_env")
-  for (const app of ["iterm2", "cmux"]) {
+  for (const app of ["terminal-app", "iterm2", "cmux"]) {
     expect(arms.get(app), `${app} arm`).toContain("term_features_launch_env")
   }
+  // Terminal.app hosted launcher (#34529 Piece 21 a): cold-starts with open --env ONLY on GitHub's throwaway
+  // runner, refuses already-running Terminal or open --env failure by name with no fallback, leaves kept Mac alone.
+  const termLaunch = macos.split("<<'HOSTED_TERMINAL_LAUNCH'\n")[1]!.split("\n          HOSTED_TERMINAL_LAUNCH")[0]!
+  const runHostedTerm = (opts: {
+    readonly hosted: boolean
+    readonly runId?: string
+    readonly alreadyRunning?: boolean
+    readonly openFails?: boolean
+  }) => {
+    const calls: Array<{ file: string; args: string[] }> = []
+    let censusCalled = false
+    let pgrepCount = 0
+    const retained = new Map<string, string>()
+    runInNewContext(`(() => {${termLaunch}\n})()`, {
+      process: {
+        cwd: () => root,
+        env: {
+          APP_ID: "terminal-app",
+          APP_BUNDLE: "/System/Applications/Utilities/Terminal.app",
+          COMMAND_PATH: "/runner/collect.command",
+          RUNNER_TEMP: "/runner",
+          ...(opts.hosted
+            ? { GITHUB_ACTIONS: "true", RUNNER_ENVIRONMENT: "github-hosted" }
+            : { GITHUB_ACTIONS: "", RUNNER_ENVIRONMENT: "self-hosted" }),
+          TERMINFO_LAUNCH_RUN_ID: opts.runId ?? MARKER,
+        },
+      },
+      Bun: { sleepSync: () => {} },
+      console: { log: () => {} },
+      require: (id: string) => {
+        if (id === "node:fs") return { writeFileSync: (p: string, v: string) => retained.set(p, v) }
+        if (id === "node:path") return { join }
+        if (id === "node:child_process") {
+          return {
+            spawnSync: (file: string, args: string[]) => {
+              calls.push({ file, args })
+              if (file === "/usr/bin/pgrep") {
+                pgrepCount++
+                if (pgrepCount === 1) return { status: opts.alreadyRunning ? 0 : 1, stdout: "", stderr: "", signal: null }
+                return { status: 0, stdout: "4242\n", stderr: "", signal: null }
+              }
+              if (file === "/usr/bin/open") {
+                return opts.openFails
+                  ? { status: 1, stdout: "", stderr: "open: unrecognized option '--env'", signal: null }
+                  : { status: 0, stdout: "", stderr: "", signal: null }
+              }
+              throw new Error(`Unexpected spawnSync: ${file}`)
+            },
+          }
+        }
+        if (id.endsWith("/terminal-app-receipt.ts")) {
+          return {
+            launchTerminalWindowCensus: () => {
+              censusCalled = true
+              return {
+                terminalWindow: { provider: "terminal-app", windowId: 58, tty: "/dev/ttys004" },
+                beforeIds: [],
+                afterIds: [58],
+                newIds: [{ windowId: 58, tabCount: 1, tty: "/dev/ttys004" }],
+              }
+            },
+          }
+        }
+        throw new Error(`Unexpected require: ${id}`)
+      },
+    })
+    return { calls, censusCalled, retained }
+  }
+  const hostedOk = runHostedTerm({ hosted: true })
+  expect(hostedOk.censusCalled).toBe(true)
+  expect(hostedOk.calls.slice(0, 2)).toEqual([
+    { file: "/usr/bin/pgrep", args: ["-x", "Terminal"] },
+    {
+      file: "/usr/bin/open",
+      args: [
+        "-a",
+        "/System/Applications/Utilities/Terminal.app",
+        "--env",
+        `TERMINFO_TERM_FEATURES_LAUNCH=${MARKER}`,
+        "--env",
+        `TERMINFO_RUN_ID=${MARKER}`,
+      ],
+    },
+  ])
+  expect(() => runHostedTerm({ hosted: true, alreadyRunning: true })).toThrow(/already running/u)
+  expect(() => runHostedTerm({ hosted: true, openFails: true })).toThrow(/open --env failed.*no plain-open fallback/u)
+  expect(() => runHostedTerm({ hosted: true, runId: "" })).toThrow(/no receipt run id/u)
+  const keptMac = runHostedTerm({ hosted: false, runId: "" })
+  expect(keptMac.censusCalled).toBe(true)
+  expect(keptMac.calls).toEqual([])
+  // Bad case: if the marker is missing in our child shell, both rows stay open (unavailable), never a No.
+  const missingMarker = readTerminalChildEnvironment({}, MARKER, 12345, "/dev/ttys004")
+  expect(missingMarker.termFeatures.status).toBe("unavailable")
+  expect(missingMarker.programResumeToken.status).toBe("unavailable")
+  const presentMarker = readTerminalChildEnvironment(
+    { TERMINFO_TERM_FEATURES_LAUNCH: MARKER, TERMINFO_RUN_ID: MARKER },
+    MARKER,
+    12345,
+    "/dev/ttys004",
+  )
+  expect(presentMarker.termFeatures).toMatchObject({ status: "measured", present: false })
+  expect(presentMarker.programResumeToken).toMatchObject({ status: "measured", present: false })
   // iTerm2's launcher: pgrep immediately before its one open, which carries both variables; no plain open.
   const iterm = macos.split("<<'ITERM_STARTUP'\n")[1]!.split("\n          ITERM_STARTUP")[0]!
   const opens = iterm.match(/run\('open', '\/usr\/bin\/open', \[[^\]]*\]/gu) ?? []
