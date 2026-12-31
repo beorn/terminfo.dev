@@ -33,6 +33,7 @@ import { raiseRefusedCapture } from "./refused-capture.ts"
 import { CALIBRATION_SOLID_PAINT } from "./calibrated-capture-geometry.ts"
 import { DECIDED_ON, decidedOn } from "./deciding-calls.ts"
 import { graphemeModeQualifier } from "./grapheme-mode-qualifier.ts"
+import { MUX_SMOOTH_SCROLL_ROW, waitingForOuterLog, writeMuxOuterControls } from "./mux-outer-rows.ts"
 import { sourceNow } from "./source-clock.ts"
 
 /** Translate a screen row into the absolute buffer retained by the library source. */
@@ -3420,14 +3421,19 @@ async function syncOutputHeldWindow(ctx: TermProbeSource, flushMs: number): Prom
 }
 
 /**
- * Apps that name mode 4 in their status answer, and whose own source was read for it (@cpo/term 086872f5). Only here do
- * equal times make a No; any other version is open until somebody has read it.
+ * Apps and multiplexers that name mode 4 in their status answer, and whose own source was read for it (@cpo/term
+ * 086872f5, 7422e370). Only here do equal times make a No; any other version is open until somebody has read it.
  */
 const SCROLL_MODE_READ: readonly { app: string; version: string; read: string }[] = [
   {
     app: "ghostty",
     version: "1.4.0",
     read: "v1.4.0 src/terminal/modes.zig:367 stores and reports slow_scroll, and nothing acts on it",
+  },
+  {
+    app: "herdr",
+    version: "0.9.5",
+    read: "v0.9.5 vendor/libghostty-vt/src/terminal/modes.zig:292 and stream_terminal.zig:1504-1516, 1563-1648 store and report slow_scroll, and nothing acts on it",
   },
 ]
 
@@ -3483,6 +3489,52 @@ async function scrollCadence(ctx: TermProbeSource, snapshot: DecrpmPs | null): P
       note: reason,
       response: evidence(),
       tests: [{ id: "criterion", status: "probe-todo", reason }],
+    }
+  }
+  if (ctx.outerCommandLog === true && (ctx.mux || ctx.insideMultiplexer)) {
+    const off = "\x1b[?4l"
+    const on = "\x1b[?4h"
+    try {
+      ctx.write(on)
+      afterSet = await queryDecrpm(ctx, 4)
+      pace = await scrollPace(ctx, off, on)
+      ctx.write(on)
+      const fence = await ctx.queryCursorPosition()
+      writeMuxOuterControls(ctx)
+      const { pairs, verdict } = pace
+      const times = pairs.map((pair) => `${pair.on} ms on, ${pair.off} ms off`).join("; ")
+      if (verdict === "slower") {
+        const note = "With the mode on, the text moves one line at a time."
+        const observed = evidence()
+        return {
+          pass: true,
+          note: `${note} ${PACE_LINES} lines took ${times}`,
+          response: observed,
+          observation: { outcome: "supported", assertionType: "query_reply", note },
+          assertions: [
+            {
+              assertionType: "query_reply",
+              kind: "positive",
+              expected: `${PACE_LINES} lines take at least twice as long with mode 4 on, in all three pairs`,
+              observed,
+            },
+          ],
+        }
+      }
+      const claimed = [snapshot, afterSet].some((ps) => ps === 1 || ps === 2 || ps === 3)
+      const documented = claimed
+        ? SCROLL_MODE_READ.find(({ app, version }) => app === ctx.backendName && version === ctx.backendVersion)?.read
+        : undefined
+      return waitingForOuterLog(MUX_SMOOTH_SCROLL_ROW, {
+        snapshot,
+        afterSet,
+        claimed,
+        ...(documented && { documented }),
+        pace,
+        fence,
+      })
+    } finally {
+      ctx.write(off)
     }
   }
   if (!capture || ctx.captureKind === "text-cells" || !sentinel || !raster || ctx.mux || ctx.insideMultiplexer) {

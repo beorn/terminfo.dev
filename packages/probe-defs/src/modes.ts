@@ -69,10 +69,12 @@ import {
   MUX_OUTER_REVERSE_VIDEO_ROW,
   MUX_COLOR_STACK_ROWS,
   MUX_FOCUS_ROW,
+  MUX_SMOOTH_SCROLL_ROW,
   muxAltScrollGrade,
   muxColorStackGrade,
   muxFocusGrade,
   muxReverseVideoGrade,
+  muxSmoothScrollGrade,
   muxTitleControlNonce,
   muxTitleControlWrite,
 } from "./mux-outer-rows.ts"
@@ -3410,7 +3412,10 @@ const modeDefinitions: ProbeDefinition[] = [
   },
 
   // ?4 — DECSCLM needs presentation timing, not mode recognition or final parser state.
-  decrpmModeProbe("modes.decsclm", 4, headlessDecrpmArm(4, "smoothScroll", { requireReadback: true }), true),
+  {
+    ...decrpmModeProbe("modes.decsclm", 4, headlessDecrpmArm(4, "smoothScroll", { requireReadback: true }), true),
+    outerCommands: { branch: MUX_SMOOTH_SCROLL_ROW.branch, grade: muxSmoothScrollGrade },
+  },
 
   // Mode 2031 — color scheme reporting (dark/light mode notifications)
   // Adopted by: iTerm2, tmux 3.6, Contour, foot, kitty

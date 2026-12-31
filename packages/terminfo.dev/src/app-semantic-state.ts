@@ -27,6 +27,7 @@ import {
   MUX_OSC633E_ROW,
   MUX_OSC720_ROW,
   MUX_OUTER_LOG_ROWS,
+  MUX_SMOOTH_SCROLL_ROW,
   MUX_OUTER_UNDERLINE_COLOUR_ROWS,
   MUX_PRINTED_CONTROL_WRITE,
   MUX_TITLE_CONTROL_WRITE,
@@ -209,7 +210,7 @@ export const declarations: readonly AppSemanticCapability[] = [
   // #34529: what each multiplexer passes on, read from Kitty's log. Herdr has no 9;4 here: it keeps the text of OSC 9
   // to recognize an agent's state (src/pane/osc.rs), so a missing line wouldn't say that it ignores the command.
   ...[
-    ...TMUX_LINUX_BUILDS.map(({ version }) => ({ id: "tmux", version, more: ["editing.decrqcra"] })),
+    ...TMUX_LINUX_BUILDS.map(({ version }) => ({ id: "tmux", version, more: ["editing.decrqcra", "modes.decsclm"] })),
     {
       id: "screen",
       version: "5.0.3",
@@ -238,6 +239,7 @@ export const declarations: readonly AppSemanticCapability[] = [
         "extensions.osc12-cursor-color",
         "extensions.osc720-scroll-up",
         "modes.alt-scroll-1007",
+        "modes.decsclm",
         "modes.reverse-video",
         "sgr.hidden",
         "sgr.overline",
@@ -250,6 +252,7 @@ export const declarations: readonly AppSemanticCapability[] = [
       more: [
         "extensions.osc22-pointer",
         "extensions.osc633-e",
+        "modes.decsclm",
         "sgr.hidden",
         "sgr.overline",
         "sgr.underline.color",
@@ -1979,6 +1982,11 @@ const outerCommandMatchers: Readonly<Record<string, OuterCommandMatcher>> = {
     target: { write: MUX_FOCUS_ROW.write, match: /^screen_(?:re)?set_mode 1004 1$/ },
     artifact: "mux-outer-row",
     also: { mouse: /^screen_set_mode 1000 1$/ },
+  }),
+  "modes.decsclm": controlTargetMatcher({
+    label: MUX_SMOOTH_SCROLL_ROW.label,
+    target: { write: MUX_SMOOTH_SCROLL_ROW.write, match: /^screen_(?:re)?set_mode 4 1$/ },
+    artifact: "mux-outer-row",
   }),
   // Kitty 0.51.1's parser, asked directly: "screen_push_colors 0" and "screen_pop_colors 0".
   ...Object.fromEntries(

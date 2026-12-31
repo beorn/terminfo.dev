@@ -583,6 +583,45 @@ export const muxOsc633eGrade = muxOuterRowGrade(MUX_OSC633E_ROW, {
       : "No cursor-position answer came back after OSC 633;E, so the multiplexer may not have read the command yet",
 })
 
+/**
+ * Smooth scrolling (DEC mode 4, DECSCLM) in a multiplexer (#34529, @cpo/term 4f1311bf / 7422e370):
+ * A No requires equal times for 400 lines with mode 4 off and on, a CPR answer behind ESC[?4h, the outer log controls,
+ * and no `screen_set_mode 4 1` in Kitty's log. If the multiplexer names mode 4 in DECRPM (`claimed`), equal times give
+ * a No only for a version whose source was read (`SCROLL_MODE_READ`, e.g. Herdr 0.9.5); any other version stays open.
+ */
+export const MUX_SMOOTH_SCROLL_ROW: MuxOuterRow = {
+  branch: "decsclm-mux-outer-command",
+  label: "mode 4 (smooth scrolling)",
+  write: "\u001b[?4h",
+}
+export const muxSmoothScrollGrade = muxOuterRowGrade(MUX_SMOOTH_SCROLL_ROW, {
+  passedOn:
+    "Open: the multiplexer passed mode 4 (smooth scrolling) on to the outer terminal; whether the terminal scrolled smoothly was not read here.",
+  dropped: "The multiplexer neither slows scrolling with mode 4 on nor passes mode 4 on to the terminal around it",
+  unsettled: (_read, seen) => {
+    const data = seen as
+      | {
+          fence?: unknown
+          claimed?: boolean
+          documented?: string
+          pace?: { verdict?: string; pairs?: { off: number; on: number }[] }
+        }
+      | undefined
+    if (!data?.fence) {
+      return "No cursor-position answer came back after mode 4, so the multiplexer may not have read the command yet"
+    }
+    const verdict = data.pace?.verdict
+    const times = (data.pace?.pairs ?? []).map((pair) => `${pair.on} ms on, ${pair.off} ms off`).join("; ")
+    if (verdict !== "same") {
+      return `The time for 400 lines didn't settle whether mode 4 works (${times || "no pairs"})`
+    }
+    if (data.claimed && !data.documented) {
+      return `The multiplexer names mode 4, 400 lines took about as long with it on (${times}), and this version's source has not been read`
+    }
+    return undefined
+  },
+})
+
 /** A mux arm for one row: send the target, then the two shared controls, and let the collector read the outer record. */
 export function withMuxOuterRows(
   rows: Readonly<Record<string, MuxOuterRow>>,
