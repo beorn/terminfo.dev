@@ -83,6 +83,12 @@ interface HarnessOptions {
   readonly sighupIgnoredOnTab?: number
   /** Step index (0=control, 1=7654, 2=7A, 3=7B) at which our tab is NO LONGER active (dead tab in front). */
   readonly deadTabInFrontAtStep?: number
+  /** Mutates a live new tab's shell identity after its first lsof read (tests @dev/43 repair 1). */
+  readonly loseIdentityAfterFirstReadOnTab?: { readonly tabIndex: number; readonly mode: "gone" | "reused" }
+  /** Fails ps once during the post-SIGHUP exit poll, then recovers (tests @dev/43 repair 2). */
+  readonly failPsOnceAfterSighupOnTab?: number
+  /** Fails realpath for the named target (tests @dev/43 repair 3). */
+  readonly failRealpathFor?: "new-tab" | "own-tab" | "folder-A" | "home"
   readonly shellAppearDelayMs?: (tabIndex: number) => number
   readonly appearTimeoutMs?: number
   readonly controlAppearTimeoutMs?: number
@@ -120,13 +126,17 @@ function createWarpTabHarness(opts: HarnessOptions = {}) {
   interface LiveTab {
     readonly pid: number
     readonly helperPid?: number
-    readonly ppid: number
-    readonly tty: string
+    ppid: number
+    tty: string
+    comm: string
+    args: string
     readonly tabIndex: number
     readonly appearAt: number
     readonly osc7AtOpen: string | null
     reads: number
     exited: boolean
+    sighupReceived: boolean
+    failedPostSighupPsOnce: boolean
   }
   const liveTabs: LiveTab[] = []
 
@@ -151,6 +161,23 @@ function createWarpTabHarness(opts: HarnessOptions = {}) {
     hostname: () => SECRET_HOST,
     homedir: () => SECRET_HOME,
     processCwd: () => "/private/tmp/collector-cwd",
+    realpath: (targetPath: string) => {
+      if (opts.failRealpathFor === "folder-A" && targetPath.includes("warp-osc7-A-")) {
+        throw Object.assign(new Error(`realpath failed on ${UNLISTED_SECRET_PATH}`), { code: "EACCES" })
+      }
+      if (opts.failRealpathFor === "home" && targetPath === SECRET_HOME) {
+        throw Object.assign(new Error(`realpath failed on ${UNLISTED_SECRET_PATH}`), { code: "ENOENT" })
+      }
+      if (opts.failRealpathFor === "own-tab" && targetPath === (opts.ownTabFolder ?? SECRET_START_FOLDER)) {
+        throw Object.assign(new Error(`realpath failed on ${UNLISTED_SECRET_PATH}`), { code: "EIO" })
+      }
+      if (opts.failRealpathFor === "new-tab" && targetPath === SECRET_START_FOLDER && liveTabs.length > 0) {
+        throw Object.assign(new Error(`realpath failed on ${UNLISTED_SECRET_PATH}`), { code: "ENOENT" })
+      }
+      // For real temp folders created on disk, run real realpathSync; for synthetic test folders return normalized.
+      if (targetPath.startsWith(folderParent)) return realpathSync(targetPath)
+      return targetPath.replace(/\/+$/, "") || "/"
+    },
     now: () => virtualNow,
     sleepMs: async (ms: number) => {
       virtualNow += ms
@@ -216,11 +243,15 @@ function createWarpTabHarness(opts: HarnessOptions = {}) {
           ...(helperPid !== undefined ? { helperPid } : {}),
           ppid,
           tty: `ttys0${nextTtyNum++}`,
+          comm: "-zsh",
+          args: "-zsh",
           tabIndex: idx,
           appearAt: virtualNow + delay,
           osc7AtOpen: lastOsc7Path,
           reads: 0,
           exited: false,
+          sighupReceived: false,
+          failedPostSighupPsOnce: false,
         })
       }
     },
@@ -229,13 +260,25 @@ function createWarpTabHarness(opts: HarnessOptions = {}) {
       if (opts.failPsOnCall === psCalls) {
         throw Object.assign(new Error(`ps failed reading ${UNLISTED_SECRET_PATH}`), { status: 1 })
       }
+      if (opts.failPsOnceAfterSighupOnTab !== undefined) {
+        const target = liveTabs.find(
+          (entry) =>
+            entry.tabIndex === opts.failPsOnceAfterSighupOnTab &&
+            entry.sighupReceived &&
+            !entry.failedPostSighupPsOnce,
+        )
+        if (target) {
+          target.failedPostSighupPsOnce = true
+          throw Object.assign(new Error(`transient post-sighup ps failure on ${UNLISTED_SECRET_PATH}`), { status: 1 })
+        }
+      }
       const list: WarpProcessEntry[] = [...baseProcesses]
       for (const tab of liveTabs) {
         if (tab.exited || virtualNow < tab.appearAt) continue
         if (tab.helperPid !== undefined) {
           list.push({ pid: tab.helperPid, ppid: WARP_PID, tty: tab.tty, comm: "/usr/bin/login", args: "login -fp" })
         }
-        list.push({ pid: tab.pid, ppid: tab.ppid, tty: tab.tty, comm: "-zsh", args: "-zsh" })
+        list.push({ pid: tab.pid, ppid: tab.ppid, tty: tab.tty, comm: tab.comm, args: tab.args })
       }
       return list
     },
@@ -252,6 +295,21 @@ function createWarpTabHarness(opts: HarnessOptions = {}) {
         throw Object.assign(new Error(`lsof failed on ${UNLISTED_SECRET_PATH}`), { status: 1 })
       }
       tab.reads++
+      if (
+        opts.loseIdentityAfterFirstReadOnTab &&
+        opts.loseIdentityAfterFirstReadOnTab.tabIndex === tab.tabIndex &&
+        tab.reads === 1
+      ) {
+        if (opts.loseIdentityAfterFirstReadOnTab.mode === "gone") {
+          tab.exited = true
+        } else {
+          // Simulate macOS reusing the PID for a foreign non-Warp process before the next ps / SIGHUP.
+          tab.ppid = 9000
+          tab.tty = "ttys099"
+          tab.comm = "other-proc"
+          tab.args = "other-proc"
+        }
+      }
       const { folderA, folderB } = detectFolders()
       if (opts.resolveTabCwd) {
         return opts.resolveTabCwd({
@@ -267,6 +325,7 @@ function createWarpTabHarness(opts: HarnessOptions = {}) {
     sendSighup: (pid: number) => {
       sighupPids.push(pid)
       const tab = liveTabs.find((entry) => entry.pid === pid)
+      if (tab) tab.sighupReceived = true
       if (tab && opts.failKillOnTab === tab.tabIndex) {
         throw Object.assign(new Error(`kill EPERM on ${UNLISTED_SECRET_PATH}`), { code: "EPERM" })
       }
@@ -670,5 +729,71 @@ describe("Piece 60b: Warp extensions.osc7-cwd by new-tab shell cwd", () => {
     expect(result.reason).toContain("did not exit after SIGHUP")
     expect(stuck.stopReasons).toHaveLength(1)
     expect(stuck.liveTabs).toHaveLength(1)
+  })
+
+  it("@dev/43 repairs: no SIGHUP if shell identity is lost between reads, post-SIGHUP ps failure stays Open, and failed realpath never falls back to raw", async () => {
+    // 1a. Identity lost (shell exited on its own between two lsof reads): NO signal sent, Open, no further steps.
+    const goneMidRead = createWarpTabHarness({
+      loseIdentityAfterFirstReadOnTab: { tabIndex: 0, mode: "gone" },
+    })
+    const resGone = await runBatchForWarp(goneMidRead.driver)
+    expect(resGone.result.status).toBe("probe-todo")
+    expect(goneMidRead.sighupPids).toEqual([])
+    expect(goneMidRead.liveTabs).toHaveLength(1)
+
+    // 1b. Identity lost (PID reused by foreign process between two lsof reads): NO signal sent, stops run, Open, no further steps.
+    const reusedMidRead = createWarpTabHarness({
+      loseIdentityAfterFirstReadOnTab: { tabIndex: 0, mode: "reused" },
+    })
+    const resReused = await runBatchForWarp(reusedMidRead.driver)
+    expect(resReused.result.status).toBe("probe-todo")
+    expect(resReused.result.reason).toContain("refusing to signal reused PID")
+    expect(reusedMidRead.sighupPids).toEqual([])
+    expect(reusedMidRead.stopReasons).toHaveLength(1)
+    expect(reusedMidRead.liveTabs).toHaveLength(1)
+
+    // 2. ps fails ONCE during closing (after SIGHUP), then succeeds showing shell gone -> stays Open, never Yes/No, no further steps.
+    const postSighupPsFail = createWarpTabHarness({
+      failPsOnceAfterSighupOnTab: 0,
+    })
+    const resPostPs = await runBatchForWarp(postSighupPsFail.driver)
+    expect(resPostPs.result.status).toBe("probe-todo")
+    expect(resPostPs.result.reason).toContain("After SIGHUP")
+    expect(resPostPs.result.reason).toContain("exit status 1")
+    expect(resPostPs.result.reason).not.toContain("UnlistedSecretDrive")
+    expect(postSighupPsFail.sighupPids).toHaveLength(1)
+    expect(postSighupPsFail.liveTabs).toHaveLength(1)
+
+    // 3a. realpath fails for the new tab's folder -> Open (never compares raw text)
+    const rpNewTab = createWarpTabHarness({
+      ownTabFolder: SECRET_OWN_OTHER_FOLDER,
+      failRealpathFor: "new-tab",
+    })
+    const resRpNew = await runBatchForWarp(rpNewTab.driver)
+    expect(resRpNew.result.status).toBe("probe-todo")
+    expect(resRpNew.result.reason).toContain("realpath failed (code ENOENT)")
+    expect(resRpNew.result.reason).not.toContain("UnlistedSecretDrive")
+
+    // 3b. realpath fails for our own tab's folder -> Open
+    const rpOwnTab = createWarpTabHarness({ failRealpathFor: "own-tab" })
+    const resRpOwn = await runBatchForWarp(rpOwnTab.driver)
+    expect(resRpOwn.result.status).toBe("probe-todo")
+    expect(resRpOwn.result.reason).toContain("realpath failed (code EIO)")
+    expect(resRpOwn.result.reason).not.toContain("UnlistedSecretDrive")
+
+    // 3c. realpath fails for folder A -> Open
+    const rpFolderA = createWarpTabHarness({ failRealpathFor: "folder-A" })
+    const resRpA = await runBatchForWarp(rpFolderA.driver)
+    expect(resRpA.result.status).toBe("probe-todo")
+    expect(resRpA.result.reason).toContain("realpath failed (code EACCES)")
+    expect(resRpA.result.reason).not.toContain("UnlistedSecretDrive")
+    expect(readdirSync(rpFolderA.folderParent)).toEqual([]) // folder A was still cleaned up
+
+    // 3d. realpath fails for user home folder -> Open
+    const rpHome = createWarpTabHarness({ failRealpathFor: "home" })
+    const resRpHome = await runBatchForWarp(rpHome.driver)
+    expect(resRpHome.result.status).toBe("probe-todo")
+    expect(resRpHome.result.reason).toContain("realpath failed (code ENOENT)")
+    expect(resRpHome.result.reason).not.toContain("UnlistedSecretDrive")
   })
 })
