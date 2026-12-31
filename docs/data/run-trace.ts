@@ -1086,14 +1086,21 @@ function storesWithheld(value: unknown): boolean {
   return Object.entries(value).some(([key, inner]) => key === "withheld" || storesWithheld(inner))
 }
 
-function traceRecord(
-  version: Pick<CurrentSelectedVersion, "runId" | "subject" | "readArtifact" | "readTextArtifact">,
+function storedEvidenceForResult(
+  version: Pick<CurrentSelectedVersion, "runId" | "subject">,
   result: ProbeResult,
   raw: ReturnType<CurrentSelectedVersion["readRaw"]>,
   rawReply: string | undefined,
   where: string,
-  captureImages: Map<string, string>,
-): TraceRecord {
+): {
+  readonly headless: boolean
+  readonly assertions: ReturnType<CurrentSelectedVersion["readRaw"]>["assertions"]
+  readonly parserState: unknown
+  readonly stored: StoredExchange | undefined
+  readonly reasonCode: string | undefined
+  readonly fedWrites: string[] | undefined
+  readonly evidence: StoredEvidence
+} {
   const { featureId } = result
   const headless = version.subject.kind === "lib"
   const assertions = raw.assertions.filter((assertion) => assertion.featureId === featureId)
@@ -1141,6 +1148,25 @@ function traceRecord(
     ...(parserState !== undefined && { parserState }),
     assertions: assertions.map(({ kind, expected, observed }) => ({ kind, expected, observed })),
   }
+  return { headless, assertions, parserState, stored, reasonCode, fedWrites, evidence }
+}
+
+function traceRecord(
+  version: Pick<CurrentSelectedVersion, "runId" | "subject" | "readArtifact" | "readTextArtifact">,
+  result: ProbeResult,
+  raw: ReturnType<CurrentSelectedVersion["readRaw"]>,
+  rawReply: string | undefined,
+  where: string,
+  captureImages: Map<string, string>,
+): TraceRecord {
+  const { featureId } = result
+  const { headless, assertions, parserState, stored, reasonCode, fedWrites, evidence } = storedEvidenceForResult(
+    version,
+    result,
+    raw,
+    rawReply,
+    where,
+  )
   const facts = DECIDED.has(result.status) ? evidenceFacts(evidence) : undefined
   const sentences = facts ? evidenceSentences(featureId, facts) : undefined
   const unchanged =
@@ -1320,4 +1346,25 @@ export function currentTrace(version: CurrentSelectedVersion) {
     version.traceMemo.value = trace
   }
   return trace
+}
+
+/** Read one stored feature row's evidence facts and public sentences through the exact same path as currentTrace (#34529). */
+export function evidenceFactsForRow(version: CurrentSelectedVersion, featureId: string) {
+  const result = version.results.find((r) => r.featureId === featureId)
+  if (!result) throw new Error(`Run ${version.runId}: missing feature ${featureId}`)
+  const raw = version.readRaw()
+  const rawReply = result.rawReplyRef === undefined ? undefined : raw.rawReplies[result.rawReplyRef]
+  if (result.rawReplyRef !== undefined && rawReply === undefined) {
+    throw new Error(`Run ${version.runId}/${featureId}: missing retained raw reply ${result.rawReplyRef}`)
+  }
+  const { evidence } = storedEvidenceForResult(
+    version,
+    result,
+    raw,
+    rawReply,
+    `run ${version.runId} feature ${featureId}`,
+  )
+  const facts = evidenceFacts(evidence)
+  const sentences = evidenceSentences(featureId, facts)
+  return { result, evidence, facts, sentences }
 }
