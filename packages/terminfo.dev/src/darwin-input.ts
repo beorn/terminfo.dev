@@ -1696,11 +1696,18 @@ export function createDarwinOsc5522WriteDriver(options: {
   readonly helperPath: string
   readonly appPid: number
   readonly windowId: number
+  /** Window IDs already owned by the app when the run took over its own window, before the first test (Piece 57). */
+  readonly initialOtherWindowIds?: readonly number[]
   readonly postKey: (keysym: string) => Promise<void>
   readonly log?: (line: string) => void
   readonly run?: (helperPath: string, args: readonly string[]) => Promise<string>
 }) {
   const { helperPath, appPid, windowId, postKey, log } = options
+  const initialOtherIds = [
+    ...new Set(
+      (options.initialOtherWindowIds ?? []).filter((id) => Number.isSafeInteger(id) && id > 0 && id !== windowId),
+    ),
+  ]
   const runHelper =
     options.run ??
     (async (file: string, args: readonly string[]) => {
@@ -1713,29 +1720,41 @@ export function createDarwinOsc5522WriteDriver(options: {
       await postKey("super+c")
     },
     async inspectDialogs() {
-      const raw = await runHelper(helperPath, ["dialogs", String(appPid), String(windowId), "--counts-only"])
+      const args = [
+        "dialogs",
+        String(appPid),
+        String(windowId),
+        "--counts-only",
+        ...(initialOtherIds.length > 0 ? ["--initial-other-windows", initialOtherIds.join(",")] : []),
+      ]
+      const raw = await runHelper(helperPath, args)
       const parsed = JSON.parse(raw) as {
         readonly frontmostOwnedApp?: boolean
         readonly focusedOwnedWindow?: boolean
         readonly ownedWindowInFront?: boolean
         readonly sheets?: number | null
         readonly otherWindowsCount?: number | null
+        readonly excludedOtherWindowsCount?: number | null
         readonly hasQuestion?: boolean | null
       }
       const nonNegativeIntOrNull = (value: unknown): number | null =>
         typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : null
+      const excludedOtherWindowsCount =
+        parsed.excludedOtherWindowsCount === undefined ? 0 : nonNegativeIntOrNull(parsed.excludedOtherWindowsCount)
       const check = {
         frontmostOwnedApp: parsed.frontmostOwnedApp === true,
         focusedOwnedWindow: parsed.focusedOwnedWindow === true,
         ownedWindowInFront: parsed.ownedWindowInFront === true,
         sheets: nonNegativeIntOrNull(parsed.sheets),
         otherWindowsCount: nonNegativeIntOrNull(parsed.otherWindowsCount),
+        excludedOtherWindowsCount,
         hasQuestion: typeof parsed.hasQuestion === "boolean" ? parsed.hasQuestion : null,
       }
       log?.(
         `osc5522-dialogs frontmostOwnedApp=${String(check.frontmostOwnedApp)} ` +
           `focusedOwnedWindow=${String(check.focusedOwnedWindow)} ownedWindowInFront=${String(check.ownedWindowInFront)} ` +
-          `sheets=${String(check.sheets)} otherWindowsCount=${String(check.otherWindowsCount)} hasQuestion=${String(check.hasQuestion)}`,
+          `sheets=${String(check.sheets)} otherWindowsCount=${String(check.otherWindowsCount)} ` +
+          `excludedOtherWindowsCount=${String(check.excludedOtherWindowsCount)} hasQuestion=${String(check.hasQuestion)}`,
       )
       return check
     },

@@ -2664,6 +2664,7 @@ export interface TermProbeSource {
       readonly ownedWindowInFront: boolean
       readonly sheets: number | null
       readonly otherWindowsCount: number | null
+      readonly excludedOtherWindowsCount?: number | null
       readonly hasQuestion: boolean | null
     }>
     readonly waitMs?: (ms: number) => Promise<void>

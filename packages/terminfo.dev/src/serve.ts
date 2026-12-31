@@ -1220,6 +1220,8 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
     const sentinelFallbackRows = new Set<string>()
     /** The window the Darwin capture install selected; keys-only viewport input targets exactly it (34313). */
     let darwinCaptureWindowId: number | undefined
+    /** Other window IDs the app already owned when the run took over its own window, recorded once before any test (#34529 Piece 57). */
+    let darwinInitialOtherWindowIds: readonly number[] = []
     let darwinInputHelperPath: string | undefined
     let darwinCaptureResize: Awaited<ReturnType<typeof createDarwinCapture>>["ownResize"] | undefined
     /** The subject owner's viewport route, never the public input fixture: only the history rows read it (34313). */
@@ -2285,6 +2287,9 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
       // #30723 rev 2 (@cto 914b7e68): keys-only input also targets the window the capture install selected, so the
       // id is kept for a hosted run with no viewport route; the pixel route still declares it only when qualified.
       darwinCaptureWindowId = darwinCapture.installCensus.window.id
+      darwinInitialOtherWindowIds = darwinCapture.installCensus.ownedWindows
+        .map((w) => w.window.id)
+        .filter((id) => Number.isSafeInteger(id) && id > 0 && id !== darwinCaptureWindowId)
       darwinCaptureResize = darwinCapture.ownResize
       if (nativeAppRead) nativeAppCapture = async (checkpoint) => (await darwinCapture.captureRaw(checkpoint)).result
       installPixelCapture(
@@ -3080,6 +3085,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                       helperPath: darwinInputHelperPath,
                       appPid: ownedTerminal.appPid,
                       windowId: darwinCaptureWindowId,
+                      initialOtherWindowIds: darwinInitialOtherWindowIds,
                       postKey: async (keysym) => {
                         await input!.injectKey(keysym)
                       },

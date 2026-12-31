@@ -15,6 +15,8 @@
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { afterEach, describe, expect, it, vi } from "vitest"
+import type { ProbeAssertion } from "@terminfo/probe-defs"
+import { parseObservation, validateCurrentAssertions } from "../../run-parser/src/observations.ts"
 import { createDarwinOsc5522WriteDriver } from "./darwin-input.ts"
 import * as terminalOwnership from "./owned-terminal.ts"
 import { runProbeBatch } from "./probes/unified.ts"
@@ -348,5 +350,277 @@ describe("Hosted macOS OSC 5522 write probe for Terminal.app and iTerm2 (Piece 4
     )
     // Safeguard 7: CSI c unanswered -> open
     expect((await runMacOsc5522({ dropDa1: true })).row?.status).toBe("probe-todo")
+  })
+
+  it("PIECE 57: excludes pre-existing AXStandardWindow start window with 0 sheets when owned window is focused/in-front, keeps sheet/new-window/unreadable-subrole Open, records only excluded count (never title), and passes Yes/No through parseObservation", async () => {
+    // 1) Verify Swift helper checks all four Piece 57 conditions and never returns titles in countsOnly.
+    const swiftPath = join(import.meta.dirname, "../../../native/darwin-input/main.swift")
+    const swift = readFileSync(swiftPath, "utf8")
+    const start = swift.indexOf("func inspectAppDialogs(")
+    const end = swift.indexOf("func postDrag(", start)
+    const body = swift.slice(start, end)
+    expect(body).toContain("initialOtherWindowIds.contains(matchId)")
+    expect(body).toContain('axString(win, kAXSubroleAttribute) == "AXStandardWindow"')
+    expect(body).toContain("winChildrenReadable && winSheets == 0")
+    expect(body).toContain("frontmostOwnedApp && focusedOwnedWindow && ownedWindowInFront")
+    expect(body).toContain('"excludedOtherWindowsCount": excludedIds.count')
+    expect(swift).toContain("--initial-other-windows")
+
+    // 2) Verify serve.ts stores initialOtherWindowIds once from installCensus before any test and passes it to the driver.
+    const serveSrc = readFileSync(join(import.meta.dirname, "./serve.ts"), "utf8")
+    expect(serveSrc).toContain("darwinCapture.installCensus.ownedWindows")
+    expect(serveSrc).toContain("initialOtherWindowIds: darwinInitialOtherWindowIds")
+
+    // 3) Model main.swift's exact Piece 57 exclusion logic and run through the real caller (createDarwinOsc5522WriteDriver + runProbeBatch).
+    const START_WINDOW_TITLE = "runner — -bash — 120×30"
+    type FakeOtherWindow = {
+      readonly id: number
+      readonly title: string
+      readonly subrole: string | null
+      readonly sheets: number
+      readonly childrenReadable?: boolean
+    }
+    const evalSwiftDialogs = (
+      otherWindows: readonly FakeOtherWindow[],
+      args: readonly string[],
+      focus: { frontmost: boolean; focused: boolean; inFront: boolean },
+    ) => {
+      const flagIdx = args.indexOf("--initial-other-windows")
+      const initialIds = new Set<number>(
+        flagIdx >= 0 ? args[flagIdx + 1]!.split(",").map((s) => Number(s)) : [],
+      )
+      const ownedReady = focus.frontmost && focus.focused && focus.inFront
+      let totalSheets = 0
+      let allChildrenReadable = true
+      const excludedIds = new Set<number>()
+      const collectedTexts: string[] = []
+      for (const w of otherWindows) {
+        if (w.childrenReadable === false) allChildrenReadable = false
+        totalSheets += w.sheets
+        if (w.sheets > 0) collectedTexts.push("sheet-question")
+        const excluded =
+          ownedReady &&
+          initialIds.has(w.id) &&
+          w.subrole === "AXStandardWindow" &&
+          w.childrenReadable !== false &&
+          w.sheets === 0 &&
+          !excludedIds.has(w.id)
+        if (excluded) {
+          excludedIds.add(w.id)
+        } else {
+          collectedTexts.push(w.title)
+        }
+      }
+      const sheetCount = allChildrenReadable ? totalSheets : null
+      return {
+        frontmostOwnedApp: focus.frontmost,
+        focusedOwnedWindow: focus.focused,
+        ownedWindowInFront: focus.inFront,
+        otherWindowsCount: otherWindows.length - excludedIds.size,
+        excludedOtherWindowsCount: excludedIds.size,
+        sheets: sheetCount,
+        hasQuestion: sheetCount === null && collectedTexts.length === 0 ? null : collectedTexts.length > 0,
+      }
+    }
+
+    const driveScenario = async (opts: {
+      readonly initialOtherWindowIds: readonly number[]
+      readonly otherWindows: readonly FakeOtherWindow[]
+      readonly focus?: { frontmost: boolean; focused: boolean; inFront: boolean }
+      readonly writeReply?: string
+      readonly writeUpdatesClipboard?: boolean
+    }) => {
+      vi.spyOn(terminalOwnership, "ownedTerminalVerifiedFor").mockReturnValue(true)
+      let clipboard = "INITIAL_CLIPBOARD"
+      let screenText = ""
+      const postedKeys: string[] = []
+      const logs: string[] = []
+      const helperCalls: string[][] = []
+      const origWrite = process.stdout.write
+      process.stdout.write = ((chunk: string | Uint8Array) => {
+        const text = typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8")
+        if (text.includes("terminfo-5522-ctrl-")) {
+          const m = /terminfo-5522-ctrl-[^\x1b\r\n]+/.exec(text)
+          if (m) screenText = m[0]
+        }
+        if (text.includes("\x1b[?5522$p")) {
+          queueMicrotask(() => process.stdin.emit("data", Buffer.from("\x1b[?1;2c")))
+        } else if (text.includes("\x1b[6n")) {
+          queueMicrotask(() => process.stdin.emit("data", Buffer.from("\x1b[1;20R")))
+        } else if (text.includes("\x1b]5522;type=write")) {
+          const wdataMatch = /\x1b\]5522;type=wdata:mime=[^;]+;([^\x1b]+)\x1b\\/.exec(text)
+          if (opts.writeUpdatesClipboard && wdataMatch) {
+            clipboard = Buffer.from(wdataMatch[1]!, "base64").toString("utf8")
+          }
+          const reply = (opts.writeReply ?? "") + "\x1b[?1;2c"
+          queueMicrotask(() => process.stdin.emit("data", Buffer.from(reply)))
+        }
+        return true
+      }) as typeof process.stdout.write
+
+      const driver = createDarwinOsc5522WriteDriver({
+        helperPath: "/fixture/darwin-input-helper",
+        appPid: 1234,
+        windowId: 5678,
+        initialOtherWindowIds: opts.initialOtherWindowIds,
+        log: (line) => logs.push(line),
+        postKey: async (keysym) => {
+          postedKeys.push(keysym)
+          if (keysym === "super+c") clipboard = `${screenText}\n`
+        },
+        run: async (_file, args) => {
+          helperCalls.push([...args])
+          return JSON.stringify(
+            evalSwiftDialogs(opts.otherWindows, args, opts.focus ?? { frontmost: true, focused: true, inFront: true }),
+          )
+        },
+      })
+
+      try {
+        const batch = await runProbeBatch({
+          ids: ["extensions.osc5522-clipboard"],
+          subject: { kind: "term", id: "terminal-app", version: "2.15", os: "macos" },
+          ownedTerminal: {
+            geometrySource: "stty size on test PTY",
+            geometryAtGrant: { status: "measured", rows: 30, cols: 100, source: "stty size on test PTY" },
+            summary: "{}",
+            readGeometry: async () => ({ status: "measured", rows: 30, cols: 100, source: "stty size on test PTY" }),
+            dispose: async () => {},
+            clipboard: {
+              profile: "default",
+              pasteboard: "darwin",
+              pasteboardApp: "terminal-app",
+              config: null,
+              permissions: "clipboard: read=allow,write=allow",
+              summary: "darwin disposable pasteboard",
+              assertOwned: async () => {},
+              dispose: async () => {},
+              withClipboardFixture: async (work: any) =>
+                work({
+                  readText: async () => clipboard,
+                  writeText: async (value: string) => {
+                    clipboard = value
+                  },
+                  launchProfile: "default",
+                }),
+            },
+          },
+          macOsc5522Write: {
+            copyFromApp: driver.copyFromApp,
+            inspectDialogs: driver.inspectDialogs,
+            waitMs: async () => {},
+          },
+        })
+        return {
+          batch,
+          row: batch.results.find((r) => r.featureId === "extensions.osc5522-clipboard")!,
+          postedKeys,
+          logs,
+          helperCalls,
+        }
+      } finally {
+        process.stdout.write = origWrite
+      }
+    }
+
+    const assertThroughRunParser = (
+      batch: Awaited<ReturnType<typeof driveScenario>>["batch"],
+      expectedOutcome: "supported" | "unsupported",
+    ) => {
+      const featureId = "extensions.osc5522-clipboard"
+      const row = batch.results.find((r) => r.featureId === featureId)!
+      expect(row.status).toBe(expectedOutcome)
+      const assertions: ProbeAssertion[] = batch.assertions.filter((a) => a.featureId === featureId)
+      expect(assertions).toHaveLength(1)
+      const parsed = parseObservation(
+        {
+          featureId,
+          outcome: expectedOutcome,
+          assertionType: row.assertionType,
+          rawReplyRef: row.rawReplyRef,
+          ...(row.note !== undefined && { note: row.note }),
+        },
+        "mac-osc5522-write.test",
+        new Set([featureId]),
+        batch.rawReplies,
+        assertions,
+        batch.screenshotRefs,
+        batch.textSnapshotRefs,
+        4,
+      )
+      expect(parsed.outcome).toBe(expectedOutcome)
+      expect(() =>
+        validateCurrentAssertions(assertions, batch.rawReplies, batch.results, "term", "mac-osc5522-write.test"),
+      ).not.toThrow()
+    }
+
+    // Case A: Pre-existing empty Terminal start window (id 33, AXStandardWindow, 0 sheets, our window focused/in front)
+    // -> excluded from otherWindowsCount & hasQuestion, excludedOtherWindowsCount=1 in record, ZERO title text, row proceeds!
+    const noRun = await driveScenario({
+      initialOtherWindowIds: [33],
+      otherWindows: [{ id: 33, title: START_WINDOW_TITLE, subrole: "AXStandardWindow", sheets: 0 }],
+    })
+    assertThroughRunParser(noRun.batch, "unsupported")
+    expect(noRun.postedKeys).toEqual(["super+a", "super+c"])
+    expect(noRun.helperCalls[0]).toEqual(["dialogs", "1234", "5678", "--counts-only", "--initial-other-windows", "33"])
+    const noCallback = JSON.parse(noRun.batch.rawReplies["extensions.osc5522-clipboard.callbackResponse"]!) as {
+      dialogBeforeKey: { excludedOtherWindowsCount: number; otherWindowsCount: number; hasQuestion: boolean }
+      dialogAfterCopy: { excludedOtherWindowsCount: number; otherWindowsCount: number; hasQuestion: boolean }
+      dialogAfter: { excludedOtherWindowsCount: number; otherWindowsCount: number; hasQuestion: boolean }
+    }
+    expect(noCallback.dialogBeforeKey.excludedOtherWindowsCount).toBe(1)
+    expect(noCallback.dialogBeforeKey.otherWindowsCount).toBe(0)
+    expect(noCallback.dialogBeforeKey.hasQuestion).toBe(false)
+    expect(noCallback.dialogAfterCopy.excludedOtherWindowsCount).toBe(1)
+    expect(noCallback.dialogAfter.excludedOtherWindowsCount).toBe(1)
+    expect(JSON.stringify(noRun.batch)).not.toContain(START_WINDOW_TITLE)
+    expect(noRun.logs.join("\n")).toContain("excludedOtherWindowsCount=1")
+    expect(noRun.logs.join("\n")).not.toContain(START_WINDOW_TITLE)
+
+    // Finished Yes with the same excluded start window also passes parseObservation + validateCurrentAssertions.
+    const yesRun = await driveScenario({
+      initialOtherWindowIds: [33],
+      otherWindows: [{ id: 33, title: START_WINDOW_TITLE, subrole: "AXStandardWindow", sheets: 0 }],
+      writeReply: "\x1b]5522;type=write:status=DONE\x1b\\",
+      writeUpdatesClipboard: true,
+    })
+    assertThroughRunParser(yesRun.batch, "supported")
+    expect(JSON.stringify(yesRun.batch)).not.toContain(START_WINDOW_TITLE)
+
+    // Case B: Same start window (id 33) WITH an AXSheet child -> NOT excluded, ZERO keys, Open!
+    const withSheet = await driveScenario({
+      initialOtherWindowIds: [33],
+      otherWindows: [{ id: 33, title: START_WINDOW_TITLE, subrole: "AXStandardWindow", sheets: 1 }],
+    })
+    expect(withSheet.row.status).toBe("probe-todo")
+    expect(withSheet.postedKeys).toEqual([])
+    expect(JSON.stringify(withSheet.batch)).not.toContain(START_WINDOW_TITLE)
+
+    // Case C: Brand-new window (id 99, NOT in initialOtherWindowIds) with the exact same title -> NOT excluded, ZERO keys, Open!
+    const newWindow = await driveScenario({
+      initialOtherWindowIds: [33],
+      otherWindows: [{ id: 99, title: START_WINDOW_TITLE, subrole: "AXStandardWindow", sheets: 0 }],
+    })
+    expect(newWindow.row.status).toBe("probe-todo")
+    expect(newWindow.postedKeys).toEqual([])
+    expect(JSON.stringify(newWindow.batch)).not.toContain(START_WINDOW_TITLE)
+
+    // Case D: Start window (id 33) with unreadable AXSubrole (null) -> NOT excluded, ZERO keys, Open!
+    const unreadableSubrole = await driveScenario({
+      initialOtherWindowIds: [33],
+      otherWindows: [{ id: 33, title: START_WINDOW_TITLE, subrole: null, sheets: 0 }],
+    })
+    expect(unreadableSubrole.row.status).toBe("probe-todo")
+    expect(unreadableSubrole.postedKeys).toEqual([])
+    expect(JSON.stringify(unreadableSubrole.batch)).not.toContain(START_WINDOW_TITLE)
+
+    // Case E: Start window (id 33) when our window loses focus/in-front (condition d fails) -> NOT excluded, ZERO keys, Open!
+    const lostFocus = await driveScenario({
+      initialOtherWindowIds: [33],
+      otherWindows: [{ id: 33, title: START_WINDOW_TITLE, subrole: "AXStandardWindow", sheets: 0 }],
+      focus: { frontmost: true, focused: false, inFront: true },
+    })
+    expect(lostFocus.row.status).toBe("probe-todo")
+    expect(lostFocus.postedKeys).toEqual([])
   })
 })

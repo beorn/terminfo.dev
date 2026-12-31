@@ -31,6 +31,8 @@ export interface MacOsc5522DialogCheck {
   readonly ownedWindowInFront: boolean
   readonly sheets: number | null
   readonly otherWindowsCount: number | null
+  /** Count of pre-existing app start windows left out under all four Piece 57 conditions (never titles). */
+  readonly excludedOtherWindowsCount?: number | null
   readonly hasQuestion: boolean | null
 }
 
@@ -102,6 +104,9 @@ export function parseOsc5522ReplyBeforeDa1(raw: string): {
 
 function normalizeDialog(check: MacOsc5522DialogCheck): MacOsc5522DialogCheck {
   return {
+    ...(check.excludedOtherWindowsCount !== undefined && {
+      excludedOtherWindowsCount: check.excludedOtherWindowsCount,
+    }),
     focusedOwnedWindow: check.focusedOwnedWindow,
     frontmostOwnedApp: check.frontmostOwnedApp,
     hasQuestion: check.hasQuestion,
