@@ -9,6 +9,7 @@
 import {
   chmodSync,
   copyFileSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -3535,3 +3536,175 @@ test("a Mac job writes only files we mean to upload into measurement-artifacts",
     "x.ttf",
   ])
 })
+
+// @failure iTerm2 debug-log pre-session deletes a pre-existing /tmp/debuglog.txt, ignores sender status/timeout,
+//   or lets the main run start with StartDebugLoggingAutomatically still set or in doubt (@dev/43 repair 1).
+// @consumer .github/workflows/macos-measurement.yml collect step -> iterm2-parser-log.ts --extract.
+test.each([
+  {
+    name: "pre-existing /tmp/debuglog.txt stops immediately without deleting it or touching defaults",
+    preExistingLog: true,
+    wantExit: 1,
+    wantLogSurvives: true,
+    wantSettingGone: true,
+    wantStderr: /already exists/u,
+  },
+  {
+    name: "non-zero sender status in .done fails and still removes setting + own log",
+    senderExit: 7,
+    wantExit: 1,
+    wantLogSurvives: false,
+    wantSettingGone: true,
+    wantStderr: /exited with status 7/u,
+  },
+  {
+    name: "sender timeout (no .done) fails and still removes setting + own log",
+    senderTimeout: true,
+    wantExit: 1,
+    wantLogSurvives: false,
+    wantSettingGone: true,
+    wantStderr: /timed out/u,
+  },
+  {
+    name: "setting still present on readback after delete fails and stops before main run",
+    stuckSetting: true,
+    wantExit: 1,
+    wantLogSurvives: false,
+    wantSettingGone: false,
+    wantStderr: /still set/u,
+  },
+  {
+    name: "ambiguous defaults readback (in doubt) fails and stops before main run",
+    ambiguousReadback: true,
+    wantExit: 1,
+    wantLogSurvives: false,
+    wantSettingGone: true,
+    wantStderr: /readback in doubt/u,
+  },
+  {
+    name: "clean pre-session extracts only fenced JSON, deletes own raw log, and clears setting",
+    wantExit: 0,
+    wantLogSurvives: false,
+    wantSettingGone: true,
+  },
+] as const)(
+  "iTerm2 debug-log workflow pre-session (@dev/43 repair 1): $name",
+  ({
+    preExistingLog = false,
+    senderExit = 0,
+    senderTimeout = false,
+    stuckSetting = false,
+    ambiguousReadback = false,
+    wantExit,
+    wantLogSurvives,
+    wantSettingGone,
+    wantStderr,
+  }) => {
+    const workflow = parse(readFileSync(join(root, ".github/workflows/macos-measurement.yml"), "utf8"))
+    const collect: string = workflow.jobs["measure-macos"].steps.find((step: { id?: string }) => step.id === "collect").run
+    const startIdx = collect.indexOf('if [ "${#ITERM2_DEBUG_LOG_CMDS[@]}" -gt 0 ]; then')
+    const endIdx = collect.indexOf('if node - "$APP_BUNDLE"', startIdx)
+    expect(startIdx).toBeGreaterThan(-1)
+    expect(endIdx).toBeGreaterThan(startIdx)
+    const preBlock = collect.slice(startIdx, endIdx)
+
+    const dir = mkdtempSync(join(tmpdir(), "terminfo-iterm2-pre-"))
+    try {
+      const fakeBin = join(dir, "bin")
+      const outDir = join(dir, "out")
+      const appBundle = join(dir, "iTerm.app")
+      const debugLog = join(dir, "debuglog.txt")
+      const stateFile = join(dir, "setting.state")
+      mkdirSync(fakeBin, { recursive: true })
+      mkdirSync(outDir, { recursive: true })
+      mkdirSync(join(appBundle, "Contents", "MacOS"), { recursive: true })
+      writeFileSync(join(appBundle, "Contents", "MacOS", "iTerm2"), "fixture-binary")
+      if (preExistingLog) writeFileSync(debugLog, "PRE_EXISTING_PRIVATE_CONTENT")
+
+      // Fake macOS tools so the REAL workflow shell block runs unmodified except binary/tmp paths and sleep 1.
+      const writeExec = (name: string, body: string) => {
+        const p = join(fakeBin, name)
+        writeFileSync(p, `#!/bin/bash\n${body}\n`, { mode: 0o755 })
+      }
+      writeExec(
+        "defaults",
+        `
+if [ "$1" = "write" ] && [ "$3" = "StartDebugLoggingAutomatically" ]; then
+  echo "1" > "${stateFile}"
+  exit 0
+fi
+if [ "$1" = "write" ]; then exit 0; fi
+if [ "$1" = "delete" ] && [ "$3" = "StartDebugLoggingAutomatically" ]; then
+  if [ "${stuckSetting ? "1" : "0"}" = "1" ]; then exit 0; fi
+  rm -f "${stateFile}"
+  exit 0
+fi
+if [ "$1" = "read" ] && [ "$3" = "StartDebugLoggingAutomatically" ]; then
+  if [ -f "${stateFile}" ]; then
+    cat "${stateFile}"
+    exit 0
+  fi
+  if [ "${ambiguousReadback ? "1" : "0"}" = "1" ]; then
+    echo "cfprefsd error" >&2
+    exit 1
+  fi
+  echo "The domain/default pair of (com.googlecode.iterm2, StartDebugLoggingAutomatically) does not exist" >&2
+  exit 1
+fi
+exit 0`,
+      )
+      writeExec("shasum", 'echo "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  $3"')
+      writeExec("pgrep", "exit 1")
+      writeExec("osascript", "exit 0")
+      writeExec(
+        "open",
+        `
+echo "iTerm2 version: 3.7.10" > "${debugLog}"
+if [ "${senderTimeout ? "1" : "0"}" = "1" ]; then
+  exit 0
+fi
+cat > "${outDir}/iterm2-debug-log-plan.json" <<'PLAN'
+{"nonce":"n1","logSwitch":"StartDebugLoggingAutomatically","known":{"body":"4;200;rgb:11/22/33","belPayload":"200;rgb:11/22/33","stPayload":"200;rgb:44/55/66","belEffect":true,"stEffect":true},"unknownSlot":{"body":"61111;u","belStart":"fs1","belEnd":"fe1","stStart":"fs2","stEnd":"fe2"},"startFence":"start-f","finalFence":"end-f","slots":[]}
+PLAN
+printf '%s\n' "${senderExit}" > "${outDir}/iterm2-debug-log-send.done"
+exit 0`,
+      )
+
+      const rewritten = preBlock
+        .replaceAll("/usr/bin/defaults", join(fakeBin, "defaults"))
+        .replaceAll("/usr/bin/open", join(fakeBin, "open"))
+        .replaceAll("/usr/bin/osascript", join(fakeBin, "osascript"))
+        .replaceAll("/usr/bin/pgrep", join(fakeBin, "pgrep"))
+        .replaceAll("shasum -a 256", `${join(fakeBin, "shasum")} -a 256`)
+        .replaceAll("/tmp/debuglog.txt", debugLog)
+        .replaceAll("sleep 1", "true")
+
+      const script = [
+        "set -euo pipefail",
+        `OUT=${JSON.stringify(outDir)}`,
+        `APP_BUNDLE=${JSON.stringify(appBundle)}`,
+        `BUN_DIR=${JSON.stringify(dirname(process.execPath))}`,
+        `NODE_DIR=${JSON.stringify(dirname(process.execPath))}`,
+        `COLLECTOR_BUN=${JSON.stringify(process.execPath)}`,
+        `GITHUB_WORKSPACE=${JSON.stringify(root)}`,
+        'TERM_FEATURES_RUN_ID="0123456789abcdef0123456789abcdef"',
+        'ITERM2_DEBUG_LOG_CMDS=("176;terminfo-test")',
+        rewritten,
+      ].join("\n")
+
+      const res = spawnSync("bash", ["-c", script], { encoding: "utf8" })
+      expect(res.status, res.stderr).toBe(wantExit)
+      if (wantStderr) expect(res.stderr).toMatch(wantStderr)
+      expect(existsSync(debugLog)).toBe(wantLogSurvives)
+      if (wantLogSurvives) {
+        expect(readFileSync(debugLog, "utf8")).toBe("PRE_EXISTING_PRIVATE_CONTENT")
+      }
+      expect(existsSync(stateFile)).toBe(!wantSettingGone)
+      if (wantExit === 0) {
+        expect(existsSync(join(outDir, "iterm2-parser-log.json"))).toBe(true)
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  },
+)

@@ -261,4 +261,20 @@ describe("iTerm2 3.7.10 debug-log unknown-OSC reader (Piece 45 points 3 & 9b)", 
     expect(existsSync(badPath)).toBe(false)
     expect(await checkStatus(noFenceLook, expected)).toBe("probe-todo")
   })
+
+  it("throws loudly and refuses to hide a failed deletion of the raw debug log (@dev/43 repair 1)", async () => {
+    const { plan, rawLog } = await runSimulatedLook()
+    const dir = makeTempDir()
+    const logPath = join(dir, "debuglog.txt")
+    writeFileSync(logPath, rawLog, "utf8")
+
+    expect(() =>
+      extractAndDeleteITerm2DebugLogFile(logPath, plan, EXE_SHA, () => {
+        const err = new Error("EACCES: permission denied, unlink") as NodeJS.ErrnoException
+        err.code = "EACCES"
+        throw err
+      }),
+    ).toThrow(/Failed to delete iTerm2 raw debug log.*EACCES/)
+    expect(existsSync(logPath)).toBe(true)
+  })
 })
