@@ -2133,29 +2133,34 @@ export type TerminalScrollbackReset = Readonly<{
 
 export type CmuxNotificationTextField = "title" | "subtitle" | "body"
 
+export type CmuxNotificationStepKey = "7999" | "99" | "99-doc-3part" | "99-doc-simple" | "777" | "9"
+
 /** Which field held this run's own text and whether the whole field equaled it (never stores raw text). */
 export interface CmuxNotificationFieldMatch {
   readonly field: CmuxNotificationTextField
   readonly exact: boolean
 }
 
-/** One matched entry from cmux's `notification.list` control socket (#34529 Piece 38c). */
+/** One matched entry from cmux's `notification.list` control socket (#34529 Piece 38c/38d). */
 export interface CmuxNotificationMatch {
   readonly id: string
   readonly surfaceId: string | null
   readonly isRead: boolean
-  /** Field holding this step's text (`body` for 777; step nonce for 7999/99/9) and whether the whole field matched. */
+  /** Field holding this step's text (`body` for 777/99-doc-3part; step nonce for 7999/99/99-doc-simple/9) and whether the whole field matched. */
   readonly textMatch: CmuxNotificationFieldMatch | null
-  /** For OSC 777, field holding the title text and whether the whole field matched. */
+  /** For OSC 777 and cmux documented three-part OSC 99, field holding the title text and whether the whole field matched. */
   readonly titleMatch?: CmuxNotificationFieldMatch | null
+  /** For cmux documented three-part OSC 99, field holding the subtitle text and whether the whole field matched. */
+  readonly subtitleMatch?: CmuxNotificationFieldMatch | null
 }
 
-/** One step of the ordered cmux notification sequence (`7999 -> 99 -> 777 -> 9`). */
+/** One step of the ordered cmux notification sequence (`7999 -> 99 -> 99-doc-3part -> 99-doc-simple -> 777 -> 9`). */
 export interface CmuxNotificationStepReading {
-  readonly selector: "7999" | "99" | "777" | "9"
+  readonly selector: CmuxNotificationStepKey
   readonly sequence: string
   readonly nonce: string
   readonly titleNonce?: string
+  readonly subtitleNonce?: string
   readonly positionAnswered: boolean
   readonly beforeCount: number
   readonly afterCount: number
@@ -2193,7 +2198,7 @@ export type CmuxNotificationReading =
       readonly macOsPromptDetected: boolean
       readonly promptOwner?: string
       readonly unexpectedWindow?: CmuxUnexpectedWindow
-      readonly order: readonly ("7999" | "99" | "777" | "9")[]
+      readonly order: readonly CmuxNotificationStepKey[]
       readonly minWaitMs: number
       readonly longestArrivalMs: number
       readonly requiredWaitMs: number
@@ -2201,6 +2206,8 @@ export type CmuxNotificationReading =
       readonly steps: {
         readonly "7999": CmuxNotificationStepReading
         readonly "99": CmuxNotificationStepReading
+        readonly "99-doc-3part": CmuxNotificationStepReading
+        readonly "99-doc-simple": CmuxNotificationStepReading
         readonly "777": CmuxNotificationStepReading
         readonly "9": CmuxNotificationStepReading
       }

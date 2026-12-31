@@ -51,6 +51,7 @@ export type {
   CmuxNotificationFieldMatch,
   CmuxNotificationMatch,
   CmuxNotificationReading,
+  CmuxNotificationStepKey,
   CmuxNotificationStepReading,
   CmuxNotificationTextField,
   CmuxUnexpectedWindow,
@@ -402,6 +403,7 @@ export { MUX_TITLE_ROWS, MUX_TITLE_STEPS, muxTitleStepName, type MuxTitleStep } 
 export { OSC22_CURRENT_QUERY, OSC22_SHAPE_REPLY } from "./extensions.ts"
 export { settledTitle } from "./title-settle.ts"
 export {
+  CMUX_DOC_OSC99_ONLY_NOTE,
   CMUX_NOTIFICATION_MIN_WAIT_MS,
   CMUX_NOTIFICATION_ORDER,
   CMUX_NOTIFICATION_PROBES,

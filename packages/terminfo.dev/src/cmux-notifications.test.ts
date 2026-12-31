@@ -9,6 +9,7 @@
  * @testonly none
  */
 import { describe, expect, test } from "vitest"
+import type { CmuxNotificationStepKey } from "@terminfo/probe-defs"
 import type { CmuxConfigObservation } from "./cmux-owned-history.ts"
 import {
   detectMacOsNotificationPrompt,
@@ -46,26 +47,34 @@ interface RawEntry {
 }
 
 interface FakeCmuxOptions {
-  readonly deliver?: ReadonlySet<"7999" | "99" | "777" | "9">
-  readonly arrivalDelayMs?: Partial<Record<"7999" | "99" | "777" | "9", number>>
+  readonly deliver?: ReadonlySet<CmuxNotificationStepKey>
+  readonly arrivalDelayMs?: Partial<Record<CmuxNotificationStepKey, number>>
   readonly listShape?: "array" | "wrapped"
   readonly initialEntries?: readonly RawEntry[]
   readonly windowCheck?: (stepCalls: number) => MacOsWindowCheck
   readonly configAfter?: CmuxConfigObservation
-  readonly failConfirmOn?: "7999" | "99" | "777" | "9"
-  readonly preInjectNonceFor?: "7999" | "99" | "777" | "9"
+  readonly failConfirmOn?: CmuxNotificationStepKey
+  readonly preInjectNonceFor?: CmuxNotificationStepKey
   readonly otherNewEntryOn?: {
-    readonly selector: "7999" | "99" | "777" | "9"
+    readonly selector: CmuxNotificationStepKey
     readonly title: string
     readonly body: string
   }
-  readonly wrapDelivered?: Partial<Record<"7999" | "99" | "777" | "9", { titlePrefix?: string; bodyPrefix?: string }>>
+  readonly wrapDelivered?: Partial<
+    Record<CmuxNotificationStepKey, { titlePrefix?: string; subtitlePrefix?: string; bodyPrefix?: string }>
+  >
   readonly failDismiss?: { readonly stderr: string }
   readonly failListWithStderr?: string
+  /** Simulate cmux's real TerminalNotificationStore behavior: one entry per surface (new replaces old). */
+  readonly replacePerSurface?: boolean
+  /** Simulate cursor-position confirmation latency inside sendAndConfirm. */
+  readonly confirmDelayMs?: number
+  /** Deliver documented simple form in body instead of title. */
+  readonly docSimpleInBody?: boolean
 }
 
 function createFakeCmux(options: FakeCmuxOptions = {}) {
-  const deliver = options.deliver ?? new Set<"7999" | "99" | "777" | "9">(["777", "9"])
+  const deliver = options.deliver ?? new Set<CmuxNotificationStepKey>(["777", "9"])
   const arrivalDelayMs = options.arrivalDelayMs ?? {}
   let clockMs = 10_000
   let nextId = 1
@@ -76,14 +85,20 @@ function createFakeCmux(options: FakeCmuxOptions = {}) {
   const pending: Array<{ readonly deliverAt: number; readonly entry: RawEntry }> = []
   const cliCalls: Array<readonly string[]> = []
   const sentSequences: string[] = []
+  const sentTimesMs: number[] = []
   const dismissedIds: string[] = []
 
   const flushDelivered = () => {
-    for (let index = pending.length - 1; index >= 0; index -= 1) {
-      if (pending[index]!.deliverAt <= clockMs) {
-        stored.push(pending[index]!.entry)
-        pending.splice(index, 1)
+    // Deliver in chronological order so later deliveries replace earlier ones when replacePerSurface is set.
+    pending.sort((a, b) => a.deliverAt - b.deliverAt)
+    while (pending.length > 0 && pending[0]!.deliverAt <= clockMs) {
+      const next = pending.shift()!
+      if (options.replacePerSurface) {
+        for (let idx = stored.length - 1; idx >= 0; idx -= 1) {
+          if (stored[idx]!.surface_id === next.entry.surface_id) stored.splice(idx, 1)
+        }
       }
+      stored.push(next.entry)
     }
   }
 
@@ -91,16 +106,35 @@ function createFakeCmux(options: FakeCmuxOptions = {}) {
 
   const sendAndConfirm = async (sequence: string): Promise<boolean> => {
     sentSequences.push(sequence)
-    let selector: "7999" | "99" | "777" | "9"
+    sentTimesMs.push(clockMs)
+    if (options.confirmDelayMs) clockMs += options.confirmDelayMs
+    let selector: CmuxNotificationStepKey
     let title = ""
+    let subtitle = ""
     let body = ""
     if (sequence.startsWith("\x1b]7999;")) {
       selector = "7999"
       body = sequence.slice("\x1b]7999;".length, -1)
     } else if (sequence.startsWith("\x1b]99;")) {
-      selector = "99"
-      const semi = sequence.indexOf(";", "\x1b]99;".length)
-      title = sequence.slice(semi + 1, -2)
+      const doc3 =
+        /^\x1b\]99;i=([^:;]+);e=1;d=0;p=title:(.+?)\x1b\\\x1b\]99;i=\1;e=1;d=0;p=subtitle:(.+?)\x1b\\\x1b\]99;i=\1;e=1;d=1;p=body:(.+?)\x1b\\$/.exec(
+          sequence,
+        )
+      const docSimple = /^\x1b\]99;i=[^:;]+;e=1;d=0:(.+?)\x1b\\$/.exec(sequence)
+      if (doc3) {
+        selector = "99-doc-3part"
+        title = doc3[2]!
+        subtitle = doc3[3]!
+        body = doc3[4]!
+      } else if (docSimple) {
+        selector = "99-doc-simple"
+        if (options.docSimpleInBody) body = docSimple[1]!
+        else title = docSimple[1]!
+      } else {
+        selector = "99"
+        const semi = sequence.indexOf(";", "\x1b]99;".length)
+        title = sequence.slice(semi + 1, -2)
+      }
     } else if (sequence.startsWith("\x1b]777;notify;")) {
       selector = "777"
       const payload = sequence.slice("\x1b]777;notify;".length, -1)
@@ -141,7 +175,7 @@ function createFakeCmux(options: FakeCmuxOptions = {}) {
           surface_id: "surface-1",
           is_read: false,
           title: `${wrap?.titlePrefix ?? ""}${title}`,
-          subtitle: "",
+          subtitle: `${wrap?.subtitlePrefix ?? ""}${subtitle}`,
           body: `${wrap?.bodyPrefix ?? ""}${body}`,
           created_at: "2026-12-31T14:40:00Z",
         },
@@ -155,14 +189,23 @@ function createFakeCmux(options: FakeCmuxOptions = {}) {
     cliCalls.push([...args])
     flushDelivered()
     if (options.preInjectNonceFor && !preInjected && args[0] === "list-notifications" && sentSequences.length === 0) {
-      // Inject an entry matching the upcoming random nonce before it is sent (rand-0001 for 7999, etc.).
-      const preMap = {
+      // Inject an entry matching the upcoming random nonce before it is sent (rand-0001..rand-0012).
+      const preMap: Record<CmuxNotificationStepKey, string> = {
         "7999": "terminfo-cmux-7999-rand-0001",
         "99": "terminfo-cmux-99-rand-0003",
-        "777": "terminfo-cmux-777b-rand-0005",
-        "9": "terminfo-cmux-9-rand-0006",
+        "99-doc-3part": "terminfo-cmux-99d3b-rand-0007",
+        "99-doc-simple": "terminfo-cmux-99ds-rand-0009",
+        "777": "terminfo-cmux-777b-rand-0011",
+        "9": "terminfo-cmux-9-rand-0012",
       }
-      const titleMap = { "7999": "", "99": "", "777": "terminfo-cmux-777t-rand-0004", "9": "" }
+      const titleMap: Record<CmuxNotificationStepKey, string> = {
+        "7999": "",
+        "99": "",
+        "99-doc-3part": "terminfo-cmux-99d3t-rand-0005",
+        "99-doc-simple": "",
+        "777": "terminfo-cmux-777t-rand-0010",
+        "9": "",
+      }
       stored.push({
         id: "pre-injected",
         workspace_id: "ws-1",
@@ -224,7 +267,7 @@ function createFakeCmux(options: FakeCmuxOptions = {}) {
       pollMs: 50,
     })
 
-  return { run, cliCalls, sentSequences, dismissedIds, remainingEntries: () => [...stored] }
+  return { run, cliCalls, sentSequences, sentTimesMs, dismissedIds, remainingEntries: () => [...stored] }
 }
 
 describe("parseCmuxNotificationList & detectMacOsNotificationPrompt", () => {
@@ -334,18 +377,22 @@ describe("lookAtCmuxNotifications", () => {
     if ("unavailable" in reading) return
 
     expect(reading.channel).toBe("terminal-only")
-    expect(reading.order).toEqual(["7999", "99", "777", "9"])
+    expect(reading.order).toEqual(["7999", "99", "99-doc-3part", "99-doc-simple", "777", "9"])
     expect(reading.focused).toBe(true)
     expect(reading.macOsPromptDetected).toBe(false)
     expect(reading.configGuard).toBe("unchanged")
     expect(reading.baselineCount).toBe(1)
 
-    // Full Kitty OSC 99 (i=, d=1, p=title), never only p=?
-    expect(fake.sentSequences).toHaveLength(4)
+    // Full Kitty OSC 99 first, then cmux documented three-part and simple forms, then 777 and 9
+    expect(fake.sentSequences).toHaveLength(6)
     expect(fake.sentSequences[0]).toMatch(/^\x1b\]7999;terminfo-cmux-7999-/)
     expect(fake.sentSequences[1]).toMatch(/^\x1b\]99;i=ti99-[^:;]+:d=1:p=title;terminfo-cmux-99-.+?\x1b\\$/)
-    expect(fake.sentSequences[2]).toMatch(/^\x1b\]777;notify;terminfo-cmux-777t-.+;terminfo-cmux-777b-/)
-    expect(fake.sentSequences[3]).toMatch(/^\x1b\]9;terminfo-cmux-9-/)
+    expect(fake.sentSequences[2]).toMatch(
+      /^\x1b\]99;i=(ti99d3-[^:;]+);e=1;d=0;p=title:terminfo-cmux-99d3t-.+?\x1b\\\x1b\]99;i=\1;e=1;d=0;p=subtitle:terminfo-cmux-99d3s-.+?\x1b\\\x1b\]99;i=\1;e=1;d=1;p=body:terminfo-cmux-99d3b-.+?\x1b\\$/,
+    )
+    expect(fake.sentSequences[3]).toMatch(/^\x1b\]99;i=ti99ds-[^:;]+;e=1;d=0:terminfo-cmux-99ds-.+?\x1b\\$/)
+    expect(fake.sentSequences[4]).toMatch(/^\x1b\]777;notify;terminfo-cmux-777t-.+;terminfo-cmux-777b-/)
+    expect(fake.sentSequences[5]).toMatch(/^\x1b\]9;terminfo-cmux-9-/)
 
     // Never uses cmux socket notification creation
     expect(fake.cliCalls.some((args) => args[0] === "notify" || args[0] === "notification.create")).toBe(false)
@@ -353,6 +400,8 @@ describe("lookAtCmuxNotifications", () => {
     // Results per step: field + exactness only, no raw title/subtitle/body stored on matchedEntry
     expect(reading.steps["7999"].matchedEntry).toBeNull()
     expect(reading.steps["99"].matchedEntry).toBeNull()
+    expect(reading.steps["99-doc-3part"].matchedEntry).toBeNull()
+    expect(reading.steps["99-doc-simple"].matchedEntry).toBeNull()
     expect(reading.steps["777"].matchedEntry).toEqual({
       id: "notif-1",
       surfaceId: "surface-1",
@@ -397,6 +446,78 @@ describe("lookAtCmuxNotifications", () => {
     expect(reading.requiredWaitMs).toBe(2700)
     expect(reading.steps["7999"].totalWaitedMs).toBeGreaterThanOrEqual(2700)
     expect(reading.steps["99"].totalWaitedMs).toBeGreaterThanOrEqual(2700)
+    expect(reading.steps["99-doc-3part"].totalWaitedMs).toBeGreaterThanOrEqual(2700)
+    expect(reading.steps["99-doc-simple"].totalWaitedMs).toBeGreaterThanOrEqual(2700)
+  })
+
+  test("38d: one-entry-per-surface replacement never misses an earlier form and catches late arrivals before a later command overwrites them", async () => {
+    // 1) All four (99-doc-3part, 99-doc-simple, 777, 9) arrive and each replaces the previous entry on surface-1
+    const allReplaced = createFakeCmux({
+      deliver: new Set(["99-doc-3part", "99-doc-simple", "777", "9"]),
+      arrivalDelayMs: { "99-doc-3part": 80, "99-doc-simple": 70, "777": 60, "9": 50 },
+      replacePerSurface: true,
+    })
+    const r1 = await allReplaced.run()
+    expect("unavailable" in r1).toBe(false)
+    if ("unavailable" in r1) return
+    expect(r1.steps["99"].matchedEntry).toBeNull()
+    expect(r1.steps["99-doc-3part"].matchedEntry).toMatchObject({
+      titleMatch: { field: "title", exact: true },
+      subtitleMatch: { field: "subtitle", exact: true },
+      textMatch: { field: "body", exact: true },
+    })
+    expect(r1.steps["99-doc-simple"].matchedEntry).toMatchObject({
+      textMatch: { field: "title", exact: true },
+    })
+    expect(r1.steps["777"].matchedEntry).toMatchObject({
+      titleMatch: { field: "title", exact: true },
+      textMatch: { field: "body", exact: true },
+    })
+    expect(r1.steps["9"].matchedEntry).toMatchObject({
+      textMatch: { field: "body", exact: true },
+    })
+    // Only the final surviving entry (notif-4, from OSC 9) needed dismissing; cleanup had zero errors
+    expect(r1.dismissedIds).toEqual(["notif-4"])
+    expect(r1.cleanupErrors).toEqual([])
+    expect(allReplaced.remainingEntries()).toEqual([])
+
+    // 2) Late arrival of 99-doc-3part (2200ms, during 99-doc-simple's poll) replaced 200ms later by 99-doc-simple (400ms)
+    //    on the same surface BEFORE 777's `before` read runs -> mid-poll late-match capture catches it before replacement.
+    const lateBeforeReplace = createFakeCmux({
+      deliver: new Set(["99-doc-3part", "99-doc-simple", "777", "9"]),
+      arrivalDelayMs: { "99-doc-3part": 2200, "99-doc-simple": 400, "777": 60, "9": 50 },
+      replacePerSurface: true,
+    })
+    const r2 = await lateBeforeReplace.run()
+    expect("unavailable" in r2).toBe(false)
+    if ("unavailable" in r2) return
+    expect(r2.steps["99-doc-3part"].matchedEntry).toMatchObject({
+      titleMatch: { field: "title", exact: true },
+      subtitleMatch: { field: "subtitle", exact: true },
+      textMatch: { field: "body", exact: true },
+    })
+    expect(r2.steps["99-doc-3part"].arrivalMs).toBeGreaterThanOrEqual(2200)
+    expect(r2.steps["99-doc-simple"].matchedEntry).toMatchObject({
+      textMatch: { field: "title", exact: true },
+    })
+  })
+
+  test("38d: wait before the next command starts after cursor-position confirmation so confirm latency never shortens the wait", async () => {
+    const fake = createFakeCmux({
+      deliver: new Set(["777", "9"]),
+      confirmDelayMs: 300,
+    })
+    const reading = await fake.run()
+    expect("unavailable" in reading).toBe(false)
+    if ("unavailable" in reading) return
+    expect(reading.steps["7999"].waitedMs).toBeGreaterThanOrEqual(2000)
+    expect(reading.steps["99"].waitedMs).toBeGreaterThanOrEqual(2000)
+    expect(reading.steps["99-doc-3part"].waitedMs).toBeGreaterThanOrEqual(2000)
+    expect(reading.steps["99-doc-simple"].waitedMs).toBeGreaterThanOrEqual(2000)
+    // Each silent step (0..3) took 300ms confirmDelay + full 2000ms post-confirm wait = >=2300ms before next send.
+    for (let i = 0; i < 4; i += 1) {
+      expect(fake.sentTimesMs[i + 1]! - fake.sentTimesMs[i]!).toBeGreaterThanOrEqual(2300)
+    }
   })
 
   test("stops immediately without sending further commands when macOS raises UserNotificationCenter", async () => {
@@ -663,7 +784,7 @@ describe("lookAtCmuxNotifications", () => {
       deliver: new Set(["777"]),
       failDismiss: { stderr: "dismiss-stderr-secret-999" },
       windowCheck: (count) => {
-        if (count >= 90) seen777 = true
+        if (count >= 182) seen777 = true
         return seen777
           ? {
               frontmostPid: 4242,
