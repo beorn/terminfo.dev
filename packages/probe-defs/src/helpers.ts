@@ -16,6 +16,7 @@ import type {
 import type {
   AssertionType,
   CaptureLocated,
+  CaptureRequest,
   ObservationFrame,
   ObservationOutcome,
   ProbeDefinition,
