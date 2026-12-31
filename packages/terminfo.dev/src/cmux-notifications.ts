@@ -10,9 +10,11 @@ import { spawnSync } from "node:child_process"
 import {
   CMUX_NOTIFICATION_MIN_WAIT_MS,
   CMUX_NOTIFICATION_ORDER,
+  type CmuxNotificationFieldMatch,
   type CmuxNotificationMatch,
   type CmuxNotificationReading,
   type CmuxNotificationStepReading,
+  type CmuxNotificationTextField,
   type CmuxUnexpectedWindow,
 } from "@terminfo/probe-defs"
 import { cmuxConfigGuard, type CmuxConfigObservation } from "./cmux-owned-history.ts"
@@ -67,8 +69,8 @@ export function parseCmuxNotificationList(stdout: string): CmuxNotificationEntry
   let parsed: unknown
   try {
     parsed = JSON.parse(trimmed)
-  } catch (cause) {
-    throw new Error(`cmux list-notifications --json returned non-JSON output: ${trimmed.slice(0, 200)}`, { cause })
+  } catch {
+    throw new Error(`cmux list-notifications --json returned non-JSON output (length ${trimmed.length})`)
   }
   const items = Array.isArray(parsed)
     ? parsed
@@ -83,7 +85,7 @@ export function parseCmuxNotificationList(stdout: string): CmuxNotificationEntry
       throw new Error(`cmux list-notifications entry ${index} lacks a non-empty string id`)
     }
     if (typeof item.title !== "string" || typeof item.subtitle !== "string" || typeof item.body !== "string") {
-      throw new Error(`cmux list-notifications entry ${item.id} lacks string title/subtitle/body`)
+      throw new Error(`cmux list-notifications entry ${index} lacks string title/subtitle/body`)
     }
     return {
       id: item.id,
@@ -202,14 +204,49 @@ export function readMacOsNotificationWindowState(): MacOsWindowCheck {
   }
 }
 
-function toMatch(entry: CmuxNotificationEntry): CmuxNotificationMatch {
+const NOTIFICATION_FIELDS: readonly CmuxNotificationTextField[] = ["title", "subtitle", "body"]
+
+function locateFieldMatch(
+  entry: CmuxNotificationEntry,
+  needle: string,
+  preferred?: CmuxNotificationTextField,
+): CmuxNotificationFieldMatch | null {
+  if (needle.length === 0) return null
+  const order: CmuxNotificationTextField[] = preferred
+    ? [preferred, ...NOTIFICATION_FIELDS.filter((field) => field !== preferred)]
+    : [...NOTIFICATION_FIELDS]
+  for (const field of order) {
+    if (entry[field] === needle) return { field, exact: true }
+  }
+  for (const field of order) {
+    if (entry[field].includes(needle)) return { field, exact: false }
+  }
+  return null
+}
+
+function toMatch(
+  entry: CmuxNotificationEntry,
+  selector: "7999" | "99" | "777" | "9",
+  nonce: string,
+  titleNonce?: string,
+): CmuxNotificationMatch {
+  if (selector === "777") {
+    const titleNeedle = titleNonce ?? nonce
+    return {
+      id: entry.id,
+      surfaceId: entry.surfaceId,
+      isRead: entry.isRead,
+      textMatch: locateFieldMatch(entry, nonce, "body"),
+      titleMatch: locateFieldMatch(entry, titleNeedle, "title"),
+    }
+  }
+  const preferred: CmuxNotificationTextField | undefined =
+    selector === "9" ? "body" : selector === "99" ? "title" : undefined
   return {
     id: entry.id,
-    title: entry.title,
-    subtitle: entry.subtitle,
-    body: entry.body,
     surfaceId: entry.surfaceId,
     isRead: entry.isRead,
+    textMatch: locateFieldMatch(entry, nonce, preferred),
   }
 }
 
@@ -220,14 +257,27 @@ function findMatchingEntry(
   titleNonce?: string,
   excludeIds?: ReadonlySet<string>,
 ): CmuxNotificationEntry | undefined {
-  return entries.find((entry) => {
-    if (excludeIds?.has(entry.id)) return false
-    if (selector === "777") {
-      const titleNeedle = titleNonce ?? nonce
-      return entry.title.includes(titleNeedle) && entry.body.includes(nonce)
-    }
-    return entry.title.includes(nonce) || entry.subtitle.includes(nonce) || entry.body.includes(nonce)
-  })
+  const candidates = entries.filter((entry) => !excludeIds?.has(entry.id))
+  if (selector === "777") {
+    const titleNeedle = titleNonce ?? nonce
+    return (
+      candidates.find((entry) => entry.title === titleNeedle && entry.body === nonce) ??
+      candidates.find(
+        (entry) =>
+          locateFieldMatch(entry, titleNeedle, "title") !== null && locateFieldMatch(entry, nonce, "body") !== null,
+      ) ??
+      candidates.find(
+        (entry) =>
+          locateFieldMatch(entry, titleNeedle, "title") !== null || locateFieldMatch(entry, nonce, "body") !== null,
+      )
+    )
+  }
+  const preferred: CmuxNotificationTextField | undefined =
+    selector === "9" ? "body" : selector === "99" ? "title" : undefined
+  return (
+    (preferred ? candidates.find((entry) => entry[preferred] === nonce) : undefined) ??
+    candidates.find((entry) => locateFieldMatch(entry, nonce, preferred) !== null)
+  )
 }
 
 function entryCarriesAnyNonce(entry: CmuxNotificationEntry, nonces: readonly string[]): boolean {
@@ -283,9 +333,9 @@ export async function lookAtCmuxNotifications(
         ? spawnSync(options.executable, args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 10_000 })
         : options.spawn(args)
     if (result.error || result.signal != null || result.status !== 0) {
-      throw new Error(
-        `cmux ${args[0] ?? "cli"} failed (${result.error?.message ?? result.signal ?? `exit ${String(result.status)}`}): ${textOf(result.stderr).trim()}`,
-      )
+      const reason = result.error?.message ?? result.signal ?? `exit ${String(result.status)}`
+      const stderrLength = textOf(result.stderr).trim().length
+      throw new Error(`cmux ${args[0] ?? "cli"} failed (${reason}; stderr length ${stderrLength})`)
     }
     return textOf(result.stdout)
   }
@@ -347,56 +397,74 @@ export async function lookAtCmuxNotifications(
   const nonce777Title = `terminfo-cmux-777t-${randomId()}`
   const nonce777Body = `terminfo-cmux-777b-${randomId()}`
   const nonce9 = `terminfo-cmux-9-${randomId()}`
-  const ownNonces = [nonce7999, nonce99, nonce777Title, nonce777Body, nonce9]
 
   const plan: ReadonlyArray<{
     readonly selector: "7999" | "99" | "777" | "9"
     readonly sequence: string
     readonly nonce: string
     readonly titleNonce?: string
+    readonly nonces: readonly string[]
   }> = [
-    { selector: "7999", sequence: `\x1b]7999;${nonce7999}\x07`, nonce: nonce7999 },
+    { selector: "7999", sequence: `\x1b]7999;${nonce7999}\x07`, nonce: nonce7999, nonces: [nonce7999] },
     // Full Kitty OSC 99 notification per Kitty docs (i=, d=1, p=title), not only p=?.
-    { selector: "99", sequence: `\x1b]99;i=${id99}:d=1:p=title;${nonce99}\x1b\\`, nonce: nonce99 },
+    {
+      selector: "99",
+      sequence: `\x1b]99;i=${id99}:d=1:p=title;${nonce99}\x1b\\`,
+      nonce: nonce99,
+      nonces: [nonce99],
+    },
     {
       selector: "777",
       sequence: `\x1b]777;notify;${nonce777Title};${nonce777Body}\x07`,
       nonce: nonce777Body,
       titleNonce: nonce777Title,
+      nonces: [nonce777Title, nonce777Body],
     },
-    { selector: "9", sequence: `\x1b]9;${nonce9}\x07`, nonce: nonce9 },
+    { selector: "9", sequence: `\x1b]9;${nonce9}\x07`, nonce: nonce9, nonces: [nonce9] },
   ]
 
-  const baseline = listNotifications()
+  let baselineCount = 0
   let longestArrivalMs = 0
   let focused = true
   let macOsPromptDetected = false
   let promptOwner: string | undefined
   let unexpectedWindow: CmuxUnexpectedWindow | undefined
   const executedOrder: Array<"7999" | "99" | "777" | "9"> = []
+  const sentSteps: Array<{
+    readonly selector: "7999" | "99" | "777" | "9"
+    readonly nonces: readonly string[]
+    readonly beforeIds: ReadonlySet<string>
+  }> = []
   const sentAtBySelector = new Map<"7999" | "99" | "777" | "9", number>()
   const beforeIdsBySelector = new Map<"7999" | "99" | "777" | "9", ReadonlySet<string>>()
-  const otherNewBySelector = new Map<"7999" | "99" | "777" | "9", Map<string, string>>()
+  const otherNewBySelector = new Map<"7999" | "99" | "777" | "9", Set<string>>()
   const stepMap: Partial<Record<"7999" | "99" | "777" | "9", CmuxNotificationStepReading>> = {}
   const dismissedIds: string[] = []
   const cleanupErrors: string[] = []
-  const seenBeforeCatchUp = new Set<string>(baseline.map((entry) => entry.id))
+  const seenBeforeCatchUp = new Set<string>()
   let preExistingNonceError: string | undefined
+  let runtimeError: string | undefined
+
+  const isCreatedBySentStep = (entry: CmuxNotificationEntry): boolean =>
+    sentSteps.some((step) => !step.beforeIds.has(entry.id) && entryCarriesAnyNonce(entry, step.nonces))
 
   const recordOtherNew = (
     entries: readonly CmuxNotificationEntry[],
     beforeIds: ReadonlySet<string>,
-    bucket: Map<string, string>,
+    bucket: Set<string>,
   ) => {
     for (const entry of entries) {
       seenBeforeCatchUp.add(entry.id)
       if (beforeIds.has(entry.id)) continue
-      if (entryCarriesAnyNonce(entry, ownNonces)) continue
-      if (!bucket.has(entry.id)) bucket.set(entry.id, entry.title)
+      if (isCreatedBySentStep(entry)) continue
+      bucket.add(entry.id)
     }
   }
 
   try {
+    const baseline = listNotifications()
+    baselineCount = baseline.length
+    for (const entry of baseline) seenBeforeCatchUp.add(entry.id)
     for (const item of plan) {
       const pre = checkFocusAndPrompt(baselineWindowKeys)
       if (!pre.ok) {
@@ -409,17 +477,18 @@ export async function lookAtCmuxNotifications(
 
       const before = listNotifications()
       for (const entry of before) seenBeforeCatchUp.add(entry.id)
-      if (findMatchingEntry(before, item.selector, item.nonce, item.titleNonce) !== undefined) {
+      if (before.some((entry) => entryCarriesAnyNonce(entry, item.nonces))) {
         preExistingNonceError = `OSC ${item.selector} nonce was already present in notification.list before sending`
         break
       }
       const beforeIds = new Set(before.map((entry) => entry.id))
       beforeIdsBySelector.set(item.selector, beforeIds)
-      const stepOtherNew = new Map<string, string>()
+      const stepOtherNew = new Set<string>()
       otherNewBySelector.set(item.selector, stepOtherNew)
       executedOrder.push(item.selector)
       const sentAt = now()
       sentAtBySelector.set(item.selector, sentAt)
+      sentSteps.push({ selector: item.selector, nonces: item.nonces, beforeIds })
       const positionAnswered = await options.sendAndConfirm(item.sequence)
       if (!positionAnswered) {
         stepMap[item.selector] = {
@@ -434,7 +503,7 @@ export async function lookAtCmuxNotifications(
           arrivalMs: null,
           waitedMs: Math.max(0, now() - sentAt),
           totalWaitedMs: Math.max(0, now() - sentAt),
-          otherNewEntries: { count: 0, titles: [] },
+          otherNewEntries: 0,
         }
         break
       }
@@ -483,11 +552,11 @@ export async function lookAtCmuxNotifications(
         positionAnswered: true,
         beforeCount: before.length,
         afterCount: after.length,
-        matchedEntry: matched ? toMatch(matched) : null,
+        matchedEntry: matched ? toMatch(matched, item.selector, item.nonce, item.titleNonce) : null,
         arrivalMs,
         waitedMs,
         totalWaitedMs: waitedMs,
-        otherNewEntries: { count: stepOtherNew.size, titles: [...stepOtherNew.values()] },
+        otherNewEntries: stepOtherNew.size,
       }
       if (!focused || macOsPromptDetected || unexpectedWindow !== undefined) break
     }
@@ -527,7 +596,7 @@ export async function lookAtCmuxNotifications(
         const finalList = listNotifications()
         const finalAt = now()
         const lateOtherNew = finalList.filter(
-          (entry) => !seenBeforeCatchUp.has(entry.id) && !entryCarriesAnyNonce(entry, ownNonces),
+          (entry) => !seenBeforeCatchUp.has(entry.id) && !isCreatedBySentStep(entry),
         )
         for (const key of CMUX_NOTIFICATION_ORDER) {
           const step = stepMap[key]
@@ -538,69 +607,91 @@ export async function lookAtCmuxNotifications(
             step.matchedEntry === null
               ? findMatchingEntry(finalList, key, step.nonce, step.titleNonce, beforeIdsBySelector.get(key))
               : undefined
-          const stepOther = otherNewBySelector.get(key) ?? new Map<string, string>()
+          const stepOther = otherNewBySelector.get(key) ?? new Set<string>()
           if (step.matchedEntry === null && !lateMatch) {
             for (const entry of lateOtherNew) {
-              if (!stepOther.has(entry.id)) stepOther.set(entry.id, entry.title)
+              stepOther.add(entry.id)
             }
           }
           stepMap[key] = {
             ...step,
             afterCount: finalList.length,
             totalWaitedMs,
-            otherNewEntries: { count: stepOther.size, titles: [...stepOther.values()] },
+            otherNewEntries: stepOther.size,
             ...(lateMatch && {
-              matchedEntry: toMatch(lateMatch),
+              matchedEntry: toMatch(lateMatch, key, step.nonce, step.titleNonce),
               arrivalMs: Math.max(0, finalAt - sentAt),
             }),
           }
         }
       }
     }
+  } catch (error) {
+    runtimeError = error instanceof Error ? error.message : String(error)
   } finally {
-    // Clear ONLY entries carrying this run's own nonces; never touch pre-existing notifications.
-    try {
-      const current = listNotifications()
-      for (const entry of current) {
-        if (!entryCarriesAnyNonce(entry, ownNonces)) continue
-        try {
-          dismissNotification(entry.id)
-          dismissedIds.push(entry.id)
-        } catch (error) {
-          cleanupErrors.push(`dismiss ${entry.id}: ${error instanceof Error ? error.message : String(error)}`)
+    // Clear ONLY entries carrying the text of a step that was really sent AND whose id was not in the list before that step.
+    if (sentSteps.length > 0) {
+      try {
+        const current = listNotifications()
+        for (const entry of current) {
+          if (!isCreatedBySentStep(entry)) continue
+          try {
+            dismissNotification(entry.id)
+            dismissedIds.push(entry.id)
+          } catch (error) {
+            cleanupErrors.push(`dismiss ${entry.id}: ${error instanceof Error ? error.message : String(error)}`)
+          }
         }
+      } catch (error) {
+        cleanupErrors.push(`list cleanup: ${error instanceof Error ? error.message : String(error)}`)
       }
-    } catch (error) {
-      cleanupErrors.push(`list cleanup: ${error instanceof Error ? error.message : String(error)}`)
+    }
+  }
+
+  const cleanupSuffix = cleanupErrors.length > 0 ? `; cleanup errors: ${cleanupErrors.join("; ")}` : ""
+  const withCleanup = { dismissedIds, cleanupErrors }
+
+  if (runtimeError !== undefined) {
+    return {
+      unavailable: `${runtimeError}${cleanupSuffix}`,
+      macOsPromptDetected,
+      focused,
+      ...(unexpectedWindow !== undefined && { unexpectedWindow }),
+      ...withCleanup,
     }
   }
 
   const afterGuard = cmuxConfigGuard({ atLaunch: options.configAtLaunch, afterRun: options.observeConfig() })
   if (preExistingNonceError !== undefined) {
     return {
-      unavailable: preExistingNonceError,
+      unavailable: `${preExistingNonceError}${cleanupSuffix}`,
       macOsPromptDetected,
       focused,
+      ...withCleanup,
     }
   }
   const missingStep = CMUX_NOTIFICATION_ORDER.find((key) => stepMap[key] === undefined)
   if (unexpectedWindow !== undefined) {
     return {
-      unavailable: `new non-cmux window appeared (${unexpectedWindow.owner}, ${unexpectedWindow.width}x${unexpectedWindow.height}, #${unexpectedWindow.windowNumber}); stopped without pressing anything`,
+      unavailable: `new non-cmux window appeared (${unexpectedWindow.owner}, ${unexpectedWindow.width}x${unexpectedWindow.height}, #${unexpectedWindow.windowNumber}); stopped without pressing anything${cleanupSuffix}`,
       macOsPromptDetected,
       focused,
       unexpectedWindow,
+      ...withCleanup,
     }
   }
   if (missingStep !== undefined) {
     return {
-      unavailable: macOsPromptDetected
-        ? `macOS raised a notification prompt (${promptOwner ?? "UserNotificationCenter"}) before OSC ${missingStep}; stopped without pressing anything`
-        : !focused
-          ? `cmux lost focus before OSC ${missingStep}`
-          : `notification check stopped before OSC ${missingStep}`,
+      unavailable: `${
+        macOsPromptDetected
+          ? `macOS raised a notification prompt (${promptOwner ?? "UserNotificationCenter"}) before OSC ${missingStep}; stopped without pressing anything`
+          : !focused
+            ? `cmux lost focus before OSC ${missingStep}`
+            : `notification check stopped before OSC ${missingStep}`
+      }${cleanupSuffix}`,
       macOsPromptDetected,
       focused,
+      ...withCleanup,
     }
   }
 
@@ -617,7 +708,7 @@ export async function lookAtCmuxNotifications(
     minWaitMs,
     longestArrivalMs,
     requiredWaitMs,
-    baselineCount: baseline.length,
+    baselineCount,
     steps: {
       "7999": stepMap["7999"]!,
       "99": stepMap["99"]!,

@@ -2129,14 +2129,23 @@ export type TerminalScrollbackReset = Readonly<{
   capacity: number
 }>
 
-/** One matched entry from cmux's `notification.list` control socket (#34529 Piece 38). */
+export type CmuxNotificationTextField = "title" | "subtitle" | "body"
+
+/** Which field held this run's own text and whether the whole field equaled it (never stores raw text). */
+export interface CmuxNotificationFieldMatch {
+  readonly field: CmuxNotificationTextField
+  readonly exact: boolean
+}
+
+/** One matched entry from cmux's `notification.list` control socket (#34529 Piece 38c). */
 export interface CmuxNotificationMatch {
   readonly id: string
-  readonly title: string
-  readonly subtitle: string
-  readonly body: string
   readonly surfaceId: string | null
   readonly isRead: boolean
+  /** Field holding this step's text (`body` for 777; step nonce for 7999/99/9) and whether the whole field matched. */
+  readonly textMatch: CmuxNotificationFieldMatch | null
+  /** For OSC 777, field holding the title text and whether the whole field matched. */
+  readonly titleMatch?: CmuxNotificationFieldMatch | null
 }
 
 /** One step of the ordered cmux notification sequence (`7999 -> 99 -> 777 -> 9`). */
@@ -2152,11 +2161,8 @@ export interface CmuxNotificationStepReading {
   readonly arrivalMs: number | null
   readonly waitedMs: number
   readonly totalWaitedMs: number
-  /** New notification entries appearing during this step that carried none of this run's nonces. */
-  readonly otherNewEntries: {
-    readonly count: number
-    readonly titles: readonly string[]
-  }
+  /** Count of new notification entries appearing during this step that carried none of this run's sent nonces. */
+  readonly otherNewEntries: number
 }
 
 export interface CmuxUnexpectedWindow {
@@ -2174,6 +2180,8 @@ export type CmuxNotificationReading =
       readonly macOsPromptDetected?: boolean
       readonly focused?: boolean
       readonly unexpectedWindow?: CmuxUnexpectedWindow
+      readonly dismissedIds?: readonly string[]
+      readonly cleanupErrors?: readonly string[]
     }
   | {
       readonly channel: "terminal-only"

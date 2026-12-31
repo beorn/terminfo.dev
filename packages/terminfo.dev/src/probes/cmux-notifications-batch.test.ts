@@ -1,7 +1,8 @@
 /**
  * @failure Through the real app batch caller (`runProbeBatch`), cmux's `notification.list` reading either fails to
  *   store Supported/Unsupported verdicts and assertions in `batch.results`, `batch.observations`, and
- *   `batch.assertions`, OR turns a broken safeguard into a Yes/No instead of keeping the row Open (#34529 Piece 38).
+ *   `batch.assertions`, OR turns a broken safeguard (including partial text matches, foreign entry leakage, or
+ *   otherNewEntries) into a Yes/No instead of keeping the row Open (#34529 Piece 38/38b/38c).
  * @level l1
  * @consumer The real app batch collector (`runProbeBatch`) storing results, observations, assertions, and rawReplies.
  * @testonly none
@@ -67,7 +68,7 @@ function validReading(
         arrivalMs: null,
         waitedMs: 2000,
         totalWaitedMs: 4170,
-        otherNewEntries: { count: 0, titles: [] },
+        otherNewEntries: 0,
       },
       "99": {
         selector: "99",
@@ -80,7 +81,7 @@ function validReading(
         arrivalMs: null,
         waitedMs: 2000,
         totalWaitedMs: 2170,
-        otherNewEntries: { count: 0, titles: [] },
+        otherNewEntries: 0,
       },
       "777": {
         selector: "777",
@@ -92,16 +93,15 @@ function validReading(
         afterCount: 1,
         matchedEntry: {
           id: "id-777",
-          title: "title-777",
-          subtitle: "",
-          body: "body-777",
           surfaceId: "surface-1",
           isRead: false,
+          titleMatch: { field: "title", exact: true },
+          textMatch: { field: "body", exact: true },
         },
         arrivalMs: 120,
         waitedMs: 120,
         totalWaitedMs: 170,
-        otherNewEntries: { count: 0, titles: [] },
+        otherNewEntries: 0,
       },
       "9": {
         selector: "9",
@@ -112,16 +112,14 @@ function validReading(
         afterCount: 2,
         matchedEntry: {
           id: "id-9",
-          title: "",
-          subtitle: "",
-          body: "nonce-9",
           surfaceId: "surface-1",
           isRead: false,
+          textMatch: { field: "body", exact: true },
         },
         arrivalMs: 50,
         waitedMs: 50,
         totalWaitedMs: 50,
-        otherNewEntries: { count: 0, titles: [] },
+        otherNewEntries: 0,
       },
     },
     dismissedIds: ["id-777", "id-9"],
@@ -163,7 +161,7 @@ function expectOpenInBatch(batch: Awaited<ReturnType<typeof runProbeBatch>>, id:
 }
 
 describe("Piece 38 cmux notifications through runProbeBatch (stored record + safeguard matrix)", () => {
-  test("end-to-end lookAtCmuxNotifications -> runProbeBatch stores 9=Yes, 777=Yes, 99=No in results, observations, assertions, and rawReplies", async () => {
+  test("end-to-end lookAtCmuxNotifications -> runProbeBatch stores 9=Yes, 777=Yes, 99=No in results, observations, assertions, and rawReplies without foreign data", async () => {
     const cfg: CmuxConfigObservation = { read: "present", sha256: "c".repeat(64) }
     let clockMs = 1_000
     let uuid = 1
@@ -177,7 +175,18 @@ describe("Piece 38 cmux notifications through runProbeBatch (stored record + saf
       subtitle: string
       body: string
       created_at: string
-    }> = []
+    }> = [
+      {
+        id: "foreign-pre-0",
+        workspace_id: "ws-0",
+        surface_id: "surface-0",
+        is_read: false,
+        title: "foreign-batch-title-0",
+        subtitle: "foreign-batch-sub-0",
+        body: "foreign-batch-body-0",
+        created_at: "2026-12-31T14:00:00Z",
+      },
+    ]
 
     const reading = await lookAtCmuxNotifications({
       executable: "/Applications/cmux.app/Contents/Resources/bin/cmux",
@@ -271,10 +280,16 @@ describe("Piece 38 cmux notifications through runProbeBatch (stored record + saf
       expect(assertions[0]?.rawReplyRef).toBeDefined()
       expect(batch.rawReplies[assertions[0]!.rawReplyRef!]).toBeDefined()
     }
-    expect(list).toHaveLength(0)
+    // Foreign notification stayed untouched and zero bytes of it appear in the batch record
+    expect(list.map((entry) => entry.id)).toEqual(["foreign-pre-0"])
+    const batchJson = JSON.stringify(batch)
+    expect(batchJson).not.toContain("foreign-batch-title-0")
+    expect(batchJson).not.toContain("foreign-batch-sub-0")
+    expect(batchJson).not.toContain("foreign-batch-body-0")
+    expect(batchJson).not.toContain("foreign-pre-0")
   })
 
-  test("records OSC 99 as Supported when full Kitty OSC 99 arrives in notification.list", async () => {
+  test("records OSC 99 as Supported when full Kitty OSC 99 arrives with exact whole-field title match", async () => {
     const base = validReading()
     const reading: CmuxNotificationReading = {
       ...base,
@@ -284,11 +299,9 @@ describe("Piece 38 cmux notifications through runProbeBatch (stored record + saf
           ...base.steps["99"],
           matchedEntry: {
             id: "id-99",
-            title: "nonce-99",
-            subtitle: "",
-            body: "",
             surfaceId: "surface-1",
             isRead: false,
+            textMatch: { field: "title", exact: true },
           },
           arrivalMs: 80,
         },
@@ -312,11 +325,9 @@ describe("Piece 38 cmux notifications through runProbeBatch (stored record + saf
           ...base.steps["7999"],
           matchedEntry: {
             id: "id-7999",
-            title: "",
-            subtitle: "",
-            body: "nonce-7999",
             surfaceId: "surface-1",
             isRead: false,
+            textMatch: { field: "body", exact: false },
           },
           arrivalMs: 40,
         },
@@ -432,19 +443,20 @@ describe("Piece 38 cmux notifications through runProbeBatch (stored record + saf
     for (const id of CMUX_NOTIFICATION_PROBES) expectOpenInBatch(batch, id)
   })
 
-  test("safeguard 12 (38b): otherNewEntries in a silent step blocks No (keeps row Open), while a Yes is unaffected", async () => {
+  test("safeguard 12 (38b/38c): otherNewEntries count in a silent step blocks No (Open with count only), while Yes is unaffected", async () => {
     const base = validReading()
-    // OSC 99 got no exact nonce match, but a new entry without our text appeared -> OSC 99 must stay Open,
-    // while OSC 9 (which matched our text AND also saw an unrelated entry) still grades Supported.
     const batch = await runCmuxBatch({
       ...base,
       steps: {
         ...base.steps,
-        "99": { ...base.steps["99"], otherNewEntries: { count: 1, titles: ["Terminal notification"] } },
-        "9": { ...base.steps["9"], otherNewEntries: { count: 1, titles: ["Unrelated alert"] } },
+        "99": { ...base.steps["99"], otherNewEntries: 1 },
+        "9": { ...base.steps["9"], otherNewEntries: 1 },
       },
     })
     expectOpenInBatch(batch, "extensions.osc99-kitty-notify")
+    const note99 =
+      batch.notTested.find((entry) => entry.featureId === "extensions.osc99-kitty-notify")?.noObservable ?? ""
+    expect(note99).toContain("saw 1 new notification(s) without our text, so No is unsafe")
     expect(batch.results.find((entry) => entry.featureId === "extensions.notifications")?.status).toBe("supported")
     expect(batch.results.find((entry) => entry.featureId === "extensions.osc777-notify")?.status).toBe("supported")
 
@@ -458,11 +470,14 @@ describe("Piece 38 cmux notifications through runProbeBatch (stored record + saf
           matchedEntry: null,
           arrivalMs: null,
           totalWaitedMs: 2500,
-          otherNewEntries: { count: 1, titles: ["Fallback title"] },
+          otherNewEntries: 2,
         },
       },
     })
     expectOpenInBatch(silent9Batch, "extensions.notifications")
+    const note9 =
+      silent9Batch.notTested.find((entry) => entry.featureId === "extensions.notifications")?.noObservable ?? ""
+    expect(note9).toContain("saw 2 new notification(s) without our text, so No is unsafe")
   })
 
   test("safeguard 13 (38b): new non-cmux visible window keeps all 3 rows Open and records owner and size", async () => {
@@ -482,5 +497,123 @@ describe("Piece 38 cmux notifications through runProbeBatch (stored record + saf
       expect(batch.rawReplies[`${id}.callbackResponse`]).toContain("NotificationCenter")
       expect(batch.rawReplies[`${id}.callbackResponse`]).toContain("360")
     }
+  })
+
+  test("safeguard 14 (38c): partial field match (only part of field, not whole field) keeps 777, 9, and 99 Open and says so", async () => {
+    const base = validReading()
+
+    // OSC 777 title partial (exact=false) -> Open, never Yes or No
+    const partial777Title = await runCmuxBatch({
+      ...base,
+      steps: {
+        ...base.steps,
+        "777": {
+          ...base.steps["777"],
+          matchedEntry: {
+            id: "id-777",
+            surfaceId: "surface-1",
+            isRead: false,
+            titleMatch: { field: "title", exact: false },
+            textMatch: { field: "body", exact: true },
+          },
+        },
+      },
+    })
+    expectOpenInBatch(partial777Title, "extensions.osc777-notify")
+    expect(
+      partial777Title.notTested.find((entry) => entry.featureId === "extensions.osc777-notify")?.noObservable,
+    ).toContain("only part of the title field")
+
+    // OSC 777 body partial (exact=false) -> Open, never Yes or No
+    const partial777Body = await runCmuxBatch({
+      ...base,
+      steps: {
+        ...base.steps,
+        "777": {
+          ...base.steps["777"],
+          matchedEntry: {
+            id: "id-777",
+            surfaceId: "surface-1",
+            isRead: false,
+            titleMatch: { field: "title", exact: true },
+            textMatch: { field: "body", exact: false },
+          },
+        },
+      },
+    })
+    expectOpenInBatch(partial777Body, "extensions.osc777-notify")
+    expect(
+      partial777Body.notTested.find((entry) => entry.featureId === "extensions.osc777-notify")?.noObservable,
+    ).toContain("only part of the body field")
+
+    // OSC 9 body partial (exact=false) -> Open (never Yes and never No even though 777 matched)
+    const partial9 = await runCmuxBatch({
+      ...base,
+      steps: {
+        ...base.steps,
+        "9": {
+          ...base.steps["9"],
+          matchedEntry: {
+            id: "id-9",
+            surfaceId: "surface-1",
+            isRead: false,
+            textMatch: { field: "body", exact: false },
+          },
+        },
+      },
+    })
+    expectOpenInBatch(partial9, "extensions.notifications")
+    expect(partial9.notTested.find((entry) => entry.featureId === "extensions.notifications")?.noObservable).toContain(
+      "only part of the body field",
+    )
+
+    // OSC 99 title partial (exact=false) -> Open (never Yes and never No even though 777 and 9 matched)
+    const partial99 = await runCmuxBatch({
+      ...base,
+      steps: {
+        ...base.steps,
+        "99": {
+          ...base.steps["99"],
+          matchedEntry: {
+            id: "id-99",
+            surfaceId: "surface-1",
+            isRead: false,
+            textMatch: { field: "title", exact: false },
+          },
+        },
+      },
+    })
+    expectOpenInBatch(partial99, "extensions.osc99-kitty-notify")
+    expect(
+      partial99.notTested.find((entry) => entry.featureId === "extensions.osc99-kitty-notify")?.noObservable,
+    ).toContain("only part of the title field")
+
+    // Wrong field (OSC 9 text in title instead of body, OSC 99 text in body instead of title) -> Open
+    const wrongField = await runCmuxBatch({
+      ...base,
+      steps: {
+        ...base.steps,
+        "9": {
+          ...base.steps["9"],
+          matchedEntry: {
+            id: "id-9",
+            surfaceId: "surface-1",
+            isRead: false,
+            textMatch: { field: "title", exact: true },
+          },
+        },
+        "99": {
+          ...base.steps["99"],
+          matchedEntry: {
+            id: "id-99",
+            surfaceId: "surface-1",
+            isRead: false,
+            textMatch: { field: "body", exact: true },
+          },
+        },
+      },
+    })
+    expectOpenInBatch(wrongField, "extensions.notifications")
+    expectOpenInBatch(wrongField, "extensions.osc99-kitty-notify")
   })
 })

@@ -1,8 +1,9 @@
 /**
  * @failure cmux notification probing breaks its command order (7999 -> 99 -> 777 -> 9), uses p=? instead of
- *   full Kitty OSC 99, calls cmux's socket notification-creation command, dismisses pre-existing notifications,
- *   waits less than max(2000ms, 3 * longestArrivalMs), ignores macOS UserNotificationCenter prompts or focus
- *   loss, or counts pre-existing entries (#34529 Piece 38).
+ *   full Kitty OSC 99, calls cmux's socket notification-creation command, leaks foreign notification data or
+ *   list stdout/stderr/entry-ids into records or errors, dismisses entries not created by a sent step, hides
+ *   cleanup errors on early return, accepts partial field matches as exact, waits less than
+ *   max(2000ms, 3 * longestArrivalMs), or ignores macOS prompts/focus loss (#34529 Piece 38/38b/38c).
  * @level l1
  * @consumer the hosted macOS collector (`serve.ts`), for cmux only.
  * @testonly none
@@ -58,6 +59,9 @@ interface FakeCmuxOptions {
     readonly title: string
     readonly body: string
   }
+  readonly wrapDelivered?: Partial<Record<"7999" | "99" | "777" | "9", { titlePrefix?: string; bodyPrefix?: string }>>
+  readonly failDismiss?: { readonly stderr: string }
+  readonly failListWithStderr?: string
 }
 
 function createFakeCmux(options: FakeCmuxOptions = {}) {
@@ -127,6 +131,7 @@ function createFakeCmux(options: FakeCmuxOptions = {}) {
       })
     }
     if (deliver.has(selector)) {
+      const wrap = options.wrapDelivered?.[selector]
       const delay = arrivalDelayMs[selector] ?? 50
       pending.push({
         deliverAt: clockMs + delay,
@@ -135,9 +140,9 @@ function createFakeCmux(options: FakeCmuxOptions = {}) {
           workspace_id: "ws-1",
           surface_id: "surface-1",
           is_read: false,
-          title,
+          title: `${wrap?.titlePrefix ?? ""}${title}`,
           subtitle: "",
-          body,
+          body: `${wrap?.bodyPrefix ?? ""}${body}`,
           created_at: "2026-12-31T14:40:00Z",
         },
       })
@@ -171,10 +176,16 @@ function createFakeCmux(options: FakeCmuxOptions = {}) {
       preInjected = true
     }
     if (args[0] === "list-notifications" && args[1] === "--json") {
+      if (options.failListWithStderr !== undefined) {
+        return { status: 1, stdout: "", stderr: options.failListWithStderr }
+      }
       const payload = options.listShape === "wrapped" ? { notifications: stored } : stored
       return { status: 0, stdout: JSON.stringify(payload), stderr: "" }
     }
     if (args[0] === "dismiss-notification" && args[1] === "--id" && args[2]) {
+      if (options.failDismiss !== undefined) {
+        return { status: 1, stdout: "", stderr: options.failDismiss.stderr }
+      }
       const targetId = args[2]
       dismissedIds.push(targetId)
       const idx = stored.findIndex((entry) => entry.id === targetId)
@@ -217,23 +228,50 @@ function createFakeCmux(options: FakeCmuxOptions = {}) {
 }
 
 describe("parseCmuxNotificationList & detectMacOsNotificationPrompt", () => {
-  test("parses both v1 array and v2 { notifications } JSON and rejects malformed output", () => {
+  test("parses both v1 array and v2 { notifications } JSON and rejects malformed output without leaking output or entry ids", () => {
     const raw = {
       id: "uuid-1",
       workspace_id: "ws-1",
       surface_id: "surf-1",
       is_read: false,
-      title: "hello",
+      title: "synth-t1",
       subtitle: "",
-      body: "world",
+      body: "synth-b1",
       created_at: "2026-12-31T00:00:00Z",
     }
     expect(parseCmuxNotificationList(JSON.stringify([raw]))).toHaveLength(1)
     expect(parseCmuxNotificationList(JSON.stringify({ notifications: [raw] }))[0]?.id).toBe("uuid-1")
     expect(parseCmuxNotificationList("No notifications")).toEqual([])
-    expect(() => parseCmuxNotificationList("{not json")).toThrow(/non-JSON/)
+
+    // Non-JSON output must carry only length, never raw list text (and no cause leaking the input snippet)
+    const nonJsonPayload = "{not-json-foreign-sentinel-98765"
+    let caughtNonJson: unknown
+    try {
+      parseCmuxNotificationList(nonJsonPayload)
+    } catch (error) {
+      caughtNonJson = error
+    }
+    expect(caughtNonJson).toBeInstanceOf(Error)
+    const nonJsonErr = caughtNonJson as Error
+    expect(nonJsonErr.message).toContain(`length ${nonJsonPayload.length}`)
+    expect(nonJsonErr.message).not.toContain("foreign-sentinel-98765")
+    expect(nonJsonErr.cause).toBeUndefined()
+
     expect(() => parseCmuxNotificationList('{"other":[]}')).toThrow(/neither an array/)
-    expect(() => parseCmuxNotificationList('[{"id":""}]')).toThrow(/non-empty string id/)
+    expect(() => parseCmuxNotificationList('[{"id":""}]')).toThrow(/entry 0 lacks a non-empty string id/)
+
+    // Entry with invalid fields must name only index, never entry id
+    const badFieldPayload = JSON.stringify([{ id: "foreign-entry-id-54321", title: 123, subtitle: "", body: "" }])
+    let caughtBadField: unknown
+    try {
+      parseCmuxNotificationList(badFieldPayload)
+    } catch (error) {
+      caughtBadField = error
+    }
+    expect(caughtBadField).toBeInstanceOf(Error)
+    const badFieldErr = caughtBadField as Error
+    expect(badFieldErr.message).toContain("entry 0")
+    expect(badFieldErr.message).not.toContain("foreign-entry-id-54321")
   })
 
   test("detects on-screen UserNotificationCenter prompt windows and ignores off-screen ones", () => {
@@ -273,15 +311,15 @@ describe("parseCmuxNotificationList & detectMacOsNotificationPrompt", () => {
 })
 
 describe("lookAtCmuxNotifications", () => {
-  test("sends 7999 -> full Kitty 99 -> 777 -> 9, never calls socket create, and clears only our own entries", async () => {
+  test("sends 7999 -> full Kitty 99 -> 777 -> 9, never calls socket create, records only field+exactness, and clears only our own entries", async () => {
     const preexisting: RawEntry = {
-      id: "user-existing-1",
+      id: "pre-entry-1",
       workspace_id: "ws-0",
       surface_id: "surf-0",
       is_read: false,
-      title: "Existing build finished",
-      subtitle: "",
-      body: "Keep this notification untouched",
+      title: "foreign-pre-title-a",
+      subtitle: "foreign-pre-sub-a",
+      body: "foreign-pre-body-a",
       created_at: "2026-12-31T10:00:00Z",
     }
     const fake = createFakeCmux({
@@ -312,17 +350,37 @@ describe("lookAtCmuxNotifications", () => {
     // Never uses cmux socket notification creation
     expect(fake.cliCalls.some((args) => args[0] === "notify" || args[0] === "notification.create")).toBe(false)
 
-    // Results per step
+    // Results per step: field + exactness only, no raw title/subtitle/body stored on matchedEntry
     expect(reading.steps["7999"].matchedEntry).toBeNull()
     expect(reading.steps["99"].matchedEntry).toBeNull()
-    expect(reading.steps["777"].matchedEntry?.body).toContain(reading.steps["777"].nonce)
-    expect(reading.steps["777"].matchedEntry?.title).toContain(reading.steps["777"].titleNonce!)
-    expect(reading.steps["9"].matchedEntry?.body).toContain(reading.steps["9"].nonce)
+    expect(reading.steps["777"].matchedEntry).toEqual({
+      id: "notif-1",
+      surfaceId: "surface-1",
+      isRead: false,
+      titleMatch: { field: "title", exact: true },
+      textMatch: { field: "body", exact: true },
+    })
+    expect(reading.steps["9"].matchedEntry).toEqual({
+      id: "notif-2",
+      surfaceId: "surface-1",
+      isRead: false,
+      textMatch: { field: "body", exact: true },
+    })
+    expect("title" in (reading.steps["777"].matchedEntry as object)).toBe(false)
+    expect("subtitle" in (reading.steps["777"].matchedEntry as object)).toBe(false)
+    expect("body" in (reading.steps["777"].matchedEntry as object)).toBe(false)
+
+    // Nothing of the pre-existing foreign entry leaks into the serialized reading
+    const serialized = JSON.stringify(reading)
+    expect(serialized).not.toContain("foreign-pre-title-a")
+    expect(serialized).not.toContain("foreign-pre-sub-a")
+    expect(serialized).not.toContain("foreign-pre-body-a")
+    expect(serialized).not.toContain("pre-entry-1")
 
     // Only our own entries dismissed; pre-existing notification remains intact
     expect(reading.dismissedIds).toEqual(["notif-1", "notif-2"])
     expect(reading.cleanupErrors).toEqual([])
-    expect(fake.remainingEntries().map((entry) => entry.id)).toEqual(["user-existing-1"])
+    expect(fake.remainingEntries().map((entry) => entry.id)).toEqual(["pre-entry-1"])
   })
 
   test("extends silent-step wait to at least 3 * longestArrivalMs when 777 arrives slowly", async () => {
@@ -412,21 +470,63 @@ describe("lookAtCmuxNotifications", () => {
     expect("unavailable" in reading).toBe(false)
   })
 
-  test("records otherNewEntries (count and titles) per step without dismissing them", async () => {
+  test("38c safeguard 1: otherNewEntries keeps only the count (never foreign titles/bodies/ids) and never dismisses foreign entries", async () => {
     const fake = createFakeCmux({
       deliver: new Set(["777", "9"]),
-      otherNewEntryOn: { selector: "99", title: "cmux default title", body: "synthetic body" },
+      otherNewEntryOn: { selector: "99", title: "foreign-other-title-x", body: "foreign-other-body-x" },
     })
     const reading = await fake.run()
     expect("unavailable" in reading).toBe(false)
     if ("unavailable" in reading) return
     expect(reading.steps["99"].matchedEntry).toBeNull()
-    expect(reading.steps["99"].otherNewEntries).toEqual({ count: 1, titles: ["cmux default title"] })
-    expect(reading.steps["7999"].otherNewEntries).toEqual({ count: 0, titles: [] })
-    expect(reading.steps["777"].otherNewEntries).toEqual({ count: 0, titles: [] })
-    expect(reading.steps["9"].otherNewEntries).toEqual({ count: 0, titles: [] })
-    // The entry carrying none of our nonces is never dismissed in cleanup
-    expect(fake.remainingEntries().map((entry) => entry.title)).toEqual(["cmux default title"])
+    expect(reading.steps["99"].otherNewEntries).toBe(1)
+    expect(reading.steps["7999"].otherNewEntries).toBe(0)
+    expect(reading.steps["777"].otherNewEntries).toBe(0)
+    expect(reading.steps["9"].otherNewEntries).toBe(0)
+
+    const serialized = JSON.stringify(reading)
+    expect(serialized).not.toContain("foreign-other-title-x")
+    expect(serialized).not.toContain("foreign-other-body-x")
+    expect(serialized).not.toContain("other-1")
+
+    // The entry carrying none of our sent nonces is never dismissed in cleanup
+    expect(fake.remainingEntries().map((entry) => entry.id)).toEqual(["other-1"])
+  })
+
+  test("38c safeguard 1b: list-notifications stderr is not leaked into error reports (only stderr length)", async () => {
+    const fake = createFakeCmux({
+      failListWithStderr: "foreign-stderr-secret-token-444",
+    })
+    const reading = await fake.run()
+    expect("unavailable" in reading).toBe(true)
+    if (!("unavailable" in reading)) return
+    expect(reading.unavailable).toContain("stderr length")
+    expect(reading.unavailable).not.toContain("foreign-stderr-secret-token-444")
+    expect(JSON.stringify(reading)).not.toContain("foreign-stderr-secret-token-444")
+  })
+
+  test("38c safeguard 1c: partial field match records field + exact=false without storing wrapper text", async () => {
+    const fake = createFakeCmux({
+      deliver: new Set(["99", "777", "9"]),
+      wrapDelivered: {
+        "99": { titlePrefix: "wrap-sentinel-99:" },
+        "777": { titlePrefix: "wrap-sentinel-777t:", bodyPrefix: "wrap-sentinel-777b:" },
+        "9": { bodyPrefix: "wrap-sentinel-9:" },
+      },
+    })
+    const reading = await fake.run()
+    expect("unavailable" in reading).toBe(false)
+    if ("unavailable" in reading) return
+    expect(reading.steps["99"].matchedEntry?.textMatch).toEqual({ field: "title", exact: false })
+    expect(reading.steps["777"].matchedEntry?.titleMatch).toEqual({ field: "title", exact: false })
+    expect(reading.steps["777"].matchedEntry?.textMatch).toEqual({ field: "body", exact: false })
+    expect(reading.steps["9"].matchedEntry?.textMatch).toEqual({ field: "body", exact: false })
+
+    const serialized = JSON.stringify(reading)
+    expect(serialized).not.toContain("wrap-sentinel-99:")
+    expect(serialized).not.toContain("wrap-sentinel-777t:")
+    expect(serialized).not.toContain("wrap-sentinel-777b:")
+    expect(serialized).not.toContain("wrap-sentinel-9:")
   })
 
   test("stops immediately when focus leaves cmux before or during the check", async () => {
@@ -462,14 +562,128 @@ describe("lookAtCmuxNotifications", () => {
     expect(reading.configGuard).toBe("changed")
   })
 
-  test("refuses if a step nonce was already in notification.list before sending", async () => {
+  test("38c safeguard 2: preInjectNonceFor 7999 sends nothing, dismisses nothing, and leaves the pre-existing entry intact", async () => {
     const fake = createFakeCmux({ preInjectNonceFor: "7999" })
     const reading = await fake.run()
     expect("unavailable" in reading).toBe(true)
-    if ("unavailable" in reading) {
-      expect(reading.unavailable).toContain("already present")
-    }
+    if (!("unavailable" in reading)) return
+    expect(reading.unavailable).toContain("already present")
     expect(fake.sentSequences).toHaveLength(0)
+    expect(fake.dismissedIds).toEqual([])
+    expect(reading.dismissedIds).toEqual([])
+    expect(fake.cliCalls.some((args) => args[0] === "dismiss-notification")).toBe(false)
+    expect(fake.remainingEntries().map((entry) => entry.id)).toEqual(["pre-injected"])
+  })
+
+  test("38c safeguard 2b: preInjectNonceFor 99 sends only 7999, never dismisses the pre-existing 99 entry", async () => {
+    const fake = createFakeCmux({ preInjectNonceFor: "99" })
+    const reading = await fake.run()
+    expect("unavailable" in reading).toBe(true)
+    if (!("unavailable" in reading)) return
+    expect(reading.unavailable).toContain("already present")
+    expect(fake.sentSequences).toHaveLength(1)
+    expect(fake.dismissedIds).toEqual([])
+    expect(reading.dismissedIds).toEqual([])
+    expect(fake.remainingEntries().map((entry) => entry.id)).toEqual(["pre-injected"])
+  })
+
+  test("38c safeguard 2c: an entry whose id was already in the list before a sent step is never dismissed even if it carries that step's nonce", async () => {
+    // Edge case: entry already existed in baseline with a non-matching body, then its same id later contains a sent nonce
+    const cfg = UNCHANGED_CONFIG
+    let clockMs = 1_000
+    let uuid = 1
+    let step7999Sent = false
+    const list: RawEntry[] = [
+      {
+        id: "existing-same-id",
+        workspace_id: "ws-1",
+        surface_id: "surface-1",
+        is_read: false,
+        title: "",
+        subtitle: "",
+        body: "synth-before",
+        created_at: "2026-12-31T10:00:00Z",
+      },
+    ]
+    const dismissed: string[] = []
+    const reading = await lookAtCmuxNotifications({
+      executable: "/Applications/cmux.app/Contents/Resources/bin/cmux",
+      surface: "surface-1",
+      appPid: 4242,
+      configAtLaunch: cfg,
+      observeConfig: () => cfg,
+      checkWindow: () => ({ frontmostPid: 4242, promptOwner: null, visibleWindows: BASELINE_WINDOWS }),
+      now: () => clockMs,
+      sleep: async (ms) => {
+        clockMs += ms
+      },
+      randomId: () => `id-${uuid++}`,
+      pollMs: 50,
+      sendAndConfirm: async (seq) => {
+        if (seq.startsWith("\x1b]7999;") && !step7999Sent) {
+          step7999Sent = true
+          // Mutate the pre-existing entry (same id that was in beforeIds) to contain the sent nonce
+          list[0]!.body = seq.slice("\x1b]7999;".length, -1)
+        }
+        return true
+      },
+      spawn: (args) => {
+        if (args[0] === "list-notifications") return { status: 0, stdout: JSON.stringify(list), stderr: "" }
+        if (args[0] === "dismiss-notification" && args[2]) {
+          dismissed.push(args[2])
+          return { status: 0, stdout: "OK", stderr: "" }
+        }
+        return { status: 1, stdout: "", stderr: "" }
+      },
+    })
+    expect("unavailable" in reading).toBe(false)
+    expect(dismissed).toEqual([])
+    expect(list.map((entry) => entry.id)).toEqual(["existing-same-id"])
+  })
+
+  test("38c safeguard 2d: cleanup errors stay visible on early returns without leaking dismiss stderr", async () => {
+    // 1) missingStep early return (failConfirmOn 777 after 7999 arrived, so step 9 is missing)
+    const missingStepCase = createFakeCmux({
+      deliver: new Set(["7999"]),
+      failConfirmOn: "777",
+      failDismiss: { stderr: "dismiss-stderr-secret-888" },
+    })
+    const reading1 = await missingStepCase.run()
+    expect("unavailable" in reading1).toBe(true)
+    if (!("unavailable" in reading1)) return
+    expect(reading1.cleanupErrors).toBeDefined()
+    expect(reading1.cleanupErrors!.length).toBeGreaterThan(0)
+    expect(reading1.cleanupErrors![0]).toContain("stderr length")
+    expect(reading1.unavailable).toContain("cleanup errors")
+    expect(JSON.stringify(reading1)).not.toContain("dismiss-stderr-secret-888")
+
+    // 2) unexpectedWindow early return after 777 arrived
+    let seen777 = false
+    const unexpectedWinCase = createFakeCmux({
+      deliver: new Set(["777"]),
+      failDismiss: { stderr: "dismiss-stderr-secret-999" },
+      windowCheck: (count) => {
+        if (count >= 90) seen777 = true
+        return seen777
+          ? {
+              frontmostPid: 4242,
+              promptOwner: null,
+              visibleWindows: [
+                ...BASELINE_WINDOWS,
+                { owner: "NotificationCenter", ownerPid: 808, windowNumber: 778, width: 320, height: 80 },
+              ],
+            }
+          : { frontmostPid: 4242, promptOwner: null, visibleWindows: BASELINE_WINDOWS }
+      },
+    })
+    const reading2 = await unexpectedWinCase.run()
+    expect("unavailable" in reading2).toBe(true)
+    if (!("unavailable" in reading2)) return
+    expect(reading2.unexpectedWindow?.owner).toBe("NotificationCenter")
+    expect(reading2.cleanupErrors).toBeDefined()
+    expect(reading2.cleanupErrors!.length).toBeGreaterThan(0)
+    expect(reading2.unavailable).toContain("cleanup errors")
+    expect(JSON.stringify(reading2)).not.toContain("dismiss-stderr-secret-999")
   })
 
   test("stops when cmux fails to answer the cursor position check behind a command", async () => {

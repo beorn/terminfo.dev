@@ -14,12 +14,7 @@
  */
 import { decidedOn } from "./deciding-calls.ts"
 import { notTestedResult } from "./helpers.ts"
-import type {
-  CmuxNotificationMatch,
-  CmuxNotificationReading,
-  CmuxNotificationStepReading,
-  ProbeCallbackResult,
-} from "./types.ts"
+import type { CmuxNotificationReading, CmuxNotificationStepReading, ProbeCallbackResult } from "./types.ts"
 
 export const CMUX_NOTIFICATION_PROBES: readonly string[] = [
   "extensions.osc99-kitty-notify",
@@ -32,19 +27,61 @@ export const CMUX_NOTIFICATION_MIN_WAIT_MS = 2000
 
 const FULL_OSC99_PATTERN = /^\x1b\]99;i=[^:;]+:d=1:p=title;.+?\x1b\\$/
 
-function entryContains(entry: CmuxNotificationMatch | null, needle: string): boolean {
-  if (!entry || needle.length === 0) return false
-  return entry.title.includes(needle) || entry.subtitle.includes(needle) || entry.body.includes(needle)
-}
-
 function stepMatchedExactly(step: CmuxNotificationStepReading): boolean {
   const entry = step.matchedEntry
   if (!entry) return false
   if (step.selector === "777") {
-    const titleNeedle = step.titleNonce ?? step.nonce
-    return entry.title.includes(titleNeedle) && entry.body.includes(step.nonce)
+    return (
+      entry.titleMatch?.field === "title" &&
+      entry.titleMatch.exact &&
+      entry.textMatch?.field === "body" &&
+      entry.textMatch.exact
+    )
   }
-  return entryContains(entry, step.nonce)
+  if (step.selector === "9") {
+    return entry.textMatch?.field === "body" && entry.textMatch.exact
+  }
+  if (step.selector === "99") {
+    return entry.textMatch?.field === "title" && entry.textMatch.exact
+  }
+  return false
+}
+
+function describeNonExactMatch(step: CmuxNotificationStepReading): string {
+  const entry = step.matchedEntry
+  if (!entry) return `OSC ${step.selector} did not match`
+  if (step.selector === "777") {
+    const titleOk = entry.titleMatch?.field === "title" && entry.titleMatch.exact
+    const bodyOk = entry.textMatch?.field === "body" && entry.textMatch.exact
+    const parts: string[] = []
+    if (!titleOk) {
+      parts.push(
+        entry.titleMatch === undefined || entry.titleMatch === null
+          ? "title missing"
+          : entry.titleMatch.field === "title"
+            ? "title was only part of the title field"
+            : `title appeared in ${entry.titleMatch.field} (${entry.titleMatch.exact ? "exact" : "partial"})`,
+      )
+    }
+    if (!bodyOk) {
+      parts.push(
+        entry.textMatch === null
+          ? "body missing"
+          : entry.textMatch.field === "body"
+            ? "body was only part of the body field"
+            : `body appeared in ${entry.textMatch.field} (${entry.textMatch.exact ? "exact" : "partial"})`,
+      )
+    }
+    return `OSC 777 text did not equal the whole title and body fields (${parts.join("; ")})`
+  }
+  const expectedField = step.selector === "9" ? "body" : "title"
+  if (!entry.textMatch) {
+    return `OSC ${step.selector} matched entry did not record a whole-field ${expectedField} match`
+  }
+  if (entry.textMatch.field === expectedField) {
+    return `OSC ${step.selector} text was only part of the ${expectedField} field, not equal to the whole field`
+  }
+  return `OSC ${step.selector} text appeared in ${entry.textMatch.field} (${entry.textMatch.exact ? "exact" : "partial"}), not equal to the whole ${expectedField} field`
 }
 
 function cmuxNotificationDecision(
@@ -155,6 +192,9 @@ export function gradeCmuxNotification(
         `OSC ${selector} arrived in cmux notification.list (${step.arrivalMs ?? 0}ms); made-up OSC 7999 stayed absent`,
       )
     }
+    if (step.matchedEntry !== null) {
+      return open(describeNonExactMatch(step))
+    }
     if (step.totalWaitedMs < minRequired) {
       return open(`OSC ${selector} waited only ${step.totalWaitedMs}ms (< ${minRequired}ms)`)
     }
@@ -164,10 +204,8 @@ export function gradeCmuxNotification(
         `neither OSC 9 nor OSC 777 arrived through cmux notification.list in this run, so silence on OSC ${selector} cannot decide No`,
       )
     }
-    if (step.otherNewEntries.count > 0) {
-      return open(
-        `OSC ${selector} saw ${step.otherNewEntries.count} new notification(s) without our text (${step.otherNewEntries.titles.join(", ") || "untitled"}), so No is unsafe`,
-      )
+    if (step.otherNewEntries > 0) {
+      return open(`OSC ${selector} saw ${step.otherNewEntries} new notification(s) without our text, so No is unsafe`)
     }
     return cmuxNotificationDecision(
       false,
@@ -191,6 +229,9 @@ export function gradeCmuxNotification(
       `OSC 99 arrived in cmux notification.list (${osc99.arrivalMs ?? 0}ms); made-up OSC 7999 stayed absent`,
     )
   }
+  if (osc99.matchedEntry !== null) {
+    return open(describeNonExactMatch(osc99))
+  }
   if (osc99.totalWaitedMs < minRequired) {
     return open(`OSC 99 waited only ${osc99.totalWaitedMs}ms (< ${minRequired}ms)`)
   }
@@ -199,10 +240,8 @@ export function gradeCmuxNotification(
       "neither OSC 9 nor OSC 777 arrived through cmux notification.list in this run, so silence on OSC 99 cannot decide No",
     )
   }
-  if (osc99.otherNewEntries.count > 0) {
-    return open(
-      `OSC 99 saw ${osc99.otherNewEntries.count} new notification(s) without our text (${osc99.otherNewEntries.titles.join(", ") || "untitled"}), so No is unsafe`,
-    )
+  if (osc99.otherNewEntries > 0) {
+    return open(`OSC 99 saw ${osc99.otherNewEntries} new notification(s) without our text, so No is unsafe`)
   }
   const arrivedLabel = osc9Matched && osc777Matched ? "OSC 9 and OSC 777" : osc9Matched ? "OSC 9" : "OSC 777"
   return cmuxNotificationDecision(
