@@ -53,7 +53,7 @@ import { frameDigests } from "./types.ts"
 import { declaredUntestableResult, replyFailure, utf8DecodingRefusal } from "./helpers.ts"
 import { CALIBRATION_SOLID_PAINT } from "./calibrated-capture-geometry.ts"
 import { attachRetainedPixels } from "./retained-pixels.ts"
-import { evaluateNearestErasedColor, solidFrameColor } from "./nearest-solid-color.ts"
+import { evaluateNearestErasedColor, evaluateNearestReverseVideo, solidFrameColor } from "./nearest-solid-color.ts"
 
 export type CellRegion = CaptureCells
 export type PixelGeometry = CapturePixelGeometry
@@ -214,6 +214,12 @@ export interface RegionReadback {
    * is set, while the set-background erased cells are strictly nearer to the set background than to default/seed.
    */
   erasedWithoutBg?: string
+  /**
+   * Turn reverse video on and back off in the same run, run only when exact match hits a third distinct frame
+   * (#34529 Piece 33 / Piece 46 Step 3). Proves DECSCNM off returns to the normal colour while DECSCNM on is
+   * one solid colour strictly nearer to the SGR 7 swapped reference than to normal.
+   */
+  reverseVideoOff?: string
   /** Independently authored full setup; the observed seed must match before any reset verdict. */
   setupReference?: string
   /**
@@ -3583,13 +3589,14 @@ export async function captureRegionReadbackDecision(
           ],
         })
       }
-      // #34529 Piece 33 rule b): erased cells whose solid shade differs slightly from written cells
-      // (e.g. Terminal.app #68a46e vs #6caa71). Runs the same command without a set background in this
-      // run ONLY when exact digest comparison ends as a third distinct frame; never produces a No.
-      if (assertionType === "screenshot" && spec.erasedWithoutBg !== undefined && ignored !== undefined) {
-        const defaultStepLabel = `${framePrefix}: erased without set background`
+      // #34529 Piece 33 rule b) and Piece 46 Step 3 (reverse video): solid-colour nearest-RGB check when exact
+      // digest comparison ends as a third distinct frame; never produces a No.
+      const nearestControlWrite = spec.erasedWithoutBg ?? spec.reverseVideoOff
+      if (assertionType === "screenshot" && nearestControlWrite !== undefined && ignored !== undefined) {
+        const isReverseVideo = spec.reverseVideoOff !== undefined && spec.erasedWithoutBg === undefined
+        const defaultStepLabel = `${framePrefix}: ${isReverseVideo ? "reverse video off" : "erased without set background"}`
         const defaultStepIndex = steps.length
-        ctx.write(spec.erasedWithoutBg)
+        ctx.write(nearestControlWrite)
         const sentinelWrite = `\x1b[${spec.sentinel.row};${spec.sentinel.col}H`
         if (witnessedReadback) ctx.write(`${sentinelWrite} `)
         const defaultBaseline = await read({
@@ -3655,6 +3662,57 @@ export async function captureRegionReadbackDecision(
           seedCrop === undefined ||
           (defaultMeasured.regionRectangle !== undefined && sameRectangle(defaultMeasured.regionRectangle, seedCrop))
         const defaultMatchesDefaultBg = defaultCropOk && defaultMeasured.regionDigest === ignored
+        if (isReverseVideo) {
+          const reverseNearest = evaluateNearestReverseVideo({
+            afterAxes: renderings[1],
+            expectedAxes: renderings[2],
+            normalAxes: renderings[3],
+            seedAxes: renderings[0],
+            offAfterAxes: defaultMeasured.rendering,
+            offMatchesNormal: defaultMatchesDefaultBg,
+          })
+          const observedWithNearest = JSON.stringify({
+            ...JSON.parse(observed),
+            reverseVideoOff: defaultMeasured.regionDigest,
+            colorDecision: reverseNearest,
+          })
+          if (reverseNearest.ok) {
+            const note = `${id}: reverse video drew one solid colour ${reverseNearest.found.on}, strictly nearer (squared RGB) to the swapped colour ${reverseNearest.references.swapped} (${reverseNearest.distances.swapped}) than to the normal colour ${reverseNearest.references.normal} (${reverseNearest.distances.normal}), and turning mode 5 off returned ${reverseNearest.found.off}`
+            return {
+              pass: true,
+              criterionBranch: "nearest-solid-color",
+              tests: [{ id: discriminator ? discriminator.signal : "criterion", status: "supported", assertionRefs: [0] }],
+              response: observedWithNearest,
+              observation: {
+                outcome: "supported",
+                assertionType,
+                ...cite(targetScreenshotRef, frames),
+                note,
+              },
+              assertions: [
+                {
+                  assertionType,
+                  kind: "positive",
+                  expected: `${id}: mode 5 on draws one solid colour strictly nearer (squared RGB) to the swapped colour than to normal, and mode 5 off returns to normal`,
+                  observed: `decided=nearest on=${reverseNearest.found.on} off=${reverseNearest.found.off} swapped=${reverseNearest.references.swapped} normal=${reverseNearest.references.normal} distances=${JSON.stringify(reverseNearest.distances)} digests=[${after}, ${expected}, ${ignored}, ${defaultMeasured.regionDigest}]`,
+                  ...(afterReading && { [DECIDED_ON]: afterReading }),
+                },
+              ],
+            }
+          }
+          const openNote = `${id}: ${THIRD_DISTINCT_FRAME} nearest-colour reverse-video check did not pass (${reverseNearest.reason ?? "not nearest"}; on ${reverseNearest.found.on ?? "non-solid"}, off ${reverseNearest.found.off ?? "non-solid"}, swapped ${reverseNearest.references.swapped ?? "missing"}, normal ${reverseNearest.references.normal ?? "missing"})`
+          return review({
+            pass: false,
+            response: observedWithNearest,
+            observation: {
+              outcome: "inconclusive",
+              reason: "insufficient-evidence",
+              assertionType,
+              ...cite(targetScreenshotRef, frames),
+              note: openNote,
+            },
+          })
+        }
         const erasedNearest = evaluateNearestErasedColor({
           afterAxes: renderings[1],
           expectedAxes: renderings[2],

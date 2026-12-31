@@ -351,3 +351,81 @@ export function evaluateNearestErasedColor(input: {
     ...(check.reason ? { reason: check.reason } : {}),
   }
 }
+
+export interface NearestReverseVideoRecord {
+  readonly ok: boolean
+  readonly decidedBy: "nearest"
+  readonly found: {
+    readonly on: string | undefined
+    readonly off: string | undefined
+  }
+  readonly references: {
+    readonly swapped: string | undefined
+    readonly normal: string | undefined
+  }
+  readonly distances: Readonly<Record<string, number>>
+  readonly reason?: string
+}
+
+/**
+ * Piece 33 / Piece 46 Step 3 rule for reverse video (DECSCNM): two pictures —
+ * (1) with mode 5 on, the blank crop is ONE solid colour strictly nearer (squared RGB) to the SGR 7 swapped
+ *     reference than to the normal background and distinct from normal;
+ * (2) after turning mode 5 back off, the crop returns to the normal background in the same run.
+ * Ties, non-solid crops, and unreturned screens stay Open; never produces a No.
+ */
+export function evaluateNearestReverseVideo(input: {
+  readonly afterAxes: CaptureRenderingAxes | undefined
+  readonly expectedAxes: CaptureRenderingAxes | undefined
+  readonly normalAxes: CaptureRenderingAxes | undefined
+  readonly seedAxes: CaptureRenderingAxes | undefined
+  readonly offAfterAxes: CaptureRenderingAxes | undefined
+  readonly offMatchesNormal: boolean
+}): NearestReverseVideoRecord {
+  const on = solidFrameColor(input.afterAxes)
+  const off = solidFrameColor(input.offAfterAxes)
+  const swapped = solidFrameColor(input.expectedAxes)
+  const normal = solidFrameColor(input.normalAxes)
+  const seed = solidFrameColor(input.seedAxes)
+  const found = { on, off }
+  const references = { swapped, normal }
+
+  if (!input.offMatchesNormal) {
+    return {
+      ok: false,
+      decidedBy: "nearest",
+      found,
+      references,
+      distances: {},
+      reason: `turning reverse video off did not return to the normal colour (${off ?? "non-solid"} vs ${normal ?? "missing"})`,
+    }
+  }
+  if (!swapped || !normal || !seed || swapped === normal) {
+    return {
+      ok: false,
+      decidedBy: "nearest",
+      found,
+      references,
+      distances: {},
+      reason: "swapped and normal references are missing, non-solid, or identical",
+    }
+  }
+  const check = checkNearestSolidColor({
+    foundAxes: input.afterAxes,
+    expectedLabel: "swapped",
+    expectedAxes: input.expectedAxes,
+    competitors: [
+      { label: "normal", color: normal },
+      ...(seed !== normal ? [{ label: "seed", color: seed }] : []),
+    ],
+    mustDifferFrom: [normal, seed],
+  })
+  return {
+    ok: check.ok,
+    decidedBy: "nearest",
+    found,
+    references,
+    distances: check.distances,
+    ...(check.reason ? { reason: check.reason } : {}),
+  }
+}

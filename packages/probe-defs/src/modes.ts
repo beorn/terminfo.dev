@@ -2529,6 +2529,10 @@ async function reverseVideoApp(ctx: TermProbeSource): Promise<ProbeCallbackResul
     // without requiring DECSCNM glyph ink to equal SGR 7 ink.
     expected: `${outerControls}\x1b[?5l\x1b[0m\x1b[2J\x1b[H\x1b[7m${blankSample}\x1b[0m`,
     ignored: plain,
+    // #34529 Piece 33 / Piece 46 Step 3: when DECSCNM draws a slightly different solid shade than SGR 7
+    // (e.g. Terminal.app #e6e6e6 vs #dcdcdd on #212734), prove ?5l returns to normal and ?5h is strictly
+    // nearer to the swapped colour than to normal.
+    ...(!outerControls && { reverseVideoOff: `${plain}\x1b[?5h\x1b[?5l` }),
     discriminator: { signal: "reverse-video-pixels", expected: "change" },
     cleanup: "\x1b[?5l\x1b[0m",
     timeoutMs: DEFAULT_TIMEOUT_MS,
