@@ -622,6 +622,8 @@ func inspectWindowState(_ pid: pid_t, _ target: Int, includeDockMinimized: Bool 
     var minimized: Any = NSNull()
     var tabGroupCount = 0
     var tabs: [[String: Any]] = []
+    var windowReadable = false
+    var windowUnreadableReason: String? = nil
     var windowsRaw: CFTypeRef?
     if AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &windowsRaw) == .success,
        let axWindows = windowsRaw as? [AXUIElement] {
@@ -629,10 +631,23 @@ func inspectWindowState(_ pid: pid_t, _ target: Int, includeDockMinimized: Bool 
         var matched: AXUIElement?
         if let ownedFrame {
             matched = axWindows.first { elementFrame($0).map { sameWindow($0, ownedFrame) } ?? false }
+        } else {
+            windowUnreadableReason = "owned window frame not found"
         }
         if let win = matched {
-            if let t = axString(win, kAXTitleAttribute) { axTitle = t }
+            var titleRaw: CFTypeRef?
+            let titleStatus = AXUIElementCopyAttributeValue(win, kAXTitleAttribute as CFString, &titleRaw)
+            if titleStatus == .success, let t = titleRaw as? String { axTitle = t }
             if let m = axBool(win, kAXMinimizedAttribute) { minimized = m }
+            var rootChildrenRaw: CFTypeRef?
+            let childrenStatus = AXUIElementCopyAttributeValue(win, kAXChildrenAttribute as CFString, &rootChildrenRaw)
+            if titleStatus == .success && childrenStatus == .success {
+                windowReadable = true
+            } else if titleStatus != .success {
+                windowUnreadableReason = "AXTitle unreadable (AXError \(titleStatus.rawValue))"
+            } else {
+                windowUnreadableReason = "AXChildren unreadable (AXError \(childrenStatus.rawValue))"
+            }
             var budget = 128
             func walkTabs(_ node: AXUIElement, insideTabGroup: Bool) {
                 if budget <= 0 { return }
@@ -658,15 +673,23 @@ func inspectWindowState(_ pid: pid_t, _ target: Int, includeDockMinimized: Bool 
                 }
             }
             walkTabs(win, insideTabGroup: false)
+        } else if windowUnreadableReason == nil {
+            windowUnreadableReason = "owned window not matched in AXWindows"
         }
+    } else {
+        windowUnreadableReason = "AXWindows unreadable"
     }
     var result: [String: Any] = [
         "windowCount": rows.count,
+        "windowReadable": windowReadable,
         "axTitle": axTitle,
         "minimized": minimized,
         "tabGroupCount": tabGroupCount,
         "tabs": tabs,
     ]
+    if let windowUnreadableReason {
+        result["windowUnreadableReason"] = windowUnreadableReason
+    }
     if includeDockMinimized {
         result["dockReadable"] = dock.readable
         result["dockMinimized"] = dock.titles
@@ -1103,10 +1126,12 @@ func unminimizeOwnedWindow(_ pid: pid_t, _ target: Int) -> [String: Any] {
 /// Read-only Accessibility + WindowServer inspection for sheets or confirmation dialogs belonging to `pid`
 /// without pressing anything (#34529).
 func inspectAppDialogs(_ pid: pid_t, _ target: Int, countsOnly: Bool = false) -> [String: Any] {
-    let otherWindows = windowRows(pid).filter { $0["id"] != target }
+    let appWindowRows = windowRows(pid)
+    let otherWindows = appWindowRows.filter { $0["id"] != target }
+    let ownedWindowExists = appWindowRows.contains { $0["id"] == target }
     let frontPid = frontmostPid()
     let frontmostOwnedApp = (frontPid == pid)
-    var sheetCount = 0
+    var sheetCount: Int? = nil
     var texts: [String] = []
     var seen = Set<String>()
     func collectText(from root: AXUIElement, budget: inout Int) {
@@ -1163,31 +1188,54 @@ func inspectAppDialogs(_ pid: pid_t, _ target: Int, countsOnly: Bool = false) ->
             break
         }
     }
+    // macOS AXWindow has no "AXSheets" attribute (querying it always returns -25205 kAXErrorAttributeUnsupported);
+    // modal sheets appear as direct window children in kAXChildrenAttribute with kAXRoleAttribute == "AXSheet".
     var windowsRaw: CFTypeRef?
     if AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &windowsRaw) == .success,
-       let axWindows = windowsRaw as? [AXUIElement] {
+       let axWindows = windowsRaw as? [AXUIElement],
+       (!axWindows.isEmpty || !(ownedWindowExists || ownedFrame != nil)) {
+        var totalSheets = 0
+        var allChildrenReadable = true
         for win in axWindows {
-            var sheetsRaw: CFTypeRef?
-            if AXUIElementCopyAttributeValue(win, "AXSheets" as CFString, &sheetsRaw) == .success,
-               let sheets = sheetsRaw as? [AXUIElement], !sheets.isEmpty {
-                sheetCount += sheets.count
-                for sheet in sheets { collectText(from: sheet, budget: &budget) }
+            var childrenRaw: CFTypeRef?
+            if AXUIElementCopyAttributeValue(win, kAXChildrenAttribute as CFString, &childrenRaw) == .success,
+               let children = childrenRaw as? [AXUIElement] {
+                for child in children {
+                    var roleRaw: CFTypeRef?
+                    if AXUIElementCopyAttributeValue(child, kAXRoleAttribute as CFString, &roleRaw) == .success,
+                       let role = roleRaw as? String {
+                        if role == "AXSheet" {
+                            totalSheets += 1
+                            collectText(from: child, budget: &budget)
+                        }
+                    } else {
+                        allChildrenReadable = false
+                    }
+                }
+            } else {
+                allChildrenReadable = false
             }
             if let ownedFrame, let frame = elementFrame(win), !sameWindow(frame, ownedFrame) {
                 collectText(from: win, budget: &budget)
             }
         }
+        if allChildrenReadable {
+            sheetCount = totalSheets
+        }
     }
     let joined = texts.joined(separator: " | ")
+    let sheetsValue: Any = sheetCount ?? NSNull()
     if countsOnly {
-        // #34529 @dev/43 repair 3: counts and booleans ONLY — never emit question text or window titles.
+        // #34529 @dev/43 repair 3 + unknown-vs-0 repair: counts and booleans ONLY — never emit question text or
+        // window titles, and never report 0 when AXWindows/AXChildren/AXRole could not be read (emit null instead).
+        let hasQuestionValue: Any = (sheetCount == nil && joined.isEmpty) ? NSNull() : !joined.isEmpty
         return [
             "frontmostOwnedApp": frontmostOwnedApp,
             "focusedOwnedWindow": focusedOwnedWindow,
             "ownedWindowInFront": ownedWindowInFront,
             "otherWindowsCount": otherWindows.count,
-            "sheets": sheetCount,
-            "hasQuestion": !joined.isEmpty,
+            "sheets": sheetsValue,
+            "hasQuestion": hasQuestionValue,
         ]
     }
     let question: Any = joined.isEmpty ? NSNull() : String(joined.prefix(400))
@@ -1197,7 +1245,7 @@ func inspectAppDialogs(_ pid: pid_t, _ target: Int, countsOnly: Bool = false) ->
         "focusedOwnedWindow": focusedOwnedWindow,
         "ownedWindowInFront": ownedWindowInFront,
         "otherWindows": otherWindows,
-        "sheets": sheetCount,
+        "sheets": sheetsValue,
         "question": question,
     ]
 }

@@ -12,6 +12,8 @@
  * - Every safeguard mutation stays Open (`probe-todo`), never Yes or No;
  * - Prior clipboard text is never read or stored.
  */
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { createDarwinOsc5522WriteDriver } from "./darwin-input.ts"
 import * as terminalOwnership from "./owned-terminal.ts"
@@ -30,6 +32,8 @@ interface Sim5522Opts {
   readonly dropDa1?: boolean
   readonly dialogBeforeKey?: boolean
   readonly dialogAfter?: boolean
+  readonly unknownBeforeKey?: "sheets" | "otherWindowsCount" | "hasQuestion" | "omitted"
+  readonly unknownAfter?: "sheets" | "otherWindowsCount"
   readonly frontmostOwnedApp?: boolean
   readonly focusedOwnedWindow?: boolean
   readonly ownedWindowInFront?: boolean
@@ -91,16 +95,23 @@ async function runMacOsc5522(opts: Sim5522Opts = {}) {
       const showDialog =
         (dialogInspectCount === 1 && Boolean(opts.dialogBeforeKey)) ||
         (dialogInspectCount > 1 && Boolean(opts.dialogAfter))
-      return JSON.stringify({
+      const unknownBefore = dialogInspectCount === 1 ? opts.unknownBeforeKey : undefined
+      const unknownAfter = dialogInspectCount > 1 ? opts.unknownAfter : undefined
+      const payload: Record<string, unknown> = {
         frontmostOwnedApp: opts.frontmostOwnedApp ?? true,
         focusedOwnedWindow: opts.focusedOwnedWindow ?? true,
         ownedWindowInFront: opts.ownedWindowInFront ?? true,
-        otherWindowsCount: 0,
-        sheets: showDialog ? 1 : 0,
-        hasQuestion: showDialog,
         // Even if a buggy helper leaked raw text, createDarwinOsc5522WriteDriver must drop it and never log it.
         question: showDialog ? "PRIVATE_DIALOG_TEXT_MUST_NEVER_BE_KEPT" : null,
-      })
+      }
+      if (unknownBefore !== "omitted") {
+        payload.otherWindowsCount =
+          unknownBefore === "otherWindowsCount" || unknownAfter === "otherWindowsCount" ? null : 0
+        payload.sheets =
+          unknownBefore === "sheets" || unknownAfter === "sheets" ? null : showDialog ? 1 : 0
+        payload.hasQuestion = unknownBefore === "hasQuestion" ? null : showDialog
+      }
+      return JSON.stringify(payload)
     },
   })
 
@@ -200,6 +211,95 @@ describe("Hosted macOS OSC 5522 write probe for Terminal.app and iTerm2 (Piece 4
     }
   })
 
+  it.each(["sheets", "otherWindowsCount", "hasQuestion", "omitted"] as const)(
+    "presses ZERO keys and stays open when %s is unknown/unreadable before Copy even with focus true (@dev/43 unknown-vs-0)",
+    async (unknownField) => {
+      const res = await runMacOsc5522({
+        frontmostOwnedApp: true,
+        focusedOwnedWindow: true,
+        ownedWindowInFront: true,
+        unknownBeforeKey: unknownField,
+      })
+      expect(res.postedKeys).toEqual([])
+      expect(res.row?.status).toBe("probe-todo")
+      expect(res.row?.reason).toContain("unknown")
+      expect(res.row?.reason).toContain("no key was pressed")
+    },
+  )
+
+  it("stays open when dialog counts become unknown after Copy", async () => {
+    const res = await runMacOsc5522({ unknownAfter: "sheets" })
+    expect(res.postedKeys).toEqual(["super+a", "super+c"])
+    expect(res.row?.status).toBe("probe-todo")
+    expect(res.row?.reason).toContain("unknown")
+  })
+
+  it("counts sheets via window AXChildren with AXRole == AXSheet (never unsupported AXSheets -25205) and rejects empty AXWindows", async () => {
+    const swiftPath = join(import.meta.dirname, "../../../native/darwin-input/main.swift")
+    const swift = readFileSync(swiftPath, "utf8")
+    const start = swift.indexOf("func inspectAppDialogs(")
+    const end = swift.indexOf("func postDrag(", start)
+    expect(start).toBeGreaterThan(-1)
+    expect(end).toBeGreaterThan(start)
+    const body = swift.slice(start, end)
+    // Never query AXSheets (macOS answers -25205 kAXErrorAttributeUnsupported on AXWindow).
+    expect(body).not.toMatch(/AXUIElementCopyAttributeValue\([^)]*"AXSheets"/)
+    expect(body).toContain("kAXChildrenAttribute")
+    expect(body).toContain('role == "AXSheet"')
+    expect(body).toContain("!axWindows.isEmpty")
+
+    // Model macOS's actual AX responses: AXSheets always returns -25205; AXChildren returns real children.
+    type FakeAxWindow = { readonly children: readonly (string | null)[] | "ax-error" }
+    const simulateInspectDialogs = (windows: readonly FakeAxWindow[] | "ax-error", ownedWindowExists: boolean) => {
+      let sheetCount: number | null = null
+      if (windows !== "ax-error" && (windows.length > 0 || !ownedWindowExists)) {
+        let total = 0
+        let allReadable = true
+        for (const win of windows) {
+          if (win.children === "ax-error") {
+            allReadable = false
+            continue
+          }
+          for (const role of win.children) {
+            if (role === null) allReadable = false
+            else if (role === "AXSheet") total += 1
+          }
+        }
+        if (allReadable) sheetCount = total
+      }
+      return {
+        frontmostOwnedApp: true,
+        focusedOwnedWindow: true,
+        ownedWindowInFront: true,
+        otherWindowsCount: 0,
+        sheets: sheetCount,
+        hasQuestion: sheetCount === null ? null : sheetCount > 0,
+      }
+    }
+
+    // 1. Plain macOS window (AXSplitGroup, AXButton — 0 AXSheet) -> sheets=0 -> keys are sent!
+    const plain = simulateInspectDialogs([{ children: ["AXSplitGroup", "AXButton", "AXToolbar"] }], true)
+    expect(plain.sheets).toBe(0)
+    const plainRun = await runMacOsc5522()
+    expect(plainRun.postedKeys).toEqual(["super+a", "super+c"])
+    expect(plainRun.row?.status).toBe("unsupported")
+
+    // 2. Window with an AXSheet child -> sheets=1 -> no key pressed, row open!
+    const withSheet = simulateInspectDialogs([{ children: ["AXSplitGroup", "AXSheet"] }], true)
+    expect(withSheet.sheets).toBe(1)
+    const sheetRun = await runMacOsc5522({ dialogBeforeKey: true })
+    expect(sheetRun.postedKeys).toEqual([])
+    expect(sheetRun.row?.status).toBe("probe-todo")
+
+    // 3. AXChildren fails, child AXRole fails, or AXWindows empty while owned window exists -> sheets=null -> no key, row open!
+    expect(simulateInspectDialogs([{ children: "ax-error" }], true).sheets).toBeNull()
+    expect(simulateInspectDialogs([{ children: ["AXSplitGroup", null] }], true).sheets).toBeNull()
+    expect(simulateInspectDialogs([], true).sheets).toBeNull()
+    const unknownRun = await runMacOsc5522({ unknownBeforeKey: "sheets" })
+    expect(unknownRun.postedKeys).toEqual([])
+    expect(unknownRun.row?.status).toBe("probe-todo")
+  })
+
   it("grades unsupported when OSC 5522 write returns an error status (ENOSYS) and pbpaste keeps control text", async () => {
     const { row } = await runMacOsc5522({
       appId: "iterm2",
@@ -224,9 +324,11 @@ describe("Hosted macOS OSC 5522 write probe for Terminal.app and iTerm2 (Piece 4
     expect(
       (await runMacOsc5522({ appId: "iterm2", decrpmReply: "\x1b[?5522;4$y", copyWorks: false })).row?.status,
     ).toBe("probe-todo")
-    // Safeguard 2: dialog/sheet opened after Copy -> open, question text never retained
+    // Safeguard 2: dialog/sheet opened after Copy -> open, question text never retained, truthful sentence
     const afterDialog = await runMacOsc5522({ dialogAfter: true })
     expect(afterDialog.row?.status).toBe("probe-todo")
+    expect(afterDialog.row?.reason).toContain("no button of the dialog was pressed")
+    expect(afterDialog.row?.reason).not.toContain("nothing was pressed")
     expect(JSON.stringify(afterDialog.row)).not.toContain("PRIVATE_DIALOG_TEXT_MUST_NEVER_BE_KEPT")
     expect(afterDialog.logs.join("\n")).not.toContain("PRIVATE_DIALOG_TEXT_MUST_NEVER_BE_KEPT")
     // Safeguard 3: status=DONE without clipboard changing -> open

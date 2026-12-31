@@ -46,6 +46,8 @@ export interface MacDockOccludingWindow {
 export interface MacProgressSurfaceSnapshot {
   readonly windowDigest: string | undefined
   readonly windowRef?: string
+  readonly windowReadable: boolean
+  readonly windowMissingReason?: string
   readonly titleBar: string | null
   readonly tabBar: string
   readonly dockReadable: boolean
@@ -77,6 +79,8 @@ export interface MacOsc9ProgressReading {
 
 export interface MacOsc9ProgressDriver {
   readonly readAuxSurfaces: (label: string) => Promise<{
+    readonly windowReadable: boolean
+    readonly windowMissingReason?: string
     readonly titleBar: string | null
     readonly tabBar: string
     readonly dockReadable: boolean
@@ -116,6 +120,8 @@ function normalizeSnapshot(snap: MacProgressSurfaceSnapshot): MacProgressSurface
     tabBar: snap.tabBar,
     titleBar: snap.titleBar,
     windowDigest: snap.windowDigest,
+    ...(snap.windowMissingReason !== undefined && { windowMissingReason: snap.windowMissingReason }),
+    windowReadable: snap.windowReadable,
     ...(snap.windowRef !== undefined && { windowRef: snap.windowRef }),
   }
 }
@@ -136,6 +142,9 @@ function sameSnapshot(a: MacProgressSurfaceSnapshot, b: MacProgressSurfaceSnapsh
 
 function readable(snap: MacProgressSurfaceSnapshot): string | undefined {
   if (!snap.windowDigest) return "whole-window capture reading is missing (no pixel digest)"
+  if (!snap.windowReadable) {
+    return `window Accessibility reading is missing${snap.windowMissingReason ? ` (${snap.windowMissingReason})` : ""}`
+  }
   if (!snap.dockReadable) {
     return `Dock icon Accessibility reading is missing${snap.dockMissingReason ? ` (${snap.dockMissingReason})` : ""}`
   }

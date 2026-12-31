@@ -133,7 +133,7 @@ export async function createLoopbackLinkServer(now: () => number = () => Date.no
 export interface MacLinkDialogCheck {
   readonly frontmostPid: number
   readonly otherWindows: readonly Record<string, unknown>[]
-  readonly sheets: number
+  readonly sheets: number | null
   readonly question: string | null
 }
 
@@ -764,8 +764,13 @@ export async function readMacLinks(
       // If nothing opened, check read-only whether this click created a NEW window or added a sheet ("asks first").
       if (opened === "") {
         const dialogsAfter = await driver.inspectDialogs().catch(() => undefined)
-        // A question nobody looked for must never become a No.
-        if (dialogsBefore === undefined || dialogsAfter === undefined) {
+        // A question nobody looked for (or unreadable AXWindows/AXChildren/AXRole -> null) must never become a No.
+        if (
+          dialogsBefore === undefined ||
+          dialogsAfter === undefined ||
+          dialogsBefore.sheets === null ||
+          dialogsAfter.sheets === null
+        ) {
           return { ok: false, reading: unavailable(`Step ${step.name}: couldn't check whether the app asks first`) }
         } else {
           const beforeIds = otherWindowIds(dialogsBefore)

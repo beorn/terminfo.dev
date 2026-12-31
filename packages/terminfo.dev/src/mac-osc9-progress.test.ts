@@ -36,6 +36,7 @@ interface SimOpts {
   readonly appId?: "terminal-app" | "warp"
   readonly dockShowsOn?: "9;4;1;50" | "9;4;2;50" | "9;4;3" | "9;7999"
   readonly windowShowsOn?: "9;4;1;50" | "9;7999"
+  readonly windowUnreadableOn?: "baseline" | "9;4;1;50" | "omitted"
   readonly clearFails?: boolean
   readonly dockUnreadable?: boolean
   readonly dockOccluded?: boolean
@@ -109,8 +110,32 @@ async function runOsc9Progress(opts: SimOpts = {}) {
       helperCalls.push([...args])
       if (args[0] === "window-state") {
         expect(args).toEqual(["window-state", "1234", "5678", "--own-only"])
+        if (opts.windowUnreadableOn === "omitted") {
+          return JSON.stringify({
+            windowCount: 1,
+            axTitle: null,
+            minimized: null,
+            tabGroupCount: 0,
+            tabs: [],
+          })
+        }
+        const unreadableNow =
+          opts.windowUnreadableOn === "baseline" ||
+          (opts.windowUnreadableOn === "9;4;1;50" && progressState === "9;4;1;50")
+        if (unreadableNow) {
+          return JSON.stringify({
+            windowCount: 1,
+            windowReadable: false,
+            windowUnreadableReason: "AXWindows unreadable",
+            axTitle: null,
+            minimized: null,
+            tabGroupCount: 0,
+            tabs: [],
+          })
+        }
         return JSON.stringify({
           windowCount: 1,
+          windowReadable: true,
           axTitle: appId === "terminal-app" ? "Terminal — bash" : "Warp",
           minimized: false,
           tabGroupCount: 1,
@@ -236,6 +261,21 @@ describe("Four-surface OSC 9;4 progress reader for Terminal.app and Warp (Piece 
     expect(noDigest.row?.status).toBe("probe-todo")
     expect(noDigest.row?.reason).toContain("Dock icon pixel digest reading is missing")
     expect(noDigest.row?.reason).toContain("screencapture exited 1")
+  })
+
+  it("treats an unreadable window as Open, NEVER as a progress change or Untestable (@dev/43 unknown-vs-0)", async () => {
+    // On 9;4;1;50, window-state fails and returns axTitle: null, tabs: [] — previously looked like a change vs baseline!
+    const unreadableOnTarget = await runOsc9Progress({ appId: "terminal-app", windowUnreadableOn: "9;4;1;50" })
+    expect(unreadableOnTarget.row?.status).toBe("probe-todo")
+    expect(unreadableOnTarget.row?.reason).toContain("window Accessibility reading is missing")
+    expect(unreadableOnTarget.row?.reason).toContain("AXWindows unreadable")
+
+    const unreadableOnBaseline = await runOsc9Progress({ appId: "warp", windowUnreadableOn: "baseline" })
+    expect(unreadableOnBaseline.row?.status).toBe("probe-todo")
+    expect(unreadableOnBaseline.row?.reason).toContain("window Accessibility reading is missing")
+
+    const omittedReadable = await runOsc9Progress({ appId: "warp", windowUnreadableOn: "omitted" })
+    expect(omittedReadable.row?.status).toBe("probe-todo")
   })
 
   it("stays open when any safeguard fails (mutation check of every guard)", async () => {
