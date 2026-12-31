@@ -1165,7 +1165,8 @@ function defaultRunCaptureProbeHelper(
 
 /**
  * Cancel a live helper immediately and wait up to `closeTimeoutMs` for its confirmed close.
- * Returns `true` only once the helper's `result` promise actually settles; returns `false` if it is still running.
+ * Returns `true` only once the helper's `result` promise resolves on close; a rejection (such as
+ * `child.on("error")` from a failed kill without a close event) or timeout returns `false` ("unknown").
  */
 async function cancelAndConfirmClose(
   helper: DarwinCaptureProbeHandle,
@@ -1174,14 +1175,14 @@ async function cancelAndConfirmClose(
   try {
     helper.cancel()
   } catch {
-    // Best-effort cancel; confirmed close still depends on `helper.result` settling.
+    // Best-effort cancel; confirmed close still depends on `helper.result` resolving on close.
   }
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
     const settled = await Promise.race([
       helper.result.then(
         () => true as const,
-        () => true as const,
+        () => false as const,
       ),
       new Promise<false>((resolve) => {
         timer = setTimeout(() => resolve(false), closeTimeoutMs)

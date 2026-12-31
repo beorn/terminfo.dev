@@ -330,6 +330,53 @@ describe("Piece 48 Cut 0: runDarwinCaptureProbe", () => {
     expect(written.promptDetected).toBeNull()
   })
 
+  test("Piece 52 (@dev/43): helper that rejects on cancel without closing records helperState='unknown', NEVER 'stopped'", async () => {
+    const outDir = makeOutDir()
+    let cancelCalled = false
+    let rejectResult!: (err: Error) => void
+
+    const runner = (() => {
+      const result = new Promise<DarwinCaptureProbeHelperResult>((_resolve, reject) => {
+        rejectResult = reject
+      })
+      return {
+        result,
+        cancel: () => {
+          cancelCalled = true
+          // Simulate child "error" event (e.g. failed kill) rejecting without a "close" event.
+          rejectResult(new Error("kill EPERM"))
+        },
+      } satisfies DarwinCaptureProbeHandle
+    }) satisfies DarwinCaptureProbeRunner
+
+    let caught: unknown
+    try {
+      await runDarwinCaptureProbe({
+        helperPath: "/runner/work/darwin-input-helper",
+        appPid: 4242,
+        windowId: 791,
+        outDir,
+        readyTimeoutMs: 20,
+        closeTimeoutMs: 500,
+        sentinelCycles: 2,
+        env: HOSTED_ENV,
+        runHelper: runner,
+      })
+    } catch (error) {
+      caught = error
+    }
+
+    expect(cancelCalled).toBe(true)
+    expect(caught).toBeInstanceOf(DarwinCaptureProbeRefusalError)
+    const err = caught as DarwinCaptureProbeRefusalError
+    expect(err.summary.helperState).toBe("unknown")
+    expect(err.summary.promptDetected).toBeNull()
+    expect(err.summary.refusal).toContain("state unknown")
+    const written = JSON.parse(readFileSync(join(outDir, "scstream-cut0.json"), "utf8")) as DarwinCaptureProbeSummary
+    expect(written.helperState).toBe("unknown")
+    expect(written.promptDetected).toBeNull()
+  })
+
   test("repair 3: stale colored frame with no intervening clear frame is dropped (never counted), and < 8 of 10 yields no-statement", async () => {
     // 1) Drop 2 cycles (8 of 10 counted) -> still measured with droppedCycles=2, never counting the stale frame's 5ms delta.
     const runWithDrops = async (droppedSet: ReadonlySet<number>) => {

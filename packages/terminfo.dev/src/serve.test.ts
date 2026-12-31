@@ -4962,6 +4962,11 @@ describe("private finite daemon startup", () => {
       ids: ["modes.synchronized-output"],
       mode: "refused",
     },
+    {
+      label: "records promptDetected null and helperState unknown on unexpected fallback error (Piece 52)",
+      ids: ["modes.synchronized-output"],
+      mode: "fallback",
+    },
     { label: "skips Cut 0 when modes.synchronized-output is not selected", ids: ["cursor.hide"], mode: "skip" },
   ])("Piece 48 Cut 0 through serve.ts: $label", ({ ids, mode }) => {
     home = mkdtempSync(join(tmpdir(), "terminfo-serve-cut0-"))
@@ -5066,6 +5071,9 @@ describe("private finite daemon startup", () => {
             }),
             runDarwinCaptureProbe: async (opts) => {
               probeCalls += 1
+              if (mode === "fallback") {
+                throw new Error("unexpected helper launch failure")
+              }
               // Call the real runDarwinCaptureProbe with an injected helper runner so all clock/clear/persistence logic runs!
               let epoch = 50_000
               return realRunDarwinCaptureProbe({
@@ -5158,6 +5166,11 @@ describe("private finite daemon startup", () => {
               assert.equal(summary.writeToDisplayedMs.p50, 25)
               assert.equal(summary.writeToReceivedMs.p50, 30)
               assert.ok(joinedOut.includes("\x1b[48;2;255;0;255m"), "sentinel written through out")
+            } else if (mode === "fallback") {
+              assert.equal(summary.permission, false)
+              assert.equal(summary.promptDetected, null)
+              assert.equal(summary.helperState, "unknown")
+              assert.equal(summary.refusal, "unexpected helper launch failure")
             } else {
               assert.equal(summary.permission, false)
               assert.equal(summary.errorCode, -3801)
