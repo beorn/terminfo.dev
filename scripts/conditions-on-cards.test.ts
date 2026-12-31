@@ -72,6 +72,16 @@ describe("the condition of a Supported result", () => {
     )
   })
 
+  it("names the setting that puts a title or the progress on the editors' tab", () => {
+    for (const id of ["com.microsoft.VSCode", "cursor"]) {
+      expect(note("term", id, "extensions.osc9-progress")).toBe(
+        "seen in the tab, with ${progress} in the setting terminal.integrated.tabs.title",
+      )
+      expect(note("term", id, "extensions.osc2-title")).toContain("${sequence}")
+    }
+    expect(note("term", "iterm2", "extensions.osc9-progress")).toBeUndefined()
+  })
+
   it("says when a multiplexer needs the terminal around it", () => {
     expect(note("mux", "zellij", "extensions.kitty-graphics.display")).toContain("only in a terminal")
     expect(note("mux", "herdr", "extensions.kitty-graphics")).toContain("only in a terminal")

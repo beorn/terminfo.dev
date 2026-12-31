@@ -23,10 +23,22 @@ const REFUSES_THE_STYLE: Readonly<Record<string, string>> = {
   xtermjs: "answers the scroll region; gives the same answer for every text style",
 }
 
+/**
+ * VS Code and Grok Build put a program's title and progress on the terminal's tab only when a setting asks for it. Our runs set
+ * "${sequence}${separator}${progress}" (packages/admin/src/app.ts); without it a reader sees neither (#34529).
+ * https://code.visualstudio.com/updates/v1_97: "To view the progress in terminal tabs, add ${progress} to …".
+ */
+const seenInTheTab = (part: "sequence" | "progress"): Readonly<Record<string, string>> => {
+  const note = `seen in the tab, with \${${part}} in the setting terminal.integrated.tabs.title`
+  return { "com.microsoft.VSCode": note, cursor: note }
+}
+
 /** Supported, but not quite as a reader expects, seen in the run itself: a brighter color (#45872), another last letter. */
 const LOOKS_DIFFERENT: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   "sgr.bold": { conhost: "bold is drawn brighter, not thicker" },
   "extensions.osc0-icon-title": { conhost: "Windows has one title per window and no icon name" },
+  "extensions.osc2-title": seenInTheTab("sequence"),
+  "extensions.osc9-progress": seenInTheTab("progress"),
   "modes.mouse-all": { conhost: "moves without a button end in a small m, like a release" },
   // Three runs, the same window and point each time: the click says row 16, the wheel row 21 (@dev/37, #34529).
   "input.xtest-wheel": { warp: "the wheel names a row five lower than a click at the same spot" },
