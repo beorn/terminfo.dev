@@ -270,7 +270,10 @@ export interface GeometryCorroboration {
  * caller that is about to stage source onto another host can apply the SAME rule before it copies anything
  * (@cto 737a99e3 condition 2: same error text, never a second validator).
  */
-export function selectAppProbes(ids?: string[]): { expected: ProbeDefinition[]; selected: ProbeDefinition[] } {
+export function selectAppProbes(
+  ids?: string[],
+  app?: string,
+): { expected: ProbeDefinition[]; selected: ProbeDefinition[] } {
   const expected = PROBE_DEFS.filter((probe) => probe.term !== null)
   const resolved = resolveProbeIds(ids ?? expected.map((probe) => probe.id))
   if (resolved.result === "invalid") {
@@ -283,7 +286,7 @@ export function selectAppProbes(ids?: string[]): { expected: ProbeDefinition[]; 
   const requested = ids ? resolved.probes.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id)) : resolved.probes
   return {
     expected,
-    selected: scheduleAppProbes(requested),
+    selected: scheduleAppProbes(requested, app),
   }
 }
 
@@ -297,9 +300,11 @@ export function selectAppProbes(ids?: string[]): { expected: ProbeDefinition[]; 
  * columns and raises iTerm2's resize-consent banner over rows 1–3, #39042), then
  * `editing.decrqcra` (covers pixels on iTerm2, #31741), and modal probes last
  * (`extensions.iterm2-images` raises "Allow Terminal-Initiated Display?" on default-config
- * iTerm2 3.7.9 and blocks PTY replies, #37678 run 5ed559c9).
+ * iTerm2 3.7.9 and blocks PTY replies, #37678 run 5ed559c9). iTerm2 also asks before a clipboard read, and nothing
+ * closes that question: the two rows that read run after everything else there (run 52863145511).
  */
-export function scheduleAppProbes<T extends { readonly id: string }>(requested: readonly T[]): T[] {
+export function scheduleAppProbes<T extends { readonly id: string }>(requested: readonly T[], app?: string): T[] {
+  const asksForClipboard = app === "iterm2" ? ["extensions.osc52-read", "extensions.osc52-clipboard"] : []
   const consentOrder = ["modes.deccolm", "editing.decrqcra", "extensions.iterm2-images"] as const
   const textColour = [
     "extensions.osc110-reset-fg",
@@ -324,7 +329,9 @@ export function scheduleAppProbes<T extends { readonly id: string }>(requested: 
   if (cwdPin !== -1) body.push(...body.splice(cwdPin, 1))
   const orderedConsent = consentOrder.flatMap((id) => consent.get(id) ?? [])
   const coloured = body.filter((probe) => textColour.includes(probe.id))
-  return [...body.filter((probe) => !textColour.includes(probe.id)), ...coloured, ...clipboard, ...orderedConsent]
+  const asks = clipboard.filter((probe) => asksForClipboard.includes(probe.id))
+  const silent = clipboard.filter((probe) => !asks.includes(probe))
+  return [...body.filter((probe) => !textColour.includes(probe.id)), ...coloured, ...silent, ...orderedConsent, ...asks]
 }
 
 /**
@@ -791,7 +798,7 @@ async function runProbeBatchInRun(
   } = {},
 ): Promise<ProbeBatch> {
   const out = options.out ?? process.stdout
-  const { expected, selected } = selectAppProbes(options.ids)
+  const { expected, selected } = selectAppProbes(options.ids, options.subject?.id)
   // #39690: wall-stopped rows' timing, re-serialized into collector.rowTiming whenever a row hits its wall.
   const rowTiming = new Map<string, RowTiming>()
   // #39689: host capture timing measured earlier in this batch, separated by capture kind so fast

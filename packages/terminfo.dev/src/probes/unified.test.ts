@@ -5478,6 +5478,22 @@ it("#44175: the text-colour rows run after every other picture row, before the c
   ])
 })
 
+it("reads iTerm2's clipboard after everything else, also in an order of the caller's own", () => {
+  const order = (app?: string, ids?: string[]) => selectAppProbes(ids, app).selected.map((probe) => probe.id)
+  expect(order("iterm2").slice(-6)).toEqual([
+    "extensions.osc52-write",
+    "modes.deccolm",
+    "editing.decrqcra",
+    "extensions.iterm2-images",
+    "extensions.osc52-clipboard",
+    "extensions.osc52-read",
+  ])
+  expect(order("iterm2").toSorted()).toEqual(order().toSorted())
+  expect(order("ghostty")).toEqual(order())
+  const own = ["extensions.osc52-read", "extensions.iterm2-images", "sgr.bold"]
+  expect(order("iterm2", own)).toEqual(["sgr.bold", "extensions.iterm2-images", "extensions.osc52-read"])
+})
+
 it("#44175: a text colour left behind refuses every later picture by name, and rows without pictures go on", async () => {
   verifiedBatchFixture()
   const reason = "extensions.osc110-reset-fg set the text color and could not show that it was put back: fixture"

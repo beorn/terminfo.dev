@@ -146,6 +146,8 @@ describe("clicks on a hosted Mac open only after this run proved one (#30723)", 
     dragStops?: boolean
     /** Which drags, counted from 1, report press and release but no movement. */
     stillDrags?: readonly number[]
+    /** A drag to the cell where the last one ended reports no movement. */
+    onlyNewCells?: boolean
     pointerElsewhere?: boolean
     coveredMove?: string
     drag?: "whole" | "still" | "release only" | "beside" | "not posted"
@@ -156,6 +158,7 @@ describe("clicks on a hosted Mac open only after this run proved one (#30723)", 
     let reports = false
     let everyMove = false
     let heldMove = false
+    let lastEnd = ""
     const cellAt = ({ x, y }: { x: number; y: number }) =>
       `${Math.floor((x - drawnAt.x) / 7) + 1};${Math.floor((y - drawnAt.y) / 17) + 1}`
     let arrived = ""
@@ -204,7 +207,10 @@ describe("clicks on a hosted Mac open only after this run proved one (#30723)", 
             const start = cellAt(from)
             const end =
               faults.drag === "still" ? start : cellAt(faults.drag === "beside" ? { ...to, x: to.x + 30 } : to)
-            const still = faults.stillDrags?.includes(reached.filter((verb) => verb.startsWith("drag")).length)
+            const still =
+              faults.stillDrags?.includes(reached.filter((verb) => verb.startsWith("drag")).length) ||
+              (faults.onlyNewCells && end === lastEnd)
+            lastEnd = end
             const held = faults.drag === "release only" || still || !(everyMove || heldMove) ? "" : `\x1b[<32;${end}M`
             arrived += `\x1b[<0;${start}M${held}\x1b[<0;${end}m`
           },
@@ -303,7 +309,7 @@ describe("clicks on a hosted Mac open only after this run proved one (#30723)", 
   })
 
   // Drag 1 is the run's own proof, 2 to 11 take turns with ten moves under 1003, 12 and later are under 1002.
-  const warp = { appName: "warp", movesLost: true, drag: "whole" } as const
+  const warp = { appName: "warp", movesLost: true, drag: "whole", onlyNewCells: true } as const
   beforeEach(() => {
     // Half a second lies between two presses, so that they are no double click.
     vi.useFakeTimers()
@@ -320,29 +326,32 @@ describe("clicks on a hosted Mac open only after this run proved one (#30723)", 
         "under 1002 a drag reported movement at try 1",
     )
     // A drag first moves to its start, which is one silent move more. Only a move has a key behind it.
-    const drag = ["move:400,300", "drag:400-450"]
-    const turn = [...drag, "move:400,300", "key:a", ...drag, "move:137,139", "key:a"]
+    // No drag ends where the one before it did.
+    const [near, far] = [425, 450].map((end) => ["move:400,300", `drag:400-${end}`]) as [string[], string[]]
+    const turn = [...near, "move:400,300", "key:a", ...far, "move:137,139", "key:a"]
     expect(mac.reached.filter((step) => /^(?:drag|move|key):/.test(step)).slice(-42)).toEqual([
       ...Array.from({ length: 5 }, () => turn).flat(),
-      ...drag,
+      ...near,
     ])
+    await mac.input.injectDrag!(1)
+    expect(mac.reached.at(-1)).toBe("drag:400-450")
     const from = mac.reached.length
     await mac.input.unreportedMoves!()!.move(60, 70)
     expect(mac.reached.slice(from)).toEqual(["focus", "move:60,70"])
     await expect(mac.input.injectMove!(60, 70)).rejects.toThrow(POINTER_NOT_QUALIFIED)
   })
 
-  it("needs three moving drags of ten, whichever they are, and counts the tries under 1002", async () => {
-    const mac = await hosted({ ...warp, stillDrags: [1, 2, 3, 4, 5, 7, 9, 10, 12, 13] })
-    expect(await mac.prove()).toMatch(/3 drags reported movement, no move did; .* under 1002 a drag .* at try 3/u)
+  it("needs nine moving drags of ten, whichever they are, and counts the tries under 1002", async () => {
+    const mac = await hosted({ ...warp, stillDrags: [7, 12, 13] })
+    expect(await mac.prove()).toMatch(/9 drags reported movement, no move did; .* under 1002 a drag .* at try 3/u)
     expect(mac.input.unreportedMoves!()).toBeDefined()
   })
 
   it.each([
     [
-      "with two moving drags",
-      { stillDrags: [2, 3, 4, 5, 6, 7, 8, 9] },
-      "2 of 10 drags reported movement with mode 1003 alone, and 3 are needed",
+      "with eight moving drags",
+      { stillDrags: [5, 8] },
+      "8 of 10 drags reported movement with mode 1003 alone, and 9 are needed",
     ],
     [
       "without movement under 1002",
@@ -380,7 +389,7 @@ describe("clicks on a hosted Mac open only after this run proved one (#30723)", 
         },
         wide,
       ),
-    ).rejects.toThrow("need different cells")
+    ).rejects.toThrow("need to end in different cells")
   })
 
   it("opens a drag in one post once this run saw one arrive", async () => {
@@ -390,7 +399,7 @@ describe("clicks on a hosted Mac open only after this run proved one (#30723)", 
       "drags proved: a press at 400,300 aimed at cell 58,16 arrived in cell 58,16; its release at 450,300 aimed at cell 65,16 arrived in cell 65,16",
     )
     await mac.input.injectDrag!(1)
-    expect(mac.reached.filter((verb) => verb.startsWith("drag"))).toEqual(["drag:400-450", "drag:400-450"])
+    expect(mac.reached.filter((verb) => verb.startsWith("drag"))).toEqual(["drag:400-450", "drag:400-425"])
   })
 
   it.each([

@@ -839,7 +839,8 @@ export async function createDarwinInput(options: DarwinInputOptions): Promise<In
       () => pointerRefusal,
     )
   const aim = (options.pointer && HOSTED_AIM[options.appName]) ?? DEFAULT_AIM
-  const input = createInjectedInput(mechanism, "CGEvent", aim)
+  const dragged = {}
+  const input = createInjectedInput(mechanism, "CGEvent", aim, dragged)
   const delivered = (echoed: string | null): boolean =>
     echoed !== null && echoed.includes(DARWIN_INPUT_SELF_TEST_KEYSYM)
   const echoOf = (echoed: string | null): string => (echoed === null ? "nothing" : JSON.stringify(echoed))
@@ -919,6 +920,7 @@ export async function createDarwinInput(options: DarwinInputOptions): Promise<In
       ),
       "CGEvent",
       aim,
+      dragged,
     )
     try {
       const seen = await provePointer(proving, terminal, grid)
