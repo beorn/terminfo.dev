@@ -1061,6 +1061,21 @@
   "appMust": "Images also need terminal.integrated.gpuAcceleration, which is \"auto\" by default."
  },
  {
+  "page": "vs-code",
+  "program": "VS Code",
+  "feature": "sgr.blink",
+  "setting": "terminal.integrated.textBlinking = true",
+  "url": "https://raw.githubusercontent.com/microsoft/vscode/1.151.0/src/vs/workbench/contrib/terminal/common/terminalConfiguration.ts",
+  "versions": [
+   {
+    "version": "1.151.0",
+    "os": "macos"
+   }
+  ],
+  "readOn": "2026-12-30",
+  "quote": "Controls whether text blinking is enabled in the terminal."
+ },
+ {
   "page": "cursor",
   "program": "Grok Build (formerly Cursor)",
   "feature": "extensions.iterm2-images",
