@@ -8,7 +8,7 @@
  * @testonly none
  */
 import { afterEach, describe, expect, test, vi } from "vitest"
-import { CMUX_NOTIFICATION_PROBES, type CmuxNotificationReading } from "@terminfo/probe-defs"
+import { CMUX_DOC_OSC99_ONLY_NOTE, CMUX_NOTIFICATION_PROBES, type CmuxNotificationReading } from "@terminfo/probe-defs"
 import type { CmuxConfigObservation } from "../cmux-owned-history.ts"
 import { lookAtCmuxNotifications } from "../cmux-notifications.ts"
 import * as terminalOwnership from "../owned-terminal.ts"
@@ -51,7 +51,7 @@ function validReading(
     configGuard: "unchanged",
     focused: true,
     macOsPromptDetected: false,
-    order: ["7999", "99", "777", "9"],
+    order: ["7999", "99", "99-doc-3part", "99-doc-simple", "777", "9"],
     minWaitMs: 2000,
     longestArrivalMs: 120,
     requiredWaitMs: 2000,
@@ -67,13 +67,44 @@ function validReading(
         matchedEntry: null,
         arrivalMs: null,
         waitedMs: 2000,
-        totalWaitedMs: 4170,
+        totalWaitedMs: 8170,
         otherNewEntries: 0,
       },
       "99": {
         selector: "99",
         sequence: "\x1b]99;i=ti99-abc:d=1:p=title;nonce-99\x1b\\",
         nonce: "nonce-99",
+        positionAnswered: true,
+        beforeCount: 0,
+        afterCount: 0,
+        matchedEntry: null,
+        arrivalMs: null,
+        waitedMs: 2000,
+        totalWaitedMs: 6170,
+        otherNewEntries: 0,
+      },
+      "99-doc-3part": {
+        selector: "99-doc-3part",
+        sequence:
+          "\x1b]99;i=ti99d3-def;e=1;d=0;p=title:title-99d3\x1b\\" +
+          "\x1b]99;i=ti99d3-def;e=1;d=0;p=subtitle:sub-99d3\x1b\\" +
+          "\x1b]99;i=ti99d3-def;e=1;d=1;p=body:body-99d3\x1b\\",
+        nonce: "body-99d3",
+        titleNonce: "title-99d3",
+        subtitleNonce: "sub-99d3",
+        positionAnswered: true,
+        beforeCount: 0,
+        afterCount: 0,
+        matchedEntry: null,
+        arrivalMs: null,
+        waitedMs: 2000,
+        totalWaitedMs: 4170,
+        otherNewEntries: 0,
+      },
+      "99-doc-simple": {
+        selector: "99-doc-simple",
+        sequence: "\x1b]99;i=ti99ds-ghi;e=1;d=0:nonce-99ds\x1b\\",
+        nonce: "nonce-99ds",
         positionAnswered: true,
         beforeCount: 0,
         afterCount: 0,
@@ -109,7 +140,7 @@ function validReading(
         nonce: "nonce-9",
         positionAnswered: true,
         beforeCount: 1,
-        afterCount: 2,
+        afterCount: 1,
         matchedEntry: {
           id: "id-9",
           surfaceId: "surface-1",
@@ -122,7 +153,7 @@ function validReading(
         otherNewEntries: 0,
       },
     },
-    dismissedIds: ["id-777", "id-9"],
+    dismissedIds: ["id-9"],
     cleanupErrors: [],
     ...overrides,
   }
@@ -209,6 +240,10 @@ describe("Piece 38 cmux notifications through runProbeBatch (stored record + saf
         if (seq.startsWith("\x1b]777;notify;")) {
           const payload = seq.slice("\x1b]777;notify;".length, -1)
           const sep = payload.indexOf(";")
+          // Model cmux's real one-entry-per-surface replacement on surface-1.
+          for (let i = list.length - 1; i >= 0; i -= 1) {
+            if (list[i]!.surface_id === "surface-1") list.splice(i, 1)
+          }
           list.push({
             id: `n-${notifId++}`,
             workspace_id: "ws-1",
@@ -220,6 +255,9 @@ describe("Piece 38 cmux notifications through runProbeBatch (stored record + saf
             created_at: "2026-12-31T14:40:00Z",
           })
         } else if (seq.startsWith("\x1b]9;")) {
+          for (let i = list.length - 1; i >= 0; i -= 1) {
+            if (list[i]!.surface_id === "surface-1") list.splice(i, 1)
+          }
           list.push({
             id: `n-${notifId++}`,
             workspace_id: "ws-1",
@@ -287,6 +325,135 @@ describe("Piece 38 cmux notifications through runProbeBatch (stored record + saf
     expect(batchJson).not.toContain("foreign-batch-sub-0")
     expect(batchJson).not.toContain("foreign-batch-body-0")
     expect(batchJson).not.toContain("foreign-pre-0")
+  })
+
+  test("38d: end-to-end lookAtCmuxNotifications -> runProbeBatch grades OSC 99 Supported with the documented-form note when ONLY cmux's documented form arrives (even after 777/9 replace it on the surface)", async () => {
+    const cfg: CmuxConfigObservation = { read: "present", sha256: "d".repeat(64) }
+    let clockMs = 1_000
+    let uuid = 1
+    let notifId = 1
+    const list: Array<{
+      id: string
+      workspace_id: string
+      surface_id: string
+      is_read: boolean
+      title: string
+      subtitle: string
+      body: string
+      created_at: string
+    }> = []
+    const replaceOnSurface = (entry: (typeof list)[number]) => {
+      for (let i = list.length - 1; i >= 0; i -= 1) {
+        if (list[i]!.surface_id === entry.surface_id) list.splice(i, 1)
+      }
+      list.push(entry)
+    }
+
+    const reading = await lookAtCmuxNotifications({
+      executable: "/Applications/cmux.app/Contents/Resources/bin/cmux",
+      surface: "surface-1",
+      appPid: 5150,
+      configAtLaunch: cfg,
+      observeConfig: () => cfg,
+      checkWindow: () => ({
+        frontmostPid: 5150,
+        promptOwner: null,
+        visibleWindows: [{ owner: "cmux", ownerPid: 5150, windowNumber: 10, width: 900, height: 600 }],
+      }),
+      now: () => clockMs,
+      sleep: async (ms) => {
+        clockMs += ms
+      },
+      randomId: () => `doc-${uuid++}`,
+      pollMs: 50,
+      sendAndConfirm: async (seq) => {
+        const doc3 =
+          /^\x1b\]99;i=([^:;]+);e=1;d=0;p=title:(.+?)\x1b\\\x1b\]99;i=\1;e=1;d=0;p=subtitle:(.+?)\x1b\\\x1b\]99;i=\1;e=1;d=1;p=body:(.+?)\x1b\\$/.exec(
+            seq,
+          )
+        if (doc3) {
+          replaceOnSurface({
+            id: `n-${notifId++}`,
+            workspace_id: "ws-1",
+            surface_id: "surface-1",
+            is_read: false,
+            title: doc3[2]!,
+            subtitle: doc3[3]!,
+            body: doc3[4]!,
+            created_at: "2026-12-31T14:40:00Z",
+          })
+        } else if (seq.startsWith("\x1b]777;notify;")) {
+          const payload = seq.slice("\x1b]777;notify;".length, -1)
+          const sep = payload.indexOf(";")
+          replaceOnSurface({
+            id: `n-${notifId++}`,
+            workspace_id: "ws-1",
+            surface_id: "surface-1",
+            is_read: false,
+            title: payload.slice(0, sep),
+            subtitle: "",
+            body: payload.slice(sep + 1),
+            created_at: "2026-12-31T14:40:00Z",
+          })
+        } else if (seq.startsWith("\x1b]9;")) {
+          replaceOnSurface({
+            id: `n-${notifId++}`,
+            workspace_id: "ws-1",
+            surface_id: "surface-1",
+            is_read: false,
+            title: "",
+            subtitle: "",
+            body: seq.slice("\x1b]9;".length, -1),
+            created_at: "2026-12-31T14:40:00Z",
+          })
+        }
+        return true
+      },
+      spawn: (args) => {
+        if (args[0] === "list-notifications") return { status: 0, stdout: JSON.stringify(list), stderr: "" }
+        if (args[0] === "dismiss-notification") {
+          const idx = list.findIndex((e) => e.id === args[2])
+          if (idx >= 0) list.splice(idx, 1)
+          return { status: 0, stdout: "OK", stderr: "" }
+        }
+        return { status: 1, stdout: "", stderr: "bad" }
+      },
+    })
+
+    const batch = await runCmuxBatch(reading)
+    expect(batch.results.find((entry) => entry.featureId === "extensions.osc99-kitty-notify")?.status).toBe("supported")
+    const obs99 = batch.observations.find((entry) => entry.featureId === "extensions.osc99-kitty-notify")
+    expect(obs99?.outcome).toBe("supported")
+    expect(obs99?.note).toContain(CMUX_DOC_OSC99_ONLY_NOTE)
+    expect(list).toEqual([])
+  })
+
+  test("38d: OSC 99 simple documented form alone (in title or body) grades Supported with the documented-form note", async () => {
+    for (const field of ["title", "body"] as const) {
+      const base = validReading()
+      const batch = await runCmuxBatch({
+        ...base,
+        steps: {
+          ...base.steps,
+          "99-doc-simple": {
+            ...base.steps["99-doc-simple"],
+            matchedEntry: {
+              id: "id-99-simple",
+              surfaceId: "surface-1",
+              isRead: false,
+              textMatch: { field, exact: true },
+            },
+            arrivalMs: 70,
+          },
+        },
+      })
+      expect(batch.results.find((entry) => entry.featureId === "extensions.osc99-kitty-notify")?.status).toBe(
+        "supported",
+      )
+      expect(batch.observations.find((entry) => entry.featureId === "extensions.osc99-kitty-notify")?.note).toContain(
+        CMUX_DOC_OSC99_ONLY_NOTE,
+      )
+    }
   })
 
   test("records OSC 99 as Supported when full Kitty OSC 99 arrives with exact whole-field title match", async () => {
@@ -357,28 +524,40 @@ describe("Piece 38 cmux notifications through runProbeBatch (stored record + saf
       ...base,
       steps: {
         ...base.steps,
-        "777": { ...base.steps["777"], matchedEntry: null, arrivalMs: null, totalWaitedMs: 2500 },
-        "9": { ...base.steps["9"], matchedEntry: null, arrivalMs: null, totalWaitedMs: 2500 },
+        "777": { ...base.steps["777"], matchedEntry: null, arrivalMs: null, waitedMs: 2500, totalWaitedMs: 2500 },
+        "9": { ...base.steps["9"], matchedEntry: null, arrivalMs: null, waitedMs: 2500, totalWaitedMs: 2500 },
       },
     })
     for (const id of CMUX_NOTIFICATION_PROBES) expectOpenInBatch(batch, id)
   })
 
-  test("safeguard 4: wait shorter than max(2000ms, 3 * longestArrivalMs) keeps silent rows Open", async () => {
+  test("safeguard 4: wait before next command shorter than max(2000ms, 3 * longestArrivalMs) keeps silent rows Open even if totalWaitedMs is larger", async () => {
     const base = validReading()
-    // 777 took 1000ms -> requires 3000ms, but 99 only waited 2500ms
+    // 777 took 1000ms -> requires 3000ms BEFORE the next command, but 99 only waited 2000ms before 99-doc-3part (even though totalWaitedMs is 6500ms)
     const slowArrivalBatch = await runCmuxBatch({
       ...base,
       longestArrivalMs: 1000,
       requiredWaitMs: 3000,
       steps: {
         ...base.steps,
-        "7999": { ...base.steps["7999"], totalWaitedMs: 4500 },
-        "99": { ...base.steps["99"], totalWaitedMs: 2500 },
+        "7999": { ...base.steps["7999"], waitedMs: 3000, totalWaitedMs: 9500 },
+        "99": { ...base.steps["99"], waitedMs: 2000, totalWaitedMs: 6500 },
+        "99-doc-3part": { ...base.steps["99-doc-3part"], waitedMs: 3000, totalWaitedMs: 4500 },
+        "99-doc-simple": { ...base.steps["99-doc-simple"], waitedMs: 3000, totalWaitedMs: 3500 },
         "777": { ...base.steps["777"], arrivalMs: 1000 },
       },
     })
     expectOpenInBatch(slowArrivalBatch, "extensions.osc99-kitty-notify")
+
+    // Short waitedMs on 99-doc-simple alone also blocks No on OSC 99
+    const shortDocSimpleWait = await runCmuxBatch({
+      ...base,
+      steps: {
+        ...base.steps,
+        "99-doc-simple": { ...base.steps["99-doc-simple"], waitedMs: 1500, totalWaitedMs: 2500 },
+      },
+    })
+    expectOpenInBatch(shortDocSimpleWait, "extensions.osc99-kitty-notify")
 
     // Also catches an understated longestArrivalMs header when a step actually took 1000ms
     const understatedHeaderBatch = await runCmuxBatch({
@@ -391,6 +570,70 @@ describe("Piece 38 cmux notifications through runProbeBatch (stored record + saf
       },
     })
     for (const id of CMUX_NOTIFICATION_PROBES) expectOpenInBatch(understatedHeaderBatch, id)
+  })
+
+  test("safeguard 15 (38d): missing/malformed documented OSC 99 forms, reused ids, partial matches, or otherNewEntries keep OSC 99 Open", async () => {
+    const base = validReading()
+
+    // Malformed 3-part documented form (colons instead of semicolons) -> Open
+    const badDoc3Seq = await runCmuxBatch({
+      ...base,
+      steps: {
+        ...base.steps,
+        "99-doc-3part": { ...base.steps["99-doc-3part"], sequence: "\x1b]99;i=ti99d3-def:d=1:p=title;body\x1b\\" },
+      },
+    })
+    expectOpenInBatch(badDoc3Seq, "extensions.osc99-kitty-notify")
+
+    // Malformed simple documented form -> Open
+    const badDocSimpleSeq = await runCmuxBatch({
+      ...base,
+      steps: {
+        ...base.steps,
+        "99-doc-simple": { ...base.steps["99-doc-simple"], sequence: "\x1b]99;i=ti99ds-ghi:d=0;nonce-99ds\x1b\\" },
+      },
+    })
+    expectOpenInBatch(badDocSimpleSeq, "extensions.osc99-kitty-notify")
+
+    // Reused notification id between Kitty form and documented simple form -> Open
+    const reusedId = await runCmuxBatch({
+      ...base,
+      steps: {
+        ...base.steps,
+        "99-doc-simple": { ...base.steps["99-doc-simple"], sequence: "\x1b]99;i=ti99-abc;e=1;d=0:nonce-99ds\x1b\\" },
+      },
+    })
+    expectOpenInBatch(reusedId, "extensions.osc99-kitty-notify")
+
+    // Partial match on 99-doc-3part (subtitle missing) -> Open (never Yes, never No)
+    const partialDoc3 = await runCmuxBatch({
+      ...base,
+      steps: {
+        ...base.steps,
+        "99-doc-3part": {
+          ...base.steps["99-doc-3part"],
+          matchedEntry: {
+            id: "id-doc3",
+            surfaceId: "surface-1",
+            isRead: false,
+            titleMatch: { field: "title", exact: true },
+            subtitleMatch: null,
+            textMatch: { field: "body", exact: true },
+          },
+        },
+      },
+    })
+    expectOpenInBatch(partialDoc3, "extensions.osc99-kitty-notify")
+
+    // otherNewEntries on 99-doc-simple -> Open (never No)
+    const otherOnDocSimple = await runCmuxBatch({
+      ...base,
+      steps: {
+        ...base.steps,
+        "99-doc-simple": { ...base.steps["99-doc-simple"], otherNewEntries: 1 },
+      },
+    })
+    expectOpenInBatch(otherOnDocSimple, "extensions.osc99-kitty-notify")
   })
 
   test("safeguard 5: macOS permission prompt keeps all 3 rows Open", async () => {
@@ -409,7 +652,9 @@ describe("Piece 38 cmux notifications through runProbeBatch (stored record + saf
   })
 
   test("safeguard 8: wrong command order keeps all 3 rows Open", async () => {
-    const batch = await runCmuxBatch(validReading({ order: ["9", "777", "99", "7999"] }))
+    const batch = await runCmuxBatch(
+      validReading({ order: ["9", "777", "99-doc-simple", "99-doc-3part", "99", "7999"] }),
+    )
     for (const id of CMUX_NOTIFICATION_PROBES) expectOpenInBatch(batch, id)
   })
 
@@ -469,6 +714,7 @@ describe("Piece 38 cmux notifications through runProbeBatch (stored record + saf
           ...base.steps["9"],
           matchedEntry: null,
           arrivalMs: null,
+          waitedMs: 2500,
           totalWaitedMs: 2500,
           otherNewEntries: 2,
         },

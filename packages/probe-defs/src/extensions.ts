@@ -148,6 +148,8 @@ import {
 import {
   KITTY_BOUNDS,
   KITTY_CLEAR,
+  KITTY_FIRST_FRAME_ONLY,
+  KITTY_FIRST_FRAME_ONLY_BRANCH,
   KITTY_FRAME_TWO_ONLY,
   KITTY_FRAME_TWO_ONLY_BRANCH,
   KITTY_ROW_IMAGES,
@@ -9432,6 +9434,10 @@ const extensionDefinitions: ProbeDefinition[] = [
             .filter(({ label }) => label === "second frame" || label === "root frame gap" || label === "start playback")
             .map(({ label, message }) => `${label}: ${message}`)
             .join("; ")
+          const outerPlaysAnimation =
+            (ctx.mux || ctx.insideMultiplexer) && ctx.outerKittyAnimationControl
+              ? ctx.outerKittyAnimationControl
+              : undefined
           const captureDecision = decideKittyAnimation({
             playback: playbackRead.playback,
             retry,
@@ -9444,6 +9450,7 @@ const extensionDefinitions: ProbeDefinition[] = [
             redraw: [redrawFirst.pixelsDigest, redrawSecond.pixelsDigest],
             playbackElapsedMs,
             refusal: animationRefusal,
+            ...(outerPlaysAnimation ? { outerPlaysAnimation } : {}),
           })
           const replyNotes = replies
             .map(
@@ -9452,9 +9459,11 @@ const extensionDefinitions: ProbeDefinition[] = [
             )
             .join("; ")
           const note = `${captureDecision.note}; observed replies: ${replyNotes}`
-          // A refusal decides from the terminal's reply; the frame-two-only negative decides from pixels.
+          // A refusal decides from the terminal's reply; pixel-only negatives decide from screenshots.
+          const pixelOnlyNegative =
+            captureDecision.decidedBy === KITTY_FRAME_TWO_ONLY || captureDecision.decidedBy === KITTY_FIRST_FRAME_ONLY
           const assertionType =
-            captureDecision.outcome === "unsupported" && captureDecision.decidedBy !== KITTY_FRAME_TWO_ONLY
+            captureDecision.outcome === "unsupported" && !pixelOnlyNegative
               ? ("query_reply" as const)
               : ("screenshot" as const)
           const observed = JSON.stringify({
@@ -9469,6 +9478,7 @@ const extensionDefinitions: ProbeDefinition[] = [
               captureMs,
             })),
             playback: captureDecision.outcome,
+            ...(outerPlaysAnimation ? { outerPlaysAnimation } : {}),
             placementAck: placement.raw,
             replies,
             digests: {
@@ -9505,7 +9515,9 @@ const extensionDefinitions: ProbeDefinition[] = [
             // The publication gate keys on this branch (docs/data/held-negatives.ts, @cto edab7573).
             ...(captureDecision.decidedBy === KITTY_FRAME_TWO_ONLY
               ? { criterionBranch: KITTY_FRAME_TWO_ONLY_BRANCH }
-              : {}),
+              : captureDecision.decidedBy === KITTY_FIRST_FRAME_ONLY
+                ? { criterionBranch: KITTY_FIRST_FRAME_ONLY_BRANCH }
+                : {}),
             ...(captureDecision.decidedBy === "a missing region digest"
               ? {
                   criterionBranch: HEADLESS_OBSERVABLE_REVIEW,
@@ -9971,6 +9983,8 @@ const extensionDefinitions: ProbeDefinition[] = [
                 decided.note = note
                 decided.observation.note = note
                 decided.criterionBranch = "sixel-advertised-unchanged"
+              } else if (ctx.mux || ctx.insideMultiplexer) {
+                decided.criterionBranch = "sixel-no-change"
               }
             }
             return decided

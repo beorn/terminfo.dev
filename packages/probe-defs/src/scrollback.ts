@@ -1,3 +1,4 @@
+import { gradeMuxViewportHold } from "./mux-viewport-hold.ts"
 import {
   HELD_VIEWPORT_WALL_MS,
   heldAccumulate,
@@ -686,6 +687,9 @@ function viewportHold(ctx: LibProbeSource): ProbeCallbackResult {
 
 /** Qualified Linux viewport output measurement, using the existing held-viewport reader. */
 async function viewportHoldApp(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
+  if (ctx.readMuxViewportHold) {
+    return gradeMuxViewportHold(await ctx.readMuxViewportHold())
+  }
   if (ctx.mux === "tmux" || ctx.mux === "screen") {
     return notTestedResult("multiplexer viewport hold retains the manual recipe", { mux: ctx.mux })
   }

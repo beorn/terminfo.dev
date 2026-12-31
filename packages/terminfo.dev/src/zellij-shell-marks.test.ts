@@ -1,20 +1,29 @@
-import { expect, test } from "vitest"
+import { afterEach, expect, test, vi } from "vitest"
 import { gradeAppSemanticState } from "../../probe-defs/src/app-semantic-state.ts"
+import * as terminalOwnership from "./owned-terminal.ts"
 import { readPaneMarks } from "./pane-shell-marks.ts"
+import { runProbeBatch } from "./probes/unified.ts"
 
-// @failure An old command, a title fence alone or the outer window decides a shell mark.
+const originalWrite = process.stdout.write
+afterEach(() => {
+  process.stdout.write = originalWrite
+  vi.restoreAllMocks()
+})
+
+// @failure An old command, a title fence alone, a disturbed Z control, a D sent before A/P, or A sent before P decides a shell mark.
 // @level l1
-// @consumer The owned Zellij pane's command_state reader.
-function terminal(ignore = "", loseHistory = false) {
+// @consumer The owned Zellij pane's command_state reader and `runProbeBatch`.
+function terminal(ignore = "", loseHistory = false, opts: { disturbOnZ?: boolean; ignoreOnTrial?: number } = {}) {
   let title = "Pane #1"
   let phase = "AtPrompt"
   let text = ""
   let line = ""
   let explicit = ""
   let running: null | { command: { source: string; text: string } } = null
-  let last: null | { exit_code: number; command: { source: string; text: string } } = null
+  let last: null | { exit_code: number | null; command: { source: string; text: string } } = null
   let screen = "older"
   let historyReads = 0
+  let targetHits = 0
   const writes: string[] = []
   return {
     writes,
@@ -29,18 +38,31 @@ function terminal(ignore = "", loseHistory = false) {
         }
         const [code, action, arg] = body.split(";")
         if (code === "2") title = action!
-        if ((code !== "133" && code !== "633") || body.startsWith(ignore || "unused")) continue
-        if (action === "A") {
+        if (code !== "133" && code !== "633") continue
+        if (action === "Z") {
+          if (opts.disturbOnZ) phase = "Finished"
+          continue
+        }
+        if (ignore && body.startsWith(ignore)) {
+          if (opts.ignoreOnTrial === undefined || targetHits++ === opts.ignoreOnTrial) continue
+        }
+        if (action === "A" || (code === "133" && action === "P")) {
+          // Matches zellij-server/src/attention/tracker.rs:761-784: PromptShown finishes any Running command and enters AtPrompt.
+          if (phase === "Running" && running) {
+            last = { command: running.command, exit_code: null }
+          }
           text = line = explicit = ""
+          running = null
           phase = "AtPrompt"
         }
         if (action === "B") {
           text = ""
-          phase = "Typing"
+          if (phase !== "Running") phase = "Typing"
         }
         if (action === "E") explicit = arg!
         if (action === "C") {
-          line = text
+          const cmdline = arg?.startsWith("cmdline=") ? arg.slice("cmdline=".length) : ""
+          line = cmdline || text
           phase = "Running"
           running = { command: { text: explicit || line, source: explicit ? "Shell" : "Screen" } }
         }
@@ -81,11 +103,116 @@ test("a failed counterpart, missing history or a partial cycle cannot pass", asy
 })
 
 test.each(["osc133-a", "osc633-a", "osc133-b", "osc633-b", "osc133-p"])(
-  "%s cannot use a phase as a column",
+  "Piece 43 Step 4: Zellij %s grades Supported from command_state.phase, notes column wasn't tested, and sends 133/633;Z control",
   async (id) => {
     const model = terminal()
-    expect((await measure(id, model)).observation).toBeUndefined()
-    expect(model.writes).toEqual([])
+    const graded = await measure(id, model)
+    expect(graded.observation?.outcome).toBe("supported")
+    expect(graded.observation?.note).toContain("The column wasn't tested.")
+    const protocol = id.includes("633") ? "633" : "133"
+    const joined = model.writes.join("")
+    expect(joined).toContain(`\x1b]${protocol};Z\x07`)
+    // A and P bring Running -> AtPrompt with NO D sent between C and the target mark.
+    if (id.endsWith("-a") || id.endsWith("-p")) {
+      const targetSeq = `\x1b]${protocol};${id.endsWith("-p") ? "P" : "A"}\x07`
+      const targetIdx = joined.indexOf(targetSeq)
+      expect(targetIdx).toBeGreaterThan(0)
+      const beforeTarget = joined.slice(0, targetIdx)
+      expect(beforeTarget).toContain("\x1b]133;C;")
+      expect(beforeTarget).not.toContain("\x1b]133;D;")
+      expect(beforeTarget).not.toContain("\x1b]633;D;")
+    }
+    // 133;P goes through its own branch in Zellij shell.rs:148-151, so it must NEVER send 133;A or 633;A before P.
+    if (id === "osc133-p") {
+      expect(joined).not.toContain("\x1b]133;A\x07")
+      expect(joined).not.toContain("\x1b]633;A\x07")
+    }
+  },
+)
+
+test("Piece 43 Step 4: Zellij 133/633 A, B, P grade Unsupported when target stays in before-state while C (and 133 twin for 633) work", async () => {
+  expect((await measure("osc133-a", terminal("133;A"))).observation?.outcome).toBe("unsupported")
+  expect((await measure("osc133-p", terminal("133;P"))).observation?.outcome).toBe("unsupported")
+  expect((await measure("osc133-b", terminal("133;B"))).observation?.outcome).toBe("unsupported")
+  expect((await measure("osc633-a", terminal("633;A"))).observation?.outcome).toBe("unsupported")
+  expect((await measure("osc633-b", terminal("633;B"))).observation?.outcome).toBe("unsupported")
+})
+
+test("Piece 43 Step 4 safeguards: disturbed Z, failed C, failed 133 twin for 633, lost history, or mixed trials stay Open", async () => {
+  // 1) Made-up 133;Z / 633;Z changes state -> Open
+  expect((await measure("osc133-a", terminal("", false, { disturbOnZ: true }))).observation).toBeUndefined()
+  expect((await measure("osc133-p", terminal("", false, { disturbOnZ: true }))).observation).toBeUndefined()
+  expect((await measure("osc633-b", terminal("", false, { disturbOnZ: true }))).observation).toBeUndefined()
+
+  // 2) C fails to move to Running -> Open
+  expect((await measure("osc133-a", terminal("133;C"))).observation).toBeUndefined()
+  expect((await measure("osc133-p", terminal("133;C"))).observation).toBeUndefined()
+  expect((await measure("osc133-b", terminal("133;C"))).observation).toBeUndefined()
+
+  // 3) For 633;A / 633;B, failed 133 twin blocks No (stays Open)
+  expect((await measure("osc633-a", terminal("133;A"))).observation).toBeUndefined()
+  expect((await measure("osc633-b", terminal("133;B"))).observation).toBeUndefined()
+
+  // 4) Lost history anchor -> Open
+  expect((await measure("osc133-p", terminal("", true))).observation).toBeUndefined()
+
+  // 5) Mixed trials (fails on trial 0, passes on trial 1) -> Open
+  expect((await measure("osc133-p", terminal("133;P", false, { ignoreOnTrial: 0 }))).observation).toBeUndefined()
+})
+
+test(
+  "Piece 43 Step 4 through runProbeBatch: all 5 Zellij shell-mark rows store Supported with column-untested note (133;P first, no 133;A before it)",
+  { timeout: 15_000 },
+  async () => {
+    vi.spyOn(terminalOwnership, "ownedTerminalVerifiedFor").mockReturnValue(true)
+    process.stdout.write = ((chunk: string | Uint8Array) => {
+      const text = Buffer.from(chunk).toString("utf8")
+      if (text.includes("\x1b[6n")) {
+        queueMicrotask(() => process.stdin.emit("data", Buffer.from("\x1b[1;1R")))
+      }
+      if (text.includes("\x1b[c")) {
+        queueMicrotask(() => process.stdin.emit("data", Buffer.from("\x1b[?62;22c")))
+      }
+      return true
+    }) as typeof process.stdout.write
+    const model = terminal()
+    const owned = {
+      geometrySource: "stty size on a /proc/self/fd reopen of the verified output device" as const,
+      geometryAtGrant: {
+        status: "measured" as const,
+        at: "2026-12-31T08:00:00.000Z",
+        rows: 24,
+        cols: 80,
+        stdout: "24 80\n",
+        stderr: "",
+        source: "stty size on a /proc/self/fd reopen of the verified output device" as const,
+      },
+      summary: "{}",
+      readGeometry: async () => owned.geometryAtGrant,
+      dispose: async () => {},
+      readAppSemanticState: async (featureId: string) =>
+        readPaneMarks({ ...model, mux: "zellij", featureId, runId: "zellij-run-1" }),
+    }
+    const ids = [
+      "extensions.osc133-p",
+      "extensions.osc133-a",
+      "extensions.osc133-b",
+      "extensions.osc633-a",
+      "extensions.osc633-b",
+    ]
+    const batch = await runProbeBatch({
+      ids,
+      ownedTerminal: owned,
+      subject: { kind: "mux", id: "zellij", os: "linux", version: "0.46.1", outerTerminal: "kitty" },
+    })
+    for (const id of ids) {
+      expect(batch.results.find((entry) => entry.featureId === id)?.status).toBe("supported")
+      expect(batch.observations.find((entry) => entry.featureId === id)?.note).toContain("The column wasn't tested.")
+    }
+    // Confirm 133;P ran cleanly before any 133;A was written to the pane
+    const joined = model.writes.join("")
+    expect(joined.indexOf("\x1b]133;P\x07")).toBeGreaterThan(-1)
+    expect(joined.indexOf("\x1b]133;P\x07")).toBeLessThan(joined.indexOf("\x1b]133;A\x07"))
   },
 )
 
