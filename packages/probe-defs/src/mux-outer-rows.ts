@@ -301,13 +301,11 @@ export const MUX_OUTER_NO_RECORD =
 export const MUX_OUTER_NO_READER =
   "This test can't read the command record of this run's outer terminal, so what the multiplexer sent was not read."
 
-/** What a decided No says beside "no such line": the way was open, or only the text shows the order. */
+/** What a decided No says beside "no such line": the text shows the order, and the title that the way was open. */
 export function muxOuterProof(read: Extract<OuterCommandRead, { status: "measured" }>): string {
   if (read.passedOn === "title") return "the text printed right after it and the window title, passed on the same way"
   if (read.passedOn === "title-by-setting")
     return "the text printed right after it and the window title, which this multiplexer shows because a setting asks for it"
-  if (read.passedOn === "nothing")
-    return "the text printed right after it, although this multiplexer passed nothing else on in this run"
   return "the forwarding control arriving after the row's write"
 }
 

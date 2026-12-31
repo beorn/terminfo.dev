@@ -1504,7 +1504,7 @@ type OuterCommandPlan = {
     /** A row whose grade needs more than target-sent (reverse video, #33630) reads these from the measured read. */
     findings?: Readonly<Record<string, boolean>>
     /** What came through beside the printed text (#34529). */
-    passedOn?: "title" | "title-by-setting" | "nothing"
+    passedOn?: "title" | "title-by-setting"
   }
 }
 
@@ -1512,8 +1512,8 @@ type OuterCommandPlan = {
 type OuterCommandMatcher = {
   label: string
   artifact: string
-  /** `passesNothing`: tmux without set-titles, which passes no title on. */
-  plan(writes: readonly string[], passesNothing: boolean): OuterCommandPlan
+  /** `titleBySetting`: tmux, which passes a title on only with set-titles, off as delivered. */
+  plan(writes: readonly string[], titleBySetting: boolean): OuterCommandPlan
 }
 
 const sgrPaintMatcher: OuterCommandMatcher = {
@@ -1577,8 +1577,8 @@ class NoOuterReader extends Error {}
  * One target, then two controls that carry this invocation's name, as whole lines of the outer log (#34529): a printed
  * text and the window title. The callback writes the target FIRST (@cto 33919 condition 3), so once the text is drawn
  * everything passed on before it is in the log too. A No needs the text, plus one command passed on the same way: the
- * title. Herdr shows it only because the launcher's setting asks for it, and tmux as delivered passes none; the reading
- * says both. A target line anywhere in the window means it was passed on, however late it came.
+ * title. Herdr and tmux show it only because a setting of the run asks for it, and the reading says so; without that
+ * setting the row stays open. A target line anywhere in the window means it was passed on, however late it came.
  */
 function controlTargetMatcher(spec: {
   label: string
@@ -1599,7 +1599,7 @@ function controlTargetMatcher(spec: {
   return {
     label: spec.label,
     artifact: spec.artifact ?? "mux-commands",
-    plan(writes, passesNothing) {
+    plan(writes, titleBySetting) {
       const [nonce, ...others] = names(writes, MUX_TITLE_CONTROL_WRITE)
       const [printed, ...otherTexts] = names(writes, MUX_PRINTED_CONTROL_WRITE)
       if (nonce === undefined || printed !== nonce || others.length + otherTexts.length > 0) {
@@ -1621,8 +1621,9 @@ function controlTargetMatcher(spec: {
             const line = match[1] ?? ""
             const titled = title.exec(line)
             if (line.startsWith("draw ") && line.slice(5).trim() === nonce) seen.control ??= match.index
-            else if (titled) seen[titled[1] === undefined ? "title" : "titleBySetting"] ??= match.index
-            else if (isTargetLine(line)) seen.target ??= match.index
+            else if (titled) {
+              seen[titled[1] === undefined && !titleBySetting ? "title" : "titleBySetting"] ??= match.index
+            } else if (isTargetLine(line)) seen.target ??= match.index
             else unknown.push(line)
           }
           return { commands: seen, start: seen.target ?? seen.control, unknown: named(unknown) }
@@ -1640,18 +1641,22 @@ function controlTargetMatcher(spec: {
             throw new Error(`Outer command record has ${targetName} in another form than the target line: ${other}`)
           }
           const passedOn =
-            seen.title !== undefined ? "title" : seen.titleBySetting !== undefined ? "title-by-setting" : "nothing"
+            seen.title !== undefined ? "title" : seen.titleBySetting !== undefined ? "title-by-setting" : undefined
           if (seen.target === undefined && seen.control === undefined) {
             throw new NoPrintedControl(
               `The outer terminal's log doesn't show the text printed after ${spec.label}, so a missing ${spec.label} says nothing`,
             )
           }
-          if (seen.target === undefined && passedOn === "nothing" && !passesNothing) {
+          if (seen.target === undefined && passedOn === undefined) {
             throw new NoPrintedControl(
               `The outer terminal's log shows the text printed after ${spec.label}, but not the title sent with it, so a missing ${spec.label} says nothing`,
             )
           }
-          return { target: targetLine ?? spec.label, targetSent: seen.target !== undefined, passedOn }
+          return {
+            target: targetLine ?? spec.label,
+            targetSent: seen.target !== undefined,
+            ...(passedOn && { passedOn }),
+          }
         },
       }
     },
@@ -1979,7 +1984,7 @@ export function beginMuxSgrCommandRead(input: {
               writes.push(text)
             },
           })
-          const plan = matcher.plan(writes, subject.id === "tmux" && titlesForwarded === false)
+          const plan = matcher.plan(writes, subject.id === "tmux")
           detail.nonce = plan.nonce
           const reading = await log.read(
             offset,
