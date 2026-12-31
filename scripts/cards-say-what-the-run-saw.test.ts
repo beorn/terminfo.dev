@@ -738,6 +738,19 @@ describe("titles, links and folders read on macOS (#34529)", () => {
       "Start hyperlink / Print text / End hyperlink / Click it with Cmd held / Start hyperlink / Print text / End hyperlink / Print text / Click it with Cmd held",
     )
     expect(marked.flatMap((step, index) => (step.result ? [[index, step.result]] : []))).toEqual([[3, "fail"]])
+    // Since piece 32 the link comes last, and a Yes ends there: an editor's own browser tab moves the terminal.
+    const last = clicks("Cmd+click", "u/target", {
+      visible: undefined,
+      detail: { gesture: { label: "Cmd+click" }, steps: [1, 2, 3, 4] },
+    })
+    expect(card("osc8", ok, last)).toBe("The link opened when it was clicked with Cmd held")
+    expect(say("osc8", ok, last)[0]).toMatch(/^Clicked 4 places with Cmd held/)
+    const four = [link("a-beside"), text, end, { ...text, code: "plain-word" }, link("a-target"), text, end]
+    const shown = linkClicksAreShown({ steps: four } as never, "extensions.osc8", say("osc8", ok, last)).steps
+    expect(shown.map((step) => step.words).join(" / ")).toBe(
+      "Start hyperlink / Print text / End hyperlink / Print text / Click it with Cmd held / Start hyperlink / Print text / End hyperlink / Click it with Cmd held",
+    )
+    expect(() => say("osc8", no, { ...last, target: { opened: "", expected: "u/target" } })).toThrow(/controls/)
   })
 
   it("follows the folder only when both folders came back, and says no only when the reading worked", () => {

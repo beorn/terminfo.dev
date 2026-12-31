@@ -1793,7 +1793,7 @@ function macReading(stored: StoredEvidence): EvidenceFacts | undefined {
       (label !== "Cmd+click" && label !== "Cmd+double-click") ||
       (passed
         ? opened !== read("target.expected")
-        : opened !== "" || read("visible.opened") !== read("visible.expected"))
+        : opened !== "" || !read("visible.opened") || read("visible.opened") !== read("visible.expected"))
     ) {
       refuse("clicks on a link without the controls that open nothing else")
     }
