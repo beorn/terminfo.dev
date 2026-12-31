@@ -353,6 +353,25 @@ export const KITTY_FIRST_FRAME_ONLY_CRITERION =
 export const KITTY_DIRECT_FIRST_FRAME_ONLY_CRITERION =
   "Unsupported: the still image showed, pictures over several full turns were all equal over the whole window, and choosing the second frame by hand changed nothing, while the same bytes played in Kitty."
 
+/** The same for an app whose own source refuses the animation commands and drops the refusal (#34529). */
+export const KITTY_SOURCE_REFUSES_CRITERION =
+  "Unsupported: the still image showed, pictures over several full turns were all equal over the whole window, and choosing the second frame by hand changed nothing. The app's own source refuses these commands without telling the program."
+
+/**
+ * Apps whose source somebody has read for the animation commands (@cpo/term, Dec 31). Only this very version; the
+ * pictures of the run still have to show that nothing moves. Any other version is open until somebody has read it.
+ */
+const ANIMATION_REFUSED_IN_SOURCE: readonly { app: string; version: string; read: string }[] = [
+  {
+    app: "cmux",
+    version: "0.65.2",
+    read: 'v0.65.2 pins ghostty cb1ef7091cde, whose src/terminal/kitty/graphics_exec.zig:153-156 answers a=f, a=a and a=c with "ERROR: unimplemented action", and graphics_command.zig:308-310 and 340-342 send no answer that has no image id',
+  },
+]
+
+export const kittyAnimationSourceRefusal = (app: string | undefined, version: string | undefined): string | undefined =>
+  ANIMATION_REFUSED_IN_SOURCE.find((entry) => entry.app === app && entry.version === version)?.read
+
 /** Minimum number of full 2-frame animation turns (each 2 * KITTY_GAP_MS) that equal playback pictures must span. */
 export const KITTY_MIN_FULL_TURNS = 2
 
@@ -398,6 +417,8 @@ export interface KittyAnimationEvidence {
     readonly version?: string
     readonly controlRunId: string
   }
+  /** What this very version's own source does with the animation commands (kittyAnimationSourceRefusal). */
+  readonly sourceRefusal?: string
 }
 
 export interface KittyCaptureDecision {
@@ -655,10 +676,7 @@ export function decideKittyAnimation(evidence: KittyAnimationEvidence): KittyCap
     evidence.clientFrame[0] === evidence.clientFrame[1] && evidence.clientFrame[0] === evidence.still[0]
   const handWhole = evidence.clientFrameWhole
   const handSelectionWholeEqual =
-    handWhole !== undefined &&
-    handWhole[0] !== undefined &&
-    handWhole[1] !== undefined &&
-    handWhole[0] === handWhole[1]
+    handWhole !== undefined && handWhole[0] !== undefined && handWhole[1] !== undefined && handWhole[0] === handWhole[1]
   if (!handSelectionOnFrameOne || !handSelectionWholeEqual) {
     return {
       outcome: "inconclusive",
@@ -687,14 +705,20 @@ export function decideKittyAnimation(evidence: KittyAnimationEvidence): KittyCap
   // whole window, hand-selecting frame 2 changes nothing) AND a stored Kitty control run proves the same bytes play
   // in Kitty, grade Unsupported naming that control run id.
   const outer = evidence.outerPlaysAnimation
-  const outerProved =
-    outer !== undefined && outer.terminalId.trim().length > 0 && outer.controlRunId.trim().length > 0
+  const outerProved = outer !== undefined && outer.terminalId.trim().length > 0 && outer.controlRunId.trim().length > 0
   if (outerProved) {
     const criterion =
       evidence.isMux === false ? KITTY_DIRECT_FIRST_FRAME_ONLY_CRITERION : KITTY_FIRST_FRAME_ONLY_CRITERION
     return {
       outcome: "unsupported",
       note: `${criterion} (control ${outer.terminalId}${outer.version ? ` ${outer.version}` : ""} run ${outer.controlRunId}; still ${evidence.still[0]}, playback ${pairNames(evidence.playback)}, retry ${pairNames(evidence.retry)}, whole ${wholeSamples[0]}, hand selection ${pairNames(evidence.clientFrame)})`,
+      decidedBy: KITTY_FIRST_FRAME_ONLY,
+    }
+  }
+  if (evidence.sourceRefusal && evidence.isMux === false) {
+    return {
+      outcome: "unsupported",
+      note: `${KITTY_SOURCE_REFUSES_CRITERION} (${evidence.sourceRefusal}; still ${evidence.still[0]}, playback ${pairNames(evidence.playback)}, retry ${pairNames(evidence.retry)}, whole ${wholeSamples[0]}, hand selection ${pairNames(evidence.clientFrame)})`,
       decidedBy: KITTY_FIRST_FRAME_ONLY,
     }
   }

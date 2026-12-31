@@ -161,6 +161,7 @@ import {
   KITTY_CLEAR,
   KITTY_FIRST_FRAME_ONLY,
   KITTY_FIRST_FRAME_ONLY_BRANCH,
+  kittyAnimationSourceRefusal,
   KITTY_FRAME_TWO_ONLY,
   KITTY_FRAME_TWO_ONLY_BRANCH,
   KITTY_ROW_IMAGES,
@@ -9678,6 +9679,7 @@ const extensionDefinitions: ProbeDefinition[] = [
             ctx.outerKittyAnimationControl && (isMux || ctx.backendName !== "kitty")
               ? ctx.outerKittyAnimationControl
               : undefined
+          const sourceRefusal = isMux ? undefined : kittyAnimationSourceRefusal(ctx.backendName, ctx.backendVersion)
           const captureDecision = decideKittyAnimation({
             playback: playbackRead.playback,
             retry,
@@ -9695,6 +9697,7 @@ const extensionDefinitions: ProbeDefinition[] = [
             refusal: animationRefusal,
             isMux,
             ...(outerPlaysAnimation ? { outerPlaysAnimation } : {}),
+            ...(sourceRefusal ? { sourceRefusal } : {}),
           })
           const replyNotes = replies
             .map(({ label, readback }) => {
@@ -9725,6 +9728,7 @@ const extensionDefinitions: ProbeDefinition[] = [
             })),
             playback: captureDecision.outcome,
             ...(outerPlaysAnimation ? { outerPlaysAnimation } : {}),
+            ...(sourceRefusal ? { sourceRefusal } : {}),
             placementAck: placement.raw,
             replies,
             digests: {

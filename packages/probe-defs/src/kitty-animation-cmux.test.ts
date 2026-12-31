@@ -48,6 +48,7 @@ afterEach(() => {
 
 interface DirectAnimationOptions {
   readonly backendName?: string
+  readonly backendVersion?: string
   readonly refusalAt?: "second frame" | "root frame gap" | "start playback" | "select frame 2"
   readonly bareRefusal?: boolean
   readonly outerKittyAnimationControl?: OuterKittyAnimationControl
@@ -70,6 +71,7 @@ async function runDirectAnimation(options: DirectAnimationOptions = {}) {
   const source: TermProbeSource = {
     kind: "term",
     backendName: options.backendName ?? "cmux",
+    ...(options.backendVersion && { backendVersion: options.backendVersion }),
     rows: 24,
     cols: 80,
     write: () => {},
@@ -160,7 +162,9 @@ async function runDirectAnimation(options: DirectAnimationOptions = {}) {
         ref: sha256(`png-${captureIdx}`),
         capturedAt: nowMs,
         pixelsDigest: sha256(whole),
-        ...(request.cells ? { regionDigest: sha256(region), regionRectangle: { x: 16, y: 32, width: 16, height: 32 } } : {}),
+        ...(request.cells
+          ? { regionDigest: sha256(region), regionRectangle: { x: 16, y: 32, width: 16, height: 32 } }
+          : {}),
       }
     },
   }
@@ -255,6 +259,28 @@ describe("extensions.kitty-graphics.animation cmux rules (#34529 Piece 65 Commit
     expect(parsed?.note).toContain(KITTY_CONTROL.controlRunId)
   })
 
+  test("cmux 0.65.2, whose source refuses the commands silently: No by the pictures, any other version open", async () => {
+    const { parsed, row, result } = await runDirectAnimation({ backendVersion: "0.65.2" })
+    expect(parsed).toMatchObject({ outcome: "unsupported", assertionType: "screenshot" })
+    expect(row.status).toBe("unsupported")
+    expect(result.criterionBranch).toBe(KITTY_FIRST_FRAME_ONLY_BRANCH)
+    expect(parsed?.note).toContain("graphics_exec.zig:153-156")
+    expect((await runDirectAnimation({ backendVersion: "0.65.3" })).row.status).not.toBe("unsupported")
+    expect((await runDirectAnimation({ backendName: "ghostty", backendVersion: "0.65.2" })).row.status).not.toBe(
+      "unsupported",
+    )
+    for (const moved of [
+      { playbackWholeChangesAt: 3 },
+      { handSelectChangesRegion: true },
+      { handSelectChangesWhole: true },
+      { stillMatchesBlank: true },
+      { playbackStepMs: 50 },
+      { playbackMoves: true, handSelectChangesRegion: true },
+    ]) {
+      expect((await runDirectAnimation({ backendVersion: "0.65.2", ...moved })).row.status).not.toBe("unsupported")
+    }
+  })
+
   test("taking out any single condition turns No into Open (never No)", async () => {
     // (a) Still image fails (matches blank)
     expect(
@@ -286,9 +312,9 @@ describe("extensions.kitty-graphics.animation cmux rules (#34529 Piece 65 Commit
     expect(
       (await runDirectAnimation({ refusalAt: "second frame", handSelectChangesRegion: true })).row.status,
     ).not.toBe("unsupported")
-    expect(
-      (await runDirectAnimation({ refusalAt: "second frame", handSelectChangesWhole: true })).row.status,
-    ).not.toBe("unsupported")
+    expect((await runDirectAnimation({ refusalAt: "second frame", handSelectChangesWhole: true })).row.status).not.toBe(
+      "unsupported",
+    )
 
     // (d) Neither refusal nor stored Kitty control run -> Open
     expect((await runDirectAnimation({})).row.status).not.toBe("unsupported")
