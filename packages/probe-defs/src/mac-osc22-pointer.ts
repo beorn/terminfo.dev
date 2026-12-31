@@ -309,7 +309,7 @@ export function gradeMacOsc22Pointer(rawReading: MacOsc22PointerReading): ProbeC
           assertionType: "buffer_state",
           kind: "negative",
           expected:
-            "OSC 22 crosshair and pointer produce two distinct non-baseline, non-control NSCursor.currentSystem shapes and OSC 22 reset restores baseline, while owned-window live-reader controls pass before and after",
+            "OSC 22 crosshair or pointer produces a non-baseline NSCursor.currentSystem shape, while owned-window live-reader controls pass before and after",
           observed: serialized,
         },
       ],
