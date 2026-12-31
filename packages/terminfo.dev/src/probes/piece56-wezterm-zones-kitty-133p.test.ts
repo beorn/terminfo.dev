@@ -151,6 +151,7 @@ interface FakeWezTermOptions {
   readonly zChangesZone?: boolean
   readonly cFails?: boolean
   readonly aFails?: boolean
+  readonly bFailsAtRowAndCol?: { readonly row: number; readonly minCol: number }
   readonly pFailsOnRow?: number
   readonly wrongPaneId?: number
   readonly physicalTop?: number
@@ -215,7 +216,13 @@ function createFakeWezTermPane(opts: FakeWezTermOptions = {}) {
               pen = "Prompt"
             }
           } else if (body === "133;B") {
-            pen = "Input"
+            const failB =
+              opts.bFailsAtRowAndCol !== undefined &&
+              opts.bFailsAtRowAndCol.row === cursorRow &&
+              cursorCol >= opts.bFailsAtRowAndCol.minCol
+            if (!failB) {
+              pen = "Input"
+            }
           } else if (body === "133;C") {
             if (!opts.cFails) {
               pen = "Output"
@@ -496,7 +503,7 @@ describe("Piece 56A: WezTerm 0-unstable-2026-12-10 semantic zones (6 rows)", () 
     }
   })
 
-  it("real-caller runProbeBatch: delivered WezTerm grades A/B/C/P Yes, D No, semantic-prompts Open (passing parseObservation + parseRun)", async () => {
+  it("real-caller runProbeBatch: delivered WezTerm grades A/B/C/P Yes, D No, semantic-prompts No with partial-support note (passing parseObservation + parseRun)", async () => {
     const fake = createFakeWezTermPane({ dSwitchesToOutput: false })
     const subject = { kind: "term" as const, id: "wezterm", version: WEZTERM_ZONES_VERSION, os: "linux" as const }
     const ids = [...WEZTERM_ZONES_FEATURES]
@@ -526,10 +533,10 @@ describe("Piece 56A: WezTerm 0-unstable-2026-12-10 semantic zones (6 rows)", () 
     expect(byId.get("extensions.osc133-c")?.status).toBe("supported")
     expect(byId.get("extensions.osc133-p")?.status).toBe("supported")
     expect(byId.get("extensions.osc133-d")?.status).toBe("unsupported")
-    expect(byId.get("extensions.semantic-prompts")?.status).toBe("probe-todo")
-    expect(byId.get("extensions.semantic-prompts")?.reason).toContain(
-      "OSC 133 A was yes, B was yes, C was yes, and D was no",
-    )
+    expect(byId.get("extensions.semantic-prompts")?.status).toBe("unsupported")
+    const expectedSetNote =
+      "WezTerm reads the marks for the prompt, the input and the output (A, B, C), but not the one for the end of a command (D)."
+    expect(byId.get("extensions.semantic-prompts")?.reason).toBe(expectedSetNote)
     expect(fake.getTitle()).toBe("initial-wezterm-title")
 
     const { parsed, observations } = await verifyBatchThroughRunParser(subject, batch, ids)
@@ -541,6 +548,52 @@ describe("Piece 56A: WezTerm 0-unstable-2026-12-10 semantic zones (6 rows)", () 
     expect(observations.get("extensions.osc133-d")?.outcome).toBe("unsupported")
     expect(observations.get("extensions.osc133-d")?.note).toContain("stayed Input")
     expect(observations.get("extensions.osc133-d")?.note).toContain(VALID_LUA_SHA)
+    expect(parsed.results?.find((r) => r.featureId === "extensions.semantic-prompts")?.status).toBe("unsupported")
+    expect(observations.get("extensions.semantic-prompts")?.outcome).toBe("unsupported")
+    expect(observations.get("extensions.semantic-prompts")?.note).toBe(expectedSetNote)
+
+    // Per-mark outcomes and D's own same-reading OSC 133;C control remain in the saved reading.
+    const rawSet = JSON.parse(batch.rawReplies["extensions.semantic-prompts.callbackResponse"]!) as {
+      detail: {
+        outcomes: Record<string, string>
+        marks: {
+          d: {
+            handled: { before: string; after: string; expected: string }
+          }
+        }
+      }
+    }
+    expect(rawSet.detail.outcomes).toEqual({ a: "yes", b: "yes", c: "yes", d: "no" })
+    expect(rawSet.detail.marks.d.handled.after).toBe(rawSet.detail.marks.d.handled.expected)
+    expect(rawSet.detail.marks.d.handled.before).not.toBe(rawSet.detail.marks.d.handled.expected)
+  })
+
+  it("keeps semantic-prompts open when any mark in the set is undecided even if another mark is No", async () => {
+    const fake = createFakeWezTermPane({ dSwitchesToOutput: false, bFailsAtRowAndCol: { row: 5, minCol: 4 } })
+    const subject = { kind: "term" as const, id: "wezterm", version: WEZTERM_ZONES_VERSION, os: "linux" as const }
+    const batch = await runProbeBatch({
+      ids: ["extensions.semantic-prompts"],
+      subject,
+      askReader: true,
+      ownedTerminal: ownedWezTermTerminal((featureId, write) =>
+        readWezTermZones({
+          featureId: featureId as WezTermZonesFeature,
+          runId: RUN_ID,
+          write: (text) => {
+            write(text)
+            fake.feed(text)
+          },
+          configProof: { configFile: "wezterm-config.lua", configSha256: VALID_LUA_SHA },
+          client: fake.client,
+          timeoutMs: 500,
+          pollIntervalMs: 1,
+        }),
+      ),
+    })
+    const result = batch.results.find((entry) => entry.featureId === "extensions.semantic-prompts")!
+    expect(result.status).toBe("probe-todo")
+    expect(result.reason).toContain("OSC 133 A was yes, B was open, C was yes, and D was no")
+    const { parsed } = await verifyBatchThroughRunParser(subject, batch, ["extensions.semantic-prompts"])
     expect(parsed.results?.find((r) => r.featureId === "extensions.semantic-prompts")?.status).toBe("probe-todo")
   })
 
