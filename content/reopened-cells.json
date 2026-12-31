@@ -3084,14 +3084,7 @@
         "f0fca74e00c1"
       ],
       "features": {
-        "extensions.osc133-b": "ea72141b63b5161d367bd7f3bc75a833",
-        "extensions.osc133-c": "ea72141b63b5161d367bd7f3bc75a833",
         "extensions.osc133-p": "ea72141b63b5161d367bd7f3bc75a833",
-        "extensions.osc176-app-id": "ea72141b63b5161d367bd7f3bc75a833",
-        "extensions.osc3008-context": "ea72141b63b5161d367bd7f3bc75a833",
-        "extensions.osc633-b": "ea72141b63b5161d367bd7f3bc75a833",
-        "extensions.osc633-c": "ea72141b63b5161d367bd7f3bc75a833",
-        "extensions.osc633-e": "ea72141b63b5161d367bd7f3bc75a833",
         "extensions.osc8": "2749e455ef9a1411908581869ad5ad39"
       }
     },
@@ -3394,31 +3387,6 @@
     },
     {
       "kind": "term",
-      "id": "cursor",
-      "os": "macos",
-      "reopenedOn": "2026-12-30",
-      "reason": "Our test couldn’t see this, so it decided nothing. A better test is still to come",
-      "ruling": "@cpo/term 2026-12-30, issue 34529; @cto 2026-12-30 (4d32d421): source alone gives no result",
-      "evidence": "untestable-no-reader.tsv by @dev/37: the test had no way to see the effect",
-      "suiteIds": [
-        "1bd81aa71f47",
-        "33d157ab5e0a",
-        "3671743a134f",
-        "3a29b67b1bda",
-        "7f3b2fe429a6",
-        "98ce5f3364d2",
-        "a09688a36b13",
-        "a175feeede81",
-        "bcb324529aa8",
-        "c160394125b9",
-        "eddeab8ab928"
-      ],
-      "features": {
-        "modes.altscreen-1047": "c188fe92171e93e0a5ed380c83715321"
-      }
-    },
-    {
-      "kind": "term",
       "id": "ghostty",
       "os": "linux",
       "reopenedOn": "2026-12-30",
@@ -3496,32 +3464,7 @@
       ],
       "features": {
         "extensions.osc5522-clipboard": "ea72141b63b5161d367bd7f3bc75a833",
-        "extensions.osc555-flash": "6c7b23d2a721712056e28a8d935ab52a",
-        "extensions.osc9-progress": "3bb71bd6abfacceadaee2bffe0ce9cd6"
-      }
-    },
-    {
-      "kind": "term",
-      "id": "warp",
-      "os": "macos",
-      "reopenedOn": "2026-12-30",
-      "reason": "Our test couldn’t see this, so it decided nothing. A better test is still to come",
-      "ruling": "@cpo/term 2026-12-30, issue 34529; @cto 2026-12-30 (4d32d421): source alone gives no result",
-      "evidence": "untestable-no-reader.tsv by @dev/37: the test had no way to see the effect",
-      "suiteIds": [
-        "1bd81aa71f47",
-        "33d157ab5e0a",
-        "3671743a134f",
-        "3a29b67b1bda",
-        "7f3b2fe429a6",
-        "a9fe4087ad83",
-        "b16dfe7de564",
-        "b3c324ab83ed",
-        "c160394125b9",
-        "eddeab8ab928"
-      ],
-      "features": {
-        "extensions.osc9-progress": "a2f6206ce2f9c514fa4a98e2c6289aa0"
+        "extensions.osc555-flash": "6c7b23d2a721712056e28a8d935ab52a"
       }
     },
     {
