@@ -806,7 +806,7 @@ describe("light and dark, switched by the system (#34529)", () => {
     const codes = ["?2031 $ p", ...before, "6 n", "?996 n", "?2031 h", "?996 n", "?996 n", "?2031 l", "?996 n"]
     const model = {
       steps: codes.map((code, index) => ({ num: index + 1, words: code, code: `ESC [ ${code}` })),
-      expected: { words: "" },
+      expected: { words: "", code: "ESC [ ?2031;… $ y" },
       received: { words: "", code: "ESC [ ?997;2 n" },
       verdict: { tone: status === "supported" ? "ok" : "no" },
     } as never
@@ -814,6 +814,7 @@ describe("light and dark, switched by the system (#34529)", () => {
     const card = runSentence(shown, stored.featureId, "term", evidence.join(" "), "CSI ? 997 ; 2 n after the switch")
     return {
       ...{ saw: evidence[1], received: card.received?.words, code: shown.received?.code ?? shown.received?.codeMuted },
+      expected: shown.expected?.code,
       steps: shown.steps.map((step) => `${step.words}${step.result ? ` ${step.result}` : ""}`).join(" / "),
     }
   }
@@ -829,6 +830,7 @@ describe("light and dark, switched by the system (#34529)", () => {
       saw: "The right report came both times the mode was on, and none while it was off.",
       received: "The terminal reports each switch between light and dark",
       code: "ESC [ ?997;2 n",
+      expected: "ESC [ ?2031;… $ y",
       steps:
         "?2031 $ p / c / Switch the system to dark / ?2031 h / Switch the system to light → “Light theme” / Switch the system to dark → “Dark theme” pass / ?2031 l / Switch the system to light",
     })
@@ -847,6 +849,7 @@ describe("light and dark, switched by the system (#34529)", () => {
     expect(byGround.saw).toBe("No report came, although the app changed its own background each time.")
     expect(byGround.received).toBe("The terminal sends no report when the system switches")
     expect(byGround.code).toBe("nothing")
+    expect(byGround.expected, "the report of the switch to dark").toBe("ESC [ ?997;1 n")
     expect(byGround.steps).not.toContain("?996")
     const byAnswer = told("unsupported", none, ["1", "2", "1", "2"], still)
     expect(byAnswer.saw).toBe("No report came, although each time we asked, the app named the right theme.")

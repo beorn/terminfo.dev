@@ -18,6 +18,7 @@ import {
 } from "../docs/data/off-by-default.ts"
 import { resultNote } from "../docs/data/row-note.ts"
 import { describeMatrixCell } from "../docs/.vitepress/theme/matrix-cells.ts"
+import { capitalizeFirst } from "../docs/.vitepress/theme/card-explain.ts"
 
 const root = join(import.meta.dirname, "..")
 const read = (path: string) => readFileSync(join(root, path), "utf8")
@@ -369,6 +370,12 @@ describe("the card draws the sentence (#45920 item 5)", () => {
 
   it("says the three parts in Design's words, with the documentation as the link", () => {
     expect(card).toContain("{{ capitalizeFirst(offByDefault.note) }}. {{ offByDefault.whoNamesIt }} names the setting:")
+    expect(["macOS uses it", "tmux passes it on", "iTerm2 asks", "off by default"].map(capitalizeFirst)).toEqual([
+      "macOS uses it",
+      "tmux passes it on",
+      "iTerm2 asks",
+      "Off by default",
+    ])
     // The link opens Microsoft's source, so the card doesn't call it Grok Build's (@dev/37, Dec 28).
     expect(
       offByDefaultFor({ page: "cursor", feature: "extensions.sixel", version: "3.35.4", os: "macos" })?.whoNamesIt,

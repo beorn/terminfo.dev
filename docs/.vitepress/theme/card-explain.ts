@@ -2035,7 +2035,9 @@ function sanitizeCardText(text: string | undefined): string | undefined {
   return trimmed
 }
 
+/** A name with its own small first letter keeps it: macOS, iTerm2, tmux. */
 export function capitalizeFirst(text: string): string {
+  if (/^(?:[a-z]+[A-Z]|tmux\b|xterm\b)/.test(text)) return text
   return text ? text[0]!.toUpperCase() + text.slice(1) : text
 }
 
@@ -7200,7 +7202,11 @@ export function themeSwitchesAreShown(model: CardModel, evidence: readonly strin
   const judged = steps.findLastIndex((step) => step.words.startsWith("Switch the system to dark"))
   return {
     ...model,
-    ...(!passed && model.received && { received: { words: model.received.words, codeMuted: "nothing" as const } }),
+    ...(!passed && {
+      // The run stores the mode's own answer beside this; what stayed away is the report of the switch marked below.
+      ...(model.expected && { expected: { words: model.expected.words, code: "ESC [ ?997;1 n" } }),
+      ...(model.received && { received: { words: model.received.words, codeMuted: "nothing" as const } }),
+    }),
     steps: steps.map((step, index) =>
       index === judged ? { ...step, underTest: true, result: passed ? ("pass" as const) : ("fail" as const) } : step,
     ),
