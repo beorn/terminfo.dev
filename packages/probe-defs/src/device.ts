@@ -265,7 +265,47 @@ function deviceQuery(spec: DeviceReply): ProbeDefinition {
       const outcome = spec.direct
         ? await ctx.queryOutcome(spec.query, responsePattern)
         : await ctx.queryWithSentinelOutcome(spec.query, responsePattern)
-      return deviceOutcomeResult(spec, outcome)
+      const initial = deviceOutcomeResult(spec, outcome)
+      if (
+        spec.id === "device.tertiary-da" &&
+        initial.observation?.outcome === "inconclusive" &&
+        da1OnlyPrefix(outcome.raw) !== null
+      ) {
+        // #34529 Piece 46 Step 3: Terminal.app 2.15 ignores '=' in CSI = c and replies with DA1, producing two
+        // identical DA1 frames against the DA1 sentinel. Prove with a non-DA1 fence (DSR 5n) before and after
+        // that CSI = c itself emits the single DA1 frame with no stray bytes in the pipe.
+        const dsrPattern = /\x1b\[[03]n/
+        const pre = await ctx.queryOutcome("\x1b[5n", dsrPattern)
+        if (/^\x1b\[[03]n$/.test(pre.raw)) {
+          const check = await ctx.queryOutcome("\x1b[=c\x1b[5n", dsrPattern)
+          const da1Reply = /^(\x1b\[\?[0-9;]+c)\x1b\[[03]n$/.exec(check.raw)?.[1]
+          if (da1Reply) {
+            const post = await ctx.queryOutcome("\x1b[5n", dsrPattern)
+            if (/^\x1b\[[03]n$/.test(post.raw)) {
+              const note =
+                "CSI = c answered with primary device attributes (DA1) instead of a DECRPTUI frame, verified against a clean DSR 5n fence."
+              return decidedOn(
+                { read: { initial: outcome, pre, check, post } },
+                {
+                  pass: false,
+                  response: check.raw,
+                  note,
+                  observation: { outcome: "unsupported", assertionType: "query_reply", note },
+                  assertions: [
+                    {
+                      assertionType: "query_reply",
+                      kind: "negative",
+                      expected: spec.expected,
+                      observed: da1Reply,
+                    },
+                  ],
+                },
+              )
+            }
+          }
+        }
+      }
+      return initial
     },
     "query_reply",
   )
