@@ -19,6 +19,7 @@ import { ANSI_REGEX } from "@silvery/ansi"
 import {
   MUX_ALT_SCROLL_ROW,
   MUX_BACKGROUND_ROW,
+  MUX_CHECKSUM_MADE_UP,
   MUX_CHECKSUM_ROW,
   MUX_CLIPBOARD_READ_ROW,
   MUX_COLOR_STACK_ROWS,
@@ -2302,6 +2303,276 @@ function configSetsOptionOn(content: string, option: string): boolean {
   })
 }
 
+type KittyBytesControlRecord = {
+  readonly terminalId: "kitty"
+  readonly controlRunId: string
+  readonly version: string
+  readonly executableSha256: string | null
+  readonly bytesFileLength: number
+  readonly bytesFileSha256: string
+  readonly commandPresent: true
+}
+
+function readKittyBytesControlRecord(
+  recordPath: string | undefined,
+  outerVersion: string,
+): { ok: true; record: KittyBytesControlRecord } | { ok: false; reason: string } {
+  if (!recordPath || recordPath.trim().length === 0) {
+    return {
+      ok: false,
+      reason:
+        "No direct Kitty raw-bytes control record (TERMINFO_OUTER_KITTY_BYTES_CONTROL_RECORD unset); keeping editing.decrqcra open.",
+    }
+  }
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(readFileSync(recordPath.trim(), "utf8"))
+  } catch (error) {
+    return {
+      ok: false,
+      reason: `Direct Kitty raw-bytes control record is unreadable (${error instanceof Error ? error.message : String(error)}).`,
+    }
+  }
+  if (!parsed || typeof parsed !== "object") {
+    return { ok: false, reason: "Direct Kitty raw-bytes control record is not a JSON object." }
+  }
+  const obj = parsed as Record<string, unknown>
+  if (typeof obj.missing === "string" && obj.missing.length > 0) {
+    return { ok: false, reason: `Direct Kitty raw-bytes control unavailable: ${obj.missing}.` }
+  }
+  if (obj.terminalId !== "kitty") {
+    return { ok: false, reason: "Direct Kitty raw-bytes control record is not for Kitty." }
+  }
+  if (typeof obj.controlRunId !== "string" || obj.controlRunId.length === 0) {
+    return { ok: false, reason: "Direct Kitty raw-bytes control record lacks controlRunId." }
+  }
+  if (obj.version !== outerVersion) {
+    return {
+      ok: false,
+      reason: `Direct Kitty raw-bytes control version (${String(obj.version)}) differs from outer Kitty ${outerVersion}.`,
+    }
+  }
+  if (typeof obj.bytesFileLength !== "number" || !Number.isSafeInteger(obj.bytesFileLength) || obj.bytesFileLength <= 0) {
+    return { ok: false, reason: "Direct Kitty raw-bytes control record has invalid bytesFileLength." }
+  }
+  if (typeof obj.bytesFileSha256 !== "string" || !/^[0-9a-f]{64}$/.test(obj.bytesFileSha256)) {
+    return { ok: false, reason: "Direct Kitty raw-bytes control record has invalid bytesFileSha256." }
+  }
+  if (obj.commandPresent !== true) {
+    return { ok: false, reason: "Direct Kitty raw-bytes control did not confirm DECRQCRA in its raw bytes file." }
+  }
+  const executableSha256 =
+    typeof obj.executableSha256 === "string" && obj.executableSha256.length > 0 ? obj.executableSha256 : null
+  return {
+    ok: true,
+    record: {
+      terminalId: "kitty",
+      controlRunId: obj.controlRunId,
+      version: obj.version,
+      executableSha256,
+      bytesFileLength: obj.bytesFileLength,
+      bytesFileSha256: obj.bytesFileSha256,
+      commandPresent: true,
+    },
+  }
+}
+
+/**
+ * #34529 Piece 50 step 4: raw-byte reader for `editing.decrqcra` inside Screen or tmux with outer Kitty.
+ * Reads Kitty's `--dump-bytes` file (mode 0600, deleted by nobody), verifies the passed-on title command stands
+ * AFTER the probe start offset, checks for exact DECRQCRA or any CSI `*y`, verifies the direct Kitty control record,
+ * and records ONLY file length and SHA-256 — never the raw bytes themselves.
+ */
+function beginKittyRawBytesChecksumRead(input: {
+  mux: "screen" | "tmux"
+  capture: string
+  outer: { app: string; version: string }
+  titlesForwarded: boolean | undefined
+  env: NodeJS.ProcessEnv
+}) {
+  const { mux, capture, outer, titlesForwarded, env } = input
+  const bytesPath = env.TERMINFO_KITTY_DUMP_BYTES?.trim() || join(dirname(capture), "kitty-bytes.bin")
+  let initialIdentity: { dev: number; ino: number } | undefined
+  let offset = 0
+  try {
+    const st = statSync(bytesPath)
+    initialIdentity = { dev: st.dev, ino: st.ino }
+    offset = st.size
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+      throw error
+    }
+  }
+  return {
+    status: "ready" as const,
+    async read(callLog: string | undefined) {
+      const detail: Record<string, unknown> = { offset }
+      try {
+        if (callLog === undefined) throw new Error("Missing same-run callback trace: editing.decrqcra.callLog")
+        const writes: string[] = []
+        readCallLog(JSON.parse(callLog), {
+          onOperation(operation) {
+            const asked = operation.path === "context.queryWithSentinelOutcome"
+            if (operation.path !== "context.write" && !asked) return
+            const text = operation.args[0]
+            if (typeof text !== "string") {
+              throw new Error("Outer checksum trace contains a non-text context.write")
+            }
+            writes.push(text)
+          },
+        })
+        const titleMatches = writes
+          .map((value) => MUX_TITLE_CONTROL_WRITE.exec(value)?.[1])
+          .filter((value): value is string => value !== undefined)
+        const printedMatches = writes
+          .map((value) => MUX_PRINTED_CONTROL_WRITE.exec(value)?.[1])
+          .filter((value): value is string => value !== undefined)
+        const nonce = titleMatches[0]
+        if (
+          nonce === undefined ||
+          titleMatches.length !== 1 ||
+          printedMatches.length !== 1 ||
+          printedMatches[0] !== nonce
+        ) {
+          throw new Error("Outer checksum trace needs one printed text and one title of the same name")
+        }
+        const printedIndex = writes.findIndex((value) => MUX_PRINTED_CONTROL_WRITE.test(value))
+        if (!writes.slice(0, printedIndex).includes(MUX_CHECKSUM_ROW.write)) {
+          throw new Error("Outer checksum trace has no DECRQCRA write before its printed text")
+        }
+        detail.nonce = nonce
+
+        const titleRegex = new RegExp(`\\x1b\\](?:0|2);[^\\x07\\x1b\\x9c]*${nonce}[^\\x07\\x1b\\x9c]*(?:\\x07|\\x1b\\\\|\\x9c)`)
+        const deadline = Date.now() + 5000
+        let fullBuf: Buffer | undefined
+        let windowBuf: Buffer | undefined
+        let titleMatch: RegExpExecArray | null = null
+
+        const inspectBytesFile = () => {
+          let st: ReturnType<typeof statSync>
+          try {
+            st = statSync(bytesPath)
+          } catch (error) {
+            if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+              throw new NoPrintedControl("Kitty raw bytes file is missing (kitty-bytes.bin not found).")
+            }
+            throw new NoPrintedControl(
+              `Kitty raw bytes file is unreadable (${error instanceof Error ? error.message : String(error)}).`,
+            )
+          }
+          if (!st.isFile()) {
+            throw new NoPrintedControl("Kitty raw bytes path is not a regular file.")
+          }
+          if ((st.mode & 0o077) !== 0) {
+            throw new NoPrintedControl("Kitty raw bytes file is accessible to group/others (must be mode 0600).")
+          }
+          if (initialIdentity !== undefined && (st.dev !== initialIdentity.dev || st.ino !== initialIdentity.ino)) {
+            throw new NoPrintedControl("Kitty raw bytes file rotated during the probe.")
+          }
+          initialIdentity ??= { dev: st.dev, ino: st.ino }
+          if (st.size < offset) {
+            throw new NoPrintedControl("Kitty raw bytes file was cut off (shrank below probe start offset).")
+          }
+          return st
+        }
+
+        do {
+          const st = inspectBytesFile()
+          if (st.size > 0 && st.size > offset) {
+            const currentFull = readFileSync(bytesPath)
+            if (currentFull.length < offset) {
+              throw new NoPrintedControl("Kitty raw bytes file was cut off during read.")
+            }
+            fullBuf = currentFull
+            windowBuf = currentFull.subarray(offset)
+            titleMatch = titleRegex.exec(windowBuf.toString("latin1"))
+            if (titleMatch !== null) break
+          }
+          await Bun.sleep(25)
+        } while (Date.now() < deadline)
+
+        // Re-check file custody and take one final read after title arrival.
+        const finalStat = inspectBytesFile()
+        if (finalStat.size === 0) {
+          throw new NoPrintedControl("Kitty raw bytes file is empty.")
+        }
+        fullBuf = readFileSync(bytesPath)
+        if (fullBuf.length === 0 || fullBuf.length <= offset) {
+          throw new NoPrintedControl("Kitty raw bytes file is empty or received no bytes during this probe.")
+        }
+        windowBuf = fullBuf.subarray(offset)
+        const latin1 = windowBuf.toString("latin1")
+        titleMatch = titleRegex.exec(latin1)
+
+        const fullFileSha256 = createHash("sha256").update(fullBuf).digest("hex")
+        const windowSha256 = createHash("sha256").update(windowBuf).digest("hex")
+        const bytesFile = {
+          path: "kitty-bytes.bin",
+          length: fullBuf.length,
+          sha256: fullFileSha256,
+          windowOffset: offset,
+          windowEndOffset: fullBuf.length,
+          windowLength: windowBuf.length,
+          windowSha256,
+        }
+        detail.bytesFile = bytesFile
+
+        const exactTargetIndex = latin1.indexOf(MUX_CHECKSUM_ROW.write)
+        const anyStarYMatch = /(?:\x1b\[|\x9b)[0-9;:?<>!=]*\*y/.exec(latin1)
+        const targetSent = exactTargetIndex !== -1 || anyStarYMatch !== null
+        const madeUpSent =
+          latin1.includes(MUX_CHECKSUM_MADE_UP) || /(?:\x1b\[|\x9b)[0-9;:?<>!=]*\*k/.test(latin1)
+        const directControl = readKittyBytesControlRecord(env.TERMINFO_OUTER_KITTY_BYTES_CONTROL_RECORD, outer.version)
+
+        detail.titleAfterOffset = titleMatch ? titleMatch.index : null
+        detail.exactTargetFound = exactTargetIndex !== -1
+        detail.otherStarYFound = anyStarYMatch !== null
+        detail.madeUpSent = madeUpSent
+        if (directControl.ok) detail.directControl = directControl.record
+        else detail.directControlError = directControl.reason
+
+        if (!targetSent && titleMatch === null) {
+          throw new NoPrintedControl(
+            "Kitty raw bytes file does not show a completed passed-on title command after DECRQCRA (file cut off or title not passed on).",
+          )
+        }
+        if (!targetSent && !directControl.ok) {
+          throw new NoPrintedControl(directControl.reason)
+        }
+
+        const passedOn = mux === "tmux" ? ("title-by-setting" as const) : ("title" as const)
+        return {
+          status: "measured" as const,
+          target: MUX_CHECKSUM_ROW.label,
+          targetSent,
+          passedOn,
+          findings: {
+            rawBytes: true,
+            directKittyControlVerified: directControl.ok,
+            titleAfterCommand: titleMatch !== null,
+            madeUp: madeUpSent,
+          },
+          outer,
+          trace: {
+            sha256: fullFileSha256,
+            lines: 0,
+            window: { offset, endOffset: fullBuf.length },
+          },
+          detail,
+        }
+      } catch (error) {
+        return {
+          status: "unavailable" as const,
+          reason: error instanceof Error ? error.message : String(error),
+          titlesForwarded,
+          ...(error instanceof NoPrintedControl && { noPrintedControl: true }),
+          detail,
+        }
+      }
+    },
+  }
+}
+
 export function beginMuxSgrCommandRead(input: {
   featureId: string
   subject: Pick<ProbeSubject, "kind"> &
@@ -2351,6 +2622,18 @@ export function beginMuxSgrCommandRead(input: {
     const matcher = outerCommandMatchers[input.featureId]
     if (!matcher) throw new Error(`No outer command matcher for ${input.featureId}`)
     const outer = { app: subject.outerTerminal, version: env.TERMINFO_TARGET_VERSION }
+    if (input.featureId === "editing.decrqcra") {
+      if (subject.id !== "screen" && subject.id !== "tmux") {
+        throw new Error(`Kitty raw-bytes reader for editing.decrqcra is restricted to screen and tmux (got ${String(subject.id)})`)
+      }
+      return beginKittyRawBytesChecksumRead({
+        mux: subject.id,
+        capture,
+        outer,
+        titlesForwarded,
+        env,
+      })
+    }
     const log = openAppCommandLog(capture)
     const now = log.mark()
     const offset = matcher.fromStart ? 0 : now

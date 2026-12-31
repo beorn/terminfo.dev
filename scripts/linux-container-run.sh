@@ -313,6 +313,62 @@ extract_outer_kitty_animation_control_record() {
   fi
 }
 
+# #34529 Piece 50 step 4: extract direct Kitty raw-bytes control facts for editing.decrqcra from ONE stored
+# direct Kitty run JSON whose sibling kitty-bytes.bin was recorded with --dump-bytes. Verifies that the exact
+# DECRQCRA command bytes (\x1b[1;1;1;1;1;5*y) stand in that file and emits ONLY metadata (length + SHA-256, never raw bytes).
+extract_outer_kitty_bytes_control_record() {
+  local control_run=$1 output=$2
+  if [[ -z "$control_run" || ! -r "$control_run" ]]; then
+    jq -n --arg reason "stored direct Kitty raw-bytes control run is missing or unreadable" '{missing: $reason}' > "$output"
+    return 0
+  fi
+  local summary
+  if ! summary=$(jq -ce '
+    if (.runId | type) != "string" or (.runId | length) == 0 then
+      {missing: "control run lacks runId"}
+    elif (.subject.kind // null) != "term" or (.subject.mux // null) != null or (.subject.outerTerminal // null) != null then
+      {missing: "control run is not a direct terminal run"}
+    elif (.subject.id // null) != "kitty" then
+      {missing: "control run terminal is not kitty"}
+    elif (.subject.version | type) != "string" or (.subject.version | length) == 0 then
+      {missing: "control run lacks subject.version"}
+    else
+      {
+        terminalId: "kitty",
+        controlRunId: .runId,
+        version: .subject.version,
+        executableSha256: (.provenance.executable.sha256 // null)
+      }
+    end
+  ' "$control_run" 2>/dev/null); then
+    jq -n --arg reason "stored direct Kitty raw-bytes control run is not valid JSON" '{missing: $reason}' > "$output"
+    return 0
+  fi
+  if jq -e 'has("missing")' <<<"$summary" >/dev/null; then
+    printf '%s\n' "$summary" > "$output"
+    return 0
+  fi
+  local bytes_file
+  bytes_file="$(dirname "$control_run")/kitty-bytes.bin"
+  if [[ ! -r "$bytes_file" ]]; then
+    jq -n --arg reason "direct Kitty control kitty-bytes.bin is missing or unreadable" '{missing: $reason}' > "$output"
+    return 0
+  fi
+  local bytes_len bytes_sha
+  bytes_len=$(wc -c < "$bytes_file" | tr -d '[:space:]')
+  if [[ -z "$bytes_len" || "$bytes_len" -le 0 ]]; then
+    jq -n --arg reason "direct Kitty control kitty-bytes.bin is empty" '{missing: $reason}' > "$output"
+    return 0
+  fi
+  if ! LC_ALL=C grep -a -F -q $'\x1b[1;1;1;1;1;5*y' "$bytes_file"; then
+    jq -n --arg reason "direct Kitty control kitty-bytes.bin does not contain the DECRQCRA command" '{missing: $reason}' > "$output"
+    return 0
+  fi
+  bytes_sha=$(sha256sum "$bytes_file" | cut -d ' ' -f 1)
+  jq -c --argjson len "$bytes_len" --arg sha "$bytes_sha" \
+    '. + {bytesFileLength: $len, bytesFileSha256: $sha, commandPresent: true}' <<<"$summary" > "$output"
+}
+
 # Write the host-measured facts once, before the container is created. Inputs below
 # are the image/build metadata measured by the host portion of this launcher.
 write_host_receipt() {
@@ -1197,6 +1253,17 @@ if [[ "${1:-}" == "--inside" ]]; then
       if [[ -n "${TERMINFO_MUX_KIND:-}" || "${TERMINFO_DUMP_COMMANDS:-}" == 1 ]]; then
         target_launch_args+=(--dump-commands)
       fi
+      # #34529 Piece 50 step 4: retain Kitty's raw child-PTY bytes ONLY for editing.decrqcra
+      # inside screen or tmux (or a direct Kitty control run opting in via TERMINFO_DUMP_COMMANDS=1).
+      # File is mode 0600 (closed to others), deleted by nobody; only length and SHA-256 go in the record.
+      if [[ "${TERMINFO_MUX_KIND:-}" == screen || "${TERMINFO_MUX_KIND:-}" == tmux ||
+            ( -z "${TERMINFO_MUX_KIND:-}" && "${TERMINFO_DUMP_COMMANDS:-}" == 1 ) ]] &&
+         jq -e 'type == "array" and index("editing.decrqcra") != null' <<<"${TERMINFO_PROBE_IDS:-null}" >/dev/null; then
+        : > /out/kitty-bytes.bin
+        chmod 600 /out/kitty-bytes.bin
+        target_launch_args+=(--dump-bytes /out/kitty-bytes.bin)
+        export TERMINFO_KITTY_DUMP_BYTES=/out/kitty-bytes.bin
+      fi
       # Who answers a question for the background color inside a multiplexer? A color of this run's own tells: only this
       # Kitty has it. The color stack rows go with it, also when they run alone; any other selection keeps Kitty's black.
       if [[ -n "${TERMINFO_MUX_KIND:-}" ]] && jq -e 'type == "array" and length > 0 and
@@ -2079,6 +2146,14 @@ if [[ "${1:-}" == "--inside" ]]; then
     > /out/observed.json
   read -r invocation_sha invocation_path < /out/invocation.sha256
   read -r source_sha source_path < /out/source-archive.sha256
+  kitty_bytes_receipt=null
+  if [[ -n "${TERMINFO_KITTY_DUMP_BYTES:-}" && -f "$TERMINFO_KITTY_DUMP_BYTES" ]]; then
+    chmod 600 "$TERMINFO_KITTY_DUMP_BYTES"
+    kitty_bytes_len=$(wc -c < "$TERMINFO_KITTY_DUMP_BYTES" | tr -d '[:space:]')
+    kitty_bytes_sha=$(sha256sum "$TERMINFO_KITTY_DUMP_BYTES" | cut -d ' ' -f 1)
+    kitty_bytes_receipt=$(jq -n --arg path "kitty-bytes.bin" --argjson bytes "$kitty_bytes_len" --arg sha "$kitty_bytes_sha" \
+      '{path:$path,bytes:$bytes,sha256:$sha}')
+  fi
   jq -n --argjson ids "$selected_ids" --arg run "$TERMINFO_RUN_ID" \
     --arg executablePath "$live_executable" --arg executableSha "$live_executable_sha" \
     --arg invocationPath "$invocation_path" --arg invocationSha "$invocation_sha" \
@@ -2086,6 +2161,7 @@ if [[ "${1:-}" == "--inside" ]]; then
     --arg sourcePath "$source_path" --arg sourceSha "$source_sha" \
     --arg runnerSha "$runner_sha" --arg receiptSha "$receipt_sha" \
     --arg probeRun "$probe_run_id" --arg probeSha "$probe_run_sha" --argjson capture "$capture_receipt" \
+    --argjson kittyBytes "$kitty_bytes_receipt" \
     --arg profile "$TERMINFO_CLIPBOARD_PROFILE" --arg clipboardSha "$clipboard_fixture_sha" \
     --arg sessionBusSha "$(sha256sum /out/session-bus.json | cut -d ' ' -f 1)" \
     --rawfile glxinfo /out/glxinfo.txt --rawfile xdpyinfo /out/xdpyinfo.txt \
@@ -2102,7 +2178,9 @@ if [[ "${1:-}" == "--inside" ]]; then
         focusHelper:{pid:$focusHelperPid,window:$focusHelperWindow,geometry:$focusHelperGeometry}},
       clipboardFixture:{path:"clipboard-fixture.json",runId:$run,profile:$profile,sha256:$clipboardSha},
       sessionBus:{path:"session-bus.json",sha256:$sessionBusSha},
-      capture:$capture} + (if $ids == null then {} else {selectedIDs:$ids} end)' \
+      capture:$capture}
+      + (if $ids == null then {} else {selectedIDs:$ids} end)
+      + (if $kittyBytes == null then {} else {kittyBytes:$kittyBytes} end)' \
     > /out/container-receipt.json
   exit 0
 fi
@@ -2418,6 +2496,11 @@ if [[ -n "$mux_kind" && -n "${TERMINFO_OUTER_KITTY_ANIMATION_CONTROL_RUN:-}" ]];
   extract_outer_kitty_animation_control_record "$TERMINFO_OUTER_KITTY_ANIMATION_CONTROL_RUN" "$prep/receipt/outer-kitty-animation-control.json"
   outer_kitty_anim_control_env=(--env "TERMINFO_OUTER_KITTY_ANIMATION_CONTROL_RECORD=/receipt/outer-kitty-animation-control.json")
 fi
+outer_kitty_bytes_control_env=()
+if [[ ( "$mux_kind" == screen || "$mux_kind" == tmux ) && -n "${TERMINFO_OUTER_KITTY_BYTES_CONTROL_RUN:-}" ]]; then
+  extract_outer_kitty_bytes_control_record "$TERMINFO_OUTER_KITTY_BYTES_CONTROL_RUN" "$prep/receipt/outer-kitty-bytes-control.json"
+  outer_kitty_bytes_control_env=(--env "TERMINFO_OUTER_KITTY_BYTES_CONTROL_RECORD=/receipt/outer-kitty-bytes-control.json")
+fi
 
 # The run user is the INVOKING user, never the image's declared User: docker create overrides it with
 # --user (below) so the bind-mounted /out is writable by this process, and a program that then
@@ -2479,7 +2562,7 @@ container_id=$(docker create --user "$container_user" --network none --read-only
   --env "TERMINFO_TARGET_SOURCE_KIND=$proof_kind" \
   --env "TERMINFO_TARGET_SOURCE_NAR_SRI=$proof_nar_sri" \
   --env "TERMINFO_TARGET_SOURCE_REVISION=$proof_revision" \
-  "${grace_env[@]}" "${rootless_env[@]}" "${outer_image_control_env[@]}" "${outer_kitty_anim_control_env[@]}" \
+  "${grace_env[@]}" "${rootless_env[@]}" "${outer_image_control_env[@]}" "${outer_kitty_anim_control_env[@]}" "${outer_kitty_bytes_control_env[@]}" \
   --env "TERMINFO_DISPOSABLE_RECEIPT=/receipt/host-measured.json" \
   "$image_id")
 echo "$container_id" > "$prep/container-id.txt"
