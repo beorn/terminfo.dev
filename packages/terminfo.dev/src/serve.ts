@@ -3030,11 +3030,16 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                 !muxSubject && terminal.os === "linux" && measuredTerminal.name === "ghostty"
                   ? process.env.TERMINFO_GHOSTTY_PARSER_CONTROL_RECORD?.trim() || undefined
                   : undefined
-              const signal = consoleStop
-                ? options.signal
-                  ? AbortSignal.any([options.signal, consoleStop.signal])
-                  : consoleStop.signal
-                : options.signal
+              const warpTabStop = new AbortController()
+              const activeSignals = [options.signal, consoleStop?.signal, warpTabStop.signal].filter(
+                (entry): entry is AbortSignal => entry !== undefined,
+              )
+              const signal =
+                activeSignals.length === 0
+                  ? undefined
+                  : activeSignals.length === 1
+                    ? activeSignals[0]
+                    : AbortSignal.any(activeSignals)
               const macLinkClick =
                 kind === "darwinHosted" &&
                 isMacLinkAppId(measuredTerminal.name) &&
@@ -3215,6 +3220,34 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                       }),
                     }
                   : undefined
+              const warpNewTabOsc7 =
+                kind === "darwinHosted" &&
+                !muxSubject &&
+                measuredTerminal.name === "warp" &&
+                input !== undefined &&
+                ownedTerminal?.appPid !== undefined &&
+                captureDirectory !== undefined &&
+                isAbsolute(captureDirectory) &&
+                selectedIds.includes("extensions.osc7-cwd")
+                  ? {
+                      warpPid: ownedTerminal.appPid,
+                      ...(ownedTerminal.tabTty ? { ownTty: ownedTerminal.tabTty } : {}),
+                      folderParent: dirname(captureDirectory),
+                      privateWrite: (text: string) => {
+                        out.write(text)
+                      },
+                      postActiveLetterKey: async () => {
+                        await input!.injectKey("z")
+                      },
+                      postNewTabKey: async () => {
+                        await input!.injectKey("super+t")
+                      },
+                      onStopRun: (reason: string) => {
+                        process.stderr.write(`collector.warpNewTabOsc7 stopRun: ${reason}\n`)
+                        warpTabStop.abort(new Error(reason))
+                      },
+                    }
+                  : undefined
               const result = await runProbeBatch({
                 ids: options.ids === undefined ? undefined : selectedIds,
                 askReader: true,
@@ -3302,6 +3335,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                 ...(macOsc22Pointer && { macOsc22Pointer }),
                 ...(macOsc0 && { macOsc0 }),
                 ...(macOsc1 && { macOsc1 }),
+                ...(warpNewTabOsc7 && { warpNewTabOsc7 }),
                 ...(viewportScroll && { viewportScroll }),
                 ...(darwinColorScheme && { darwinColorScheme }),
                 ...(ownedTerminal && { ownedTerminal }),
@@ -3318,6 +3352,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                 ...(finishCapture && { finishCapture }),
               })
               consoleStop?.signal.throwIfAborted()
+              warpTabStop.signal.throwIfAborted()
               if (sessionBus) result.rawReplies["collector.sessionBus"] = JSON.stringify(sessionBus)
               const drift =
                 declarationVersion === undefined

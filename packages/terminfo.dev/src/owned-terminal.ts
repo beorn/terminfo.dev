@@ -460,6 +460,8 @@ export interface OwnedTerminal {
    * A hosted arm measures the receipt-named app in this collector's process ancestry; the owned-process
    * arm takes the owner that assertOwnedProcess proved. Absent on every other arm. */
   readonly appPid?: number
+  /** The verified controlling TTY of this tab on macOS, when bound on Darwin. */
+  readonly tabTty?: string
   /** Window identity already proved by this arm's launch/owner evidence. */
   readonly expectedWindowId?: number
   /** Legacy hosted arms retain their census policy; new PID-only routes require a unique window. */
@@ -2924,6 +2926,7 @@ export async function createOwnedTerminal(options: {
         expectedLaunchRunId,
         multiplexed: muxAttachmentProof !== undefined,
       }),
+      ...(binding.platform === "darwin" && { tabTty: binding.tabTty }),
       ...(scrollbackProbeTodo && { scrollbackProbeTodo }),
       // No installed reader: name the arm instead of leaving the history rows on the screenshot todo.
       ...linuxScrollbackArm(linux, readScrollback, ownedAppId),

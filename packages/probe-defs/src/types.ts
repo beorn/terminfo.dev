@@ -2086,10 +2086,26 @@ export type AppSemanticReading =
       detail: object
     }
   | {
+      status: "measured"
+      reader: "warp-new-tab-osc7"
+      runId: string
+      programFolderUnchanged: "yes" | "no"
+      sameAsOurTab: "yes" | "no"
+      control: "start folder" | "A" | "B" | "another"
+      unknown: "start folder" | "A" | "B" | "another"
+      targetA: "start folder" | "A" | "B" | "another"
+      targetB: "start folder" | "A" | "B" | "another"
+      controlShellAppearMs: number
+      controlCwdSettleMs: number
+      allStepsOurTabActive: boolean
+      allTabsClosedBySighup: boolean
+      detail: object
+    }
+  | {
       status: "unavailable" | "invalid"
       reason: string
       detail?: object
-      reader?: "link-click" | "mac-osc0" | "mac-osc1" | "mac-osc7"
+      reader?: "link-click" | "mac-osc0" | "mac-osc1" | "mac-osc7" | "warp-new-tab-osc7"
     }
 
 /** One OSC command in the console parser's trace: its verdict when it ended with BEL and with ESC \. Absent: not there. */
