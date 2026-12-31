@@ -8,6 +8,14 @@ export interface PointerAim {
   readonly far?: { readonly x: number; readonly y: number }
 }
 
+type PointerPoint = PointerAim["release"]
+
+/**
+ * An input whose drags end somewhere else than the drag before: an app may report movement only when the cell changes,
+ * and then a second drag to the same cell looks like one without movement. A proof names the end it expects.
+ */
+export type DraggingInput = InputFixture & { injectDrag?(button: 1, end?: PointerPoint): Promise<void> }
+
 export const DEFAULT_AIM: PointerAim = { click: { x: 400, y: 300 }, release: { x: 450, y: 300 } }
 
 /**
@@ -53,11 +61,22 @@ export interface InputMechanism {
   drag?(from: { x: number; y: number }, to: { x: number; y: number }): Promise<void>
 }
 
+/** The two points drags end at: where the aim releases, and halfway there. */
+function dragEnds({ click, release }: PointerAim): readonly [PointerPoint, PointerPoint] {
+  return [release, { x: Math.round((click.x + release.x) / 2), y: release.y }]
+}
+
 /**
  * The one adapter body both platforms run: focus, place the pointer inside the owned window, then
  * act. `label` names the mechanism in refusals ("XTEST", "CGEvent").
+ * Two inputs for one window share `dragged`, so that neither drags to the cell the other one just did.
  */
-export function createInjectedInput(mechanism: InputMechanism, label: string, aim = DEFAULT_AIM): InputFixture {
+export function createInjectedInput(
+  mechanism: InputMechanism,
+  label: string,
+  aim = DEFAULT_AIM,
+  dragged: { end?: PointerPoint } = {},
+): DraggingInput {
   let lastPrimaryButtonAt: number | undefined
 
   async function waitForSingleClickWindow(): Promise<void> {
@@ -101,13 +120,16 @@ export function createInjectedInput(mechanism: InputMechanism, label: string, ai
       await mechanism.focus()
       await mechanism.moveTo(x, y, { verifyPointer: false, dragged: false })
     },
-    async injectDrag(button: 1 = 1) {
+    async injectDrag(button: 1 = 1, end?: PointerPoint) {
+      const [release, halfway] = dragEnds(aim)
+      const to = end ?? (dragged.end?.x === release.x && dragged.end.y === release.y ? halfway : release)
+      dragged.end = to
       await preparePointer(aim.click)
       await waitForSingleClickWindow()
       try {
-        if (mechanism.drag) return await mechanism.drag(aim.click, aim.release)
+        if (mechanism.drag) return await mechanism.drag(aim.click, to)
         await mechanism.press(button)
-        await mechanism.moveTo(aim.release.x, aim.release.y, { verifyPointer: false, dragged: true })
+        await mechanism.moveTo(to.x, to.y, { verifyPointer: false, dragged: true })
         await mechanism.release(button)
       } finally {
         lastPrimaryButtonAt = Date.now()
@@ -269,39 +291,42 @@ export async function proveMove(
 
 /** How many drags and moves take turns, and how many of those drags must report movement before silence says anything. */
 const TURNS = 10
-const MOVING_DRAGS = 3
+const MOVING_DRAGS = 9
 
 /**
  * The other way a failed `proveMove` can end: the app knows mode 1003 and reports drags with it alone, but nothing when
- * the pointer moves without a button. Warp drops the movement of most drags, so a few silent moves prove little: ten
- * drags and ten moves take turns. A drag is posted alone, as in `proveDrag`: with a key right behind it Warp reported
- * no movement at all. A plain key follows every move and shows that the app was reading. At least three drags must
- * report movement and no move may report anything. Every move ends in another cell than the pointer stood in, and the helper refuses one after
- * which the system has the pointer anywhere else. A drag under 1002 must report movement too.
+ * the pointer moves without a button. Ten drags and ten moves take turns. In five runs of Warp the first drag to a cell
+ * reported movement and none of 43 later ones to that cell did, so the drags end in two cells in turn. Expected before
+ * the first run of it: at least nine of ten report movement. Fewer means this reading of Warp is wrong, and nothing is
+ * decided. A plain key follows every move and shows that the app was reading; no move may report anything. Every move
+ * ends in another cell than the pointer stood in, and the helper refuses one after which the system has the pointer
+ * anywhere else. A drag under 1002 must report movement too.
  */
 export async function proveUnreportedMoves(
-  input: Pick<InputFixture, "injectKey" | "injectMove" | "injectDrag">,
+  input: Pick<DraggingInput, "injectKey" | "injectMove" | "injectDrag">,
   terminal: PointerTerminal,
   grid: PointerGrid,
 ): Promise<string> {
   const { injectMove, injectDrag } = input
   if (!injectMove) throw new Error("this route has no move")
   if (!injectDrag) throw new Error("this route has no drag")
-  const { from, to } = dragPoints(grid)
+  const { from, ends } = dragPoints(grid)
+  let drags = 0
   /** Whether a drag reported movement; anything but a press, that movement and a release ends the proof. */
   const dragMoves = async (): Promise<boolean> => {
-    const { raw } = await terminal.readInjected(/\x1b\[<0;\d+;\d+m$/, 2000, () => injectDrag(1))
+    // The drag proved before these ended at the first point.
+    const to = ends[++drags % 2]!
+    const { raw } = await terminal.readInjected(/\x1b\[<0;\d+;\d+m$/, 2000, () => injectDrag(1, to))
     const report = /^\x1b\[<0;(\d+);(\d+)M((?:\x1b\[<32;\d+;\d+M)*)\x1b\[<0;(\d+);(\d+)m$/.exec(raw)
     if (!report) throw new Error(`a drag came back as ${JSON.stringify(raw)}`)
     landed("a press", from, report[1]!, report[2]!)
     landed("its release", to, report[4]!, report[5]!)
     return report[3] !== ""
   }
-  // A drag leaves the pointer at its release, so neither point is where it stands, nor where the last move ended.
+  // So no move ends where the pointer stands, and no drag where the last one did.
   const targets = proofPoints(grid)
-  if (new Set([...targets, to].map(({ column, row }) => `${column},${row}`)).size !== targets.length + 1) {
-    throw new Error("the moves and the drag's release need different cells")
-  }
+  const cells = [...targets, ...ends].map(({ column, row }) => `${column},${row}`)
+  if (new Set(cells).size !== cells.length) throw new Error("the moves and the drags need to end in different cells")
   let moving = 0
   try {
     terminal.write("\x1b[?1003h\x1b[?1006h")
@@ -336,14 +361,16 @@ export async function proveUnreportedMoves(
   }
 }
 
-/** Where a drag begins and where it ends, with the cells they are aimed at. */
-function dragPoints(grid: PointerGrid): { from: ProofPoint; to: ProofPoint } {
+/** Where a drag begins and the two points it can end at, with the cells they are aimed at. */
+function dragPoints(grid: PointerGrid): { from: ProofPoint; ends: readonly [ProofPoint, ProofPoint] } {
   const from = proofPoints(grid)[0]!
-  const { release } = grid.aim ?? DEFAULT_AIM
-  return {
-    from,
-    to: { ...release, column: Math.floor((release.x - grid.origin.x) / grid.cell.width) + 1, row: from.row },
-  }
+  const aimed = (end: PointerPoint): ProofPoint => ({
+    ...end,
+    column: Math.floor((end.x - grid.origin.x) / grid.cell.width) + 1,
+    row: from.row,
+  })
+  const [release, halfway] = dragEnds(grid.aim ?? DEFAULT_AIM)
+  return { from, ends: [aimed(release), aimed(halfway)] }
 }
 
 /**
@@ -352,17 +379,20 @@ function dragPoints(grid: PointerGrid): { from: ProofPoint; to: ProofPoint } {
  * most one off and the two cells different. Only then can a release without movement mean that 1002 is missing.
  */
 export async function proveDrag(
-  input: Pick<InputFixture, "injectDrag">,
+  input: Pick<DraggingInput, "injectDrag">,
   terminal: PointerTerminal,
   grid: PointerGrid,
 ): Promise<string> {
   const { injectDrag } = input
   if (!injectDrag) throw new Error("this route has no drag")
-  const { from, to } = dragPoints(grid)
+  const {
+    from,
+    ends: [to],
+  } = dragPoints(grid)
   try {
     terminal.write("\x1b[?1003h\x1b[?1006h")
     await applied(terminal)
-    const { raw } = await terminal.readInjected(/\x1b\[<0;\d+;\d+m$/, 2000, () => injectDrag(1))
+    const { raw } = await terminal.readInjected(/\x1b\[<0;\d+;\d+m$/, 2000, () => injectDrag(1, to))
     const report = /^(?:\x1b\[<35;\d+;\d+M)*\x1b\[<0;(\d+);(\d+)M(?:\x1b\[<32;\d+;\d+M)+\x1b\[<0;(\d+);(\d+)m$/.exec(
       raw,
     )
