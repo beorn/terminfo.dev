@@ -75,6 +75,7 @@ import {
   verifyRetainedArtifact,
   type RetainedArtifactKind,
 } from "../../packages/admin/corpus-placement.ts"
+import { readStored } from "../../packages/admin/stored-files.ts"
 import { consoleHostHold } from "../../packages/terminfo.dev/src/capture-writer.ts"
 const nonempty = (value: unknown): value is string => typeof value === "string" && value.length > 0
 function fail(path: string, message: string): never {
@@ -1812,24 +1813,9 @@ export function readVerifiedArtifact(
   if (!/^sha256:[a-f0-9]{64}$/.test(ref)) fail(sourcePath, `invalid ${kind}Ref ${ref}`)
   const digest = ref.slice("sha256:".length)
   const artifactPath = join(contentDir, "artifacts", `${digest}.${rules.extension}`)
-  let bytes: Buffer
-  try {
-    bytes = readFileSync(artifactPath)
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException | null)?.code === "ENOENT") {
-      // hh#39162: a `yrd env open` environment leaves the whole corpus out unless opened with --full, so a missing
-      // directory is a checkout choice, not a lost artifact; name the cure rather than the first absent file.
-      const artifactsDir = join(contentDir, "artifacts")
-      if (!existsSync(artifactsDir)) {
-        fail(
-          sourcePath,
-          `${artifactsDir} is absent: this checkout leaves the retained artifact corpus out (yrd env open omits it); ` +
-            "reopen with yrd env open --full to read artifacts",
-        )
-      }
-      fail(sourcePath, `missing ${rules.noun.toLowerCase()} artifact ${artifactPath}`)
-    }
-    throw error
+  const bytes = readStored(artifactPath)
+  if (bytes === undefined) {
+    fail(sourcePath, `missing ${rules.noun.toLowerCase()} artifact ${artifactPath}: not in the checkout, not in Git`)
   }
   try {
     verifyRetainedArtifact(kind, bytes, ref, artifactPath)
@@ -2013,12 +1999,7 @@ export function loadProjectionInputs(
   for (let index = 0; index < runs.length; index++) {
     const run = runs[index]
     if (!run) continue
-    for (const ref of run.screenshotRefs) {
-      if (verifiedArtifacts.has(`screenshot:${ref}`)) continue
-      readVerifiedArtifact(contentDir, ref, run.path, "screenshot")
-      verifiedArtifacts.add(`screenshot:${ref}`)
-      options.progress?.tick(index + 1, runs.length)
-    }
+    // A screenshot is checked when placement stores it and when a card opens it (#47628); most are on no page.
     for (const ref of run.textSnapshotRefs ?? []) {
       if (verifiedArtifacts.has(`text-snapshot:${ref}`)) continue
       textSnapshots.set(ref, readVerifiedArtifact(contentDir, ref, run.path, "text-snapshot"))

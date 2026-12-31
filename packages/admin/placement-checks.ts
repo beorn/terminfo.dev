@@ -449,9 +449,10 @@ export function stagePlacement(
   const written = placements.flatMap((placement) => placement.written.paths)
   const staged = [...new Set(written)].map((path) => repoRelative(repoRoot, path))
   // Over stdin: the artifacts of many runs don't fit one command line.
+  // --sparse: a checkout that leaves stored evidence out (#47859) refuses to add into those folders without it.
   git(
     repoRoot,
-    ["--literal-pathspecs", "add", "--pathspec-from-file=-", "--pathspec-file-nul"],
+    ["--literal-pathspecs", "add", "--sparse", "--pathspec-from-file=-", "--pathspec-file-nul"],
     undefined,
     staged.join("\0"),
   )

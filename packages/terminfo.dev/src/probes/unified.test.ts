@@ -86,6 +86,7 @@ import * as serveModule from "../serve.ts"
 import { currentTrace } from "../../../../docs/data/run-trace.ts"
 import * as headlessIdentity from "../../../probes/headless-identity.ts"
 import { derivedSuiteManifest, sourceSuiteEnvironment } from "../../../admin/versions.ts"
+import { readStored } from "../../../admin/stored-files.ts"
 import { finishCapture } from "../capture-core.ts"
 import { calibrateCaptureOrigin } from "../capture-calibration.ts"
 import { collectTextQualification, recordTextQualificationTests } from "../text-qualification.ts"
@@ -492,7 +493,7 @@ it("retains the stored iTerm2 1005 measurement and names its declaration collisi
   )
   const suiteUrl = new URL("../../../../content/suites/8533e1c9630b.json", import.meta.url)
   const suite = parseSuiteManifest(suiteUrl.pathname, readFileSync(suiteUrl, "utf8"))
-  const bytes = readFileSync(url, "utf8")
+  const bytes = readStored(url.pathname)!.toString("utf8")
   const stored = parseRun(url.pathname, bytes, suite.catalogIds ?? [], new Map([[suite.probeHash, suite]]))
   const row = stored.results!.find((entry) => entry.featureId === id)!
   expect(row).toMatchObject({
@@ -563,7 +564,7 @@ it("retains the stored iTerm2 1005 measurement and names its declaration collisi
       assertionType: "query_reply",
       reason: row.reason,
     })
-    expect(readFileSync(url, "utf8")).toBe(bytes)
+    expect(readStored(url.pathname)!.toString("utf8")).toBe(bytes)
   } finally {
     definition.term = original.term
     definition.termWrites = original.termWrites

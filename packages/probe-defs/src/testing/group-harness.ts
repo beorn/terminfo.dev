@@ -1,13 +1,13 @@
 /**
- * Shared group contract-test + re-grade fixture harness (#28453).
+ * Shared group contract-test + re-grade harness (#28453).
  *
- * One fixture, one expected-cells table, one re-grade invocation, so each of #28018's eight group
+ * One expected-cells table, one re-grade invocation, so each of #28018's eight group
  * steps is "contract + focused test" with no per-group reinvention. Precedent: #28001's 41
  * fixture/control tests and scripts/decrqss-regrade.test.ts (the working re-grade model).
  *
  * @fakes @terminfo/probe-defs
  */
-import { existsSync, readdirSync, readFileSync } from "node:fs"
+import { existsSync } from "node:fs"
 import { join } from "node:path"
 import {
   OBSERVATION_OUTCOMES,
@@ -76,139 +76,6 @@ export function missingContractTests(spec: GroupContractSpec, root: string): str
   return spec.tests.filter((path) => !existsSync(join(root, path))).sort()
 }
 
-/** One stored observation, keyed by featureId — the run's measured outcome, never a placeholder. */
-export interface StoredObservation {
-  readonly outcome: string
-  readonly note?: string
-}
-
-/** One stored run row, schema-v2, reduced to what a re-grade needs. */
-export interface GroupRow {
-  readonly file: string
-  readonly terminal: string
-  readonly version: string
-  readonly runId: string
-  /** The run's stored observations by featureId. An unobserved id is ABSENT here, never planted as "unknown". */
-  readonly observations: Readonly<Record<string, StoredObservation>>
-  readonly rawReplies: Readonly<Record<string, string>>
-}
-
-/**
- * One content directory a fixture reads. A directory is REQUIRED unless it is explicitly declared
- * `optional`; a required directory that cannot be read is a loud fault, never an empty fixture
- * (2026-10-09 @dev/10 review: a blanket catch turned missing/unreadable dirs into a silent pass).
- */
-export interface GroupRowsSource {
-  readonly dir: string
-  /** A directory the fixture may legitimately not have. Its absence is reported in `excluded`, never dropped. */
-  readonly optional?: boolean
-}
-
-/** An optional source that was absent or unreadable, named with its queried path and cause. */
-export interface GroupRowsExclusion {
-  readonly dir: string
-  readonly path: string
-  readonly cause: string
-}
-
-/** The fixture read: the rows, plus every optional source that was excluded (empty = none were). */
-export interface GroupRowsRead {
-  readonly rows: GroupRow[]
-  readonly excluded: readonly GroupRowsExclusion[]
-}
-
-/**
- * Part 1 - the fixture. Reads content/ rows once; a group names only its own ids. Required sources
- * MUST read (a failure throws with the queried path); optional sources are declared and any that was
- * skipped is returned in `excluded`, so a caller can never read a missing directory as an empty set.
- */
-export function loadGroupRows(
-  contentDir: string,
-  sources: readonly GroupRowsSource[] = [{ dir: "probes-apps" }, { dir: "probes-mux" }],
-): GroupRowsRead {
-  const rows: GroupRow[] = []
-  const excluded: GroupRowsExclusion[] = []
-  for (const source of sources) {
-    const path = join(contentDir, source.dir)
-    let names: string[]
-    try {
-      names = readdirSync(path)
-    } catch (error) {
-      const cause = error instanceof Error ? `${error.name}: ${error.message}` : String(error)
-      if (source.optional === true) {
-        excluded.push({ dir: source.dir, path, cause })
-        continue
-      }
-      throw new Error(
-        `loadGroupRows: required content directory ${source.dir} could not be read at ${path}: ${cause}`,
-        {
-          cause,
-        },
-      )
-    }
-    for (const name of names.filter((entry) => entry.endsWith(".json"))) {
-      const data = JSON.parse(readFileSync(join(contentDir, source.dir, name), "utf8")) as {
-        schemaVersion?: number
-        runId?: unknown
-        target?: { id?: string; version?: string }
-        observations?: Array<{ featureId: string; outcome: string; note?: string }>
-        rawReplies?: Record<string, string>
-      }
-      if (data.schemaVersion !== 2) {
-        excluded.push({
-          dir: source.dir,
-          path: join(contentDir, source.dir, name),
-          cause: `schemaVersion ${String(data.schemaVersion)} is not 2; the run was not loaded by name, not skipped in silence`,
-        })
-        continue
-      }
-      // #30815: a row is named by the identity its own bytes carry. The file name is a location,
-      // never a substitute id, and an absent or empty id is NAMED here instead of being invented.
-      if (typeof data.runId !== "string" || data.runId.length === 0) {
-        excluded.push({
-          dir: source.dir,
-          path: join(contentDir, source.dir, name),
-          cause: `runId ${JSON.stringify(data.runId)} is not a nonempty string; the run has no identity of its own and was not loaded by name, not skipped in silence`,
-        })
-        continue
-      }
-      const observations: Record<string, StoredObservation> = {}
-      for (const item of data.observations ?? []) {
-        if (typeof item?.featureId !== "string" || item.featureId.length === 0) continue
-        observations[item.featureId] = { outcome: String(item.outcome), ...(item.note ? { note: item.note } : {}) }
-      }
-      rows.push({
-        file: `${source.dir}/${name}`,
-        terminal: data.target?.id ?? "unknown",
-        version: data.target?.version ?? "unknown",
-        runId: data.runId,
-        observations,
-        rawReplies: data.rawReplies ?? {},
-      })
-    }
-  }
-  return { rows, excluded }
-}
-
-/** The run's stored observation for a featureId, or undefined when the run did not observe it. */
-export function storedObservation(row: GroupRow, featureId: string): StoredObservation | undefined {
-  return row.observations[featureId]
-}
-
-/**
- * The stored observation a re-grade REQUIRES. A missing featureId is a loud fault naming the file and
- * the id (NO SILENT ERRORS), never an `unknown` placeholder a caller could mistake for a measurement.
- */
-export function requireStoredObservation(row: GroupRow, featureId: string): StoredObservation {
-  const found = row.observations[featureId]
-  if (found === undefined) {
-    throw new Error(
-      `requireStoredObservation: ${row.file} carries no observation for ${featureId}; observed ids: ${Object.keys(row.observations).sort().join(", ") || "(none)"}`,
-    )
-  }
-  return found
-}
-
 /**
  * Contract coverage: every probe id has a contract row, and no contract row names an unknown id.
  *
@@ -241,7 +108,7 @@ export function contractGaps(
 }
 
 /**
- * Part 2 - the expected-cell check. A regraded observation satisfies a row when it is a known
+ * Part 1 - the expected-cell check. A regraded observation satisfies a row when it is a known
  * outcome and, for a "decided" row, it is not `inconclusive`/`not-tested`.
  */
 export function satisfiesContract(row: ContractRow, observation: ObservationOutcome | undefined): boolean {
@@ -253,7 +120,7 @@ export function satisfiesContract(row: ContractRow, observation: ObservationOutc
 }
 
 /**
- * Part 3 - the re-grade invocation. A group supplies only the LibProbeSource fields its headless
+ * Part 2 - the re-grade invocation. A group supplies only the LibProbeSource fields its headless
  * semantics need; the harness fills the inert remainder, so no group reinvents the whole fake.
  */
 export interface HeadlessModel extends Partial<LibProbeSource> {

@@ -6,9 +6,10 @@
  * context. A run collected before the collector recorded `observers` itself gets them here, with the cells the switch
  * let the probe read and the note those cells publish. Stored run bytes are not edited.
  */
-import { existsSync, readdirSync, readFileSync } from "node:fs"
+import { existsSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { parseJsonStrict } from "@terminfo/run-parser"
+import { storedRuns } from "../../packages/admin/stored-files.ts"
 
 export interface RunObservers {
   /** "<app id>: <switch> <value>", as the collector will record it. */
@@ -18,8 +19,6 @@ export interface RunObservers {
   readonly note: string
 }
 
-const RUN_DIRS = ["probes-apps", "probes-libs", "probes-mux"] as const
-
 /** Loads content/run-observers.json loudly: a malformed row, an unknown run or an unknown feature fails the build. */
 export function loadRunObservers(contentDir: string, featureIds: ReadonlySet<string>): Record<string, RunObservers> {
   const path = join(contentDir, "run-observers.json")
@@ -28,17 +27,11 @@ export function loadRunObservers(contentDir: string, featureIds: ReadonlySet<str
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     throw new Error(`${path}: expected an object keyed by run id`)
   }
-  const storedRuns = new Set(
-    RUN_DIRS.flatMap((dir) =>
-      existsSync(join(contentDir, dir))
-        ? readdirSync(join(contentDir, dir)).flatMap((file) => /-([0-9a-f]{32})\.json$/u.exec(file)?.[1] ?? [])
-        : [],
-    ),
-  )
+  const stored = new Set(storedRuns(contentDir).map((file) => /-([0-9a-f]{32})\.json$/u.exec(file)?.[1]))
   const rows: Record<string, RunObservers> = {}
   for (const [runId, row] of Object.entries(raw as Record<string, unknown>)) {
-    if (!storedRuns.has(runId)) {
-      throw new Error(`${path}: run ${runId} is not a stored run under ${RUN_DIRS.join(", ")}`)
+    if (!stored.has(runId)) {
+      throw new Error(`${path}: run ${runId} is not a stored run`)
     }
     const { observers, featureIds: ids, note } = (row ?? {}) as Record<string, unknown>
     const strings = (value: unknown) =>

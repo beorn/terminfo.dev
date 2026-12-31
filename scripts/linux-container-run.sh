@@ -2271,17 +2271,32 @@ cp "$raw/host-measured.json" "$prep/receipt/host-measured.json"
 # (#44173, @cpo/term 74be4607). With none placed, or only follow-ups, the file says so and the colour rows
 # stay open with that reason.
 if [[ -n "$mux_kind" ]]; then
+  # Copied out through stored-files.ts: a small checkout has these records only in Git (#47859).
+  outer_root=$(mktemp -d)
+  OUTER_ROOT="$outer_root" OUTER_NAME="$target_id-$target_version" bun --cwd "$vendor_root" -e '
+    import {mkdirSync,writeFileSync} from "node:fs";
+    import {dirname,join,relative} from "node:path";
+    import {CONTENT_DIR,readStored,RUN_DIRS,storedRuns} from "./packages/admin/stored-files.ts";
+    for (const path of storedRuns(CONTENT_DIR)) {
+      const recordPath=relative(dirname(CONTENT_DIR),path);
+      if (!recordPath.startsWith(`content/${RUN_DIRS.term}/${process.env.OUTER_NAME}-linux-`)) continue;
+      const copy=join(process.env.OUTER_ROOT,recordPath);
+      mkdirSync(dirname(copy),{recursive:true});
+      writeFileSync(copy,readStored(path));
+    }
+  '
   outer_records=()
-  for record in "$vendor_root/content/probes-apps/$target_id-$target_version-linux-"*.json; do
+  for record in "$outer_root/content/probes-apps/$target_id-$target_version-linux-"*.json; do
     [[ -e "$record" ]] && outer_records+=("$record")
   done
   if (( ${#outer_records[@]} )); then
-    jq -n --arg root "$vendor_root/" -f "$script_dir/outer-record-select.jq" \
+    jq -n --arg root "$outer_root/" -f "$script_dir/outer-record-select.jq" \
       "${outer_records[@]}" > "$raw/outer-colour-record.json"
   else
     jq -n --arg glob "content/probes-apps/$target_id-$target_version-linux-*.json" \
       '{missing: "no placed outer-terminal record matches \($glob)"}' > "$raw/outer-colour-record.json"
   fi
+  rm -r "$outer_root"
 fi
 
 # The run user is the INVOKING user, never the image's declared User: docker create overrides it with

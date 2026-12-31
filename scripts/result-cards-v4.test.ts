@@ -89,6 +89,8 @@ import {
 } from "../docs/.vitepress/theme/code-fit.ts"
 import { publicFeatureIds } from "../docs/data/public-features.ts"
 import { projectResults, readVerifiedArtifact } from "../docs/data/selected-results.ts"
+import { readStoredRunText } from "../packages/admin/corpus-placement.ts"
+import { readStored } from "../packages/admin/stored-files.ts"
 import {
   classifyUntestableCause,
   currentTrace,
@@ -138,7 +140,7 @@ describe("crop-png — pure-TS PNG cropping strictly inside calibrated terminal 
 
   it("crops real Kitty 0.49.2 sgr.overline PNG artifact cleanly without external binaries", () => {
     const runPath = join(contentDir, "probes-apps", "kitty-0.49.2-linux-532e0773c813b92b4fc9f4843759e9dd.json")
-    const parsed = JSON.parse(readFileSync(runPath, "utf8")) as {
+    const parsed = JSON.parse(readStoredRunText(runPath, contentDir)) as {
       results: Array<{
         featureId: string
         frames?: Array<{
@@ -153,7 +155,7 @@ describe("crop-png — pure-TS PNG cropping strictly inside calibrated terminal 
     expect(target?.ref).toBeDefined()
     const sha = target!.ref.replace(/^sha256:/, "")
     const pngPath = join(contentDir, "artifacts", `${sha}.png`)
-    const decoded = decodePngBytes(readFileSync(pngPath))
+    const decoded = decodePngBytes(readStored(pngPath)!)
     const rect = target!.regionRectangle!
     const crop = cropDecodedPng(decoded, rect)
     expect(crop.width).toBe(rect.width)
@@ -1486,7 +1488,7 @@ describe("card-explain Style 5 — all 10 measured kinds + non-measured kinds (#
 describe("run-trace captures (pixel + real expected frames + text-cells) & check-private-leak capture guard (#38269 item 5)", () => {
   it("emits cropped observed, terminal-grid full, and real expected-frame PNGs for real Kitty 0.49.2 cells and validates trace", () => {
     const runPath = join(contentDir, "probes-apps", "kitty-0.49.2-linux-532e0773c813b92b4fc9f4843759e9dd.json")
-    const runRaw = readFileSync(runPath, "utf8")
+    const runRaw = readStoredRunText(runPath, contentDir)
     const parsedProbeHash = (JSON.parse(runRaw) as { probeHash: string }).probeHash
     const suitePath = join(contentDir, "suites", `${parsedProbeHash}.json`)
     const manifest = parseSuiteManifest(suitePath, readFileSync(suitePath, "utf8"))
@@ -1497,6 +1499,11 @@ describe("run-trace captures (pixel + real expected frames + text-cells) & check
     kittyRun.readArtifact = (ref: string) => readVerifiedArtifact(contentDir, ref, runPath, "screenshot")
     const trace = currentTrace(kittyRun)
     expect(trace).toBeDefined()
+    // Every crop is cached by now; a lost original must still stop the build (#47628).
+    const readArtifact = () => {
+      throw new Error("lost original")
+    }
+    expect(() => currentTrace({ ...kittyRun, readArtifact })).toThrow("lost original")
     const overline = trace!.document.featureResults["sgr.overline"]
     expect(overline?.status).toBe("unsupported")
     expect(overline?.captures?.observed?.url).toMatch(/^\/api\/v3\/captures\/[0-9a-f]{64}\.png$/)
@@ -1605,7 +1612,7 @@ describe("run-trace captures (pixel + real expected frames + text-cells) & check
 
   it("extracts captured textCells slice for real Terminal.app macOS text-cells frame", () => {
     const runPath = join(contentDir, "probes-apps", "terminal-app-2.15-macos-2438af903918065e2d4588cdfd3f7b72.json")
-    const runRaw = readFileSync(runPath, "utf8")
+    const runRaw = readStoredRunText(runPath, contentDir)
     const parsedProbeHash = (JSON.parse(runRaw) as { probeHash: string }).probeHash
     const suitePath = join(contentDir, "suites", `${parsedProbeHash}.json`)
     const manifest = parseSuiteManifest(suitePath, readFileSync(suitePath, "utf8"))
@@ -1620,15 +1627,15 @@ describe("run-trace captures (pixel + real expected frames + text-cells) & check
     expect(dec?.captures?.regionText).toBe("row 1, columns 1–7")
   })
 
-  it("names the omitted corpus and --full when content/artifacts is absent, and the one file when it is not (hh#39162)", () => {
+  it("names a missing screenshot, and one whose bytes are not what its name says (hh#39162)", () => {
     const content = mkdtempSync(join(tmpdir(), "terminfo-artifacts-absent-"))
     try {
       const ref = `sha256:${"a".repeat(64)}`
-      expect(() => readVerifiedArtifact(content, ref, "run.json")).toThrow(
-        /artifacts is absent: this checkout leaves the retained artifact corpus out.*yrd env open --full/u,
-      )
       mkdirSync(join(content, "artifacts"))
       expect(() => readVerifiedArtifact(content, ref, "run.json")).toThrow(/missing screenshot artifact .*a{64}\.png/u)
+      const lied = `${"b".repeat(64)}.png`
+      writeFileSync(join(content, "artifacts", lied), Buffer.from("not-the-bytes-the-name-claims"))
+      expect(() => readVerifiedArtifact(content, `sha256:${"b".repeat(64)}`, "run.json")).toThrow(/hashes to/)
     } finally {
       rmSync(content, { recursive: true, force: true })
     }
@@ -1692,7 +1699,7 @@ describe("card-explain #38757 — true send order, named SGR replies, context qu
     return () => {
       if (cached) return cached
       const runPath = join(contentDir, "probes-apps", ghosttyRunFile)
-      const runRaw = readFileSync(runPath, "utf8")
+      const runRaw = readStoredRunText(runPath, contentDir)
       const parsedProbeHash = (JSON.parse(runRaw) as { probeHash: string }).probeHash
       const suitePath = join(contentDir, "suites", `${parsedProbeHash}.json`)
       const manifest = parseSuiteManifest(suitePath, readFileSync(suitePath, "utf8"))

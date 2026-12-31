@@ -16,8 +16,7 @@
  * Cases that need a value the corpus does not hold change one field of a real record and say which.
  */
 import { createHash } from "node:crypto"
-import { readdirSync, readFileSync } from "node:fs"
-import { join } from "node:path"
+import { basename, join } from "node:path"
 import { describe, expect, test } from "vitest"
 import { runTraceFacts } from "@terminfo/run-parser"
 import { cropReadCellsFromDecoded, cropTerminalGridFromDecoded, decodePngBytes } from "../docs/data/crop-png.ts"
@@ -32,8 +31,11 @@ import {
 import { describeTracePanes, readCellTrace } from "../docs/data/evidence-reader.ts"
 import { currentTrace } from "../docs/data/run-trace.ts"
 import { createArtifactReader, type CurrentSelectedVersion } from "../docs/data/selected-results.ts"
+import { readStoredRunText } from "../packages/admin/corpus-placement.ts"
+import { storedRuns } from "../packages/admin/stored-files.ts"
 
 const CONTENT = join(import.meta.dirname, "../content")
+const RUNS = storedRuns(CONTENT)
 const hash = (text: string) => createHash("sha256").update(text).digest("hex")
 
 /** The card text every served cell used to fall back to; none may appear on a card again. */
@@ -62,9 +64,10 @@ type RawRecord = {
 }
 
 function storedRun(dir: string, runId: string, edit?: (raw: RawRecord) => void) {
-  const name = readdirSync(join(CONTENT, dir)).find((file) => file.endsWith(`-${runId}.json`))
-  if (!name) throw new Error(`no stored run ${runId} in content/${dir}`)
-  const bytes = readFileSync(join(CONTENT, dir, name), "utf8")
+  const runPath = RUNS.find((file) => file.startsWith(join(CONTENT, dir)) && file.endsWith(`-${runId}.json`))
+  if (!runPath) throw new Error(`no stored run ${runId} in content/${dir}`)
+  const name = basename(runPath)
+  const bytes = readStoredRunText(runPath, CONTENT)
   const raw = JSON.parse(bytes) as RawRecord
   edit?.(raw)
   const version = {
@@ -1036,10 +1039,9 @@ describe("Screen reverse video read from the outer record (#33630)", () => {
 // digest, and capture map, that memoization matches a fresh rebuild, and that uncached PNG cropping is deterministic.
 describe("rebuilding a trace twice gives identical bytes (#42631)", () => {
   function storedRunForTrace(dir: string, runId: string, options?: { memoize?: boolean }) {
-    const name = readdirSync(join(CONTENT, dir)).find((file) => file.endsWith(`-${runId}.json`))
-    if (!name) throw new Error(`no stored run ${runId} in content/${dir}`)
-    const runPath = join(CONTENT, dir, name)
-    const bytes = readFileSync(runPath, "utf8")
+    const runPath = RUNS.find((file) => file.startsWith(join(CONTENT, dir)) && file.endsWith(`-${runId}.json`))
+    if (!runPath) throw new Error(`no stored run ${runId} in content/${dir}`)
+    const bytes = readStoredRunText(runPath, CONTENT)
     const raw = JSON.parse(bytes) as RawRecord
     let rawReads = 0
     const readArtifact = createArtifactReader(CONTENT, runPath, "screenshot")

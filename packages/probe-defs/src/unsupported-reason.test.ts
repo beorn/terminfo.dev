@@ -6,10 +6,10 @@
  * @reach fs-walk vendor/terminfo.dev/content/probes-mux/*.json
  * @testonly none
  */
-import { closeSync, fstatSync, openSync, readFileSync, readSync, readdirSync } from "node:fs"
-import { dirname, join } from "node:path"
+import { dirname, join, relative } from "node:path"
 import { fileURLToPath } from "node:url"
 import { expect, it, vi } from "vitest"
+import { readStored, storedRuns } from "../../admin/stored-files.ts"
 import { escapeControlBytes, observedSummary, recordExecutedProbe } from "./helpers.ts"
 import type { ProbeAssertion } from "./types.ts"
 
@@ -88,17 +88,9 @@ const WRITER_LANDED = Date.parse("2026-11-26T08:00:00.000Z")
 const CONTENT = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "content")
 
 /** The corpus is gigabytes; a record keeps measuredAt in its last few KB, so only newer records (or one whose tail misses it) are parsed. */
-function measuredAtOf(path: string): string | undefined {
-  const fd = openSync(path, "r")
-  try {
-    const size = fstatSync(fd).size
-    const tail = Buffer.alloc(Math.min(size, 65536))
-    readSync(fd, tail, 0, tail.length, size - tail.length)
-    const found = /"measuredAt":\s*"([^"]+)"/.exec(tail.toString("utf8"))?.[1]
-    return found ?? (JSON.parse(readFileSync(path, "utf8")) as { measuredAt?: string }).measuredAt
-  } finally {
-    closeSync(fd)
-  }
+function measuredAtOf(record: Buffer): string | undefined {
+  const found = /"measuredAt":\s*"([^"]+)"/.exec(record.subarray(-65536).toString("utf8"))?.[1]
+  return found ?? (JSON.parse(record.toString("utf8")) as { measuredAt?: string }).measuredAt
 }
 
 it("stores no Unsupported row without a reason in any record measured after the writer landed", () => {
@@ -106,26 +98,25 @@ it("stores no Unsupported row without a reason in any record measured after the 
   const undated: string[] = []
   let files = 0
   let checked = 0
-  for (const dir of ["probes-apps", "probes-libs", "probes-mux"]) {
-    for (const name of readdirSync(join(CONTENT, dir)).filter((file) => file.endsWith(".json"))) {
-      files += 1
-      const path = join(CONTENT, dir, name)
-      const measuredAt = measuredAtOf(path)
-      if (measuredAt === undefined || Number.isNaN(Date.parse(measuredAt))) {
-        undated.push(`${dir}/${name}`)
-        continue
-      }
-      if (Date.parse(measuredAt) < WRITER_LANDED) {
-        continue
-      }
-      checked += 1
-      const record = JSON.parse(readFileSync(path, "utf8")) as {
-        results?: { featureId: string; status: string; reason?: string }[]
-      }
-      for (const result of record.results ?? []) {
-        if (result.status === "unsupported" && !result.reason?.trim()) {
-          missing.push(`${dir}/${name}: ${result.featureId}`)
-        }
+  for (const path of storedRuns(CONTENT)) {
+    files += 1
+    const name = relative(CONTENT, path)
+    const bytes = readStored(path)!
+    const measuredAt = measuredAtOf(bytes)
+    if (measuredAt === undefined || Number.isNaN(Date.parse(measuredAt))) {
+      undated.push(name)
+      continue
+    }
+    if (Date.parse(measuredAt) < WRITER_LANDED) {
+      continue
+    }
+    checked += 1
+    const record = JSON.parse(bytes.toString("utf8")) as {
+      results?: { featureId: string; status: string; reason?: string }[]
+    }
+    for (const result of record.results ?? []) {
+      if (result.status === "unsupported" && !result.reason?.trim()) {
+        missing.push(`${name}: ${result.featureId}`)
       }
     }
   }

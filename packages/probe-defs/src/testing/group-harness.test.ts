@@ -1,125 +1,13 @@
 /**
- * @failure A group fixture reads a required content directory as an empty set, so a missing or
- *   unreadable probes dir passes a contract that had nothing to measure.
+ * @failure A catalog id that no probe covers passes a group's contract unnamed, or a probe reads supported on a source
+ *   that does nothing.
  * @level l0
  * @consumer 28453 group harness adopters (28454); 2026-10-09 @dev/10 review.
- * @reach fs-walk <fixture-only: /tmp/group-harness-*>
  * @testonly none
  */
 import { expect, test } from "vitest"
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
-import { tmpdir } from "node:os"
-import { join } from "node:path"
-import {
-  contractGaps,
-  inertLibProbeSource,
-  loadGroupRows,
-  requireStoredObservation,
-  storedObservation,
-  type NamedUnavailable,
-} from "./group-harness.ts"
+import { contractGaps, inertLibProbeSource, type NamedUnavailable } from "./group-harness.ts"
 import { ALL_PROBES } from "../index.ts"
-
-function fixture(): { root: string; cleanup: () => void } {
-  const root = mkdtempSync(join(tmpdir(), "group-harness-"))
-  return { root, cleanup: () => rmSync(root, { recursive: true, force: true }) }
-}
-
-function writeRun(root: string, dir: string, name: string, body: Record<string, unknown> = {}): void {
-  mkdirSync(join(root, dir), { recursive: true })
-  writeFileSync(
-    join(root, dir, name),
-    JSON.stringify({
-      schemaVersion: 2,
-      runId: name,
-      target: { id: "fixture", version: "1.0.0" },
-      rawReplies: {},
-      ...body,
-    }),
-  )
-}
-
-test("a required content directory that cannot be read is a loud fault naming the queried path", () => {
-  const { root, cleanup } = fixture()
-  try {
-    expect(() => loadGroupRows(root)).toThrow(/probes-apps/u)
-    expect(() => loadGroupRows(root)).toThrow(
-      new RegExp(join(root, "probes-apps").replace(/[.*+?^${}()|[\]\\]/gu, "\\$&"), "u"),
-    )
-  } finally {
-    cleanup()
-  }
-})
-
-test("a declared optional directory is excluded with its path and cause, never dropped in silence", () => {
-  const { root, cleanup } = fixture()
-  try {
-    writeRun(root, "probes-apps", "one.json")
-    const read = loadGroupRows(root, [{ dir: "probes-apps" }, { dir: "probes-mux", optional: true }])
-    expect(read.rows.map((row) => row.file)).toEqual(["probes-apps/one.json"])
-    expect(read.excluded).toHaveLength(1)
-    expect(read.excluded[0]?.dir).toBe("probes-mux")
-    expect(read.excluded[0]?.path).toBe(join(root, "probes-mux"))
-    expect(read.excluded[0]?.cause).toContain("ENOENT")
-  } finally {
-    cleanup()
-  }
-})
-
-// The repo's own whole-corpus read lives in group-harness.slow.test.ts (#34731): about 4.4 GB, 21.4 s alone.
-
-test("a non-v2 run is NAMED in excluded, never skipped in silence", () => {
-  const { root, cleanup } = fixture()
-  try {
-    writeRun(root, "probes-apps", "ok.json")
-    writeRun(root, "probes-apps", "legacy.json", { schemaVersion: 1 })
-    const read = loadGroupRows(root, [{ dir: "probes-apps" }])
-    expect(read.rows.map((row) => row.file)).toEqual(["probes-apps/ok.json"])
-    expect(read.excluded.map((entry) => entry.path)).toContain(join(root, "probes-apps", "legacy.json"))
-    expect(read.excluded[0]?.cause).toContain("schemaVersion 1")
-  } finally {
-    cleanup()
-  }
-})
-
-test("a run with no identity is NAMED in excluded with its path, never named after its file", () => {
-  const { root, cleanup } = fixture()
-  try {
-    const explicit = "0123456789abcdef0123456789abcdef"
-    writeRun(root, "probes-apps", "explicit.json", { runId: explicit })
-    writeRun(root, "probes-apps", "anonymous.json", { runId: undefined })
-    writeRun(root, "probes-apps", "blank.json", { runId: "" })
-    const read = loadGroupRows(root, [{ dir: "probes-apps" }])
-    expect(read.rows.map((row) => row.runId)).toEqual([explicit])
-    expect(read.excluded.map((entry) => entry.path).sort()).toEqual([
-      join(root, "probes-apps", "anonymous.json"),
-      join(root, "probes-apps", "blank.json"),
-    ])
-    expect(read.excluded.every((entry) => entry.cause.includes("runId"))).toBe(true)
-    expect(read.excluded.every((entry) => entry.cause.includes("is not a nonempty string"))).toBe(true)
-    expect(read.rows.map((row) => row.runId)).not.toContain("anonymous.json")
-  } finally {
-    cleanup()
-  }
-})
-
-test("a stored observation is read by featureId, and a required missing id is loud", () => {
-  const { root, cleanup } = fixture()
-  try {
-    writeRun(root, "probes-apps", "obs.json", {
-      observations: [{ featureId: "sgr.bold", outcome: "supported", note: "buffer_state" }],
-    })
-    const [row] = loadGroupRows(root, [{ dir: "probes-apps" }]).rows
-    expect(row, "the run loaded").toBeDefined()
-    if (!row) return
-    expect(storedObservation(row, "sgr.bold")).toEqual({ outcome: "supported", note: "buffer_state" })
-    expect(storedObservation(row, "sgr.faint")).toBeUndefined()
-    expect(() => requireStoredObservation(row, "sgr.faint")).toThrow(/sgr\.faint/u)
-    expect(() => requireStoredObservation(row, "sgr.faint")).toThrow(/obs\.json/u)
-  } finally {
-    cleanup()
-  }
-})
 
 test("contractGaps names a catalog-only id, unless the spec declares it named-unavailable", () => {
   const probes = [{ id: "group.bound" }, { id: "group.other" }] as never

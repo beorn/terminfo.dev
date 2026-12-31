@@ -37,6 +37,7 @@ import {
   writePreparedRun,
 } from "../packages/admin/corpus-placement.ts"
 import { placeCheckedRun, placeCheckedRuns } from "../packages/admin/placement-checks.ts"
+import { readStored } from "../packages/admin/stored-files.ts"
 import { writeCollectedRun } from "../packages/admin/src/collected-run.ts"
 import { derivedSuiteManifest, probeSuiteSnapshot } from "../packages/admin/versions.ts"
 import { loadSelectedResults, projectResults } from "../docs/data/selected-results.ts"
@@ -66,7 +67,7 @@ function muxSpecimen(mux: keyof typeof MUX_SPECIMENS = "tmux") {
   const historical = parseSuiteManifest(historicalPath, readFileSync(historicalPath, "utf8"))
   const run = parseRun(
     path,
-    readFileSync(path, "utf8"),
+    readStored(path)!.toString("utf8"),
     historical.catalogIds!,
     new Map([[historical.probeHash, historical]]),
   )
@@ -1484,10 +1485,9 @@ test("refuses capture-refused rows even when the record declares a selection", a
 test("refuses a direct Linux Alacritty run whose two OSC 52 read results disagree", async () => {
   const f = await fixture()
   const historical = JSON.parse(
-    readFileSync(
+    readStored(
       join(import.meta.dirname, "../content/probes-apps/alacritty-0.17.0-linux-0a4fa5564e98528d2a1c99d27dab8077.json"),
-      "utf8",
-    ),
+    )!.toString("utf8"),
   ) as typeof f.run
   const readIds = ["extensions.osc52-read", "extensions.osc52-clipboard"]
   f.run.subject = historical.subject
