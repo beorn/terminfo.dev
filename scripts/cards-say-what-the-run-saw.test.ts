@@ -1242,7 +1242,9 @@ describe("Piece 70: cards for the five new picture tests (#34529)", () => {
       writes: [],
       queries: [],
       assertionType,
-      assertions: [{ kind: status === "supported" ? "positive" : "negative", expected, observed: JSON.stringify(callback) }],
+      assertions: [
+        { kind: status === "supported" ? "positive" : "negative", expected, observed: JSON.stringify(callback) },
+      ],
       callback,
       exchangeExtra: {},
     }) as unknown as StoredEvidence
@@ -1256,7 +1258,10 @@ describe("Piece 70: cards for the five new picture tests (#34529)", () => {
     assertionType: "screenshot" | "buffer_state" = "screenshot",
     queries: readonly object[] = [],
   ) => {
-    const evidence = evidenceSentences(featureId, evidenceFacts(storedFor(featureId, status, callback, assertionType, expected)))
+    const evidence = evidenceSentences(
+      featureId,
+      evidenceFacts(storedFor(featureId, status, callback, assertionType, expected)),
+    )
     const model = buildCardModel({
       status,
       featureId,
@@ -1273,8 +1278,13 @@ describe("Piece 70: cards for the five new picture tests (#34529)", () => {
         status,
         evidence,
         writes,
-        events: [...writes.map((sequence) => ({ kind: "write", sequence })), ...queries.map((q) => ({ kind: "query", ...q }))],
-        assertions: [{ kind: status === "supported" ? "positive" : "negative", expected, observed: JSON.stringify(callback) }],
+        events: [
+          ...writes.map((sequence) => ({ kind: "write", sequence })),
+          ...queries.map((q) => ({ kind: "query", ...q })),
+        ],
+        assertions: [
+          { kind: status === "supported" ? "positive" : "negative", expected, observed: JSON.stringify(callback) },
+        ],
       },
     } as never)
     return { evidence, model }
@@ -1297,10 +1307,22 @@ describe("Piece 70: cards for the five new picture tests (#34529)", () => {
         osc555Returned: true,
         unknownFrames: 0,
       }))
-    const base = { permission: true, promptDetected: false, streamStopped: false, reader: "scstream-osc555", maxGapMs: 21 }
+    const base = {
+      permission: true,
+      promptDetected: false,
+      streamStopped: false,
+      reader: "scstream-osc555",
+      maxGapMs: 21,
+    }
     const writes = ["\x1b[?1049h", "\x1b]7999\x1b\\", "\x1b]555\x1b\\", "\x1b[?1049l"]
 
-    const yes = fullCard("extensions.osc555-flash", "supported", { ...base, effectRef: digest("e"), rounds: rounds(true) }, expected, writes)
+    const yes = fullCard(
+      "extensions.osc555-flash",
+      "supported",
+      { ...base, effectRef: digest("e"), rounds: rounds(true) },
+      expected,
+      writes,
+    )
     expect(yes.evidence.join(" ")).not.toMatch(forbidden)
     expect(yes.evidence.join(" ")).not.toMatch(/\bms\b/)
     expect(yes.evidence[1]).toContain("flashed and returned by itself after OSC 555")
@@ -1316,7 +1338,9 @@ describe("Piece 70: cards for the five new picture tests (#34529)", () => {
     expect(no.model.steps.find((s) => s.result === "fail")?.code).toBe("ESC ]555 ESC \\")
 
     expect(() =>
-      evidenceFacts(storedFor("extensions.osc555-flash", "unsupported", { ...base, maxGapMs: 55, rounds: rounds(false) })),
+      evidenceFacts(
+        storedFor("extensions.osc555-flash", "unsupported", { ...base, maxGapMs: 55, rounds: rounds(false) }),
+      ),
     ).toThrow(/flash reading/)
     expect(() =>
       evidenceFacts(
@@ -1363,7 +1387,13 @@ describe("Piece 70: cards for the five new picture tests (#34529)", () => {
     }
     const writes = ["\x1b[?4h", "\x1b[?4l", "\x1b[?4h"]
 
-    const yes = fullCard("modes.decsclm", "supported", { ...base, midOnRef: digest("m"), trials: trials(3) }, expected, writes)
+    const yes = fullCard(
+      "modes.decsclm",
+      "supported",
+      { ...base, midOnRef: digest("m"), trials: trials(3) },
+      expected,
+      writes,
+    )
     expect(yes.evidence.join(" ")).not.toMatch(forbidden)
     expect(yes.model.received?.words).toBe("With mode 4 on, the text scrolls smoothly")
     expect(yes.model.steps.find((s) => s.result === "pass")?.code).toBe("ESC [ ?4 h")
@@ -1418,9 +1448,30 @@ describe("Piece 70: cards for the five new picture tests (#34529)", () => {
     }))
     // Exact round shape from real Terminal run macos-terminal-app-53039990273-1/run.json.
     const roundsNo = [
-      { round: 1, heldFirst: false, controlLatencyMs: 47.12, heldFirstMarkerMs: 38.73, heldGapMs: 16.92, releasedFromPaintMs: 213.72 },
-      { round: 2, heldFirst: true, controlLatencyMs: 49.21, heldFirstMarkerMs: 39.83, heldGapMs: 17.39, releasedFromPaintMs: 215.21 },
-      { round: 3, heldFirst: false, controlLatencyMs: 42.34, heldFirstMarkerMs: 50.72, heldGapMs: 17.29, releasedFromPaintMs: 207.28 },
+      {
+        round: 1,
+        heldFirst: false,
+        controlLatencyMs: 47.12,
+        heldFirstMarkerMs: 38.73,
+        heldGapMs: 16.92,
+        releasedFromPaintMs: 213.72,
+      },
+      {
+        round: 2,
+        heldFirst: true,
+        controlLatencyMs: 49.21,
+        heldFirstMarkerMs: 39.83,
+        heldGapMs: 17.39,
+        releasedFromPaintMs: 215.21,
+      },
+      {
+        round: 3,
+        heldFirst: false,
+        controlLatencyMs: 42.34,
+        heldFirstMarkerMs: 50.72,
+        heldGapMs: 17.29,
+        releasedFromPaintMs: 207.28,
+      },
     ].map((r) => ({
       ...r,
       controlSettled: true,
@@ -1480,7 +1531,14 @@ describe("Piece 70: cards for the five new picture tests (#34529)", () => {
     expect(no.model.received?.words).toBe("The text appears before synchronized output is turned off")
 
     expect(() =>
-      evidenceFacts(storedFor("modes.synchronized-output", "unsupported", { ...base, snapshot: 2, selfReleaseProbeMs: 30, rounds: roundsNo })),
+      evidenceFacts(
+        storedFor("modes.synchronized-output", "unsupported", {
+          ...base,
+          snapshot: 2,
+          selfReleaseProbeMs: 30,
+          rounds: roundsNo,
+        }),
+      ),
     ).toThrow(/synchronized-output reading/)
   })
 
@@ -1580,7 +1638,8 @@ describe("Piece 70: cards for the five new picture tests (#34529)", () => {
       "hosted warp v0.2026.12.09.08.19.stable_01 mouse wheel over owned window (button 4/5 CGEvent, no keys, no clicks)"
 
     // 6a. scrollback.viewport-hold-output (Yes, No snapped, No followed)
-    const holdExpected = "ordinary and synchronized output preserve the held view; snapping or following output does not"
+    const holdExpected =
+      "ordinary and synchronized output preserve the held view; snapping or following output does not"
     const holdWrites = ["abcd-g001", "abcd-o001"]
     const holdYes = fullCard(
       "scrollback.viewport-hold-output",
@@ -1588,8 +1647,26 @@ describe("Piece 70: cards for the five new picture tests (#34529)", () => {
       {
         route,
         phases: [
-          { phase: "ordinary", controlShift: 10, before: digest("b1"), bottom: digest("bot1"), restored: digest("bot1"), shift: 11, held: digest("b1"), reference: digest("r1") },
-          { phase: "synchronized", controlShift: 10, before: digest("b2"), bottom: digest("bot2"), restored: digest("bot2"), shift: 11, held: digest("b2"), reference: digest("r2") },
+          {
+            phase: "ordinary",
+            controlShift: 10,
+            before: digest("b1"),
+            bottom: digest("bot1"),
+            restored: digest("bot1"),
+            shift: 11,
+            held: digest("b1"),
+            reference: digest("r1"),
+          },
+          {
+            phase: "synchronized",
+            controlShift: 10,
+            before: digest("b2"),
+            bottom: digest("bot2"),
+            restored: digest("bot2"),
+            shift: 11,
+            held: digest("b2"),
+            reference: digest("r2"),
+          },
         ],
       },
       holdExpected,
@@ -1605,7 +1682,15 @@ describe("Piece 70: cards for the five new picture tests (#34529)", () => {
       {
         route,
         phases: [
-          { phase: "ordinary", controlShift: 10, before: digest("b1"), bottom: digest("bot1"), restored: digest("bot1"), outcome: "snapped", held: [digest("bot1"), digest("bot1")] },
+          {
+            phase: "ordinary",
+            controlShift: 10,
+            before: digest("b1"),
+            bottom: digest("bot1"),
+            restored: digest("bot1"),
+            outcome: "snapped",
+            held: [digest("bot1"), digest("bot1")],
+          },
         ],
       },
       holdExpected,
@@ -1620,7 +1705,16 @@ describe("Piece 70: cards for the five new picture tests (#34529)", () => {
       {
         route,
         phases: [
-          { phase: "synchronized", controlShift: 10, before: digest("b1"), bottom: digest("bot1"), restored: digest("bot1"), shift: 10, held: digest("f1"), reference: digest("r1") },
+          {
+            phase: "synchronized",
+            controlShift: 10,
+            before: digest("b1"),
+            bottom: digest("bot1"),
+            restored: digest("bot1"),
+            shift: 10,
+            held: digest("f1"),
+            reference: digest("r1"),
+          },
         ],
       },
       holdExpected,
@@ -1631,13 +1725,23 @@ describe("Piece 70: cards for the five new picture tests (#34529)", () => {
 
     // 6b & 6c. scrollback.accumulate and scrollback.total-lines (Yes — names lines read back & end not reached)
     const readBackExpected = "a line written more than one screen above the bottom is seen again after the wheel"
-    const readBackCb = { shift: 12, readBackLines: 12, endOfHistoryReached: false, route, held: digest("h"), reference: digest("r") }
+    const readBackCb = {
+      shift: 12,
+      readBackLines: 12,
+      endOfHistoryReached: false,
+      route,
+      held: digest("h"),
+      reference: digest("r"),
+    }
     const acc = fullCard("scrollback.accumulate", "supported", readBackCb, readBackExpected, ["abcd-g001", "abcd-g012"])
     expect(acc.evidence.join(" ")).not.toMatch(forbidden)
     expect(acc.evidence[1]).toBe("We read back 12 lines of history; we didn't reach the end of the history.")
     expect(acc.model.received?.words).toBe("The scroll history grows")
 
-    const tot = fullCard("scrollback.total-lines", "supported", readBackCb, readBackExpected, ["abcd-g001", "abcd-g012"])
+    const tot = fullCard("scrollback.total-lines", "supported", readBackCb, readBackExpected, [
+      "abcd-g001",
+      "abcd-g012",
+    ])
     expect(tot.evidence[1]).toBe("We read back 12 lines of history; we didn't reach the end of the history.")
     expect(tot.model.received?.words).toBe("Older lines can be scrolled back into view")
 
@@ -1695,7 +1799,14 @@ describe("Piece 70: cards for the five new picture tests (#34529)", () => {
     const eraseNo = fullCard(
       "erase.screen.scrollback",
       "unsupported",
-      { route, shift: 12, beforeHeld: digest("bh"), held: digest("bh"), reference: digest("r"), afterScreen: digest("as") },
+      {
+        route,
+        shift: 12,
+        beforeHeld: digest("bh"),
+        held: digest("bh"),
+        reference: digest("r"),
+        afterScreen: digest("as"),
+      },
       eraseExpected,
       eraseWrites,
     )
@@ -1795,7 +1906,15 @@ describe("Piece 70: cards for the five new picture tests (#34529)", () => {
       "supported",
       { frames: progressFrames },
       "OSC9 normal 37/73/37 produces stable, distinct and repeatable captured-window changes",
-      ["\x1b]9;4;0\x07", "X", "\x1b]99999\x07", "\x1b]9;4;1;37\x07", "\x1b]9;4;0\x07", "\x1b]9;4;1;73\x07", "\x1b]9;4;0\x07"],
+      [
+        "\x1b]9;4;0\x07",
+        "X",
+        "\x1b]99999\x07",
+        "\x1b]9;4;1;37\x07",
+        "\x1b]9;4;0\x07",
+        "\x1b]9;4;1;73\x07",
+        "\x1b]9;4;0\x07",
+      ],
     )
     expect(progressCard.evidence.join(" ")).not.toContain("Checked the screen after the test")
     expect(progressCard.evidence.join(" ")).not.toMatch(forbidden)
@@ -1825,7 +1944,13 @@ describe("Piece 70: cards for the five new picture tests (#34529)", () => {
       exchange: {
         status: "supported",
         evidence: ["Asked macOS for the shape of the mouse pointer over the window."],
-        writes: ["\x1b]22;terminfo-unknown-shape\x07", "\x1b]22;crosshair\x07", "\x1b]22;pointer\x07", "\x1b]22;\x07", "\x1b]22;text\x07"],
+        writes: [
+          "\x1b]22;terminfo-unknown-shape\x07",
+          "\x1b]22;crosshair\x07",
+          "\x1b]22;pointer\x07",
+          "\x1b]22;\x07",
+          "\x1b]22;text\x07",
+        ],
         events: [
           "\x1b]22;terminfo-unknown-shape\x07",
           "\x1b]22;crosshair\x07",
@@ -1896,7 +2021,9 @@ describe("Piece 70: cards for the five new picture tests (#34529)", () => {
       "Ask for the xterm setting “cursorColor”",
       "Ask for the xterm setting “scrollBar”",
     ])
-    expect(xresModel.steps.some((s) => s.words === "Ask for a made-up xterm setting, to compare" && !s.result)).toBe(true)
+    expect(xresModel.steps.some((s) => s.words === "Ask for a made-up xterm setting, to compare" && !s.result)).toBe(
+      true,
+    )
     const xresRed = proveRedCard(xresModel, "device.xtgetxres", {
       events: xresEvents as never,
       assertionType: "query_reply",
@@ -1912,7 +2039,11 @@ describe("Piece 70: cards for the five new picture tests (#34529)", () => {
         "extensions.osc5522-clipboard",
         "terminal-app",
         "clipboard",
-        ["\x1b]5522;type=write\x1b\\", "\x1b]5522;type=wdata:mime=dGV4dC9wbGFpbg==;YWJj\x1b\\", "\x1b]5522;type=wdata\x1b\\"],
+        [
+          "\x1b]5522;type=write\x1b\\",
+          "\x1b]5522;type=wdata:mime=dGV4dC9wbGFpbg==;YWJj\x1b\\",
+          "\x1b]5522;type=wdata\x1b\\",
+        ],
         ["Read the clipboard after the command.", "It still held the text our test had put there before."],
         "OSC 5522 write returns status=DONE and replaces the control text in pbpaste",
         "ESC ]5522;type=wdata ESC \\",
@@ -1922,7 +2053,9 @@ describe("Piece 70: cards for the five new picture tests (#34529)", () => {
         "cmux",
         "screenshot",
         ["\x1b]9;4;0\x07", "X", "\x1b]99999\x07", "\x1b]9;4;1;50\x07", "\x1b]9;4;2;50\x07", "\x1b]9;4;0\x07"],
-        ["Compared the whole window, side bar included, after each command, and asked cmux itself whether it had a progress."],
+        [
+          "Compared the whole window, side bar included, after each command, and asked cmux itself whether it had a progress.",
+        ],
         "draws progress in cmux's sidebar",
         "ESC ]9;4;1;50 BEL",
       ],
@@ -1996,7 +2129,7 @@ describe("Piece 70: cards for the five new picture tests (#34529)", () => {
       ),
     ).toThrow(/cursor-hide digests/)
 
-    // 2. Silent OSCs (osc88-silent, osc7501-silent, osc7577-silent)
+    // 2. Silent OSCs; the shape is that of alacritty-0.17.0-linux-aab171986f72
     const screenEntry = JSON.stringify({
       seed: digest("s"),
       after: digest("s"),
@@ -2005,17 +2138,20 @@ describe("Piece 70: cards for the five new picture tests (#34529)", () => {
     })
     for (const fid of ["extensions.osc88-silent", "extensions.osc7501-silent", "extensions.osc7577-silent"]) {
       const ev = say(fid, "supported", {
-        control: { row: 1, col: 1 },
-        readings: [{ row: 1, col: 1 }, { row: 1, col: 1 }],
+        control: "cursor row 1 col 3",
+        readings: [
+          { label: "arm with cmd=/bin/true (ST)", shown: "cursor row 1 col 1" },
+          { label: "clear (BEL)", shown: "cursor row 1 col 1" },
+        ],
         screen: [screenEntry, screenEntry],
       })
-      expect(ev[0]).toBe("Sent 2 reports and checked both the cursor position and the screen cells after each one.")
+      expect(ev[0]).toBe("Sent 2 reports and checked the cursor and the screen after each one.")
     }
     expect(() =>
       evidenceFacts(
         storedFor("extensions.osc88-silent", "supported", {
-          control: { row: 1, col: 1 },
-          readings: [{ row: 1, col: 2 }],
+          control: "cursor row 1 col 3",
+          readings: [{ label: "clear (BEL)", shown: "cursor row 1 col 2" }],
           screen: [screenEntry],
         }),
       ),
@@ -2029,7 +2165,22 @@ describe("Piece 70: cards for the five new picture tests (#34529)", () => {
       mainGrow: { outcome: "reflowed one row lower" },
     })
     expect(reflowEv[0]).toContain("from 80 to 40 columns")
-    expect(reflowEv[1]).toBe("Lines rewrapped cleanly on both shrink and grow.")
+    expect(reflowEv[1]).toBe("The lines rewrapped both when the window got narrower and when it got wider.")
+    // wezterm-0-unstable-2026-12-10-linux-e8cc9a4f6e08: one line followed through two rounds
+    const turn = { narrow: { outcome: "reflowed" }, wide: { outcome: "reflowed" } }
+    const lost = { narrow: { outcome: "reflowed" }, wide: { outcome: "preserved" } }
+    const wez = (sameLineRounds: unknown) => ({
+      initial: { cols: 80 },
+      targetNarrowCols: 53,
+      mainShrink: { outcome: "reflowed" },
+      mainGrow: { outcome: "preserved" },
+      sameLineRounds,
+    })
+    expect(say("extensions.reflow", "supported", wez([turn, turn]))[1]).toContain("whole again in the wide one")
+    expect(() => evidenceFacts(storedFor("extensions.reflow", "supported", wez([turn, lost])))).toThrow(
+      /reflow outcomes/,
+    )
+    expect(() => evidenceFacts(storedFor("extensions.reflow", "supported", wez(undefined)))).toThrow(/reflow outcomes/)
 
     // 4. Held-viewport scrollback (non-wheel)
     const route = "hosted alacritty Shift+Page_Up/Page_Down"
@@ -2037,9 +2188,34 @@ describe("Piece 70: cards for the five new picture tests (#34529)", () => {
     expect(say("scrollback.total-lines", "supported", { route, growth: 12 })[1]).toContain("all 12 extra lines")
     expect(
       say("scrollback.alt-screen", "supported", { route, shift: 6, held: digest("h"), reference: digest("h") })[1],
-    ).toContain("held only its 6 lines")
+    ).toContain("held only its own 6 lines")
     expect(say("erase.screen.scrollback", "supported", { route })[1]).toContain("older lines were erased")
-    expect(say("erase.screen.scrollback", "unsupported", { route, shift: 8 })[1]).toContain("8 older lines")
+    expect(say("erase.screen.scrollback", "unsupported", { route, shift: 8 })[1]).toContain(
+      "still showed the older lines",
+    )
+    // alacritty-0.17.0-linux-6fa9cc2b3098
+    const wheel = {
+      control: "a",
+      bottom: digest("b"),
+      history: digest("h"),
+      restored: digest("b"),
+      erased: digest("b"),
+      after: digest("b"),
+    }
+    expect(say("erase.screen.scrollback", "supported", wheel)[1]).toContain("after it the screen didn't move")
+    expect(() =>
+      evidenceFacts(storedFor("erase.screen.scrollback", "supported", { ...wheel, after: digest("h") })),
+    ).toThrow(/wheel pictures/)
+    // ghostty-1.4.0-linux-27e6b111f6ae: its scrollbar goes with the lines, so the bottom itself looks different
+    const bar = { ...wheel, erased: digest("e"), after: digest("e") }
+    expect(say("erase.screen.scrollback", "supported", bar)[1]).toContain("after it the screen didn't move")
+    // cmux-0.65.2-macos-000e67d5b1bd
+    const counted = { row: "scrollback.alt-screen", rows: 36, k0: 38, m: 39, k1: 38, k2: 39 }
+    expect(say("scrollback.alt-screen", "supported", counted)[1]).toContain("held 38 lines before and after")
+    expect(say("scrollback.alt-screen", "unsupported", { ...counted, k1: 77 })[1]).toContain("from 38 to 77 lines")
+    expect(() => evidenceFacts(storedFor("scrollback.alt-screen", "supported", { ...counted, k2: 38 }))).toThrow(
+      /history counts/,
+    )
     expect(say("extensions.osc720-scroll-up", "supported", { route, shift: 5 })[1]).toContain("5 lines up")
     expect(
       say("extensions.osc720-scroll-up", "unsupported", {
@@ -2068,7 +2244,7 @@ describe("Piece 70: cards for the five new picture tests (#34529)", () => {
         form: "basic",
         reads: [...basicBase, { phase: "held", located }],
       })[1],
-    ).toContain("appeared right away while the mode was still on")
+    ).toContain("appeared while the mode was still on")
 
     // 6. editing.decsace
     expect(
@@ -2109,7 +2285,7 @@ describe("Piece 70: cards for the five new picture tests (#34529)", () => {
           { label: "extensions.osc22-pointer: crosshair second", pixelsDigest: pCross },
         ],
       })[1],
-    ).toContain("changed the pointer image")
+    ).toContain("changed its shape for “crosshair”")
 
     // 9. modes.decsclm (samples form)
     expect(

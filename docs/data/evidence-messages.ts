@@ -193,13 +193,15 @@ export type EvidenceFacts =
   /** Silent OSC reports checked against both cursor position and screen cells (#34529). */
   | { kind: "app-state"; read: "silent-osc-screen"; reports: number }
   /** Main-screen reflow across verified window shrink and grow (#34529). */
-  | { kind: "app-state"; read: "reflow-ok"; fromCols: number; toCols: number }
+  | { kind: "app-state"; read: "reflow-ok"; fromCols: number; toCols: number; sameLine?: true }
   /** Held-viewport scrollback readings (non-wheel routes: accumulate, total-lines, alt-screen, erase, osc720) (#34529). */
   | { kind: "app-state"; read: "held-accumulate"; lines: number }
   | { kind: "app-state"; read: "held-total-lines"; growth: number }
   | { kind: "app-state"; read: "held-alt-screen"; lines: number; keptSeparate: boolean }
-  | { kind: "app-state"; read: "held-erase"; erased: boolean; lines?: number }
+  | { kind: "app-state"; read: "held-erase"; erased: boolean }
   | { kind: "app-state"; read: "held-osc720"; scrolled: boolean; lines?: number }
+  | { kind: "app-state"; read: "wheel-erase" }
+  | { kind: "app-state"; read: "counted-alt-screen"; before: number; after: number }
   /** Synchronized output basic cell-paint probe (with and without mode 2026) (#34529). */
   | { kind: "app-state"; read: "basic-sync-output"; held: boolean }
   /** DECSACE rectangle (2) vs normal (0) extent comparison on two rows (#34529). */
@@ -207,7 +209,7 @@ export type EvidenceFacts =
   /** OSC 112 cursor color reset compared against pre-color, made-up, and OSC 12 cells (#34529). */
   | { kind: "app-state"; read: "osc112-cursor-reset"; restored: boolean }
   /** OSC 22 pointer pixel capture with off-window move, made-up name, and crosshair (#34529). */
-  | { kind: "app-state"; read: "osc22-pointer-pixels" }
+  | { kind: "app-state"; read: "osc22-pointer-pixels"; away: "outside" | "key" }
   /** DECSCLM marker-position samples against a paced scroll (#34529). */
   | { kind: "app-state"; read: "decsclm-samples" }
   /** macOS: what the Mac's own sound output did after the app's bell and after the command (#34529). */
@@ -1617,10 +1619,7 @@ function ownMarkScreen(stored: StoredEvidence): ScreenResult | undefined {
  * Applies to Yes runs and to Piece-65 runs that checked the jump control across multiple looks (`controlLooks`);
  * earlier No runs without `controlLooks` keep their existing `smooth-scroll` detail.
  */
-function scrollRateScreen(
-  stored: StoredEvidence,
-  cb: Record<string, unknown> | undefined,
-): ScreenResult | undefined {
+function scrollRateScreen(stored: StoredEvidence, cb: Record<string, unknown> | undefined): ScreenResult | undefined {
   if (stored.featureId !== "modes.decsscls" || !cb) return undefined
   const passed = stored.status === "supported"
   if (!passed && typeof cb.controlLooks !== "number") return undefined
@@ -2069,13 +2068,25 @@ function warpWheelReading(stored: StoredEvidence): EvidenceFacts | undefined {
       if (!Array.isArray(held) || held.length === 0 || !held.every(isDigest)) {
         refuse("a wheel-hold snap without target digests")
       }
-      return { kind: "app-state", read: "warp-wheel-hold", held: false, snapped: true, inSync: phaseName === "synchronized" }
+      return {
+        kind: "app-state",
+        read: "warp-wheel-hold",
+        held: false,
+        snapped: true,
+        inSync: phaseName === "synchronized",
+      }
     }
     const [shift, controlShift] = [at(last, "shift"), at(last, "controlShift")]
     if (!Number.isSafeInteger(shift) || shift !== controlShift || !isDigest(at(last, "held"))) {
       refuse("a wheel-hold follow reading whose shifts or digest don't fit")
     }
-    return { kind: "app-state", read: "warp-wheel-hold", held: false, snapped: false, inSync: phaseName === "synchronized" }
+    return {
+      kind: "app-state",
+      read: "warp-wheel-hold",
+      held: false,
+      snapped: false,
+      inSync: phaseName === "synchronized",
+    }
   }
 
   if (stored.featureId === "scrollback.accumulate" || stored.featureId === "scrollback.total-lines") {
@@ -2128,7 +2139,12 @@ function warpWheelReading(stored: StoredEvidence): EvidenceFacts | undefined {
       return { kind: "app-state", read: "warp-wheel-erase", erased: true, lines: beforeShift as number }
     }
     const shift = read("shift")
-    if (!Number.isSafeInteger(shift) || (shift as number) < 1 || !isDigest(read("held")) || !isDigest(read("reference"))) {
+    if (
+      !Number.isSafeInteger(shift) ||
+      (shift as number) < 1 ||
+      !isDigest(read("held")) ||
+      !isDigest(read("reference"))
+    ) {
       refuse("a mouse-wheel erase No whose remaining history shift or pictures don't fit")
     }
     return { kind: "app-state", read: "warp-wheel-erase", erased: false, lines: shift as number }
@@ -2282,23 +2298,28 @@ function bareRecordReading(stored: StoredEvidence): EvidenceFacts | undefined {
     stored.status === "supported" &&
     /^extensions\.osc(?:88|7501|7577)-silent$/.test(stored.featureId) &&
     Array.isArray(cb.screen) &&
-    Array.isArray(cb.readings) &&
-    isRecord(cb.control)
+    Array.isArray(cb.readings)
   ) {
-    const cRow = at(cb.control, "row")
-    const cCol = at(cb.control, "col")
+    // Two printed letters move the cursor to column 3; a silent report leaves it at column 1.
     const cursorOk =
-      Number.isSafeInteger(cRow) &&
-      Number.isSafeInteger(cCol) &&
-      cb.readings.length > 0 &&
-      cb.readings.every((r) => at(r, "row") === cRow && at(r, "col") === cCol)
+      cb.control === "cursor row 1 col 3" &&
+      cb.readings.length === cb.screen.length &&
+      cb.readings.every((r) => at(r, "shown") === "cursor row 1 col 1")
     const screenOk =
       cb.screen.length > 0 &&
       cb.screen.every((entry) => {
         const obj = typeof entry === "string" ? parseEmbeddedJson(entry) : entry
         if (!isRecord(obj)) return false
         const { seed, after, expected, ignored } = obj
-        return isDigest(seed) && isDigest(after) && isDigest(expected) && isDigest(ignored) && after === seed && expected === seed && ignored !== seed
+        return (
+          isDigest(seed) &&
+          isDigest(after) &&
+          isDigest(expected) &&
+          isDigest(ignored) &&
+          after === seed &&
+          expected === seed &&
+          ignored !== seed
+        )
       })
     if (!cursorOk || !screenOk) refuse("silent-OSC checks whose cursor or screen digests don't match")
     return { kind: "app-state", read: "silent-osc-screen", reports: cb.screen.length }
@@ -2310,9 +2331,28 @@ function bareRecordReading(stored: StoredEvidence): EvidenceFacts | undefined {
     const toCols = cb.targetNarrowCols
     const shrink = at(cb, "mainShrink.outcome")
     const grow = at(cb, "mainGrow.outcome")
-    if (Number.isSafeInteger(fromCols) && Number.isSafeInteger(toCols) && typeof shrink === "string" && typeof grow === "string") {
+    if (
+      Number.isSafeInteger(fromCols) &&
+      Number.isSafeInteger(toCols) &&
+      typeof shrink === "string" &&
+      typeof grow === "string"
+    ) {
+      // A later form follows one line through two rounds; there that line decides, not the separate grow.
+      const rounds = Array.isArray(cb.sameLineRounds) ? cb.sameLineRounds : []
+      const followed =
+        rounds.length === 2 &&
+        rounds.every((r) => at(r, "narrow.outcome") === "reflowed" && at(r, "wide.outcome") === "reflowed")
       const shrinkOk = shrink === "reflowed" || shrink === "reflowed-history"
       const growOk = grow === "reflowed" || grow === "reflowed one row lower"
+      if (shrinkOk && followed && !growOk) {
+        return {
+          kind: "app-state",
+          read: "reflow-ok",
+          fromCols: fromCols as number,
+          toCols: toCols as number,
+          sameLine: true,
+        }
+      }
       if (!shrinkOk || !growOk) refuse("reflow outcomes that don't show rewrapping on both shrink and grow")
       return { kind: "app-state", read: "reflow-ok", fromCols: fromCols as number, toCols: toCols as number }
     }
@@ -2329,14 +2369,19 @@ function bareRecordReading(stored: StoredEvidence): EvidenceFacts | undefined {
       if ((cb.growth as number) < 1) refuse("held total-lines growth below 1 line")
       return { kind: "app-state", read: "held-total-lines", growth: cb.growth as number }
     }
-    if (stored.featureId === "scrollback.alt-screen" && Number.isSafeInteger(cb.shift) && isDigest(cb.held) && isDigest(cb.reference)) {
+    if (
+      stored.featureId === "scrollback.alt-screen" &&
+      Number.isSafeInteger(cb.shift) &&
+      isDigest(cb.held) &&
+      isDigest(cb.reference)
+    ) {
       if ((cb.shift as number) < 1) refuse("held alt-screen shift below 1 line")
       return { kind: "app-state", read: "held-alt-screen", lines: cb.shift as number, keptSeparate: passed }
     }
     if (stored.featureId === "erase.screen.scrollback") {
       if (passed && cb.shift === undefined) return { kind: "app-state", read: "held-erase", erased: true }
       if (!passed && Number.isSafeInteger(cb.shift) && (cb.shift as number) > 1) {
-        return { kind: "app-state", read: "held-erase", erased: false, lines: cb.shift as number }
+        return { kind: "app-state", read: "held-erase", erased: false }
       }
     }
     if (stored.featureId === "extensions.osc720-scroll-up") {
@@ -2361,6 +2406,36 @@ function bareRecordReading(stored: StoredEvidence): EvidenceFacts | undefined {
     }
   }
 
+  // 4b. The older CSI 3 J form: five pictures around a wheel turn before and after it.
+  if (stored.featureId === "erase.screen.scrollback" && stored.status === "supported" && isDigest(cb.erased)) {
+    const { bottom, history, restored, erased, after } = cb
+    // The bottom may look different after CSI 3 J where the app draws a scrollbar (Ghostty), so it is its own control.
+    if (
+      ![bottom, history, erased, after].every(isDigest) ||
+      history === bottom ||
+      restored !== bottom ||
+      after !== erased ||
+      after === history
+    ) {
+      refuse("wheel pictures that don't show the older lines before and none after CSI 3 J")
+    }
+    return { kind: "app-state", read: "wheel-erase" }
+  }
+  // 4c. Where the program itself says how many lines its history holds.
+  if (
+    stored.featureId === "scrollback.alt-screen" &&
+    stored.subjectKind !== "lib" &&
+    cb.row === "scrollback.alt-screen"
+  ) {
+    const { k0, k1, k2, m } = cb
+    if (Number.isSafeInteger(k0) && Number.isSafeInteger(k1) && Number.isSafeInteger(m) && (k0 as number) > 0) {
+      const kept = k1 === k0 && k2 === (k1 as number) + 1
+      const mixed = k1 === (k0 as number) + (m as number)
+      if (stored.status === "supported" ? !kept : !mixed) refuse("history counts that don't match the verdict")
+      return { kind: "app-state", read: "counted-alt-screen", before: k0 as number, after: k1 as number }
+    }
+  }
+
   // 5. modes.synchronized-output basic cell-paint probe (reads array).
   if (stored.featureId === "modes.synchronized-output" && cb.form === "basic" && Array.isArray(cb.reads)) {
     const reads = cb.reads as unknown[]
@@ -2380,16 +2455,39 @@ function bareRecordReading(stored: StoredEvidence): EvidenceFacts | undefined {
       cleared.every((r) => at(r, "located") === null) &&
       heldReads.length > 0
     const verdictOk = passed
-      ? heldReads.some((r) => at(r, "located") === null) && released.length > 0 && released.every((r) => isRecord(at(r, "located")))
-      : heldReads.every((r) => isRecord(at(r, "located")))
+      ? heldReads.every((r) => at(r, "located") === null) &&
+        released.length > 0 &&
+        released.every((r) => isRecord(at(r, "located")))
+      : heldReads.some((r) => isRecord(at(r, "located")))
+    // An app that let go by itself in one round and held in the next is told by neither sentence.
+    if (
+      setupOk &&
+      passed &&
+      heldReads.some((r) => at(r, "located") === null) &&
+      heldReads.some((r) => isRecord(at(r, "located")))
+    )
+      return undefined
     if (!setupOk || !verdictOk) refuse("basic synchronized-output reads that don't match the verdict")
     return { kind: "app-state", read: "basic-sync-output", held: passed }
   }
 
   // 6. editing.decsace: 3 cell digests (seed, rectangle extent 2, normal extent 0).
-  if (stored.featureId === "editing.decsace" && stored.status === "supported" && cb.kind === "cells" && Array.isArray(cb.digests)) {
+  if (
+    stored.featureId === "editing.decsace" &&
+    stored.status === "supported" &&
+    cb.kind === "cells" &&
+    Array.isArray(cb.digests)
+  ) {
     const [seed, rect, span] = cb.digests
-    if (cb.digests.length !== 3 || !isDigest(seed) || !isDigest(rect) || !isDigest(span) || seed === rect || seed === span || rect === span) {
+    if (
+      cb.digests.length !== 3 ||
+      !isDigest(seed) ||
+      !isDigest(rect) ||
+      !isDigest(span) ||
+      seed === rect ||
+      seed === span ||
+      rect === span
+    ) {
       refuse("DECSACE digests that don't distinguish rectangle and normal modes")
     }
     return { kind: "app-state", read: "decsace-extents" }
@@ -2399,7 +2497,9 @@ function bareRecordReading(stored: StoredEvidence): EvidenceFacts | undefined {
   if (stored.featureId === "extensions.osc112-reset-cursor" && Array.isArray(cb.frames) && isRecord(cb.reset)) {
     const findRegion = (suffix: string) =>
       at(
-        (cb.frames as unknown[]).find((f) => typeof at(f, "label") === "string" && (at(f, "label") as string).endsWith(suffix)),
+        (cb.frames as unknown[]).find(
+          (f) => typeof at(f, "label") === "string" && (at(f, "label") as string).endsWith(suffix),
+        ),
         "regionDigest",
       )
     const before = findRegion("shown second")
@@ -2429,11 +2529,14 @@ function bareRecordReading(stored: StoredEvidence): EvidenceFacts | undefined {
   if (stored.featureId === "extensions.osc22-pointer" && stored.status === "supported" && Array.isArray(cb.frames)) {
     const findWhole = (suffix: string) =>
       at(
-        (cb.frames as unknown[]).find((f) => typeof at(f, "label") === "string" && (at(f, "label") as string).endsWith(suffix)),
+        (cb.frames as unknown[]).find(
+          (f) => typeof at(f, "label") === "string" && (at(f, "label") as string).endsWith(suffix),
+        ),
         "pixelsDigest",
       )
     const baseline = findWhole("baseline second")
-    const away = findWhole("pointer outside the owned window")
+    const outside = findWhole("pointer outside the owned window")
+    const away = outside ?? findWhole("keypress hides pointer")
     const shown = findWhole("motion restores pointer")
     const madeUp = findWhole("made-up name at baseline")
     const cross1 = findWhole("crosshair first")
@@ -2452,22 +2555,37 @@ function bareRecordReading(stored: StoredEvidence): EvidenceFacts | undefined {
         cross1 === cross2 &&
         cross1 !== baseline
       if (!ok) refuse("OSC 22 pointer pixel captures that don't show a crosshair change")
-      return { kind: "app-state", read: "osc22-pointer-pixels" }
+      return { kind: "app-state", read: "osc22-pointer-pixels", away: outside === undefined ? "key" : "outside" }
     }
   }
 
   // 9. modes.decsclm: marker-position samples against a paced scroll (win-decsclm shape).
   if (stored.featureId === "modes.decsclm" && stored.status === "unsupported" && Array.isArray(cb.samples)) {
     const samples = cb.samples as unknown[]
-    const yOf = (label: string) => at(samples.find((s) => at(s, "label") === label), "y")
+    const yOf = (label: string) =>
+      at(
+        samples.find((s) => at(s, "label") === label),
+        "y",
+      )
     const bottomY = yOf("marker at bottom")
     const paced3Y = yOf("paced control at 3 lines")
     const paced9Y = yOf("paced control at 9 lines")
-    const offScrolls = samples.filter((s) => typeof at(s, "label") === "string" && /mode off: scroll$/.test(at(s, "label") as string))
-    const onScrolls = samples.filter((s) => typeof at(s, "label") === "string" && /mode on: scroll$/.test(at(s, "label") as string))
-    if (typeof bottomY === "number" && typeof paced3Y === "number" && typeof paced9Y === "number" && offScrolls.length > 0 && onScrolls.length > 0) {
-      const pacedMid = (paced3Y > Math.min(bottomY, paced9Y)) && (paced3Y < Math.max(bottomY, paced9Y))
-      const allJumped = offScrolls.every((s) => at(s, "y") === paced9Y) && onScrolls.every((s) => at(s, "y") === paced9Y)
+    const offScrolls = samples.filter(
+      (s) => typeof at(s, "label") === "string" && /mode off: scroll$/.test(at(s, "label") as string),
+    )
+    const onScrolls = samples.filter(
+      (s) => typeof at(s, "label") === "string" && /mode on: scroll$/.test(at(s, "label") as string),
+    )
+    if (
+      typeof bottomY === "number" &&
+      typeof paced3Y === "number" &&
+      typeof paced9Y === "number" &&
+      offScrolls.length > 0 &&
+      onScrolls.length > 0
+    ) {
+      const pacedMid = paced3Y > Math.min(bottomY, paced9Y) && paced3Y < Math.max(bottomY, paced9Y)
+      const allJumped =
+        offScrolls.every((s) => at(s, "y") === paced9Y) && onScrolls.every((s) => at(s, "y") === paced9Y)
       if (!pacedMid || !allJumped) refuse("DECSCLM marker-position samples that don't show an immediate jump")
       return { kind: "app-state", read: "decsclm-samples" }
     }
@@ -2757,7 +2875,8 @@ function macReading(stored: StoredEvidence): EvidenceFacts | undefined {
               (at(round, "heldGapMs") as number) <= 40),
       ) &&
       (passed
-        ? typeof read("releasedRef") === "string" && (probeMs === null || (typeof probeMs === "number" && probeMs > 100))
+        ? typeof read("releasedRef") === "string" &&
+          (probeMs === null || (typeof probeMs === "number" && probeMs > 100))
         : typeof probeMs === "number" &&
           probeMs <= 100 &&
           snapshot !== 2 &&
@@ -3596,14 +3715,18 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
     if (facts.read === "silent-osc-screen") {
       const unit = facts.reports === 1 ? "report" : "reports"
       return [
-        `Sent ${facts.reports} ${unit} and checked both the cursor position and the screen cells after each one.`,
-        "Every report left the screen and cursor unchanged, while a plain character drawn to compare did change the screen.",
+        `Sent ${facts.reports} ${unit} and checked the cursor and the screen after each one.`,
+        "Every report left the screen and the cursor unchanged, while a letter drawn to compare did change the screen.",
       ]
     }
     if (facts.read === "reflow-ok") {
       return [
-        `Resized the window from ${facts.fromCols} to ${facts.toCols} columns and back, comparing the screen with the expected wrapped and rewrapped layouts.`,
-        "Lines rewrapped cleanly on both shrink and grow.",
+        facts.sameLine
+          ? `Made the window ${facts.toCols} columns wide and ${facts.fromCols} again, twice, and read the same long line each time.`
+          : `Changed the window from ${facts.fromCols} to ${facts.toCols} columns and back, and compared the screen with the layout we expect.`,
+        facts.sameLine
+          ? "The line wrapped in the narrow window and was whole again in the wide one, both times."
+          : "The lines rewrapped both when the window got narrower and when it got wider.",
       ]
     }
     if (facts.read === "held-accumulate") {
@@ -3622,20 +3745,32 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
     if (facts.read === "held-alt-screen") {
       const unit = facts.lines === 1 ? "line" : "lines"
       return [
-        "Wrote lines into the first screen's history, switched to the alternate screen and filled it past one screen, then switched back and scrolled up.",
+        "Wrote lines into the first screen's history, filled the second screen until lines left it, went back, and scrolled up.",
         facts.keptSeparate
-          ? `The first screen came back unchanged and the history held only its ${facts.lines} ${unit}, with none from the alternate screen.`
-          : `Scrolling up showed ${facts.lines} ${unit} including lines written on the alternate screen, so it wasn't kept separate.`,
+          ? `The first screen came back unchanged and the history held only its own ${facts.lines} ${unit}.`
+          : `Scrolling up showed ${facts.lines} ${unit}, and some of them were written on the second screen.`,
       ]
     }
     if (facts.read === "held-erase") {
       return [
+        "Scrolled up to see the older lines, sent ESC [ 3 J, wrote one more line, and scrolled up again.",
         facts.erased
-          ? "Scrolled up to read history before ESC [ 3 J, sent ESC [ 3 J, wrote one more line, and checked the top of the history again."
-          : "Scrolled up to read history before ESC [ 3 J, sent ESC [ 3 J, and scrolled up again.",
-        facts.erased
-          ? "Only the single line written after ESC [ 3 J was in the history, so the older lines were erased."
-          : `Scrolling up still showed ${facts.lines} older lines from before ESC [ 3 J, so the history wasn't erased.`,
+          ? "Only the line written after ESC [ 3 J was there, so the older lines were erased."
+          : "Scrolling up still showed the older lines from before ESC [ 3 J.",
+      ]
+    }
+    if (facts.read === "wheel-erase") {
+      return [
+        "Turned the mouse wheel up before and after ESC [ 3 J.",
+        "Before it the older lines came into view; after it the screen didn't move.",
+      ]
+    }
+    if (facts.read === "counted-alt-screen") {
+      return [
+        "Counted the lines in the history, filled the second screen until lines left it, went back, and counted again.",
+        facts.after === facts.before
+          ? `The history held ${facts.before} lines before and after, so nothing from the second screen got in.`
+          : `The history grew from ${facts.before} to ${facts.after} lines, so the second screen's lines are in it too.`,
       ]
     }
     if (facts.read === "held-osc720") {
@@ -3656,7 +3791,7 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
         "Drew a colored cell without synchronized output and again with synchronized output turned on.",
         facts.held
           ? "The cell stayed hidden while the mode was on and appeared once it was turned off."
-          : "The cell appeared right away while the mode was still on, just as without it.",
+          : "The cell appeared while the mode was still on, just as without it.",
       ]
     }
     if (facts.read === "decsace-extents") {
@@ -3675,8 +3810,10 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
     }
     if (facts.read === "osc22-pointer-pixels") {
       return [
-        "Captured the mouse pointer over the window before OSC 22, after moving it off the window and back, after a made-up shape name, and after setting “crosshair”.",
-        "Setting “crosshair” changed the pointer image, moving off the window proved the pointer was visible, and the made-up name changed nothing.",
+        facts.away === "outside"
+          ? "Took pictures with the mouse pointer over the window, outside it, after a made-up shape name, and after asking for “crosshair”."
+          : "Took pictures with the mouse pointer over the window, hidden by a key press, after a made-up shape name, and after asking for “crosshair”.",
+        "The pointer changed its shape for “crosshair”, and the made-up name changed nothing.",
       ]
     }
     if (facts.read === "decsclm-samples") {
