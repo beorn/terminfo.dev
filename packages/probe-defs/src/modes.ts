@@ -844,7 +844,11 @@ async function xtColorStackCapture(ctx: TermProbeSource, operation: "push" | "po
     const BLUE = osc4("00/00/ff")
     const GREEN = osc4("00/ff/00")
     const MAGENTA = osc4("ff/00/ff")
-    const paintY = (color: string) => `${reset}${color}\x1b[1;2H\x1b[38;5;1mY\x1b[0m`
+    // #34529 Piece 46 Step 3.6/3.7: paint a solid background cell (48;5;1 space) instead of foreground text
+    // (38;5;1 Y). xterm.js minimumContrastRatio (4.5 on Cursor's light theme) applies only to foreground text
+    // and caches by palette index without invalidating on OSC 4, turning blue/green/magenta foreground Y into
+    // identical #008600. Background cells bypass foreground contrast correction and paint exact palette[1] RGB.
+    const paintCell = (color: string) => `${reset}${color}\x1b[1;2H\x1b[48;5;1m \x1b[0m`
     const spec = (before: string, restored: string, ignored: string): CaptureSpec => ({
       region: { top: 1, left: 2, bottom: 1, right: 2 },
       sentinel: { row: 3, col: 1 },
@@ -852,9 +856,9 @@ async function xtColorStackCapture(ctx: TermProbeSource, operation: "push" | "po
       minRows: 4,
       minCols: 8,
       seed: reset,
-      edit: `${reset}${before}\x1b[#P${GREEN}\x1b[1;5H\x1b[38;5;1mX\x1b[#Q\x1b[1;2H\x1b[38;5;1mY\x1b[0m`,
-      expected: paintY(restored),
-      ignored: paintY(ignored),
+      edit: `${reset}${before}\x1b[#P${GREEN}\x1b[1;5H\x1b[48;5;1m \x1b[#Q\x1b[1;2H\x1b[48;5;1m \x1b[0m`,
+      expected: paintCell(restored),
+      ignored: paintCell(ignored),
       discriminator: { signal: "palette-y-restored", expected: "change" },
       cleanup: "\x1b]104\x07",
       timeoutMs: DEFAULT_TIMEOUT_MS,
