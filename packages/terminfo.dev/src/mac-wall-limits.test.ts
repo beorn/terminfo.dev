@@ -9,6 +9,7 @@ import { ALL_PROBES } from "@terminfo/probe-defs"
 import { SYNC_OUTPUT_PAINT_WAIT_MS } from "../../probe-defs/src/helpers.ts"
 import { TITLE_SETTLE_REREADS } from "../../probe-defs/src/title-settle.ts"
 import { CMUX_SHELL_MARK_FEATURES } from "./ghostty-shell-marks.ts"
+import { CHROME_MAX_SETTLE_MS } from "./mac-titles.ts"
 import { DEFAULT_PROBE_WALL_MS, REFERENCE_CAPTURE_MS } from "./probes/unified.ts"
 
 describe("hosted macOS probe wallMs budgets", () => {
@@ -40,8 +41,14 @@ describe("hosted macOS probe wallMs budgets", () => {
       ["modes.color-scheme-reporting", 4 * (2_000 + 1_000 + 250 + cmuxP90CaptureMs) + 1_000],
       // Titles OSC 0: made-up OSC 7999 + No target both exhaust TITLE_SETTLE_REREADS, plus controls and restore.
       ["extensions.osc0-icon-title", 2 * exhaustedTitleSettleMs + 4_000],
-      // Titles OSC 1: 7999 + OSC 1 exhaust TITLE_SETTLE_REREADS + 4 raw chrome shots + 2 minimize/unminimize trips.
-      ["extensions.osc1-icon", 2 * exhaustedTitleSettleMs + 4 * 1_050 + 2 * 5_750 + 2_000],
+      // Titles OSC 1: max of non-chrome (2 exhausted title settles) and chrome (4 quiet settles up to CHROME_MAX_SETTLE_MS + 1 raw shot) + 2 minimize trips + controls.
+      [
+        "extensions.osc1-icon",
+        Math.max(
+          2 * exhaustedTitleSettleMs + 2 * 5_750 + 2_000,
+          4 * (CHROME_MAX_SETTLE_MS + 1_050) + 2 * 5_750 + 2_000,
+        ),
+      ],
       // Ligatures: 67 phase captures + 5 0gQ1& fingerprint captures at Cursor p90 + OSC 50 + font-control.
       ["extensions.font-ligatures", 72 * slowAnchoredCaptureMs + 1_500],
       // Blinking: 7.5 s series + 5 anchored captures + 16 PNG converts + 2 focus round-trips + key + DECRQSS.

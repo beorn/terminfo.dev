@@ -11816,8 +11816,8 @@ const extensionDefinitions: ProbeDefinition[] = [
         })
       },
     ),
-    // Two 40-read title settles, four raw chrome pictures, and two minimize trips.
-    wallMs: 90_000,
+    // Four 20 s chrome settles (+1 s shot) + two 5.75 s minimize trips + 2 s controls = 97.7 s.
+    wallMs: 120_000,
     libAssertionType: "buffer_state",
   },
 

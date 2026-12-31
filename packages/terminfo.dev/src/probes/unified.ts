@@ -2220,10 +2220,8 @@ async function runProbeBatchInRun(
         const driver: MacOsc1Driver = macOsc1.captureChrome
           ? {
               ...macOsc1,
-              captureChrome: async (phase) => {
-                const shot = await macOsc1.captureChrome!(phase)
+              recordChromeShot: (shot) => {
                 if (shot.frame) recordReaderCapture(featureId, { frame: shot.frame })
-                return shot
               },
             }
           : macOsc1
