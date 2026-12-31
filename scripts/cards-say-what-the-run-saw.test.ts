@@ -164,6 +164,30 @@ describe("a row decided by the Windows console's own report (#34529)", () => {
     expect(iterm2.join(" ")).toBe(
       "Read iTerm2's own debug log. It lists ESC ]176;terminfo-test BEL as not supported, just like a made-up command; a command the app knows isn't listed.",
     )
+    // Warp's log, switched on for the run (run 53032741002). The set names what is read and what isn't.
+    const warp = sentences(report([answer("133;C", "FAIL"), answer("133;D;0", "FAIL")], { source: "Warp" }))
+    expect(warp.join(" ")).toBe(
+      "Read Warp's own debug log, which we switched on for this run. It lists ESC ]133;C BEL and ESC ]133;D;0 BEL as unhandled, just like a made-up command; it does handle the mark that starts a prompt.",
+    )
+    const set = card(
+      "extensions.semantic-prompts",
+      { ...stored, evidence: warp.join(" ") },
+      {
+        subjectKind: "app",
+        shortSubjectName: "Warp",
+        exchange: {
+          ...stored,
+          evidence: warp as readonly string[],
+          assertions: [{ kind: "negative", expected: "" }],
+          withheldReply: false,
+        },
+      },
+    )
+    expect(set.received?.words).toBe("The prompt is marked, but not a command’s output or its end")
+    expect(set.steps.map(({ words, code, result }) => [words, code, result])).toEqual([
+      ["Send the command", "ESC ]133;C BEL", "fail"],
+      ["Send the command", "ESC ]133;D;0 BEL", "fail"],
+    ])
     const shown = card(
       "extensions.osc176-app-id",
       { ...stored, declaredSequence: "ESC ] 176 ; id ST" },

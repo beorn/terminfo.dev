@@ -7101,7 +7101,7 @@ export function consoleReportNamesItsFailure(model: CardModel, evidence: readonl
 }
 
 /**
- * #34529: VS Code, Cursor and iTerm2 list the commands they don't know in a log of their own; Ghostty's parser and
+ * #34529: VS Code, Cursor, iTerm2 and Warp list the commands they don't know in a log of their own; Ghostty's parser and
  * xterm's trace say so when asked. The card shows the command as it went out, not the question the test had asked
  * before, and says who doesn't know it: nobody looked for a flash or listened for a sound.
  */
@@ -7115,6 +7115,11 @@ const OWN_WORD: readonly { says: RegExp; app: string; no: (several: boolean) => 
     says: /^It lists ESC \].* as not supported, just like a made-up command/,
     app: "iTerm2",
     no: (several) => `iTerm2’s own debug log lists the ${several ? "commands" : "command"} as not supported`,
+  },
+  {
+    says: /^It lists ESC \].* as unhandled, just like a made-up command/,
+    app: "Warp",
+    no: (several) => `Warp’s own debug log lists the ${several ? "commands" : "command"} as unhandled`,
   },
   {
     says: /^It doesn't recognize ESC \].*, just like a made-up command/,
@@ -7136,7 +7141,7 @@ export function editorLogNamesItsFailure(model: CardModel, evidence: readonly st
   if (!word || commands.length === 0) return model
   const several = commands.length > 1
   const did = word.no(several)
-  const named = model.steps.length === 1 ? model.steps[0]!.words : "Send the command"
+  const named = model.steps.length === 1 && !several ? model.steps[0]!.words : "Send the command"
   return {
     ...model,
     steps: commands.map((code, index) => ({

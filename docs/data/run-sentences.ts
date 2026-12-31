@@ -851,6 +851,15 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
   {
     test: "extensions.semantic-prompts",
     kind: "term",
+    when: /It lists ESC \]133;C BEL and ESC \]133;D;0 BEL as unhandled/,
+    on: "no",
+    expected: "The prompt, the command, the output and the end are each marked",
+    no: "The prompt is marked, but not a command’s output or its end",
+    value: false,
+  },
+  {
+    test: "extensions.semantic-prompts",
+    kind: "term",
     when: SELECTED_TEXT,
     on: "both",
     expected: "The prompt, the command, the output and the end are each marked",

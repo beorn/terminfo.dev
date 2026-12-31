@@ -141,7 +141,14 @@ export type EvidenceFacts =
     }
   | { kind: "app-state"; read: "report"; code: string; listed: boolean; controlListed: boolean }
   | { kind: "app-state"; read: "cursor"; command: string; control: string; reports: number; unchanged: number }
-  | { kind: "app-state"; read: "console-trace"; commands: number; editor?: readonly string[]; iterm2?: true }
+  | {
+      kind: "app-state"
+      read: "console-trace"
+      commands: number
+      editor?: readonly string[]
+      iterm2?: true
+      warp?: true
+    }
   | { kind: "app-state"; read: "own-trace"; bodies: readonly string[]; parser?: true }
   /** Clicks with Ctrl held on a word that carries the link, and on the same word without it (#34529). */
   | { kind: "app-state"; read: "link-clicks"; clicks: number; opened: boolean }
@@ -1838,7 +1845,7 @@ function consoleTrace(stored: StoredEvidence): EvidenceFacts | undefined {
     fail(stored, "app-state", "a console report that doesn't prove the command unhandled")
   }
   const source = at(stored.callback, "source")
-  if (source !== undefined && source !== "VS Code" && source !== "Cursor" && source !== "iTerm2") {
+  if (source !== undefined && source !== "VS Code" && source !== "Cursor" && source !== "iTerm2" && source !== "Warp") {
     fail(stored, "app-state", "a command report from an app without words of its own")
   }
   // The commands as they went out for the log, from the test's own fixed list. Anything else is not for the page.
@@ -1851,6 +1858,7 @@ function consoleTrace(stored: StoredEvidence): EvidenceFacts | undefined {
     commands: commands.length,
     ...(source !== undefined && { editor: bodies.filter(plain) }),
     ...(source === "iTerm2" && { iterm2: true as const }),
+    ...(source === "Warp" && { warp: true as const }),
   }
 }
 
@@ -2790,6 +2798,12 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
     }
     if (facts.read === "clipboard-kept") {
       return ["Read the clipboard after the command.", "It still held the text our test had put there before."]
+    }
+    if (facts.read === "console-trace" && facts.editor && facts.warp) {
+      return [
+        "Read Warp's own debug log, which we switched on for this run.",
+        `It lists ${oscList(facts.editor)} as unhandled, just like a made-up command; it does handle the mark that starts a prompt.`,
+      ]
     }
     if (facts.read === "console-trace" && facts.editor) {
       return [

@@ -1427,8 +1427,8 @@
 }
 .rc-card--inline .rc-run-mark {
   grid-column: 1;
-  /* A long scroll test numbers its steps past 100: three digits stay on one line, centered over the column. */
-  justify-self: center;
+  /* A long test numbers its steps past 100: three digits stay on one line and start at the column's edge, never left of it. */
+  justify-self: safe center;
   white-space: nowrap;
   font-size: 13px;
   line-height: 20px;
