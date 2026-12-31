@@ -4203,7 +4203,7 @@ export function decrpmModeProbe(
         const snapshotEndAnswered = snapOutcome.reason === "reply" || snapOutcome.reason === "sentinel"
         return macSmoothScrollStreamResult(ctx, snapshot, snapshotEndAnswered, scrollModeSourceRead(ctx))
       }
-      if (modeNum === 2026 && ctx.macSyncOutputStream && !ctx.mux && !ctx.insideMultiplexer) {
+      if (modeNum === 2026 && (ctx.macSyncOutputStream || ctx.windowsSyncOutputStream) && !ctx.mux && !ctx.insideMultiplexer) {
         const snapOutcome = await ctx.queryWithSentinelOutcome("\x1b[?2026$p", decrpmReplyPattern(2026, "private"))
         const snapshot = decrpmPs(snapOutcome.match?.[1])
         const snapshotEndAnswered = snapOutcome.reason === "reply" || snapOutcome.reason === "sentinel"

@@ -12,8 +12,17 @@
  * - Encodes lossless deterministic depth-8 RGBA PNGs in-process via `encodeRgbaPng` and feeds
  *   `serve.ts`'s ONE existing `ProbeCapture` + `calibrateRaster` seam through `finishCapture`.
  */
-import { mkdirSync } from "node:fs"
+import { createHash } from "node:crypto"
+import { mkdirSync, writeFileSync } from "node:fs"
+import { join } from "node:path"
 import { setTimeout as sleep } from "node:timers/promises"
+import {
+  MAC_SYNC_OUTPUT_MARKER_RGB,
+  SYNC_OUTPUT_FLASH_DURATION_MS,
+  type MacSmoothScrollFrameSummary,
+  type ObservationFrame,
+  type TermProbeSource,
+} from "@terminfo/probe-defs"
 import { finishCapture, type CapturedFrame, type NamedTextOrigin, type OriginResolver } from "./capture-core.ts"
 import { duringSettleRefused, settleMsRefused } from "./darwin-capture.ts"
 import { encodeRgbaPng } from "./png-decode.ts"
@@ -71,6 +80,13 @@ export interface Win32WindowCensus {
   readonly ownedWindows: readonly Win32OwnedWindow[]
 }
 
+export interface Win32FastWindowReader {
+  /** Capture `hwnd`'s client area via PrintWindow(PW_CLIENTONLY | PW_RENDERFULLCONTENT) into one reused 32bpp BGRA buffer. */
+  captureBgra(): Uint8Array
+  /** Zero-fill the reused buffer and release GDI handles. */
+  dispose(): void
+}
+
 export interface Win32CaptureOs {
   /**
    * Top-level windows owned by `appPid`, plus `consoleHwnd` when this run is bound to a console
@@ -84,6 +100,11 @@ export interface Win32CaptureOs {
    * and return raw top-down 32bpp BGRA bytes (`width * height * 4`). Throws loudly on any Win32 failure.
    */
   captureClientBgra(hwnd: bigint, width: number, height: number): Uint8Array
+  /**
+   * Optional reused-DIBSection fast PrintWindow reader for high-rate bursts (#34529 Piece 74 Part C).
+   * Falls back to `captureClientBgra` in L1 test fixtures that omit it.
+   */
+  openFastWindowReader?(hwnd: bigint, width: number, height: number): Win32FastWindowReader
 }
 
 interface FfiModule {
@@ -93,6 +114,7 @@ interface FfiModule {
   ): { symbols: Record<string, (...args: never[]) => number | bigint> }
   FFIType: Record<string, unknown>
   ptr(data: Uint8Array): unknown
+  toArrayBuffer?(pointer: number, byteOffset?: number, byteLength?: number): ArrayBuffer
 }
 
 type Win32NumFn = (...args: never[]) => number
@@ -121,9 +143,11 @@ interface CaptureGdi32Symbols {
   CreateCompatibleDC: Win32HandleFn
   DeleteDC: Win32NumFn
   CreateCompatibleBitmap: Win32HandleFn
+  CreateDIBSection: Win32HandleFn
   SelectObject: Win32HandleFn
   DeleteObject: Win32NumFn
   GetDIBits: Win32NumFn
+  GdiFlush: Win32NumFn
 }
 
 interface CaptureKernel32Symbols {
@@ -167,6 +191,11 @@ export function windowsCaptureGdi32Declaration(types: {
     CreateCompatibleDC: { args: [types.u64], returns: types.u64 },
     DeleteDC: { args: [types.u64], returns: types.i32 },
     CreateCompatibleBitmap: { args: [types.u64, types.i32, types.i32], returns: types.u64 },
+    // hdc, pbmi, usage, ppvBits (out void**), hSection, offset -> HBITMAP.
+    CreateDIBSection: {
+      args: [types.u64, types.ptr, types.u32, types.ptr, types.u64, types.u32],
+      returns: types.u64,
+    },
     SelectObject: { args: [types.u64, types.u64], returns: types.u64 },
     DeleteObject: { args: [types.u64], returns: types.i32 },
     // hdc, hbm, start, cLines, lpvBits, lpbmi, usage -> scanlines copied (int).
@@ -174,6 +203,7 @@ export function windowsCaptureGdi32Declaration(types: {
       args: [types.u64, types.u64, types.u32, types.u32, types.ptr, types.ptr, types.u32],
       returns: types.i32,
     },
+    GdiFlush: { args: [], returns: types.i32 },
   }
 }
 
@@ -532,6 +562,90 @@ export function loadWin32CaptureOs(): Win32CaptureOs {
         user32.ReleaseDC(handle(0n), handle(hdcScreen))
       }
     },
+
+    openFastWindowReader(hwnd: bigint, width: number, height: number): Win32FastWindowReader {
+      if (typeof ffi.toArrayBuffer !== "function") {
+        return {
+          captureBgra: () => this.captureClientBgra(hwnd, width, height),
+          dispose: () => {},
+        }
+      }
+      const bmi = encodeBitmapInfoHeader(width, height)
+      const hdcScreen = user32.GetDC(handle(0n))
+      if (hdcScreen === 0n) {
+        throw new Error(
+          `Windows fast capture: GetDC(0x0) returned null for ${formatHwnd(hwnd)} (GetLastError ${String(kernel32.GetLastError())})`,
+        )
+      }
+      let hdcMem = 0n
+      let hBitmap = 0n
+      let oldObj = 0n
+      let disposed = false
+      let view: Uint8Array | null = null
+      try {
+        hdcMem = gdi32.CreateCompatibleDC(handle(hdcScreen))
+        if (hdcMem === 0n) {
+          throw new Error(
+            `Windows fast capture: CreateCompatibleDC failed for ${formatHwnd(hwnd)} (GetLastError ${String(kernel32.GetLastError())})`,
+          )
+        }
+        const ppvBits = new BigUint64Array(1)
+        const ppvBytes = new Uint8Array(ppvBits.buffer)
+        hBitmap = gdi32.CreateDIBSection(
+          handle(hdcMem),
+          ptr(bmi),
+          num(DIB_RGB_COLORS),
+          ptr(ppvBytes),
+          handle(0n),
+          num(0),
+        )
+        const bitsAddr = ppvBits[0] ?? 0n
+        if (hBitmap === 0n || bitsAddr === 0n) {
+          throw new Error(
+            `Windows fast capture: CreateDIBSection(${width}x${height}) failed for ${formatHwnd(hwnd)} (GetLastError ${String(kernel32.GetLastError())})`,
+          )
+        }
+        oldObj = gdi32.SelectObject(handle(hdcMem), handle(hBitmap))
+        if (oldObj === 0n) {
+          throw new Error(
+            `Windows fast capture: SelectObject failed for ${formatHwnd(hwnd)} (GetLastError ${String(kernel32.GetLastError())})`,
+          )
+        }
+        view = new Uint8Array(ffi.toArrayBuffer(Number(bitsAddr), 0, width * height * 4))
+      } catch (error) {
+        if (oldObj !== 0n && hdcMem !== 0n) gdi32.SelectObject(handle(hdcMem), handle(oldObj))
+        if (hBitmap !== 0n) gdi32.DeleteObject(handle(hBitmap))
+        if (hdcMem !== 0n) gdi32.DeleteDC(handle(hdcMem))
+        user32.ReleaseDC(handle(0n), handle(hdcScreen))
+        throw error
+      }
+      return {
+        captureBgra() {
+          if (disposed || !view) throw new Error("Windows fast capture reader was already disposed")
+          const printed = user32.PrintWindow(handle(hwnd), handle(hdcMem), num(PRINT_WINDOW_CLIENT_FULL))
+          if (printed === 0) {
+            throw new Error(
+              `Windows fast capture: PrintWindow(${formatHwnd(hwnd)}, PW_CLIENTONLY|PW_RENDERFULLCONTENT) failed ` +
+                `(GetLastError ${String(kernel32.GetLastError())}); no fallback capture route is permitted`,
+            )
+          }
+          gdi32.GdiFlush()
+          return view
+        },
+        dispose() {
+          if (disposed) return
+          disposed = true
+          if (view) {
+            view.fill(0)
+            view = null
+          }
+          if (oldObj !== 0n && hdcMem !== 0n) gdi32.SelectObject(handle(hdcMem), handle(oldObj))
+          if (hBitmap !== 0n) gdi32.DeleteObject(handle(hBitmap))
+          if (hdcMem !== 0n) gdi32.DeleteDC(handle(hdcMem))
+          user32.ReleaseDC(handle(0n), handle(hdcScreen))
+        },
+      }
+    },
   }
 }
 
@@ -724,12 +838,422 @@ export async function createWindowsCapture(
           },
         }
 
+  const createSyncOutputStream =
+    consoleWindow === undefined
+      ? undefined
+      : (streamOpts: {
+          readonly captureDirectory: string
+          readonly readGrid: () => Promise<{ readonly rows: number; readonly cols: number } | null>
+          readonly appLabel?: string
+          readonly paceMs?: number
+          readonly monotonicNow?: () => number
+          readonly waitMs?: (ms: number) => Promise<void>
+          readonly epochNow?: () => number
+          readonly longHoldMs?: number
+          readonly controlWindowMs?: number
+          readonly releaseWindowMs?: number
+          readonly clearSettleMs?: number
+          readonly blankSettleMs?: number
+          readonly flashDurationMs?: number
+        }) =>
+          createWindowsSyncOutputStreamDriver({
+            ...streamOpts,
+            onRetained,
+            width: () => client.width,
+            height: () => client.height,
+            assertWindowOwned: async () => {
+              await assertTerminalOwned?.()
+              assertConsole()
+            },
+            openFastReader: (w, h) =>
+              winOs.openFastWindowReader
+                ? winOs.openFastWindowReader(target.hwnd, w, h)
+                : {
+                    captureBgra: () => winOs.captureClientBgra(target.hwnd, w, h),
+                    dispose: () => {},
+                  },
+          })
+
   return {
     capture,
     captureRaw,
     windowId,
     readTitle,
     consoleWindow,
+    createSyncOutputStream,
     writesDuringSettle: false,
+  }
+}
+
+const SYNC_MARKER_TOLERANCE = 12
+const SYNC_MARKER_MIN_PIXELS = 16
+const RETAINED_SYNC_SLOTS = new Set(["sync-blank", "sync-control", "sync-held", "sync-released"])
+
+function roundTwoMs(value: number): number {
+  return Math.round(value * 100) / 100
+}
+
+/**
+ * Scan raw 32bpp top-down BGRA bytes in-place for the synchronized-output marker color `[255, 0, 255]`.
+ * Zero heap allocation so fast bursts stay well inside the 20 ms per-frame budget (#34529 Piece 74 Part C).
+ */
+export function scanBgraMarker(
+  bgra: Uint8Array,
+  width: number,
+  height: number,
+  targetRgb: readonly [number, number, number] = MAC_SYNC_OUTPUT_MARKER_RGB,
+  tolerance = SYNC_MARKER_TOLERANCE,
+): { readonly markerPixels: number; readonly markerY: number | null } {
+  const [tr, tg, tb] = targetRgb
+  let pixels = 0
+  let sumY = 0
+  for (let y = 0; y < height; y++) {
+    const rowBase = y * width * 4
+    for (let x = 0; x < width; x++) {
+      const o = rowBase + x * 4
+      const b = bgra[o]!
+      const g = bgra[o + 1]!
+      const r = bgra[o + 2]!
+      if (Math.abs(r - tr) <= tolerance && Math.abs(g - tg) <= tolerance && Math.abs(b - tb) <= tolerance) {
+        pixels++
+        sumY += y
+      }
+    }
+  }
+  return {
+    markerPixels: pixels,
+    markerY: pixels > 0 ? roundTwoMs(sumY / pixels) : null,
+  }
+}
+
+class SyncOwnershipLostError extends Error {
+  readonly step: string
+  constructor(step: string, message: string) {
+    super(message)
+    this.name = "SyncOwnershipLostError"
+    this.step = step
+  }
+}
+
+export interface WindowsSyncOutputStreamDriverOptions {
+  readonly captureDirectory: string
+  readonly onRetained: Parameters<typeof finishCapture>[0]["onRetained"]
+  readonly readGrid: () => Promise<{ readonly rows: number; readonly cols: number } | null>
+  readonly width: () => number
+  readonly height: () => number
+  readonly assertWindowOwned: (step: string) => void | Promise<void>
+  readonly openFastReader: (width: number, height: number) => Win32FastWindowReader
+  readonly appLabel?: string
+  readonly paceMs?: number
+  readonly monotonicNow?: () => number
+  readonly waitMs?: (ms: number) => Promise<void>
+  readonly epochNow?: () => number
+  readonly longHoldMs?: number
+  readonly controlWindowMs?: number
+  readonly releaseWindowMs?: number
+  readonly clearSettleMs?: number
+  readonly blankSettleMs?: number
+  readonly flashDurationMs?: number
+  /** Test-only hook observing the retained slot buffers so Condition 4 zero-fill can be asserted directly. */
+  readonly onSlotBufferAllocated?: (slot: string, buf: Uint8Array) => void
+}
+
+/**
+ * Fast Windows PrintWindow reader for `modes.synchronized-output` (mode 2026) on classic conhost
+ * (#34529 Piece 74 Part C):
+ * - Condition 1: requires a 50 ms self-check flash before and after the series.
+ * - Condition 2: records `tBeforeMs` before PrintWindow and `tAfterMs` after; marker ("was already there")
+ *   uses `tAfterMs`, blank ("wasn't there yet") uses `tBeforeMs`.
+ * - Condition 3: Piece 67 rules unchanged, PrintWindow only (no WGC, no single-picture fallback).
+ * - Condition 4: checks owned window before and after every round (and flashes/long hold); on any failure,
+ *   immediately zero-fills and drops every pixel buffer in memory and retains nothing.
+ */
+export function createWindowsSyncOutputStreamDriver(
+  options: WindowsSyncOutputStreamDriverOptions,
+): NonNullable<TermProbeSource["windowsSyncOutputStream"]> {
+  const pendingPngs = new Map<string, Buffer>()
+  const monotonicNow = options.monotonicNow ?? (() => performance.now())
+  const waitMs = options.waitMs ?? ((ms: number) => new Promise((resolve) => setTimeout(resolve, ms)))
+  const epochNow = options.epochNow ?? (() => Date.now())
+  const paceMs = options.paceMs ?? 10
+
+  const zeroAndClearPendingPngs = () => {
+    for (const png of pendingPngs.values()) png.fill(0)
+    pendingPngs.clear()
+  }
+
+  return {
+    appLabel: options.appLabel ?? "Windows Console",
+    reader: "win32-printwindow-sync-output",
+    requireFlashChecks: true,
+    noQueryInsideHold: true,
+    flashDurationMs: options.flashDurationMs ?? SYNC_OUTPUT_FLASH_DURATION_MS,
+    readGrid: options.readGrid,
+    waitMs,
+    epochNow,
+    ...(options.longHoldMs !== undefined && { longHoldMs: options.longHoldMs }),
+    ...(options.controlWindowMs !== undefined && { controlWindowMs: options.controlWindowMs }),
+    ...(options.releaseWindowMs !== undefined && { releaseWindowMs: options.releaseWindowMs }),
+    ...(options.clearSettleMs !== undefined && { clearSettleMs: options.clearSettleMs }),
+    ...(options.blankSettleMs !== undefined && { blankSettleMs: options.blankSettleMs }),
+
+    commitFrames: async (frames: readonly ObservationFrame[]) => {
+      try {
+        mkdirSync(options.captureDirectory, { recursive: true, mode: 0o700 })
+        for (const frame of frames) {
+          const png = pendingPngs.get(frame.ref)
+          if (!png) {
+            throw new Error(`windowsSyncOutputStream: missing retained PNG buffer for ${frame.ref} (${frame.label})`)
+          }
+          const hex = frame.ref.replace(/^sha256:/, "")
+          const path = join(options.captureDirectory, `${hex}.png`)
+          writeFileSync(path, png)
+          options.onRetained({
+            path,
+            sha256: hex,
+          })
+        }
+      } finally {
+        zeroAndClearPendingPngs()
+      }
+    },
+
+    run: async (execute) => {
+      zeroAndClearPendingPngs()
+      const ownershipChecks: { readonly step: string; readonly ok: boolean }[] = []
+      const retainedRaw = new Map<
+        string,
+        {
+          readonly bgra: Uint8Array
+          readonly sha256: string
+          readonly tMs: number
+          readonly capturedAt: number
+        }
+      >()
+      const frames: MacSmoothScrollFrameSummary[] = []
+      let currentPhase = "idle"
+      let probeFirstMarkerTMs: number | null = null
+      let stopped = false
+      let refusal: string | null = null
+      let reader: Win32FastWindowReader | null = null
+
+      const purgeAllBuffers = () => {
+        for (const slot of retainedRaw.values()) slot.bgra.fill(0)
+        retainedRaw.clear()
+        zeroAndClearPendingPngs()
+        frames.length = 0
+        probeFirstMarkerTMs = null
+      }
+
+      const emptyTiming = {
+        blankStartMs: 0,
+        blankEndMs: 0,
+        probeSentMs: 0,
+        probePosAnswered: false,
+        probeEndMs: 0,
+        probeClearSentMs: 0,
+        probeClearPosAnswered: false,
+        probeClearEndMs: 0,
+        rounds: [],
+      }
+
+      const checkOwnership = async (step: string) => {
+        try {
+          await options.assertWindowOwned(step)
+          ownershipChecks.push({ step, ok: true })
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error)
+          ownershipChecks.push({ step, ok: false })
+          stopped = true
+          refusal = `window ownership failed (${step}): ${message}`
+          purgeAllBuffers()
+          throw new SyncOwnershipLostError(step, refusal)
+        }
+      }
+
+      try {
+        await checkOwnership("before series")
+        const w = options.width()
+        const h = options.height()
+        reader = options.openFastReader(w, h)
+        const startedAtEpochMs = epochNow()
+        const startMonoMs = monotonicNow()
+        let frameIndex = 0
+
+        const captureOne = () => {
+          if (stopped || !reader) return
+          const tBeforeMs = roundTwoMs(monotonicNow() - startMonoMs)
+          const bgra = reader.captureBgra()
+          const tAfterMs = roundTwoMs(monotonicNow() - startMonoMs)
+          if (stopped) return
+          const { markerPixels, markerY } = scanBgraMarker(bgra, w, h, MAC_SYNC_OUTPUT_MARKER_RGB)
+          const sha256 = createHash("sha256").update(bgra).digest("hex")
+          const isMarker = markerPixels >= SYNC_MARKER_MIN_PIXELS && markerY !== null
+          const isBlank = markerPixels === 0 && markerY === null
+          // Condition 2: time AFTER call for "was already there" (marker), BEFORE call for "wasn't there yet" (blank).
+          const tMs = isBlank ? tBeforeMs : tAfterMs
+          const frame: MacSmoothScrollFrameSummary = {
+            index: frameIndex++,
+            status: "complete",
+            tMs,
+            tBeforeMs,
+            tAfterMs,
+            displayMs: tBeforeMs,
+            receivedMs: tAfterMs,
+            sha256,
+            markerY: isBlank ? null : markerY,
+            markerPixels,
+          }
+          frames.push(frame)
+          if (currentPhase === "sync-probe" && isMarker && probeFirstMarkerTMs === null) {
+            probeFirstMarkerTMs = tMs
+          }
+          if (RETAINED_SYNC_SLOTS.has(currentPhase)) {
+            const prev = retainedRaw.get(currentPhase)
+            let copy: Uint8Array
+            if (prev && prev.bgra.byteLength === bgra.byteLength) {
+              copy = prev.bgra
+            } else {
+              if (prev) prev.bgra.fill(0)
+              copy = new Uint8Array(bgra.byteLength)
+              options.onSlotBufferAllocated?.(currentPhase, copy)
+            }
+            copy.set(bgra)
+            retainedRaw.set(currentPhase, {
+              bgra: copy,
+              sha256,
+              tMs,
+              capturedAt: startedAtEpochMs + Math.round(tAfterMs),
+            })
+          }
+        }
+
+        let loopError: unknown = null
+        const loopPromise = (async () => {
+          while (!stopped) {
+            const iterStart = monotonicNow()
+            try {
+              captureOne()
+            } catch (error) {
+              loopError = error
+              stopped = true
+              purgeAllBuffers()
+              return
+            }
+            if (stopped) return
+            const elapsed = monotonicNow() - iterStart
+            const sleepDuration = Math.max(1, Math.ceil(paceMs - elapsed))
+            await waitMs(sleepDuration)
+          }
+        })()
+
+        let timing: Awaited<ReturnType<typeof execute>>
+        try {
+          timing = await execute({
+            startedAtEpochMs,
+            mark(phase) {
+              currentPhase = phase
+            },
+            queryMarkerTMs: async () => probeFirstMarkerTMs,
+            checkOwnership,
+          })
+        } finally {
+          stopped = true
+          await loopPromise
+        }
+
+        if (loopError !== null) {
+          const message = loopError instanceof Error ? loopError.message : String(loopError)
+          purgeAllBuffers()
+          return {
+            permission: true,
+            promptDetected: false,
+            streamStopped: true,
+            errorCode: null,
+            refusal: message,
+            reader: "win32-printwindow-sync-output",
+            requireFlashChecks: true,
+            ownershipChecks,
+            startedAtEpochMs,
+            ...timing,
+            frames: [],
+            blankPicture: null,
+            controlPicture: null,
+            heldPicture: null,
+            releasedPicture: null,
+          }
+        }
+
+        // Final ownership check BEFORE encoding or keeping any picture in memory.
+        await checkOwnership("after series")
+
+        const encodeSlot = (slotName: string) => {
+          const entry = retainedRaw.get(slotName)
+          if (!entry) return null
+          const rgba = bgraToRgba(entry.bgra, w, h)
+          const png = encodeRgbaPng({ width: w, height: h, rgba })
+          const ref = `sha256:${createHash("sha256").update(png).digest("hex")}`
+          pendingPngs.set(ref, png)
+          // Zero raw BGRA + intermediate RGBA immediately after encoding.
+          entry.bgra.fill(0)
+          rgba.fill(0)
+          retainedRaw.delete(slotName)
+          return {
+            ref,
+            pixelsSha256: entry.sha256,
+            tMs: entry.tMs,
+            capturedAt: entry.capturedAt,
+          }
+        }
+
+        const blankPicture = encodeSlot("sync-blank")
+        const controlPicture = encodeSlot("sync-control")
+        const heldPicture = encodeSlot("sync-held")
+        const releasedPicture = encodeSlot("sync-released")
+
+        return {
+          permission: true,
+          promptDetected: false,
+          streamStopped: false,
+          errorCode: null,
+          refusal: null,
+          reader: "win32-printwindow-sync-output",
+          requireFlashChecks: true,
+          ownershipChecks,
+          startedAtEpochMs,
+          ...timing,
+          frames,
+          blankPicture,
+          controlPicture,
+          heldPicture,
+          releasedPicture,
+        }
+      } catch (error) {
+        purgeAllBuffers()
+        const message =
+          refusal ?? (error instanceof Error ? error.message : String(error))
+        return {
+          permission: true,
+          promptDetected: false,
+          streamStopped: true,
+          errorCode: null,
+          refusal: message,
+          reader: "win32-printwindow-sync-output",
+          requireFlashChecks: true,
+          ownershipChecks,
+          ...emptyTiming,
+          frames: [],
+          blankPicture: null,
+          controlPicture: null,
+          heldPicture: null,
+          releasedPicture: null,
+        }
+      } finally {
+        stopped = true
+        for (const slot of retainedRaw.values()) slot.bgra.fill(0)
+        retainedRaw.clear()
+        reader?.dispose()
+      }
+    },
   }
 }

@@ -47,10 +47,19 @@ export const MAC_SYNC_OUTPUT_CONTROL_WINDOW_MS = 250
 export const MAC_SYNC_OUTPUT_RELEASE_WINDOW_MS = 250
 export const MAC_SYNC_OUTPUT_CLEAR_SETTLE_MS = 150
 export const MAC_SYNC_OUTPUT_BLANK_SETTLE_MS = 100
+export const SYNC_OUTPUT_FLASH_DURATION_MS = 50
 export const MAC_SYNC_OUTPUT_MARKER_RGB: readonly [number, number, number] = [255, 0, 255]
 
 /** Three rounds: round 1 control-first, round 2 held-first, round 3 control-first. */
 export const MAC_SYNC_OUTPUT_ROUND_HELD_FIRST: readonly boolean[] = [false, true, false]
+
+export interface SyncOutputFlashTiming {
+  readonly sentMs: number
+  readonly flashEndMs: number
+  readonly clearSentMs: number
+  readonly clearPosAnswered: boolean
+  readonly clearEndMs: number
+}
 
 export interface MacSyncOutputRoundTiming {
   readonly round: number
@@ -78,6 +87,11 @@ export interface MacSyncOutputStreamInput {
   readonly refusal: string | null
   readonly startedAtEpochMs?: number
   readonly appLabel?: string
+  readonly reader?: "scstream-sync-output" | "win32-printwindow-sync-output"
+  readonly requireFlashChecks?: boolean
+  readonly flashBefore?: SyncOutputFlashTiming
+  readonly flashAfter?: SyncOutputFlashTiming
+  readonly ownershipChecks?: readonly { readonly step: string; readonly ok: boolean }[]
   readonly snapshot: MacSmoothScrollDecrpmPs | null
   readonly snapshotEndAnswered: boolean
   readonly blankStartMs: number
@@ -156,13 +170,27 @@ function validPicture(pic: MacOsc555RetainedPicture | null): pic is MacOsc555Ret
 }
 
 function annotateSyncFrames(frames: readonly MacSmoothScrollFrameSummary[]): readonly AnnotatedSyncFrame[] {
-  const sorted = [...frames].sort((a, b) => (a.tMs !== b.tMs ? a.tMs - b.tMs : a.index - b.index))
+  const rawSorted = [...frames].sort((a, b) => (a.tMs !== b.tMs ? a.tMs - b.tMs : a.index - b.index))
   let lastComplete: "marker" | "blank" | undefined
   const out: AnnotatedSyncFrame[] = []
-  for (const frame of sorted) {
+  for (const frame of rawSorted) {
     if (!Number.isFinite(frame.tMs) || frame.tMs < 0) {
       out.push({ frame, kind: "unknown" })
       continue
+    }
+    const hasBounds = frame.tBeforeMs !== undefined || frame.tAfterMs !== undefined
+    if (hasBounds) {
+      if (
+        frame.tBeforeMs === undefined ||
+        frame.tAfterMs === undefined ||
+        !Number.isFinite(frame.tBeforeMs) ||
+        !Number.isFinite(frame.tAfterMs) ||
+        frame.tBeforeMs < 0 ||
+        frame.tAfterMs < frame.tBeforeMs
+      ) {
+        out.push({ frame, kind: "unknown" })
+        continue
+      }
     }
     if (frame.status === "complete") {
       if (frame.sha256 === null || !SHA256_HEX.test(frame.sha256)) {
@@ -171,11 +199,17 @@ function annotateSyncFrames(frames: readonly MacSmoothScrollFrameSummary[]): rea
       }
       const pixels = frame.markerPixels ?? 0
       if (frame.markerY !== null && Number.isFinite(frame.markerY) && pixels >= MIN_MARKER_PIXELS) {
+        // Condition 2 (#34529 Piece 74): "was already there" takes the time AFTER the call.
+        const boundFrame =
+          frame.tAfterMs !== undefined && frame.tMs !== frame.tAfterMs ? { ...frame, tMs: frame.tAfterMs } : frame
         lastComplete = "marker"
-        out.push({ frame, kind: "marker" })
+        out.push({ frame: boundFrame, kind: "marker" })
       } else if (frame.markerY === null && pixels === 0) {
+        // Condition 2 (#34529 Piece 74): "wasn't there yet" takes the time BEFORE the call.
+        const boundFrame =
+          frame.tBeforeMs !== undefined && frame.tMs !== frame.tBeforeMs ? { ...frame, tMs: frame.tBeforeMs } : frame
         lastComplete = "blank"
-        out.push({ frame, kind: "blank" })
+        out.push({ frame: boundFrame, kind: "blank" })
       } else {
         out.push({ frame, kind: "unknown" })
       }
@@ -187,7 +221,17 @@ function annotateSyncFrames(frames: readonly MacSmoothScrollFrameSummary[]): rea
     }
     out.push({ frame, kind: "unknown" })
   }
-  return out
+  return out.sort((a, b) => (a.frame.tMs !== b.frame.tMs ? a.frame.tMs - b.frame.tMs : a.frame.index - b.frame.index))
+}
+
+function overallMaxFrameGapMs(annotated: readonly AnnotatedSyncFrame[]): number | null {
+  if (annotated.length < 2) return null
+  let worst = 0
+  for (let i = 1; i < annotated.length; i += 1) {
+    const gap = annotated[i]!.frame.tMs - annotated[i - 1]!.frame.tMs
+    if (gap > worst) worst = gap
+  }
+  return roundTwo(worst)
 }
 
 function framesInRange(
@@ -266,10 +310,15 @@ function formatSelfReleaseNote(appLabel: string, probeMs: number | null): { labe
 /** Pure grader for Piece 67 (`modes.synchronized-output` via macOS `SCStream`, CHANGED rules 1a–1e and 4'). */
 export function gradeMacSyncOutputStream(input: MacSyncOutputStreamInput): MacSyncOutputVerdict {
   const appLabel = input.appLabel ?? "The app"
+  const reader = input.reader ?? "scstream-sync-output"
+  const annotatedPre = annotateSyncFrames(input.frames)
+  const maxFrameGapMs = overallMaxFrameGapMs(annotatedPre)
   const compactFrames = input.frames.map((f) => ({
     index: f.index,
     status: f.status,
     tMs: f.tMs,
+    ...(f.tBeforeMs !== undefined && { tBeforeMs: f.tBeforeMs }),
+    ...(f.tAfterMs !== undefined && { tAfterMs: f.tAfterMs }),
     sha256: f.sha256,
     markerY: f.markerY,
     markerPixels: f.markerPixels,
@@ -285,12 +334,18 @@ export function gradeMacSyncOutputStream(input: MacSyncOutputStreamInput): MacSy
     maxHeldGapMs: number | null,
     includeReleasedRef: boolean,
   ): Record<string, unknown> => ({
-    reader: "scstream-sync-output",
+    reader,
     permission: input.permission,
     promptDetected: input.promptDetected,
     streamStopped: input.streamStopped,
     ...(input.errorCode !== null && { errorCode: input.errorCode }),
     ...(input.refusal !== null && { refusal: input.refusal }),
+    ...(input.requireFlashChecks && {
+      requireFlashChecks: true,
+      flashBefore: input.flashBefore ?? null,
+      flashAfter: input.flashAfter ?? null,
+    }),
+    ...(input.ownershipChecks !== undefined && { ownershipChecks: input.ownershipChecks }),
     snapshot: input.snapshot,
     snapshotEndAnswered: input.snapshotEndAnswered,
     selfReleaseProbeMs,
@@ -299,6 +354,7 @@ export function gradeMacSyncOutputStream(input: MacSyncOutputStreamInput): MacSy
     slowestControlMs,
     roundHeldWaitMs,
     maxHeldGapMs,
+    ...(maxFrameGapMs !== null && { maxFrameGapMs }),
     ...(validPicture(input.blankPicture) && { blankRef: input.blankPicture.ref }),
     ...(validPicture(input.controlPicture) && { controlRef: input.controlPicture.ref }),
     ...(validPicture(input.heldPicture) && { heldRef: input.heldPicture.ref }),
@@ -385,12 +441,17 @@ export function gradeMacSyncOutputStream(input: MacSyncOutputStreamInput): MacSy
   if (input.refusal !== null) {
     return open(`Synchronized output stream refused: ${input.refusal}`)
   }
+  const failedOwnership = input.ownershipChecks?.find((check) => !check.ok)
+  if (failedOwnership) {
+    return open(`Synchronized output window ownership check failed (${failedOwnership.step}); pictures discarded`)
+  }
   if (input.snapshot === 1 || input.snapshot === 3) {
     return open(`Synchronized output mode 2026 was already set before the test (snapshot=${input.snapshot})`)
   }
 
-  const annotated = annotateSyncFrames(input.frames)
-  const hasFrameAtTMs = (tMs: number) => input.frames.some((f) => f.tMs === tMs)
+  const annotated = annotatedPre
+  const hasFrameAtTMs = (tMs: number) =>
+    annotated.some((a) => a.frame.tMs === tMs) || input.frames.some((f) => f.tMs === tMs)
   const lastFrameBefore = (tMs: number): AnnotatedSyncFrame | undefined => {
     let found: AnnotatedSyncFrame | undefined
     for (const item of annotated) {
@@ -398,6 +459,41 @@ export function gradeMacSyncOutputStream(input: MacSyncOutputStreamInput): MacSy
       else break
     }
     return found
+  }
+
+  // Condition 1 (#34529 Piece 74): pull readers (PrintWindow) must prove themselves on a 50 ms flash before and after.
+  if (input.requireFlashChecks) {
+    const verifyFlash = (which: "before" | "after", flash: SyncOutputFlashTiming | undefined): string | null => {
+      if (!flash) {
+        return `Synchronized output reader is missing its ${SYNC_OUTPUT_FLASH_DURATION_MS} ms self-check flash (${which}); the whole series counts for nothing`
+      }
+      if (!flash.clearPosAnswered) {
+        return `Synchronized output ${SYNC_OUTPUT_FLASH_DURATION_MS} ms self-check flash (${which}) cursor position question went unanswered`
+      }
+      const flashWindow = framesInRange(annotated, flash.sentMs, flash.clearEndMs)
+      if (flashWindow.some((f) => f.kind === "unknown")) {
+        return `Synchronized output ${SYNC_OUTPUT_FLASH_DURATION_MS} ms self-check flash (${which}) received an unknown frame`
+      }
+      const seenMarker = flashWindow.some(
+        (f) =>
+          f.kind === "marker" &&
+          f.frame.tMs >= flash.sentMs &&
+          (f.frame.tBeforeMs ?? f.frame.tMs) <= flash.clearSentMs,
+      )
+      if (!seenMarker) {
+        const gapSuffix = maxFrameGapMs !== null ? ` (max frame gap ${maxFrameGapMs} ms)` : ""
+        return `Synchronized output reader missed the ${SYNC_OUTPUT_FLASH_DURATION_MS} ms self-check flash (${which}); the whole series counts for nothing${gapSuffix}`
+      }
+      const clearFrames = framesInRange(annotated, flash.clearSentMs, flash.clearEndMs)
+      if (!checkPhaseSettled(clearFrames, "blank").ok) {
+        return `Synchronized output ${SYNC_OUTPUT_FLASH_DURATION_MS} ms self-check flash (${which}) clear did not settle back to blank`
+      }
+      return null
+    }
+    const beforeError = verifyFlash("before", input.flashBefore)
+    if (beforeError) return open(beforeError)
+    const afterError = verifyFlash("after", input.flashAfter)
+    if (afterError) return open(afterError)
   }
 
   // 1. Blank baseline check.
@@ -857,12 +953,12 @@ export async function macSyncOutputStreamResult(
   snapshot: MacSmoothScrollDecrpmPs | null,
   snapshotEndAnswered: boolean,
 ): Promise<ProbeCallbackResult> {
-  const driver = ctx.macSyncOutputStream
+  const driver = ctx.macSyncOutputStream ?? ctx.windowsSyncOutputStream
   if (!driver) {
     return {
       pass: false,
       tests: [
-        { id: "criterion", status: "probe-todo", reason: "modes.synchronized-output: macOS fast stream unavailable" },
+        { id: "criterion", status: "probe-todo", reason: "modes.synchronized-output: fast picture stream unavailable" },
       ],
     }
   }
@@ -900,6 +996,9 @@ export async function macSyncOutputStreamResult(
   const releaseWindowMs = driver.releaseWindowMs ?? MAC_SYNC_OUTPUT_RELEASE_WINDOW_MS
   const clearSettleMs = driver.clearSettleMs ?? MAC_SYNC_OUTPUT_CLEAR_SETTLE_MS
   const blankSettleMs = driver.blankSettleMs ?? MAC_SYNC_OUTPUT_BLANK_SETTLE_MS
+  const flashDurationMs = driver.flashDurationMs ?? SYNC_OUTPUT_FLASH_DURATION_MS
+  const requireFlashChecks = driver.requireFlashChecks === true
+  const noQueryInsideHold = driver.noQueryInsideHold === true
 
   const [mr, mg, mb] = MAC_SYNC_OUTPUT_MARKER_RGB
   const markerWidth = Math.min(12, Math.max(4, grid.cols - 3))
@@ -916,17 +1015,48 @@ export async function macSyncOutputStreamResult(
       const clockMs = () => nowEpochMs() - session.startedAtEpochMs
 
       // 1. Blank baseline.
+      await session.checkOwnership?.("before blank baseline")
       session.mark("sync-blank")
       const blankStartMs = clockMs()
       await waitMs(blankSettleMs)
       const blankEndMs = clockMs()
       session.mark("idle")
+      await session.checkOwnership?.("after blank baseline")
+
+      const runFlashCheck = async (which: "before" | "after"): Promise<SyncOutputFlashTiming> => {
+        await session.checkOwnership?.(`before ${which} 50ms flash`)
+        session.mark("idle")
+        const sentMs = clockMs()
+        ctx.write(paintMarker)
+        const remFlash = sentMs + flashDurationMs - clockMs()
+        if (remFlash > 0) await waitMs(remFlash)
+        const flashEndMs = clockMs()
+        const clearSentMs = clockMs()
+        ctx.write(clearScreen)
+        const clearPos = await ctx.queryWithSentinelOutcome("\x1b[6n", /\x1b\[\d+;\d+R/, 2000)
+        const remClear = clearSentMs + clearSettleMs - clockMs()
+        if (remClear > 0) await waitMs(remClear)
+        const clearEndMs = clockMs()
+        await session.checkOwnership?.(`after ${which} 50ms flash`)
+        return {
+          sentMs,
+          flashEndMs,
+          clearSentMs,
+          clearPosAnswered: clearPos.match !== null,
+          clearEndMs,
+        }
+      }
+
+      const flashBefore = requireFlashChecks ? await runFlashCheck("before") : undefined
 
       // 2. One 1,000 ms long hold (Rule 1a) to measure T before the three rounds.
+      await session.checkOwnership?.("before long hold")
       session.mark("sync-probe")
       const probeSentMs = clockMs()
       ctx.write(`\x1b[?2026h${paintMarker}`)
-      const probePos = await ctx.queryWithSentinelOutcome("\x1b[6n", /\x1b\[\d+;\d+R/, 2000)
+      const probePosInside = noQueryInsideHold
+        ? null
+        : await ctx.queryWithSentinelOutcome("\x1b[6n", /\x1b\[\d+;\d+R/, 2000)
       const remProbe = probeSentMs + longHoldMs - clockMs()
       if (remProbe > 0) await waitMs(remProbe)
       const probeEndMs = clockMs()
@@ -940,6 +1070,7 @@ export async function macSyncOutputStreamResult(
       const remProbeClear = probeClearSentMs + clearSettleMs - clockMs()
       if (remProbeClear > 0) await waitMs(remProbeClear)
       const probeClearEndMs = clockMs()
+      await session.checkOwnership?.("after long hold")
 
       // Rule 1b: choose round held wait from T (300 ms if T > 600 or over 1,000; half of T if 100 < T <= 600;
       // 200 ms if T <= 100 so No rounds observe <=100 ms paint inside mode 2026).
@@ -1019,6 +1150,7 @@ export async function macSyncOutputStreamResult(
           }
         }
 
+        await session.checkOwnership?.(`before round ${roundNum}`)
         if (heldFirst) {
           const held = await runHeld()
           const ctrl = await runControl()
@@ -1028,13 +1160,17 @@ export async function macSyncOutputStreamResult(
           const held = await runHeld()
           rounds.push({ round: roundNum, heldFirst, ...ctrl, ...held })
         }
+        await session.checkOwnership?.(`after round ${roundNum}`)
       }
+      const flashAfter = requireFlashChecks ? await runFlashCheck("after") : undefined
       session.mark("idle")
       return {
         blankStartMs,
         blankEndMs,
+        ...(flashBefore !== undefined && { flashBefore }),
+        ...(flashAfter !== undefined && { flashAfter }),
         probeSentMs,
-        probePosAnswered: probePos.match !== null,
+        probePosAnswered: noQueryInsideHold ? probeClearPos.match !== null : probePosInside!.match !== null,
         probeEndMs,
         probeClearSentMs,
         probeClearPosAnswered: probeClearPos.match !== null,
@@ -1048,6 +1184,8 @@ export async function macSyncOutputStreamResult(
       ...streamResult,
       startedAtEpochMs,
       ...(driver.appLabel !== undefined && { appLabel: driver.appLabel }),
+      ...(driver.reader !== undefined && { reader: driver.reader }),
+      ...(requireFlashChecks && { requireFlashChecks: true }),
       snapshot,
       snapshotEndAnswered,
     })
