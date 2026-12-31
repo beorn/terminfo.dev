@@ -19,7 +19,7 @@ import {
   WINDOW_SIZE_LOST,
 } from "./darwin-input.ts"
 import { uniqueRowShift, cropRows } from "./held-viewport.ts"
-import { type InputMechanism, proveUnreportedMoves } from "./input-fixture.ts"
+import type { InputMechanism } from "./input-fixture.ts"
 
 const spy = () => {
   const reached: string[] = []
@@ -140,15 +140,7 @@ describe("clicks on a hosted Mac open only after this run proved one (#30723)", 
     alwaysReports?: boolean
     covered?: string
     movesLost?: boolean
-    /** Which moves with 1003 on, counted from 1, report themselves although `movesLost` is set. */
-    loudMoves?: readonly number[]
     appName?: string
-    dragStops?: boolean
-    /** Which drags, counted from 1, report press and release but no movement. */
-    stillDrags?: readonly number[]
-    /** A drag to the cell where the last one ended reports no movement. */
-    onlyNewCells?: boolean
-    pointerElsewhere?: boolean
     coveredMove?: string
     drag?: "whole" | "still" | "release only" | "beside" | "not posted"
   }) => {
@@ -158,13 +150,11 @@ describe("clicks on a hosted Mac open only after this run proved one (#30723)", 
     let reports = false
     let everyMove = false
     let heldMove = false
-    let lastEnd = ""
     const cellAt = ({ x, y }: { x: number; y: number }) =>
       `${Math.floor((x - drawnAt.x) / 7) + 1};${Math.floor((y - drawnAt.y) / 17) + 1}`
     let arrived = ""
     let lose = faults.loseFirst ?? false
     let prove: Prove | undefined
-    let watched = 0
     const input = await createDarwinInput({
       appPid: 4242,
       appName: faults.appName ?? "iTerm2",
@@ -181,8 +171,7 @@ describe("clicks on a hosted Mac open only after this run proved one (#30723)", 
           pointer = { x, y }
           if (!everyMove) return
           if (faults.coveredMove) throw new Error(faults.coveredMove)
-          if (faults.pointerElsewhere) throw new Error("the pointer stands at 1,1 after a move to 400,300")
-          if (!faults.movesLost || faults.loudMoves?.includes(++watched)) arrived += `\x1b[<35;${cellAt(pointer)}M`
+          if (!faults.movesLost) arrived += `\x1b[<35;${cellAt(pointer)}M`
         },
         click: async (button) => {
           reached.push(`click:${button}`)
@@ -201,17 +190,12 @@ describe("clicks on a hosted Mac open only after this run proved one (#30723)", 
         ...(faults.drag && {
           drag: async (from, to) => {
             reached.push(`drag:${from.x}-${to.x}`)
-            if (faults.dragStops && reached.filter((verb) => verb.startsWith("drag")).length > 2) return
             if (faults.drag === "not posted")
               throw new Error("the window server reports no window accepts a mouse event")
             const start = cellAt(from)
             const end =
               faults.drag === "still" ? start : cellAt(faults.drag === "beside" ? { ...to, x: to.x + 30 } : to)
-            const still =
-              faults.stillDrags?.includes(reached.filter((verb) => verb.startsWith("drag")).length) ||
-              (faults.onlyNewCells && end === lastEnd)
-            lastEnd = end
-            const held = faults.drag === "release only" || still || !(everyMove || heldMove) ? "" : `\x1b[<32;${end}M`
+            const held = faults.drag === "release only" || !(everyMove || heldMove) ? "" : `\x1b[<32;${end}M`
             arrived += `\x1b[<0;${start}M${held}\x1b[<0;${end}m`
           },
         }),
@@ -308,89 +292,12 @@ describe("clicks on a hosted Mac open only after this run proved one (#30723)", 
     expect(mac.reached.slice(posted)).toEqual([])
   })
 
-  // Drag 1 is the run's own proof, 2 to 11 take turns with ten moves under 1003, 12 and later are under 1002.
-  const warp = { appName: "warp", movesLost: true, drag: "whole", onlyNewCells: true } as const
   beforeEach(() => {
     // Half a second lies between two presses, so that they are no double click.
     vi.useFakeTimers()
     vi.setTimerTickMode("nextTimerAsync")
   })
   afterEach(() => vi.useRealTimers())
-
-  it("lets Warp's silence decide mode 1003 only after ten drags and ten moves in turn", async () => {
-    const mac = await hosted(warp)
-    expect(mac.input.unreportedMoves!()).toBeUndefined()
-    expect(await mac.prove()).toContain(
-      "moves unreported: with mode 1003 alone, 10 drags and 10 moves took turns, each move with the key a behind it: " +
-        "10 drags reported movement, no move did; the moves ended at 400,300 and 137,139 in turn; " +
-        "under 1002 a drag reported movement at try 1",
-    )
-    // A drag first moves to its start, which is one silent move more. Only a move has a key behind it.
-    // No drag ends where the one before it did.
-    const [near, far] = [425, 450].map((end) => ["move:400,300", `drag:400-${end}`]) as [string[], string[]]
-    const turn = [...near, "move:400,300", "key:a", ...far, "move:137,139", "key:a"]
-    expect(mac.reached.filter((step) => /^(?:drag|move|key):/.test(step)).slice(-42)).toEqual([
-      ...Array.from({ length: 5 }, () => turn).flat(),
-      ...near,
-    ])
-    await mac.input.injectDrag!(1)
-    expect(mac.reached.at(-1)).toBe("drag:400-450")
-    const from = mac.reached.length
-    await mac.input.unreportedMoves!()!.move(60, 70)
-    expect(mac.reached.slice(from)).toEqual(["focus", "move:60,70"])
-    await expect(mac.input.injectMove!(60, 70)).rejects.toThrow(POINTER_NOT_QUALIFIED)
-  })
-
-  it("needs nine moving drags of ten, whichever they are, and counts the tries under 1002", async () => {
-    const mac = await hosted({ ...warp, stillDrags: [7, 12, 13] })
-    expect(await mac.prove()).toMatch(/9 drags reported movement, no move did; .* under 1002 a drag .* at try 3/u)
-    expect(mac.input.unreportedMoves!()).toBeDefined()
-  })
-
-  it.each([
-    [
-      "with eight moving drags",
-      { stillDrags: [5, 8] },
-      "8 of 10 drags reported movement with mode 1003 alone, and 9 are needed",
-    ],
-    [
-      "without movement under 1002",
-      { stillDrags: [12, 13, 14, 15, 16, 17, 18, 19, 20, 21] },
-      "none of 10 drags reported movement under mode 1002",
-    ],
-    // Two moves with 1003 on belong to the run's own proofs; then each turn has a drag's first move and the move itself.
-    [
-      "with the last move of ten reported",
-      { loudMoves: [22] },
-      'a move to 137,139 and the key a came back as "\\u001b[<35;20;7Ma"',
-    ],
-    ["with a drag's first move reported", { loudMoves: [21] }, 'a drag came back as "\\u001b[<35;58;16M'],
-    ["of another app", { appName: "cmux" }, "drags proved"],
-    ["followed by a lost drag", { dragStops: true }, 'a drag came back as ""'],
-    ["with the pointer elsewhere", { pointerElsewhere: true }, "the pointer stands at 1,1"],
-    ["with a drag that lands beside its aim", { drag: "beside" }, "its release at 450,300"],
-    ["without a drag", { drag: undefined }, "drags refused"],
-  ])("leaves mode 1003 open after a silence %s", async (_, faults, reason) => {
-    const run = await hosted({ ...warp, ...faults } as Parameters<typeof hosted>[0])
-    expect(await run.prove()).toContain(reason)
-    expect(run.input.unreportedMoves!()).toBeUndefined()
-  })
-
-  it("takes no silence from a move that ends in the cell where the pointer stood", async () => {
-    const step = async () => {}
-    const wide = { ...grid, cell: { width: 90, height: 17 }, cols: 20 }
-    await expect(
-      proveUnreportedMoves(
-        { injectKey: step, injectMove: step, injectDrag: step },
-        {
-          write: () => {},
-          queryCursorPosition: async () => ({ row: 1, col: 1 }),
-          readInjected: async () => ({ match: null, reason: "reply", raw: "a", rawBase64: btoa("a") }),
-        },
-        wide,
-      ),
-    ).rejects.toThrow("need to end in different cells")
-  })
 
   it("opens a drag in one post once this run saw one arrive", async () => {
     const mac = await hosted({ drag: "whole" })

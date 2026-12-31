@@ -2382,7 +2382,6 @@ describe("the position question before a press", () => {
         })
         await ctx.input!.injectMove!(32, 48)
         await ctx.input!.injectDrag!(1)
-        await ctx.input!.unreportedMoves!()!.move(32, 48)
         return notTestedResult("Input order exercised", {})
       }
       await runProbeBatch({
@@ -2402,15 +2401,9 @@ describe("the position question before a press", () => {
           injectDrag: async () => {
             seen.push("drag")
           },
-          unreportedMoves: () => ({
-            evidence: "seen",
-            move: async () => {
-              seen.push("silent move")
-            },
-          }),
         },
       })
-      const acts = ["Prior", "click", "a", "move", "drag", "silent move"]
+      const acts = ["Prior", "click", "a", "move", "drag"]
       expect(seen).toEqual(acts.flatMap((act) => (act === "a" ? [act] : ["question", act])))
     } finally {
       definition.term = original

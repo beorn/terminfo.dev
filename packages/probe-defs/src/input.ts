@@ -1460,8 +1460,7 @@ export async function sgrMouse1006(ctx: TermProbeSource): Promise<ProbeCallbackR
 
 export async function allMotion1003(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
   const { input, readInput } = ctx
-  const silent = input?.unreportedMoves?.()
-  const injectMove = silent?.move ?? input?.injectMove
+  const injectMove = input?.injectMove
   if (!input || !readInput || !injectMove) {
     return methodUnavailable("All-motion effect needs owned buttonless movement and input readback")
   }
@@ -1514,7 +1513,7 @@ export async function allMotion1003(ctx: TermProbeSource): Promise<ProbeCallback
     const reset = await readMotion(false)
     const set = await readMotion(true)
     const resetAgain = await readMotion(false)
-    const observed = { control, points, y, reset, set, resetAgain, ...(silent && { unreported: silent.evidence }) }
+    const observed = { control, points, y, reset, set, resetAgain }
     const response = JSON.stringify(observed)
     if (!reset || !set || !resetAgain) {
       return {
@@ -1537,8 +1536,6 @@ export async function allMotion1003(ctx: TermProbeSource): Promise<ProbeCallback
     if (reports.length) return interactionResult("all-motion-1003", expected, observed)
     // Silence is a No only when this row has seen the pointer move: a click proves the button, not the movement.
     // Mode 1002 reports movement while a button is held (#34529, one rule on every system).
-    // A run that proved its silent moves has already seen a drag before them and after them.
-    if (silent) return unsupportedInteraction("all-motion-1003", `${expected}; ${silent.evidence}`, observed)
     const drag = await readDrag()
     const withDrag = { ...observed, drag }
     if (!drag.reports?.match(new RegExp(SGR_MOUSE.source, "g"))?.some(isButtonEventMotion)) {

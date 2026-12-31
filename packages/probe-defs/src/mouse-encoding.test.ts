@@ -71,7 +71,6 @@ async function app(
   id: string,
   sends: (act: "click" | "drag" | "wheel" | "a" | "KP_Add", modes: Set<string>, column: number) => string,
   more: Record<string, unknown> = {},
-  evidence?: string,
   /** Plain moves get through to the window, and it reports nothing. */
   silentMoves = false,
 ) {
@@ -107,7 +106,6 @@ async function app(
       injectDrag: async () => {
         received += sends("drag", modes, 48)
       },
-      unreportedMoves: () => evidence && { evidence, move: async () => {} },
       resizeWindow: async (width: number, height: number) => {
         cols = width === 1400 ? 144 : 80
         return { width: 560, height }
@@ -136,33 +134,22 @@ const warp = (act: string, modes: Set<string>, column: number) => {
   return reports ? `\x1b[<0;${column};12M\x1b[<0;${column};12m` : ""
 }
 
-test("a run that saw Warp report drags but no plain moves says so, and only then is mode 1003 a No", async () => {
+// @failure Silence under mode 1003 becomes a No although no movement ever showed, or although the move was refused.
+test("silence under mode 1003 is a No only beside a drag reported under 1002", async () => {
   const captureGeometry = {
     geometry: { cellWidth: 8, cellHeight: 16, textWidth: 640, textHeight: 384 },
   }
-  const { outcome, note, response } = await app("modes.mouse-all", warp, { captureGeometry }, "a drag between the two")
-  expect(outcome).toBe("unsupported")
-  expect(note).toBe("With this mode the terminal reports a drag, but nothing when the pointer moves without a button.")
-  expect(response).toContain("a drag between the two")
-  await expect(app("modes.mouse-all", warp, { captureGeometry })).rejects.toThrow("macOS move refused")
-})
-
-// @failure A run without its own proof takes silence under mode 1003 for a No, although no movement ever showed.
-test("without the run's proof, silence under mode 1003 is a No only beside a drag reported under 1002", async () => {
-  const captureGeometry = {
-    geometry: { cellWidth: 8, cellHeight: 16, textWidth: 640, textHeight: 384 },
-  }
-  const moved = await app("modes.mouse-all", warp, { captureGeometry }, undefined, true)
+  const moved = await app("modes.mouse-all", warp, { captureGeometry }, true)
   expect(moved.outcome).toBe("unsupported")
   const still = await app(
     "modes.mouse-all",
     (act, modes, column) => (act === "drag" ? "" : warp(act, modes, column)),
     { captureGeometry },
-    undefined,
     true,
   )
   expect(still.outcome).toBeUndefined()
   expect(still.response).toContain('"drag"')
+  await expect(app("modes.mouse-all", warp, { captureGeometry })).rejects.toThrow("macOS move refused")
 })
 
 test.each([

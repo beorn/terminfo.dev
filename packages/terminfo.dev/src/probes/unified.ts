@@ -1623,7 +1623,6 @@ async function runProbeBatchInRun(
       const input = options.input
       const injectMove = input.injectMove?.bind(input)
       const injectDrag = input.injectDrag?.bind(input)
-      const unreportedMoves = input.unreportedMoves?.bind(input)
       const focusRoundTrip = input.focusRoundTrip?.bind(input)
       const resizeWindow = input.resizeWindow?.bind(input)
       const toggleSideBar = input.toggleSideBar?.bind(input)
@@ -1698,12 +1697,6 @@ async function runProbeBatchInRun(
           button === 5 ? pressWheelDown(() => input.injectClick(button, position)) : press(() => input.injectClick(button, position)),
         ...(injectMove && { injectMove: (x: number, y: number) => press(() => injectMove(x, y)) }),
         ...(injectDrag && { injectDrag: (button: 1) => press(() => injectDrag(button)) }),
-        ...(unreportedMoves && {
-          unreportedMoves: () => {
-            const silent = unreportedMoves()
-            return silent && { evidence: silent.evidence, move: (x: number, y: number) => press(() => silent.move(x, y)) }
-          },
-        }),
         ...(focusRoundTrip && {
           focusRoundTrip: (work?: (readFocus: () => Promise<string>) => Promise<void>) =>
             withTTYOperation(() => focusRoundTrip(work), out, verify),
