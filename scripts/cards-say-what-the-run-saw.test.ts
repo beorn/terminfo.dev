@@ -60,7 +60,7 @@ describe("a row decided by the Windows console's own report (#34529)", () => {
     commands,
     ...more,
   })
-  const sentences = (observed: object) => {
+  const sentences = (observed: object, extra: object = {}) => {
     const stored = {
       runId: "0".repeat(32),
       featureId: "extensions.osc133-a",
@@ -73,6 +73,7 @@ describe("a row decided by the Windows console's own report (#34529)", () => {
       assertions: [{ kind: "negative", expected: "", observed: JSON.stringify(observed) }],
       callback: observed,
       exchangeExtra: {},
+      ...extra,
     } as unknown as StoredEvidence
     return evidenceSentences(stored.featureId, evidenceFacts(stored))
   }
@@ -128,6 +129,10 @@ describe("a row decided by the Windows console's own report (#34529)", () => {
     expect(model.expected?.words).toBe("The editor knows the command")
     expect(model.received?.words).toBe("The editor’s own log lists the command as unknown")
     expect(model.steps.map(({ code, result }) => [code, result])).toEqual([["ESC ]22;pointer BEL", "fail"]])
+    // The flash test takes pictures before it asks the log, and its command is a bare number (run 52951451529).
+    const flash = report([answer("555", "FAIL")], { source: "Cursor" })
+    const pictures = { featureId: "extensions.osc555-flash", exchangeExtra: { captures: [] } }
+    expect(sentences(flash, pictures)[1]).toMatch(/^It lists ESC \]555 BEL as unknown/)
     expect(() => sentences({ ...observed, source: "Other" })).toThrow("without words of its own")
     expect(() => sentences(report([answer("22;\x1b", "FAIL")], { source: "Cursor" }))).toThrow("plain text")
   })

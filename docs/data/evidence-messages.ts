@@ -1712,7 +1712,7 @@ function consoleTrace(stored: StoredEvidence): EvidenceFacts | undefined {
   }
   // The commands as they went out for the log, from the test's own fixed list. Anything else is not for the page.
   const bodies = commands.map((entry) => at(entry, "body"))
-  const plain = (body: unknown): body is string => typeof body === "string" && /^\d+;[\x20-\x7e]+$/.test(body)
+  const plain = (body: unknown): body is string => typeof body === "string" && /^\d+(?:;[\x20-\x7e]+)?$/.test(body)
   if (source !== undefined && !bodies.every(plain)) fail(stored, "app-state", "a command without its plain text")
   return {
     kind: "app-state",
@@ -2021,6 +2021,9 @@ export function evidenceFacts(stored: StoredEvidence): EvidenceFacts {
   // Pictures taken beside a macOS reading, such as cmux's own page beside a link, don't decide it.
   const mac = macReading(stored)
   if (mac) return mac
+  // A No from the app's own command log, also when the test had taken pictures before it asked the log.
+  const log = stored.status === "unsupported" ? consoleTrace(stored) : undefined
+  if (log) return log
   // App-state report/state logs (e.g. OSC 555 unhandled-command logs) stay app-state even if capture metadata sits alongside.
   const readerKind = at(stored.callback, "reader")
   if (readerKind === "report" || readerKind === "state") return appState(stored)
