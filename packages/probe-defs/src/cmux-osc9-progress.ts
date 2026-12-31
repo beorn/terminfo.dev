@@ -323,6 +323,11 @@ export function gradeCmuxOsc9Progress(
     return notTestedResult("Open: cmux window or sidebar state drifted after OSC 9;4;0 clear", reading)
   }
 
+  // Nothing showed in the three modes, yet a look after 9;4;0 differed: the effect may only have come late.
+  if (clearedLooks.some((snap) => !sameSnapshot(baseline, snap))) {
+    return notTestedResult("Open: cmux changed only after OSC 9;4;0, so progress may have shown late", reading)
+  }
+
   // Nothing changed on OSC 9;4 at any look: a No requires the in-run `cmux set-progress` control to have worked.
   if (!control) {
     return notTestedResult("Open: OSC 9;4 changed nothing, and no cmux set-progress control ran", reading)
@@ -430,7 +435,12 @@ export async function cmuxOsc9ProgressResult(
   }
   const sidebarShownAsDelivered = originX !== undefined && originX >= CMUX_OSC9_SIDEBAR_MIN_ORIGIN_X
   const initialGuard = await driver.checkOwnershipAndFocus()
-  if (!sidebarShownAsDelivered || !initialGuard.configOk || !initialGuard.focused || initialGuard.promptOwner !== null) {
+  if (
+    !sidebarShownAsDelivered ||
+    !initialGuard.configOk ||
+    !initialGuard.focused ||
+    initialGuard.promptOwner !== null
+  ) {
     return gradeCmuxOsc9Progress({
       madeUpOsc: "99999",
       sidebarShownAsDelivered,
@@ -544,14 +554,16 @@ export async function cmuxOsc9ProgressResult(
 
     const oscLooks = [...normal50Looks, ...error50Looks, ...indeterminateLooks]
     const oscChangedAnything = oscLooks.some(
-      (s) =>
-        s.windowDigest !== baseline.windowDigest || (s.socketProgress.readable && s.socketProgress.present),
+      (s) => s.windowDigest !== baseline.windowDigest || (s.socketProgress.readable && s.socketProgress.present),
     )
-    const madeUpClean = madeUpLooks.every((s) => sameSnapshot(normalizeSnapshot(baseline), normalizeSnapshot(s)))
+    const looksLikeBaseline = (s: CmuxProgressSnapshot) =>
+      sameSnapshot(normalizeSnapshot(baseline), normalizeSnapshot(s))
+    const madeUpClean = madeUpLooks.every(looksLikeBaseline)
+    const clearClean = clearedLooks.every(looksLikeBaseline)
 
     let preControlGuard: CmuxOwnershipGuardState | undefined
     let socketControl: CmuxProgressControlReading | undefined
-    if (!oscChangedAnything && madeUpClean) {
+    if (!oscChangedAnything && madeUpClean && clearClean) {
       // Re-verify ownership, bound workspace, focus, and prompts right BEFORE mutating with set-progress.
       preControlGuard = await driver.checkOwnershipAndFocus()
       if (preControlGuard.configOk && preControlGuard.focused && preControlGuard.promptOwner === null) {
@@ -567,9 +579,7 @@ export async function cmuxOsc9ProgressResult(
           cleanupError = clearRes.error ?? "cmux clear-progress returned ok:false"
         }
         await waitMs(CMUX_OSC9_SETTLE_MS)
-        const afterClearLooks: CmuxProgressSnapshot[] = [
-          await snap("control", "cmux-osc9-control-clear-progress"),
-        ]
+        const afterClearLooks: CmuxProgressSnapshot[] = [await snap("control", "cmux-osc9-control-clear-progress")]
         if (clearRes.ok) {
           for (let attempt = 2; attempt <= CMUX_OSC9_POLL_ATTEMPTS; attempt += 1) {
             const prev = afterClearLooks[afterClearLooks.length - 1]!

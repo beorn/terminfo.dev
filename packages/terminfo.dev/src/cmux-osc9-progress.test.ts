@@ -14,11 +14,7 @@
  */
 import { createHash } from "node:crypto"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import {
-  gradeCmuxOsc9Progress,
-  type CmuxOsc9ProgressReading,
-  type ObservationFrame,
-} from "@terminfo/probe-defs"
+import { gradeCmuxOsc9Progress, type CmuxOsc9ProgressReading, type ObservationFrame } from "@terminfo/probe-defs"
 import { createCmuxOsc9ProgressDriver, parseCmuxSidebarProgress } from "./cmux-osc9-progress.ts"
 import * as terminalOwnership from "./owned-terminal.ts"
 import { parseObservation, validateCurrentAssertions } from "../../run-parser/src/observations.ts"
@@ -59,6 +55,8 @@ interface SimOpts {
   readonly failSidebarReadOnCall?: number
   /** Report transient `progress=0.50` ONLY on look 1 of `9;4;1;50` (window unchanged, looks 2 & 3 `none`). */
   readonly socketProgressOnlyAtLook1?: boolean
+  /** The bar shows for the first time at the first look after `9;4;0`, then goes. */
+  readonly shownLateAtFirstClear?: boolean
 }
 
 function surfaceListJson(workspaceId: string, surfaceId: string) {
@@ -133,6 +131,8 @@ async function runCmuxOsc9Progress(opts: SimOpts = {}) {
       state = `cmux:osc-progress:${oscProgress}`
     } else if (opts.oscClearFails && oscStickyShown) {
       state = "cmux:osc-progress:stuck"
+    } else if (opts.shownLateAtFirstClear && label === "cmux-osc9-cleared") {
+      state = "cmux:osc-progress:late"
     } else if (socketProgressValue !== null && !opts.socketSetInvisible) {
       state = `cmux:socket-progress:${socketProgressValue}`
     }
@@ -259,9 +259,7 @@ describe("cmux 0.65.2 OSC 9;4 sidebar progress (#34529 Piece 59 & @dev/43 repair
     batch.results.find((r) => r.featureId === "extensions.osc9-progress")!
 
   it("parseCmuxSidebarProgress parses valid progress, strips private fields, and marks every unknown shape unreadable (never absent)", () => {
-    const none = parseCmuxSidebarProgress(
-      "title=SecretTitle\ncwd=/Users/alice/private\nprogress=none\nother=ws-2\n",
-    )
+    const none = parseCmuxSidebarProgress("title=SecretTitle\ncwd=/Users/alice/private\nprogress=none\nother=ws-2\n")
     expect(none).toEqual({ readable: true, present: false, value: null })
     expect(JSON.stringify(none)).not.toContain("SecretTitle")
     expect(JSON.stringify(none)).not.toContain("alice")
@@ -362,12 +360,16 @@ describe("cmux 0.65.2 OSC 9;4 sidebar progress (#34529 Piece 59 & @dev/43 repair
     const missingWs = await runCmuxOsc9Progress({ workspaceId: "" })
     expect(progressRow(missingWs.batch).status).toBe("probe-todo")
     expect(progressRow(missingWs.batch).reason).toMatch(/CMUX_WORKSPACE_ID is missing/)
-    expect(missingWs.cliCalls.some((c) => c[0] === "sidebar-state" || c[0] === "set-progress" || c[0] === "clear-progress")).toBe(false)
+    expect(
+      missingWs.cliCalls.some((c) => c[0] === "sidebar-state" || c[0] === "set-progress" || c[0] === "clear-progress"),
+    ).toBe(false)
 
     const foreignWs = await runCmuxOsc9Progress({ workspaceId: "ws-foreign-99", reportedWorkspaceId: OWNED_WORKSPACE })
     expect(progressRow(foreignWs.batch).status).toBe("probe-todo")
     expect(progressRow(foreignWs.batch).reason).toMatch(/differs from CMUX_WORKSPACE_ID/)
-    expect(foreignWs.cliCalls.some((c) => c[0] === "sidebar-state" || c[0] === "set-progress" || c[0] === "clear-progress")).toBe(false)
+    expect(
+      foreignWs.cliCalls.some((c) => c[0] === "sidebar-state" || c[0] === "set-progress" || c[0] === "clear-progress"),
+    ).toBe(false)
   })
 
   it("Point 2 & 3: focus lost right before set-progress skips set-progress and stays Open; clear-progress ok:false stays Open and records cleanupError", async () => {
@@ -384,6 +386,26 @@ describe("cmux 0.65.2 OSC 9;4 sidebar progress (#34529 Piece 59 & @dev/43 repair
       clearFalse.batch.rawReplies["extensions.osc9-progress.callbackResponse"]!,
     ) as CmuxOsc9ProgressReading
     expect(saved.cleanupError).toMatch(/clear-progress failed/)
+  })
+
+  it("stays Open, and draws no control bar, when progress shows for the first time after 9;4;0", async () => {
+    const late = await runCmuxOsc9Progress({ shownLateAtFirstClear: true })
+    expect(progressRow(late.batch).status).toBe("probe-todo")
+    expect(progressRow(late.batch).reason).toMatch(/may have shown late/)
+    expect(late.cliCalls.some((c) => c[0] === "set-progress")).toBe(false)
+    const saved = JSON.parse(
+      late.batch.rawReplies["extensions.osc9-progress.callbackResponse"]!,
+    ) as CmuxOsc9ProgressReading
+    expect(saved.clearedLooks).toHaveLength(2)
+    // A replay with a control that worked must not turn it into a No either.
+    const quiet = await runCmuxOsc9Progress()
+    expect(progressRow(quiet.batch).status).toBe("unsupported")
+    const { socketControl } = JSON.parse(
+      quiet.batch.rawReplies["extensions.osc9-progress.callbackResponse"]!,
+    ) as CmuxOsc9ProgressReading
+    const replayed = gradeCmuxOsc9Progress({ ...saved, socketControl })
+    expect(replayed.pass).toBe(false)
+    expect(replayed.notTested?.noObservable).toMatch(/may have shown late/)
   })
 
   it("Point 4: failed sidebar-state at call 4, 5, and 6 each stays Open; progress only at look 1 is never a No", async () => {
