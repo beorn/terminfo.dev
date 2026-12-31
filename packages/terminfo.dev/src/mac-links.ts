@@ -5,27 +5,31 @@
  * Every design detail follows @cpo/term 3d2d7c10:
  * - Per-app gesture chosen ahead of the run from the app's documentation, stored in `detail.gesture`,
  *   and used identically across all five steps of that app.
- * - Loopback server on 127.0.0.1:<ephemeral-port>, self-tested via `/usr/bin/open` before clicking;
- *   `waitAfterClickMs = max(2000, ceil(selfTestMs * 3))` is recorded in `detail.timing`.
+ * - Loopback server on 127.0.0.1:<ephemeral-port>, warmed up once (up to 60 s, `<key>-warmup`) so Safari's
+ *   cold start finishes before self-test without entering `selfTestMs`, then self-tested via `/usr/bin/open`
+ *   on running Safari; `waitAfterClickMs = max(2000, ceil(selfTestMs * 3))` is recorded in `detail.timing`.
  * - Single-use path per step (`/<key>-<step>`); a late request belonging to an earlier step makes the
- *   run open (`status: "invalid"`), never counted for the current step.
- * - After each hit Safari sits in front; before every click the driver re-fronts our window and proves
+ *   run open (`status: "invalid"`), never counted for the current step. A late warm-up request goes to
+ *   `detail.otherRequests`, never counted as a step.
+ * - After warm-up, after self-test, and before every click the driver re-fronts our window and proves
  *   it is on top (`front` + `requireTopmost` + `requireKeyWindow`). If Safari stays in front, the row
  *   stays open (`status: "unavailable"`). Nothing in Safari is ever closed or clicked.
  * - If a click opens nothing and the app opened a confirmation dialog/sheet, nothing is pressed: the
  *   question text and optional retained screenshot are recorded as `asks first` (`status: "unavailable"`).
  */
 import { createServer, type AddressInfo } from "node:http"
-import { setTimeout as sleep } from "node:timers/promises"
 import type { AppSemanticReading, TermProbeSource } from "@terminfo/probe-defs"
 
 const FEATURE = "extensions.osc8"
 const WORD = "link-word"
 const BESIDE_WORD = "plain-word"
 const MIN_WAIT_AFTER_CLICK_MS = 2_000
+const DEFAULT_WARMUP_TIMEOUT_MS = 60_000
 const DEFAULT_SELFTEST_TIMEOUT_MS = 10_000
 const DEFAULT_POLL_MS = 50
 const DEFAULT_SETTLE_AFTER_WRITE_MS = 600
+
+const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
 
 export type MacLinkAppId = "cmux" | "terminal-app" | "com.microsoft.VSCode" | "cursor" | "warp"
 
@@ -143,6 +147,7 @@ export interface MacLinkClickDriver {
   readonly now?: () => number
   readonly pollMs?: number
   readonly settleAfterWriteMs?: number
+  readonly warmupTimeoutMs?: number
   readonly selfTestTimeoutMs?: number
   readonly minWaitAfterClickMs?: number
 }
@@ -186,18 +191,24 @@ export async function readMacLinks(
   const now = driver.now ?? (() => Date.now())
   const pollMs = driver.pollMs ?? DEFAULT_POLL_MS
   const settleAfterWriteMs = driver.settleAfterWriteMs ?? DEFAULT_SETTLE_AFTER_WRITE_MS
+  const warmupTimeoutMs = driver.warmupTimeoutMs ?? DEFAULT_WARMUP_TIMEOUT_MS
   const selfTestTimeoutMs = driver.selfTestTimeoutMs ?? DEFAULT_SELFTEST_TIMEOUT_MS
   const minWaitAfterClickMs = driver.minWaitAfterClickMs ?? MIN_WAIT_AFTER_CLICK_MS
 
   const server = await (driver.createServer ?? (() => createLoopbackLinkServer(now)))()
   const key = runId.slice(0, 10)
   const stepPathPrefix = `/${key}-`
-  const isStepHit = (hit: LoopbackLinkHit): boolean => hit.pathname.startsWith(stepPathPrefix)
   const address = (step: string) => `${server.baseUrl}/${key}-${step}`
+  const warmupUrl = address("warmup")
+  const isWarmupHit = (hit: LoopbackLinkHit): boolean => hit.url === warmupUrl
+  // A late warm-up request is never a step hit; syncOtherRequests routes it into otherRequests.
+  const isStepHit = (hit: LoopbackLinkHit): boolean => hit.pathname.startsWith(stepPathPrefix) && !isWarmupHit(hit)
+  let warmupConsumedIndex = -1
   let otherSyncedThrough = 0
   const syncOtherRequests = (): readonly LoopbackLinkHit[] => {
     const all = server.hits()
     for (let i = otherSyncedThrough; i < all.length; i++) {
+      if (i === warmupConsumedIndex) continue
       const hit = all[i]!
       if (!isStepHit(hit)) otherRequests.push(hit)
     }
@@ -214,10 +225,62 @@ export async function readMacLinks(
   }
 
   try {
-    // 1. Live opener self-test before clicking the terminal: proves default http handler hits 127.0.0.1
+    // 0. Cold-start warm-up opening (up to 60 s) so Safari is already running before self-test;
+    //    its duration never enters selfTestMs or waitAfterClickMs (#34529 13 b).
+    const warmupBaselineCount = server.hits().length
+    const warmupStart = now()
+    try {
+      await driver.openUrl(warmupUrl)
+    } catch (error) {
+      return unavailable(
+        `macOS default http opener warm-up failed to launch ${warmupUrl}: ${error instanceof Error ? error.message : String(error)}`,
+      )
+    }
+    let warmupHit: LoopbackLinkHit | undefined
+    while (now() - warmupStart < warmupTimeoutMs) {
+      const hits = server.hits()
+      for (let i = warmupBaselineCount; i < hits.length; i++) {
+        if (isWarmupHit(hits[i]!)) {
+          warmupHit = hits[i]
+          warmupConsumedIndex = i
+          break
+        }
+      }
+      if (warmupHit) break
+      await sleep(pollMs)
+    }
+    if (!warmupHit) {
+      const hits = server.hits()
+      for (let i = warmupBaselineCount; i < hits.length; i++) {
+        if (isWarmupHit(hits[i]!)) {
+          warmupHit = hits[i]
+          warmupConsumedIndex = i
+          break
+        }
+      }
+    }
+    const warmupMs = warmupHit ? Math.max(1, warmupHit.atMs - warmupStart) : undefined
+    detail.warmup = {
+      url: warmupUrl,
+      arrived: warmupHit !== undefined,
+      ...(warmupMs !== undefined ? { warmupMs } : {}),
+      timeoutMs: warmupTimeoutMs,
+    }
+    syncOtherRequests()
+
+    // Prove our window is back in front after Safari's warm-up before running self-test or clicking.
+    try {
+      await driver.refront()
+    } catch (error) {
+      return unavailable(
+        `Our window did not return to the front after warm-up (Safari or another window stayed in front): ${error instanceof Error ? error.message : String(error)}`,
+      )
+    }
+
+    // 1. Live opener self-test on running Safari: proves default http handler hits 127.0.0.1
     //    without a blocking system dialog, and measures the wait window (at least 3x self-test, >= 2s).
     const selftestUrl = address("selftest")
-    const baselineCount = server.hits().length
+    const baselineCount = syncOtherRequests().length
     const selfTestStart = now()
     try {
       await driver.openUrl(selftestUrl)
@@ -233,6 +296,9 @@ export async function readMacLinks(
       await sleep(pollMs)
     }
     if (!selftestHit) {
+      selftestHit = stepHitsSince(baselineCount).find((hit) => hit.url === selftestUrl)
+    }
+    if (!selftestHit) {
       return unavailable(
         `macOS default http opener self-test did not request ${selftestUrl} within ${selfTestTimeoutMs} ms`,
       )
@@ -240,6 +306,15 @@ export async function readMacLinks(
     const selfTestMs = Math.max(1, selftestHit.atMs - selfTestStart)
     const waitAfterClickMs = Math.max(minWaitAfterClickMs, Math.ceil(selfTestMs * 3))
     detail.timing = { selfTestMs, waitAfterClickMs, multiplier: 3, minimumMs: minWaitAfterClickMs }
+
+    // Prove our window is back in front after self-test before anything is clicked.
+    try {
+      await driver.refront()
+    } catch (error) {
+      return unavailable(
+        `Our window did not return to the front after self-test (Safari or another window stayed in front): ${error instanceof Error ? error.message : String(error)}`,
+      )
+    }
 
     const priorStepByUrl = new Map<string, string>([[selftestUrl, "selftest"]])
     let seenHits = syncOtherRequests().length

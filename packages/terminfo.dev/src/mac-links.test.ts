@@ -15,6 +15,8 @@ import { appSemanticDeclarations } from "./app-semantic-state.ts"
 import {
   MAC_LINK_GESTURES,
   readMacLinks,
+  type LoopbackLinkHit,
+  type LoopbackLinkServer,
   type MacLinkAppId,
   type MacLinkClickDriver,
   type MacLinkDialogCheck,
@@ -79,12 +81,16 @@ interface HarnessOptions {
   readonly besideAlsoOpens?: boolean
   readonly lateTargetDuringBeside?: boolean
   readonly safariStaysInFrontOnStep?: number
+  readonly refrontFailsOnCall?: number
   readonly asksFirstQuestion?: string
   readonly preExistingWindows?: readonly Record<string, unknown>[]
   readonly browserRequestsFavicon?: boolean
   readonly dialogLookFails?: boolean
   readonly selftestStalls?: boolean
   readonly selftestDelayMs?: number
+  readonly warmupTimeoutMs?: number
+  readonly warmupDelayMs?: number
+  readonly lateWarmupDuringBeside?: "timed-out" | "duplicate" | false
 }
 
 async function runOsc8ProbeThroughRealCaller(options: HarnessOptions) {
@@ -97,12 +103,16 @@ async function runOsc8ProbeThroughRealCaller(options: HarnessOptions) {
     besideAlsoOpens = false,
     lateTargetDuringBeside = false,
     safariStaysInFrontOnStep,
+    refrontFailsOnCall,
     asksFirstQuestion,
     preExistingWindows = [],
     browserRequestsFavicon = false,
     dialogLookFails = false,
     selftestStalls = false,
     selftestDelayMs = 20,
+    warmupTimeoutMs = 250,
+    warmupDelayMs = 15,
+    lateWarmupDuringBeside = false,
   } = options
 
   const probe = ALL_PROBES.find((entry) => entry.id === "extensions.osc8")
@@ -110,9 +120,11 @@ async function runOsc8ProbeThroughRealCaller(options: HarnessOptions) {
 
   const writes: string[] = []
   const clickCountsSeen: (1 | 2)[] = []
+  const openedUrls: string[] = []
   let refrontCalls = 0
   let stepIndex = 0
   let lastTargetUrl: string | undefined
+  let warmupUrlSeen: string | undefined
   let dialogOpen = false
   let dialogScreenshots = 0
 
@@ -135,15 +147,28 @@ async function runOsc8ProbeThroughRealCaller(options: HarnessOptions) {
     appId,
     settleAfterWriteMs: 0,
     pollMs: 10,
+    warmupTimeoutMs,
     selfTestTimeoutMs: 250,
     minWaitAfterClickMs: 60,
     refront: async () => {
       refrontCalls++
-      if (safariStaysInFrontOnStep !== undefined && refrontCalls === safariStaysInFrontOnStep) {
+      if (refrontFailsOnCall !== undefined && refrontCalls === refrontFailsOnCall) {
+        throw new Error("Safari is still frontmost")
+      }
+      // First two refront calls are after warm-up and after self-test; step N is call N + 2.
+      if (safariStaysInFrontOnStep !== undefined && refrontCalls === safariStaysInFrontOnStep + 2) {
         throw new Error("Safari is still frontmost")
       }
     },
     openUrl: async (url) => {
+      openedUrls.push(url)
+      if (url.endsWith("-warmup")) {
+        warmupUrlSeen = url
+        if (selftestStalls || lateWarmupDuringBeside === "timed-out") return
+        if (warmupDelayMs > 0) await sleep(warmupDelayMs)
+        await hitLoopback(url)
+        return
+      }
       if (selftestStalls) return
       if (selftestDelayMs > 0) await sleep(selftestDelayMs)
       await hitLoopback(url)
@@ -151,6 +176,10 @@ async function runOsc8ProbeThroughRealCaller(options: HarnessOptions) {
     cmdClick: async (clickCount) => {
       clickCountsSeen.push(clickCount)
       stepIndex++
+      // Optionally fire a late warm-up request during step 4 (`beside`): must land in otherRequests, never as a step.
+      if (lateWarmupDuringBeside && stepIndex === 4 && warmupUrlSeen) {
+        await hitLoopback(warmupUrlSeen)
+      }
       // Step 4 is `beside` — optionally fire a late hit from step 3 (`target`)!
       if (lateTargetDuringBeside && stepIndex === 4 && lastTargetUrl) {
         await hitLoopback(lastTargetUrl)
@@ -235,7 +264,7 @@ async function runOsc8ProbeThroughRealCaller(options: HarnessOptions) {
   }
 
   const result = await probe.term(source)
-  return { result, clickCountsSeen, refrontCalls, dialogScreenshots, writes }
+  return { result, clickCountsSeen, openedUrls, refrontCalls, dialogScreenshots, writes }
 }
 
 describe("hosted macOS OSC 8 Cmd-click reader (Piece 13)", () => {
@@ -277,14 +306,17 @@ describe("hosted macOS OSC 8 Cmd-click reader (Piece 13)", () => {
         expectedClicks,
         expectedClicks,
       ])
-      expect(yes.refrontCalls).toBe(5)
+      expect(yes.refrontCalls).toBe(7)
       const yesReading = JSON.parse(yes.result.response!) as {
         detail: {
           gesture: { clickCount: number; documentation: string }
+          warmup: { url: string; arrived: boolean; warmupMs: number }
           timing: { selfTestMs: number; waitAfterClickMs: number }
         }
       }
       expect(yesReading.detail.gesture).toEqual(MAC_LINK_GESTURES[appId])
+      expect(yesReading.detail.warmup.url).toMatch(/-warmup$/)
+      expect(yesReading.detail.warmup.arrived).toBe(true)
       expect(yesReading.detail.timing.waitAfterClickMs).toBeGreaterThanOrEqual(yesReading.detail.timing.selfTestMs * 3)
 
       // No: plain full address opens in the same run, OSC 8 linked word does not.
@@ -439,18 +471,214 @@ describe("hosted macOS OSC 8 Cmd-click reader (Piece 13)", () => {
     expect(blind.result.tests?.[0]?.reason).toContain("couldn't check whether the app asks first")
   })
 
-  test("if Safari stays in front before a click or self-test stalls, the row stays open without clicking Safari", async () => {
+  test("if Safari stays in front after warm-up, after self-test, before a click, or self-test stalls, the row stays open without clicking Safari", async () => {
+    const afterWarmup = await runOsc8ProbeThroughRealCaller({ appId: "cmux", refrontFailsOnCall: 1 })
+    expect(afterWarmup.result.observation).toBeUndefined()
+    expect(afterWarmup.result.tests?.[0]?.status).toBe("probe-todo")
+    expect(afterWarmup.result.tests?.[0]?.reason).toMatch(/after warm-up/)
+    expect(afterWarmup.clickCountsSeen).toHaveLength(0)
+    expect(afterWarmup.openedUrls).toHaveLength(1)
+
+    const afterSelftest = await runOsc8ProbeThroughRealCaller({ appId: "cmux", refrontFailsOnCall: 2 })
+    expect(afterSelftest.result.observation).toBeUndefined()
+    expect(afterSelftest.result.tests?.[0]?.status).toBe("probe-todo")
+    expect(afterSelftest.result.tests?.[0]?.reason).toMatch(/after self-test/)
+    expect(afterSelftest.clickCountsSeen).toHaveLength(0)
+    expect(afterSelftest.openedUrls).toHaveLength(2)
+
     const safariFront = await runOsc8ProbeThroughRealCaller({ appId: "cmux", safariStaysInFrontOnStep: 2 })
     expect(safariFront.result.observation).toBeUndefined()
     expect(safariFront.result.tests?.[0]?.status).toBe("probe-todo")
     expect(safariFront.result.tests?.[0]?.reason).toMatch(/Safari or another window stayed in front/)
     expect(safariFront.clickCountsSeen).toHaveLength(1)
 
-    const stalled = await runOsc8ProbeThroughRealCaller({ appId: "cursor", selftestStalls: true })
+    const stalled = await runOsc8ProbeThroughRealCaller({ appId: "cursor", selftestStalls: true, warmupTimeoutMs: 40 })
     expect(stalled.result.observation).toBeUndefined()
     expect(stalled.result.tests?.[0]?.status).toBe("probe-todo")
     expect(stalled.result.tests?.[0]?.reason).toMatch(/self-test did not request/)
     expect(stalled.clickCountsSeen).toHaveLength(0)
+  })
+
+  test("a late warm-up request counts as otherRequests, never as a step or late-step error", async () => {
+    const timedOutWarmup = await runOsc8ProbeThroughRealCaller({
+      appId: "cmux",
+      supportsOsc8: true,
+      supportsPlainUrl: false,
+      warmupTimeoutMs: 30,
+      lateWarmupDuringBeside: "timed-out",
+    })
+    expect(timedOutWarmup.result.observation?.outcome).toBe("supported")
+    const readingA = JSON.parse(timedOutWarmup.result.response!) as {
+      beside: string
+      detail: {
+        warmup: { url: string; arrived: boolean }
+        otherRequests: Array<{ url: string; pathname: string }>
+      }
+    }
+    expect(readingA.beside).toBe("")
+    expect(readingA.detail.warmup.arrived).toBe(false)
+    expect(readingA.detail.otherRequests.map((r) => r.url)).toContain(readingA.detail.warmup.url)
+
+    const duplicateWarmup = await runOsc8ProbeThroughRealCaller({
+      appId: "cmux",
+      supportsOsc8: true,
+      supportsPlainUrl: false,
+      lateWarmupDuringBeside: "duplicate",
+    })
+    expect(duplicateWarmup.result.observation?.outcome).toBe("supported")
+    const readingB = JSON.parse(duplicateWarmup.result.response!) as {
+      beside: string
+      detail: {
+        warmup: { url: string; arrived: boolean }
+        otherRequests: Array<{ url: string; pathname: string }>
+      }
+    }
+    expect(readingB.beside).toBe("")
+    expect(readingB.detail.warmup.arrived).toBe(true)
+    expect(readingB.detail.otherRequests.map((r) => r.url)).toContain(readingB.detail.warmup.url)
+  })
+
+  test("Safari cold start taking 25 s on warm-up and 0.4 s afterwards completes with a result under the row's real wallMs", async () => {
+    const osc8Probe = ALL_PROBES.find((entry) => entry.id === "extensions.osc8")
+    expect(osc8Probe?.wallMs).toBe(180_000)
+
+    vi.useFakeTimers()
+    const writes: string[] = []
+    const clickCol = 25
+    const origWrite = process.stdout.write.bind(process.stdout)
+    const origStdinEmit = process.stdin.emit.bind(process.stdin)
+    let mouseOn = false
+    process.stdout.write = ((chunk: unknown, ...rest: unknown[]) => {
+      const text = typeof chunk === "string" ? chunk : Buffer.isBuffer(chunk) ? chunk.toString("utf8") : ""
+      writes.push(text)
+      if (text.includes("\x1b[?1000h")) mouseOn = true
+      if (text.includes("\x1b[?1000l")) mouseOn = false
+      if (text.includes("\x1b[6n")) {
+        queueMicrotask(() => origStdinEmit("data", Buffer.from(`\x1b[5;${clickCol}R`)))
+      }
+      return (origWrite as (...args: unknown[]) => boolean)(chunk, ...rest)
+    }) as typeof process.stdout.write
+
+    const verifiedSpy = vi.spyOn(ownedTerminalModule, "ownedTerminalVerifiedFor").mockReturnValue(true)
+    const measuredGeometry = {
+      status: "measured" as const,
+      at: "2026-12-31T05:40:00.000Z",
+      source: "stty size on a /dev/fd reopen of the verified output device" as const,
+      rows: 24,
+      cols: 80,
+      stdout: "24 80\n",
+      stderr: "",
+    }
+    const events: string[] = []
+    const hits: LoopbackLinkHit[] = []
+    const fakeServer: LoopbackLinkServer = {
+      baseUrl: "http://127.0.0.1:49999",
+      hits: () => [...hits],
+      close: () => {},
+    }
+    let safariStarted = false
+    const scheduleSafariFetch = (url: string) => {
+      const delayMs = safariStarted ? 400 : 25_000
+      safariStarted = true
+      setTimeout(() => {
+        const parsed = new URL(url)
+        hits.push({ url, pathname: parsed.pathname, atMs: Date.now() })
+      }, delayMs)
+    }
+
+    try {
+      const startedAt = Date.now()
+      const batchPromise = runProbeBatch({
+        ids: ["extensions.osc8"],
+        captureRunId: "0123456789abcdef0123456789abcdef",
+        subject: { kind: "term", id: "cmux", version: "0.65.2", os: "macos" },
+        ownedTerminal: {
+          geometrySource: measuredGeometry.source,
+          geometryAtGrant: measuredGeometry,
+          summary: "{}",
+          readGeometry: async () => measuredGeometry,
+          dispose: async () => {},
+        },
+        appDeclarations: appSemanticDeclarations(
+          { kind: "term", id: "cmux", version: "0.65.2", os: "macos" },
+          undefined,
+          undefined,
+          { hasOsc8ClickReader: true },
+        ),
+        input: {
+          mechanism: "CGEvent",
+          injectKey: async () => {},
+          injectClick: async () => {
+            if (mouseOn) {
+              queueMicrotask(() => origStdinEmit("data", Buffer.from(`\x1b[<0;${clickCol};5M\x1b[<0;${clickCol};5m`)))
+            }
+          },
+        },
+        // Use all production timing defaults: 60 s warm-up, 10 s self-test, 2 s min wait, 600 ms settle, 180 s wall.
+        macLinkClick: {
+          appId: "cmux",
+          createServer: () => fakeServer,
+          refront: async () => {
+            events.push("refront")
+          },
+          openUrl: async (url) => {
+            events.push(`open:${new URL(url).pathname}`)
+            scheduleSafariFetch(url)
+          },
+          cmdClick: async () => {
+            events.push("cmdClick")
+            const rendered = parseRenderedRow(writes, clickCol)
+            if (rendered.osc8Url) scheduleSafariFetch(rendered.osc8Url)
+          },
+          inspectDialogs: async () => ({ frontmostPid: 4242, otherWindows: [], sheets: 0, question: null }),
+        },
+      })
+
+      // Advance simulated time across the 25 s warm-up + 0.4 s self-test + 5 click steps (~35 s total, > old 30 s wall).
+      let finishedAt: number | undefined
+      const tracked = batchPromise.then((res) => {
+        finishedAt = Date.now()
+        return res
+      })
+      await vi.advanceTimersByTimeAsync(45_000)
+      const batch = await tracked
+      const elapsedMs = (finishedAt ?? Date.now()) - startedAt
+      expect(elapsedMs).toBeGreaterThan(30_000)
+      expect(elapsedMs).toBeLessThan(40_000)
+
+      const row = batch.results.find((entry) => entry.featureId === "extensions.osc8")
+      expect(row?.status, row?.reason).toBe("supported")
+      expect(batch.ungradedDiagnostics["extensions.osc8"]).toBeUndefined()
+
+      // Warm-up took 25 s, self-test took 0.4 s, and warm-up never entered selfTestMs or waitAfterClickMs.
+      const assertion = batch.assertions.find((entry) => entry.featureId === "extensions.osc8")
+      const observed = JSON.parse(assertion?.observed ?? "{}") as {
+        detail?: {
+          warmup?: { url: string; arrived: boolean; warmupMs: number; timeoutMs: number }
+          timing?: { selfTestMs: number; waitAfterClickMs: number }
+        }
+      }
+      expect(observed.detail?.warmup?.url).toBe("http://127.0.0.1:49999/0123456789-warmup")
+      expect(observed.detail?.warmup?.arrived).toBe(true)
+      expect(observed.detail?.warmup?.warmupMs).toBe(25_000)
+      expect(observed.detail?.warmup?.timeoutMs).toBe(60_000)
+      expect(observed.detail?.timing?.selfTestMs).toBe(400)
+      expect(observed.detail?.timing?.waitAfterClickMs).toBe(2_000)
+
+      // Order proves re-front ran after warm-up AND after self-test before the first click.
+      expect(events.slice(0, 6)).toEqual([
+        "open:/0123456789-warmup",
+        "refront",
+        "open:/0123456789-selftest",
+        "refront",
+        "refront",
+        "cmdClick",
+      ])
+    } finally {
+      verifiedSpy.mockRestore()
+      process.stdout.write = origWrite
+      vi.useRealTimers()
+    }
   })
 
   test("runProbeBatch wires macLinkClick through real offline replay with zero DeclaredUntestableCollision", async () => {
