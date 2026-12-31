@@ -2094,7 +2094,11 @@ function inputProbeActionWords(featureId: string, criterion?: string): string {
   // A wheel turn is not a key press (@cpo/term 25 Dec): the alt-scroll test turns the wheel with the mode off, on and
   // off again, so its step says what was turned. An XTEST-injected wheel is already named by the row above.
   if (featureId.includes("alt-scroll")) return "Turn the mouse wheel"
-  if (featureId.includes("paste")) return "Paste test text"
+  if (featureId.includes("paste")) {
+    return criterion && /\bEdit > Paste\b/.test(criterion)
+      ? "Paste the test text with the console’s own menu (Edit > Paste)"
+      : "Paste test text"
+  }
   if (featureId.includes("focus")) return "Move focus away and back"
   if (featureId.includes("mouse") || featureId.includes("click")) return "Click / move mouse in terminal"
   return "Send test key press"
@@ -7442,6 +7446,40 @@ const MUX_QUERY_FORWARDED: ReadonlySet<string> = new Set([
  */
 const DA1_REPLY_IN_OBSERVED = /\x1b\[\?[0-9;]*c/
 
+const DA3_GENERAL_ID_IN_EVIDENCE = /answered with its general ID \((ESC \[ \?[0-9;]* c)\) instead of a unit ID\./
+
+/**
+ * macOS Terminal answers CSI = c (DA3) with its primary device attributes (DA1, e.g. ESC [ ?1;2 c) ahead of a clean
+ * DSR 5n fence (#34529). Show that actual answer instead of saying the terminal didn't answer.
+ */
+export function da3AnsweredWithDa1NamesItsReply(
+  model: CardModel,
+  featureId: string | undefined,
+  traceEvidence: readonly string[] | undefined,
+): CardModel {
+  if (featureId !== "device.tertiary-da" || model.verdict?.tone !== "no") return model
+  const code = traceEvidence?.map((line) => DA3_GENERAL_ID_IN_EVIDENCE.exec(line)?.[1]).find(Boolean)
+  if (!code) return model
+  const [exampleCode, exampleFrom] = PASSING_REPLIES["device.tertiary-da"]!
+  const said = "The terminal answered with its general ID (DA1) instead of a unit ID"
+  const { silent: _silent, withheld: _withheld, codeMuted: _muted, ...restReceived } = model.received ?? {
+    words: "",
+  }
+  return {
+    ...model,
+    steps: markLastStep(model.steps, /^ESC \[ = c$/),
+    expected: {
+      words: "The terminal answers with the terminal’s unit ID",
+      code: exampleCode,
+      codeKind: "example",
+      codeExampleFrom: exampleFrom,
+    },
+    received: { ...restReceived, code, words: said },
+    verdict: { tone: "no", text: `${said}.` },
+    closing: `${said}.`,
+  }
+}
+
 export function sixelIdNamesItsReply(
   model: CardModel,
   featureId: string | undefined,
@@ -10200,6 +10238,7 @@ export function buildCardModel(input: BuildCardInput): CardModel {
     (m) => imageQueryNamesNoReply(m, input.featureId, joined, input.subjectKind),
     (m) => alwaysOffModeNamesItsAnswer(m, input.featureId, joined),
     (m) => sixelIdNamesItsReply(m, input.featureId, joined, input.subjectKind),
+    (m) => da3AnsweredWithDa1NamesItsReply(m, input.featureId, input.traceEvidence ?? input.exchange?.evidence),
     (m) => modifyOtherKeysNamesItsPlainKey(m, input.featureId, pick('"ctrlA"')),
     (m) => tabNamesItsMissedStop(m, input.featureId, pick('"cell"'), input.subjectKind),
     (m) =>

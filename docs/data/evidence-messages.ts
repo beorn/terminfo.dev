@@ -188,6 +188,8 @@ export type EvidenceFacts =
   | { kind: "app-state"; read: "osc9-progress-window" }
   /** XTGETXRES where every asked setting and a made-up control name answered "not set" (#34529). */
   | { kind: "app-state"; read: "xtgetxres-not-set"; names: readonly string[]; madeUp?: string }
+  /** Tertiary DA (CSI = c) answered with the terminal's general ID (DA1) ahead of a DSR 5n fence (#34529). */
+  | { kind: "app-state"; read: "da3-replied-da1"; reply: string }
   /** Cursor cell compared shown, hidden with DECTCEM, and restored (#34529). */
   | { kind: "app-state"; read: "cursor-hide"; row: number; col: number }
   /** Silent OSC reports checked against both cursor position and screen cells (#34529). */
@@ -3227,6 +3229,17 @@ export function evidenceFacts(stored: StoredEvidence): EvidenceFacts {
     }
     return { kind: "app-state", read: "clipboard-kept" }
   }
+  // Tertiary DA (CSI = c) answered with primary DA (DA1) ahead of a clean DSR 5n fence (#34529).
+  if (stored.featureId === "device.tertiary-da" && stored.status === "unsupported") {
+    const da1 = stored.assertions.find((a) => /^\x1b\[\?[0-9;]*c$/.test(a.observed))?.observed
+    if (
+      da1 &&
+      stored.queries.some((q) => q.sequence === "\x1b[=c\x1b[5n" && q.match?.[0] === "\x1b[0n") &&
+      stored.queries.some((q) => q.sequence === "\x1b[5n" && q.match?.[0] === "\x1b[0n")
+    ) {
+      return { kind: "app-state", read: "da3-replied-da1", reply: da1 }
+    }
+  }
   if (stored.queries.length > 0) {
     const replies = stored.queries
       .filter(answered)
@@ -3710,6 +3723,12 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
         ? `Asked for ${countWord} xterm settings (${list}) and one made-up name (${facts.madeUp}).`
         : `Asked for ${countWord} xterm settings (${list}).`
       return [asked, "The terminal answered “not set” to every one."]
+    }
+    if (facts.read === "da3-replied-da1") {
+      return [
+        "Asked for the terminal's unit ID (ESC [ = c) ahead of a status check (ESC [ 5 n).",
+        `It answered with its general ID (${formatControlBytes(facts.reply)}) instead of a unit ID.`,
+      ]
     }
     if (facts.read === "cursor-hide") {
       return [
