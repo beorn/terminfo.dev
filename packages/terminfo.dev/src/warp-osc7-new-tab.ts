@@ -1,6 +1,6 @@
 /**
  * Hosted macOS Warp `extensions.osc7-cwd` reader via the working directory a new Warp tab starts in
- * (#34529 Piece 60b, @cpo/term db802795 & 60725315).
+ * (#34529 Piece 60b, @cpo/term db802795, 60725315 & @dev/43 e78e6617).
  *
  * Design invariants:
  * - Warp runs as delivered: no setting or workflow change.
@@ -14,15 +14,18 @@
  *   folder A, OSC 7 with folder A, OSC 7 with folder B.
  * - New shell verification: exactly ONE new login shell with a TTY (not our own TTY), whose parent is
  *   our Warp process or Warp's known shell host child, still present across two confirmation reads.
- * - Folder read: `lsof -a -p <pid> -d cwd -Fn`, read until the same resolved path twice 1 s apart,
- *   at most 10 s (and every later step gets at least the control tab's own appear/settle time).
- * - A failed `ps` or `lsof` is unknown -> Open, never `"start folder"`.
- * - Error texts for `ps`, `lsof`, `mkdir`, `rmdir`, `kill`, and `onStopRun` use fixed words plus error
- *   code or exit status ONLY — never raw system error messages.
+ * - Folder read: `lsof -a -p <pid> -d cwd -Fn`, resolved via `realpath` (never falling back to raw text),
+ *   read until the same resolved path twice 1 s apart, at most 10 s (and every later step gets at least
+ *   the control tab's own appear/settle time).
+ * - A failed `ps`, `lsof`, or `realpath` is unknown -> Open, never `"start folder"`, never raw text.
+ * - SIGHUP ONLY to a shell proved a moment before: right before EVERY signal (also after a failed folder
+ *   read), a fresh `ps` must show the exact same pid, parent, tty, still a login shell of our Warp. Gone,
+ *   changed, or unknown -> NO signal, Open, no further steps, and stop the run if a tab may be left.
+ * - Any failed `ps` after the signal counts: the step stays Open even if a later poll sees the shell gone.
+ * - Error texts for `ps`, `lsof`, `realpath`, `mkdir`, `rmdir`, `kill`, and `onStopRun` use fixed words
+ *   plus error code or exit status ONLY — never raw system error messages.
  * - Real folders and real hostname go ONLY through the private writer; no path, host, or user name
  *   appears in the record: every folder is classified solely as `"start folder" | "A" | "B" | "another"`.
- * - Close ONLY by SIGHUP to that verified new shell; no blind Cmd+W. If the shell does not exit after
- *   SIGHUP, stop the run immediately (`onStopRun`).
  */
 import { execFileSync } from "node:child_process"
 import { randomUUID } from "node:crypto"
@@ -56,7 +59,7 @@ export interface WarpNewTabOsc7Options {
   readonly verifyOurTabActive: () => Promise<boolean>
   /** Posts Cmd+T to our verified owned Warp window. */
   readonly postNewTabKey: () => Promise<void>
-  /** Called if SIGHUP fails to end a verified new shell, to stop the run immediately. */
+  /** Called if SIGHUP fails to end a verified new shell or a tab may be left behind, to stop the run immediately. */
   readonly onStopRun?: (reason: string) => void
   readonly listProcesses?: () => Promise<readonly WarpProcessEntry[]> | readonly WarpProcessEntry[]
   readonly readProcessCwd?: (pid: number) => Promise<string> | string
@@ -318,11 +321,21 @@ export async function readWarpNewTabOsc7(options: WarpNewTabOsc7Options): Promis
     sighupPollIntervalMs = DEFAULT_SIGHUP_POLL_MS,
   } = options
 
-  const resolveRealOrNormalize = (raw: string): string => {
+  const safeRealpath = (
+    raw: string,
+    subject: string,
+  ): { readonly ok: true; readonly path: string } | { readonly ok: false; readonly reason: string } => {
     try {
-      return normalizePosixPath(realpath(raw))
-    } catch {
-      return normalizePosixPath(raw)
+      const resolved = normalizePosixPath(realpath(raw))
+      if (!resolved.startsWith("/")) {
+        return { ok: false, reason: `Resolving ${subject} with realpath failed (code EINVAL); folder is unknown` }
+      }
+      return { ok: true, path: resolved }
+    } catch (error) {
+      return {
+        ok: false,
+        reason: `Resolving ${subject} with realpath failed (${formatSystemErrorCode(error)}); folder is unknown`,
+      }
     }
   }
 
@@ -345,14 +358,14 @@ export async function readWarpNewTabOsc7(options: WarpNewTabOsc7Options): Promis
 
   const ownTty = normalizeTty(options.ownTty)
   const homeRaw = homedir().trim()
-  const homeReal = homeRaw ? resolveRealOrNormalize(homeRaw) : ""
-  const cwdBefore = processCwd()
-  const cwdBeforeReal = resolveRealOrNormalize(cwdBefore)
+  const cwdBeforeRaw = processCwd()
   const nonce = randomUUID().slice(0, 8)
   const made: Array<{ readonly tag: "A" | "B"; readonly dir: string }> = []
 
   let folderA = ""
   let folderB = ""
+  let homeReal = ""
+  let cwdBeforeReal = ""
   let rawOwnTabFolder: string | undefined
   let rawStartFolder: string | undefined
 
@@ -368,7 +381,9 @@ export async function readWarpNewTabOsc7(options: WarpNewTabOsc7Options): Promis
     steps,
   }
 
-  const makeFolder = (tag: "A" | "B"): { readonly ok: true; readonly path: string } | { readonly ok: false; readonly reason: string } => {
+  const makeFolder = (
+    tag: "A" | "B",
+  ): { readonly ok: true; readonly path: string } | { readonly ok: false; readonly reason: string } => {
     const dir = join(folderParent, `warp-osc7-${tag}-${nonce}`)
     try {
       makeDirectory(dir)
@@ -376,16 +391,12 @@ export async function readWarpNewTabOsc7(options: WarpNewTabOsc7Options): Promis
     } catch (error) {
       return { ok: false, reason: `Creating run-owned folder ${tag} failed (${formatSystemErrorCode(error)})` }
     }
-    let real: string
-    try {
-      real = normalizePosixPath(realpath(dir))
-    } catch (error) {
-      return { ok: false, reason: `Resolving run-owned folder ${tag} failed (${formatSystemErrorCode(error)})` }
-    }
-    if (!/^\/[A-Za-z0-9._/-]*$/.test(real)) {
+    const resolved = safeRealpath(dir, `run-owned folder ${tag}`)
+    if (!resolved.ok) return resolved
+    if (!/^\/[A-Za-z0-9._/-]*$/.test(resolved.path)) {
       return { ok: false, reason: `Run-owned folder ${tag} cannot be encoded literally in an OSC 7 file URI` }
     }
-    return { ok: true, path: real }
+    return resolved
   }
 
   const safeListProcesses = async (): Promise<
@@ -407,25 +418,58 @@ export async function readWarpNewTabOsc7(options: WarpNewTabOsc7Options): Promis
 
   const safeReadCwd = async (
     pid: number,
+    subject: string,
   ): Promise<{ readonly ok: true; readonly path: string } | { readonly ok: false; readonly reason: string }> => {
+    let raw: string
     try {
-      const raw = await readProcessCwd(pid)
-      if (!raw || !raw.startsWith("/")) {
-        return { ok: false, reason: "Reading shell folder with lsof failed (code ENODATA); folder is unknown" }
-      }
-      return { ok: true, path: resolveRealOrNormalize(raw) }
+      raw = await readProcessCwd(pid)
     } catch (error) {
       return {
         ok: false,
-        reason: `Reading shell folder with lsof failed (${formatSystemErrorCode(error)}); folder is unknown`,
+        reason: `Reading ${subject} with lsof failed (${formatSystemErrorCode(error)}); folder is unknown`,
       }
     }
+    if (!raw || !raw.startsWith("/")) {
+      return { ok: false, reason: `Reading ${subject} with lsof failed (code ENODATA); folder is unknown` }
+    }
+    return safeRealpath(raw, subject)
+  }
+
+  const matchesVerifiedNewShell = (
+    list: readonly WarpProcessEntry[],
+    shell: WarpProcessEntry,
+  ): "same" | "gone" | "changed" => {
+    const byPid = new Map(list.map((entry) => [entry.pid, entry]))
+    const current = byPid.get(shell.pid)
+    if (!current) return "gone"
+    if (
+      current.ppid === shell.ppid &&
+      normalizeTty(current.tty) === normalizeTty(shell.tty) &&
+      isLoginShellWithTty(current, ownTty) &&
+      isWarpOwnedShellParent(current, byPid, warpPid)
+    ) {
+      return "same"
+    }
+    return "changed"
+  }
+
+  const matchesOwnShell = (list: readonly WarpProcessEntry[], shell: WarpProcessEntry): boolean => {
+    const byPid = new Map(list.map((entry) => [entry.pid, entry]))
+    const current = byPid.get(shell.pid)
+    if (!current) return false
+    return (
+      current.ppid === shell.ppid &&
+      normalizeTty(current.tty) === normalizeTty(shell.tty) &&
+      isKnownShellProcess(current) &&
+      isWarpOwnedShellParent(current, byPid, warpPid)
+    )
   }
 
   const readSettledShellCwd = async (
     shell: WarpProcessEntry,
     settleBudgetMs: number,
     subjectLabel: string,
+    isNewTabShell: boolean,
   ): Promise<
     | { readonly ok: true; readonly path: string; readonly settleMs: number }
     | { readonly ok: false; readonly reason: string; readonly settleMs: number }
@@ -433,7 +477,7 @@ export async function readWarpNewTabOsc7(options: WarpNewTabOsc7Options): Promis
     const tSettleStart = now()
     let prevPath: string | undefined
     while (true) {
-      const readRes = await safeReadCwd(shell.pid)
+      const readRes = await safeReadCwd(shell.pid, `${subjectLabel} folder`)
       if (!readRes.ok) {
         return { ok: false, reason: readRes.reason, settleMs: Math.max(0, now() - tSettleStart) }
       }
@@ -453,46 +497,94 @@ export async function readWarpNewTabOsc7(options: WarpNewTabOsc7Options): Promis
       if (!aliveSnap.ok) {
         return { ok: false, reason: aliveSnap.reason, settleMs: Math.max(0, now() - tSettleStart) }
       }
-      const stillAlive = aliveSnap.list.some(
-        (entry) =>
-          entry.pid === shell.pid &&
-          entry.ppid === shell.ppid &&
-          normalizeTty(entry.tty) === normalizeTty(shell.tty),
-      )
-      if (!stillAlive) {
+      const stillMatches = isNewTabShell
+        ? matchesVerifiedNewShell(aliveSnap.list, shell) === "same"
+        : matchesOwnShell(aliveSnap.list, shell)
+      if (!stillMatches) {
         return {
           ok: false,
-          reason: `${subjectLabel} exited before its folder settled across two reads`,
+          reason: `${subjectLabel} identity was lost before its folder settled across two reads`,
           settleMs: Math.max(0, now() - tSettleStart),
         }
       }
     }
   }
 
-  const closeVerifiedShell = async (
-    pid: number,
-    phase: string,
-  ): Promise<{ readonly closed: true; readonly exitMs: number } | { readonly closed: false; readonly reason: string }> => {
-    if (!Number.isInteger(pid) || pid <= 1 || pid === process.pid || pid === warpPid) {
+  type CloseShellResult =
+    | { readonly closed: true; readonly exitMs: number }
+    | {
+        readonly closed: false
+        readonly status: "unavailable" | "invalid"
+        readonly reason: string
+        readonly stopRun: boolean
+      }
+
+  const closeVerifiedShell = async (shell: WarpProcessEntry, phase: string): Promise<CloseShellResult> => {
+    if (!Number.isInteger(shell.pid) || shell.pid <= 1 || shell.pid === process.pid || shell.pid === warpPid) {
       const reason = `Refused SIGHUP to unsafe PID during ${phase}; stopping the run`
       allTabsClosedBySighup = false
       stoppedRunReason = reason
       onStopRun?.(reason)
-      return { closed: false, reason }
+      return { closed: false, status: "invalid", reason, stopRun: true }
     }
+
+    // @dev/43 repair 1: right before EVERY SIGHUP (including after a failed folder read), a fresh ps must
+    // still prove the exact same pid, parent, tty, still a login shell of our Warp. Gone, changed or unknown:
+    // NO signal, Open, no further steps, and stop the run if a tab may be left.
+    const preSignalSnap = await safeListProcesses()
+    if (!preSignalSnap.ok) {
+      const reason = `Fresh ps failed right before SIGHUP during ${phase}; refusing to signal and stopping the run`
+      allTabsClosedBySighup = false
+      stoppedRunReason = reason
+      onStopRun?.(reason)
+      return { closed: false, status: "unavailable", reason, stopRun: true }
+    }
+    const identityState = matchesVerifiedNewShell(preSignalSnap.list, shell)
+    if (identityState === "gone") {
+      return {
+        closed: false,
+        status: "unavailable",
+        reason: `Verified new Warp shell was already gone before SIGHUP during ${phase}; no signal sent`,
+        stopRun: false,
+      }
+    }
+    if (identityState === "changed") {
+      const reason = `Verified new Warp shell identity changed before SIGHUP during ${phase}; refusing to signal reused PID and stopping the run`
+      allTabsClosedBySighup = false
+      stoppedRunReason = reason
+      onStopRun?.(reason)
+      return { closed: false, status: "unavailable", reason, stopRun: true }
+    }
+
     try {
-      await sendSighup(pid)
+      await sendSighup(shell.pid)
     } catch (error) {
       const reason = `Sending SIGHUP to verified new Warp shell failed during ${phase} (${formatSystemErrorCode(error)}); stopping the run`
       allTabsClosedBySighup = false
       stoppedRunReason = reason
       onStopRun?.(reason)
-      return { closed: false, reason }
+      return { closed: false, status: "invalid", reason, stopRun: true }
     }
+
+    // @dev/43 repair 2: any failed ps AFTER the signal counts — even if a later poll sees the shell gone,
+    // keep the failure so the step stays Open and no further steps run.
+    let psFailureAfterSignal: string | undefined
     const t0 = now()
     while (true) {
       const snap = await safeListProcesses()
-      if (snap.ok && !snap.list.some((entry) => entry.pid === pid)) {
+      if (!snap.ok) {
+        if (psFailureAfterSignal === undefined) {
+          psFailureAfterSignal = snap.reason
+        }
+      } else if (matchesVerifiedNewShell(snap.list, shell) !== "same") {
+        if (psFailureAfterSignal !== undefined) {
+          return {
+            closed: false,
+            status: "unavailable",
+            reason: `After SIGHUP during ${phase}: ${psFailureAfterSignal}`,
+            stopRun: false,
+          }
+        }
         return { closed: true, exitMs: Math.max(0, now() - t0) }
       }
       if (now() - t0 >= sighupExitTimeoutMs) {
@@ -500,7 +592,7 @@ export async function readWarpNewTabOsc7(options: WarpNewTabOsc7Options): Promis
         allTabsClosedBySighup = false
         stoppedRunReason = reason
         onStopRun?.(reason)
-        return { closed: false, reason }
+        return { closed: false, status: "invalid", reason, stopRun: true }
       }
       if (sighupPollIntervalMs > 0) await sleepMs(sighupPollIntervalMs)
     }
@@ -522,7 +614,7 @@ export async function readWarpNewTabOsc7(options: WarpNewTabOsc7Options): Promis
     minAppearBudgetMs: number,
     minSettleBudgetMs: number,
   ): Promise<TabStepResult> => {
-    // Repair 1: prove our tab is active before EVERY Cmd+T by sending one harmless letter through
+    // Prove our tab is active before EVERY Cmd+T by sending one harmless letter through
     // the same input route and seeing it arrive in our own program. Doesn't arrive = open, no Cmd+T.
     let active = false
     try {
@@ -679,12 +771,20 @@ export async function readWarpNewTabOsc7(options: WarpNewTabOsc7Options): Promis
     }
 
     const settleBudgetMs = Math.max(cwdSettleTimeoutMs, minSettleBudgetMs)
-    const settled = await readSettledShellCwd(verifiedShell, settleBudgetMs, "New Warp shell")
+    const settled = await readSettledShellCwd(verifiedShell, settleBudgetMs, "New Warp shell", true)
 
-    const closed = await closeVerifiedShell(verifiedShell.pid, phase)
+    const closed = await closeVerifiedShell(verifiedShell, phase)
     if (!closed.closed) {
-      steps.push({ phase, ourTabActive: true, outcome: "sighup-did-not-end", appearMs, settleMs: settled.settleMs })
-      return { ok: false, status: "invalid", reason: closed.reason }
+      steps.push({
+        phase,
+        ourTabActive: true,
+        outcome: closed.stopRun ? "close-stopped-run" : "close-not-verified",
+        appearMs,
+        settleMs: settled.settleMs,
+      })
+      const reason =
+        !settled.ok && !closed.stopRun ? `${settled.reason}; ${closed.reason}` : closed.reason
+      return { ok: false, status: closed.status, reason }
     }
 
     if (!settled.ok) {
@@ -733,10 +833,31 @@ export async function readWarpNewTabOsc7(options: WarpNewTabOsc7Options): Promis
 
   let reading: AppSemanticReading
   try {
-    const madeA = makeFolder("A")
-    const madeB = madeA.ok ? makeFolder("B") : undefined
-    if (!madeA.ok) {
-      reading = { status: "unavailable", reader: "warp-new-tab-osc7", reason: madeA.reason, detail }
+    const homeResolved = homeRaw
+      ? safeRealpath(homeRaw, "user home folder")
+      : { ok: false as const, reason: "User home folder is empty; home comparison is unknown" }
+    const cwdBeforeResolved = homeResolved.ok
+      ? safeRealpath(cwdBeforeRaw, "test program folder")
+      : undefined
+    const madeA = cwdBeforeResolved?.ok ? makeFolder("A") : undefined
+    const madeB = madeA?.ok ? makeFolder("B") : undefined
+
+    if (!homeResolved.ok) {
+      reading = { status: "unavailable", reader: "warp-new-tab-osc7", reason: homeResolved.reason, detail }
+    } else if (!cwdBeforeResolved || !cwdBeforeResolved.ok) {
+      reading = {
+        status: "unavailable",
+        reader: "warp-new-tab-osc7",
+        reason: cwdBeforeResolved ? cwdBeforeResolved.reason : "Resolving test program folder failed (unknown error)",
+        detail,
+      }
+    } else if (!madeA || !madeA.ok) {
+      reading = {
+        status: "unavailable",
+        reader: "warp-new-tab-osc7",
+        reason: madeA ? madeA.reason : "Creating run-owned folder A failed (unknown error)",
+        detail,
+      }
     } else if (!madeB || !madeB.ok) {
       reading = {
         status: "unavailable",
@@ -745,13 +866,16 @@ export async function readWarpNewTabOsc7(options: WarpNewTabOsc7Options): Promis
         detail,
       }
     } else {
+      homeReal = homeResolved.path
+      cwdBeforeReal = cwdBeforeResolved.path
       folderA = madeA.path
       folderB = madeB.path
       if (
         folderA === folderB ||
         folderA === cwdBeforeReal ||
         folderB === cwdBeforeReal ||
-        (homeReal && (folderA === homeReal || folderB === homeReal))
+        folderA === homeReal ||
+        folderB === homeReal
       ) {
         reading = {
           status: "unavailable",
@@ -760,7 +884,7 @@ export async function readWarpNewTabOsc7(options: WarpNewTabOsc7Options): Promis
           detail,
         }
       } else {
-        // Repair 2: read our own tab's shell folder via lsof twice (1 s apart, <= 10 s) before the control.
+        // Read our own tab's shell folder via lsof + realpath twice (1 s apart, <= 10 s) before the control.
         const initialSnap = await safeListProcesses()
         if (!initialSnap.ok) {
           reading = { status: "unavailable", reader: "warp-new-tab-osc7", reason: initialSnap.reason, detail }
@@ -774,7 +898,7 @@ export async function readWarpNewTabOsc7(options: WarpNewTabOsc7Options): Promis
               detail,
             }
           } else {
-            const ownSettled = await readSettledShellCwd(ownShell, cwdSettleTimeoutMs, "Our Warp tab's shell")
+            const ownSettled = await readSettledShellCwd(ownShell, cwdSettleTimeoutMs, "Our Warp tab's shell", false)
             if (!ownSettled.ok) {
               reading = { status: "unavailable", reader: "warp-new-tab-osc7", reason: ownSettled.reason, detail }
             } else {
@@ -786,7 +910,7 @@ export async function readWarpNewTabOsc7(options: WarpNewTabOsc7Options): Promis
               const controlStep = await runNewTabStep("control", controlAppearTimeoutMs, 0)
               if (!controlStep.ok) {
                 reading = { status: controlStep.status, reader: "warp-new-tab-osc7", reason: controlStep.reason, detail }
-              } else if (homeReal && controlStep.rawPath === homeReal) {
+              } else if (controlStep.rawPath === homeReal) {
                 steps.push({
                   phase: "control",
                   ourTabActive: controlStep.ourTabActive,
@@ -893,29 +1017,39 @@ export async function readWarpNewTabOsc7(options: WarpNewTabOsc7Options): Promis
                               settleMs: stepB.settleMs,
                               closeMs: stepB.closeMs,
                             })
-                            const programFolderUnchanged: "yes" | "no" =
-                              resolveRealOrNormalize(processCwd()) === cwdBeforeReal ? "yes" : "no"
-                            detail.programFolderUnchanged = programFolderUnchanged
-                            const allStepsOurTabActive =
-                              controlStep.ourTabActive &&
-                              unknownStep.ourTabActive &&
-                              stepA.ourTabActive &&
-                              stepB.ourTabActive
-                            reading = {
-                              status: "measured",
-                              reader: "warp-new-tab-osc7",
-                              runId,
-                              programFolderUnchanged,
-                              sameAsOurTab,
-                              control: "start folder",
-                              unknown: unknownLabel,
-                              targetA: labelA,
-                              targetB: labelB,
-                              controlShellAppearMs: controlAppearMs,
-                              controlCwdSettleMs: controlSettleMs,
-                              allStepsOurTabActive,
-                              allTabsClosedBySighup,
-                              detail,
+                            const cwdAfterResolved = safeRealpath(processCwd(), "test program folder")
+                            if (!cwdAfterResolved.ok) {
+                              reading = {
+                                status: "unavailable",
+                                reader: "warp-new-tab-osc7",
+                                reason: cwdAfterResolved.reason,
+                                detail,
+                              }
+                            } else {
+                              const programFolderUnchanged: "yes" | "no" =
+                                cwdAfterResolved.path === cwdBeforeReal ? "yes" : "no"
+                              detail.programFolderUnchanged = programFolderUnchanged
+                              const allStepsOurTabActive =
+                                controlStep.ourTabActive &&
+                                unknownStep.ourTabActive &&
+                                stepA.ourTabActive &&
+                                stepB.ourTabActive
+                              reading = {
+                                status: "measured",
+                                reader: "warp-new-tab-osc7",
+                                runId,
+                                programFolderUnchanged,
+                                sameAsOurTab,
+                                control: "start folder",
+                                unknown: unknownLabel,
+                                targetA: labelA,
+                                targetB: labelB,
+                                controlShellAppearMs: controlAppearMs,
+                                controlCwdSettleMs: controlSettleMs,
+                                allStepsOurTabActive,
+                                allTabsClosedBySighup,
+                                detail,
+                              }
                             }
                           }
                         }
