@@ -30,6 +30,7 @@ import {
   storedAssertion,
   withDecidingCalls,
   declaredUntestableResult,
+  SCREEN_KITTY_LOG_WHOLE_SET_MEMBERS,
   type MuxOuterImageContext,
   type OuterImageControlRun,
   type OuterKittyAnimationControl,
@@ -3660,8 +3661,57 @@ async function runProbeBatchInRun(
   if (runMux && options.colourControl) {
     applyColourSiblingSeparation(batch, { mux: runMux, runId: options.captureRunId, ...options.colourControl })
   }
+  applyWholeSetPromptRule(batch)
   applyUnreachedSteps(batch)
   return batch
+}
+
+/**
+ * Whole-set rule (#34529 Piece 51 Step 2): `extensions.semantic-prompts` and `extensions.osc-633-vscode` graded
+ * through Screen's outer Kitty log may stay No (`unsupported`) ONLY when A, C, and D are each No (`unsupported`)
+ * in the same run. Anything missing or non-No demotes the whole-set row back to open.
+ */
+export function applyWholeSetPromptRule(
+  batch: Pick<ProbeBatch, "results" | "observations" | "assertions" | "notTested">,
+): void {
+  for (const [wholeSetId, members] of Object.entries(SCREEN_KITTY_LOG_WHOLE_SET_MEMBERS)) {
+    const index = batch.results.findIndex((result) => result.featureId === wholeSetId)
+    const row = batch.results[index]
+    if (
+      row === undefined ||
+      row.status !== "unsupported" ||
+      row.attempt.scope === "none" ||
+      row.criterionBranch !== "screen-kitty-log"
+    ) {
+      continue
+    }
+    const missing = members.filter((memberId) => {
+      const member = batch.results.find((result) => result.featureId === memberId)
+      return member?.status !== "unsupported"
+    })
+    if (missing.length === 0) continue
+    const reason = `Open: whole-set row ${wholeSetId} requires ${members.join(", ")} to each be unsupported in the same run; not unsupported: ${missing.join(", ")}`
+    batch.observations = batch.observations.filter((entry) => entry.featureId !== wholeSetId)
+    batch.assertions = batch.assertions.filter((entry) => entry.featureId !== wholeSetId)
+    const rawReplyRef = row.rawReplyRef ?? wholeSetId
+    const coverage: NotTestedCoverage = {
+      featureId: wholeSetId,
+      reason: "no-semantic-observable",
+      noObservable: reason,
+      rawReplyRef,
+    }
+    const existingNotTested = batch.notTested.findIndex((entry) => entry.featureId === wholeSetId)
+    if (existingNotTested < 0) batch.notTested.push(coverage)
+    else batch.notTested[existingNotTested] = coverage
+    batch.results[index] = recordExecutedProbe({
+      featureId: wholeSetId,
+      attempt: row.attempt,
+      coverage,
+      assertions: [],
+      tests: [{ id: "criterion", status: "probe-todo", reason, assertionRefs: [] }],
+      rawReplyRef,
+    })
+  }
 }
 
 /**
