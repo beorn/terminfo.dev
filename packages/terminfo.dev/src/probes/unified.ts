@@ -2799,133 +2799,141 @@ async function runProbeBatchInRun(
           if (widthChangeRecord) widthChangeRecord.decidedByAnswersOnly = false
           if (geometryCheck) geometryCheck.diagnostic = answerOnlyWidthDriftDiagnostic
         } else {
-        const rawReplyRef =
-          result.observation.assertionType === "process_environment" && result.response !== undefined
-            ? `${probe.id}.callbackResponse`
-            : events.some((event) => event.kind === "write") ||
-                queries.length ||
-                captureAttempted ||
-                clipboardEvents.length
-              ? probe.id
-              : appSemanticRead
-                ? result.response !== undefined
-                  ? `${probe.id}.callbackResponse`
-                  : probe.id
-                : undefined
-        const post = geometryCheck?.post
-        const resized =
-          preGeometry?.status === "measured" &&
-          (post?.status !== "measured" || post.rows !== preGeometry.rows || post.cols !== preGeometry.cols)
-        const answerOnlyResizeAllowed =
-          resized && isAnswerOnlyColourProbe && !captureAttempted && post?.status === "measured"
-        if (answerOnlyResizeAllowed && geometryCheck && preGeometry?.status === "measured") {
-          const startSize =
-            options.geometryCorroboration?.status === "agree"
-              ? { rows: options.geometryCorroboration.rows, cols: options.geometryCorroboration.cols }
-              : options.ownedTerminal?.geometryAtGrant?.status === "measured"
-                ? { rows: options.ownedTerminal.geometryAtGrant.rows, cols: options.ownedTerminal.geometryAtGrant.cols }
-                : { rows: preGeometry.rows, cols: preGeometry.cols }
-          widthChangeRecord = {
-            atStart: startSize,
-            beforeRow: { rows: preGeometry.rows, cols: preGeometry.cols },
-            afterRow: { rows: post.rows, cols: post.cols },
-            decidedByAnswersOnly: true,
+          const rawReplyRef =
+            result.observation.assertionType === "process_environment" && result.response !== undefined
+              ? `${probe.id}.callbackResponse`
+              : events.some((event) => event.kind === "write") ||
+                  queries.length ||
+                  captureAttempted ||
+                  clipboardEvents.length
+                ? probe.id
+                : appSemanticRead
+                  ? result.response !== undefined
+                    ? `${probe.id}.callbackResponse`
+                    : probe.id
+                  : undefined
+          const post = geometryCheck?.post
+          const resized =
+            preGeometry?.status === "measured" &&
+            (post?.status !== "measured" || post.rows !== preGeometry.rows || post.cols !== preGeometry.cols)
+          const answerOnlyResizeAllowed =
+            resized && isAnswerOnlyColourProbe && !captureAttempted && post?.status === "measured"
+          if (answerOnlyResizeAllowed && geometryCheck && preGeometry?.status === "measured") {
+            const startSize =
+              options.geometryCorroboration?.status === "agree"
+                ? { rows: options.geometryCorroboration.rows, cols: options.geometryCorroboration.cols }
+                : options.ownedTerminal?.geometryAtGrant?.status === "measured"
+                  ? {
+                      rows: options.ownedTerminal.geometryAtGrant.rows,
+                      cols: options.ownedTerminal.geometryAtGrant.cols,
+                    }
+                  : { rows: preGeometry.rows, cols: preGeometry.cols }
+            widthChangeRecord = {
+              atStart: startSize,
+              beforeRow: { rows: preGeometry.rows, cols: preGeometry.cols },
+              afterRow: { rows: post.rows, cols: post.cols },
+              decidedByAnswersOnly: true,
+            }
+            geometryCheck.widthChange = widthChangeRecord
+          } else if (widthChangeRecord && post?.status === "measured") {
+            widthChangeRecord.afterRow = { rows: post.rows, cols: post.cols }
           }
-          geometryCheck.widthChange = widthChangeRecord
-        } else if (widthChangeRecord && post?.status === "measured") {
-          widthChangeRecord.afterRow = { rows: post.rows, cols: post.cols }
-        }
-        const resizedFailure = resized && !answerOnlyResizeAllowed
-        if (resizedFailure) {
-          batch.rawReplies[`${probe.id}.callbackObservation`] = JSON.stringify(result.observation)
-          callbackTests = [
-            {
-              id: "geometry",
-              status: "probe-invalid",
-              reason: `Measured geometry changed or became unavailable after ${probe.id}`,
-            },
-          ]
-          criterionBranch = "resized-capture"
-        }
-        // The capture trace is where a text read records whose buffer it returned; the observation
-        // carries that host so no consumer parses it out of a caption (30055 AC4).
-        const host = captures.map((capture) => capturedConsoleHost(capture.trace)).find((value) => value !== undefined)
-        // The colour branch grades only when EVERY attempt reaching the comparison fires it (@cto
-        // 91917ee1): a terminal that supports a reset but paints late would otherwise grade from one
-        // stale frame. The attempts are visible here, in the capture list, not inside the reader.
-        const colourAttempts =
-          criterionBranch === "colour-only-mismatch"
-            ? colourOnlyAttempts(
-                probe.id,
-                captures.map(({ frame }) => frame),
-              )
-            : criterionBranch === "underline-band"
-              ? underlineBandAttempts(
+          const resizedFailure = resized && !answerOnlyResizeAllowed
+          if (resizedFailure) {
+            batch.rawReplies[`${probe.id}.callbackObservation`] = JSON.stringify(result.observation)
+            callbackTests = [
+              {
+                id: "geometry",
+                status: "probe-invalid",
+                reason: `Measured geometry changed or became unavailable after ${probe.id}`,
+              },
+            ]
+            criterionBranch = "resized-capture"
+          }
+          // The capture trace is where a text read records whose buffer it returned; the observation
+          // carries that host so no consumer parses it out of a caption (30055 AC4).
+          const host = captures
+            .map((capture) => capturedConsoleHost(capture.trace))
+            .find((value) => value !== undefined)
+          // The colour branch grades only when EVERY attempt reaching the comparison fires it (@cto
+          // 91917ee1): a terminal that supports a reset but paints late would otherwise grade from one
+          // stale frame. The attempts are visible here, in the capture list, not inside the reader.
+          const colourAttempts =
+            criterionBranch === "colour-only-mismatch"
+              ? colourOnlyAttempts(
                   probe.id,
                   captures.map(({ frame }) => frame),
                 )
-              : undefined
-        const colourNote = colourAttempts && "note" in colourAttempts ? colourAttempts.note : undefined
-        const colourDisagreement =
-          colourAttempts && "disagreement" in colourAttempts ? colourAttempts.disagreement : undefined
-        if (colourDisagreement !== undefined) {
-          // @cto 2026-11-14 (96a8d82c): the writer grades from the explicit tests, so withdrawing the colour
-          // result from the observation alone left the criterion's unsupported grade standing on evidence this
-          // row had just refused - a terminal negative on refused evidence. Supply the established
-          // ATTEMPTED-inconclusive result instead, which in this writer is a probe-invalid criterion with the
-          // named cause (helpers.ts: the inconclusive-observation branch folds to probe-invalid before explicit
-          // tests override it; probe-todo would claim the row was never attempted). Captures, the attempt
-          // policy and the writer's own precedence are untouched; nothing here retries or re-captures.
-          callbackTests = callbackTests?.some((test) => test.id === "criterion")
-            ? callbackTests.map((test) =>
-                test.id === "criterion"
-                  ? { ...test, status: "probe-invalid" as const, reason: colourDisagreement }
-                  : test,
-              )
-            : [
-                ...(callbackTests ?? []),
-                { id: "criterion", status: "probe-invalid" as const, reason: colourDisagreement },
-              ]
-        }
-        batch.observations.push({
-          featureId: probe.id,
-          ...result.observation,
-          // The recorder's callback sees proxy frames; persistence owns the original captured values.
-          ...(result.observation.frames && { frames: captures.map(({ frame }) => frame) }),
-          ...(host === undefined ? {} : { host }),
-          ...(result.note && !result.observation.note ? { note: result.note } : {}),
-          ...(colourNote === undefined
-            ? {}
-            : { note: [result.observation.note, colourNote].filter(Boolean).join("; ") }),
-          ...(colourDisagreement === undefined
-            ? {}
-            : {
-                outcome: "inconclusive" as const,
-                reason: "insufficient-evidence" as const,
-                note: colourDisagreement,
-              }),
-          ...(resizedFailure
-            ? {
-                outcome: "inconclusive" as const,
-                reason: "insufficient-evidence" as const,
-                note: `${(result.observation.note ?? result.note) ? `${result.observation.note ?? result.note}; ` : ""}Measured geometry changed or became unavailable after ${probe.id} (resized)`,
-              }
-            : {}),
-          ...(rawReplyRef ? { rawReplyRef } : {}),
-        })
-        for (const { witness, decidingCalls, ...assertion } of result.assertions ?? []) {
-          batch.assertions.push(
-            storedAssertion(
-              probe.id,
-              // A resized row is re-labelled resized-capture, so neither a branch's witness (#33054) nor the calls that
-              // decided it (#48558) stand for it any longer.
-              resizedFailure
-                ? { ...assertion, note: `${assertion.note ? `${assertion.note}; ` : ""}Geometry resized during probe` }
-                : { ...assertion, ...(witness && { witness }), ...(decidingCalls && { decidingCalls }) },
-              rawReplyRef,
-            ),
-          )
-        }
+              : criterionBranch === "underline-band"
+                ? underlineBandAttempts(
+                    probe.id,
+                    captures.map(({ frame }) => frame),
+                  )
+                : undefined
+          const colourNote = colourAttempts && "note" in colourAttempts ? colourAttempts.note : undefined
+          const colourDisagreement =
+            colourAttempts && "disagreement" in colourAttempts ? colourAttempts.disagreement : undefined
+          if (colourDisagreement !== undefined) {
+            // @cto 2026-11-14 (96a8d82c): the writer grades from the explicit tests, so withdrawing the colour
+            // result from the observation alone left the criterion's unsupported grade standing on evidence this
+            // row had just refused - a terminal negative on refused evidence. Supply the established
+            // ATTEMPTED-inconclusive result instead, which in this writer is a probe-invalid criterion with the
+            // named cause (helpers.ts: the inconclusive-observation branch folds to probe-invalid before explicit
+            // tests override it; probe-todo would claim the row was never attempted). Captures, the attempt
+            // policy and the writer's own precedence are untouched; nothing here retries or re-captures.
+            callbackTests = callbackTests?.some((test) => test.id === "criterion")
+              ? callbackTests.map((test) =>
+                  test.id === "criterion"
+                    ? { ...test, status: "probe-invalid" as const, reason: colourDisagreement }
+                    : test,
+                )
+              : [
+                  ...(callbackTests ?? []),
+                  { id: "criterion", status: "probe-invalid" as const, reason: colourDisagreement },
+                ]
+          }
+          batch.observations.push({
+            featureId: probe.id,
+            ...result.observation,
+            // The recorder's callback sees proxy frames; persistence owns the original captured values.
+            ...(result.observation.frames && { frames: captures.map(({ frame }) => frame) }),
+            ...(host === undefined ? {} : { host }),
+            ...(result.note && !result.observation.note ? { note: result.note } : {}),
+            ...(colourNote === undefined
+              ? {}
+              : { note: [result.observation.note, colourNote].filter(Boolean).join("; ") }),
+            ...(colourDisagreement === undefined
+              ? {}
+              : {
+                  outcome: "inconclusive" as const,
+                  reason: "insufficient-evidence" as const,
+                  note: colourDisagreement,
+                }),
+            ...(resizedFailure
+              ? {
+                  outcome: "inconclusive" as const,
+                  reason: "insufficient-evidence" as const,
+                  note: `${(result.observation.note ?? result.note) ? `${result.observation.note ?? result.note}; ` : ""}Measured geometry changed or became unavailable after ${probe.id} (resized)`,
+                }
+              : {}),
+            ...(rawReplyRef ? { rawReplyRef } : {}),
+          })
+          for (const { witness, decidingCalls, ...assertion } of result.assertions ?? []) {
+            batch.assertions.push(
+              storedAssertion(
+                probe.id,
+                // A resized row is re-labelled resized-capture, so neither a branch's witness (#33054) nor the calls that
+                // decided it (#48558) stand for it any longer.
+                resizedFailure
+                  ? {
+                      ...assertion,
+                      note: `${assertion.note ? `${assertion.note}; ` : ""}Geometry resized during probe`,
+                    }
+                  : { ...assertion, ...(witness && { witness }), ...(decidingCalls && { decidingCalls }) },
+                rawReplyRef,
+              ),
+            )
+          }
         }
       } else if (
         result.tests?.length &&
@@ -2973,64 +2981,64 @@ async function runProbeBatchInRun(
         if (widthChangeRecord) widthChangeRecord.decidedByAnswersOnly = false
         if (geometryCheck) geometryCheck.diagnostic = answerOnlyWidthDriftDiagnostic
       } else {
-      // #37678 (@cto 564eb98e condition 3): default-config iTerm2 3.7+ gates OSC 1337 inline images behind
-      // a modal confirmation sheet ("Allow Terminal-Initiated Display?") that dims the window over the grid
-      // (evidence: codimac run 5ed559c9 diag/last.png). Name the prompt as the cause beside the pixel symptom.
-      const message =
-        probe.id === "extensions.iterm2-images" &&
-        options.subject?.id === "iterm2" &&
-        /projected frame modal background \(\d+,\d+,\d+\) differs from calibrated background anchor \(\d+,\d+,\d+\)/.test(
-          rawMessage,
-        )
-          ? `Default-config ${options.subject.version ? `iTerm2 ${options.subject.version}` : "iTerm2"} asks "Allow Terminal-Initiated Display?" before an inline image, dimming the window over the grid (evidence: run 5ed559c9 diag/last.png; ${rawMessage})`
-          : rawMessage
-      // FrameUnavailable joins UndeclaredTerminalGeometry: the probe could not run at all, so the
-      // error is named in its own result and nothing about pixels is claimed (27875).
-      // A read that cannot prove where its crop goes claims nothing about pixels: it is named as a
-      // diagnostic (which frames could not be related), never graded as a terminal failure (34163).
-      // SentinelFrameMoved joins them (@cto, 33981): one frame moving after the read chose its cells
-      // ends THAT read as ungraded, not the run — the terminal is not shown to be wrong by it.
-      // #44175 A: a press the collector refused is no reading either, with or without a capture before it.
-      const errorAssertionType =
-        name === "UndeclaredTerminalGeometry" ||
-        name === "FrameUnavailable" ||
-        name === "CaptureHoldUnresolved" ||
-        name === "SentinelFrameMoved" ||
-        rawMessage.includes(POSITION_UNANSWERED) ||
-        rawMessage.includes(POINTER_NOT_QUALIFIED)
-          ? undefined
-          : captureAttempted
-            ? attemptCaptureKind === "text-cells"
-              ? "buffer_state"
-              : "screenshot"
-            : undefined
-      if (errorAssertionType) {
-        batch.observations.push({
-          featureId: probe.id,
-          outcome: "error",
-          reason: "collector-error",
-          assertionType: errorAssertionType,
-          note: message,
-          ...(queries.length || captureAttempted || clipboardEvents.length ? { rawReplyRef: probe.id } : {}),
-        })
-      } else {
-        batch.ungradedDiagnostics[probe.id] = {
-          kind: "collector-error",
-          name,
-          message,
-          // 33982: a moved frame refuses before this probe writes any frame record, so the count it
-          // measured is attached here or it is lost. Absent for every other refusal.
-          ...(error instanceof SentinelFrameMoved
-            ? {
-                evidence: {
-                  changedOutside: error.changedOutside,
-                  ...(error.changedOutsideGrid !== undefined ? { changedOutsideGrid: error.changedOutsideGrid } : {}),
-                  ...(error.rowShift !== undefined ? { rowShift: error.rowShift } : {}),
-                },
-              }
-            : {}),
+        // #37678 (@cto 564eb98e condition 3): default-config iTerm2 3.7+ gates OSC 1337 inline images behind
+        // a modal confirmation sheet ("Allow Terminal-Initiated Display?") that dims the window over the grid
+        // (evidence: codimac run 5ed559c9 diag/last.png). Name the prompt as the cause beside the pixel symptom.
+        const message =
+          probe.id === "extensions.iterm2-images" &&
+          options.subject?.id === "iterm2" &&
+          /projected frame modal background \(\d+,\d+,\d+\) differs from calibrated background anchor \(\d+,\d+,\d+\)/.test(
+            rawMessage,
+          )
+            ? `Default-config ${options.subject.version ? `iTerm2 ${options.subject.version}` : "iTerm2"} asks "Allow Terminal-Initiated Display?" before an inline image, dimming the window over the grid (evidence: run 5ed559c9 diag/last.png; ${rawMessage})`
+            : rawMessage
+        // FrameUnavailable joins UndeclaredTerminalGeometry: the probe could not run at all, so the
+        // error is named in its own result and nothing about pixels is claimed (27875).
+        // A read that cannot prove where its crop goes claims nothing about pixels: it is named as a
+        // diagnostic (which frames could not be related), never graded as a terminal failure (34163).
+        // SentinelFrameMoved joins them (@cto, 33981): one frame moving after the read chose its cells
+        // ends THAT read as ungraded, not the run — the terminal is not shown to be wrong by it.
+        // #44175 A: a press the collector refused is no reading either, with or without a capture before it.
+        const errorAssertionType =
+          name === "UndeclaredTerminalGeometry" ||
+          name === "FrameUnavailable" ||
+          name === "CaptureHoldUnresolved" ||
+          name === "SentinelFrameMoved" ||
+          rawMessage.includes(POSITION_UNANSWERED) ||
+          rawMessage.includes(POINTER_NOT_QUALIFIED)
+            ? undefined
+            : captureAttempted
+              ? attemptCaptureKind === "text-cells"
+                ? "buffer_state"
+                : "screenshot"
+              : undefined
+        if (errorAssertionType) {
+          batch.observations.push({
+            featureId: probe.id,
+            outcome: "error",
+            reason: "collector-error",
+            assertionType: errorAssertionType,
+            note: message,
+            ...(queries.length || captureAttempted || clipboardEvents.length ? { rawReplyRef: probe.id } : {}),
+          })
+        } else {
+          batch.ungradedDiagnostics[probe.id] = {
+            kind: "collector-error",
+            name,
+            message,
+            // 33982: a moved frame refuses before this probe writes any frame record, so the count it
+            // measured is attached here or it is lost. Absent for every other refusal.
+            ...(error instanceof SentinelFrameMoved
+              ? {
+                  evidence: {
+                    changedOutside: error.changedOutside,
+                    ...(error.changedOutsideGrid !== undefined ? { changedOutsideGrid: error.changedOutsideGrid } : {}),
+                    ...(error.rowShift !== undefined ? { rowShift: error.rowShift } : {}),
+                  },
+                }
+              : {}),
+          }
         }
-      }
       }
     } finally {
       if (widthChangeRecord && geometryCheck?.post?.status === "measured" && widthChangeRecord.afterRow === undefined) {
