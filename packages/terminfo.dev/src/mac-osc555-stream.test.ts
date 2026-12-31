@@ -126,6 +126,10 @@ interface SyntheticStreamOptions {
   lateEffectAfter1sRound2?: boolean
   /** Inject a decode-failed or unknown frame during round 2's OSC 555 window. */
   injectFrameStatusInRound2?: MacStreamFrameStatus
+  /** Make the last complete frame in `"still"` differ from the previous one (unsettled still phase). */
+  unsettledStill?: boolean
+  /** Point retained.still at a nonexistent file to verify path-free error message + code. */
+  missingRetainedStill?: boolean
   /** Simulate stream stopping mid-run with error code or refusal. */
   streamStopped?: { errorCode?: number | null; refusal: string; promptDetected?: boolean; permission?: boolean }
 }
@@ -225,9 +229,18 @@ function makeSyntheticStreamHelper(
         const span = Math.max(0, nextT - cur.tMs)
 
         if (cur.phase === "still") {
+          const stillStartIdx = frames.length
           for (let dt = 10; dt < span; dt += 16) {
             pushFrame(cur.tMs + dt, "complete", STILL_SHA)
-            if (!retained.still) saveCandidate("still", STILL_PNG, STILL_SHA, frames.length - 1, cur.tMs + dt)
+            saveCandidate("still", STILL_PNG, STILL_SHA, frames.length - 1, cur.tMs + dt)
+          }
+          if (opts.unsettledStill && frames.length > stillStartIdx) {
+            const last = frames[frames.length - 1]!
+            frames[frames.length - 1] = { ...last, sha256: FLASH_SHA }
+            saveCandidate("still", FLASH_PNG, FLASH_SHA, frames.length - 1, last.tMs)
+          }
+          if (opts.missingRetainedStill && retained.still) {
+            retained.still = { ...retained.still, path: join(outDir, "missing-still.png") }
           }
         } else if (cur.phase === "own-flash") {
           ownFlashCounter += 1
@@ -323,6 +336,8 @@ async function runMacOsc555Batch(options: {
   env?: Record<string, string | undefined>
   capture?: ProbeCapture
   extraLateMs?: number
+  removeTempDir?: (dir: string) => void
+  onHelperOutDir?: (outDir: string) => void
 }) {
   const dir = mkdtempSync(join(tmpdir(), "terminfo-mac-osc555-"))
   const captureDirectory = join(dir, "artifacts")
@@ -330,6 +345,7 @@ async function runMacOsc555Batch(options: {
   const retainedPaths: string[] = []
   const clock = { now: 100_000 }
   const written = stubOwnedMacTty({ ...(options.dropCprAfter && { dropCprAfter: options.dropCprAfter }) })
+  const baseHelper = makeSyntheticStreamHelper(clock, options.streamOpts)
   const driver = createDarwinOsc555StreamDriver({
     helperPath: "/fixture/darwin-input-helper",
     appPid: 4242,
@@ -342,7 +358,12 @@ async function runMacOsc555Batch(options: {
       clock.now += ms
     },
     targetWindowMs: 1000 + (options.extraLateMs ?? 0),
-    runHelper: makeSyntheticStreamHelper(clock, options.streamOpts),
+    ...(options.removeTempDir && { removeTempDir: options.removeTempDir }),
+    runHelper: (helperPath, args, timeoutMs, onReady) => {
+      const idx = args.indexOf("--out-dir")
+      if (idx >= 0) options.onHelperOutDir?.(args[idx + 1]!)
+      return baseHelper(helperPath, args, timeoutMs, onReady)
+    },
   })
   const subject: Pick<ProbeSubject, "kind" | "id" | "version" | "os"> = {
     kind: "term",
@@ -473,14 +494,23 @@ describe("macOS fast SCStream for extensions.osc555-flash (#34529 Piece 64 Commi
     expect(observed.ownFlashRef).toBe(shaRef(FLASH_PNG))
     expect(observed.effectRef).toBe(shaRef(EFFECT_PNG))
     expect(observed.rounds).toHaveLength(3)
+    expect(observed.frames).toBeUndefined()
+    const cbResp = JSON.parse(batch.rawReplies["extensions.osc555-flash.callbackResponse"]!)
+    expect(cbResp.frames.length).toBeGreaterThan(0)
 
     await verifyThroughParseRun(batch, "supported")
   })
 
-  test("finished NO: 1 s unchanged with <=40 ms gaps (incl. explicit SCStream .idle frames), own 50 ms flash before+after all 3 rounds, stores 2 PNGs only, passes parseObservation & parseRun", async () => {
+  test("finished NO: 1 s unchanged with <=40 ms gaps (incl. explicit SCStream .idle frames), own 50 ms flash before+after all 3 rounds, stores 2 PNGs only, every capturedAt stands in frames, temp dir in os.tmpdir(), passes parseObservation & parseRun", async () => {
+    let helperOutDir = ""
     const { batch, storedPngs, leftoverTmp } = await runMacOsc555Batch({
       streamOpts: { osc555Flashes: [false, false, false], useIdleInRound1: true },
+      onHelperOutDir: (outDir) => {
+        helperOutDir = outDir
+      },
     })
+    expect(helperOutDir.startsWith(tmpdir())).toBe(true)
+    expect(helperOutDir).not.toContain("/artifacts/")
     expect(leftoverTmp).toEqual([])
     expect(batch.ungradedDiagnostics).toEqual({})
 
@@ -495,6 +525,7 @@ describe("macOS fast SCStream for extensions.osc555-flash (#34529 Piece 64 Commi
     expect(observed.stillRef).toBe(shaRef(STILL_PNG))
     expect(observed.ownFlashRef).toBe(shaRef(FLASH_PNG))
     expect(observed.effectRef).toBeUndefined()
+    expect(observed.frames).toBeUndefined()
     expect(observed.maxGapMs).toBeLessThanOrEqual(MAC_OSC555_MAX_GAP_MS)
     expect(
       observed.rounds.every(
@@ -502,7 +533,60 @@ describe("macOS fast SCStream for extensions.osc555-flash (#34529 Piece 64 Commi
       ),
     ).toBe(true)
 
+    // Repair 3 test: every capturedAt in a finished No stands in frames (real time of round 3's last still frame,
+    // never an invented ownFlash + 1).
+    const cbResp = JSON.parse(batch.rawReplies["extensions.osc555-flash.callbackResponse"]!)
+    expect(cbResp.frames.length).toBeGreaterThan(0)
+    const frameEpochs = new Set(
+      (cbResp.frames as Array<{ tMs: number }>).map((f) => Math.round(cbResp.startedAtEpochMs + f.tMs)),
+    )
+    const obs = batch.observations.find((e) => e.featureId === "extensions.osc555-flash")!
+    expect(obs.frames).toHaveLength(3)
+    for (const frame of obs.frames!) {
+      expect(frameEpochs.has(frame.capturedAt)).toBe(true)
+    }
+    expect(obs.frames![0]!.capturedAt).toBeLessThan(obs.frames![1]!.capturedAt)
+    expect(obs.frames![1]!.capturedAt).toBeLessThan(obs.frames![2]!.capturedAt)
+    // Round 3's second is several seconds after round 1's own flash, never ownFlash + 1.
+    expect(obs.frames![2]!.capturedAt - obs.frames![1]!.capturedAt).toBeGreaterThan(1000)
+
     await verifyThroughParseRun(batch, "unsupported")
+  })
+
+  test("OPEN when still phase does not settle, temp dir cleanup fails, or retained PNG cannot be read (path-free error + code)", async () => {
+    const unsettled = await runMacOsc555Batch({ streamOpts: { unsettledStill: true } })
+    expect(unsettled.batch.results.find((e) => e.featureId === "extensions.osc555-flash")?.status).toBe("probe-todo")
+    expect(unsettled.batch.results.find((e) => e.featureId === "extensions.osc555-flash")?.reason).toMatch(
+      /last two complete still pictures did not match/,
+    )
+
+    let failedTempDir = ""
+    const cleanupFailed = await runMacOsc555Batch({
+      onHelperOutDir: (outDir) => {
+        failedTempDir = outDir
+      },
+      removeTempDir: (dir) => {
+        rmSync(dir, { recursive: true, force: true })
+        throw Object.assign(new Error(`EACCES: permission denied, rmdir '${dir}'`), { code: "EACCES" })
+      },
+    })
+    const cleanupRow = cleanupFailed.batch.results.find((e) => e.featureId === "extensions.osc555-flash")!
+    expect(cleanupRow.status).toBe("probe-todo")
+    expect(cleanupRow.reason).toContain("code EACCES")
+    expect(cleanupRow.reason).not.toContain(failedTempDir)
+    expect(cleanupFailed.storedPngs).toEqual([])
+
+    let missingDir = ""
+    const unreadable = await runMacOsc555Batch({
+      streamOpts: { missingRetainedStill: true },
+      onHelperOutDir: (outDir) => {
+        missingDir = outDir
+      },
+    })
+    const unreadableRow = unreadable.batch.results.find((e) => e.featureId === "extensions.osc555-flash")!
+    expect(unreadableRow.status).toBe("probe-todo")
+    expect(unreadableRow.reason).toContain("code ENOENT")
+    expect(unreadableRow.reason).not.toContain(missingDir)
   })
 
   test("OPEN on a 41 ms gap between pictures inside the 1 s OSC 555 window", async () => {

@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process"
 import { createHash, randomBytes } from "node:crypto"
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
   MAC_SMOOTH_SCROLL_MARKER_RGB,
@@ -1603,6 +1604,14 @@ export type DarwinCaptureStreamRunner = (
   onReady: (ready: DarwinCaptureProbeReadyEvent) => void,
 ) => DarwinCaptureStreamHandle
 
+function errorCodeOf(error: unknown): string {
+  if (error && typeof error === "object" && "code" in error) {
+    const code = (error as { code?: unknown }).code
+    if (typeof code === "string" || typeof code === "number") return String(code)
+  }
+  return "unknown"
+}
+
 /** Parse the final JSON line from `darwin-input-helper capture-stream` (#34529 Piece 64). */
 export function parseDarwinCaptureStreamOutput(stdout: string): DarwinCaptureStreamHelperOutput {
   const lines = stdout
@@ -1611,7 +1620,12 @@ export function parseDarwinCaptureStreamOutput(stdout: string): DarwinCaptureStr
     .filter((line) => line.length > 0 && !parseReadyLine(line))
   const last = lines[lines.length - 1]
   if (!last) throw new Error("capture-stream produced no JSON summary line")
-  const raw: unknown = JSON.parse(last)
+  let raw: unknown
+  try {
+    raw = JSON.parse(last)
+  } catch {
+    throw new Error("capture-stream JSON summary is invalid JSON")
+  }
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     throw new Error("capture-stream JSON summary is not an object")
   }
@@ -1810,13 +1824,14 @@ export interface DarwinOsc555StreamDriverOptions {
   readonly unknownWindowMs?: number
   readonly settleMs?: number
   readonly stillSettleMs?: number
+  readonly removeTempDir?: (dir: string) => void
 }
 
 /**
  * Create the hosted-macOS ScreenCaptureKit fast-picture driver for `extensions.osc555-flash` (#34529 Piece 64 Commit 1).
  *
  * Writes ONLY the retained proof PNGs (still, own flash, and for Yes the deciding OSC 555 flash) into
- * `captureDirectory` through `retain()`, and cleans up its private temp staging directory in `finally`.
+ * `captureDirectory` through `retain()`, and cleans up its private temp staging directory under `os.tmpdir()`.
  */
 export function createDarwinOsc555StreamDriver(
   options: DarwinOsc555StreamDriverOptions,
@@ -1827,6 +1842,7 @@ export function createDarwinOsc555StreamDriver(
   const readyTimeoutMs = options.readyTimeoutMs ?? DARWIN_CAPTURE_PROBE_READY_TIMEOUT_MS
   const closeTimeoutMs = options.closeTimeoutMs ?? DARWIN_CAPTURE_PROBE_CLOSE_TIMEOUT_MS
   const runHelper = options.runHelper ?? defaultRunCaptureStreamHelper
+  const removeTempDir = options.removeTempDir ?? ((dir: string) => rmSync(dir, { recursive: true, force: true }))
   const pendingPngs = new Map<string, Buffer>()
   const committedRefs = new Set<string>()
 
@@ -1858,8 +1874,37 @@ export function createDarwinOsc555StreamDriver(
           effectPicture: null,
         }
       }
-      mkdirSync(options.captureDirectory, { recursive: true, mode: 0o700 })
-      const tempDir = mkdtempSync(join(options.captureDirectory, ".scstream-tmp-"))
+      let tempDir: string
+      try {
+        tempDir = mkdtempSync(join(tmpdir(), "terminfo-scstream-"))
+      } catch (error) {
+        return {
+          permission: false,
+          promptDetected: null,
+          streamStopped: false,
+          errorCode: null,
+          refusal: `failed to create capture-stream temp dir (code ${errorCodeOf(error)})`,
+          stillSha256: null,
+          stillStartMs: 0,
+          stillEndMs: 0,
+          frames: [],
+          rounds: [],
+          stillPicture: null,
+          ownFlashPicture: null,
+          effectPicture: null,
+        }
+      }
+      let cleanedUp = false
+      const cleanupTempDir = (): string | null => {
+        if (cleanedUp) return null
+        cleanedUp = true
+        try {
+          removeTempDir(tempDir)
+          return null
+        } catch (error) {
+          return `failed to remove capture-stream temp dir (code ${errorCodeOf(error)})`
+        }
+      }
       try {
         let resolveReady!: (event: DarwinCaptureProbeReadyEvent) => void
         let readyResolved = false
@@ -1896,6 +1941,7 @@ export function createDarwinOsc555StreamDriver(
 
         if (readyOutcome.kind === "timeout") {
           const closed = await cancelAndConfirmClose(handle, closeTimeoutMs)
+          cleanupTempDir()
           return {
             permission: false,
             promptDetected: null,
@@ -1941,6 +1987,7 @@ export function createDarwinOsc555StreamDriver(
         try {
           parsed = parseDarwinCaptureStreamOutput(helperResult.stdout)
         } catch (error) {
+          cleanupTempDir()
           return {
             permission: false,
             promptDetected: null,
@@ -1969,7 +2016,7 @@ export function createDarwinOsc555StreamDriver(
           } catch (error) {
             return {
               pic: null,
-              error: `could not read retained ${slot} PNG: ${error instanceof Error ? error.message : String(error)}`,
+              error: `could not read retained ${slot} PNG (code ${errorCodeOf(error)})`,
             }
           }
           if (bytes.length === 0) {
@@ -1978,7 +2025,7 @@ export function createDarwinOsc555StreamDriver(
           const hex = createHash("sha256").update(bytes).digest("hex")
           const ref = `sha256:${hex}`
           pendingPngs.set(ref, bytes)
-          const capturedAt = Math.max(0, Math.round(startedAtEpochMs + entry.tMs))
+          const capturedAt = Math.round(startedAtEpochMs + entry.tMs)
           return {
             pic: {
               ref,
@@ -1993,10 +2040,12 @@ export function createDarwinOsc555StreamDriver(
         const ownFlashLoaded = loadRetained("own-flash")
         const effectLoaded = loadRetained("osc555")
         const loadError = stillLoaded.error ?? ownFlashLoaded.error ?? effectLoaded.error ?? null
+        const cleanupError = cleanupTempDir()
 
         const refusal =
           parsed.refusal ??
           loadError ??
+          cleanupError ??
           (helperResult.status !== 0
             ? `capture-stream exited with status ${String(helperResult.status)}`
             : !readyResolved
@@ -2009,6 +2058,7 @@ export function createDarwinOsc555StreamDriver(
           streamStopped: parsed.streamStopped || helperResult.status !== 0 || !readyResolved,
           errorCode: parsed.errorCode,
           refusal,
+          startedAtEpochMs,
           stillSha256: parsed.stillSha256,
           stillStartMs: timing.stillStartMs,
           stillEndMs: timing.stillEndMs,
@@ -2019,10 +2069,11 @@ export function createDarwinOsc555StreamDriver(
           effectPicture: effectLoaded.pic,
         }
       } finally {
-        rmSync(tempDir, { recursive: true, force: true })
+        cleanupTempDir()
       }
     },
     commitFrames: (frames) => {
+      mkdirSync(options.captureDirectory, { recursive: true, mode: 0o700 })
       for (const frame of frames) {
         if (committedRefs.has(frame.ref)) continue
         const bytes = pendingPngs.get(frame.ref)
@@ -2045,6 +2096,7 @@ export interface DarwinSmoothScrollStreamDriverOptions {
   readonly windowId: number
   readonly captureDirectory: string
   readonly onRetained: Parameters<typeof retain>[3]
+  readonly readGrid: () => Promise<{ readonly rows: number; readonly cols: number } | null>
   readonly fps?: number
   readonly maxDurationMs?: number
   readonly readyTimeoutMs?: number
@@ -2055,13 +2107,14 @@ export interface DarwinSmoothScrollStreamDriverOptions {
   readonly runHelper?: DarwinCaptureStreamRunner
   readonly settleMs?: number
   readonly trialWindowMs?: number
+  readonly removeTempDir?: (dir: string) => void
 }
 
 /**
  * Create the hosted-macOS ScreenCaptureKit fast-picture driver for `modes.decsclm` (#34529 Piece 64 Commit 2).
  *
  * Uses the same `capture-stream` subcommand with `--marker-rgb` to measure vertical pixel motion per frame,
- * retains ONLY the committed proof PNGs through `retain()`, and cleans up its temp staging dir in `finally`.
+ * retains ONLY the committed proof PNGs through `retain()`, and cleans up its temp staging dir under `os.tmpdir()`.
  */
 export function createDarwinSmoothScrollStreamDriver(
   options: DarwinSmoothScrollStreamDriverOptions,
@@ -2072,10 +2125,12 @@ export function createDarwinSmoothScrollStreamDriver(
   const readyTimeoutMs = options.readyTimeoutMs ?? DARWIN_CAPTURE_PROBE_READY_TIMEOUT_MS
   const closeTimeoutMs = options.closeTimeoutMs ?? DARWIN_CAPTURE_PROBE_CLOSE_TIMEOUT_MS
   const runHelper = options.runHelper ?? defaultRunCaptureStreamHelper
+  const removeTempDir = options.removeTempDir ?? ((dir: string) => rmSync(dir, { recursive: true, force: true }))
   const pendingPngs = new Map<string, Buffer>()
   const committedRefs = new Set<string>()
 
   return {
+    readGrid: options.readGrid,
     ...(options.waitMs && { waitMs: options.waitMs }),
     ...(options.epochNow && { epochNow: options.epochNow }),
     ...(options.settleMs !== undefined && { settleMs: options.settleMs }),
@@ -2091,8 +2146,13 @@ export function createDarwinSmoothScrollStreamDriver(
           errorCode: null,
           refusal: "capture-stream runs only on a GitHub-hosted macOS runner",
           afterSet: null,
+          afterSetEndAnswered: false,
           blankStartMs: 0,
           blankEndMs: 0,
+          beforeStartMs: 0,
+          beforeEndMs: 0,
+          afterStartMs: 0,
+          afterEndMs: 0,
           beforeY: null,
           afterY: null,
           frames: [],
@@ -2103,8 +2163,45 @@ export function createDarwinSmoothScrollStreamDriver(
           midOffPicture: null,
         }
       }
-      mkdirSync(options.captureDirectory, { recursive: true, mode: 0o700 })
-      const tempDir = mkdtempSync(join(options.captureDirectory, ".scstream-tmp-"))
+      let tempDir: string
+      try {
+        tempDir = mkdtempSync(join(tmpdir(), "terminfo-scstream-"))
+      } catch (error) {
+        return {
+          permission: false,
+          promptDetected: null,
+          streamStopped: false,
+          errorCode: null,
+          refusal: `failed to create capture-stream temp dir (code ${errorCodeOf(error)})`,
+          afterSet: null,
+          afterSetEndAnswered: false,
+          blankStartMs: 0,
+          blankEndMs: 0,
+          beforeStartMs: 0,
+          beforeEndMs: 0,
+          afterStartMs: 0,
+          afterEndMs: 0,
+          beforeY: null,
+          afterY: null,
+          frames: [],
+          trials: [],
+          beforePicture: null,
+          afterPicture: null,
+          midOnPicture: null,
+          midOffPicture: null,
+        }
+      }
+      let cleanedUp = false
+      const cleanupTempDir = (): string | null => {
+        if (cleanedUp) return null
+        cleanedUp = true
+        try {
+          removeTempDir(tempDir)
+          return null
+        } catch (error) {
+          return `failed to remove capture-stream temp dir (code ${errorCodeOf(error)})`
+        }
+      }
       try {
         let resolveReady!: (event: DarwinCaptureProbeReadyEvent) => void
         let readyResolved = false
@@ -2143,6 +2240,7 @@ export function createDarwinSmoothScrollStreamDriver(
 
         if (readyOutcome.kind === "timeout") {
           const closed = await cancelAndConfirmClose(handle, closeTimeoutMs)
+          cleanupTempDir()
           return {
             permission: false,
             promptDetected: null,
@@ -2152,8 +2250,13 @@ export function createDarwinSmoothScrollStreamDriver(
               ? `capture-stream emitted no ready line within ${readyTimeoutMs}ms; helper cancelled and closed`
               : `capture-stream emitted no ready line within ${readyTimeoutMs}ms; helper close unconfirmed`,
             afterSet: null,
+            afterSetEndAnswered: false,
             blankStartMs: 0,
             blankEndMs: 0,
+            beforeStartMs: 0,
+            beforeEndMs: 0,
+            afterStartMs: 0,
+            afterEndMs: 0,
             beforeY: null,
             afterY: null,
             frames: [],
@@ -2168,7 +2271,12 @@ export function createDarwinSmoothScrollStreamDriver(
         let timing: Awaited<ReturnType<typeof execute>> = {
           blankStartMs: 0,
           blankEndMs: 0,
+          beforeStartMs: 0,
+          beforeEndMs: 0,
+          afterStartMs: 0,
+          afterEndMs: 0,
           afterSet: null,
+          afterSetEndAnswered: false,
           trials: [],
         }
         let startedAtEpochMs = 0
@@ -2196,6 +2304,7 @@ export function createDarwinSmoothScrollStreamDriver(
         try {
           parsed = parseDarwinCaptureStreamOutput(helperResult.stdout)
         } catch (error) {
+          cleanupTempDir()
           return {
             permission: false,
             promptDetected: null,
@@ -2205,8 +2314,13 @@ export function createDarwinSmoothScrollStreamDriver(
               error instanceof Error ? error.message : "invalid output"
             }`,
             afterSet: timing.afterSet,
+            afterSetEndAnswered: timing.afterSetEndAnswered,
             blankStartMs: timing.blankStartMs,
             blankEndMs: timing.blankEndMs,
+            beforeStartMs: timing.beforeStartMs,
+            beforeEndMs: timing.beforeEndMs,
+            afterStartMs: timing.afterStartMs,
+            afterEndMs: timing.afterEndMs,
             beforeY: null,
             afterY: null,
             frames: [],
@@ -2227,7 +2341,7 @@ export function createDarwinSmoothScrollStreamDriver(
           } catch (error) {
             return {
               pic: null,
-              error: `could not read retained ${slot} PNG: ${error instanceof Error ? error.message : String(error)}`,
+              error: `could not read retained ${slot} PNG (code ${errorCodeOf(error)})`,
             }
           }
           if (bytes.length === 0) {
@@ -2236,7 +2350,7 @@ export function createDarwinSmoothScrollStreamDriver(
           const hex = createHash("sha256").update(bytes).digest("hex")
           const ref = `sha256:${hex}`
           pendingPngs.set(ref, bytes)
-          const capturedAt = Math.max(0, Math.round(startedAtEpochMs + entry.tMs))
+          const capturedAt = Math.round(startedAtEpochMs + entry.tMs)
           return {
             pic: {
               ref,
@@ -2252,10 +2366,12 @@ export function createDarwinSmoothScrollStreamDriver(
         const midOnLoaded = loadRetained("mid-on")
         const midOffLoaded = loadRetained("mid-off")
         const loadError = beforeLoaded.error ?? afterLoaded.error ?? midOnLoaded.error ?? midOffLoaded.error ?? null
+        const cleanupError = cleanupTempDir()
 
         const refusal =
           parsed.refusal ??
           loadError ??
+          cleanupError ??
           (helperResult.status !== 0
             ? `capture-stream exited with status ${String(helperResult.status)}`
             : !readyResolved
@@ -2279,9 +2395,15 @@ export function createDarwinSmoothScrollStreamDriver(
           streamStopped: parsed.streamStopped || helperResult.status !== 0 || !readyResolved,
           errorCode: parsed.errorCode,
           refusal,
+          startedAtEpochMs,
           afterSet: timing.afterSet,
+          afterSetEndAnswered: timing.afterSetEndAnswered,
           blankStartMs: timing.blankStartMs,
           blankEndMs: timing.blankEndMs,
+          beforeStartMs: timing.beforeStartMs,
+          beforeEndMs: timing.beforeEndMs,
+          afterStartMs: timing.afterStartMs,
+          afterEndMs: timing.afterEndMs,
           beforeY: parsed.beforeY,
           afterY: parsed.afterY,
           frames: scrollFrames,
@@ -2292,10 +2414,11 @@ export function createDarwinSmoothScrollStreamDriver(
           midOffPicture: midOffLoaded.pic,
         }
       } finally {
-        rmSync(tempDir, { recursive: true, force: true })
+        cleanupTempDir()
       }
     },
     commitFrames: (frames) => {
+      mkdirSync(options.captureDirectory, { recursive: true, mode: 0o700 })
       for (const frame of frames) {
         if (committedRefs.has(frame.ref)) continue
         const bytes = pendingPngs.get(frame.ref)

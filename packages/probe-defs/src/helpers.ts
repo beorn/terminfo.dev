@@ -3802,10 +3802,8 @@ async function scrollCadence(ctx: TermProbeSource, snapshot: DecrpmPs | null): P
       ctx.write(off)
     }
   }
-  // #34529 Piece 64 Commit 2: fast macOS ScreenCaptureKit stream for smooth scrolling (mode 4).
-  // Never falls back to single-picture capture on stream failure.
   if (ctx.macSmoothScrollStream && !ctx.mux && !ctx.insideMultiplexer) {
-    return macSmoothScrollStreamResult(ctx, snapshot)
+    return macSmoothScrollStreamResult(ctx, snapshot, true)
   }
   if (!capture || ctx.captureKind === "text-cells" || !sentinel || !raster || ctx.mux || ctx.insideMultiplexer) {
     return unresolved("Measuring scroll cadence needs calibrated pictures of the app's own window")
@@ -4197,6 +4195,12 @@ export function decrpmModeProbe(
     lib: termlessFn && zeroReplyUndecided(termlessFn),
     async term(ctx) {
       if (!verifySet) return decrpmResult(await queryDecrpm(ctx, modeNum), modeNum)
+      if (modeNum === 4 && ctx.macSmoothScrollStream && !ctx.mux && !ctx.insideMultiplexer) {
+        const snapOutcome = await ctx.queryWithSentinelOutcome("\x1b[?4$p", decrpmReplyPattern(4, "private"))
+        const snapshot = decrpmPs(snapOutcome.match?.[1])
+        const snapshotEndAnswered = snapOutcome.reason === "reply" || snapOutcome.reason === "sentinel"
+        return macSmoothScrollStreamResult(ctx, snapshot, snapshotEndAnswered)
+      }
       const snapshot = await queryDecrpm(ctx, modeNum)
       if (modeNum === 4) return scrollCadence(ctx, snapshot)
       if (modeNum === 2026) {

@@ -2844,11 +2844,17 @@ final class CaptureStreamCollector: NSObject, SCStreamOutput, SCStreamDelegate, 
         let curStill = stillSha256
         let curBeforeY = beforeY
         let curAfterY = afterY
-        let wantStill = (curPhase == "still" && retained["still"] == nil)
+        let existingStill = retained["still"]
+        let existingBefore = retained["before"]
+        let existingAfter = retained["after"]
+        let wantStill = (curPhase == "still")
+        let needStillCopy = wantStill && (existingStill == nil || existingStill?.pixelsSha256 != digestHex)
         let wantOwnFlash = (curPhase == "own-flash" && retained["own-flash"] == nil && curStill != nil && digestHex != curStill)
         let wantOsc555 = (curPhase == "osc555" && retained["osc555"] == nil && curStill != nil && digestHex != curStill)
-        let wantBefore = (curPhase == "before" && retained["before"] == nil && frameMarkerY != nil)
-        let wantAfter = (curPhase == "after" && retained["after"] == nil && frameMarkerY != nil)
+        let wantBefore = (curPhase == "before" && frameMarkerY != nil)
+        let needBeforeCopy = wantBefore && (existingBefore == nil || existingBefore?.pixelsSha256 != digestHex)
+        let wantAfter = (curPhase == "after" && frameMarkerY != nil)
+        let needAfterCopy = wantAfter && (existingAfter == nil || existingAfter?.pixelsSha256 != digestHex)
         let isBetween: Bool = {
             guard let my = frameMarkerY, let by = curBeforeY, let ay = curAfterY else { return false }
             let lo = min(by, ay) + 2.0
@@ -2860,7 +2866,7 @@ final class CaptureStreamCollector: NSObject, SCStreamOutput, SCStreamDelegate, 
         lock.unlock()
 
         var capturedImage: CGImage? = nil
-        if wantStill || wantOwnFlash || wantOsc555 || wantBefore || wantAfter || wantMidOn || wantMidOff {
+        if needStillCopy || wantOwnFlash || wantOsc555 || needBeforeCopy || needAfterCopy || wantMidOn || wantMidOff {
             capturedImage = makeCGImageCopy(base: base, width: width, height: height, bytesPerRow: bytesPerRow)
         }
 
@@ -2879,19 +2885,44 @@ final class CaptureStreamCollector: NSObject, SCStreamOutput, SCStreamDelegate, 
                 saveFailure = "failed to copy \(slot) frame into CGImage"
             }
         }
-        if wantStill && retained["still"] == nil {
-            if capturedImage != nil { stillSha256 = digestHex }
-            storeSlot("still")
+        func storeReplaceSlot(_ slot: String) {
+            if let img = capturedImage {
+                retained[slot] = RetainedImage(frameIndex: idx, pixelsSha256: digestHex, tMs: tMs, cgImage: img)
+            } else if let existing = retained[slot], existing.pixelsSha256 == digestHex {
+                retained[slot] = RetainedImage(frameIndex: idx, pixelsSha256: digestHex, tMs: tMs, cgImage: existing.cgImage)
+            } else if saveFailure == nil {
+                saveFailure = "failed to copy \(slot) frame into CGImage"
+            }
+        }
+        if curPhase == "still" {
+            storeReplaceSlot("still")
+            if retained["still"]?.pixelsSha256 == digestHex {
+                stillSha256 = digestHex
+            }
         } else if wantOwnFlash {
             storeSlot("own-flash")
         } else if wantOsc555 {
             storeSlot("osc555")
-        } else if wantBefore {
-            if let my = frameMarkerY, capturedImage != nil { beforeY = my }
-            storeSlot("before")
-        } else if wantAfter {
-            if let my = frameMarkerY, capturedImage != nil { afterY = my }
-            storeSlot("after")
+        } else if curPhase == "before" {
+            if let my = frameMarkerY {
+                storeReplaceSlot("before")
+                if retained["before"]?.pixelsSha256 == digestHex {
+                    beforeY = my
+                }
+            } else {
+                beforeY = nil
+                retained.removeValue(forKey: "before")
+            }
+        } else if curPhase == "after" {
+            if let my = frameMarkerY {
+                storeReplaceSlot("after")
+                if retained["after"]?.pixelsSha256 == digestHex {
+                    afterY = my
+                }
+            } else {
+                afterY = nil
+                retained.removeValue(forKey: "after")
+            }
         } else if wantMidOn {
             storeSlot("mid-on")
         } else if wantMidOff {
@@ -3222,10 +3253,12 @@ func runCaptureStream(pid: pid_t, target: Int, fps: Int, outDir: String, maxDura
         do {
             try pngData.write(to: URL(fileURLWithPath: pngPath), options: .atomic)
         } catch {
+            let writeErr = error as NSError
             emitCaptureStreamRefusal(
                 targetWindowId: target, requestedFps: fps, permission: preflight,
-                streamStopped: false, preCensusMs: pre.censusMs, postCensusMs: post.censusMs, frames: framePayload,
-                refusal: "failed to write \(slot) PNG: \(error.localizedDescription)"
+                streamStopped: false, errorCode: writeErr.code,
+                preCensusMs: pre.censusMs, postCensusMs: post.censusMs, frames: framePayload,
+                refusal: "failed to write \(slot) PNG (code \(writeErr.code))"
             )
         }
         retainedPayload[slot] = [
@@ -3461,7 +3494,7 @@ case "capture-stream":
         let val = arguments[argIndex + 1]
         if flag == "--out-dir" {
             guard (val as NSString).isAbsolutePath else {
-                fail("capture-stream --out-dir must be an absolute path; got \(val)")
+                fail("capture-stream --out-dir must be an absolute path")
             }
             outDir = val
         } else if flag == "--fps" {

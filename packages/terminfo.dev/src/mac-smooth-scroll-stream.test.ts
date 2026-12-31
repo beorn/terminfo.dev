@@ -19,6 +19,7 @@ import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { afterEach, describe, expect, test, vi } from "vitest"
 import {
+  ALL_PROBES,
   MAC_SMOOTH_SCROLL_MAX_GAP_MS,
   gradeMacSmoothScrollStream,
   type MacSmoothScrollDecrpmPs,
@@ -81,6 +82,8 @@ function stubOwnedMacTty(
     written?: string[]
     decrpmSnapshot?: MacSmoothScrollDecrpmPs | null
     decrpmAfterSet?: MacSmoothScrollDecrpmPs | null
+    /** Drop DA1 end marker on DECRPM call (1 = snapshot, 2 = afterSet). */
+    dropDecrpmEndMarkerOnCall?: number
     dropCprOnCall?: number
   } = {},
 ) {
@@ -97,10 +100,24 @@ function stubOwnedMacTty(
     written.push(text)
     if (text.includes("\x1b[?4$p")) {
       decrpmCalls += 1
+      if (options.dropDecrpmEndMarkerOnCall === decrpmCalls) {
+        // Neither DECRPM reply nor DA1 sentinel arrives -> timeout (unknown).
+        return true
+      }
       const ps =
-        decrpmCalls === 1 ? (options.decrpmSnapshot ?? 0) : (options.decrpmAfterSet ?? options.decrpmSnapshot ?? 0)
+        decrpmCalls === 1
+          ? options.decrpmSnapshot === undefined
+            ? 0
+            : options.decrpmSnapshot
+          : options.decrpmAfterSet === undefined
+            ? options.decrpmSnapshot === undefined
+              ? 0
+              : options.decrpmSnapshot
+            : options.decrpmAfterSet
       const reply = ps === null ? "\x1b[?64;1c" : `\x1b[?4;${ps}$y\x1b[?64;1c`
       queueMicrotask(() => process.stdin.emit("data", Buffer.from(reply)))
+    } else if (text.includes("\x1b[5n")) {
+      queueMicrotask(() => process.stdin.emit("data", Buffer.from("\x1b[0n")))
     } else if (text.includes("\x1b[6n")) {
       cprCalls += 1
       const drop = options.dropCprOnCall !== undefined && cprCalls === options.dropCprOnCall
@@ -124,6 +141,12 @@ interface SyntheticSmoothOptions {
   gapMsOnTrial?: { trialIndex: number; gapMs: number }
   /** Use explicit `.idle` frames after settling in trial 1. */
   useIdleAfterJump?: boolean
+  /** Inject a stale old-place picture first in `"after"`, then settled new-place pictures (Repair 1). */
+  staleOldFirstInAfter?: boolean
+  /** Make the last two complete pictures in `"after"` differ (unsettled after phase). */
+  unsettledAfter?: boolean
+  /** Inject a complete blank picture (no marker yet) at the start of `"before"` and each trial's `preFrames` (Repair 2). */
+  blankBeforeMarkerInPre?: boolean
   /** Inject a non-complete/non-idle frame status during trial 2. */
   injectBadStatus?: MacStreamFrameStatus
   /** Put stray marker pixels on the blank screen. */
@@ -222,17 +245,43 @@ function makeSyntheticSmoothHelper(
             pushFrame(cur.tMs + dt, "complete", BLANK_SHA, null, opts.blankMarkerPixels ?? 0)
           }
         } else if (cur.phase === "before") {
+          let first = true
           for (let dt = 10; dt < span; dt += 16) {
+            if (first && opts.blankBeforeMarkerInPre) {
+              first = false
+              pushFrame(cur.tMs + dt, "complete", BLANK_SHA, null, 0)
+              continue
+            }
+            first = false
             pushFrame(cur.tMs + dt, "complete", BEFORE_SHA, BEFORE_Y, 120)
-            if (!retained.before) saveCandidate("before", BEFORE_PNG, BEFORE_SHA, frames.length - 1, cur.tMs + dt)
+            saveCandidate("before", BEFORE_PNG, BEFORE_SHA, frames.length - 1, cur.tMs + dt)
           }
         } else if (cur.phase === "after") {
+          let count = 0
           for (let dt = 10; dt < span; dt += 16) {
-            pushFrame(cur.tMs + dt, "complete", AFTER_SHA, AFTER_Y, 120)
-            if (!retained.after) saveCandidate("after", AFTER_PNG, AFTER_SHA, frames.length - 1, cur.tMs + dt)
+            count += 1
+            if (opts.staleOldFirstInAfter && count <= 2) {
+              pushFrame(cur.tMs + dt, "complete", BEFORE_SHA, BEFORE_Y, 120)
+              saveCandidate("after", BEFORE_PNG, BEFORE_SHA, frames.length - 1, cur.tMs + dt)
+            } else {
+              pushFrame(cur.tMs + dt, "complete", AFTER_SHA, AFTER_Y, 120)
+              saveCandidate("after", AFTER_PNG, AFTER_SHA, frames.length - 1, cur.tMs + dt)
+            }
+          }
+          if (opts.unsettledAfter && frames.length > 0) {
+            const last = frames[frames.length - 1]!
+            frames[frames.length - 1] = { ...last, sha256: MID_SHA_1, markerY: AFTER_Y + 40 }
+            saveCandidate("after", MID_ON_PNG, MID_SHA_1, frames.length - 1, last.tMs)
           }
         } else if (cur.phase === "idle") {
+          let first = true
           for (let dt = 10; dt < span; dt += 16) {
+            if (first && opts.blankBeforeMarkerInPre) {
+              first = false
+              pushFrame(cur.tMs + dt, "complete", BLANK_SHA, null, 0)
+              continue
+            }
+            first = false
             pushFrame(cur.tMs + dt, "complete", BEFORE_SHA, BEFORE_Y, 120)
           }
         } else if (cur.phase === "scroll-on" || cur.phase === "scroll-off") {
@@ -309,9 +358,12 @@ async function runMacSmoothBatch(options: {
   streamOpts?: SyntheticSmoothOptions
   decrpmSnapshot?: MacSmoothScrollDecrpmPs | null
   decrpmAfterSet?: MacSmoothScrollDecrpmPs | null
+  dropDecrpmEndMarkerOnCall?: number
   dropCprOnCall?: number
   env?: Record<string, string | undefined>
   capture?: ProbeCapture
+  removeTempDir?: (dir: string) => void
+  onHelperOutDir?: (outDir: string) => void
 }) {
   const dir = mkdtempSync(join(tmpdir(), "terminfo-mac-smooth-"))
   const captureDirectory = join(dir, "artifacts")
@@ -320,20 +372,28 @@ async function runMacSmoothBatch(options: {
   const written = stubOwnedMacTty({
     decrpmSnapshot: options.decrpmSnapshot,
     decrpmAfterSet: options.decrpmAfterSet,
+    dropDecrpmEndMarkerOnCall: options.dropDecrpmEndMarkerOnCall,
     dropCprOnCall: options.dropCprOnCall,
   })
+  const baseHelper = makeSyntheticSmoothHelper(clock, options.streamOpts)
   const driver = createDarwinSmoothScrollStreamDriver({
     helperPath: "/fixture/darwin-input-helper",
     appPid: 4242,
     windowId: 791,
     captureDirectory,
     onRetained: () => {},
+    readGrid: async () => ({ rows: 24, cols: 80 }),
     env: options.env ?? { GITHUB_ACTIONS: "true", RUNNER_ENVIRONMENT: "github-hosted" },
     epochNow: () => clock.now,
     waitMs: async (ms) => {
       clock.now += ms
     },
-    runHelper: makeSyntheticSmoothHelper(clock, options.streamOpts),
+    ...(options.removeTempDir && { removeTempDir: options.removeTempDir }),
+    runHelper: (helperPath, args, timeoutMs, onReady) => {
+      const idx = args.indexOf("--out-dir")
+      if (idx >= 0) options.onHelperOutDir?.(args[idx + 1]!)
+      return baseHelper(helperPath, args, timeoutMs, onReady)
+    },
   })
   const subject: Pick<ProbeSubject, "kind" | "id" | "version" | "os"> = {
     kind: "term",
@@ -457,17 +517,27 @@ describe("macOS fast SCStream for modes.decsclm smooth scrolling (#34529 Piece 6
     expect(observed.afterRef).toBe(shaRef(AFTER_PNG))
     expect(observed.midOnRef).toBe(shaRef(MID_ON_PNG))
     expect(observed.totalMovePx).toBe(180)
+    expect(observed.frames).toBeUndefined()
     expect(observed.trials.map((t: { modeOn: boolean }) => t.modeOn)).toEqual([false, true, true, false, false, true])
+    const cbResp = JSON.parse(batch.rawReplies["modes.decsclm.callbackResponse"]!)
+    expect(cbResp.frames.length).toBeGreaterThan(0)
+    expect(ALL_PROBES.find((p) => p.id === "modes.decsclm")?.termNeedsGeometry).toBeUndefined()
 
     await verifyThroughParseRun(batch, "supported")
   })
 
-  test("finished NO: straight jump on & off in all 3 pairs, max gap <=40 ms, app does not name mode 4 in DECRPM, stores 2 PNGs, passes parseObservation & parseRun", async () => {
+  test("finished NO: straight jump on & off in all 3 pairs, max gap <=40 ms, app does not name mode 4 in DECRPM (incl. null + sentinel), stores 2 PNGs, every capturedAt stands in frames, temp dir in os.tmpdir(), passes parseObservation & parseRun", async () => {
+    let helperOutDir = ""
     const { batch, storedPngs, leftoverTmp } = await runMacSmoothBatch({
       streamOpts: { onIntermediates: [0, 0, 0], offIntermediates: [0, 0, 0], useIdleAfterJump: true },
-      decrpmSnapshot: 0,
-      decrpmAfterSet: 0,
+      decrpmSnapshot: null,
+      decrpmAfterSet: null,
+      onHelperOutDir: (outDir) => {
+        helperOutDir = outDir
+      },
     })
+    expect(helperOutDir.startsWith(tmpdir())).toBe(true)
+    expect(helperOutDir).not.toContain("/artifacts/")
     expect(leftoverTmp).toEqual([])
     expect(batch.ungradedDiagnostics).toEqual({})
 
@@ -481,8 +551,108 @@ describe("macOS fast SCStream for modes.decsclm smooth scrolling (#34529 Piece 6
     const observed = JSON.parse(assertion.observed)
     expect(observed.maxJumpGapMs).toBeLessThanOrEqual(MAC_SMOOTH_SCROLL_MAX_GAP_MS)
     expect(observed.midOnRef).toBeUndefined()
+    expect(observed.frames).toBeUndefined()
+
+    const cbResp = JSON.parse(batch.rawReplies["modes.decsclm.callbackResponse"]!)
+    expect(cbResp.frames.length).toBeGreaterThan(0)
+    const frameEpochs = new Set(
+      (cbResp.frames as Array<{ tMs: number }>).map((f) => Math.round(cbResp.startedAtEpochMs + f.tMs)),
+    )
+    const obs = batch.observations.find((e) => e.featureId === "modes.decsclm")!
+    for (const frame of obs.frames!) {
+      expect(frameEpochs.has(frame.capturedAt)).toBe(true)
+    }
+    expect(obs.frames![0]!.capturedAt).toBeLessThan(obs.frames![1]!.capturedAt)
 
     await verifyThroughParseRun(batch, "unsupported")
+  })
+
+  test("stale old-place picture first in 'after', then settled new-place pictures = still a Yes and a No (Repair 1); unsettled 'after' = OPEN", async () => {
+    const yesRun = await runMacSmoothBatch({
+      streamOpts: { onIntermediates: [2, 2, 2], offIntermediates: [0, 0, 0], staleOldFirstInAfter: true },
+      decrpmSnapshot: 2,
+      decrpmAfterSet: 1,
+    })
+    expect(yesRun.batch.results.find((e) => e.featureId === "modes.decsclm")?.status).toBe("supported")
+    await verifyThroughParseRun(yesRun.batch, "supported")
+
+    const noRun = await runMacSmoothBatch({
+      streamOpts: { onIntermediates: [0, 0, 0], offIntermediates: [0, 0, 0], staleOldFirstInAfter: true },
+      decrpmSnapshot: 0,
+      decrpmAfterSet: 0,
+    })
+    expect(noRun.batch.results.find((e) => e.featureId === "modes.decsclm")?.status).toBe("unsupported")
+    await verifyThroughParseRun(noRun.batch, "unsupported")
+
+    const unsettled = await runMacSmoothBatch({
+      streamOpts: { onIntermediates: [0, 0, 0], offIntermediates: [0, 0, 0], unsettledAfter: true },
+      decrpmSnapshot: 0,
+      decrpmAfterSet: 0,
+    })
+    const unsettledRow = unsettled.batch.results.find((e) => e.featureId === "modes.decsclm")!
+    expect(unsettledRow.status).toBe("probe-todo")
+    expect(unsettledRow.reason).toMatch(/last two complete after pictures did not match/)
+  })
+
+  test("one blank complete picture before the marker paints in preFrames = fine (Repair 2)", async () => {
+    const noRun = await runMacSmoothBatch({
+      streamOpts: { onIntermediates: [0, 0, 0], offIntermediates: [0, 0, 0], blankBeforeMarkerInPre: true },
+      decrpmSnapshot: 0,
+      decrpmAfterSet: 0,
+    })
+    expect(noRun.batch.results.find((e) => e.featureId === "modes.decsclm")?.status).toBe("unsupported")
+    await verifyThroughParseRun(noRun.batch, "unsupported")
+
+    const yesRun = await runMacSmoothBatch({
+      streamOpts: { onIntermediates: [2, 2, 2], offIntermediates: [0, 0, 0], blankBeforeMarkerInPre: true },
+      decrpmSnapshot: 2,
+      decrpmAfterSet: 1,
+    })
+    expect(yesRun.batch.results.find((e) => e.featureId === "modes.decsclm")?.status).toBe("supported")
+    await verifyThroughParseRun(yesRun.batch, "supported")
+  })
+
+  test(
+    "OPEN when DECRPM gets neither a reply nor the end marker (Repair 4) or temp dir cleanup fails (Repair 5)",
+    { timeout: 15_000 },
+    async () => {
+    const missingEnd = await runMacSmoothBatch({
+      streamOpts: { onIntermediates: [0, 0, 0], offIntermediates: [0, 0, 0] },
+      decrpmSnapshot: null,
+      decrpmAfterSet: null,
+      dropDecrpmEndMarkerOnCall: 2,
+    })
+    const missingEndRow = missingEnd.batch.results.find((e) => e.featureId === "modes.decsclm")!
+    expect(missingEndRow.status).toBe("probe-todo")
+    expect(missingEndRow.reason).toMatch(/neither a mode-4 reply nor the end marker/)
+    expect(missingEnd.storedPngs).toEqual([])
+
+    const missingSnapEnd = await runMacSmoothBatch({
+      streamOpts: { onIntermediates: [0, 0, 0], offIntermediates: [0, 0, 0] },
+      decrpmSnapshot: null,
+      decrpmAfterSet: null,
+      dropDecrpmEndMarkerOnCall: 1,
+    })
+    expect(missingSnapEnd.batch.results.find((e) => e.featureId === "modes.decsclm")?.status).toBe("probe-todo")
+
+    let failedTempDir = ""
+    const cleanupFailed = await runMacSmoothBatch({
+      streamOpts: { onIntermediates: [0, 0, 0], offIntermediates: [0, 0, 0] },
+      decrpmSnapshot: 0,
+      decrpmAfterSet: 0,
+      onHelperOutDir: (outDir) => {
+        failedTempDir = outDir
+      },
+      removeTempDir: (dir) => {
+        rmSync(dir, { recursive: true, force: true })
+        throw Object.assign(new Error(`EPERM: operation not permitted, rmdir '${dir}'`), { code: "EPERM" })
+      },
+    })
+    const cleanupRow = cleanupFailed.batch.results.find((e) => e.featureId === "modes.decsclm")!
+    expect(cleanupRow.status).toBe("probe-todo")
+    expect(cleanupRow.reason).toContain("code EPERM")
+    expect(cleanupRow.reason).not.toContain(failedTempDir)
+    expect(cleanupFailed.storedPngs).toEqual([])
   })
 
   test("OPEN on a 41 ms gap around the jump", async () => {
@@ -608,9 +778,15 @@ describe("macOS fast SCStream for modes.decsclm smooth scrolling (#34529 Piece 6
       errorCode: null,
       refusal: null,
       snapshot: 0,
+      snapshotEndAnswered: true,
       afterSet: 0,
+      afterSetEndAnswered: true,
       blankStartMs: 0,
       blankEndMs: 50,
+      beforeStartMs: 51,
+      beforeEndMs: 70,
+      afterStartMs: 71,
+      afterEndMs: 90,
       beforeY: BEFORE_Y,
       afterY: AFTER_Y,
       frames: [
@@ -623,6 +799,46 @@ describe("macOS fast SCStream for modes.decsclm smooth scrolling (#34529 Piece 6
           sha256: BLANK_SHA,
           markerY: null,
           markerPixels: 0,
+        },
+        {
+          index: 1,
+          status: "complete",
+          tMs: 55,
+          displayMs: 55,
+          receivedMs: 56,
+          sha256: BEFORE_SHA,
+          markerY: BEFORE_Y,
+          markerPixels: 120,
+        },
+        {
+          index: 2,
+          status: "complete",
+          tMs: 60,
+          displayMs: 60,
+          receivedMs: 61,
+          sha256: BEFORE_SHA,
+          markerY: BEFORE_Y,
+          markerPixels: 120,
+        },
+        {
+          index: 3,
+          status: "complete",
+          tMs: 75,
+          displayMs: 75,
+          receivedMs: 76,
+          sha256: AFTER_SHA,
+          markerY: AFTER_Y,
+          markerPixels: 120,
+        },
+        {
+          index: 4,
+          status: "complete",
+          tMs: 80,
+          displayMs: 80,
+          receivedMs: 81,
+          sha256: AFTER_SHA,
+          markerY: AFTER_Y,
+          markerPixels: 120,
         },
       ],
       trials: [

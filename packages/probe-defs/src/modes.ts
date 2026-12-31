@@ -3482,7 +3482,6 @@ const modeDefinitions: ProbeDefinition[] = [
   // ?4 — DECSCLM needs presentation timing, not mode recognition or final parser state.
   {
     ...decrpmModeProbe("modes.decsclm", 4, headlessDecrpmArm(4, "smoothScroll", { requireReadback: true }), true),
-    termNeedsGeometry: true,
     outerCommands: { branch: MUX_SMOOTH_SCROLL_ROW.branch, grade: muxSmoothScrollGrade },
   },
 

@@ -3212,6 +3212,10 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                       windowId: darwinCaptureWindowId,
                       captureDirectory,
                       onRetained,
+                      readGrid: async () => {
+                        const measured = await ownedTerminal?.readGeometry()
+                        return measured?.status === "measured" ? { rows: measured.rows, cols: measured.cols } : null
+                      },
                     })
                   : undefined
               const macOsc0 =

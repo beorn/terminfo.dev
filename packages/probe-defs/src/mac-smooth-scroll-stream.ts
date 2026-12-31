@@ -69,10 +69,17 @@ export interface MacSmoothScrollStreamInput {
   readonly streamStopped: boolean
   readonly errorCode: number | null
   readonly refusal: string | null
+  readonly startedAtEpochMs?: number
   readonly snapshot: MacSmoothScrollDecrpmPs | null
+  readonly snapshotEndAnswered: boolean
   readonly afterSet: MacSmoothScrollDecrpmPs | null
+  readonly afterSetEndAnswered: boolean
   readonly blankStartMs: number
   readonly blankEndMs: number
+  readonly beforeStartMs: number
+  readonly beforeEndMs: number
+  readonly afterStartMs: number
+  readonly afterEndMs: number
   readonly beforeY: number | null
   readonly afterY: number | null
   readonly frames: readonly MacSmoothScrollFrameSummary[]
@@ -107,12 +114,13 @@ export interface MacSmoothScrollVerdict {
   readonly maxJumpGapMs: number | null
   readonly trials: readonly MacSmoothScrollTrialEvaluation[]
   readonly evidence: Record<string, unknown>
+  readonly observedEvidence: Record<string, unknown>
 }
 
 const SHA256_HEX = /^[0-9a-f]{64}$/
 const SCREENSHOT_REF = /^sha256:[0-9a-f]{64}$/
 
-type FramePosition = "old" | "intermediate" | "new" | "out-of-range" | "unknown"
+type FramePosition = "old" | "intermediate" | "new" | "out-of-range" | "no-marker" | "unknown"
 
 interface AnnotatedScrollFrame {
   readonly frame: MacSmoothScrollFrameSummary
@@ -135,7 +143,7 @@ function validPicture(pic: MacOsc555RetainedPicture | null): pic is MacOsc555Ret
   )
 }
 
-function classifyMovedPx(movedPx: number, totalMovePx: number): Exclude<FramePosition, "unknown"> {
+function classifyMovedPx(movedPx: number, totalMovePx: number): "old" | "intermediate" | "new" | "out-of-range" {
   if (Math.abs(movedPx) <= MAC_SMOOTH_SCROLL_POS_TOL_PX) return "old"
   if (Math.abs(movedPx - totalMovePx) <= MAC_SMOOTH_SCROLL_POS_TOL_PX) return "new"
   if (movedPx > MAC_SMOOTH_SCROLL_POS_TOL_PX && movedPx < totalMovePx - MAC_SMOOTH_SCROLL_POS_TOL_PX) {
@@ -147,7 +155,8 @@ function classifyMovedPx(movedPx: number, totalMovePx: number): Exclude<FramePos
 /**
  * Annotate every frame with its vertical pixel movement `beforeY - markerY` and position class.
  * - `"complete"` with valid 64-hex `sha256` and finite `markerY`: computes exact `movedPx` and position.
- * - `"complete"` with missing `sha256` or missing `markerY` (when marker is expected): `"unknown"`.
+ * - `"complete"` with valid 64-hex `sha256` and `markerY === null`: `"no-marker"` (e.g. cleared screen not yet painted).
+ * - `"complete"` with missing/invalid `sha256` or non-finite `markerY`: `"unknown"`.
  * - `"idle"` (explicitly reported by SCStream): carries forward the last complete frame's position/movedPx
  *   ONLY when a prior complete frame existed; otherwise `"unknown"`.
  * - Any other status (`"decode-failed"`, `"blank"`, `"suspended"`, `"started"`, `"stopped"`, `"unknown"`):
@@ -159,7 +168,7 @@ function annotateScrollFrames(
   totalMovePx: number,
 ): readonly AnnotatedScrollFrame[] {
   const sorted = [...frames].sort((a, b) => (a.tMs !== b.tMs ? a.tMs - b.tMs : a.index - b.index))
-  let lastComplete: { movedPx: number; position: Exclude<FramePosition, "unknown"> } | undefined
+  let lastComplete: { movedPx: number | null; position: Exclude<FramePosition, "unknown"> } | undefined
   const out: AnnotatedScrollFrame[] = []
   for (const frame of sorted) {
     if (!Number.isFinite(frame.tMs) || frame.tMs < 0) {
@@ -167,12 +176,12 @@ function annotateScrollFrames(
       continue
     }
     if (frame.status === "complete") {
-      if (
-        frame.sha256 !== null &&
-        SHA256_HEX.test(frame.sha256) &&
-        frame.markerY !== null &&
-        Number.isFinite(frame.markerY)
-      ) {
+      if (frame.sha256 === null || !SHA256_HEX.test(frame.sha256)) {
+        out.push({ frame, movedPx: null, position: "unknown" })
+      } else if (frame.markerY === null) {
+        lastComplete = { movedPx: null, position: "no-marker" }
+        out.push({ frame, movedPx: null, position: "no-marker" })
+      } else if (Number.isFinite(frame.markerY)) {
         const movedPx = roundTwo(beforeY - frame.markerY)
         const position = classifyMovedPx(movedPx, totalMovePx)
         lastComplete = { movedPx, position }
@@ -245,7 +254,7 @@ export function gradeMacSmoothScrollStream(input: MacSmoothScrollStreamInput): M
         : null,
   }))
 
-  const baseEvidence = (
+  const summaryEvidence = (
     trials: readonly MacSmoothScrollTrialEvaluation[],
     maxJumpGapMs: number | null,
     glidedWithModeOff: boolean,
@@ -258,7 +267,9 @@ export function gradeMacSmoothScrollStream(input: MacSmoothScrollStreamInput): M
     ...(input.errorCode !== null && { errorCode: input.errorCode }),
     ...(input.refusal !== null && { refusal: input.refusal }),
     snapshot: input.snapshot,
+    snapshotEndAnswered: input.snapshotEndAnswered,
     afterSet: input.afterSet,
+    afterSetEndAnswered: input.afterSetEndAnswered,
     beforeY: input.beforeY,
     afterY: input.afterY,
     totalMovePx,
@@ -270,6 +281,15 @@ export function gradeMacSmoothScrollStream(input: MacSmoothScrollStreamInput): M
     maxJumpGapMs,
     frameCount: input.frames.length,
     trials,
+  })
+  const fullEvidence = (
+    trials: readonly MacSmoothScrollTrialEvaluation[],
+    maxJumpGapMs: number | null,
+    glidedWithModeOff: boolean,
+    includeMidOn: boolean,
+  ): Record<string, unknown> => ({
+    ...summaryEvidence(trials, maxJumpGapMs, glidedWithModeOff, includeMidOn),
+    ...(input.startedAtEpochMs !== undefined && { startedAtEpochMs: input.startedAtEpochMs }),
     frames: compactFrames,
   })
 
@@ -285,7 +305,8 @@ export function gradeMacSmoothScrollStream(input: MacSmoothScrollStreamInput): M
     totalMovePx,
     maxJumpGapMs,
     trials,
-    evidence: baseEvidence(trials, maxJumpGapMs, glidedWithModeOff, false),
+    evidence: fullEvidence(trials, maxJumpGapMs, glidedWithModeOff, false),
+    observedEvidence: summaryEvidence(trials, maxJumpGapMs, glidedWithModeOff, false),
   })
 
   if (input.promptDetected === true) {
@@ -324,6 +345,67 @@ export function gradeMacSmoothScrollStream(input: MacSmoothScrollStreamInput): M
     return open("Smooth scrolling stream is missing the stored before or after picture")
   }
 
+  const sortedFrames = [...input.frames].sort((a, b) => (a.tMs !== b.tMs ? a.tMs - b.tMs : a.index - b.index))
+  const hasFrameAtTMs = (tMs: number) => sortedFrames.some((f) => f.tMs === tMs)
+  const checkSettledPhase = (
+    label: "before" | "after",
+    startMs: number,
+    endMs: number,
+    expectedY: number,
+    expectedPic: MacOsc555RetainedPicture,
+  ): string | null => {
+    const phaseFrames = sortedFrames.filter((f) => f.tMs >= startMs && f.tMs <= endMs)
+    if (
+      phaseFrames.some(
+        (f) =>
+          (f.status !== "complete" && f.status !== "idle") ||
+          (f.status === "complete" && (f.sha256 === null || !SHA256_HEX.test(f.sha256))),
+      )
+    ) {
+      return `Smooth scrolling stream received an unknown or undecodable frame during the ${label} phase`
+    }
+    const complete = phaseFrames.filter((f) => f.status === "complete")
+    if (complete.length < 2) {
+      return `Smooth scrolling stream recorded fewer than two complete pictures during the ${label} phase`
+    }
+    const prev = complete[complete.length - 2]!
+    const last = complete[complete.length - 1]!
+    if (prev.sha256 !== last.sha256) {
+      return `Smooth scrolling stream last two complete ${label} pictures did not match`
+    }
+    if (last.markerY === null || !Number.isFinite(last.markerY)) {
+      return `Smooth scrolling ${label} phase ended without the marker`
+    }
+    if (Math.abs(last.markerY - expectedY) > 0.01 || expectedPic.pixelsSha256 !== last.sha256) {
+      return `Smooth scrolling stored ${label} picture did not match the settled ${label} phase`
+    }
+    return null
+  }
+  const beforePhaseErr = checkSettledPhase(
+    "before",
+    input.beforeStartMs,
+    input.beforeEndMs,
+    input.beforeY!,
+    input.beforePicture,
+  )
+  if (beforePhaseErr !== null) return open(beforePhaseErr)
+  const afterPhaseErr = checkSettledPhase(
+    "after",
+    input.afterStartMs,
+    input.afterEndMs,
+    input.afterY!,
+    input.afterPicture,
+  )
+  if (afterPhaseErr !== null) return open(afterPhaseErr)
+  if (
+    !hasFrameAtTMs(input.beforePicture.tMs) ||
+    !hasFrameAtTMs(input.afterPicture.tMs) ||
+    !(input.beforePicture.tMs < input.afterPicture.tMs) ||
+    !(input.beforePicture.capturedAt < input.afterPicture.capturedAt)
+  ) {
+    return open("Smooth scrolling before and after picture timestamps are not strictly increasing or missing from frames")
+  }
+
   // Verify 3 pairs, each having one off and one on, and order changed at least once across pairs.
   if (input.trials.length !== MAC_SMOOTH_SCROLL_PAIRS * 2) {
     return open(
@@ -351,16 +433,16 @@ export function gradeMacSmoothScrollStream(input: MacSmoothScrollStreamInput): M
   for (const trial of input.trials) {
     const preFrames = annotated.filter((a) => a.frame.tMs >= trial.beforeSettleStartMs && a.frame.tMs < trial.sentMs)
     const winFrames = annotated.filter((a) => a.frame.tMs >= trial.sentMs && a.frame.tMs <= trial.endMs)
+    // In preFrames, a complete picture without the marker just means "not painted yet" after clearing the screen;
+    // only failed/undecodable frames count as unknown there. During the scroll window (winFrames), losing the marker
+    // is unknown.
     const unknownFrames =
       preFrames.filter((a) => a.position === "unknown").length +
-      winFrames.filter((a) => a.position === "unknown").length
+      winFrames.filter((a) => a.position === "unknown" || a.position === "no-marker").length
     const outOfRangeFrames = winFrames.filter((a) => a.position === "out-of-range").length
 
     const lastPre = preFrames[preFrames.length - 1]
-    const firstWin = winFrames[0]
-    const startedAtOld =
-      (lastPre !== undefined && lastPre.position === "old") ||
-      (lastPre === undefined && firstWin !== undefined && firstWin.position === "old")
+    const startedAtOld = lastPre !== undefined && lastPre.position === "old"
 
     const firstNewIdx = winFrames.findIndex((a) => a.position === "new")
     const reachedNew = firstNewIdx >= 0 && winFrames[winFrames.length - 1]?.position === "new"
@@ -454,6 +536,17 @@ export function gradeMacSmoothScrollStream(input: MacSmoothScrollStreamInput): M
         overallMaxJumpGapMs,
       )
     }
+    if (
+      !hasFrameAtTMs(input.midOnPicture.tMs) ||
+      !(input.afterPicture.tMs < input.midOnPicture.tMs) ||
+      !(input.afterPicture.capturedAt < input.midOnPicture.capturedAt)
+    ) {
+      return open(
+        "Smooth scrolling intermediate picture timestamp is not later than the after picture or missing from frames",
+        trialEvals,
+        overallMaxJumpGapMs,
+      )
+    }
     return {
       outcome: "supported",
       reason: `With mode 4 on, at least two pictures in every pair showed the nine lines between the old and new places (${totalMovePx} px), and with mode 4 off none did.`,
@@ -461,7 +554,8 @@ export function gradeMacSmoothScrollStream(input: MacSmoothScrollStreamInput): M
       totalMovePx,
       maxJumpGapMs: overallMaxJumpGapMs,
       trials: trialEvals,
-      evidence: baseEvidence(trialEvals, overallMaxJumpGapMs, false, true),
+      evidence: fullEvidence(trialEvals, overallMaxJumpGapMs, false, true),
+      observedEvidence: summaryEvidence(trialEvals, overallMaxJumpGapMs, false, true),
     }
   }
 
@@ -494,6 +588,16 @@ export function gradeMacSmoothScrollStream(input: MacSmoothScrollStreamInput): M
       overallMaxJumpGapMs,
     )
   }
+  if (
+    (input.snapshot === null && !input.snapshotEndAnswered) ||
+    (input.afterSet === null && !input.afterSetEndAnswered)
+  ) {
+    return open(
+      `Smooth scrolling DECRPM query received neither a mode-4 reply nor the end marker (snapshotEndAnswered=${String(input.snapshotEndAnswered)}, afterSetEndAnswered=${String(input.afterSetEndAnswered)})`,
+      trialEvals,
+      overallMaxJumpGapMs,
+    )
+  }
 
   return {
     outcome: "unsupported",
@@ -502,7 +606,8 @@ export function gradeMacSmoothScrollStream(input: MacSmoothScrollStreamInput): M
     totalMovePx,
     maxJumpGapMs: overallMaxJumpGapMs,
     trials: trialEvals,
-    evidence: baseEvidence(trialEvals, overallMaxJumpGapMs, false, false),
+    evidence: fullEvidence(trialEvals, overallMaxJumpGapMs, false, false),
+    observedEvidence: summaryEvidence(trialEvals, overallMaxJumpGapMs, false, false),
   }
 }
 
@@ -525,6 +630,7 @@ function parseDecrpmReply(raw: string, mode: number): MacSmoothScrollDecrpmPs | 
 export async function macSmoothScrollStreamResult(
   ctx: TermProbeSource,
   snapshot: MacSmoothScrollDecrpmPs | null,
+  snapshotEndAnswered: boolean,
 ): Promise<ProbeCallbackResult> {
   const driver = ctx.macSmoothScrollStream
   if (!driver) {
@@ -533,7 +639,14 @@ export async function macSmoothScrollStreamResult(
       tests: [{ id: "criterion", status: "probe-todo", reason: "modes.decsclm: macOS fast stream unavailable" }],
     }
   }
-  if (ctx.rows < 10) {
+  const grid = await driver.readGrid()
+  if (!grid) {
+    return {
+      pass: false,
+      tests: [{ id: "criterion", status: "probe-todo", reason: "modes.decsclm: macOS terminal grid unavailable" }],
+    }
+  }
+  if (grid.rows < 10) {
     return {
       pass: false,
       tests: [{ id: "criterion", status: "probe-todo", reason: "modes.decsclm: terminal has fewer than 10 rows" }],
@@ -547,16 +660,19 @@ export async function macSmoothScrollStreamResult(
   const off = "\x1b[?4l"
   const on = "\x1b[?4h"
   const [mr, mg, mb] = MAC_SMOOTH_SCROLL_MARKER_RGB
-  const markerWidth = Math.min(12, Math.max(4, ctx.cols - 3))
-  const paintBottom = `\x1b[2J\x1b[${ctx.rows};2H\x1b[48;2;${mr};${mg};${mb}m${" ".repeat(markerWidth)}\x1b[0m\r`
+  const markerWidth = Math.min(12, Math.max(4, grid.cols - 3))
+  const paintBottom = `\x1b[2J\x1b[${grid.rows};2H\x1b[48;2;${mr};${mg};${mb}m${" ".repeat(markerWidth)}\x1b[0m\r`
   const scrollNine = "\n".repeat(MAC_SMOOTH_SCROLL_LINES)
 
   let afterSet: MacSmoothScrollDecrpmPs | null = null
+  let afterSetEndAnswered = false
   ctx.write(`\x1b[?25l\x1b[0m${off}\x1b[2J\x1b[H`)
   await ctx.queryWithSentinelOutcome("\x1b[6n", /\x1b\[\d+;\d+R/, 2000)
 
   try {
+    let sessionStartedAtEpochMs = 0
     const streamResult = await driver.run(async (session) => {
+      sessionStartedAtEpochMs = session.startedAtEpochMs
       const clockMs = () => nowEpochMs() - session.startedAtEpochMs
 
       // 1. Verify blank window has 0 marker pixels.
@@ -564,23 +680,30 @@ export async function macSmoothScrollStreamResult(
       const blankStartMs = clockMs()
       await waitMs(Math.min(100, settleMs))
       const blankEndMs = clockMs()
+      session.mark("idle")
 
       // 2. Baseline old place ("before") and new place ("after", 9 lines up).
       ctx.write(paintBottom)
       await ctx.queryWithSentinelOutcome("\x1b[6n", /\x1b\[\d+;\d+R/, 2000)
       session.mark("before")
+      const beforeStartMs = clockMs()
       await waitMs(settleMs)
+      const beforeEndMs = clockMs()
+      session.mark("idle")
 
       ctx.write(scrollNine)
       await ctx.queryWithSentinelOutcome("\x1b[6n", /\x1b\[\d+;\d+R/, 2000)
       session.mark("after")
+      const afterStartMs = clockMs()
       await waitMs(settleMs)
+      const afterEndMs = clockMs()
+      session.mark("idle")
 
       // 3. Query DECRPM for mode 4 after setting CSI ? 4 h (ruling of Dec 30 18:56).
-      session.mark("idle")
       ctx.write(on)
       const decrpmOutcome = await ctx.queryWithSentinelOutcome("\x1b[?4$p", /\x1b\[\?4;\d+\$y/, 2000)
       afterSet = parseDecrpmReply(decrpmOutcome.raw, 4)
+      afterSetEndAnswered = decrpmOutcome.reason === "reply" || decrpmOutcome.reason === "sentinel"
 
       // 4. Three pairs of (off, on), reversing order in pair 2.
       const trials: MacSmoothScrollTrialTiming[] = []
@@ -616,17 +739,36 @@ export async function macSmoothScrollStreamResult(
         }
       }
       session.mark("idle")
-      return { blankStartMs, blankEndMs, afterSet, trials }
+      return {
+        blankStartMs,
+        blankEndMs,
+        beforeStartMs,
+        beforeEndMs,
+        afterStartMs,
+        afterEndMs,
+        afterSet,
+        afterSetEndAnswered,
+        trials,
+      }
     })
 
+    const startedAtEpochMs = streamResult.startedAtEpochMs ?? sessionStartedAtEpochMs
     const verdict = gradeMacSmoothScrollStream({
       ...streamResult,
+      startedAtEpochMs,
       snapshot,
+      snapshotEndAnswered,
       afterSet: streamResult.afterSet,
+      afterSetEndAnswered: streamResult.afterSetEndAnswered,
     })
 
     if (verdict.outcome === "open") {
-      if (verdict.glidedWithModeOff && streamResult.beforePicture && streamResult.afterPicture) {
+      if (
+        verdict.glidedWithModeOff &&
+        streamResult.beforePicture &&
+        streamResult.afterPicture &&
+        streamResult.beforePicture.capturedAt < streamResult.afterPicture.capturedAt
+      ) {
         const glideFrames: ObservationFrame[] = [
           {
             role: "control",
@@ -638,16 +780,16 @@ export async function macSmoothScrollStreamResult(
           {
             role: "control",
             ref: streamResult.afterPicture.ref,
-            capturedAt: Math.max(streamResult.afterPicture.capturedAt, streamResult.beforePicture.capturedAt + 1),
+            capturedAt: streamResult.afterPicture.capturedAt,
             label: "modes.decsclm: marker nine lines up (mode-off glide)",
             pixelsDigest: `sha256:${streamResult.afterPicture.pixelsSha256}`,
           },
         ]
-        if (streamResult.midOffPicture) {
+        if (streamResult.midOffPicture && streamResult.afterPicture.capturedAt < streamResult.midOffPicture.capturedAt) {
           glideFrames.push({
             role: "target",
             ref: streamResult.midOffPicture.ref,
-            capturedAt: Math.max(streamResult.midOffPicture.capturedAt, glideFrames[1]!.capturedAt + 1),
+            capturedAt: streamResult.midOffPicture.capturedAt,
             label: "modes.decsclm: mode 4 off intermediate scroll position",
             pixelsDigest: `sha256:${streamResult.midOffPicture.pixelsSha256}`,
           })
@@ -675,7 +817,7 @@ export async function macSmoothScrollStreamResult(
     const afterFrame: ObservationFrame = {
       role: supported ? "control" : "target",
       ref: afterPic.ref,
-      capturedAt: Math.max(afterPic.capturedAt, beforeFrame.capturedAt + 1),
+      capturedAt: afterPic.capturedAt,
       label: "modes.decsclm: marker nine lines up (new place)",
       pixelsDigest: `sha256:${afterPic.pixelsSha256}`,
     }
@@ -687,7 +829,7 @@ export async function macSmoothScrollStreamResult(
       const midOnFrame: ObservationFrame = {
         role: "target",
         ref: midOnPic.ref,
-        capturedAt: Math.max(midOnPic.capturedAt, afterFrame.capturedAt + 1),
+        capturedAt: midOnPic.capturedAt,
         label: "modes.decsclm: mode 4 on intermediate scroll position",
         pixelsDigest: `sha256:${midOnPic.pixelsSha256}`,
       }
@@ -714,7 +856,7 @@ export async function macSmoothScrollStreamResult(
           kind: supported ? "positive" : "negative",
           expected:
             "With mode 4 on, at least two pictures in every pair show the nine lines between the old and new places, and with mode 4 off none does",
-          observed: JSON.stringify(verdict.evidence),
+          observed: JSON.stringify(verdict.observedEvidence),
         },
       ],
     }

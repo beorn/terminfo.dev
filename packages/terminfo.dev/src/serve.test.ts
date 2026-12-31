@@ -5366,7 +5366,7 @@ describe("private finite daemon startup", () => {
                         if (m.phase === "still") {
                           for (let dt = 10; dt < span; dt += 16) {
                             push(m.tMs + dt, STILL_SHA)
-                            if (!retained.still) save("still", "still", STILL_SHA, frames.length - 1, m.tMs + dt)
+                            save("still", "still", STILL_SHA, frames.length - 1, m.tMs + dt)
                           }
                         } else if (m.phase === "own-flash") {
                           for (let dt = 10; dt < span; dt += 16) {
@@ -5620,12 +5620,12 @@ describe("private finite daemon startup", () => {
                         } else if (m.phase === "before") {
                           for (let dt = 10; dt < span; dt += 16) {
                             push(m.tMs + dt, BEFORE_SHA, 500, 120)
-                            if (!retained.before) save("before", "before", BEFORE_SHA, frames.length - 1, m.tMs + dt)
+                            save("before", "before", BEFORE_SHA, frames.length - 1, m.tMs + dt)
                           }
                         } else if (m.phase === "after") {
                           for (let dt = 10; dt < span; dt += 16) {
                             push(m.tMs + dt, AFTER_SHA, 320, 120)
-                            if (!retained.after) save("after", "after", AFTER_SHA, frames.length - 1, m.tMs + dt)
+                            save("after", "after", AFTER_SHA, frames.length - 1, m.tMs + dt)
                           }
                         } else if (m.phase === "idle") {
                           for (let dt = 10; dt < span; dt += 16) push(m.tMs + dt, BEFORE_SHA, 500, 120)

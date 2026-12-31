@@ -75,6 +75,7 @@ export interface MacOsc555StreamInput {
   readonly streamStopped: boolean
   readonly errorCode: number | null
   readonly refusal: string | null
+  readonly startedAtEpochMs?: number
   readonly stillSha256: string | null
   readonly stillStartMs: number
   readonly stillEndMs: number
@@ -108,7 +109,9 @@ export interface MacOsc555StreamVerdict {
   readonly reason: string
   readonly rounds: readonly MacOsc555RoundEvaluation[]
   readonly maxGapMs: number | null
+  readonly round3LastStillTMs: number | null
   readonly evidence: Record<string, unknown>
+  readonly observedEvidence: Record<string, unknown>
 }
 
 const SHA256_HEX = /^[0-9a-f]{64}$/
@@ -218,7 +221,7 @@ export function gradeMacOsc555Stream(input: MacOsc555StreamInput): MacOsc555Stre
     tMs: f.tMs,
     sha256: f.sha256,
   }))
-  const baseEvidence = (
+  const summaryEvidence = (
     rounds: readonly MacOsc555RoundEvaluation[],
     maxGapMs: number | null,
     includeEffectRef: boolean,
@@ -236,6 +239,14 @@ export function gradeMacOsc555Stream(input: MacOsc555StreamInput): MacOsc555Stre
     maxGapMs,
     frameCount: input.frames.length,
     rounds,
+  })
+  const fullEvidence = (
+    rounds: readonly MacOsc555RoundEvaluation[],
+    maxGapMs: number | null,
+    includeEffectRef: boolean,
+  ): Record<string, unknown> => ({
+    ...summaryEvidence(rounds, maxGapMs, includeEffectRef),
+    ...(input.startedAtEpochMs !== undefined && { startedAtEpochMs: input.startedAtEpochMs }),
     frames: compactFrames,
   })
 
@@ -248,7 +259,9 @@ export function gradeMacOsc555Stream(input: MacOsc555StreamInput): MacOsc555Stre
     reason,
     rounds,
     maxGapMs,
-    evidence: baseEvidence(rounds, maxGapMs, false),
+    round3LastStillTMs: null,
+    evidence: fullEvidence(rounds, maxGapMs, false),
+    observedEvidence: summaryEvidence(rounds, maxGapMs, false),
   })
 
   if (input.promptDetected === true) {
@@ -278,9 +291,22 @@ export function gradeMacOsc555Stream(input: MacOsc555StreamInput): MacOsc555Stre
   if (stillFrames.some((f) => f.kind === "unknown")) {
     return open("OSC 555 stream received an unknown or undecodable frame during the still picture")
   }
-  if (stillFrames.filter((f) => f.frame.status === "complete" && f.kind === "equal-still").length === 0) {
-    return open("OSC 555 stream did not observe a complete still picture before round 1")
+  const stillComplete = stillFrames.filter((f) => f.frame.status === "complete")
+  if (stillComplete.length < 2) {
+    return open("OSC 555 stream recorded fewer than two complete pictures during the still phase")
   }
+  const stillPrev = stillComplete[stillComplete.length - 2]!
+  const stillLast = stillComplete[stillComplete.length - 1]!
+  if (
+    stillPrev.frame.sha256 === null ||
+    stillLast.frame.sha256 === null ||
+    stillPrev.frame.sha256 !== stillLast.frame.sha256 ||
+    stillLast.frame.sha256 !== input.stillSha256 ||
+    input.stillPicture.pixelsSha256 !== input.stillSha256
+  ) {
+    return open("OSC 555 stream last two complete still pictures did not match")
+  }
+  const hasFrameAtTMs = (tMs: number) => input.frames.some((f) => f.tMs === tMs)
 
   const roundEvals: MacOsc555RoundEvaluation[] = []
   let overallMaxGapMs: number | null = null
@@ -397,13 +423,31 @@ export function gradeMacOsc555Stream(input: MacOsc555StreamInput): MacOsc555Stre
         overallMaxGapMs,
       )
     }
+    if (
+      !hasFrameAtTMs(input.stillPicture.tMs) ||
+      !hasFrameAtTMs(input.ownFlashPicture.tMs) ||
+      !hasFrameAtTMs(input.effectPicture.tMs) ||
+      !(input.stillPicture.tMs < input.ownFlashPicture.tMs && input.ownFlashPicture.tMs < input.effectPicture.tMs) ||
+      !(
+        input.stillPicture.capturedAt < input.ownFlashPicture.capturedAt &&
+        input.ownFlashPicture.capturedAt < input.effectPicture.capturedAt
+      )
+    ) {
+      return open(
+        "OSC 555 stream picture timestamps are not strictly increasing or missing from frames",
+        roundEvals,
+        overallMaxGapMs,
+      )
+    }
     return {
       outcome: "supported",
       reason:
         "OSC 555 flashed the window and returned by itself in all three rounds while made-up OSC 7999 changed nothing.",
       rounds: roundEvals,
       maxGapMs: overallMaxGapMs,
-      evidence: baseEvidence(roundEvals, overallMaxGapMs, true),
+      round3LastStillTMs: null,
+      evidence: fullEvidence(roundEvals, overallMaxGapMs, true),
+      observedEvidence: summaryEvidence(roundEvals, overallMaxGapMs, true),
     }
   }
 
@@ -452,12 +496,52 @@ export function gradeMacOsc555Stream(input: MacOsc555StreamInput): MacOsc555Stre
     )
   }
 
+  const round3 = input.rounds[input.rounds.length - 1]!
+  const round3SecondEqual = framesInWindow(
+    annotated,
+    round3.osc555SentMs,
+    round3.osc555SentMs + MAC_OSC555_TARGET_WINDOW_MS,
+  ).filter((f) => f.kind === "equal-still")
+  const round3LastStill = round3SecondEqual[round3SecondEqual.length - 1]
+  if (!round3LastStill) {
+    return open(
+      "OSC 555 stream recorded no still-matching picture in round 3's 1 s window",
+      roundEvals,
+      overallMaxGapMs,
+    )
+  }
+  const round3LastStillTMs = round3LastStill.frame.tMs
+  if (
+    !hasFrameAtTMs(input.stillPicture.tMs) ||
+    !hasFrameAtTMs(input.ownFlashPicture.tMs) ||
+    !(input.stillPicture.tMs < input.ownFlashPicture.tMs && input.ownFlashPicture.tMs < round3LastStillTMs) ||
+    !(input.stillPicture.capturedAt < input.ownFlashPicture.capturedAt)
+  ) {
+    return open(
+      "OSC 555 stream picture timestamps are not strictly increasing or missing from frames",
+      roundEvals,
+      overallMaxGapMs,
+    )
+  }
+  if (input.startedAtEpochMs !== undefined) {
+    const targetCapturedAt = Math.round(input.startedAtEpochMs + round3LastStillTMs)
+    if (!(input.ownFlashPicture.capturedAt < targetCapturedAt)) {
+      return open(
+        "OSC 555 stream round 3 still picture timestamp is not later than the own-flash picture",
+        roundEvals,
+        overallMaxGapMs,
+      )
+    }
+  }
+
   return {
     outcome: "unsupported",
     reason: `OSC 555 left the whole window unchanged for 1 s in all three rounds (max picture gap ${overallMaxGapMs} ms <= ${MAC_OSC555_MAX_GAP_MS} ms) while our own 50 ms flash was seen before and after every round.`,
     rounds: roundEvals,
     maxGapMs: overallMaxGapMs,
-    evidence: baseEvidence(roundEvals, overallMaxGapMs, false),
+    round3LastStillTMs,
+    evidence: fullEvidence(roundEvals, overallMaxGapMs, false),
+    observedEvidence: summaryEvidence(roundEvals, overallMaxGapMs, false),
   }
 }
 
@@ -508,12 +592,15 @@ export async function macOsc555StreamResult(ctx: TermProbeSource): Promise<Probe
   const clearScreen = "\x1b[0m\x1b[2J\x1b[H"
 
   try {
+    let sessionStartedAtEpochMs = 0
     const streamResult = await driver.run(async (session) => {
+      sessionStartedAtEpochMs = session.startedAtEpochMs
       const clockMs = () => nowEpochMs() - session.startedAtEpochMs
-      const stillStartMs = clockMs()
       session.mark("still")
+      const stillStartMs = clockMs()
       await waitMs(stillSettleMs)
       const stillEndMs = clockMs()
+      session.mark("idle")
 
       const rounds: MacOsc555RoundTiming[] = []
       for (let round = 1; round <= MAC_OSC555_STREAM_ROUNDS; round += 1) {
@@ -576,7 +663,11 @@ export async function macOsc555StreamResult(ctx: TermProbeSource): Promise<Probe
       return { stillStartMs, stillEndMs, rounds }
     })
 
-    const verdict = gradeMacOsc555Stream(streamResult)
+    const startedAtEpochMs = streamResult.startedAtEpochMs ?? sessionStartedAtEpochMs
+    const verdict = gradeMacOsc555Stream({
+      ...streamResult,
+      startedAtEpochMs,
+    })
     if (verdict.outcome === "open") {
       return {
         pass: false,
@@ -606,17 +697,31 @@ export async function macOsc555StreamResult(ctx: TermProbeSource): Promise<Probe
       ? {
           role: "target",
           ref: streamResult.effectPicture!.ref,
-          capturedAt: Math.max(streamResult.effectPicture!.capturedAt, ownFlashFrame.capturedAt + 1),
+          capturedAt: streamResult.effectPicture!.capturedAt,
           label: "extensions.osc555-flash: OSC 555 flash",
           pixelsDigest: `sha256:${streamResult.effectPicture!.pixelsSha256}`,
         }
       : {
           role: "target",
           ref: stillPic.ref,
-          capturedAt: Math.max(stillPic.capturedAt + 1, ownFlashFrame.capturedAt + 1),
+          capturedAt: Math.round(startedAtEpochMs + verdict.round3LastStillTMs!),
           label: "extensions.osc555-flash: OSC 555 1s unchanged (equal to still)",
           pixelsDigest: `sha256:${stillPic.pixelsSha256}`,
         }
+
+    if (!(stillFrame.capturedAt < ownFlashFrame.capturedAt && ownFlashFrame.capturedAt < targetFrame.capturedAt)) {
+      return {
+        pass: false,
+        response: JSON.stringify(verdict.evidence),
+        tests: [
+          {
+            id: "criterion",
+            status: "probe-todo",
+            reason: "OSC 555 stream picture timestamps are not strictly increasing",
+          },
+        ],
+      }
+    }
 
     const observationFrames = [stillFrame, ownFlashFrame, targetFrame]
     await driver.commitFrames?.(observationFrames)
@@ -638,7 +743,7 @@ export async function macOsc555StreamResult(ctx: TermProbeSource): Promise<Probe
           kind: supported ? "positive" : "negative",
           expected:
             "OSC 555 flashes the window and returns by itself in all three rounds while made-up OSC 7999 leaves the window unchanged",
-          observed: JSON.stringify(verdict.evidence),
+          observed: JSON.stringify(verdict.observedEvidence),
         },
       ],
     }

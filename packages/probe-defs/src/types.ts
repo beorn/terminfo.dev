@@ -2608,6 +2608,7 @@ export interface TermProbeSource {
       readonly errorCode: number | null
       readonly refusal: string | null
       readonly stillSha256: string | null
+      readonly startedAtEpochMs?: number
       readonly stillStartMs: number
       readonly stillEndMs: number
       readonly frames: readonly {
@@ -2674,6 +2675,8 @@ export interface TermProbeSource {
    * #34529 Piece 64 Commit 2: fast macOS ScreenCaptureKit stream driver for `modes.decsclm` (smooth scrolling, mode 4).
    */
   macSmoothScrollStream?: {
+    /** Read the hosted Mac terminal grid rows/cols without adding `termNeedsGeometry` to Linux/Windows runs. */
+    readonly readGrid: () => Promise<{ readonly rows: number; readonly cols: number } | null>
     readonly run: (
       execute: (session: {
         readonly startedAtEpochMs: number
@@ -2681,7 +2684,12 @@ export interface TermProbeSource {
       }) => Promise<{
         readonly blankStartMs: number
         readonly blankEndMs: number
+        readonly beforeStartMs: number
+        readonly beforeEndMs: number
+        readonly afterStartMs: number
+        readonly afterEndMs: number
         readonly afterSet: 0 | 1 | 2 | 3 | 4 | null
+        readonly afterSetEndAnswered: boolean
         readonly trials: readonly {
           readonly pair: number
           readonly modeOn: boolean
@@ -2699,9 +2707,15 @@ export interface TermProbeSource {
       readonly streamStopped: boolean
       readonly errorCode: number | null
       readonly refusal: string | null
+      readonly startedAtEpochMs?: number
       readonly afterSet: 0 | 1 | 2 | 3 | 4 | null
+      readonly afterSetEndAnswered: boolean
       readonly blankStartMs: number
       readonly blankEndMs: number
+      readonly beforeStartMs: number
+      readonly beforeEndMs: number
+      readonly afterStartMs: number
+      readonly afterEndMs: number
       readonly beforeY: number | null
       readonly afterY: number | null
       readonly frames: readonly {
