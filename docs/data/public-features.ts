@@ -118,6 +118,12 @@ export const publicCommand = (id: string, sequence: string | undefined): string 
 const METHODS_CORRECTED: Readonly<Record<string, string>> = {
   "modes.decsclm":
     "In an app we turn smooth scrolling (mode 4) on and off and take pictures while nine lines move. Supported means we see the text on its way only with the mode on. Unsupported means the text jumps with the mode on just as without it, or the app says the mode is permanently off. If the text jumps although the app knows the mode, we also time a long scroll; the same time alone gives no result. In a library we turn the mode on and off and read its replies, and check that insert mode does not change. Supported means it reports on after we turn it on and off after we turn it off. 'Permanently off', the library listing the command as unhandled, or a change to insert mode, is Unsupported. Anything else gives no result.",
+  "extensions.osc777-notify":
+    "We send a notification with <code>OSC 777</code> carrying a unique title and body. In an app we watch the desktop for it. In a library we read back what it stored. Unsupported needs a notification that did arrive on the same path. Some terminals keep a report of the commands they don't handle. There, Unsupported means the report names this command and a made-up one, and leaves out a command the terminal knows. A command missing from the report gives no result.",
+  "extensions.osc3008-context":
+    "We start a context with <code>OSC 3008;start=… ST</code> and end the same one again. Supported means a report of the commands the terminal received shows the context we sent. Some terminals keep a report of the commands they don't handle. There, Unsupported means the report names this command and a made-up one, and leaves out a command the terminal knows. A command missing from the report gives no result.",
+  "extensions.osc22-pointer":
+    "We request a pointer shape with <code>OSC 22</code>, then read the reported shape or compare pictures of the pointer. Supported means the reading shows the requested change. An unchanged shape is Unsupported only after we checked that we can see a change. A multiplexer can also be measured by checking whether the command reached the terminal around it. Some terminals keep a report of the commands they don't handle. There, Unsupported means the report names this command and a made-up one, and leaves out a command the terminal knows. A command missing from the report gives no result.",
 }
 
 /** A catalogue entry with the name, the standards and the method a reader sees. */
