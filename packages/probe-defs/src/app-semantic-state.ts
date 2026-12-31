@@ -145,7 +145,7 @@ export function withAppSemanticObservation(definition: ProbeDefinition): ProbeDe
           reading.status === "unavailable" &&
           !(
             definition.id === "extensions.osc7-cwd" &&
-            reading.reason.startsWith("OSC 7 did not reach shellIntegration.cwd")
+            (reading.reason.startsWith("OSC 7 did not reach shellIntegration.cwd") || reading.reader === "mac-osc7")
           ) &&
           !(definition.id === "extensions.osc8" && reading.reader === "link-click")
         ) {
@@ -321,6 +321,51 @@ export function gradeAppSemanticState(reading: AppSemanticReading): ProbeCallbac
       )
     }
     return pending("Neither the OSC 8 link nor the plain address opened with this gesture")
+  }
+  if (reading.reader === "mac-osc7") {
+    const { programFolderUnchanged, expectedA, expectedB, before, unknown, targetA, targetB, routeControl } = reading
+    if (programFolderUnchanged !== "yes") {
+      return pending("The test program's own working directory changed during the OSC 7 probe", true)
+    }
+    if (expectedA === expectedB) {
+      return pending("OSC 7 folders A and B were not distinct", true)
+    }
+    if (before[0] !== before[1]) {
+      return pending("Baseline working directory changed between two reads 1 s apart")
+    }
+    if (unknown[0] !== unknown[1]) {
+      return pending("Working directory after made-up OSC 7654 changed between two reads 1 s apart")
+    }
+    if (unknown[0] !== before[0]) {
+      return pending("Made-up OSC 7654 changed the reported working directory", true)
+    }
+    if (before[0] === expectedA || before[0] === expectedB) {
+      return pending("OSC 7 target folder matched the baseline before the command ran", true)
+    }
+    if (targetA[0] !== targetA[1]) {
+      return pending("Working directory after OSC 7 folder A changed between two reads 1 s apart")
+    }
+    if (targetB[0] !== targetB[1]) {
+      return pending("Working directory after OSC 7 folder B changed between two reads 1 s apart")
+    }
+    if (targetA[0] === expectedA && targetB[0] === expectedB) {
+      return parserStateResult(
+        true,
+        "OSC 7 updates the reported working directory to each distinct run-owned folder across two reads 1 s apart; made-up OSC 7654 leaves it unchanged while the test program stays in its own folder",
+        reading,
+      )
+    }
+    if (targetA[0] === before[0] && targetB[0] === before[0]) {
+      if (routeControl.verified) {
+        return parserStateResult(
+          false,
+          "The read route worked in this run, and OSC 7 changed the reported working directory for neither folder",
+          reading,
+        )
+      }
+      return pending("OSC 7 moved neither folder, and no same-run read-route control was proved")
+    }
+    return pending("OSC 7 moved the reported working directory to an unexpected or partial value")
   }
   if (
     reading.unknown.before !== reading.unknown.after ||

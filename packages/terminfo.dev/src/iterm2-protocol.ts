@@ -550,3 +550,34 @@ export async function readITermTabTitleState(options: ITermApiSessionOptions): P
     }
   })
 }
+
+/** The reads iTerm2 OSC 7 needs on the owned TTY-matched session over one authenticated protobuf socket (#34529 21 c). */
+export interface ITermOsc7Session {
+  /** Session's current working directory (`path` variable), or null if absent/non-string. */
+  readPath: () => Promise<string | null>
+  /** A `user.<name>` session variable set via OSC 1337 SetUserVar (fence + route control). */
+  readUserVariable: (name: string) => Promise<unknown>
+}
+
+export async function withITermOsc7Session<T>(
+  options: { tty: string; onReply?: (bytes: Uint8Array) => void; deadlineMs: number },
+  work: (session: ITermOsc7Session) => Promise<T>,
+): Promise<T> {
+  return withITermApiSession(options, async ({ session, variable }) => {
+    const result = await work({
+      readPath: async () => {
+        const value = await variable(session, "path")
+        return typeof value === "string" && value.length > 0 ? value : null
+      },
+      readUserVariable: (name) => {
+        if (!/^[A-Za-z0-9_]+$/.test(name)) throw new Error(`user variable name ${JSON.stringify(name)} is not plain`)
+        return variable(session, `user.${name}`)
+      },
+    })
+    const reread = await variable(session, "tty")
+    if (reread !== options.tty) {
+      throw new Error(`API session TTY changed during the OSC 7 read: expected ${options.tty}, now ${String(reread)}`)
+    }
+    return result
+  })
+}
