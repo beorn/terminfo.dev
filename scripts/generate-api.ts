@@ -35,7 +35,6 @@ import { publicResults, type HistoricalCellEvidence } from "../docs/data/public-
 import { storedCounts } from "../docs/data/release-scope.ts"
 import { publicFeatureIds, withPublicName } from "../docs/data/public-features.ts"
 import { buildCardModel, cardStepCode, modeKnowledgeSentence } from "../docs/.vitepress/theme/card-explain.ts"
-import { noResultPlainSentence } from "../docs/data/result-categories.ts"
 import { validateMeasuredCard, validateUntestableCard } from "./validate-style5-cards.ts"
 import { proveRedCard, cardProofViolations, runFacts, type RunFacts } from "../docs/.vitepress/theme/card-proof.ts"
 import type { CurrentTraceDocument } from "../docs/data/run-trace.ts"
@@ -685,8 +684,7 @@ export async function generateApi(
     for (const [featureId, classId] of Object.entries(column.selected.noResult ?? {})) {
       if (classId !== "unclear") continue
       shownUnclear.total++
-      const reason = detail[featureId]?.reason
-      if (reason !== undefined && noResultPlainSentence(reason) !== undefined) shownUnclear.grouped++
+      if (detail[featureId]?.text !== undefined) shownUnclear.grouped++
     }
   }
   const cardCounts: string[] = []

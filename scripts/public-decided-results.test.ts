@@ -257,14 +257,9 @@ describe("publicResults publishes decided results only (Q4)", () => {
     expect(everything).not.toContain("replyFailure")
     expect(everything).not.toContain("no-match")
     expect(everything).not.toContain(TODO_REASON)
-    // #45920 A2 (@cpo/term, 25 Dec) is the one exception, and it is one cell: an unclear cell's own reason and the day
-    // its run measured it are published, on `noResultDetail` alone, so the card can choose the plain sentence its
-    // reason's group owns. The reason itself is never printed (`noResultPlainSentence`, `blankResultSentence`).
-    expect(context.noResultDetail).toEqual({
-      "capability.5": { reason: REPLY_FAILURE_REASON, at: "2026-11-20T05:00:00.000Z" },
-    })
-    const decided = JSON.stringify(context.featureResults)
-    expect(decided).not.toContain(REPLY_FAILURE_REASON)
+    expect(everything).not.toContain(REPLY_FAILURE_REASON)
+    // #45920 A2: an unclear cell publishes the day its run measured it, and its reason only as a plain sentence.
+    expect(context.noResultDetail).toEqual({ "capability.5": { at: "2026-11-20T05:00:00.000Z" } })
   })
 
   it("publishes the setting a green row needs first, and no other reason of a green row (#45888)", () => {
@@ -344,7 +339,7 @@ describe("publicResults publishes decided results only (Q4)", () => {
       ...context,
       noResult: { ...context.noResult, "capability.6": "unclear" as const },
     }
-    const detail = { reason: "First sentence of the record. The rest of it is long.", at: "2026-12-24T17:16:38.224Z" }
+    const detail = { at: "2026-12-24T17:16:38.224Z" }
     expect(blankResultSentence({ ...base, noResultDetail: { "capability.6": detail } }, "capability.6")).toBe(
       "Tested on Dec 24, 2026, but the result was unclear.",
     )
@@ -356,10 +351,7 @@ describe("publicResults publishes decided results only (Q4)", () => {
     )
     // A stored day that does not parse drops the day and keeps the class sentence.
     expect(
-      blankResultSentence(
-        { ...base, noResultDetail: { "capability.6": { reason: "No reply.", at: "not a date" } } },
-        "capability.6",
-      ),
+      blankResultSentence({ ...base, noResultDetail: { "capability.6": { at: "not a date" } } }, "capability.6"),
     ).toBe("Tested, but the result was unclear.")
   })
 

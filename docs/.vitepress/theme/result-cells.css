@@ -95,6 +95,7 @@
 }
 .result-evidence__below {
   max-width: 18em;
+  overflow-wrap: anywhere; /* a setting can be one long word (#34529) */
   margin-top: 2px;
   color: var(--vp-c-text-2);
   font-size: 0.75rem;

@@ -5,7 +5,7 @@
  *   fits (cpo/term 25 Dec, `table.json` sha256 223688cf…).
  * @level l2
  * @consumer docs/data/result-categories.ts (`blankResultSentence`, `blankResultPlainSentence`) and the theme's red mark
- *   chip (A4), which reads the plain sentence and never `noResultDetail.reason`
+ *   chip (A4)
  * @testonly none
  */
 import { describe, expect, it } from "vitest"
@@ -15,6 +15,7 @@ import {
   blankResultSentence,
   noResultClass,
   noResultDetailEligible,
+  noResultDetailOf,
   noResultPlainSentence,
 } from "../docs/data/result-categories.ts"
 
@@ -25,7 +26,7 @@ function summary(reason: string): PublicContextSummary {
   return {
     featureResults: {},
     noResult: { [FID]: "unclear" },
-    noResultDetail: { [FID]: { reason, at: AT } },
+    noResultDetail: { [FID]: noResultDetailOf(reason, AT) },
   } as unknown as PublicContextSummary
 }
 
@@ -139,7 +140,7 @@ describe("#45920 A2: a blank cell's sentence comes from its reason's group, neve
     const version = {
       featureResults: {},
       noResult: { [FID]: "not-allowed" as const },
-      noResultDetail: { [FID]: { reason: recognized, at: AT } },
+      noResultDetail: { [FID]: noResultDetailOf(recognized, AT) },
     } as unknown as PublicContextSummary
     expect(noResultClass("probe-todo", recognized)).toBe("not-allowed")
     expect(noResultDetailEligible("not-allowed", recognized)).toBe(true)
@@ -151,7 +152,7 @@ describe("#45920 A2: a blank cell's sentence comes from its reason's group, neve
     expect(noResultDetailEligible("not-allowed", missing)).toBe(false)
     expect(
       blankResultSentence(
-        { ...version, noResultDetail: { [FID]: { reason: missing, at: AT } } } as unknown as PublicContextSummary,
+        { ...version, noResultDetail: { [FID]: noResultDetailOf(missing, AT) } } as unknown as PublicContextSummary,
         FID,
       ),
     ).toBe("Not tested: our test isn't set up for this yet.")

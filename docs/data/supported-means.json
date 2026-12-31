@@ -1007,6 +1007,7 @@
   "extensions.osc0-icon-title": {
     "app": [
       "The window title becomes the test text, and the icon name changes too",
+      "The window title is the test text",
       "The title becomes the test text"
     ],
     "lib": [

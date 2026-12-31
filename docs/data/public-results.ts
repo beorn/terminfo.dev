@@ -23,7 +23,13 @@ import {
   type JoinedApp,
 } from "./app-cells.ts"
 import type { FeatureResult, RollupCounts } from "./release-scope.ts"
-import { noResultClass, noResultDetailEligible, type NoResultClass } from "./result-categories.ts"
+import {
+  noResultClass,
+  noResultDetailEligible,
+  noResultDetailOf,
+  type NoResultClass,
+  type NoResultDetail,
+} from "./result-categories.ts"
 import { publicReopenedReason } from "./reopened-cells.ts"
 import {
   publicDerivedReason,
@@ -257,13 +263,11 @@ export interface PublicContextSummary extends Omit<SelectedContextSummary, "cell
    */
   noResult?: Readonly<Record<string, NoResultClass>>
   /**
-   * The stored reason behind an undecided cell and the day its run measured it, by feature id (#45920 A2, D13,
-   * @cpo/term 25 Dec). The `unclear` class always carries it, and so does a cell whose reason is the stored
-   * "Recognized; effect not tested" row, whose card names the day and the terminal's own answer; both cards show a
-   * sentence from the table and never the stored text. Every other class keeps its reason unpublished (@cto
-   * 760e9219), and "one class, never the stored reason" above still holds for them.
+   * The day an undecided cell's run measured it and the plain sentence for its reason, by feature id (#45920 A2,
+   * D13, @cpo/term 25 Dec). The `unclear` class always carries it, and so does a cell whose reason is the stored
+   * "Recognized; effect not tested" row. The stored reason itself is never published (@cto 760e9219).
    */
-  noResultDetail?: Readonly<Record<string, { readonly reason: string; readonly at: string }>>
+  noResultDetail?: Readonly<Record<string, NoResultDetail>>
   featureResults: Record<
     string,
     PublicFeatureResult & {
@@ -673,7 +677,7 @@ export function publicResults(
           return [[id, noResultClass(status, blankReason(cell))] as const]
         }),
       )
-      // #45920 A2: an unclear cell's own reason and the day its run measured it, so that card can name both.
+      // #45920 A2: the day an unclear cell's run measured it and its reason's plain sentence, so that card names both.
       const noResultDetail = Object.fromEntries(
         Object.entries(context.cells).flatMap(([id, cell]) => {
           const status = cell.featureResult?.status ?? cell.result.status
@@ -681,7 +685,7 @@ export function publicResults(
           if (cell.reopened ?? cell.priorDecision?.reopened) return []
           const reason = blankReason(cell)
           if (!noResultDetailEligible(noResultClass(status, reason), reason)) return []
-          return [[id, { reason, at: cell.run.measuredAt }] as const]
+          return [[id, noResultDetailOf(reason, cell.run.measuredAt)] as const]
         }),
       )
       const { cells: _cells, ...metadata } = context

@@ -521,10 +521,15 @@ const API_DATA = join("api", "v3", "data.json")
 /**
  * The published catalogue is the public one (#37341 Q2, D6; @cto f6a09e55). The API's top-level catalogIds and features
  * name exactly `publicIds`, and each context's catalogIds names public ids only (@cto 87f47f5f). A readout on any
- * page sums to its printed subset size or to the whole catalogue. The home page prints at least one readout over the whole public catalogue. Each run receipt
+ * page sums to its printed subset size or to the whole catalogue. A library's line
+ * leaves out the rows only an app can be measured on (#38772); a terminal's own page must say "App only" for that. The home page prints at least one readout over the whole public catalogue. Each run receipt
  * (a context's sources, api/v3/runs) keeps every position its run measured (D132 B), so receipts are not read here.
  */
-export function scanPublicCatalogue(distDir: string, publicIds: readonly string[]): Violation[] {
+export function scanPublicCatalogue(
+  distDir: string,
+  publicIds: readonly string[],
+  appOnlyIds: ReadonlySet<string> = new Set(),
+): Violation[] {
   const violations: Violation[] = []
   if (!existsSync(distDir)) return violations
   const want = [...publicIds].sort()
@@ -584,6 +589,8 @@ export function scanPublicCatalogue(distDir: string, publicIds: readonly string[
     const rel = relative(distDir, full)
     const wrong: string[] = []
     const text = visibleText(readFileSync(full, "utf-8"))
+    const mayListLibraries = !rel.startsWith("terminals") || /app only/i.test(text)
+    const libraryTotal = mayListLibraries ? want.filter((id) => !appOnlyIds.has(id)).length : want.length
     for (const readout of READOUTS) {
       for (const match of text.matchAll(readout)) {
         const positions = match[2] === undefined ? want.length : Number(match[2])
@@ -592,7 +599,8 @@ export function scanPublicCatalogue(distDir: string, publicIds: readonly string[
           .slice(1)
           .filter((_, index) => index !== 1)
           .reduce((total, part) => total + Number(part ?? 0), 0)
-        if (positions > want.length || sum !== positions) wrong.push(`"${match[0]}"`)
+        const adds = sum === positions || (match[2] === undefined && sum === libraryTotal)
+        if (positions > want.length || !adds) wrong.push(`"${match[0]}"`)
         else if (rel === "index.html" && match[2] === undefined) homeReadouts++
       }
     }
@@ -644,8 +652,10 @@ function main(): void {
 
   console.error(`${BOLD}check-private-leak${RESET} ${builtNote}`)
 
-  const publicIds = publicFeatureIds(loadFeatures(join(repoRoot, "content")))
-  const violations = [...checkPrivateLeak(docsDir, distDir), ...scanPublicCatalogue(distDir, publicIds)]
+  const features = loadFeatures(join(repoRoot, "content"))
+  const publicIds = publicFeatureIds(features)
+  const appOnlyIds = new Set(publicIds.filter((id) => features[id]?.appOnly))
+  const violations = [...checkPrivateLeak(docsDir, distDir), ...scanPublicCatalogue(distDir, publicIds, appOnlyIds)]
 
   if (violations.length === 0) {
     console.error(`${GREEN}✓${RESET} no internal/private content would be published`)
