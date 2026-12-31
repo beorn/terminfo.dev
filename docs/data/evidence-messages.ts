@@ -134,6 +134,8 @@ export type EvidenceFacts =
   | { kind: "app-state"; read: "mac-icon-title"; editor: boolean; places: readonly string[]; shown: MacIconPlace }
   /** macOS: the folder the app keeps after each of two folders was sent (#34529). */
   | { kind: "app-state"; read: "mac-folder"; followed: boolean }
+  /** Shell marks read by a triple click, which selects only text of the same kind (Ghostty, cmux; #34529). */
+  | { kind: "app-state"; read: "selected-text"; protocol: string; marks: number; cut: boolean }
   /** The clipboard after a write that changed nothing: still the text the run had put there itself. */
   | { kind: "app-state"; read: "clipboard-kept" }
   | { kind: "notification"; text: CardValue; delivered: boolean; deadlineMs: number }
@@ -1810,8 +1812,39 @@ const MAC_ICON_SEEN: Readonly<Record<MacIconPlace, string>> = {
   none: "Its text appeared in none of them.",
 }
 
+/** Each mark was tried in two lines: did the selection stop at it? The known mark must cut and a made-up command must not. */
+function selectedText(stored: StoredEvidence): EvidenceFacts | undefined {
+  const detail = at(stored.callback, "detail")
+  const several = at(detail, "readings")
+  const readings: unknown[] = Array.isArray(several) ? several : [detail]
+  const samples = readings.flatMap((one) => {
+    const list = at(one, "samples")
+    return Array.isArray(list) ? (list as unknown[]) : []
+  })
+  const attempts = samples.map((one) => at(one, "detail.attempts"))
+  if (!attempts.length || !attempts.every((one) => Array.isArray(one) && one.every((try_) => at(try_, "selected")))) {
+    return undefined
+  }
+  const cut = stored.status === "supported"
+  const protocol = at(samples[0], "detail.protocol")
+  const fits = samples.every((one) => {
+    const [before, wanted] = [at(one, "target.before"), at(one, "target.expected")]
+    return (
+      before !== wanted &&
+      at(one, "detail.protocol") === protocol &&
+      at(one, "unknown.after") === before &&
+      at(one, "handled.after") === wanted &&
+      at(one, "target.after") === (cut ? wanted : before)
+    )
+  })
+  if (!fits || typeof protocol !== "string") {
+    fail(stored, "app-state", "selected text whose controls or result don't fit")
+  }
+  return { kind: "app-state", read: "selected-text", protocol: protocol as string, marks: readings.length, cut }
+}
+
 function appState(stored: StoredEvidence): EvidenceFacts {
-  const mac = macReading(stored)
+  const mac = macReading(stored) ?? selectedText(stored)
   if (mac) return mac
   const declared = declaredRead(stored)
   if (declared) return declaredFacts(stored, declared)
@@ -2369,6 +2402,16 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
         facts.followed
           ? "It was the folder we had just sent, both times; a made-up command changed nothing."
           : "It changed for neither, though the same reading showed another change in this run.",
+      ]
+    }
+    if (facts.read === "selected-text") {
+      const one = facts.marks === 1
+      const known = facts.protocol === "633" ? `the same ${one ? "mark" : "marks"} as OSC 133` : "a mark it knows"
+      return [
+        `Put ${one ? "the mark" : `each of the ${facts.marks === 4 ? "four" : "three"} marks`} into two lines, triple-clicked the text after it, and copied the selection.`,
+        facts.cut
+          ? "Only the text after the mark was selected; with a made-up command, the text before it was too."
+          : `The text before the mark was selected too; with ${known}, it wasn't.`,
       ]
     }
     if (facts.read === "clipboard-kept") {

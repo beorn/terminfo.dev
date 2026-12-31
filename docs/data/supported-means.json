@@ -1057,7 +1057,8 @@
     "app": [
       "The prompt marks are recorded",
       "The command’s end and exit code are recorded",
-      "Both rounds are recorded: at the prompt, typing, running, finished"
+      "Both rounds are recorded: at the prompt, typing, running, finished",
+      "The prompt, the command, the output and the end are each marked"
     ],
     "lib": [
       "The prompt marks are recorded"
@@ -1101,7 +1102,8 @@
   "extensions.osc133-d": {
     "app": [
       "The command ends with exit code 17, as we sent it",
-      "Both commands are recorded as finished, with exit codes 17 and 23"
+      "Both commands are recorded as finished, with exit codes 17 and 23",
+      "The text after the mark no longer counts as input"
     ],
     "lib": [
       "Both ends are stored with their exit codes, 0 and then 17"
@@ -1138,7 +1140,8 @@
   "extensions.osc633-d": {
     "app": [
       "The command ends with exit code 17, as we sent it",
-      "Both commands are recorded as finished, with exit codes 17 and 23"
+      "Both commands are recorded as finished, with exit codes 17 and 23",
+      "The text after the mark no longer counts as input"
     ]
   },
   "extensions.osc633-e": {

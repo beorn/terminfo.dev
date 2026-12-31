@@ -37,6 +37,9 @@ export interface RunSentence {
   readonly stepAfter?: RegExp
 }
 
+/** The evidence of a run that read shell marks by what a triple click selects. */
+const SELECTED_TEXT = /triple-clicked the text after it/
+
 /** Runs that only asked the terminal for its current style. Nothing was drawn, so the card speaks of the answer. */
 const STYLE_ANSWERS: Readonly<Record<string, string>> = {
   "sgr.bold": "bold is on",
@@ -558,6 +561,14 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
   {
     test: "extensions.osc-633-vscode",
     kind: "term",
+    when: SELECTED_TEXT,
+    on: "no",
+    expected: "The start of the prompt, the start of the output and the end are marked",
+    no: "None of the three is marked",
+  },
+  {
+    test: "extensions.osc-633-vscode",
+    kind: "term",
     check: /App stores this row's semantic state/,
     expected: "The editor records exactly the command line we sent",
     yes: "The editor records exactly the command line we sent",
@@ -760,6 +771,35 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     expected: `The next letter is stored as ${what} text`,
     yes: `The next letter is stored as ${what} text`,
   })),
+  // Read by a triple click, which selects only text of the same kind (#34529). It shows no exit code.
+  ...["133-a", "133-b", "133-c", "133-p", "633-a", "633-b", "633-c"].map((mark) => ({
+    test: `extensions.osc${mark}`,
+    kind: "term" as const,
+    when: SELECTED_TEXT,
+    on: "both" as const,
+    value: false as const,
+  })),
+  ...["133-d", "633-d"].map((mark) => ({
+    test: `extensions.osc${mark}`,
+    kind: "term" as const,
+    when: SELECTED_TEXT,
+    on: "both" as const,
+    expected: "The text after the mark no longer counts as input",
+    yes: "The text after the mark no longer counts as input",
+    no: "The text after the mark still counts as input",
+    value: false as const,
+    step: new RegExp(`^ESC \\]${mark.slice(0, 3)};D BEL$`),
+    stepAfter: /./,
+  })),
+  {
+    test: "extensions.semantic-prompts",
+    kind: "term",
+    when: SELECTED_TEXT,
+    on: "both",
+    expected: "The prompt, the command, the output and the end are each marked",
+    yes: "The prompt, the command, the output and the end are each marked",
+    value: false,
+  },
   ...["133-a", "133-b", "133-c", "133-p", "133-d", "633-a", "633-b", "633-c", "633-d"].flatMap((mark) => {
     const [what, words] = mark.endsWith("d")
       ? ["ends", "Both ends are stored with their exit codes, 0 and then 17"]

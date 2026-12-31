@@ -7155,6 +7155,23 @@ export function linkClicksAreShown(
   return { ...model, steps: steps.map((step, index) => ({ ...step, num: index + 1 })) }
 }
 
+/**
+ * Where a run read shell marks by a triple click, asking for mouse reports is only its way to find the text on screen
+ * (#34529). The card shows the triple click, and names the two marks it compared with: N and I are marks an app knows.
+ */
+export function selectedTextIsShown(model: CardModel, evidence: readonly string[] | undefined): CardModel {
+  if (!evidence?.some((line) => line.includes("triple-clicked the text after it"))) return model
+  const steps = model.steps.flatMap(({ num: _num, ...step }): Omit<CardStepRow, "num">[] => {
+    if (/^ESC \[ \?(?:1000 h|1006 [hl])$/.test(step.code)) return []
+    if (step.code === "ESC [ ?1000 l") return [{ words: "Triple-click the text and copy it", code: "" }]
+    if (step.code === "ESC ]133;N BEL") return [{ ...step, words: "Mark the start of a new prompt, to compare" }]
+    if (step.code === "ESC ]133;I BEL")
+      return [{ ...step, words: "Mark the command up to the end of the line, to compare" }]
+    return [step]
+  })
+  return { ...model, steps: steps.map((step, index) => ({ ...step, num: index + 1 })) }
+}
+
 /** The run on macOS names the address it judges "…-target": the mark belongs on the click after that link (#34529). */
 export function linkClickCarriesTheMark(model: CardModel, featureId: string | undefined): CardModel {
   if (featureId !== "extensions.osc8") return model
@@ -9726,6 +9743,7 @@ export function buildCardModel(input: BuildCardInput): CardModel {
     (m) => consoleReportNamesItsFailure(m, input.exchange?.evidence),
     (m) => editorLogNamesItsFailure(m, input.exchange?.evidence),
     (m) => linkClicksAreShown(m, input.featureId, input.exchange?.evidence ?? input.traceEvidence),
+    (m) => selectedTextIsShown(m, input.exchange?.evidence ?? input.traceEvidence),
     (m) => notificationNamesItsDelivery(m, input.assertionType, input.exchange?.evidence),
     (m) => columnSwitchNamesItsWidth(m, input.featureId),
     (m) => osc66NamesItsAnsweredRead(m, input.featureId, input.exchange?.assertions?.[0]?.expected),

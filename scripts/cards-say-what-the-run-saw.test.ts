@@ -9,6 +9,7 @@ import {
   buildCardModel,
   linkClickCarriesTheMark,
   linkClicksAreShown,
+  selectedTextIsShown,
   muxForwardingNamesItsFailure,
   runSentence,
   testedMethodOf,
@@ -792,5 +793,53 @@ describe("country flags in an app say how they were drawn (#34529)", () => {
     expect(say("supported", one)).toBe("Each flag was one drawing, and all of it went away.")
     expect(say("supported", picture)).toBe("Each flag was one drawing; its first letter stayed.")
     expect(say("unsupported", one)).toBe("Both flags began with the same drawing, the letter they share.")
+  })
+})
+
+describe("shell marks read by a triple click say so (#34529)", () => {
+  // cmux 0.65.2 on macOS, run 52930611889, shortened.
+  const sample = (after: string, more: object = {}) => ({
+    detail: { attempts: [{ selected: "xxxxxM 6" }, { selected: "M 6 end" }], protocol: "633" },
+    unknown: { before: "xxxxxM 6", after: "xxxxxM 6" },
+    handled: { before: "xxxxxM 6", after: "M 6 end", expected: "M 6 end" },
+    target: { before: "xxxxxM 6", after, expected: "M 6 end" },
+    ...more,
+  })
+  const say = (status: string, detail: object) => {
+    const stored = {
+      ...{ runId: "r", featureId: "extensions.osc633-d", subjectKind: "app", os: "macos", status, writes: [] },
+      ...{ frameKinds: [], queries: [], exchangeExtra: {}, assertionType: "app-state" },
+      ...{ assertions: [], callback: { reader: "state", detail } },
+    } as unknown as StoredEvidence
+    return evidenceSentences(stored.featureId, evidenceFacts(stored))
+  }
+  it("tells a mark that stopped the selection from one that didn't", () => {
+    expect(say("supported", { samples: [sample("M 6 end"), sample("M 6 end")] })[1]).toBe(
+      "Only the text after the mark was selected; with a made-up command, the text before it was too.",
+    )
+    const both = { samples: [sample("xxxxxM 6"), sample("xxxxxM 6")] }
+    expect(say("unsupported", both)[1]).toBe(
+      "The text before the mark was selected too; with the same mark as OSC 133, it wasn't.",
+    )
+    expect(say("unsupported", { readings: [both, both, both] })[0]).toBe(
+      "Put each of the three marks into two lines, triple-clicked the text after it, and copied the selection.",
+    )
+  })
+  it("refuses a result its controls don't carry", () => {
+    expect(() => say("supported", { samples: [sample("M 6 end"), sample("xxxxxM 6")] })).toThrow("don't fit")
+    const dead = { handled: { before: "xxxxxM 6", after: "xxxxxM 6", expected: "M 6 end" } }
+    expect(() => say("unsupported", { samples: [sample("xxxxxM 6", dead)] })).toThrow("don't fit")
+    const loud = { unknown: { before: "xxxxxM 6", after: "M 6 end" } }
+    expect(() => say("supported", { samples: [sample("M 6 end", loud)] })).toThrow("don't fit")
+  })
+  it("shows one triple click instead of four mouse commands", () => {
+    const codes = ["ESC ]133;N BEL", "end", "ESC [ ?1000 h", "ESC [ ?1006 h", "ESC [ ?1006 l", "ESC [ ?1000 l"]
+    const model = { steps: codes.map((code) => ({ words: "w", code })) } as never
+    expect(selectedTextIsShown(model, ["triple-clicked the text after it"]).steps.map((step) => step.words)).toEqual([
+      "Mark the start of a new prompt, to compare",
+      "w",
+      "Triple-click the text and copy it",
+    ])
+    expect(selectedTextIsShown(model, ["Read the cursor."])).toBe(model)
   })
 })
