@@ -266,8 +266,11 @@ describe("iTerm2 3.7.10 asks before a program may read the clipboard", () => {
   const sentence =
     "Untestable (no setup): iTerm2 asks before a program may read the clipboard. Allowing it for good needs an administrator’s password, so our test can’t get past the question."
 
-  it("names the read and the round trip only, for this version on macOS only", () => {
-    expect(appSemanticDeclarations(iterm)).toEqual(Object.fromEntries(ids.map((id) => [id, sentence])))
+  it("names the read and the round trip only (plus the reviewed OSC 9 notification row), for this version on macOS only", () => {
+    const selected = appSemanticDeclarations(iterm)
+    expect(Object.keys(selected).sort()).toEqual([...ids, "extensions.notifications"].sort())
+    for (const id of ids) expect(selected[id]).toBe(sentence)
+    expect(selected["extensions.osc777-notify"]).toBeUndefined()
     expect(appSemanticDeclarations({ ...iterm, version: "3.7.9" })).toEqual({})
     expect(appSemanticDeclarations({ ...iterm, os: "linux" })).toEqual({})
   })
@@ -344,9 +347,11 @@ describe("Warp v0.2026.12.09.08.19.stable_01 on macOS has no observable for OSC 
   }
   const ids = ["extensions.osc176-app-id", "extensions.osc3008-context", "extensions.osc666-termprop"] as const
 
-  it("selects only the three reviewed rows for this exact Warp build on macOS", () => {
+  it("selects only the three reviewed no-way rows plus the two reviewed notification rows for this exact Warp build on macOS", () => {
     const selected = appSemanticDeclarations(warp)
-    expect(Object.keys(selected).sort()).toEqual([...ids].sort())
+    expect(Object.keys(selected).sort()).toEqual(
+      [...ids, "extensions.notifications", "extensions.osc777-notify"].sort(),
+    )
     for (const id of ids) {
       expect(selected[id]).toContain("Warp v0.2026.12.09.08.19.stable_01")
       expect(selected[id]).toContain("727a73297312")
@@ -407,9 +412,11 @@ describe("Terminal.app 2.15 on macOS reviewed no-way declarations (Piece 45 poin
     "extensions.osc3008-context",
   ] as const
 
-  it("selects the seven reviewed rows (excluding osc133-p and osc440-audio) and names both builds and open caveats", () => {
+  it("selects the seven reviewed no-way rows plus the two reviewed notification rows (excluding osc133-p and osc440-audio)", () => {
     const selected = appSemanticDeclarations(terminalApp)
-    expect(Object.keys(selected).sort()).toEqual([...reviewedIds].sort())
+    expect(Object.keys(selected).sort()).toEqual(
+      [...reviewedIds, "extensions.notifications", "extensions.osc777-notify"].sort(),
+    )
     expect(selected["extensions.osc133-p"]).toBeUndefined()
     expect(selected["extensions.osc440-audio"]).toBeUndefined()
     for (const id of reviewedIds) {
@@ -495,19 +502,26 @@ describe("cmux 0.65.2 on macOS drops OSC 176, 666 and 633 E silently (Piece 45 p
   })
 })
 
-// @failure Draft macOS notification-permission declarations activate before @cpo/term reviews them, or touch VS Code/Cursor OSC 9.
-// @consumer appSemanticDeclarations (Piece 45 point 9).
-describe("Draft macOS Notifications-permission declarations stay unreviewed until @cpo/term reads them (Piece 45 point 9)", () => {
-  it("keeps all six draft rows inactive and leaves VS Code and Cursor OSC 9 open", () => {
+// @failure Reviewed macOS notification-permission declarations miss approved wording, cover iTerm2 OSC 777, or touch VS Code/Cursor OSC 9.
+// @consumer appSemanticDeclarations (Piece 45 point 9b).
+describe("Reviewed macOS Notifications-permission declarations cover the exact five rows (Piece 45 point 9b)", () => {
+  const approvedWording =
+    "Untestable (no setup): macOS asks the person before an app may show notifications. Our test never presses Allow, so it can't see whether this command would show one."
+
+  it("activates exactly the five reviewed rows and leaves iTerm2 OSC 777, VS Code OSC 9, and Cursor OSC 9 open", () => {
+    const iterm = appSemanticDeclarations({ kind: "term", id: "iterm2", version: "3.7.10", os: "macos" })
+    expect(iterm["extensions.notifications"]).toBe(approvedWording)
+    expect(iterm["extensions.osc777-notify"]).toBeUndefined()
+
     for (const subject of [
-      { kind: "term" as const, id: "iterm2", version: "3.7.10", os: "macos" as const },
       { kind: "term" as const, id: "terminal-app", version: "2.15", os: "macos" as const },
       { kind: "term" as const, id: "warp", version: "v0.2026.12.09.08.19.stable_01", os: "macos" as const },
     ]) {
       const selected = appSemanticDeclarations(subject)
-      expect(selected["extensions.notifications"]).toBeUndefined()
-      expect(selected["extensions.osc777-notify"]).toBeUndefined()
+      expect(selected["extensions.notifications"]).toBe(approvedWording)
+      expect(selected["extensions.osc777-notify"]).toBe(approvedWording)
     }
+
     expect(
       appSemanticDeclarations({ kind: "term", id: "com.microsoft.VSCode", version: "1.151.0", os: "macos" })[
         "extensions.notifications"
