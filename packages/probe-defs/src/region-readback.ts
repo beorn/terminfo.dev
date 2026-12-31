@@ -93,6 +93,8 @@ export type RegionRead = (request: {
   /** Read this frame under the mode calibration witnessed (#34932, #37701). */
   screenMode?: CaptureScreenMode
   noOtherWindow?: CaptureRequest["noOtherWindow"]
+  controlCells?: CellRegion
+  otherBackground?: CaptureRequest["otherBackground"]
 }) => Promise<RegionCapture>
 
 /**
@@ -104,7 +106,8 @@ export function collectorRegionRead(ctx: TermProbeSource): RegionRead | null {
   // A text arm hands the region readback its own cells adapter; every other arm reads pixels.
   const capture = ctx.cells ?? ctx.capture
   if (!capture) return null
-  return async ({ role, label, region, pixelGeometry, avoid, restoreAfterPaint, screenMode, noOtherWindow }) => {
+  return async ({ role, label, region, pixelGeometry, avoid, restoreAfterPaint, screenMode, ...rest }) => {
+    const { noOtherWindow, controlCells, otherBackground } = rest
     // A cells read has no paint to select, so asking it for a screen mode is a caller bug, never ignored.
     if (screenMode !== undefined && ctx.cells) {
       throw new Error(`${label}: a text-cells read cannot select the ${screenMode} screen mode`)
@@ -118,6 +121,8 @@ export function collectorRegionRead(ctx: TermProbeSource): RegionRead | null {
       ...(restoreAfterPaint !== undefined ? { restoreAfterPaint } : {}),
       ...(screenMode !== undefined ? { screenMode } : {}),
       ...(noOtherWindow && { noOtherWindow }),
+      ...(controlCells && { controlCells }),
+      ...(otherBackground && { otherBackground }),
     })
     // ONE accessor for both kinds: a pixel frame hands over its raw-pixel digests, a
     // text frame its cell digests. The comparison below never names a field, so it is one path.
@@ -163,6 +168,10 @@ export interface RegionReadback {
    * (33985). Every read of this decision carries it, so a read never paints its sentinel there.
    */
   avoid?: CellRegion
+  /** Cells every picture of this decision also digests, from the same shot as `region`. */
+  controlCells?: CellRegion
+  /** The background this row's own command may give the whole window. See the capture request. */
+  otherBackground?: CaptureRequest["otherBackground"]
   /**
    * Frames to recognise when the compared region equals neither the seed nor the expected frame: a labelled
    * alternative paint read in this same run. A match is a measured Unsupported that names what was seen.
@@ -2659,6 +2668,8 @@ export async function captureRegionReadbackDecision(
       const measured = await capture({
         ...request,
         ...(restoreAfterPaint !== undefined ? { restoreAfterPaint } : {}),
+        ...(spec.controlCells && { controlCells: spec.controlCells }),
+        ...(spec.otherBackground && { otherBackground: spec.otherBackground }),
       })
       if (!witnessedReadback) return measured
       const frame = measured.frame

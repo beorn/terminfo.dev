@@ -2273,19 +2273,23 @@ function regionDigests(result: ProbeCallbackResult | null): { seed?: string; aft
  * ahead of the set, `set` the sample in the test colour, `after` the sample painted again behind the reset: a
  * terminal that keeps the colour in cells it already drew would look unreset in old text. Back to `before` is
  * Supported, exactly `set` is Unsupported, anything else decides nothing. The caller has proved the set visible and
- * the made-up OSC inert, and passes only pictures its own controls accepted. Inside a multiplexer the terminal around
+ * the made-up OSC inert, and passes only pictures its own controls accepted. `laterText` is the crop of cells
+ * that stay empty until the reset is sent. Inside a multiplexer the terminal around
  * it can be the one that took the colour: undecided here.
  */
 function resetPictureResult(
   ctx: Pick<TermProbeSource, "insideMultiplexer">,
   resetCode: number,
   pictures: { before?: string | undefined; set?: string | undefined; after?: string | undefined },
+  laterText: { set: string | undefined; after: string | undefined },
   evidence: { response: string; screenshotRef: string | undefined; frames: ObservationFrame[] },
 ): ProbeCallbackResult | null {
   const { before, set, after } = pictures
   if (ctx.insideMultiplexer || !before || !set || !after || before === set) return null
   if (after !== before && after !== set) return null
   const pass = after === before
+  // An old picture that came late would look like a No. Text written behind the reset shows that this one is new.
+  if (!pass && (!laterText.set || !laterText.after || laterText.set === laterText.after)) return null
   const note = pass
     ? `OSC ${resetCode} put the picture back to the one from before the colour was set`
     : `OSC ${resetCode} left the set colour in place: the picture after it is exactly the one with the colour set`
@@ -2311,6 +2315,15 @@ function resetPictureResult(
     },
   }
 }
+
+/** Empty in every picture up to the reset, and written right behind it. */
+const LATER_TEXT_CELLS = { top: 5, left: 2, bottom: 5, right: 4 }
+const LATER_TEXT = `\x1b[${LATER_TEXT_CELLS.top};${LATER_TEXT_CELLS.left}HNEW`
+
+const picture = (result: ProbeCallbackResult | null, label: string) =>
+  result?.observation?.frames?.find((frame) => frame.label.endsWith(`: ${label}`))
+const laterTextIn = (frame: ObservationFrame | undefined) =>
+  frame && "controlRegionDigest" in frame ? frame.controlRegionDigest : undefined
 
 /** Original App colour rows: query silence is only the prerequisite, never the no-setup proof. */
 async function colorSetupAppCapture(
@@ -2343,6 +2356,8 @@ async function colorSetupAppCapture(
     // The row's own reset names entry 0; this fixture resets the entry it seeded, and no other.
     cleanup: palette ? `\x1b]${resetCode};${PALETTE_SAMPLE_INDEX}\x07` : reset,
     timeoutMs: 5000,
+    controlCells: LATER_TEXT_CELLS,
+    ...(background && { otherBackground: [18, 52, 86] as const }),
   }
   // The same independent SGR contrast must distinguish both the unknown control and the setter.
   const unknown = { ...spec, edit: `\x1b]7110;rgb:12/34/56\x07${paint}` }
@@ -2352,7 +2367,13 @@ async function colorSetupAppCapture(
   const startsUntouched = !textColourSet
   // The setup capture ends with the reset, so this sample is painted behind it; one capture serves both readers.
   let repainted: Promise<ProbeCallbackResult | null> | undefined
-  const paintAgain = () => (repainted ??= captureRegionCallbackResult(ctx, id, unknown, true))
+  const again = {
+    ...unknown,
+    seed: `${paint}${LATER_TEXT}`,
+    // On a background that stayed set, a sample in that color would show nothing.
+    ...(background && { expected: `${at}\x1b[48;2;192;64;32mXX\x1b[0m` }),
+  }
+  const paintAgain = () => (repainted ??= captureRegionCallbackResult(ctx, id, again, true))
   /**
    * #44175 (Alacritty on Windows, run 1262eb02): OSC 110 left the default text on this fixture's colour, and both
    * colour-stack rows after it painted in it. No reply shows that here, so the same default-text sample is painted
@@ -2433,6 +2454,10 @@ async function colorSetupAppCapture(
           before: regionDigests(control).seed,
           set: regionDigests(setup).after,
           after: again?.observation?.outcome === "unsupported" ? regionDigests(again).seed : undefined,
+        },
+        {
+          set: laterTextIn(picture(setup, "post-sequence target")),
+          after: laterTextIn(picture(again, "pre-edit seed")),
         },
         {
           response: JSON.stringify({ initial: fallback.response, control, setup, again }),
@@ -2556,7 +2581,14 @@ async function cursorColorSetupAppCapture(
     // saves and restores the cursor with ESC 7/ESC 8, which no closed write list admits.
     const restoreAfterPaint = `\x1b[${cursor.row};${cursor.col}H`
     const capture = (label: string, role: "control" | "target" = "control") =>
-      read({ role, label: `${id}: ${label}`, region, pixelGeometry: measured.geometry, restoreAfterPaint })
+      read({
+        role,
+        label: `${id}: ${label}`,
+        region,
+        pixelGeometry: measured.geometry,
+        restoreAfterPaint,
+        ...(!setOnly && { controlCells: LATER_TEXT_CELLS }),
+      })
     const pair = await captureStabilityPair(
       id,
       "screenshot",
@@ -2642,7 +2674,7 @@ async function cursorColorSetupAppCapture(
     }
     // 33102: the reset is written before the read that judges it. Written only in cleanup, every app that DID
     // colour its cursor stopped at "restoration remains unmeasured" with the changed frame already in hand.
-    ctx.write("\x1b]112\x07")
+    ctx.write(`\x1b]112\x07${LATER_TEXT}${restoreAfterPaint}`)
     const resetReads: Array<typeof hidden> = []
     const takeReset = (label: string) => async () => {
       const readback = await capture(label)
@@ -2680,6 +2712,7 @@ async function cursorColorSetupAppCapture(
         ctx,
         112,
         { before, set: target.regionDigest, after: reset.second.regionDigest },
+        { set: laterTextIn(target.frame), after: laterTextIn(reset.second.frame) },
         {
           response: JSON.stringify(afterReset),
           screenshotRef: target.frame.ref,

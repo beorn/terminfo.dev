@@ -375,6 +375,9 @@ readback as evidence for that reason. [Colour reset implementation](src/extensio
 After a verified temporary change, OSC 104, 110, 111, and 112 are Supported when
 the original colour returns and Unsupported when the temporary colour remains. A
 third colour leaves the result at PROBE TODO because it may be the configured default.
+When pictures decide OSC 110, 111, or 112, text written after the reset must stand in the picture before the row
+can be Unsupported: an old picture would show the temporary colour too. OSC 11 colours the whole window, so OSC
+111's pictures may have the calibrated background or the one the test set. Any other background stops the read.
 
 The Kitty graphics transmit query can use two fenced silences where the library
 route exposes both replies. The transfer and the canonical graphics query each

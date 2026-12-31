@@ -60,8 +60,14 @@ function paintedTerminal(took: boolean | "other-colour") {
   }
 }
 
+/** The cells that only get text behind the reset, as the bytes so far leave them. */
+function laterCells(writes: readonly string[]): string {
+  const sent = writes.join("")
+  return digest(`later:${sent.lastIndexOf("NEW") > sent.lastIndexOf("\x1b[2J")}`)
+}
+
 function source(
-  model: ReturnType<typeof paintedTerminal>,
+  model: ReturnType<typeof paintedTerminal> & { later?: () => string },
   kind: "pixels" | "text-cells",
   colourReply: () => string = () => `\x1b]10;${START}\x07`,
 ): TermProbeSource {
@@ -81,6 +87,7 @@ function source(
       ref: digest(`${request.label}#${taken}`),
       regionDigest: single ? model.witness() : model.region(),
       pixelsDigest: digest(`window:${single ? model.witness() : model.region()}`),
+      ...(request.controlCells && { controlRegionDigest: (model.later ?? (() => laterCells(model.writes)))() }),
     }
   }
   const ctx = {
@@ -295,7 +302,7 @@ function silentTextConsole(reset: boolean, stack: "ignored" | "works" | "stale" 
 
 async function runTextRow(
   id: string,
-  model: ReturnType<typeof silentTextConsole>,
+  model: ReturnType<typeof silentTextConsole> & { later?: () => string },
   answer = "",
   insideMultiplexer = false,
   rectangle?: () => { x: number; y: number; width: number; height: number },
@@ -563,10 +570,11 @@ async function runCursorRow(
   insideMultiplexer = false,
   id = "extensions.osc112-reset-cursor",
   takes: boolean | "goes away" = true,
+  later?: () => string,
 ) {
   const read = ALL_PROBES.find((entry) => entry.id === id)?.term
   if (!read) throw new Error(`${id} has no term arm`)
-  const ctx = source(silentCursorConsole(reset, takes) as never, "pixels", () => "\x1b[?62;22c")
+  const ctx = source({ ...silentCursorConsole(reset, takes), later } as never, "pixels", () => "\x1b[?62;22c")
   const { capture, queryWithSentinelOutcome } = ctx
   return read(
     Object.assign(ctx, {
@@ -593,6 +601,12 @@ test.each([
   const result = await runCursorRow(reset)
   expect(result.tests).toEqual([expect.objectContaining({ id: "reset", status })])
   expect(result.observation?.outcome).toBe(status)
+})
+
+test("a kept cursor colour in a picture without the text written after OSC 112 decides nothing", async () => {
+  const result = await runCursorRow("ignored", false, undefined, true, () => digest("nothing"))
+  expect(result.tests).toBeUndefined()
+  expect(result.notTested?.noObservable).toContain("OSC 112 left the cursor colour changed")
 })
 
 test.each([
@@ -633,19 +647,25 @@ test.each([
 
 /** The background in the painted cells: OSC 11 sets it, OSC 111 puts it back or doesn't. */
 test.each([
-  [true, "supported"],
-  [false, "unsupported"],
-] as const)("OSC 111 without an answer to OSC 11, reset works %s: %s", async (reset, status) => {
+  ["puts it back", true, true, "supported"],
+  ["leaves it", false, true, "unsupported"],
+  ["leaves it, in a picture without the text written after it", false, false, undefined],
+] as const)("OSC 111 without an answer to OSC 11 %s", async (_name, reset, shown, status) => {
   const model = silentTextConsole(reset)
   const { write } = model
+  // The empty cells have the window's background too.
+  const later = () => digest(`${shown ? laterCells(model.writes) : "nothing"} on ${model.text()}`)
   model.write = (text) =>
     write(
       text
         .replaceAll("\x1b]11;", "\x1b]10;")
         .replaceAll("\x1b]111\x07", "\x1b]110\x07")
-        .replaceAll("48;2;18;52;86m", "38;5;12m"),
+        .replaceAll(/48;2;(?:18;52;86|192;64;32)m/g, "38;5;12m"),
     )
-  const { result, refused } = await runTextRow("extensions.osc111-reset-bg", model)
-  expect(result.tests).toEqual([{ id: "reset", status, assertionRefs: [0] }])
+  const { result, refused } = await runTextRow("extensions.osc111-reset-bg", { ...model, later })
+  expect(result.tests).toEqual(status && [{ id: "reset", status, assertionRefs: [0] }])
+  if (!status) expect(result.notTested?.noObservable).toMatch(/^Open: OSC 11/)
+  // Every picture may show the color this test sets, and no other test's picture may.
+  expect(model.requests.every(({ otherBackground }) => String(otherBackground) === "18,52,86")).toBe(true)
   expect(refused).toEqual(reset ? [] : [expect.stringContaining("set the background color")])
 })

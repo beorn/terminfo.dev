@@ -1311,7 +1311,8 @@ let nextCrop = { origin: calibratedOrigin }
 mock.module("./packages/terminfo.dev/src/sentinel-read.ts", () => ({
   ...sentinelRead,
   readThroughSentinel: async (input) => {
-    calls.push({ label: input.label, reading: input.reading, chooseOrigin: input.chooseOrigin })
+    const { label, reading, chooseOrigin, otherBackground } = input
+    calls.push({ label, reading, chooseOrigin, otherBackground })
     return {
       frame: {
         kind: "pixels",
@@ -1366,8 +1367,9 @@ mock.module("./packages/terminfo.dev/src/probes/unified.ts", () => ({
   runProbeBatch: async (options) => {
     const source = { kind: "live", rows: 39, cols: 123, write: () => {} }
     await options.prepareCapture({ source, featureId: "collector.captureCalibration", recordCapture: () => {} })
-    const read = (featureId, label) =>
+    const read = (featureId, label, extra = {}) =>
       options.capture({
+        ...extra,
         featureId,
         role: "control",
         label,
@@ -1377,7 +1379,9 @@ mock.module("./packages/terminfo.dev/src/probes/unified.ts", () => ({
     // 1. A probe that never proved a move gets no chooseOrigin.
     nextCrop = { origin: calibratedOrigin }
     await read("sgr.bold", "no-move-1")
-    await read("sgr.bold", "no-move-2")
+    // Only the picture that declares another background may be read on it.
+    await read("sgr.bold", "no-move-2", { otherBackground: [18, 52, 86] })
+    assert.deepEqual(calls.map((call) => call.otherBackground), [undefined, [18, 52, 86]])
     assert.equal(calls[0].chooseOrigin, undefined)
     assert.equal(calls[1].chooseOrigin, undefined)
     // 2. Proved acceptedRowMove carries chooseOrigin into subsequent reads of the SAME probe, while reading stays calibrated.
