@@ -1776,15 +1776,19 @@ const sgrProbeDefinitions: ProbeDefinition[] = [
     wallMs: 60_000,
   },
 
-  sgrProbe(
-    "sgr.blink",
-    "\x1b[5m",
-    (cell) => (cell.blink == null ? null : cell.blink),
-    undefined,
-    { require: [5] },
-    "Cell readback cannot distinguish unsupported blink styling from an unreported attribute",
-    blinkCapture,
-  ),
+  {
+    ...sgrProbe(
+      "sgr.blink",
+      "\x1b[5m",
+      (cell) => (cell.blink == null ? null : cell.blink),
+      undefined,
+      { require: [5] },
+      "Cell readback cannot distinguish unsupported blink styling from an unreported attribute",
+      blinkCapture,
+    ),
+    // 7.5 s series, five anchored captures, 16 PNG converts, two focus trips, DECRQSS.
+    wallMs: 60_000,
+  },
 
   {
     ...sgrProbe(

@@ -3429,6 +3429,8 @@ const modeDefinitions: ProbeDefinition[] = [
       "query_reply",
     ),
     termNeedsDisposable: true,
+    // Four 2 s report waits, four 996 n queries, switches, and four captures.
+    wallMs: 45_000,
     libAssertionType: "query_reply",
   },
 
