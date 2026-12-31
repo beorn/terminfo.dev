@@ -229,10 +229,14 @@ export function classifyProjectionSetups(
   return classifySetups(contexts, history)
 }
 
-/** Every run that contributed a cell to `summary`, with the app version and source revision the pick orders by. */
+/**
+ * Every run that contributed a cell to `summary`, with the app version and source revision the pick orders by. A run
+ * with a setting of its own fills a cell and has no say in which setup leads the page (#34529).
+ */
 export function contributingRuns(summary: SelectedContextSummary): LineageRun[] {
   const runs = new Map<string, LineageRun>()
   for (const cell of Object.values(summary.cells)) {
+    if (cell.supplement?.runId === cell.run.runId) continue
     runs.set(cell.run.runId, {
       runId: cell.run.runId,
       version: cell.run.subject.version || null,
