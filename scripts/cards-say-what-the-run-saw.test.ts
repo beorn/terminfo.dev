@@ -106,7 +106,7 @@ describe("a row decided by the Windows console's own report (#34529)", () => {
     const observed = report([answer("22;pointer", "FAIL")], { source: "VS Code" })
     const said = sentences(observed)
     expect(said.join(" ")).toBe(
-      "Read the editor's own log of the commands it doesn't know. It lists ESC ]22;pointer BEL as unknown, like a made-up command, but not one it knows.",
+      "Read the editor's own log of the commands it doesn't know. It lists ESC ]22;pointer BEL as unknown, just like a made-up command; a command the app knows isn't listed.",
     )
     const evidence = said as readonly string[]
     const stored = {
@@ -130,11 +130,56 @@ describe("a row decided by the Windows console's own report (#34529)", () => {
     expect(model.expected?.words).toBe("The editor knows the command")
     expect(model.received?.words).toBe("The editor’s own log lists the command as unknown")
     expect(model.steps.map(({ code, result }) => [code, result])).toEqual([["ESC ]22;pointer BEL", "fail"]])
+    // Ghostty's parser and xterm's trace say it for the app: nobody listened for a sound.
+    for (const [app, line, actual] of [
+      ["Ghostty", "It doesn't recognize ESC ]440;x BEL, just like", "Ghostty’s own parser doesn’t know the command"],
+      [
+        "xterm",
+        "It calls ESC ]440;x BEL an unrecognized code, just like",
+        "xterm’s own trace doesn’t recognize the command",
+      ],
+    ] as const) {
+      const own = [`Asked.`, `${line} a made-up command; it does recognize the title command.`]
+      const said = card("extensions.osc440-audio", stored, {
+        subjectKind: "app",
+        shortSubjectName: app,
+        exchange: {
+          ...stored,
+          evidence: own,
+          assertions: [{ kind: "negative", expected: "" }],
+          withheldReply: false,
+        },
+      })
+      expect(said.expected?.words).toBe(`${app} knows the command`)
+      expect(said.received?.words).toBe(actual)
+      expect(said.steps.map(({ code }) => code)).toEqual(["ESC ]440;x BEL"])
+    }
     // The flash test takes pictures before it asks the log, and its command is a bare number (run 52951451529).
     const flash = report([answer("555", "FAIL")], { source: "Cursor" })
     const pictures = { featureId: "extensions.osc555-flash", exchangeExtra: { captures: [] } }
     expect(sentences(flash, pictures)[1]).toMatch(/^It lists ESC \]555 BEL as unknown/)
     expect(() => sentences({ ...observed, source: "Other" })).toThrow("without words of its own")
+    // iTerm2 keeps such a log too, in its own words (run 53008731074).
+    const iterm2 = sentences(report([answer("176;terminfo-test", "FAIL")], { source: "iTerm2" }))
+    expect(iterm2.join(" ")).toBe(
+      "Read iTerm2's own debug log. It lists ESC ]176;terminfo-test BEL as not supported, just like a made-up command; a command the app knows isn't listed.",
+    )
+    const shown = card(
+      "extensions.osc176-app-id",
+      { ...stored, declaredSequence: "ESC ] 176 ; id ST" },
+      {
+        subjectKind: "app",
+        shortSubjectName: "iTerm2",
+        exchange: {
+          ...stored,
+          evidence: iterm2 as readonly string[],
+          assertions: [{ kind: "negative", expected: "" }],
+          withheldReply: false,
+        },
+      },
+    )
+    expect(shown.expected?.words).toBe("iTerm2 knows the command")
+    expect(shown.received?.words).toBe("iTerm2’s own debug log lists the command as not supported")
     expect(() => sentences(report([answer("22;\x1b", "FAIL")], { source: "Cursor" }))).toThrow("plain text")
   })
 
@@ -1006,9 +1051,53 @@ describe("a color that is right, but not to the last digit (#34529)", () => {
     ])
   })
 
+  it("says it for reverse video too (Terminal 2.15, run 53015833521)", () => {
+    const reversed = {
+      ...{ ok: true, decidedBy: "nearest", found: { on: "#e6e6e6", off: "#212734" } },
+      references: { swapped: "#dcdcdd", normal: "#212734" },
+    }
+    expect(say("modes.reverse-video", reversed)).toEqual([
+      "Compared the background with reverse video on and with it off.",
+      "On, the app draws it in #e6e6e6, almost the text's own color #dcdcdd, and off brings #212734 back.",
+    ])
+  })
+
   it("stays out of an exact match, and stops when a color is missing", () => {
     expect(say("extensions.sixel", { ...images, decidedBy: "exact" }).join(" ")).not.toContain("slightly")
     expect(() => say("extensions.sixel", { ...images, found: { red: "#ff2500" } })).toThrow(/without its two colors/)
+  })
+})
+
+describe("Terminal's own prompt mark beside the command (#34529, run 53015833521)", () => {
+  const row = (changed: boolean) => ({ beforeDigest: "sha256:a", afterDigest: changed ? "sha256:b" : "sha256:a" })
+  const say = (status: string, marks: readonly boolean[]) => {
+    const [ownStart, ownEnd, targetRow1, targetRow2, unknown] = marks.map(row)
+    const stored = {
+      ...{ runId: "r", featureId: "extensions.osc133-a", subjectKind: "app", os: "macos", status, writes: [] },
+      ...{ callback: { ownStart, ownEnd, targetRow1, targetRow2, unknown }, frameKinds: ["pixels"], queries: [] },
+      ...{ exchangeExtra: {}, assertionType: "screenshot" },
+      ...{ assertions: [{ kind: "negative", expected: "", observed: "{}" }] },
+    } as unknown as StoredEvidence
+    return evidenceSentences("extensions.osc133-a", evidenceFacts(stored))[1]
+  }
+
+  it("says whether the command left the same mark", () => {
+    expect(say("unsupported", [true, true, false, false, false])).toBe(
+      "The app's own marks showed up both times, but this command left none.",
+    )
+    expect(say("supported", [true, true, true, true, false])).toBe(
+      "All four lines got the same mark, and a made-up command left none.",
+    )
+  })
+
+  it("stops where the marks don't fit the result", () => {
+    for (const marks of [
+      [true, false, false, false, false],
+      [true, true, true, false, false],
+      [true, true, false, false, true],
+    ]) {
+      expect(() => say("unsupported", marks)).toThrow(/prompt marks that don't fit/)
+    }
   })
 })
 

@@ -2312,6 +2312,10 @@ function untestableCauseExplanation(
       return "This is a library API call, not an escape sequence; running terminals are tested with the full reset command (RIS) instead."
     case "progress-outside-grid":
       return "Progress bars appear in the tab bar or taskbar outside the text grid, where our screenshots cannot observe them."
+    case "progress-nowhere":
+      return "Nothing changed in the window, the tab bar, the title bar or the Dock, and the terminal gives no answer. Our test has nowhere else to look."
+    case "macos-asks-first":
+      return "macOS asks the person before an app may show notifications. Our test never presses Allow, so it can’t see whether one would arrive."
     case "no-decrqm-baseline":
       return "The terminal never answers questions about modes, so silence here doesn’t tell us anything."
     case "prereq-deccara-absent":
@@ -7095,16 +7099,41 @@ export function consoleReportNamesItsFailure(model: CardModel, evidence: readonl
 }
 
 /**
- * #34529: VS Code and Cursor list the commands they don't know in a log of their own. The command was sent once more for
- * that log, so the card shows it as it went out, not the question the test had asked before.
+ * #34529: VS Code, Cursor and iTerm2 list the commands they don't know in a log of their own; Ghostty's parser and
+ * xterm's trace say so when asked. The card shows the command as it went out, not the question the test had asked
+ * before, and says who doesn't know it: nobody looked for a flash or listened for a sound.
  */
+const OWN_WORD: readonly { says: RegExp; app: string; no: (several: boolean) => string }[] = [
+  {
+    says: /^It lists ESC \].* as unknown, just like a made-up command/,
+    app: "The editor",
+    no: (several) => `The editor’s own log lists the ${several ? "commands" : "command"} as unknown`,
+  },
+  {
+    says: /^It lists ESC \].* as not supported, just like a made-up command/,
+    app: "iTerm2",
+    no: (several) => `iTerm2’s own debug log lists the ${several ? "commands" : "command"} as not supported`,
+  },
+  {
+    says: /^It doesn't recognize ESC \].*, just like a made-up command/,
+    app: "Ghostty",
+    no: (several) => `Ghostty’s own parser doesn’t know the ${several ? "commands" : "command"}`,
+  },
+  {
+    says: /^It calls ESC \].* an unrecognized code, just like a made-up command/,
+    app: "xterm",
+    no: (several) => `xterm’s own trace doesn’t recognize the ${several ? "commands" : "command"}`,
+  },
+]
+
 export function editorLogNamesItsFailure(model: CardModel, evidence: readonly string[] | undefined): CardModel {
   if (model.verdict?.tone !== "no" || !model.received) return model
-  const listed = (evidence ?? []).find((line) => /^It lists ESC \].* as unknown, like a made-up command/.test(line))
+  const word = OWN_WORD.find(({ says }) => (evidence ?? []).some((line) => says.test(line)))
+  const listed = word && evidence!.find((line) => word.says.test(line))
   const commands = [...(listed ?? "").matchAll(/ESC \][^]*? BEL/g)].map(([code]) => code)
-  if (commands.length === 0) return model
+  if (!word || commands.length === 0) return model
   const several = commands.length > 1
-  const did = `The editor’s own log lists the ${several ? "commands" : "command"} as unknown`
+  const did = word.no(several)
   const named = model.steps.length === 1 ? model.steps[0]!.words : "Send the command"
   return {
     ...model,
@@ -7115,7 +7144,10 @@ export function editorLogNamesItsFailure(model: CardModel, evidence: readonly st
       underTest: true,
       ...(index === 0 && { result: "fail" as const }),
     })),
-    expected: { ...model.expected, words: `The editor knows the ${several ? "commands" : "command"}` },
+    expected: {
+      ...model.expected,
+      words: `${word.app} knows the ${several ? "commands" : "command"}`,
+    },
     received: { ...model.received, words: did },
     verdict: { tone: "no", text: `${did}.` },
     closing: `${did}.`,
@@ -7523,7 +7555,7 @@ export function resetColorNamesItsSamePicture(
  * such line keeps the sentence it has.
  */
 const NOTIFICATION_NEVER_REACHED =
-  /No notification with that text reached the desktop|own list of notifications didn't show it/
+  /No notification with that text reached the desktop|own list of notifications didn't show (?:it|any of them)/
 
 export function notificationNamesItsDelivery(
   model: CardModel,

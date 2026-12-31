@@ -52,7 +52,13 @@ export type ScreenDetail =
   | { kind: "flags"; drawn: "character" | "picture" | "letters" }
   /** Light and dark, switched four times: a report with the mode on, or how the app showed that it followed (#34529). */
   | { kind: "theme-switch"; seen: "report" | "answer" | "background" }
-  | { kind: "nearest-color"; of: "images" | "erased"; pairs: readonly { found: string; reference: string }[] }
+  | {
+      kind: "nearest-color"
+      of: "images" | "erased" | "reversed"
+      pairs: readonly { found: string; reference: string }[]
+    }
+  /** The app marks two lines by its own menu command; the test's command had two other lines of the same screen (#34529). */
+  | { kind: "own-marks"; made: boolean }
   | { kind: "scroll-up"; stayedAtBottom: boolean }
   | { kind: "animation"; elapsedMs: number; refused: string | false; samplesEqual: boolean }
   | { kind: "reflow"; fromCols: number; toCols: number; shrink: string; grow: string }
@@ -123,10 +129,18 @@ export type EvidenceFacts =
       restored: boolean
       reversed: boolean
     }
-  | { kind: "app-state"; read: "state"; target: "unchanged" | "expected" | "other"; control: "worked" | "failed" }
+  | {
+      kind: "app-state"
+      read: "state"
+      target: "unchanged" | "expected" | "other"
+      control: "worked" | "failed"
+      /** WezTerm's own record of prompt, input and output (#34529); for the whole set, which of A, B, C and D it reads. */
+      zones?: readonly string[]
+    }
   | { kind: "app-state"; read: "report"; code: string; listed: boolean; controlListed: boolean }
   | { kind: "app-state"; read: "cursor"; command: string; control: string; reports: number; unchanged: number }
-  | { kind: "app-state"; read: "console-trace"; commands: number; editor?: readonly string[] }
+  | { kind: "app-state"; read: "console-trace"; commands: number; editor?: readonly string[]; iterm2?: true }
+  | { kind: "app-state"; read: "own-trace"; bodies: readonly string[]; parser?: true }
   /** Clicks with Ctrl held on a word that carries the link, and on the same word without it (#34529). */
   | { kind: "app-state"; read: "link-clicks"; clicks: number; opened: boolean }
   /** macOS: clicks with Cmd held; a page of our own test noted each address that was opened (#34529). */
@@ -139,12 +153,14 @@ export type EvidenceFacts =
   | { kind: "app-state"; read: "mac-folder"; followed: boolean }
   /** macOS: what the Mac's own sound output did after the app's bell and after the command (#34529). */
   | { kind: "app-state"; read: "mac-sound"; played: boolean }
+  /** macOS: the shape of the mouse pointer over our window, asked from the system (#34529). */
+  | { kind: "app-state"; read: "mac-pointer"; changed: boolean; both: boolean; resetName?: "text" | "default" }
   /** Shell marks read by a triple click, which selects only text of the same kind (Ghostty, cmux; #34529). */
   | { kind: "app-state"; read: "selected-text"; protocol: string; marks: number; cut: boolean }
   /** The clipboard after a write that changed nothing: still the text the run had put there itself. */
   | { kind: "app-state"; read: "clipboard-kept" }
   /** `listed`: read from the app's own list of notifications, not on the desktop. */
-  | { kind: "notification"; text: CardValue; delivered: boolean; deadlineMs: number; listed?: true }
+  | { kind: "notification"; text: CardValue; delivered: boolean; deadlineMs: number; listed?: true; forms?: number }
   | { kind: "untestable"; sent: number; answered: number; reasonCode?: string }
   | { kind: "library-state"; state: CardValue | { block: true }; clipboardHeld?: true }
   | {
@@ -498,7 +514,9 @@ export const REPLY_SHAPES: Readonly<Record<string, readonly ReplyShape[]>> = {
       "extensions.osc633-e",
       "extensions.osc633-p",
       "extensions.osc66-text-sizing",
+      "extensions.osc7-cwd",
       "extensions.osc702-version",
+      "extensions.osc710-font-normal",
       "extensions.osc720-scroll-up",
       "extensions.osc776-cell-size",
       "extensions.osc777-notify",
@@ -952,6 +970,7 @@ export const APP_STATE_READS: Readonly<Record<string, readonly AppStateRead[]>> 
   ],
   "extensions.osc7-cwd": [
     { read: "sequence", surface: "working directory", set: "paths", readings: "readings", after: "negative" },
+    outerLog("The OSC 7 command"),
   ],
   "erase.screen.scrollback": [
     {
@@ -984,10 +1003,11 @@ export const APP_STATE_READS: Readonly<Record<string, readonly AppStateRead[]>> 
         ["after a known scroll command", "readings.afterCopyModeControl.viewportOffset?"],
       ],
     },
+    outerLog("The OSC 720 command"),
   ],
   "extensions.osc7577-silent": [{ read: "cursor", command: "OSC 7577 program-resume report" }],
   "extensions.osc88-silent": [{ read: "cursor", command: "OSC 88 resume command" }],
-  "extensions.osc8": [{ read: "links" }, { read: "link-clicks" }],
+  "extensions.osc8": [{ read: "links" }, { read: "link-clicks" }, outerLog("The OSC 8 command")],
   "extensions.osc9-progress": [{ read: "mux-progress" }, outerLog("The OSC 9;4 progress command")],
   // #34529: Zellij and Herdr, from the outer log. Other subjects keep their own evidence.
   "extensions.osc113-reset-pointer-fg": [outerLog("The OSC 113 command")],
@@ -997,6 +1017,30 @@ export const APP_STATE_READS: Readonly<Record<string, readonly AppStateRead[]>> 
   "extensions.osc666-termprop": [outerLog("The OSC 666 command")],
   "extensions.osc710-font-normal": [outerLog("The OSC 710 command")],
   "extensions.osc3008-context": [outerLog("The OSC 3008 command")],
+  "extensions.osc133-a": [outerLog("The OSC 133;A command")],
+  "extensions.osc133-b": [outerLog("The OSC 133;B command")],
+  "extensions.osc133-c": [outerLog("The OSC 133;C command")],
+  "extensions.osc133-d": [outerLog("The OSC 133;D command")],
+  "extensions.osc133-p": [outerLog("The OSC 133;P command")],
+  "extensions.osc633-a": [outerLog("The OSC 633;A command")],
+  "extensions.osc633-b": [outerLog("The OSC 633;B command")],
+  "extensions.osc633-c": [outerLog("The OSC 633;C command")],
+  "extensions.osc633-d": [outerLog("The OSC 633;D command")],
+  "extensions.osc633-e": [outerLog("The OSC 633;E command")],
+  "extensions.osc633-p": [outerLog("The OSC 633;P command")],
+  // A whole set sends its first mark here; the test counts the others from their own rows of the same run.
+  "extensions.semantic-prompts": [outerLog("The OSC 133;A command")],
+  "extensions.osc-633-vscode": [outerLog("The OSC 633;A command")],
+  "extensions.osc12-cursor-color": [outerLog("The OSC 12 command")],
+  "extensions.osc52-read": [outerLog("The question for the clipboard")],
+  "extensions.osc555-flash": [outerLog("The OSC 555 command")],
+  "extensions.osc5522-clipboard": [outerLog("The OSC 5522 command")],
+  "editing.decrqcra": [outerLog("The checksum request")],
+  "modes.alt-scroll-1007": [outerLog("The command that turns the mode on")],
+  "modes.decsclm": [outerLog("The command that turns the mode on")],
+  "modes.focus-tracking": [outerLog("The command that turns the mode on")],
+  "modes.xtpushcolors": [outerLog("The command that saves the color")],
+  "modes.xtpopcolors": [outerLog("The command that brings the saved color back")],
   "extensions.osc7501-silent": [{ read: "cursor", command: "OSC 7501 program-status report" }],
   "modes.reverse-video": [{ read: "outer-reverse" }],
   "extensions.osc22-pointer": [
@@ -1459,19 +1503,39 @@ function nearestColorScreen(stored: StoredEvidence): ScreenResult | undefined {
   const decision = at(stored.callback, "colorDecision")
   if (at(decision, "decidedBy") !== "nearest" || stored.status !== "supported") return undefined
   const [found, references] = [at(decision, "found"), at(decision, "references")]
-  const erased = stored.featureId === "erase.el-with-attrs"
-  const pairs = (
-    erased
-      ? [[found, at(references, "setBackground")]]
-      : [
-          [at(found, "red"), at(references, "first")],
-          [at(found, "blue"), at(references, "second")],
-        ]
-  ).map(([seen, reference]) => ({ found: String(seen), reference: String(reference) }))
+  const of =
+    stored.featureId === "erase.el-with-attrs"
+      ? "erased"
+      : stored.featureId === "modes.reverse-video"
+        ? "reversed"
+        : "images"
+  const pairs = {
+    erased: [[found, at(references, "setBackground")]],
+    reversed: [
+      [at(found, "on"), at(references, "swapped")],
+      [at(found, "off"), at(references, "normal")],
+    ],
+    images: [
+      [at(found, "red"), at(references, "first")],
+      [at(found, "blue"), at(references, "second")],
+    ],
+  }[of].map(([seen, reference]) => ({ found: String(seen), reference: String(reference) }))
   if (!pairs.every((pair) => [pair.found, pair.reference].every((color) => /^#[0-9a-f]{6}$/.test(color)))) {
     fail(stored, "screen", "a nearest color without its two colors")
   }
-  return { outcome: "expected", detail: { kind: "nearest-color", of: erased ? "erased" : "images", pairs } }
+  return { outcome: "expected", detail: { kind: "nearest-color", of, pairs } }
+}
+
+/** Terminal's own mark on two lines shows what a mark looks like in this run; the command had two others. */
+function ownMarkScreen(stored: StoredEvidence): ScreenResult | undefined {
+  const rows = ["ownStart", "ownEnd", "targetRow1", "targetRow2", "unknown"].map((key) => at(stored.callback, key))
+  if (!rows[0] || !rows[2]) return undefined
+  const changed = rows.map((row) => at(row, "beforeDigest") !== at(row, "afterDigest"))
+  const made = stored.status === "supported"
+  if (!rows.every(Boolean) || changed.join() !== [true, true, made, made, false].join()) {
+    fail(stored, "screen", "prompt marks that don't fit their result")
+  }
+  return { outcome: made ? "expected" : "unchanged", detail: { kind: "own-marks", made } }
 }
 
 function screenResult(stored: StoredEvidence, kind: "screen" | "text-readback"): ScreenResult {
@@ -1480,6 +1544,7 @@ function screenResult(stored: StoredEvidence, kind: "screen" | "text-readback"):
     ligatureScreen(stored, captures[0]) ??
     flagScreen(stored) ??
     nearestColorScreen(stored) ??
+    ownMarkScreen(stored) ??
     screenTripleOutcome(stored, captures) ??
     screenSamplesOutcome(stored, captures) ??
     screenSpecializedDetail(stored, captures[0])
@@ -1747,7 +1812,7 @@ function consoleTrace(stored: StoredEvidence): EvidenceFacts | undefined {
     fail(stored, "app-state", "a console report that doesn't prove the command unhandled")
   }
   const source = at(stored.callback, "source")
-  if (source !== undefined && source !== "VS Code" && source !== "Cursor") {
+  if (source !== undefined && source !== "VS Code" && source !== "Cursor" && source !== "iTerm2") {
     fail(stored, "app-state", "a command report from an app without words of its own")
   }
   // The commands as they went out for the log, from the test's own fixed list. Anything else is not for the page.
@@ -1759,7 +1824,52 @@ function consoleTrace(stored: StoredEvidence): EvidenceFacts | undefined {
     read: "console-trace",
     commands: commands.length,
     ...(source !== undefined && { editor: bodies.filter(plain) }),
+    ...(source === "iTerm2" && { iterm2: true as const }),
   }
+}
+
+/**
+ * #34529: xterm's own trace, from the same source built with its trace option. It proves "not known" only when each of
+ * the test's commands and a made-up one are unrecognized with both endings, and the title command isn't.
+ */
+function ownTrace(stored: StoredEvidence): EvidenceFacts | undefined {
+  const commands = at(stored.callback, "commands")
+  // Ghostty drops an unknown command without a word, so its own parser was asked from the same source.
+  if (at(stored.callback, "unknownMaxBytes") !== undefined && isRecord(commands)) {
+    const each = (entry: unknown, fits: (ending: unknown) => boolean) => fits(at(entry, "st")) && fits(at(entry, "bel"))
+    const unknown = (entry: unknown, body: unknown) =>
+      each(entry, (e) => at(e, "tag") === "unknown" && at(e, "truncated") === false && at(e, "content") === body)
+    const known = (entry: unknown) =>
+      each(
+        entry,
+        (e) => typeof at(e, "tag") === "string" && !["unknown", "invalid", "null"].includes(at(e, "tag") as string),
+      )
+    const bodies = Object.keys(commands)
+    if (
+      stored.subjectId !== "ghostty" ||
+      bodies.length === 0 ||
+      !bodies.every((body) => /^\d+(?:;[\x20-\x7e]*)?$/.test(body) && unknown(commands[body], body)) ||
+      !known(at(stored.callback, "controls.osc2")) ||
+      !known(at(stored.callback, "controls.osc8")) ||
+      !unknown(at(stored.callback, "controls.madeUp7999"), at(stored.callback, "controls.madeUp7999.payload"))
+    ) {
+      fail(stored, "app-state", "Ghostty's own parser that doesn't prove the command unknown")
+    }
+    return { kind: "app-state", read: "own-trace", bodies, parser: true }
+  }
+  if (at(stored.callback, "traceSha256") === undefined || !isRecord(commands)) return undefined
+  const both = (entry: unknown, verdict: string) => at(entry, "st") === verdict && at(entry, "bel") === verdict
+  const bodies = Object.keys(commands)
+  if (
+    stored.subjectId !== "xterm" ||
+    bodies.length === 0 ||
+    !bodies.every((body) => /^\d+(?:;[\x20-\x7e]*)?$/.test(body) && both(commands[body], "unrecognized")) ||
+    !both(at(stored.callback, "controls.osc2"), "known") ||
+    !both(at(stored.callback, "controls.madeUp7999"), "unrecognized")
+  ) {
+    fail(stored, "app-state", "xterm's own trace that doesn't prove the command unknown")
+  }
+  return { kind: "app-state", read: "own-trace", bodies }
 }
 
 /** What each multiplexer calls the setting that passes a program's title on; neither does it as delivered (#34529). */
@@ -1776,6 +1886,33 @@ function macReading(stored: StoredEvidence): EvidenceFacts | undefined {
   const passed = stored.status === "supported"
   const editor = read("editorOnly") === true
   const refuse = (what: string) => fail(stored, "app-state", what)
+  if (reader === "darwin-nscursor-currentSystem") {
+    const shape = (step: string) => {
+      const digest = read(`${step}.imageDigest`)
+      return read(`${step}.readable`) === true && isDigest(digest) ? digest : refuse(`no pointer shape at ${step}`)
+    }
+    const normal = shape("baseline1")
+    const [cross, pointer] = [shape("crosshair1"), shape("pointer1")]
+    const quiet = ["baseline2", "unknownName", "restored1", "restored2"].every((step) => shape(step) === normal)
+    const controls = [shape("preControl"), shape("postControl")]
+    if (
+      !quiet ||
+      shape("crosshair2") !== cross ||
+      controls.includes(normal) ||
+      (passed ? cross === normal || controls.includes(cross) : cross !== normal || pointer !== normal)
+    ) {
+      refuse("pointer shapes whose controls or result don't fit")
+    }
+    const resetName = read("restoredBy")
+    if (resetName !== undefined && resetName !== "text" && resetName !== "default") refuse("a reset by an unknown name")
+    return {
+      kind: "app-state",
+      read: "mac-pointer",
+      changed: passed,
+      both: pointer !== normal,
+      ...(resetName !== undefined && { resetName: resetName as "text" | "default" }),
+    }
+  }
   if (reader === "mac-osc0") {
     const [second, after, wanted] = [read("controls.second"), read("target.after"), read("target.expected")]
     const controls =
@@ -1911,12 +2048,22 @@ function selectedText(stored: StoredEvidence): EvidenceFacts | undefined {
   return { kind: "app-state", read: "selected-text", protocol: protocol as string, marks: readings.length, cut }
 }
 
+/** The marks WezTerm reads in a run of the whole set, as "A" to "D"; none for a run of one mark. */
+function zoneMarks(stored: StoredEvidence): string[] {
+  if (stored.featureId !== "extensions.semantic-prompts") return []
+  return ["A", "B", "C", "D"].filter((mark) => {
+    const outcome = at(stored.callback, `detail.outcomes.${mark.toLowerCase()}`)
+    if (outcome !== "yes" && outcome !== "no") fail(stored, "app-state", "a set of marks with an undecided one")
+    return outcome === "yes"
+  })
+}
+
 function appState(stored: StoredEvidence): EvidenceFacts {
   const selected = selectedText(stored)
   if (selected) return selected
   const declared = declaredRead(stored)
   if (declared) return declaredFacts(stored, declared)
-  const trace = consoleTrace(stored)
+  const trace = consoleTrace(stored) ?? ownTrace(stored)
   if (trace) return trace
   const reader = at(stored.callback, "reader")
   if (reader === "state") {
@@ -1930,6 +2077,7 @@ function appState(stored: StoredEvidence): EvidenceFacts {
       read: "state",
       target: after === expected ? "expected" : after === before ? "unchanged" : "other",
       control: handledAfter === handledExpected ? "worked" : "failed",
+      ...(at(stored.callback, "detail.reader") === "wezterm-zones" && { zones: zoneMarks(stored) }),
     }
   }
   if (reader === "report") {
@@ -1998,6 +2146,7 @@ function cmuxNotification(stored: StoredEvidence): EvidenceFacts | undefined {
     delivered: arrived !== undefined,
     deadlineMs: waited as number,
     listed: true,
+    ...(arrived === undefined && steps.length > 2 && { forms: steps.filter((step) => step.retry).length }),
   }
 }
 
@@ -2122,15 +2271,17 @@ export function evidenceFacts(stored: StoredEvidence): EvidenceFacts {
   const mac = macReading(stored)
   if (mac) return mac
   // A No from the app's own command log, also when the test had taken pictures before it asked the log.
-  const log = stored.status === "unsupported" ? consoleTrace(stored) : undefined
+  const log = stored.status === "unsupported" ? (consoleTrace(stored) ?? ownTrace(stored)) : undefined
   if (log) return log
   // App-state report/state logs (e.g. OSC 555 unhandled-command logs) stay app-state even if capture metadata sits alongside.
   const readerKind = at(stored.callback, "reader")
   if (readerKind === "report" || readerKind === "state") return appState(stored)
-  // A declared count can decide a buffer-state assertion even when setup also captured the screen.
+  // A declared count, or a command missing from the outer terminal's log, can decide a buffer-state assertion even
+  // when the test had also taken pictures.
   if (stored.assertionType === "buffer_state" && "captures" in stored.exchangeExtra) {
     const read = declaredRead(stored)
-    if (read?.read === "counts") return declaredFacts(stored, read)
+    const missing = read?.read === "outer-log" && at(stored.callback, "outerCommands.targetSent") === false
+    if (read?.read === "counts" || (missing && stored.status === "unsupported")) return declaredFacts(stored, read!)
   }
   if (stored.frameKinds.includes("text-cells")) {
     const result = screenResult(stored, "text-readback")
@@ -2146,13 +2297,29 @@ export function evidenceFacts(stored: StoredEvidence): EvidenceFacts {
   if (stored.assertionType === "screenshot" || "captures" in stored.exchangeExtra) {
     return { kind: "screen", ...screenResult(stored, "screen") }
   }
-  if (stored.assertionType === "buffer_state") return appState(stored)
+  // Screen passes this question on, and the terminal around it answers with the color it was started with: the answer
+  // is what a reader wants to see, not the record of the terminal around it (#34529).
+  const passedOnAnswer = stored.featureId === "extensions.osc11-bg-color" && stored.queries.some(answered)
+  if (stored.assertionType === "buffer_state" && !passedOnAnswer) return appState(stored)
   // The replies of such a run belong to its own checks before and after the write.
   if (
     stored.assertionType === "clipboard" &&
     stored.status === "unsupported" &&
     stored.assertions.some(({ observed }) => observed === `terminfo-owned-clipboard-${stored.runId}`)
   ) {
+    return { kind: "app-state", read: "clipboard-kept" }
+  }
+  // macOS (#34529): the app's own Copy put a text there first; OSC 5522 then changed nothing and brought no answer.
+  if (
+    stored.featureId === "extensions.osc5522-clipboard" &&
+    stored.status === "unsupported" &&
+    at(stored.callback, "controlCopyWorked") === true
+  ) {
+    const kept =
+      at(stored.callback, "clipboardMatchesControl") === true && at(stored.callback, "clipboardMatchesWrite") === false
+    if (!kept || at(stored.callback, "da1Answered") !== true) {
+      fail(stored, "app-state", "a clipboard test whose first text wasn't still there")
+    }
     return { kind: "app-state", read: "clipboard-kept" }
   }
   if (stored.queries.length > 0) {
@@ -2313,6 +2480,12 @@ function screenDetailSentences(detail: ScreenDetail, region?: Region): string[] 
       ]
     case "nearest-color": {
       const [first, second] = detail.pairs.map(({ found, reference }) => `${found} instead of ${reference}`)
+      if (detail.of === "reversed") {
+        return [
+          "Compared the background with reverse video on and with it off.",
+          `On, the app draws it in ${detail.pairs[0]!.found}, almost the text's own color ${detail.pairs[0]!.reference}, and off brings ${detail.pairs[1]!.found} back.`,
+        ]
+      }
       return detail.of === "erased"
         ? [
             "Compared the erased cells with cells written on the same background color.",
@@ -2323,6 +2496,13 @@ function screenDetailSentences(detail: ScreenDetail, region?: Region): string[] 
             `The app draws image colors slightly differently: red as ${first}, blue as ${second}.`,
           ]
     }
+    case "own-marks":
+      return [
+        "Had the app mark two lines itself with its own menu command, and sent this command on two other lines.",
+        detail.made
+          ? "All four lines got the same mark, and a made-up command left none."
+          : "The app's own marks showed up both times, but this command left none.",
+      ]
     case "theme-switch":
       return [
         "Switched the system between light and dark four times, twice with the mode on, and listened after each switch.",
@@ -2585,8 +2765,28 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
     }
     if (facts.read === "console-trace" && facts.editor) {
       return [
-        "Read the editor's own log of the commands it doesn't know.",
-        `It lists ${facts.editor.map((body) => `ESC ]${body} BEL`).join(" and ")} as unknown, like a made-up command, but not one it knows.`,
+        facts.iterm2 ? "Read iTerm2's own debug log." : "Read the editor's own log of the commands it doesn't know.",
+        `It lists ${oscList(facts.editor)} as ${facts.iterm2 ? "not supported" : "unknown"}, just like a made-up command; a command the app knows isn't listed.`,
+      ]
+    }
+    if (facts.read === "mac-pointer") {
+      return [
+        `Asked macOS for the shape of the mouse pointer over the window after a made-up name, ${facts.both || !facts.changed ? "“crosshair” and “pointer”" : "“crosshair”"}, and the reset.`,
+        facts.changed
+          ? `${facts.both ? "Both names gave a new shape" : "The name “crosshair” gave a new shape"}, and ${facts.resetName ? `the name “${facts.resetName}”` : "the reset"} brought the first one back; the made-up name changed nothing.`
+          : "It stayed the same each time, though it did change where the app itself uses another shape.",
+      ]
+    }
+    if (facts.read === "own-trace" && facts.parser) {
+      return [
+        "Asked Ghostty's own parser, built from the same source, because the app drops unknown commands without a word.",
+        `It doesn't recognize ${oscList(facts.bodies)}, just like a made-up command; it does recognize the title command.`,
+      ]
+    }
+    if (facts.read === "own-trace") {
+      return [
+        "Built xterm from the same source with its trace option on, and read the log it writes then.",
+        `It calls ${oscList(facts.bodies)} an unrecognized code, just like a made-up command; it does recognize the title command.`,
       ]
     }
     if (facts.read === "console-trace") {
@@ -2601,6 +2801,17 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
         facts.unchanged === facts.reports
           ? "Cursor-position replies showed all reports left the cursor in place."
           : `The cursor moved after ${facts.reports - facts.unchanged} of ${facts.reports} reports.`,
+      ]
+    }
+    if (facts.read === "state" && facts.zones) {
+      const missing = ["A", "B", "C", "D"].filter((mark) => !facts.zones!.includes(mark))
+      return [
+        "Read WezTerm's own record of which text is prompt, input or output, at two places on the screen.",
+        facts.zones.length > 0 && missing.length > 0
+          ? `It changed at the ${facts.zones.length === 1 ? "mark" : "marks"} ${facts.zones.length === 1 ? facts.zones[0] : listed(facts.zones)}, but not at ${missing.length === 1 ? missing[0] : listed(missing)}.`
+          : facts.target === "expected"
+            ? "It changed at the mark both times; a made-up mark changed nothing."
+            : "The mark changed nothing either time; the mark for the output did.",
       ]
     }
     if (facts.read === "state") {
@@ -2620,12 +2831,14 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
       }`,
     ]
   },
-  notification: ({ text, delivered, deadlineMs, listed }) => [
-    `Sent a desktop notification with the text ${quoted(text)}.`,
+  notification: ({ text, delivered, deadlineMs, listed, forms }) => [
+    forms
+      ? `Sent a desktop notification in ${forms} forms, twice each, the first with the text ${quoted(text)}.`
+      : `Sent a desktop notification with the text ${quoted(text)}.`,
     listed
       ? delivered
         ? `The app added it to its own list of notifications within ${deadlineMs} ms.`
-        : `The app's own list of notifications didn't show it within ${deadlineMs} ms.`
+        : `The app's own list of notifications didn't show ${forms ? "any of them" : "it"} within ${deadlineMs} ms.`
       : delivered
         ? `It reached the desktop within ${deadlineMs} ms.`
         : `No notification with that text reached the desktop within ${deadlineMs} ms.`,
@@ -2689,6 +2902,12 @@ export function replyFailureSentence(featureId: string, replyFailure: ReplyFailu
     replyFailure,
   }
   return evidenceSentences(featureId, evidenceFacts(stored)).join(" ")
+}
+
+/** "ESC ]633;A BEL, ESC ]633;C BEL and ESC ]633;D;0 BEL" */
+function oscList(bodies: readonly string[]): string {
+  const commands = bodies.map((body) => `ESC ]${body} BEL`)
+  return commands.length < 2 ? commands.join("") : listed(commands)
 }
 
 /** Word one result's evidence: one or two sentences, or a build error naming the probe and the kind. */

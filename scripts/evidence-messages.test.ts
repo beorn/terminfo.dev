@@ -19,9 +19,11 @@ import { createHash } from "node:crypto"
 import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { describe, expect, test } from "vitest"
+import { ALL_PROBES } from "@terminfo/probe-defs"
 import { runTraceFacts } from "@terminfo/run-parser"
 import { cropReadCellsFromDecoded, cropTerminalGridFromDecoded, decodePngBytes } from "../docs/data/crop-png.ts"
 import {
+  APP_STATE_READS,
   evidenceFacts,
   evidenceSentences,
   OBSERVED_SHAPES,
@@ -1011,6 +1013,218 @@ describe("rows decided from the outer terminal's command record (#33630)", () =>
       `The OSC 440 command did not reach it, but ${rest}.`,
     ])
   })
+
+  // #34529: such a row without its reading stopped a site build once and gave "Checked the screen after the test." twice.
+  test("every test that asks the outer log has a reading for its card", () => {
+    const othersDecide = new Set([
+      "extensions.osc0-icon-title",
+      "extensions.osc1-icon",
+      "extensions.osc2-title",
+      "extensions.osc11-bg-color",
+      "device.xtwinops-22",
+      "device.xtwinops-23",
+    ])
+    const asks = ALL_PROBES.filter((probe) => probe.outerCommands !== undefined && !othersDecide.has(probe.id))
+    expect(asks.length).toBeGreaterThan(5)
+    const reads = (id: string) =>
+      APP_STATE_READS[id]?.some(({ read }) => read === "outer-log" || read === "outer-reverse")
+    expect(asks.map(({ id }) => id).filter((id) => !reads(id))).toEqual([])
+  })
+
+  test("a missing command is named even when the test had taken pictures first (Screen 5.0.3, run 517fea5382)", () => {
+    const stored = { ...record("modes.xtpushcolors"), subjectId: "screen", exchangeExtra: { captures: [] } }
+    ;(stored.callback as { outerCommands: Record<string, unknown> }).outerCommands.passedOn = "title"
+    expect(evidenceSentences("modes.xtpushcolors", evidenceFacts(stored))[1]).toBe(
+      "The command that saves the color did not reach it, but the text and the title sent after it did.",
+    )
+  })
+})
+
+// WezTerm's own record of prompt, input and output, as runs 247 and 248 stored it.
+describe("WezTerm's own record of its marks (#34529)", () => {
+  const said = (featureId: string, status: string, target: object, detail: object) => {
+    const callback = {
+      reader: "state",
+      status: "measured",
+      unknown: { before: '["Input","Input"]', after: '["Input","Input"]' },
+      handled: { before: '["Input","Input"]', after: '["Output"]', expected: '["Output"]' },
+      target,
+      detail: { reader: "wezterm-zones", ...detail },
+    }
+    const stored = {
+      ...{ runId: "r", featureId, subjectKind: "term", subjectId: "wezterm", os: "linux" },
+      ...{ status, assertionType: "buffer_state", frameKinds: [], writes: [], queries: [] },
+      ...{ exchangeExtra: {}, assertions: [{ kind: "negative", expected: "", observed: "{}" }], callback },
+    } as unknown as StoredEvidence
+    return evidenceSentences(featureId, evidenceFacts(stored))[1]
+  }
+  const same = { before: '["Input"]', after: '["Input"]', expected: '["Output"]' }
+  const read = { before: '["Output"]', after: '["Prompt"]', expected: '["Prompt"]' }
+
+  test("says what one mark did", () => {
+    expect(said("extensions.osc133-a", "supported", read, {})).toBe(
+      "It changed at the mark both times; a made-up mark changed nothing.",
+    )
+    expect(said("extensions.osc133-d", "unsupported", same, {})).toBe(
+      "The mark changed nothing either time; the mark for the output did.",
+    )
+  })
+
+  test("names which marks of the set it reads, and stops at an undecided one", () => {
+    const outcomes = { a: "yes", b: "yes", c: "yes", d: "no" }
+    expect(said("extensions.semantic-prompts", "unsupported", same, { outcomes })).toBe(
+      "It changed at the marks A, B and C, but not at D.",
+    )
+    expect(() =>
+      said("extensions.semantic-prompts", "unsupported", same, { outcomes: { ...outcomes, b: "open" } }),
+    ).toThrow("an undecided one")
+  })
+})
+
+// Terminal.app, run 53025383380: the app's own Copy worked, OSC 5522 changed nothing and brought no answer.
+test("a clipboard the command didn't change says it still held our first text (#34529)", () => {
+  const stored = (over: object = {}) =>
+    ({
+      ...{ runId: "r", featureId: "extensions.osc5522-clipboard", subjectKind: "term", subjectId: "terminal-app" },
+      ...{ os: "macos", status: "unsupported", assertionType: "clipboard", frameKinds: [], writes: [], queries: [] },
+      ...{ exchangeExtra: {}, assertions: [{ kind: "negative", expected: "", observed: "" }] },
+      callback: {
+        ...{ controlCopyWorked: true, clipboardMatchesControl: true, clipboardMatchesWrite: false, da1Answered: true },
+        ...over,
+      },
+    }) as unknown as StoredEvidence
+  expect(evidenceSentences("extensions.osc5522-clipboard", evidenceFacts(stored()))).toEqual([
+    "Read the clipboard after the command.",
+    "It still held the text our test had put there before.",
+  ])
+  expect(() => evidenceFacts(stored({ clipboardMatchesControl: false }))).toThrow("wasn't still there")
+})
+
+// The answers of Ghostty 1.4.0's own parser, as native/ghostty-osc-parser prints them.
+describe("Ghostty's own parser (#34529)", () => {
+  const unknown = (payload: string) => {
+    const ending = { tag: "unknown", truncated: false, content: payload }
+    return { payload, st: ending, bel: ending }
+  }
+  const known = {
+    st: { tag: "change_window_title", truncated: false },
+    bel: { tag: "change_window_title", truncated: false },
+  }
+  const stored = (over: Record<string, unknown> = {}) =>
+    ({
+      ...{ runId: "r", featureId: "extensions.osc440-audio", subjectKind: "term", subjectId: "ghostty", os: "linux" },
+      ...{ status: "unsupported", assertionType: "buffer_state", frameKinds: [], writes: [], queries: [] },
+      ...{ exchangeExtra: {}, assertions: [{ kind: "negative", expected: "", observed: "{}" }] },
+      callback: {
+        unknownMaxBytes: 1024,
+        controls: { osc2: known, osc8: known, madeUp7999: unknown("7999;terminfo-control") },
+        commands: { "440;bell.wav": unknown("440;bell.wav") },
+        ...over,
+      },
+    }) as unknown as StoredEvidence
+
+  test("says what the parser calls the command", () => {
+    expect(evidenceSentences("extensions.osc440-audio", evidenceFacts(stored()))).toEqual([
+      "Asked Ghostty's own parser, built from the same source, because the app drops unknown commands without a word.",
+      "It doesn't recognize ESC ]440;bell.wav BEL, just like a made-up command; it does recognize the title command.",
+    ])
+  })
+
+  test("stops where the parser doesn't prove it", () => {
+    for (const over of [
+      { commands: {} },
+      { commands: { "440;bell.wav": known } },
+      { commands: { "440;bell.wav": unknown("440;bell") } },
+      { controls: { osc2: unknown("2;x"), osc8: known, madeUp7999: unknown("7999;terminfo-control") } },
+      { controls: { osc2: known, osc8: known, madeUp7999: known } },
+    ]) {
+      expect(() => evidenceFacts(stored(over))).toThrow(/doesn't prove the command unknown/)
+    }
+  })
+})
+
+// Shapes as in the GitHub runs 53019383810 (Terminal) and 53020962285 (iTerm2).
+describe("the mouse pointer's shape on the Mac (#34529)", () => {
+  const shape = (letter: string) => ({ readable: true, imageDigest: `sha256:${letter.repeat(64)}` })
+  const stored = (
+    status: "supported" | "unsupported",
+    cross: string,
+    pointer: string,
+    over: Record<string, unknown> = {},
+  ) =>
+    ({
+      ...{ runId: "r", featureId: "extensions.osc22-pointer", subjectKind: "term", subjectId: "iterm2", os: "macos" },
+      ...{ status, assertionType: "buffer_state", frameKinds: [], writes: [], queries: [], exchangeExtra: {} },
+      assertions: [{ kind: status === "supported" ? "positive" : "negative", expected: "", observed: "{}" }],
+      callback: {
+        reader: "darwin-nscursor-currentSystem",
+        ...Object.fromEntries(
+          ["baseline1", "baseline2", "unknownName", "restored1", "restored2"].map((k) => [k, shape("a")]),
+        ),
+        ...{ preControl: shape("b"), postControl: shape("b"), crosshair1: shape(cross), crosshair2: shape(cross) },
+        ...{ pointer1: shape(pointer), ...over },
+      },
+    }) as unknown as StoredEvidence
+  const second = (evidence: StoredEvidence) => evidenceSentences("extensions.osc22-pointer", evidenceFacts(evidence))[1]
+
+  test("says which name worked, and that the made-up one didn't", () => {
+    expect(second(stored("supported", "c", "a"))).toBe(
+      "The name “crosshair” gave a new shape, and the reset brought the first one back; the made-up name changed nothing.",
+    )
+    expect(second(stored("supported", "c", "d", { restoredBy: "text" }))).toBe(
+      "Both names gave a new shape, and the name “text” brought the first one back; the made-up name changed nothing.",
+    )
+    expect(second(stored("unsupported", "a", "a"))).toBe(
+      "It stayed the same each time, though it did change where the app itself uses another shape.",
+    )
+  })
+
+  test("stops where a control or a reading is missing", () => {
+    for (const evidence of [
+      stored("supported", "a", "a"),
+      stored("supported", "b", "a"),
+      stored("unsupported", "c", "a"),
+      stored("supported", "c", "a", { unknownName: shape("c") }),
+      stored("supported", "c", "a", { postControl: shape("a") }),
+      stored("unsupported", "a", "a", { crosshair2: { readable: false, imageDigest: null } }),
+    ]) {
+      expect(() => evidenceFacts(evidence)).toThrow(/pointer shape/)
+    }
+  })
+})
+
+describe("xterm's own trace (#34529)", () => {
+  const both = (verdict: string) => ({ st: verdict, bel: verdict })
+  const stored = (over: Record<string, unknown> = {}) =>
+    ({
+      ...{ runId: "r", featureId: "extensions.osc8", subjectKind: "term", subjectId: "xterm", os: "linux" },
+      ...{ status: "unsupported", assertionType: "buffer_state", frameKinds: [], writes: [], queries: [] },
+      ...{ exchangeExtra: {}, assertions: [{ kind: "negative", expected: "", observed: "{}" }] },
+      callback: {
+        traceSha256: "a".repeat(64),
+        controls: { osc2: both("known"), madeUp7999: both("unrecognized") },
+        commands: { "8;;": both("unrecognized") },
+        ...over,
+      },
+    }) as unknown as StoredEvidence
+
+  test("says what the trace calls the command", () => {
+    expect(evidenceSentences("extensions.osc8", evidenceFacts(stored()))).toEqual([
+      "Built xterm from the same source with its trace option on, and read the log it writes then.",
+      "It calls ESC ]8;; BEL an unrecognized code, just like a made-up command; it does recognize the title command.",
+    ])
+  })
+
+  test("stops where the trace doesn't prove it", () => {
+    for (const over of [
+      { commands: {} },
+      { commands: { "8;;": { st: "unrecognized" } } },
+      { controls: { osc2: both("unrecognized"), madeUp7999: both("unrecognized") } },
+      { controls: { osc2: both("known"), madeUp7999: both("known") } },
+    ]) {
+      expect(() => evidenceFacts(stored(over))).toThrow(/doesn't prove the command unknown/)
+    }
+  })
 })
 
 // #33630: Screen's reverse video words its card from the outer record's findings and the row's own pixel outcome.
@@ -1429,6 +1643,15 @@ describe("cmux's own list of notifications", () => {
     const retry = { sequence: "\x1b]again\x07", nonce: "text-again", matchedEntry: { id: "2" } }
     const callback = { ...once, steps: { ...once.steps, "99": { ...once.steps["99"], retry } } }
     expect(said("extensions.osc99-kitty-notify", callback)).toContain('the text "text-again". The app added it')
+  })
+
+  test("names how many forms stayed silent when each was tried twice (cmux 0.65.2, run 53016075450)", () => {
+    const once = record({ "777": true })
+    const twice = (key: string) => ({ ...step(`text-${key}`, false), retry: step(`again-${key}`, false) })
+    const steps = { ...once.steps, "99": twice("99"), "99-doc-3part": twice("99-doc-3part") }
+    expect(said("extensions.osc99-kitty-notify", { ...once, steps })).toBe(
+      "Sent a desktop notification in 2 forms, twice each, the first with the text \"text-99\". The app's own list of notifications didn't show any of them within 2000 ms.",
+    )
   })
 
   test("a text that never arrived reads as such, and another command's arrival changes nothing", () => {
