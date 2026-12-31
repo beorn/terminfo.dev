@@ -18,9 +18,11 @@ import { runProbeBatch, type ProbeCapture } from "./probes/unified.ts"
 import {
   createWindowsCapture,
   createWindowsSyncOutputStreamDriver,
+  loadWin32CaptureOs,
   scanBgraMarker,
   selectWindowsCaptureWindow,
   windowsCaptureGdi32Declaration,
+  type Win32CaptureFfi,
   type Win32CaptureOs,
   type Win32CaptureWindow,
 } from "./windows-capture.ts"
@@ -713,4 +715,200 @@ test("Piece 74 Part C Condition 4: per-round ownership failure immediately purge
   }
   const evidence = JSON.parse(res.batch.rawReplies["modes.synchronized-output.callbackResponse"] ?? "{}")
   expect(evidence.frames).toEqual([])
+})
+
+function createFakeWin32CaptureFfi(
+  over: {
+    gdiFlush?: () => number
+    printWindow?: () => number
+    selectObject?: (hdc: bigint, obj: bigint, callIndex: number) => bigint
+    deleteObject?: () => number
+    deleteDC?: () => number
+    releaseDC?: () => number
+    getLastError?: () => number
+  } = {},
+): Win32CaptureFfi {
+  const ptrMap = new Map<number, Uint8Array>()
+  let nextPtr = 0x10000
+  let selectCall = 0
+  return {
+    FFIType: { ptr: "ptr", u32: "u32", u64: "u64", i32: "i32", void: "void" },
+    ptr(data: Uint8Array) {
+      const id = nextPtr
+      nextPtr += 0x1000
+      ptrMap.set(id, data)
+      return id
+    },
+    toArrayBuffer(_pointer: number, _byteOffset = 0, byteLength = 0) {
+      return new ArrayBuffer(byteLength)
+    },
+    dlopen(path: string) {
+      if (path === "user32.dll") {
+        return {
+          symbols: {
+            SetProcessDpiAwarenessContext: () => 1,
+            GetThreadDpiAwarenessContext: () => 1n,
+            AreDpiAwarenessContextsEqual: () => 1,
+            GetTopWindow: () => 0n,
+            GetWindow: () => 0n,
+            GetWindowThreadProcessId: () => 1,
+            IsWindowVisible: () => 1,
+            IsIconic: () => 0,
+            GetClientRect: () => 1,
+            GetWindowRect: () => 1,
+            GetDpiForWindow: () => 96,
+            GetClassNameW: () => 0,
+            GetWindowTextW: () => 0,
+            GetDC: () => 0x101n,
+            ReleaseDC: () => (over.releaseDC ? over.releaseDC() : 1),
+            PrintWindow: () => (over.printWindow ? over.printWindow() : 1),
+          },
+        }
+      }
+      if (path === "gdi32.dll") {
+        return {
+          symbols: {
+            CreateCompatibleDC: () => 0x202n,
+            DeleteDC: () => (over.deleteDC ? over.deleteDC() : 1),
+            CreateCompatibleBitmap: () => 0x303n,
+            CreateDIBSection: (_hdc: unknown, _bmi: unknown, _usage: unknown, ppvBitsPtr: number) => {
+              const buf = ptrMap.get(ppvBitsPtr)
+              if (buf) new DataView(buf.buffer, buf.byteOffset, buf.byteLength).setBigUint64(0, 0x90000n, true)
+              return 0x404n
+            },
+            SelectObject: (hdc: bigint, obj: bigint) => {
+              const idx = selectCall++
+              return over.selectObject ? over.selectObject(hdc, obj, idx) : 0x505n
+            },
+            DeleteObject: () => (over.deleteObject ? over.deleteObject() : 1),
+            GetDIBits: (_hdc: unknown, _hbm: unknown, _start: unknown, cLines: number) => cLines,
+            GdiFlush: () => (over.gdiFlush ? over.gdiFlush() : 1),
+          },
+        }
+      }
+      return {
+        symbols: {
+          SetLastError: () => 0,
+          GetLastError: () => (over.getLastError ? over.getLastError() : 87),
+        },
+      }
+    },
+  }
+}
+
+test("Part C GDI hardening: openFastWindowReader checks GdiFlush, SelectObject HGDI_ERROR, and dispose cleanup without masking primary errors", () => {
+  // 1. GdiFlush() === 0 throws loudly in fast capture.
+  const flushOs = loadWin32CaptureOs(createFakeWin32CaptureFfi({ gdiFlush: () => 0, getLastError: () => 6 }))
+  const flushReader = flushOs.openFastWindowReader!(STORED_CONHOST_HWND, 8, 4)
+  expect(() => flushReader.captureBgra()).toThrow(/GdiFlush\(\) failed.*GetLastError 6/)
+  expect(() => flushReader.dispose()).not.toThrow()
+
+  // 2. SelectObject returning HGDI_ERROR (-1) on entry throws loudly.
+  const hgdiOs = loadWin32CaptureOs(
+    createFakeWin32CaptureFfi({ selectObject: () => 0xffffffffffffffffn, getLastError: () => 5 }),
+  )
+  expect(() => hgdiOs.openFastWindowReader!(STORED_CONHOST_HWND, 8, 4)).toThrow(
+    /Windows fast capture: SelectObject failed.*GetLastError 5/,
+  )
+
+  // 3. dispose() checks SelectObject(restore), DeleteObject, DeleteDC, ReleaseDC.
+  const disposeOs = loadWin32CaptureOs(
+    createFakeWin32CaptureFfi({
+      selectObject: (_hdc, _obj, idx) => (idx === 0 ? 0x505n : 0n),
+      deleteObject: () => 0,
+      getLastError: () => 6,
+    }),
+  )
+  const disposeReader = disposeOs.openFastWindowReader!(STORED_CONHOST_HWND, 8, 4)
+  expect(() => disposeReader.dispose()).toThrow(/GDI cleanup failed.*SelectObject\(restore\) failed.*DeleteObject failed/)
+
+  // 4. Setup failure + cleanup failure keeps BOTH errors (never masks primary error).
+  const bothOs = loadWin32CaptureOs(
+    createFakeWin32CaptureFfi({
+      selectObject: () => 0n,
+      deleteDC: () => 0,
+      getLastError: () => 8,
+    }),
+  )
+  let caught: unknown
+  try {
+    bothOs.openFastWindowReader!(STORED_CONHOST_HWND, 8, 4)
+  } catch (err) {
+    caught = err
+  }
+  expect(caught).toBeInstanceOf(Error)
+  expect((caught as Error).message).toContain("Windows fast capture: SelectObject failed")
+  expect((caught as Error).message).toContain("GDI cleanup failed")
+  expect((caught as Error).message).toContain("DeleteDC failed")
+  expect((caught as Error & { cause?: Error }).cause?.message).toContain("SelectObject failed")
+})
+
+test("Part C GDI hardening: captureClientBgra checks SelectObject(restore) before GetDIBits and preserves primary error on cleanup failure", () => {
+  // 1. SelectObject(restore) before GetDIBits failing throws loudly.
+  const restoreOs = loadWin32CaptureOs(
+    createFakeWin32CaptureFfi({
+      selectObject: (_hdc, _obj, idx) => (idx === 0 ? 0x505n : 0xffffffffffffffffn),
+      getLastError: () => 6,
+    }),
+  )
+  expect(() => restoreOs.captureClientBgra(STORED_CONHOST_HWND, 8, 4)).toThrow(
+    /SelectObject\(restore\) before GetDIBits failed.*GetLastError 6/,
+  )
+
+  // 2. PrintWindow failure + ReleaseDC failure preserves BOTH errors.
+  const bothOs = loadWin32CaptureOs(
+    createFakeWin32CaptureFfi({
+      printWindow: () => 0,
+      releaseDC: () => 0,
+      getLastError: () => 1400,
+    }),
+  )
+  let caught: unknown
+  try {
+    bothOs.captureClientBgra(STORED_CONHOST_HWND, 8, 4)
+  } catch (err) {
+    caught = err
+  }
+  expect(caught).toBeInstanceOf(Error)
+  expect((caught as Error).message).toContain("PrintWindow(")
+  expect((caught as Error).message).toContain("GDI cleanup failed")
+  expect((caught as Error).message).toContain("ReleaseDC failed")
+  expect((caught as Error & { cause?: Error }).cause?.message).toContain("PrintWindow(")
+})
+
+test("Part C GDI hardening: createWindowsSyncOutputStreamDriver preserves prior ownership failure when reader.dispose() also fails", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "terminfo-win-sync-dispose-"))
+  try {
+    const driver = createWindowsSyncOutputStreamDriver({
+      captureDirectory: dir,
+      onRetained: () => {},
+      readGrid: async () => ({ rows: 30, cols: 120 }),
+      width: () => 8,
+      height: () => 4,
+      assertWindowOwned: (step) => {
+        if (step === "after series") throw new Error("window lost after series")
+      },
+      openFastReader: () => ({
+        captureBgra: () => new Uint8Array(8 * 4 * 4),
+        dispose: () => {
+          throw new Error("Windows fast capture: GDI cleanup failed for 0x30182: DeleteDC failed (GetLastError 6)")
+        },
+      }),
+    })
+    await expect(
+      driver.run(async () => ({
+        blankStartMs: 0,
+        blankEndMs: 1,
+        probeSentMs: 1,
+        probePosAnswered: false,
+        probeEndMs: 2,
+        probeClearSentMs: 2,
+        probeClearPosAnswered: false,
+        probeClearEndMs: 3,
+        rounds: [],
+      })),
+    ).rejects.toThrow(/window ownership failed \(after series\): window lost after series; Windows fast capture: GDI cleanup failed.*DeleteDC failed/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })

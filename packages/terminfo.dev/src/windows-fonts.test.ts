@@ -15,6 +15,7 @@ import {
   createWindowsFontLigatureVerifier,
   isHostedGitHubWindows,
   readInstalledFont,
+  WINDOWS_FONT_CONTROL_SCRIPT,
   WINDOWS_LIGATURE_FONT,
   type WindowsFontControl,
   type WindowsFontOs,
@@ -472,3 +473,137 @@ test("Piece 74 Part B through real runProbeBatch: verified JetBrains Mono grades
   expect(fallbackRow?.reason).toContain("Consolas")
   expect(JSON.parse(fallbackBatch.rawReplies["collector.windowsFontProof"] ?? "{}").shapeMatch.qualified).toBe(false)
 }, 25_000)
+
+test("WINDOWS_FONT_CONTROL_SCRIPT checks ExtTextOutW, flushes GDI before Marshal.Copy, checks SelectObject/Delete/RemoveFontResourceExW, and keeps primary errors", () => {
+  expect(WINDOWS_FONT_CONTROL_SCRIPT).toContain("private static extern bool GdiFlush();")
+  expect(WINDOWS_FONT_CONTROL_SCRIPT).toContain("if (!ExtTextOutW(")
+  expect(WINDOWS_FONT_CONTROL_SCRIPT).toContain("if (!GdiFlush())")
+  const extTextOutPos = WINDOWS_FONT_CONTROL_SCRIPT.indexOf("if (!ExtTextOutW(")
+  const gdiFlushPos = WINDOWS_FONT_CONTROL_SCRIPT.indexOf("if (!GdiFlush())")
+  const copyBitsPos = WINDOWS_FONT_CONTROL_SCRIPT.indexOf("Marshal.Copy(bitsPtr, raw, 0, raw.Length);")
+  expect(extTextOutPos).toBeGreaterThan(-1)
+  expect(gdiFlushPos).toBeGreaterThan(extTextOutPos)
+  expect(copyBitsPos).toBeGreaterThan(gdiFlushPos)
+  expect(WINDOWS_FONT_CONTROL_SCRIPT).toContain("oldBm == IntPtr.Zero || oldBm == HGDI_ERROR")
+  expect(WINDOWS_FONT_CONTROL_SCRIPT).toContain("oldFont == IntPtr.Zero || oldFont == HGDI_ERROR")
+  expect(WINDOWS_FONT_CONTROL_SCRIPT).toContain("restoredFont == IntPtr.Zero || restoredFont == HGDI_ERROR")
+  expect(WINDOWS_FONT_CONTROL_SCRIPT).toContain("restoredBm == IntPtr.Zero || restoredBm == HGDI_ERROR")
+  expect(WINDOWS_FONT_CONTROL_SCRIPT).toContain("!DeleteObject(hFont)")
+  expect(WINDOWS_FONT_CONTROL_SCRIPT).toContain("!DeleteObject(hbm)")
+  expect(WINDOWS_FONT_CONTROL_SCRIPT).toContain("!DeleteDC(hdc)")
+  expect(WINDOWS_FONT_CONTROL_SCRIPT).toContain("if (!RemoveFontResourceExW(ttfPath, FR_PRIVATE, IntPtr.Zero))")
+  expect(WINDOWS_FONT_CONTROL_SCRIPT).toContain('primaryError.Message + "; GDI cleanup failed: "')
+  expect(WINDOWS_FONT_CONTROL_SCRIPT).toContain('fontPrimaryError.Message + "; RemoveFontResourceExW failed"')
+})
+
+test("Windows ligature font verifier temp-fs failures report only operation and error code (no path) and never mask primary errors", async () => {
+  const fixture = windowsFontControlFixture()
+  const jbStrip = masksToRgbaStrip(fixture.templates["JetBrains Mono"]!.cells)
+  const secretTmp = "/private/runner-secret/terminfo-win-font-12345"
+  const secretTtf = "C:\\Users\\runneradmin\\secret\\JetBrainsMono-Regular.ttf"
+  const makeCodeError = (code: string, message: string): NodeJS.ErrnoException => {
+    const err = new Error(message) as NodeJS.ErrnoException
+    err.code = code
+    return err
+  }
+
+  // 1. mkdtempSync fails -> operation + code, no path, rmSync not called.
+  const rmOnMkdirFail = vi.fn()
+  const mkFail = createWindowsFontLigatureVerifier({
+    ttfPath: secretTtf,
+    expectedSha256: WIN_FONT_SHA,
+    appId: "conhost",
+    platform: "win32",
+    env: WIN_HOSTED_ENV,
+    run: async () => ({ stdout: JSON.stringify(fixture), stderr: "" }),
+    fsOps: {
+      mkdtempSync: () => {
+        throw makeCodeError("EACCES", `EACCES: permission denied, mkdtemp '${secretTmp}'`)
+      },
+      rmSync: rmOnMkdirFail,
+    },
+  })
+  if (mkFail.status !== "ready") throw new Error(mkFail.reason)
+  await expect(
+    mkFail.verifier.verify({ rgba: jbStrip, stripWidth: 40, cellWidth: 8, cellHeight: 16 }),
+  ).rejects.toThrow("Windows font-control helper failed during create temp directory (code EACCES)")
+  await expect(
+    mkFail.verifier.verify({ rgba: jbStrip, stripWidth: 40, cellWidth: 8, cellHeight: 16 }),
+  ).rejects.not.toThrow(/runner-secret|terminfo-win-font|runneradmin/)
+  expect(rmOnMkdirFail).not.toHaveBeenCalled()
+
+  // 2. writeFileSync fails -> operation + code, no path, rmSync still cleans up.
+  const rmOnWriteFail = vi.fn()
+  const writeFail = createWindowsFontLigatureVerifier({
+    ttfPath: secretTtf,
+    expectedSha256: WIN_FONT_SHA,
+    appId: "conhost",
+    platform: "win32",
+    env: WIN_HOSTED_ENV,
+    run: async () => ({ stdout: JSON.stringify(fixture), stderr: "" }),
+    fsOps: {
+      mkdtempSync: () => secretTmp,
+      writeFileSync: () => {
+        throw makeCodeError("ENOSPC", `ENOSPC: no space left on device, open '${secretTmp}/font-control.ps1'`)
+      },
+      rmSync: rmOnWriteFail,
+    },
+  })
+  if (writeFail.status !== "ready") throw new Error(writeFail.reason)
+  await expect(
+    writeFail.verifier.verify({ rgba: jbStrip, stripWidth: 40, cellWidth: 8, cellHeight: 16 }),
+  ).rejects.toThrow("Windows font-control helper failed during write helper script (code ENOSPC)")
+  expect(rmOnWriteFail).toHaveBeenCalledWith(secretTmp, { recursive: true, force: true })
+
+  // 3. rmSync fails alone after runner succeeds -> operation + code, no path.
+  const rmOnlyFail = createWindowsFontLigatureVerifier({
+    ttfPath: secretTtf,
+    expectedSha256: WIN_FONT_SHA,
+    appId: "conhost",
+    platform: "win32",
+    env: WIN_HOSTED_ENV,
+    run: async () => ({ stdout: JSON.stringify(fixture), stderr: "" }),
+    fsOps: {
+      mkdtempSync: () => secretTmp,
+      writeFileSync: () => {},
+      rmSync: () => {
+        throw makeCodeError("EPERM", `EPERM: operation not permitted, unlink '${secretTmp}/font-control.ps1'`)
+      },
+    },
+  })
+  if (rmOnlyFail.status !== "ready") throw new Error(rmOnlyFail.reason)
+  const rmErr = await rmOnlyFail.verifier
+    .verify({ rgba: jbStrip, stripWidth: 40, cellWidth: 8, cellHeight: 16 })
+    .catch((err: unknown) => err)
+  expect(rmErr).toBeInstanceOf(Error)
+  expect((rmErr as Error).message).toBe("Windows font-control helper failed during remove temp directory (code EPERM)")
+  expect((rmErr as Error).message).not.toMatch(/runner-secret|terminfo-win-font|font-control\.ps1|runneradmin/)
+
+  // 4. Both runner AND rmSync fail -> keep BOTH errors (primary not replaced), zero path leaked.
+  const bothFail = createWindowsFontLigatureVerifier({
+    ttfPath: secretTtf,
+    expectedSha256: WIN_FONT_SHA,
+    appId: "conhost",
+    platform: "win32",
+    env: WIN_HOSTED_ENV,
+    run: async () => {
+      throw new Error(`ExtTextOutW failed while reading ${secretTtf}`)
+    },
+    fsOps: {
+      mkdtempSync: () => secretTmp,
+      writeFileSync: () => {},
+      rmSync: () => {
+        throw makeCodeError("EBUSY", `EBUSY: resource busy or locked, rmdir '${secretTmp}'`)
+      },
+    },
+  })
+  if (bothFail.status !== "ready") throw new Error(bothFail.reason)
+  const bothErr = await bothFail.verifier
+    .verify({ rgba: jbStrip, stripWidth: 40, cellWidth: 8, cellHeight: 16 })
+    .catch((err: unknown) => err)
+  expect(bothErr).toBeInstanceOf(Error)
+  expect((bothErr as Error).message).toContain("ExtTextOutW failed while reading <redacted-path>")
+  expect((bothErr as Error).message).toContain("cleanup failed during remove temp directory (code EBUSY)")
+  expect((bothErr as Error).message).not.toMatch(/runner-secret|terminfo-win-font|runneradmin|JetBrainsMono-Regular\.ttf/)
+  expect((bothErr as Error & { cause?: Error }).cause?.message).toContain("ExtTextOutW failed")
+})

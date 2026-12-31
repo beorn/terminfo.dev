@@ -78,13 +78,10 @@ if ($env:GITHUB_ACTIONS -ceq 'true' -and $env:RUNNER_ENVIRONMENT -ceq 'github-ho
   Set-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts' -Name 'JetBrains Mono (TrueType)' -Value 'JetBrainsMono-Regular.ttf' -Type String
   Add-Type -Namespace Win32 -Name FontInstall -MemberDefinition @'
 [DllImport("gdi32.dll", CharSet = CharSet.Unicode)] public static extern int AddFontResourceW(string path);
-[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessageTimeoutW(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam, uint flags, uint timeout, out IntPtr result);
 '@
   if ([Win32.FontInstall]::AddFontResourceW($systemTtf) -le 0) {
     throw "AddFontResourceW failed for $systemTtf"
   }
-  $broadcastResult = [IntPtr]::Zero
-  [void][Win32.FontInstall]::SendMessageTimeoutW([IntPtr]0xffff, 0x001D, [IntPtr]::Zero, [IntPtr]::Zero, 2, 5000, [ref]$broadcastResult)
 
   $ttKey = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Console\TrueTypeFont'
   $ttProps = Get-ItemProperty -Path $ttKey
@@ -100,11 +97,11 @@ if ($env:GITHUB_ACTIONS -ceq 'true' -and $env:RUNNER_ENVIRONMENT -ceq 'github-ho
 
   if (-not (Test-Path -LiteralPath 'HKCU:\Console')) { New-Item -Path 'HKCU:\Console' -Force | Out-Null }
   $consoleKeys = @('HKCU:\Console')
-  foreach ($sub in (Get-ChildItem -Path 'HKCU:\Console' -ErrorAction SilentlyContinue)) {
+  foreach ($sub in (Get-ChildItem -Path 'HKCU:\Console')) {
     if ($sub.PSChildName -ilike '*powershell*') { $consoleKeys += $sub.PSPath }
   }
   foreach ($key in $consoleKeys) {
-    $before = Get-ItemProperty -Path $key -ErrorAction SilentlyContinue
+    $before = Get-ItemProperty -Path $key
     foreach ($name in @('FaceName', 'FontFamily', 'FontSize', 'FontWeight')) {
       $val = if ($null -ne $before -and $null -ne $before.PSObject.Properties[$name]) { $before.$name } else { 'not set' }
       Write-Output "$key $name before: $val"

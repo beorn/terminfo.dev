@@ -3418,6 +3418,11 @@ test("the script does each thing only for the console tests that need it", () =>
   expect(fontSetup).toContain("TERMINFO_LIGATURE_FONT_SHA256=")
   expect(fontSetup).toContain("$key $name before: $val")
   expect(fontSetup).toContain("'not set'")
+  // Hardening (@dev/43): no silent registry reads and no unchecked WM_FONTCHANGE broadcast.
+  expect(script).not.toContain("SilentlyContinue")
+  expect(script).not.toContain("SendMessageTimeoutW")
+  expect(fontSetup).toContain("Get-ChildItem -Path 'HKCU:\\Console'")
+  expect(fontSetup).toContain("Get-ItemProperty -Path $key\n")
   const workflow = parse(readFileSync(join(root, ".github/workflows/windows-measurement.yml"), "utf8"))
   const collect = (workflow.jobs["measure-windows"].steps as { id?: string; run?: string }[]).find(
     (s) => s.id === "collect",
