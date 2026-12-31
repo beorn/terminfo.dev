@@ -2202,13 +2202,16 @@ export async function controlledWrapEffect(
     const reset = await readEffect(false)
     const set = await readEffect(true)
     const resetAgain = await readEffect(false)
-    const observed = { decrpm, cols, home, control, reset, set, resetAgain }
+    const setAgain = await readEffect(true)
+    const observed = { decrpm, cols, home, control, reset, set, resetAgain, setAgain }
     const response = JSON.stringify(observed)
-    const atMargin = (position: typeof reset) => position?.row === 1 && position.col === cols
+    const atMargin = (position: typeof reset) =>
+      position?.row === 1 && (position.col === cols || position.col === cols + 1)
     const wrapped = (position: typeof reset) => position?.row === 2 && position.col === 2
-    const nextLineReport = (position: typeof reset) => wrapped(set) && position?.row === 2 && position.col === 1
+    const bothWrapped = wrapped(set) && wrapped(setAgain)
+    const nextLineReport = (position: typeof reset) => bothWrapped && position?.row === 2 && position.col === 1
     if (
-      [reset, set, resetAgain].some(
+      [reset, set, resetAgain, setAgain].some(
         (position) => !position || !(atMargin(position) || wrapped(position) || nextLineReport(position)),
       )
     ) {
@@ -2218,8 +2221,9 @@ export async function controlledWrapEffect(
       }
     }
     const reportsNextLine = [reset, resetAgain].some(nextLineReport)
-    const pass = wrapped(set) && [reset, resetAgain].every((position) => atMargin(position) || nextLineReport(position))
-    const note = `${decrpmEffectNote(decrpm, 7)}; same-run set/reset cursor effects ${pass ? "establish auto-wrap" : "do not show controlled auto-wrap"}${reportsNextLine ? "; cursor report says row 2, col 1 after a no-wrap write" : ""}`
+    const reportsPastMargin = [reset, resetAgain].some((position) => position?.row === 1 && position.col === cols + 1)
+    const pass = bothWrapped && [reset, resetAgain].every((position) => atMargin(position) || nextLineReport(position))
+    const note = `${decrpmEffectNote(decrpm, 7)}; same-run set/reset cursor effects ${pass ? "establish auto-wrap" : "do not show controlled auto-wrap"}${reportsNextLine ? "; cursor report says row 2, col 1 after a no-wrap write" : ""}${reportsPastMargin ? `; cursor report says row 1, col ${cols + 1} after a no-wrap write` : ""}`
     return {
       pass,
       response,
@@ -2236,7 +2240,7 @@ export async function controlledWrapEffect(
           assertionType: "query_reply",
           kind: pass ? "positive" : "negative",
           expected: "the overflow character wraps only with DECAWM set and stops wrapping after reset",
-          observed: JSON.stringify({ reset, set, resetAgain }),
+          observed: JSON.stringify({ reset, set, resetAgain, setAgain }),
         },
       ],
     }
