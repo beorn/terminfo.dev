@@ -57,6 +57,7 @@ interface ITerm133POpts {
   readonly zSetsMark?: boolean
   readonly mutateHistoryOnP?: boolean
   readonly breakAControl?: boolean
+  readonly cursorUnreadable?: boolean
 }
 
 async function runITerm133P(opts: ITerm133POpts = {}) {
@@ -65,12 +66,28 @@ async function runITerm133P(opts: ITerm133POpts = {}) {
   vi.stubEnv("TERMINFO_MUX_KIND", "")
 
   let cursorRow = 0
+  let cursorColumn = 0
+  let lastMarkRow = -1
   let fence = ""
   let nextId = 1
-  const originY = 100n
+  let originY = 100n
   const marks = new Map<string, ITermPromptMark>()
   const order: string[] = []
   let pCount = 0
+
+  // As iTerm2 3.7.10 did it in run 52887884103: a mark above the last one first scrolls everything up to that one
+  // away, and A (not P) begins a new line when the cursor isn't at the left edge.
+  const place = (freshLine: boolean) => {
+    if (cursorRow <= lastMarkRow) {
+      originY += BigInt(lastMarkRow + 1)
+      lastMarkRow = -1
+    }
+    if (freshLine && cursorColumn > 0) {
+      cursorRow += 1
+      cursorColumn = 0
+    }
+    lastMarkRow = cursorRow
+  }
 
   const addMark = (line: number, finished = false) => {
     const id = `prompt-${nextId++}`
@@ -97,11 +114,16 @@ async function runITerm133P(opts: ITerm133POpts = {}) {
     while ((m = tokenRe.exec(text)) !== null) {
       const tok = m[0]
       if (tok === "\x1b[2J\x1b[3J\x1b[H") {
+        originY += 30n
+        lastMarkRow = -1
         cursorRow = 0
+        cursorColumn = 0
       } else if (m[1] !== undefined) {
         cursorRow = Number.parseInt(m[1], 10) - 1
+        cursorColumn = Number.parseInt(m[2]!, 10) - 1
       } else if (tok === "\r\n") {
         cursorRow += 1
+        cursorColumn = 0
       } else if (m[3] !== undefined) {
         const body = m[3]
         if (body.startsWith("1337;SetUserVar=terminfo_fence=")) {
@@ -109,6 +131,7 @@ async function runITerm133P(opts: ITerm133POpts = {}) {
         } else if (body === "133;A") {
           const isBaseline = cursorRow === 3
           if (isBaseline || !opts.breakAControl) {
+            place(true)
             addMark(cursorRow, isBaseline)
           }
         } else if (body === "133;Z") {
@@ -122,6 +145,7 @@ async function runITerm133P(opts: ITerm133POpts = {}) {
           }
           if (opts.pSetsMark ?? true) {
             if (opts.pOnlyFirstLine && pCount > 1) continue
+            place(false)
             const line = opts.pWrongLine ? 0 : cursorRow
             addMark(line)
           }
@@ -161,6 +185,10 @@ async function runITerm133P(opts: ITerm133POpts = {}) {
               work({
                 readPrompt,
                 listPrompts: async () => [...order],
+                readCursorLine: async () => {
+                  if (opts.cursorUnreadable) throw new Error("no cursor")
+                  return originY + BigInt(cursorRow)
+                },
                 readUserVariable: async () => fence,
               }),
           }),
@@ -203,7 +231,10 @@ async function runNativeEditorMark(opts: EditorSimOpts) {
     activationNonce: "11111111-2222-3333-4444-555555555555",
     extensionPid: process.pid,
     activatedAt: Date.now() - 10,
-    app: { name: appId === "cursor" ? "Cursor" : "Visual Studio Code", version: appId === "cursor" ? "3.35.4" : "1.151.0" },
+    app: {
+      name: appId === "cursor" ? "Cursor" : "Visual Studio Code",
+      version: appId === "cursor" ? "3.35.4" : "1.151.0",
+    },
     requestPath,
     replyDirectory: replyDir,
   }
@@ -244,8 +275,7 @@ async function runNativeEditorMark(opts: EditorSimOpts) {
       const letter = m[2]!
       const arg = m[3]
       const key = `${selector};${letter}`
-      const isRecognized =
-        supported.has(key) || (opts.unknownMatchesTarget === true && selector === "9999")
+      const isRecognized = supported.has(key) || (opts.unknownMatchesTarget === true && selector === "9999")
       if (!isRecognized) continue
       if (letter === "A" || letter === "P") {
         hasPromptStart = true
@@ -407,6 +437,10 @@ describe("Piece 46 Step 1: shell marks graded by state in iTerm2, VS Code, and C
     expect((await runITerm133P({ mutateHistoryOnP: true }))?.status).toBe("probe-todo")
     // 133;A control fails -> open
     expect((await runITerm133P({ breakAControl: true }))?.status).toBe("probe-todo")
+    // The cursor's line can't be read -> open
+    const blind = await runITerm133P({ cursorUnreadable: true })
+    expect(blind?.status).toBe("probe-todo")
+    expect(blind?.reason).toContain("no cursor")
   })
 
   it.each([
@@ -419,11 +453,14 @@ describe("Piece 46 Step 1: shell marks graded by state in iTerm2, VS Code, and C
     ["cursor", "extensions.osc633-a"],
     ["cursor", "extensions.osc133-b"],
     ["cursor", "extensions.osc633-b"],
-  ] as const)("%s %s grades supported with column-untested note when state and controls qualify", async (appId, featureId) => {
-    const row = await runNativeEditorMark({ appId, featureId })
-    expect(row?.status).toBe("supported")
-    expect(row?.reason).toContain("The column wasn't tested.")
-  })
+  ] as const)(
+    "%s %s grades supported with column-untested note when state and controls qualify",
+    async (appId, featureId) => {
+      const row = await runNativeEditorMark({ appId, featureId })
+      expect(row?.status).toBe("supported")
+      expect(row?.reason).toContain("The column wasn't tested.")
+    },
+  )
 
   it("VS Code/Cursor keep No strict for A/P and B when target fails while twin control works", async () => {
     const noP = await runNativeEditorMark({

@@ -3269,6 +3269,10 @@ export async function createOwnedTerminal(options: {
                           check()
                           return session.listPrompts()
                         },
+                        readCursorLine: async () => {
+                          check()
+                          return session.readCursorLine()
+                        },
                         readUserVariable: async (name) => {
                           check()
                           return session.readUserVariable(name)

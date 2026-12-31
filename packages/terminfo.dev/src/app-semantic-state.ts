@@ -2953,7 +2953,10 @@ export async function readITermPromptMarks(input: {
       // (VT100ScreenState lastMarkMustBePrompt walks the interval tree in reverse position order; hosted runs
       // 44354139927 and 44357053950 read marks above the baseline as "same"). Registration is therefore read as
       // the ids ListPrompts gains across a phase, each new mark read by its id for its row.
-      type Registration = { mark: string; line?: number | string }
+      // iTerm2 3.7.10 scrolls the old lines away when a mark is set above the last one, so a line number worked out
+      // beforehand is wrong (runs 52887884103 and 53008731074: 4 and 6 for lines 0 and 1). The mark is compared with
+      // the cursor's line instead, which iTerm2 reports in the same count.
+      type Registration = { mark: string; line?: number | string; cursor?: number }
       let known: string[] = []
       const listed = async (): Promise<string[] | string> => {
         try {
@@ -2974,11 +2977,17 @@ export async function readITermPromptMarks(input: {
         const read = await session.readPrompt(added[0])
         const range = read.status === "mark" ? read.mark.promptRange : undefined
         const line = range === undefined ? "absent" : Number(BigInt(range.start.y) - originLine)
-        return { projection: { mark: "new", line }, ids: added }
+        let cursor: number
+        try {
+          cursor = Number((await session.readCursorLine()) - originLine)
+        } catch (error) {
+          return `cursor line failed: ${message(error)}`
+        }
+        return { projection: { mark: "new", line, cursor }, ids: added }
       }
       const blind = (why: string): AppSemanticReading => ({
         status: "unavailable",
-        reason: `iTerm2 prompt registration cannot be read without ListPrompts (${why}); OSC 133 P cannot be graded here`,
+        reason: `iTerm2 prompt registration cannot be read without its mark list and cursor line (${why}); OSC 133 P cannot be graded here`,
         detail,
       })
       /** The fields a later write cannot move. GetPrompt fills output end from the cursor, and command and
@@ -3038,11 +3047,15 @@ export async function readITermPromptMarks(input: {
       }
       detail.column = "iTerm2 marks whole lines; the column wasn't tested."
       detail.controls = controls
-      // An A control that registers no mark at its own line leaves the reader blind here: unavailable, never unsupported.
-      if (!controls.every((control, index) => control.mark === "new" && control.line === cells[index]![0])) {
+      // An A control that registers no mark on the cursor's line leaves the reader blind here: unavailable, never
+      // unsupported. Two different lines, so that a mark set in one fixed place is none.
+      const onCursorLines = (marks: readonly Registration[]) =>
+        marks.every(({ mark, line, cursor }) => mark === "new" && cursor !== undefined && line === cursor) &&
+        new Set(marks.map(({ cursor }) => cursor)).size === marks.length
+      if (!onCursorLines(controls)) {
         return {
           status: "unavailable",
-          reason: `iTerm2 did not register a new prompt mark on each target line for both OSC 133 A controls (${JSON.stringify(controls)}); P cannot be graded here`,
+          reason: `iTerm2 did not register a new prompt mark on the cursor's line for both OSC 133 A controls (${JSON.stringify(controls)}); P cannot be graded here`,
           detail,
         }
       }
@@ -3075,7 +3088,9 @@ export async function readITermPromptMarks(input: {
       // standing on the command's line at two different lines with 133;Z setting none and history unchanged decides
       // Supported with "iTerm2 marks whole lines; the column wasn't tested." Unsupported stays strictly unchanged.
       const unmoved = { marks: cells.map(() => start), history: "unchanged" }
-      const expectedMarks = cells.map(([line]) => ({ mark: "new", line }))
+      const onOwnLine = (marks: readonly Registration[]) =>
+        onCursorLines(marks) ? cells.map(() => ({ mark: "new", line: "the cursor's own" })) : marks
+      const expectedMarks = cells.map(() => ({ mark: "new", line: "the cursor's own" }))
       return {
         status: "measured",
         reader: "state",
@@ -3083,12 +3098,12 @@ export async function readITermPromptMarks(input: {
         unknown: { before: JSON.stringify(start), after: JSON.stringify(unknown.projection) },
         handled: {
           before: JSON.stringify(cells.map(() => start)),
-          after: JSON.stringify(controls.map(({ mark, line }) => ({ mark, line }))),
+          after: JSON.stringify(onOwnLine(controls)),
           expected: JSON.stringify(expectedMarks),
         },
         target: {
           before: JSON.stringify(unmoved),
-          after: JSON.stringify({ marks: targets, history: preserved }),
+          after: JSON.stringify({ marks: onOwnLine(targets), history: preserved }),
           expected: JSON.stringify({
             marks: expectedMarks,
             history: "unchanged",

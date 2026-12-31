@@ -394,6 +394,8 @@ export interface ITermPromptSession {
   readPrompt: (uniquePromptId?: string) => Promise<ITermPromptRead>
   /** Every prompt mark id the session holds, oldest first (ListPromptsRequest); SESSION_NOT_FOUND throws. */
   listPrompts: () => Promise<string[]>
+  /** The cursor's line in the count prompt marks use too: every line since the session began. */
+  readCursorLine: () => Promise<bigint>
   /** A `user.<name>` session variable set by OSC 1337 SetUserVar; the write-order fence of each phase. */
   readUserVariable: (name: string) => Promise<unknown>
 }
@@ -488,6 +490,17 @@ export async function withITermPromptSession<T>(
           throw new Error("list_prompts_response unique_prompt_id is not a list of text")
         }
         return ids as string[]
+      },
+      readCursorLine: async () => {
+        // The shortest answer the interface gives: one line, of which nothing but the cursor is read.
+        const buffer = await rpc(
+          "get_buffer_request",
+          { session, line_range: { trailing_lines: 1 }, include_styles: false },
+          "get_buffer_response",
+        )
+        const y = object(buffer.cursor, "get_buffer_response.cursor").y
+        if (typeof y !== "string" || !/^\d+$/.test(y)) throw new Error("get_buffer_response names no cursor line")
+        return BigInt(y)
       },
       readUserVariable: (name) => {
         if (!/^[A-Za-z0-9_]+$/.test(name)) throw new Error(`user variable name ${JSON.stringify(name)} is not plain`)

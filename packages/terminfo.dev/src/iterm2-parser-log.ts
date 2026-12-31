@@ -122,7 +122,9 @@ function fenceLabelFor(nonce: string, index: number): string {
 }
 
 /** Split an OSC body (`<number>;<payload>`) into its numeric identifier and the payload iTerm2 logs in `result.string`. */
-export function splitOscBodyPayload(body: string): { readonly identifier: number; readonly payload: string } | undefined {
+export function splitOscBodyPayload(
+  body: string,
+): { readonly identifier: number; readonly payload: string } | undefined {
   const semi = body.indexOf(";")
   if (semi <= 0) return undefined
   const prefix = body.slice(0, semi)
@@ -418,9 +420,7 @@ function verdictInSlot(
 ): "OK" | "FAIL" | undefined {
   const slice = sliceBetweenFences(entries, startFence, endFence)
   if (!slice) return undefined
-  const sawUnsupported = slice.some(
-    (entry) => entry.type === "VT100_NOTSUPPORT" && entry.payload === expectedPayload,
-  )
+  const sawUnsupported = slice.some((entry) => entry.type === "VT100_NOTSUPPORT" && entry.payload === expectedPayload)
   if (mode === "unsupported") {
     return sawUnsupported ? "FAIL" : "OK"
   }
@@ -456,6 +456,12 @@ export function iterm2ParserTraceReading(
   }
   if (!sliceBetweenFences(look.entries, look.startFence, look.finalFence)) {
     return fail("iTerm2 debug log entries are not bounded by this run's start and end fences")
+  }
+
+  // The log was asked about other commands only: then it has nothing to say here, and the row's own test decides.
+  const asked = look.slots
+  if (!commands.some((body) => asked.some((slot) => slot.body === body))) {
+    return fail("iTerm2's debug log was not asked about this command")
   }
 
   const knownBelPayload = `${look.known.index};${look.known.sentBel}`
