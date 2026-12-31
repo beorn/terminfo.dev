@@ -19,7 +19,7 @@
  * sent by this test, and unconditionally deletes `/tmp/debuglog.txt` before returning.
  */
 import { createHash } from "node:crypto"
-import { readFileSync, rmSync, writeFileSync } from "node:fs"
+import { readFileSync, unlinkSync, writeFileSync } from "node:fs"
 import { ITERM2_LOG_NOT_HANDLED, type ParserTraceReading, type TracedCommand } from "@terminfo/probe-defs"
 import { normalizeRgb } from "./editor-parser-log.ts"
 
@@ -348,41 +348,51 @@ export function extractITerm2DebugLogLook(
 }
 
 /**
- * Read `/tmp/debuglog.txt`, extract ONLY this run's fenced entries, and unconditionally delete the raw debug log
- * so public screen text never lingers on disk or reaches uploaded artifacts.
+ * Read `/tmp/debuglog.txt`, extract ONLY this run's fenced entries, and delete the raw debug log so screen text
+ * never lingers on disk or reaches uploaded artifacts. A failed removal (anything other than ENOENT) throws loudly
+ * so the workflow stops before the main run (#34529 @dev/43 repair 1).
  */
 export function extractAndDeleteITerm2DebugLogFile(
   logPath: string,
   plan: ITerm2DebugLogPlan,
   executableSha256?: string,
+  removeFile: (path: string) => void = unlinkSync,
 ): ITerm2ParserLogLook {
+  let look: ITerm2ParserLogLook
+  let existed = true
   try {
-    let rawLog: string
-    try {
-      rawLog = readFileSync(logPath, "utf8")
-    } catch (error) {
-      return {
-        app: "iTerm2",
-        nonce: plan.nonce,
-        ...(executableSha256 !== undefined && { executableSha256 }),
-        logSwitch: plan.logSwitch,
-        logFile: "absent",
-        known: plan.known,
-        unknownSlot: plan.unknownSlot,
-        startFence: plan.startFence,
-        finalFence: plan.finalFence,
-        slots: plan.slots,
-        note: `iTerm2 debug log could not be read: ${error instanceof Error ? error.message : String(error)}`,
-      }
+    const rawLog = readFileSync(logPath, "utf8")
+    look = extractITerm2DebugLogLook(rawLog, plan, executableSha256)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException)?.code === "ENOENT") {
+      existed = false
     }
-    return extractITerm2DebugLogLook(rawLog, plan, executableSha256)
-  } finally {
-    try {
-      rmSync(logPath, { force: true })
-    } catch {
-      // Best-effort delete if file was already absent or owned differently.
+    look = {
+      app: "iTerm2",
+      nonce: plan.nonce,
+      ...(executableSha256 !== undefined && { executableSha256 }),
+      logSwitch: plan.logSwitch,
+      logFile: "absent",
+      known: plan.known,
+      unknownSlot: plan.unknownSlot,
+      startFence: plan.startFence,
+      finalFence: plan.finalFence,
+      slots: plan.slots,
+      note: `iTerm2 debug log could not be read: ${error instanceof Error ? error.message : String(error)}`,
     }
   }
+  if (existed) {
+    try {
+      removeFile(logPath)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException)?.code !== "ENOENT") {
+        throw new Error(
+          `Failed to delete iTerm2 raw debug log ${logPath}: ${error instanceof Error ? error.message : String(error)}`,
+        )
+      }
+    }
+  }
+  return look
 }
 
 function sliceBetweenFences(

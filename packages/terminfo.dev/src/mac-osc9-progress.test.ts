@@ -1,12 +1,15 @@
 /**
- * Tests for four-surface OSC 9;4 progress reader on macOS Terminal.app and Warp (#34529 Piece 45 point 6).
+ * Tests for four-surface OSC 9;4 progress reader on macOS Terminal.app and Warp (#34529 Piece 45 point 6 & @dev/43 repair 2).
  *
  * Exercises the real caller (`runProbeBatch` -> `extensions.ts` -> `macOsc9ProgressResult`) and
- * `createDarwinProgressSurfaceReader` (read-only Dock AX + Dock PNG capture) and verifies:
+ * `createDarwinProgressSurfaceReader` and verifies:
  * - Nothing anywhere across window, tab bar, title bar, and Dock icon (with 9;7999 unchanged) -> Untestable naming all 4 places;
  * - Supported when 9;4;1;50, 9;4;2;50, or 9;4;3 changes any surface (including Dock icon) and clears on 9;4;0;
- * - Unsupported ONLY when another command showed progress on those surfaces in the same run;
- * - Every safeguard mutation turns the verdict open (`probe-todo`), never a false Yes, No, or Untestable.
+ * - Uses `window-state --own-only` (never reads other windows' minimized titles), never logs raw helper output,
+ *   never retains raw status-label text or Dock PNGs (`dockRef` absent), keeps only RGBA pixel digest;
+ * - Occluding window over the Dock icon (by number & layer only, no names) turns the reading Open (`probe-todo`);
+ * - Missing readings (unreadable Dock, missing icon, missing digest) explicitly state what is missing and stay Open;
+ * - Every safeguard mutation turns the verdict Open (`probe-todo`), never a false Yes, No, or Untestable.
  */
 import { createHash } from "node:crypto"
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -35,6 +38,8 @@ interface SimOpts {
   readonly windowShowsOn?: "9;4;1;50" | "9;7999"
   readonly clearFails?: boolean
   readonly dockUnreadable?: boolean
+  readonly dockOccluded?: boolean
+  readonly dockDigestMissing?: boolean
   readonly plainPaintFails?: boolean
   readonly unstableBaseline?: boolean
   readonly dropPositionOn?: number
@@ -51,6 +56,8 @@ async function runOsc9Progress(opts: SimOpts = {}) {
   let cprCalls = 0
   const sent: string[] = []
   const waits: number[] = []
+  const logs: string[] = []
+  const helperCalls: string[][] = []
 
   const origWrite = process.stdout.write
   process.stdout.write = ((chunk: string | Uint8Array) => {
@@ -97,16 +104,17 @@ async function runOsc9Progress(opts: SimOpts = {}) {
     helperPath: "/fixture/darwin-input-helper",
     appPid: 1234,
     windowId: 5678,
+    log: (line) => logs.push(line),
     run: async (_file, args) => {
+      helperCalls.push([...args])
       if (args[0] === "window-state") {
+        expect(args).toEqual(["window-state", "1234", "5678", "--own-only"])
         return JSON.stringify({
           windowCount: 1,
           axTitle: appId === "terminal-app" ? "Terminal — bash" : "Warp",
           minimized: false,
           tabGroupCount: 1,
           tabs: [{ role: "AXRadioButton", subrole: "AXTabButton", title: "tab-1" }],
-          dockReadable: !opts.dockUnreadable,
-          dockMinimized: [],
         })
       }
       if (args[0] === "dock-icon") {
@@ -117,15 +125,22 @@ async function runOsc9Progress(opts: SimOpts = {}) {
         return JSON.stringify({
           readable: true,
           found: true,
-          title: appId === "terminal-app" ? "Terminal" : "Warp",
-          statusLabel: dockChanged ? "50%" : null,
+          statusLabelPresent: Boolean(dockChanged),
+          statusLabelSha256: dockChanged ? createHash("sha256").update("SECRET_BADGE_50%").digest("hex") : null,
           frame: { x: 100, y: 800, width: 64, height: 64 },
           progressValues: dockChanged ? ["0.5"] : [],
+          occlusionChecked: true,
+          occluded: Boolean(opts.dockOccluded),
+          occludingWindows: opts.dockOccluded ? [{ number: 999, layer: 25 }] : [],
+          occlusionReason: opts.dockOccluded ? "non-Dock window(s) overlap the Dock icon rectangle" : null,
         })
       }
       throw new Error(`Unexpected helper command: ${args.join(" ")}`)
     },
     captureDockRect: async (_rect, _label) => {
+      if (opts.dockDigestMissing) {
+        return { digest: undefined, missingReason: "Dock icon capture failed: screencapture exited 1" }
+      }
       const dockChanged = opts.dockShowsOn && progressState === opts.dockShowsOn
       return { digest: digest(dockChanged ? `dock:${progressState}` : "dock:idle") }
     },
@@ -153,54 +168,88 @@ async function runOsc9Progress(opts: SimOpts = {}) {
         },
       },
     })
-    return { batch, row: batch.results.find((r) => r.featureId === "extensions.osc9-progress"), sent, waits }
+    return {
+      batch,
+      row: batch.results.find((r) => r.featureId === "extensions.osc9-progress"),
+      sent,
+      waits,
+      logs,
+      helperCalls,
+    }
   } finally {
     process.stdout.write = origWrite
   }
 }
 
-// @failure Four-surface macOS OSC 9;4 probe misses Dock/tab/title bar, skips CSI 6 n + 1 s wait, or accepts failed controls.
+// @failure Four-surface macOS OSC 9;4 probe leaks minimized titles/raw logs/dock PNGs, ignores Dock occlusion, or hides missing readings.
 // @consumer serve.ts -> runProbeBatch -> extensions.ts -> macOsc9ProgressResult.
-describe("Four-surface OSC 9;4 progress reader for Terminal.app and Warp (Piece 45 point 6)", () => {
+describe("Four-surface OSC 9;4 progress reader for Terminal.app and Warp (Piece 45 point 6 & @dev/43 repair 2)", () => {
   it.each(["terminal-app", "warp"] as const)(
-    "declares %s untestable naming window, tab bar, title bar and Dock icon after CSI 6 n + 1 s waits",
+    "declares %s untestable naming all 4 places, uses --own-only, keeps no dockRef/raw logs/badge text",
     async (appId) => {
-      const { row, sent, waits } = await runOsc9Progress({ appId })
+      const { row, sent, waits, logs } = await runOsc9Progress({ appId })
       const joined = sent.join("")
       expect(joined).toContain("\x1b]9;7999\x07")
       expect(joined).toContain("\x1b]9;4;1;50\x07")
       expect(joined).toContain("\x1b]9;4;2;50\x07")
       expect(joined).toContain("\x1b]9;4;3\x07")
       expect(joined).toContain("\x1b]9;4;0\x07")
-      // All five commands wait for CSI 6 n followed by 1000 ms for Dock redraw.
       expect(waits).toEqual([1000, 1000, 1000, 1000, 1000])
       expect(row?.status).toBe("untestable")
       expect(row?.reason).toContain("window")
       expect(row?.reason).toContain("tab bar")
       expect(row?.reason).toContain("title bar")
       expect(row?.reason).toContain("Dock icon")
+      // Privacy checks (@dev/43 repair 2): no dockRef, no dockMinimized, no raw JSON in logs.
+      const serialized = JSON.stringify(row)
+      expect(serialized).not.toContain("dockRef")
+      expect(serialized).not.toContain("dockMinimized")
+      expect(serialized).not.toContain("statusLabelSha256")
+      expect(logs.join("\n")).not.toContain("axTitle")
+      expect(logs.join("\n")).not.toContain("dockMinimized")
+      expect(logs.join("\n")).not.toContain("SECRET_BADGE")
     },
   )
 
-  it("grades supported when Dock icon shows progress on 9;4;1;50 and clears on 9;4;0 while 9;7999 stays unchanged", async () => {
-    const { row } = await runOsc9Progress({ appId: "warp", dockShowsOn: "9;4;1;50" })
+  it("grades supported when Dock icon shows progress on 9;4;1;50 and clears on 9;4;0 without storing raw status-label text", async () => {
+    const { row, logs } = await runOsc9Progress({ appId: "warp", dockShowsOn: "9;4;1;50" })
     expect(row?.status).toBe("supported")
+    expect(JSON.stringify(row)).not.toContain("SECRET_BADGE_50%")
+    expect(logs.join("\n")).not.toContain("SECRET_BADGE_50%")
+  })
+
+  it("keeps reading open and names number+layer when another window lies over the Dock icon (@dev/43 repair 2)", async () => {
+    const { row } = await runOsc9Progress({ appId: "terminal-app", dockOccluded: true })
+    expect(row?.status).toBe("probe-todo")
+    expect(row?.reason).toContain("occluded")
+    expect(row?.reason).toContain("#999")
+    expect(row?.reason).toContain("layer 25")
+  })
+
+  it("stays open and explicitly says what is missing when Dock reading or pixel digest is absent (@dev/43 repair 2)", async () => {
+    const unreadable = await runOsc9Progress({ dockUnreadable: true })
+    expect(unreadable.row?.status).toBe("probe-todo")
+    expect(unreadable.row?.reason).toContain("Dock icon Accessibility reading is missing")
+    expect(unreadable.row?.reason).toContain("Dock unavailable")
+
+    const noDigest = await runOsc9Progress({ dockDigestMissing: true })
+    expect(noDigest.row?.status).toBe("probe-todo")
+    expect(noDigest.row?.reason).toContain("Dock icon pixel digest reading is missing")
+    expect(noDigest.row?.reason).toContain("screencapture exited 1")
   })
 
   it("stays open when any safeguard fails (mutation check of every guard)", async () => {
-    // Safeguard 1: Dock unreadable -> open (never Untestable)
-    expect((await runOsc9Progress({ dockUnreadable: true })).row?.status).toBe("probe-todo")
-    // Safeguard 2: made-up 9;7999 changes window
+    // Safeguard 1: made-up 9;7999 changes window
     expect((await runOsc9Progress({ windowShowsOn: "9;7999" })).row?.status).toBe("probe-todo")
-    // Safeguard 3: made-up 9;7999 changes Dock icon
+    // Safeguard 2: made-up 9;7999 changes Dock icon
     expect((await runOsc9Progress({ dockShowsOn: "9;7999" })).row?.status).toBe("probe-todo")
-    // Safeguard 4: plain paint sensitivity fails
+    // Safeguard 3: plain paint sensitivity fails
     expect((await runOsc9Progress({ plainPaintFails: true })).row?.status).toBe("probe-todo")
-    // Safeguard 5: baseline unstable
+    // Safeguard 4: baseline unstable
     expect((await runOsc9Progress({ unstableBaseline: true })).row?.status).toBe("probe-todo")
-    // Safeguard 6: change does not clear back on 9;4;0
+    // Safeguard 5: change does not clear back on 9;4;0
     expect((await runOsc9Progress({ dockShowsOn: "9;4;3", clearFails: true })).row?.status).toBe("probe-todo")
-    // Safeguard 7: CSI 6 n unanswered before Dock settle -> open
+    // Safeguard 6: CSI 6 n unanswered before Dock settle -> open
     expect((await runOsc9Progress({ dropPositionOn: 2 })).row?.status).toBe("probe-todo")
-  })
+  }, 15_000)
 })

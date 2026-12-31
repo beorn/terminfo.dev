@@ -2556,10 +2556,14 @@ export interface TermProbeSource {
       readonly tabBar: string
       readonly dockReadable: boolean
       readonly dockFound: boolean
+      readonly dockFrame: { readonly x: number; readonly y: number; readonly width: number; readonly height: number } | null
       readonly dockDigest: string | undefined
-      readonly dockRef?: string
-      readonly dockStatusLabel: string | null
+      readonly dockOccluded: boolean
+      readonly dockOccludingWindows: readonly { readonly number: number; readonly layer: number }[]
+      readonly dockStatusLabelPresent: boolean
+      readonly dockStatusLabelEqualToStart: boolean
       readonly dockProgressValues: readonly string[]
+      readonly dockMissingReason?: string
     }>
     readonly waitMs?: (ms: number) => Promise<void>
   }
@@ -2618,9 +2622,12 @@ export interface TermProbeSource {
   macOsc5522Write?: {
     readonly copyFromApp: () => Promise<void>
     readonly inspectDialogs: () => Promise<{
+      readonly frontmostOwnedApp: boolean
+      readonly focusedOwnedWindow: boolean
+      readonly ownedWindowInFront: boolean
       readonly sheets: number
       readonly otherWindowsCount: number
-      readonly question: string | null
+      readonly hasQuestion: boolean
     }>
     readonly waitMs?: (ms: number) => Promise<void>
   }

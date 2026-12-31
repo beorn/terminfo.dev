@@ -1,13 +1,15 @@
 /**
- * Tests for hosted macOS OSC 5522 write probe on Terminal.app and iTerm2 (#34529 Piece 45 point 7, @cpo/term 7b5e5958).
+ * Tests for hosted macOS OSC 5522 write probe on Terminal.app and iTerm2 (#34529 Piece 45 point 7 & @dev/43 repair 3).
  *
  * Exercises the real caller (`runProbeBatch` -> `extensions.ts` -> `macOsc5522WriteResult`) and
  * `createDarwinOsc5522WriteDriver` and verifies:
- * - No when app's own Copy updates pbpaste, CSI c answers, no 5522 reply or error status arrives, and pbpaste still holds control text;
+ * - Dialog + owned-window frontmost/focus proof runs BEFORE Cmd+A/C; any dialog or focus doubt stops immediately
+ *   as Open (`probe-todo`) with ZERO keys posted;
+ * - Keeps ONLY counts and a boolean `hasQuestion` (never question text) in both logs and saved row;
+ * - No when app's own Copy updates pbpaste, CSI c answers, no 5522 reply or error status arrives, and pbpaste keeps control text;
  * - Yes when status=DONE arrives before CSI c and pbpaste holds the written text;
  * - Initial DECRQM "4" (iTerm2) or silence (Terminal.app) alone decides nothing;
- * - Every safeguard mutation (control Copy fails, CSI c unanswered, dialog/sheet pops up, status=DONE without clipboard change,
- *   clipboard changes without status=DONE, status=EPERM/EBUSY) stays Open (`probe-todo`), never Yes or No;
+ * - Every safeguard mutation stays Open (`probe-todo`), never Yes or No;
  * - Prior clipboard text is never read or stored.
  */
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -26,7 +28,11 @@ interface Sim5522Opts {
   readonly writeReply?: string
   readonly writeUpdatesClipboard?: boolean
   readonly dropDa1?: boolean
+  readonly dialogBeforeKey?: boolean
   readonly dialogAfter?: boolean
+  readonly frontmostOwnedApp?: boolean
+  readonly focusedOwnedWindow?: boolean
+  readonly ownedWindowInFront?: boolean
 }
 
 async function runMacOsc5522(opts: Sim5522Opts = {}) {
@@ -36,7 +42,10 @@ async function runMacOsc5522(opts: Sim5522Opts = {}) {
   let clipboard = "SENSITIVE_PRIOR_USER_CLIPBOARD_NEVER_READ"
   let screenText = ""
   const postedKeys: string[] = []
+  const logs: string[] = []
+  const timeline: string[] = []
   let readPriorClipboard = false
+  let dialogInspectCount = 0
 
   const origWrite = process.stdout.write
   process.stdout.write = ((chunk: string | Uint8Array) => {
@@ -67,19 +76,30 @@ async function runMacOsc5522(opts: Sim5522Opts = {}) {
     helperPath: "/fixture/darwin-input-helper",
     appPid: 1234,
     windowId: 5678,
+    log: (line) => logs.push(line),
     postKey: async (keysym) => {
+      timeline.push(`key:${keysym}`)
       postedKeys.push(keysym)
       if (keysym === "super+c" && (opts.copyWorks ?? true)) {
         clipboard = `${screenText}\n`
       }
     },
     run: async (_file, args) => {
-      expect(args[0]).toBe("dialogs")
+      expect(args).toEqual(["dialogs", "1234", "5678", "--counts-only"])
+      dialogInspectCount += 1
+      timeline.push(`dialogs:${dialogInspectCount}`)
+      const showDialog =
+        (dialogInspectCount === 1 && Boolean(opts.dialogBeforeKey)) ||
+        (dialogInspectCount > 1 && Boolean(opts.dialogAfter))
       return JSON.stringify({
-        frontmostPid: 1234,
-        otherWindows: [],
-        sheets: opts.dialogAfter && postedKeys.includes("super+c") && screenText !== "" ? 1 : 0,
-        question: opts.dialogAfter ? "Allow paste?" : null,
+        frontmostOwnedApp: opts.frontmostOwnedApp ?? true,
+        focusedOwnedWindow: opts.focusedOwnedWindow ?? true,
+        ownedWindowInFront: opts.ownedWindowInFront ?? true,
+        otherWindowsCount: 0,
+        sheets: showDialog ? 1 : 0,
+        hasQuestion: showDialog,
+        // Even if a buggy helper leaked raw text, createDarwinOsc5522WriteDriver must drop it and never log it.
+        question: showDialog ? "PRIVATE_DIALOG_TEXT_MUST_NEVER_BE_KEPT" : null,
       })
     },
   })
@@ -134,28 +154,51 @@ async function runMacOsc5522(opts: Sim5522Opts = {}) {
       row: batch.results.find((r) => r.featureId === "extensions.osc5522-clipboard"),
       postedKeys,
       readPriorClipboard,
+      logs,
+      timeline,
     }
   } finally {
     process.stdout.write = origWrite
   }
 }
 
-// @failure Hosted macOS OSC 5522 write probe skips Copy control, trusts DECRQM Ps=4 alone, reads prior clipboard, or ignores dialogs.
+// @failure Hosted macOS OSC 5522 write probe presses Cmd+A/C before proving focus/no dialog, leaks question text, or trusts DECRQM Ps=4 alone.
 // @consumer serve.ts -> runProbeBatch -> extensions.ts -> macOsc5522WriteResult.
-describe("Hosted macOS OSC 5522 write probe for Terminal.app and iTerm2 (Piece 45 point 7)", () => {
+describe("Hosted macOS OSC 5522 write probe for Terminal.app and iTerm2 (Piece 45 point 7 & @dev/43 repair 3)", () => {
   it.each([
     ["terminal-app", ""],
     ["iterm2", "\x1b[?5522;4$y"],
   ] as const)(
-    "grades %s unsupported when app Copy works, CSI c answers, no 5522 reply arrives, and pbpaste keeps control text",
+    "checks dialogs+focus BEFORE Cmd+A/C and grades %s unsupported when Copy works, CSI c answers, and pbpaste keeps control text",
     async (appId, decrpmReply) => {
-      const { row, postedKeys, readPriorClipboard } = await runMacOsc5522({ appId, decrpmReply })
+      const { row, postedKeys, readPriorClipboard, timeline } = await runMacOsc5522({ appId, decrpmReply })
       expect(readPriorClipboard).toBe(false)
       expect(postedKeys).toEqual(["super+a", "super+c"])
+      // Pre-key dialog & focus inspection MUST occur before any key is posted.
+      expect(timeline.slice(0, 3)).toEqual(["dialogs:1", "key:super+a", "key:super+c"])
       expect(row?.status).toBe("unsupported")
       expect(JSON.stringify(row)).not.toContain("SENSITIVE_PRIOR_USER_CLIPBOARD_NEVER_READ")
     },
   )
+
+  it("stops open with ZERO keys pressed and never logs/stores question text when a dialog or focus doubt exists before Copy (@dev/43 repair 3)", async () => {
+    const dialogFirst = await runMacOsc5522({ dialogBeforeKey: true })
+    expect(dialogFirst.row?.status).toBe("probe-todo")
+    expect(dialogFirst.postedKeys).toEqual([])
+    expect(JSON.stringify(dialogFirst.row)).not.toContain("PRIVATE_DIALOG_TEXT_MUST_NEVER_BE_KEPT")
+    expect(dialogFirst.logs.join("\n")).not.toContain("PRIVATE_DIALOG_TEXT_MUST_NEVER_BE_KEPT")
+    expect(dialogFirst.logs.join("\n")).toContain("hasQuestion=true")
+
+    for (const focusFault of [
+      { frontmostOwnedApp: false },
+      { focusedOwnedWindow: false },
+      { ownedWindowInFront: false },
+    ] as const) {
+      const unfocused = await runMacOsc5522(focusFault)
+      expect(unfocused.row?.status).toBe("probe-todo")
+      expect(unfocused.postedKeys).toEqual([])
+    }
+  })
 
   it("grades unsupported when OSC 5522 write returns an error status (ENOSYS) and pbpaste keeps control text", async () => {
     const { row } = await runMacOsc5522({
@@ -181,8 +224,11 @@ describe("Hosted macOS OSC 5522 write probe for Terminal.app and iTerm2 (Piece 4
     expect(
       (await runMacOsc5522({ appId: "iterm2", decrpmReply: "\x1b[?5522;4$y", copyWorks: false })).row?.status,
     ).toBe("probe-todo")
-    // Safeguard 2: dialog/sheet opened -> open, nothing pressed
-    expect((await runMacOsc5522({ dialogAfter: true })).row?.status).toBe("probe-todo")
+    // Safeguard 2: dialog/sheet opened after Copy -> open, question text never retained
+    const afterDialog = await runMacOsc5522({ dialogAfter: true })
+    expect(afterDialog.row?.status).toBe("probe-todo")
+    expect(JSON.stringify(afterDialog.row)).not.toContain("PRIVATE_DIALOG_TEXT_MUST_NEVER_BE_KEPT")
+    expect(afterDialog.logs.join("\n")).not.toContain("PRIVATE_DIALOG_TEXT_MUST_NEVER_BE_KEPT")
     // Safeguard 3: status=DONE without clipboard changing -> open
     expect(
       (await runMacOsc5522({ writeReply: "\x1b]5522;type=write:status=DONE\x1b\\", writeUpdatesClipboard: false })).row
