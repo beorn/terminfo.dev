@@ -1827,36 +1827,58 @@ case "font-control":
         let threshold = Double(maxVal) * 0.5
         return String(pixels.map { Double($0) >= threshold ? Character("1") : Character("0") })
     }
-    func resolveNamedFont(_ label: String, candidates: [String]) -> CTFontDescriptor? {
+    struct ResolvedFont {
+        let descriptor: CTFontDescriptor
+        let source: String
+        let sha256: String?
+    }
+    struct SuppliedExtraFont {
+        let descriptor: CTFontDescriptor
+        let postScriptName: String
+        let familyName: String
+        let sha256: String
+    }
+    let suppliedExtraFonts: [SuppliedExtraFont] = extraFontPaths.map { path in
+        let url = URL(fileURLWithPath: path)
+        guard let data = try? Data(contentsOf: url) else {
+            fail("font-control could not read extra font file at \(path)")
+        }
+        guard let list = CTFontManagerCreateFontDescriptorsFromURL(url as CFURL) as? [CTFontDescriptor],
+              let first = list.first else {
+            fail("font-control could not load CTFontDescriptor from extra font file at \(path)")
+        }
+        let f = CTFontCreateWithFontDescriptor(first, 10.0, nil)
+        let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        return SuppliedExtraFont(
+            descriptor: first,
+            postScriptName: (CTFontCopyPostScriptName(f) as String).lowercased().replacingOccurrences(of: " ", with: ""),
+            familyName: (CTFontCopyFamilyName(f) as String).lowercased().replacingOccurrences(of: " ", with: ""),
+            sha256: digest
+        )
+    }
+    func resolveNamedFont(_ label: String, candidates: [String]) -> ResolvedFont? {
+        let wanted = label.lowercased().replacingOccurrences(of: " ", with: "")
+        // Prefer a supplied file over any installed copy so the pinned reference always wins (#34529 piece 31b).
+        for extra in suppliedExtraFonts {
+            if extra.postScriptName.contains(wanted) || extra.familyName.contains(wanted) {
+                return ResolvedFont(descriptor: extra.descriptor, source: "supplied file", sha256: extra.sha256)
+            }
+        }
         for name in candidates {
             let query = CTFontDescriptorCreateWithNameAndSize(name as CFString, 10.0)
             if let matched = CTFontDescriptorCreateMatchingFontDescriptor(query, nil) {
                 let f = CTFontCreateWithFontDescriptor(matched, 10.0, nil)
                 let ps = (CTFontCopyPostScriptName(f) as String).lowercased()
                 let fam = (CTFontCopyFamilyName(f) as String).lowercased()
-                let wanted = label.lowercased().replacingOccurrences(of: " ", with: "")
                 if ps.replacingOccurrences(of: " ", with: "").contains(wanted) ||
                    fam.replacingOccurrences(of: " ", with: "").contains(wanted) {
-                    return matched
+                    return ResolvedFont(descriptor: matched, source: "installed", sha256: nil)
                 }
             }
         }
         if label == "SF Mono" {
             let sys = NSFont.monospacedSystemFont(ofSize: 10.0, weight: .regular)
-            return sys.fontDescriptor as CTFontDescriptor
-        }
-        for path in extraFontPaths {
-            let url = URL(fileURLWithPath: path)
-            if let list = CTFontManagerCreateFontDescriptorsFromURL(url as CFURL) as? [CTFontDescriptor],
-               let first = list.first {
-                let f = CTFontCreateWithFontDescriptor(first, 10.0, nil)
-                let ps = (CTFontCopyPostScriptName(f) as String).lowercased()
-                let fam = (CTFontCopyFamilyName(f) as String).lowercased()
-                let wanted = label.lowercased().replacingOccurrences(of: " ", with: "")
-                if ps.contains(wanted) || fam.contains(wanted) {
-                    return first
-                }
-            }
+            return ResolvedFont(descriptor: sys.fontDescriptor as CTFontDescriptor, source: "installed", sha256: nil)
         }
         return nil
     }
@@ -1867,23 +1889,30 @@ case "font-control":
     let shapedOff = rasterizeLine(featureDisabledFont(jbFont), text: sample, width: sampleWidth, height: cellHeight)
     let ligaturesProven = shapedOn.glyphs != shapedOff.glyphs && shapedOn.sha256 != shapedOff.sha256
     let fingerprint = "0gQ1&"
-    func templateFor(_ descriptor: CTFontDescriptor) -> [String: Any] {
-        let (font, pt) = fontAtCellWidth(descriptor, cellWidth: cellWidth)
+    func templateFor(_ resolved: ResolvedFont) -> [String: Any] {
+        let (font, pt) = fontAtCellWidth(resolved.descriptor, cellWidth: cellWidth)
         let thin = fingerprint.map { ch in
             maskBits(rasterizeLine(font, text: String(ch), width: cellWidth, height: cellHeight, smooth: false).pixels)
         }
         let smoothed = fingerprint.map { ch in
             maskBits(rasterizeLine(font, text: String(ch), width: cellWidth, height: cellHeight, smooth: true).pixels)
         }
-        return [
+        var entry: [String: Any] = [
             "postScriptName": CTFontCopyPostScriptName(font) as String,
             "familyName": CTFontCopyFamilyName(font) as String,
             "pointSize": Double((pt * 100).rounded() / 100),
+            "source": resolved.source,
             "cells": thin,
             "smoothedCells": smoothed,
         ]
+        if let sha = resolved.sha256 {
+            entry["sha256"] = sha
+        }
+        return entry
     }
-    var templates: [String: Any] = ["JetBrains Mono": templateFor(jbDesc)]
+    var templates: [String: Any] = [
+        "JetBrains Mono": templateFor(ResolvedFont(descriptor: jbDesc, source: "supplied file", sha256: actualSha))
+    ]
     var missingCandidates: [String] = []
     let usualSpecs: [(String, [String])] = [
         ("Menlo", ["Menlo-Regular", "Menlo"]),
@@ -1892,8 +1921,8 @@ case "font-control":
         ("Hack", ["Hack-Regular", "Hack"]),
     ]
     for (label, names) in usualSpecs {
-        if let desc = resolveNamedFont(label, candidates: names) {
-            templates[label] = templateFor(desc)
+        if let resolved = resolveNamedFont(label, candidates: names) {
+            templates[label] = templateFor(resolved)
         } else {
             missingCandidates.append(label)
         }

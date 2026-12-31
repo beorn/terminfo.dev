@@ -513,6 +513,8 @@ jobs:
           TERMINFO_LIGATURE_FONT_SHA256=""
           TERMINFO_HACK_FONT_TTF=""
           TERMINFO_HACK_FONT_SHA256=""
+          HACK_ZIP_URL=""
+          HACK_ZIP_SHA=""
           if [ "${GITHUB_ACTIONS:-}" = true ] && [ "${RUNNER_ENVIRONMENT:-}" = github-hosted ] && jq -e --argjson ids "$PROBE_IDS" '($ids | type) == "array" and $ids == ["extensions.font-ligatures"]' >/dev/null <<<'null'; then
             FONT_ZIP="$OUT/JetBrainsMono-2.304.zip"
             FONT_ZIP_URL="https://github.com/JetBrains/JetBrainsMono/releases/download/v2.304/JetBrainsMono-2.304.zip"
@@ -534,10 +536,12 @@ jobs:
               exit 1
             }
             TERMINFO_LIGATURE_FONT_SHA256="$(shasum -a 256 "$TERMINFO_LIGATURE_FONT_TTF" | awk '{print $1}')"
-            # #34529 piece 31: for Warp only, fetch Hack v3.003 into the run folder (never $HOME/Library/Fonts)
-            # and hand Hack-Regular.ttf only to darwin-input-helper so no app can pick it up.
+            # #34529 piece 31b: for Warp only, keep Hack v3.003 zip and TTF outside $OUT (under $RUNNER_TEMP,
+            # never $OUT or $HOME/Library/Fonts) so neither the upload step nor any app ever receives the font file.
             if [ "$APP_ID" = warp ]; then
-              HACK_ZIP="$OUT/Hack-v3.003-ttf.zip"
+              HACK_DIR="$RUNNER_TEMP/hack-reference-font"
+              mkdir -p "$HACK_DIR"
+              HACK_ZIP="$HACK_DIR/Hack-v3.003-ttf.zip"
               HACK_ZIP_URL="https://github.com/source-foundry/Hack/releases/download/v3.003/Hack-v3.003-ttf.zip"
               HACK_ZIP_SHA="0c2604631b1f055041c68a0e09ae4801acab6c5072ba2db6a822f53c3f8290ac"
               HACK_TTF_SHA="15f55cc0c85a2988d2b4b3a8cdb5d77fdfbaf319e1bb5309d725db9818fb7125"
@@ -547,12 +551,11 @@ jobs:
                 echo "Hack-v3.003-ttf.zip SHA-256 mismatch: expected $HACK_ZIP_SHA, got $ACTUAL_HACK_ZIP_SHA" >&2
                 exit 1
               }
-              mkdir -p "$OUT/reference-fonts"
-              unzip -oj "$HACK_ZIP" 'ttf/Hack-Regular.ttf' -d "$OUT/reference-fonts" > "$OUT/hack-font-unzip.log"
+              unzip -oj "$HACK_ZIP" 'ttf/Hack-Regular.ttf' -d "$HACK_DIR" > "$OUT/hack-font-unzip.log"
               rm -f "$HACK_ZIP"
-              TERMINFO_HACK_FONT_TTF="$OUT/reference-fonts/Hack-Regular.ttf"
+              TERMINFO_HACK_FONT_TTF="$HACK_DIR/Hack-Regular.ttf"
               test -f "$TERMINFO_HACK_FONT_TTF" || {
-                echo "Extracted Hack-Regular.ttf missing from $OUT/reference-fonts" >&2
+                echo "Extracted Hack-Regular.ttf missing from $HACK_DIR" >&2
                 exit 1
               }
               TERMINFO_HACK_FONT_SHA256="$(shasum -a 256 "$TERMINFO_HACK_FONT_TTF" | awk '{print $1}')"
@@ -564,8 +567,9 @@ jobs:
             jq -n --arg family "$TERMINFO_LIGATURE_FONT_FAMILY" --arg ps "$TERMINFO_LIGATURE_FONT_POSTSCRIPT" \
               --arg url "$FONT_ZIP_URL" --arg zipSha "$FONT_ZIP_SHA" --arg ttf "$TERMINFO_LIGATURE_FONT_TTF" \
               --arg ttfSha "$TERMINFO_LIGATURE_FONT_SHA256" \
+              --arg hackUrl "$HACK_ZIP_URL" --arg hackZipSha "$HACK_ZIP_SHA" \
               --arg hackTtf "$TERMINFO_HACK_FONT_TTF" --arg hackSha "$TERMINFO_HACK_FONT_SHA256" \
-              '{family:$family,postScriptName:$ps,version:"2.304",license:"SIL OFL 1.1",zipUrl:$url,zipSha256:$zipSha,ttfPath:$ttf,ttfSha256:$ttfSha} + (if $hackTtf != "" then {hackReferenceFont:{family:"Hack",version:"3.003",ttfPath:$hackTtf,ttfSha256:$hackSha}} else {} end)' > "$OUT/ligature-font.json"
+              '{family:$family,postScriptName:$ps,version:"2.304",license:"SIL OFL 1.1",zipUrl:$url,zipSha256:$zipSha,ttfPath:$ttf,ttfSha256:$ttfSha} + (if $hackTtf != "" then {hackReferenceFont:{family:"Hack",version:"3.003",zipUrl:$hackUrl,zipSha256:$hackZipSha,ttfPath:$hackTtf,ttfSha256:$hackSha}} else {} end)' > "$OUT/ligature-font.json"
             export TERMINFO_LIGATURE_FONT_FAMILY TERMINFO_LIGATURE_FONT_POSTSCRIPT TERMINFO_LIGATURE_FONT_TTF TERMINFO_LIGATURE_FONT_SHA256 TERMINFO_HACK_FONT_TTF TERMINFO_HACK_FONT_SHA256
           fi
           # #34529: the run records the setting with the line read back from the app's own store, so it can't claim one

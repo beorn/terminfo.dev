@@ -6,9 +6,18 @@
  * @reach fs-walk vendor/terminfo.dev/.github/workflows/macos-measurement.yml vendor/terminfo.dev/.github/workflows/windows-measurement.yml
  * @testonly none
  */
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import {
+  chmodSync,
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
-import { basename, dirname, join, matchesGlob } from "node:path"
+import { basename, dirname, join, matchesGlob, relative } from "node:path"
 import { runInNewContext } from "node:vm"
 import { createHash } from "node:crypto"
 import { spawnSync, type SpawnSyncReturns } from "node:child_process"
@@ -1608,21 +1617,130 @@ test("the hosted terminal-app arm hands the collector command path to its child"
   }
 })
 
-// #34529 piece 31: Hack v3.003 is pinned by SHA-256 for Warp ligature runs only and extracted into $OUT/reference-fonts, never installed.
-test("hosted Mac ligature setup fetches pinned Hack v3.003 into $OUT/reference-fonts only for Warp, never into ~/Library/Fonts", () => {
+// #34529 piece 31b: Hack v3.003 zip + TTF live under $RUNNER_TEMP outside $OUT (never uploaded by always() and
+// never installed into ~/Library/Fonts), including when the second SHA-256 check fails; ligature-font.json keeps
+// both sums and the address, and hack-font-unzip.log holds only names.
+test("hosted Mac ligature setup keeps Hack zip and TTF outside $OUT (including on second-sum mismatch) and records sums+address", () => {
   const workflow = parse(readFileSync(join(root, ".github/workflows/macos-measurement.yml"), "utf8"))
   const steps = workflow.jobs["measure-macos"].steps as { name?: string; run?: string }[]
   const collect = steps.find((step) => step.name === "Launch, emit the receipt, and collect as the last mutating step")
   const runScript = collect?.run ?? ""
-  expect(runScript).toContain('if [ "$APP_ID" = warp ]; then')
-  expect(runScript).toContain("https://github.com/source-foundry/Hack/releases/download/v3.003/Hack-v3.003-ttf.zip")
-  expect(runScript).toContain('HACK_ZIP_SHA="0c2604631b1f055041c68a0e09ae4801acab6c5072ba2db6a822f53c3f8290ac"')
-  expect(runScript).toContain('HACK_TTF_SHA="15f55cc0c85a2988d2b4b3a8cdb5d77fdfbaf319e1bb5309d725db9818fb7125"')
-  expect(runScript).toContain('unzip -oj "$HACK_ZIP" \'ttf/Hack-Regular.ttf\' -d "$OUT/reference-fonts"')
-  expect(runScript).toContain('TERMINFO_HACK_FONT_TTF="$OUT/reference-fonts/Hack-Regular.ttf"')
+  const startMarker = 'TERMINFO_LIGATURE_FONT_FAMILY=""'
+  const endMarker = "# #34529: the run records the setting"
+  const startIdx = runScript.indexOf(startMarker)
+  const endIdx = runScript.indexOf(endMarker, startIdx)
+  expect(startIdx, "ligature setup block start exists").toBeGreaterThan(-1)
+  expect(endIdx, "ligature setup block end exists").toBeGreaterThan(startIdx)
+  const fontBlock = runScript.slice(startIdx, endIdx)
+
+  // Static guards: neither Hack zip nor Hack TTF may ever be placed under $OUT or ~/Library/Fonts.
+  expect(fontBlock).not.toMatch(/HACK_ZIP="\$OUT\//u)
+  expect(fontBlock).not.toContain("$OUT/reference-fonts")
+  expect(fontBlock).not.toMatch(/HACK_ZIP.*Library\/Fonts/u)
   expect(runScript).toContain('export TERMINFO_HACK_FONT_TTF="${TERMINFO_HACK_FONT_TTF:-}"')
-  // Hack must never be extracted into $HOME/Library/Fonts.
-  expect(runScript).not.toMatch(/HACK_ZIP.*Library\/Fonts/u)
+
+  // Execute the real extracted workflow block once with matching sums and once with a bad Hack TTF sum.
+  for (const mode of ["ok", "bad-ttf-sum"] as const) {
+    const dir = mkdtempSync(join(tmpdir(), `piece31b-hack-${mode}-`))
+    try {
+      const bin = join(dir, "bin")
+      const home = join(dir, "home")
+      const runnerTemp = join(dir, "runner-temp")
+      const outDir = join(runnerTemp, "measurement-artifacts")
+      mkdirSync(bin, { recursive: true })
+      mkdirSync(home, { recursive: true })
+      mkdirSync(outDir, { recursive: true })
+
+      const writeStub = (name: string, body: string) => {
+        const path = join(bin, name)
+        writeFileSync(path, `#!/bin/bash\nset -euo pipefail\n${body}\n`, "utf8")
+        chmodSync(path, 0o755)
+      }
+      writeStub(
+        "curl",
+        `out=""
+while [ "$#" -gt 0 ]; do
+  if [ "$1" = "-o" ]; then out="$2"; shift 2; else shift; fi
+done
+printf 'stub-zip-bytes' > "$out"`,
+      )
+      writeStub(
+        "unzip",
+        `zip="$2"; pattern="$3"; dest="$5"
+mkdir -p "$dest"
+if [ "$pattern" = "ttf/Hack-Regular.ttf" ]; then
+  printf 'HACK-TTF-BYTES-SENTINEL' > "$dest/Hack-Regular.ttf"
+  printf 'Archive:  %s\\n  inflating: %s/Hack-Regular.ttf\\n' "$zip" "$dest"
+else
+  printf 'JB-TTF-BYTES-SENTINEL' > "$dest/JetBrainsMono-Regular.ttf"
+  printf 'Archive:  %s\\n  inflating: %s/JetBrainsMono-Regular.ttf\\n' "$zip" "$dest"
+fi`,
+      )
+      const hackTtfSha =
+        mode === "ok"
+          ? "15f55cc0c85a2988d2b4b3a8cdb5d77fdfbaf319e1bb5309d725db9818fb7125"
+          : "0000000000000000000000000000000000000000000000000000000000000000"
+      writeStub(
+        "shasum",
+        `file="$3"
+case "$file" in
+  *JetBrainsMono-2.304.zip) printf '6f6376c6ed2960ea8a963cd7387ec9d76e3f629125bc33d1fdcd7eb7012f7bbf  %s\\n' "$file" ;;
+  *JetBrainsMono-Regular.ttf) printf 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  %s\\n' "$file" ;;
+  *Hack-v3.003-ttf.zip) printf '0c2604631b1f055041c68a0e09ae4801acab6c5072ba2db6a822f53c3f8290ac  %s\\n' "$file" ;;
+  *Hack-Regular.ttf) printf '${hackTtfSha}  %s\\n' "$file" ;;
+  *) echo "unexpected shasum target: $file" >&2; exit 2 ;;
+esac`,
+      )
+
+      const ran = spawnSync(
+        "bash",
+        ["-c", `set -euo pipefail\nOUT="$RUNNER_TEMP/measurement-artifacts"\n${fontBlock}\n`],
+        {
+          encoding: "utf8",
+          env: {
+            PATH: `${bin}:${process.env.PATH ?? "/usr/bin:/bin"}`,
+            HOME: home,
+            RUNNER_TEMP: runnerTemp,
+            GITHUB_ACTIONS: "true",
+            RUNNER_ENVIRONMENT: "github-hosted",
+            APP_ID: "warp",
+            PROBE_IDS: '["extensions.font-ligatures"]',
+          },
+        },
+      )
+
+      // Walk $OUT recursively: zero .ttf and zero .zip files may exist inside $OUT in EITHER mode.
+      const outFiles = readdirSync(outDir, { recursive: true }).map((entry) => String(entry))
+      expect(
+        outFiles.filter((f) => f.endsWith(".ttf") || f.endsWith(".zip")),
+        `mode=${mode}: no font or archive may live inside $OUT (measurement-artifacts)`,
+      ).toEqual([])
+      expect(readdirSync(join(home, "Library/Fonts"))).not.toContain("Hack-Regular.ttf")
+
+      if (mode === "ok") {
+        expect(ran.status, ran.stderr).toBe(0)
+        const record = JSON.parse(readFileSync(join(outDir, "ligature-font.json"), "utf8"))
+        expect(record.hackReferenceFont).toEqual({
+          family: "Hack",
+          version: "3.003",
+          zipUrl: "https://github.com/source-foundry/Hack/releases/download/v3.003/Hack-v3.003-ttf.zip",
+          zipSha256: "0c2604631b1f055041c68a0e09ae4801acab6c5072ba2db6a822f53c3f8290ac",
+          ttfPath: join(runnerTemp, "hack-reference-font", "Hack-Regular.ttf"),
+          ttfSha256: "15f55cc0c85a2988d2b4b3a8cdb5d77fdfbaf319e1bb5309d725db9818fb7125",
+        })
+        // Fails immediately if the folder is ever moved back inside $OUT.
+        expect(relative(outDir, record.hackReferenceFont.ttfPath).startsWith("..")).toBe(true)
+        const unzipLog = readFileSync(join(outDir, "hack-font-unzip.log"), "utf8")
+        expect(unzipLog).toContain("Hack-Regular.ttf")
+        expect(unzipLog).not.toContain("HACK-TTF-BYTES-SENTINEL")
+      } else {
+        expect(ran.status).not.toBe(0)
+        expect(ran.stderr).toContain("Hack-Regular.ttf SHA-256 mismatch")
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  }
 })
 
 // The shared DMG caller verifies pinned archives before mounting them and preserves the Alacritty launch.

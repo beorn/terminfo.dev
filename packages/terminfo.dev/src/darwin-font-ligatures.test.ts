@@ -378,6 +378,11 @@ async function runLigatureBatch(scenario: {
   readonly shapesLigatures: boolean
   readonly renderedFont: "jetbrains" | "menlo"
   readonly coreTextProvesLigatures?: boolean
+  readonly hackFile?: {
+    readonly path: string
+    readonly sha256: string
+    readonly reportedSource?: "supplied file" | "installed"
+  }
 }) {
   vi.spyOn(terminalOwnership, "ownedTerminalVerifiedFor").mockReturnValue(true)
   const receiptDir = mkdtempSync(join(tmpdir(), "terminfo-darwin-ligature-"))
@@ -389,6 +394,11 @@ async function runLigatureBatch(scenario: {
 
   const ttfSha = "e".repeat(64)
   const coreTextCalls: string[][] = []
+  const hackSource = scenario.hackFile
+    ? scenario.hackFile.reportedSource === "installed"
+      ? ({ source: "installed" } as const)
+      : ({ source: "supplied file", sha256: scenario.hackFile.sha256 } as const)
+    : ({ source: "installed" } as const)
   const coreTextPayload: CoreTextFontControl = {
     ttfPath: "/Users/runner/Library/Fonts/JetBrainsMono-Regular.ttf",
     sha256: ttfSha,
@@ -409,22 +419,38 @@ async function runLigatureBatch(scenario: {
         postScriptName: "JetBrainsMono-Regular",
         familyName: "JetBrains Mono",
         pointSize: 13.33,
+        source: "supplied file",
+        sha256: ttfSha,
         cells: makePatternCells("jetbrains"),
       },
       Menlo: {
         postScriptName: "Menlo-Regular",
         familyName: "Menlo",
         pointSize: 13.33,
+        source: "installed",
         cells: makePatternCells("menlo"),
       },
       "SF Mono": {
         postScriptName: "SFMono-Regular",
         familyName: "SF Mono",
         pointSize: 13.33,
+        source: "installed",
         cells: makePatternCells("sfmono"),
       },
-      Monaco: { postScriptName: "Monaco", familyName: "Monaco", pointSize: 13.33, cells: makePatternCells("monaco") },
-      Hack: { postScriptName: "Hack-Regular", familyName: "Hack", pointSize: 13.33, cells: makePatternCells("hack") },
+      Monaco: {
+        postScriptName: "Monaco",
+        familyName: "Monaco",
+        pointSize: 13.33,
+        source: "installed",
+        cells: makePatternCells("monaco"),
+      },
+      Hack: {
+        postScriptName: "Hack-Regular",
+        familyName: "Hack",
+        pointSize: 13.33,
+        ...hackSource,
+        cells: makePatternCells("hack"),
+      },
     },
     missingCandidates: [],
   }
@@ -433,9 +459,15 @@ async function runLigatureBatch(scenario: {
     ttfPath: coreTextPayload.ttfPath,
     expectedSha256: ttfSha,
     appId: scenario.appId,
-    extraFontPaths: [],
+    ...(scenario.hackFile ? {} : { extraFontPaths: [] }),
     platform: "darwin",
-    env: { GITHUB_ACTIONS: "true", RUNNER_ENVIRONMENT: "github-hosted" },
+    env: {
+      GITHUB_ACTIONS: "true",
+      RUNNER_ENVIRONMENT: "github-hosted",
+      ...(scenario.hackFile
+        ? { TERMINFO_HACK_FONT_TTF: scenario.hackFile.path, TERMINFO_HACK_FONT_SHA256: scenario.hackFile.sha256 }
+        : {}),
+    },
     run: async (_file, args) => {
       coreTextCalls.push([...args])
       return { stdout: JSON.stringify(coreTextPayload), stderr: "" }
@@ -671,6 +703,8 @@ describe("extensions.font-ligatures through real runProbeBatch on hosted macOS (
           postScriptName: "JetBrainsMono-Regular",
           familyName: "JetBrains Mono",
           pointSize: 13.33,
+          source: "supplied file",
+          sha256: "a".repeat(64),
           cells: jbThin,
           smoothedCells: jbSmoothed,
         },
@@ -678,6 +712,7 @@ describe("extensions.font-ligatures through real runProbeBatch on hosted macOS (
           postScriptName: "Menlo-Regular",
           familyName: "Menlo",
           pointSize: 13.33,
+          source: "installed",
           cells: menloThin,
           smoothedCells: menloSmoothed,
         },
@@ -685,6 +720,7 @@ describe("extensions.font-ligatures through real runProbeBatch on hosted macOS (
           postScriptName: "SFMono-Regular",
           familyName: "SF Mono",
           pointSize: 13.33,
+          source: "installed",
           cells: sfThin,
           smoothedCells: sfSmoothed,
         },
@@ -692,6 +728,7 @@ describe("extensions.font-ligatures through real runProbeBatch on hosted macOS (
           postScriptName: "Monaco",
           familyName: "Monaco",
           pointSize: 13.33,
+          source: "installed",
           cells: monacoThin,
           smoothedCells: monacoSmoothed,
         },
@@ -699,6 +736,8 @@ describe("extensions.font-ligatures through real runProbeBatch on hosted macOS (
           postScriptName: "Hack-Regular",
           familyName: "Hack",
           pointSize: 13.33,
+          source: "supplied file",
+          sha256: "b".repeat(64),
           cells: hackThin,
           smoothedCells: hackSmoothed,
         },
@@ -788,4 +827,43 @@ describe("extensions.font-ligatures through real runProbeBatch on hosted macOS (
       rmSync(tempDir, { recursive: true, force: true })
     }
   })
+
+  test("Piece 31b through real runProbeBatch: records supplied file + sha256 vs installed for every font and rejects installed Hack when a file was supplied", async () => {
+    const tempDir = mkdtempSync(join(tmpdir(), "piece31b-real-caller-"))
+    const hackPath = join(tempDir, "Hack-Regular.ttf")
+    const hackSha = "15f55cc0c85a2988d2b4b3a8cdb5d77fdfbaf319e1bb5309d725db9818fb7125"
+    writeFileSync(hackPath, "fixture-hack-ttf")
+    try {
+      const { batch, coreTextCalls } = await runLigatureBatch({
+        appId: "warp",
+        shapesLigatures: false,
+        renderedFont: "jetbrains",
+        hackFile: { path: hackPath, sha256: hackSha },
+      })
+      const row = batch.results.find((r) => r.featureId === "extensions.font-ligatures")
+      expect(row?.status).toBe("unsupported")
+      expect(coreTextCalls[0]).toContain(hackPath)
+      const proof = JSON.parse(batch.rawReplies["collector.darwinFontProof"] ?? "{}")
+      expect(proof.coreText.fontSources).toEqual({
+        "JetBrains Mono": { source: "supplied file", sha256: "e".repeat(64) },
+        Menlo: { source: "installed" },
+        "SF Mono": { source: "installed" },
+        Monaco: { source: "installed" },
+        Hack: { source: "supplied file", sha256: hackSha },
+      })
+
+      // If the helper ever fell back to an installed Hack while a Hack file was supplied, the real caller must reject it.
+      const rejected = await runLigatureBatch({
+        appId: "warp",
+        shapesLigatures: false,
+        renderedFont: "jetbrains",
+        hackFile: { path: hackPath, sha256: hackSha, reportedSource: "installed" },
+      })
+      const rejectedRow = rejected.batch.results.find((r) => r.featureId === "extensions.font-ligatures")
+      expect(rejectedRow?.status).toBe("probe-invalid")
+      expect(rejectedRow?.reason).toContain("must use supplied Hack file")
+    } finally {
+      rmSync(tempDir, { recursive: true, force: true })
+    }
+  }, 25_000)
 })

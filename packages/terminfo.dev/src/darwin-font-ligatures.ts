@@ -72,6 +72,10 @@ export interface FontMatchVerdict {
   readonly reason: string
 }
 
+export type FontTemplateSource =
+  | { readonly source: "supplied file"; readonly sha256: string }
+  | { readonly source: "installed" }
+
 export interface CoreTextFontControl {
   readonly ttfPath: string
   readonly sha256: string
@@ -93,6 +97,8 @@ export interface CoreTextFontControl {
       readonly postScriptName: string
       readonly familyName: string
       readonly pointSize: number
+      readonly source: "supplied file" | "installed"
+      readonly sha256?: string
       readonly cells: string[]
       readonly smoothedCells?: string[]
     }
@@ -108,7 +114,10 @@ export interface DarwinFontVerificationResult {
   readonly proof: {
     readonly font: string
     readonly ttfSha256: string
-    readonly coreText: Omit<CoreTextFontControl, "templates"> & { readonly candidateFonts: string[] }
+    readonly coreText: Omit<CoreTextFontControl, "templates"> & {
+      readonly candidateFonts: string[]
+      readonly fontSources: Record<string, FontTemplateSource>
+    }
     readonly shapeMatch: FontMatchVerdict
   }
 }
@@ -419,7 +428,13 @@ export function createDarwinFontLigatureVerifier(options: {
     options.run ?? ((file, args) => execFileAsync(file, [...args], { timeout: 15_000, maxBuffer: 2 * 1024 * 1024 }))
   const env = options.env ?? process.env
   const hackTtfPath = options.appId === "warp" ? env.TERMINFO_HACK_FONT_TTF?.trim() : undefined
-  const extraFontPaths = options.extraFontPaths ?? (hackTtfPath && existsSync(hackTtfPath) ? [hackTtfPath] : [])
+  if (hackTtfPath && !existsSync(hackTtfPath)) {
+    return {
+      status: "refused",
+      reason: `macOS Hack reference font file is missing at ${hackTtfPath}`,
+    }
+  }
+  const extraFontPaths = options.extraFontPaths ?? (hackTtfPath ? [hackTtfPath] : [])
   const requiredUsualFonts =
     options.appId === "warp"
       ? (["Menlo", "SF Mono", "Monaco", "Hack"] as const)
@@ -444,12 +459,44 @@ export function createDarwinFontLigatureVerifier(options: {
         const count = MACOS_LIGATURE_FONT.fingerprint.length
         const appCells = sliceCellInkMasks(rgba, stripWidth, cellWidth, cellHeight, count)
         const templates: Record<string, FontTemplateEntry> = {}
+        const fontSources: Record<string, FontTemplateSource> = {}
         for (const [name, entry] of Object.entries(parsed.templates)) {
+          if (entry.source === "supplied file") {
+            if (!entry.sha256 || !/^[a-f0-9]{64}$/i.test(entry.sha256)) {
+              throw new Error(`macOS font-control supplied file template for ${name} is missing its SHA-256`)
+            }
+            fontSources[name] = { source: "supplied file", sha256: entry.sha256.toLowerCase() }
+          } else if (entry.source === "installed") {
+            fontSources[name] = { source: "installed" }
+          } else {
+            throw new Error(`macOS font-control template for ${name} must record source "supplied file" or "installed"`)
+          }
           templates[name] = {
             thin: entry.cells.map((bits) => inkMaskFromString(bits, cellWidth, cellHeight)),
             ...(entry.smoothedCells
               ? { smoothed: entry.smoothedCells.map((bits) => inkMaskFromString(bits, cellWidth, cellHeight)) }
               : {}),
+          }
+        }
+        const jbSource = fontSources[MACOS_LIGATURE_FONT.family]
+        if (!jbSource || jbSource.source !== "supplied file" || jbSource.sha256 !== expectedSha256) {
+          throw new Error(
+            `macOS font-control ${MACOS_LIGATURE_FONT.family} must come from supplied file ${expectedSha256}`,
+          )
+        }
+        const suppliedHackPassed = Boolean(hackTtfPath && extraFontPaths.includes(hackTtfPath))
+        if (suppliedHackPassed) {
+          const hackSource = fontSources.Hack
+          if (!hackSource || hackSource.source !== "supplied file") {
+            throw new Error(
+              `macOS font-control must use supplied Hack file ${hackTtfPath}, not ${hackSource?.source ?? "missing"}`,
+            )
+          }
+          const expectedHackSha = env.TERMINFO_HACK_FONT_SHA256?.trim().toLowerCase()
+          if (expectedHackSha && hackSource.sha256 !== expectedHackSha) {
+            throw new Error(
+              `macOS font-control Hack SHA-256 mismatch: expected ${expectedHackSha}, got ${hackSource.sha256}`,
+            )
           }
         }
         const shapeMatch = compareFontFingerprint(appCells, templates, {
@@ -469,7 +516,7 @@ export function createDarwinFontLigatureVerifier(options: {
           proof: {
             font: parsed.family,
             ttfSha256: parsed.sha256,
-            coreText: { ...coreTextSummary, candidateFonts: Object.keys(parsed.templates) },
+            coreText: { ...coreTextSummary, candidateFonts: Object.keys(parsed.templates), fontSources },
             shapeMatch,
           },
         }
