@@ -444,13 +444,32 @@ extract_xterm_trace_control_record() {
       if $cur == null then $next
       elif $cur == $next then $cur
       else "mixed" end;
+    def merge_cpr($cur; $next):
+      if $cur == null then $next
+      else ($cur and $next) end;
     split("\n")
     | map(rtrimstr("\r") | sub("[ \t]+$"; ""))
     | reduce .[] as $line (
         {prev: "", lastIdx: null, entries: []};
         if $line == "do_osc - unrecognized code" then
-          (if .lastIdx != null then .entries[.lastIdx].unrecognized = true else . end)
-          | .lastIdx = null
+          (if .lastIdx != null and .entries[.lastIdx].verdictOpen then
+            .entries[.lastIdx].verdict = "unrecognized" | .entries[.lastIdx].verdictOpen = false
+           else . end)
+          | .prev = $line
+        elif $line == "do_osc found no data" then
+          (if .lastIdx != null and .entries[.lastIdx].verdictOpen then
+            .entries[.lastIdx].verdict = "found-no-data" | .entries[.lastIdx].verdictOpen = false
+           else . end)
+          | .prev = $line
+        elif $line == "...request CPR" then
+          (if .lastIdx != null then
+            .entries[.lastIdx].verdictOpen = false | .entries[.lastIdx].sawCprReq = true
+           else . end)
+          | .prev = $line
+        elif ($line | test("^writePtyData [0-9]+:\\\\033\\[[0-9]+;[0-9]+R$")) then
+          (if .lastIdx != null and .entries[.lastIdx].sawCprReq then
+            .entries[.lastIdx].cpr = true | .entries[.lastIdx].sawCprReq = false
+           else . end)
           | .prev = $line
         elif ($line | startswith("do_osc ")) then
           ($line[7:]) as $payload |
@@ -458,7 +477,7 @@ extract_xterm_trace_control_record() {
            elif (.prev | startswith("CASE_BELL")) then "bel"
            else "unknown" end) as $term |
           .lastIdx = (.entries | length)
-          | .entries += [{payload: $payload, terminator: $term, unrecognized: false}]
+          | .entries += [{payload: $payload, terminator: $term, verdict: "known", verdictOpen: true, sawCprReq: false, cpr: false}]
           | .prev = $line
         elif ($line | length) > 0 then
           .prev = $line
@@ -470,16 +489,22 @@ extract_xterm_trace_control_record() {
     | reduce .[] as $e (
         {};
         ($e.payload) as $p |
-        (if $e.unrecognized then "unrecognized" else "known" end) as $v |
         .[$p] = ((.[$p] // {payload: $p})
-          | if $e.terminator == "st" then .st = merge_verdict(.st // null; $v)
-            elif $e.terminator == "bel" then .bel = merge_verdict(.bel // null; $v)
+          | if $e.terminator == "st" then
+              .st = merge_verdict(.st // null; $e.verdict)
+              | .stCpr = merge_cpr(.stCpr; $e.cpr)
+            elif $e.terminator == "bel" then
+              .bel = merge_verdict(.bel // null; $e.verdict)
+              | .belCpr = merge_cpr(.belCpr; $e.cpr)
             else . end)
       )
     | {
         controls: {
           osc2: (.["2;known-title-2"] // {payload: "2;known-title-2"}),
-          madeUp7999: (.["7999;made-up"] // {payload: "7999;made-up"})
+          madeUp7999: (.["7999;made-up"] // {payload: "7999;made-up"}),
+          bareMadeUp7999: (.["7999"] // {payload: "7999"}),
+          bareKnown4: (.["4"] // {payload: "4"}),
+          osc555WithText: (.["555;made-up"] // {payload: "555;made-up"})
         },
         commands: .
       }

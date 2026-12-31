@@ -20,7 +20,12 @@ import { fileURLToPath } from "node:url"
 import { afterEach, describe, expect, test, vi } from "vitest"
 import {
   XTERM_TRACE_ALL_PAYLOADS,
+  XTERM_TRACE_BARE_7999,
+  XTERM_TRACE_BARE_KNOWN_4,
+  XTERM_TRACE_CONTROL_PAYLOADS,
   XTERM_TRACE_KNOWN_OSC2,
+  XTERM_TRACE_OSC555_RECORD_NOTE,
+  XTERM_TRACE_OSC555_WITH_TEXT,
   XTERM_TRACE_RECORD_NOTE,
   XTERM_TRACE_ROW_COMMANDS,
   XTERM_TRACE_UNKNOWN_7999,
@@ -36,12 +41,7 @@ import { derivedSuiteManifest, probeSuiteSnapshot } from "../../../admin/version
 import { prepareCollectedRun } from "../../../admin/corpus-placement.ts"
 import { appSemanticDeclarations, declarations } from "../app-semantic-state.ts"
 import * as terminalOwnership from "../owned-terminal.ts"
-import {
-  readXtermTraceControlRecord,
-  runProbeBatch,
-  sha256HexFromSri,
-  type ProbeCapture,
-} from "./unified.ts"
+import { readXtermTraceControlRecord, runProbeBatch, sha256HexFromSri, type ProbeCapture } from "./unified.ts"
 
 const ROOT = fileURLToPath(new URL("../../../../", import.meta.url))
 const launcherScript = join(ROOT, "scripts", "linux-container-run.sh")
@@ -76,27 +76,57 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+type TraceEndingOverride = "unrecognized" | "found-no-data" | "known" | "omit"
+
 /** Build realistic xterm `--enable-trace` `Trace-parent.out` text for the given payloads. */
 function makeTraceText(
-  overrides: Readonly<Record<string, { st?: "unrecognized" | "known" | "omit"; bel?: "unrecognized" | "known" | "omit" }>> = {},
+  overrides: Readonly<
+    Record<
+      string,
+      {
+        st?: TraceEndingOverride
+        bel?: TraceEndingOverride
+        stCpr?: boolean
+        belCpr?: boolean
+      }
+    >
+  > = {},
+  payloads: readonly string[] = XTERM_TRACE_ALL_PAYLOADS,
 ): string {
   const lines: string[] = ["Trace started", "params 0 (0)"]
-  for (const payload of XTERM_TRACE_ALL_PAYLOADS) {
-    const defaultVerdict = payload === XTERM_TRACE_KNOWN_OSC2 ? "known" : "unrecognized"
+  for (const payload of payloads) {
+    const defaultVerdict: Exclude<TraceEndingOverride, "omit"> =
+      payload === XTERM_TRACE_KNOWN_OSC2
+        ? "known"
+        : payload === "555" || payload === XTERM_TRACE_BARE_7999 || payload === XTERM_TRACE_BARE_KNOWN_4
+          ? "found-no-data"
+          : "unrecognized"
     const spec = overrides[payload]
     const stVerdict = spec?.st ?? defaultVerdict
     const belVerdict = spec?.bel ?? defaultVerdict
+    const stCpr = spec?.stCpr ?? true
+    const belCpr = spec?.belCpr ?? true
     if (stVerdict !== "omit") {
       lines.push(`CASE_ST: End of String (${payload.length} bytes) (mode=157)`)
       lines.push(`do_osc ${payload}`)
       if (stVerdict === "unrecognized") lines.push("do_osc - unrecognized code")
+      else if (stVerdict === "found-no-data") lines.push("do_osc found no data")
       else lines.push("ChangeGroup: UTF-8 converted to ISO-8859-1")
+      if (stCpr) {
+        lines.push("...request CPR")
+        lines.push("writePtyData 6:\\033[1;1R")
+      }
     }
     if (belVerdict !== "omit") {
       lines.push("CASE_BELL - bell")
       lines.push(`do_osc ${payload}`)
       if (belVerdict === "unrecognized") lines.push("do_osc - unrecognized code")
+      else if (belVerdict === "found-no-data") lines.push("do_osc found no data")
       else lines.push("ChangeGroup: UTF-8 converted to ISO-8859-1")
+      if (belCpr) {
+        lines.push("...request CPR")
+        lines.push("writePtyData 6:\\033[1;1R")
+      }
     }
   }
   return `${lines.join("\n")}\n`
@@ -108,9 +138,10 @@ function makeControlRecord(
     sourceArchiveSha256?: string
     configureFlags?: readonly string[]
     traceOverrides?: Parameters<typeof makeTraceText>[0]
+    payloads?: readonly string[]
   } = {},
 ): XtermTraceControlRecord {
-  const traceText = makeTraceText(overrides.traceOverrides)
+  const traceText = makeTraceText(overrides.traceOverrides, overrides.payloads)
   const parsed = parseXtermTraceOsc(traceText)
   return {
     terminalId: "xterm",
@@ -122,6 +153,9 @@ function makeControlRecord(
     controls: {
       osc2: parsed[XTERM_TRACE_KNOWN_OSC2]!,
       madeUp7999: parsed[XTERM_TRACE_UNKNOWN_7999]!,
+      bareMadeUp7999: parsed[XTERM_TRACE_BARE_7999]!,
+      bareKnown4: parsed[XTERM_TRACE_BARE_KNOWN_4]!,
+      osc555WithText: parsed[XTERM_TRACE_OSC555_WITH_TEXT]!,
     },
     commands: parsed,
   }
@@ -146,12 +180,14 @@ function ownedGeometry(rows = 30, cols = 100) {
   }
 }
 
-function stubOwnedXtermTty(options: {
-  replyForWrite?: (chunk: string) => string | undefined
-  written?: string[]
-  cpr?: string
-  da1?: string
-} = {}) {
+function stubOwnedXtermTty(
+  options: {
+    replyForWrite?: (chunk: string) => string | undefined
+    written?: string[]
+    cpr?: string
+    da1?: string
+  } = {},
+) {
   vi.spyOn(terminalOwnership, "ownedTerminalVerifiedFor").mockReturnValue(true)
   vi.spyOn(terminalOwnership, "ownedTerminalProcessBasisFor").mockReturnValue("disposable")
   const cpr = options.cpr ?? "\x1b[1;1R"
@@ -218,22 +254,73 @@ async function runXtermBatch(options: {
 }
 
 describe("xterm --enable-trace control parser and build guards (#34529 Piece 54)", () => {
-  test("parseXtermTraceOsc reads CASE_ST and CASE_BELL endings and next do_osc unrecognized lines", () => {
+  test("parseXtermTraceOsc reads CASE_ST and CASE_BELL endings, unrecognized/found-no-data verdicts, and CPR answers", () => {
     const trace = makeTraceText({
       "133;A": { st: "unrecognized", bel: "unrecognized" },
       "133;B": { st: "known", bel: "known" },
       "133;C": { st: "unrecognized", bel: "omit" },
+      "555": { st: "found-no-data", bel: "found-no-data" },
+      "133;P": { st: "unrecognized", bel: "unrecognized", belCpr: false },
     })
     const parsed = parseXtermTraceOsc(trace)
-    expect(parsed[XTERM_TRACE_KNOWN_OSC2]).toEqual({ payload: XTERM_TRACE_KNOWN_OSC2, st: "known", bel: "known" })
+    expect(parsed[XTERM_TRACE_KNOWN_OSC2]).toEqual({
+      payload: XTERM_TRACE_KNOWN_OSC2,
+      st: "known",
+      bel: "known",
+      stCpr: true,
+      belCpr: true,
+    })
     expect(parsed[XTERM_TRACE_UNKNOWN_7999]).toEqual({
       payload: XTERM_TRACE_UNKNOWN_7999,
       st: "unrecognized",
       bel: "unrecognized",
+      stCpr: true,
+      belCpr: true,
     })
-    expect(parsed["133;A"]).toEqual({ payload: "133;A", st: "unrecognized", bel: "unrecognized" })
-    expect(parsed["133;B"]).toEqual({ payload: "133;B", st: "known", bel: "known" })
-    expect(parsed["133;C"]).toEqual({ payload: "133;C", st: "unrecognized" })
+    expect(parsed[XTERM_TRACE_BARE_7999]).toEqual({
+      payload: XTERM_TRACE_BARE_7999,
+      st: "found-no-data",
+      bel: "found-no-data",
+      stCpr: true,
+      belCpr: true,
+    })
+    expect(parsed[XTERM_TRACE_BARE_KNOWN_4]).toEqual({
+      payload: XTERM_TRACE_BARE_KNOWN_4,
+      st: "found-no-data",
+      bel: "found-no-data",
+      stCpr: true,
+      belCpr: true,
+    })
+    expect(parsed[XTERM_TRACE_OSC555_WITH_TEXT]).toEqual({
+      payload: XTERM_TRACE_OSC555_WITH_TEXT,
+      st: "unrecognized",
+      bel: "unrecognized",
+      stCpr: true,
+      belCpr: true,
+    })
+    expect(parsed["555"]).toEqual({
+      payload: "555",
+      st: "found-no-data",
+      bel: "found-no-data",
+      stCpr: true,
+      belCpr: true,
+    })
+    expect(parsed["133;A"]).toEqual({
+      payload: "133;A",
+      st: "unrecognized",
+      bel: "unrecognized",
+      stCpr: true,
+      belCpr: true,
+    })
+    expect(parsed["133;B"]).toEqual({ payload: "133;B", st: "known", bel: "known", stCpr: true, belCpr: true })
+    expect(parsed["133;C"]).toEqual({ payload: "133;C", st: "unrecognized", stCpr: true })
+    expect(parsed["133;P"]).toEqual({
+      payload: "133;P",
+      st: "unrecognized",
+      bel: "unrecognized",
+      stCpr: true,
+      belCpr: false,
+    })
     expect(Object.keys(XTERM_TRACE_ROW_COMMANDS)).toHaveLength(22)
   })
 
@@ -319,26 +406,74 @@ describe("extract_xterm_trace_control_record + readXtermTraceControlRecord + pla
       writeFileSync(runPath, JSON.stringify(validControlRun))
       const outPath = join(dir, "extracted.json")
       const extract = (input: string, out: string) =>
-        spawnSync("bash", ["-c", 'source "$1"; extract_xterm_trace_control_record "$2" "$3"', "_", launcherScript, input, out], {
-          encoding: "utf8",
-        })
+        spawnSync(
+          "bash",
+          ["-c", 'source "$1"; extract_xterm_trace_control_record "$2" "$3"', "_", launcherScript, input, out],
+          {
+            encoding: "utf8",
+          },
+        )
       const ok = extract(runPath, outPath)
       expect(ok.status, ok.stderr).toBe(0)
       const record = readXtermTraceControlRecord(outPath)
       expect(record).toBeDefined()
       expect(record?.controlRunId).toBe("24200000000000000000000000000242")
       expect(record?.sourceArchiveSha256).toBe(XTERM_414_ARCHIVE_SHA)
-      expect(record?.controls.osc2).toEqual({ payload: XTERM_TRACE_KNOWN_OSC2, st: "known", bel: "known" })
+      expect(record?.controls.osc2).toEqual({
+        payload: XTERM_TRACE_KNOWN_OSC2,
+        st: "known",
+        bel: "known",
+        stCpr: true,
+        belCpr: true,
+      })
       expect(record?.controls.madeUp7999).toEqual({
         payload: XTERM_TRACE_UNKNOWN_7999,
         st: "unrecognized",
         bel: "unrecognized",
+        stCpr: true,
+        belCpr: true,
       })
-      expect(record?.commands["133;A"]).toEqual({ payload: "133;A", st: "unrecognized", bel: "unrecognized" })
+      expect(record?.controls.bareMadeUp7999).toEqual({
+        payload: XTERM_TRACE_BARE_7999,
+        st: "found-no-data",
+        bel: "found-no-data",
+        stCpr: true,
+        belCpr: true,
+      })
+      expect(record?.controls.bareKnown4).toEqual({
+        payload: XTERM_TRACE_BARE_KNOWN_4,
+        st: "found-no-data",
+        bel: "found-no-data",
+        stCpr: true,
+        belCpr: true,
+      })
+      expect(record?.controls.osc555WithText).toEqual({
+        payload: XTERM_TRACE_OSC555_WITH_TEXT,
+        st: "unrecognized",
+        bel: "unrecognized",
+        stCpr: true,
+        belCpr: true,
+      })
+      expect(record?.commands["555"]).toEqual({
+        payload: "555",
+        st: "found-no-data",
+        bel: "found-no-data",
+        stCpr: true,
+        belCpr: true,
+      })
+      expect(record?.commands["133;A"]).toEqual({
+        payload: "133;A",
+        st: "unrecognized",
+        bel: "unrecognized",
+        stCpr: true,
+        belCpr: true,
+      })
       expect(record?.commands["8;id=terminfo;https://terminfo.dev/osc8"]).toEqual({
         payload: "8;id=terminfo;https://terminfo.dev/osc8",
         st: "unrecognized",
         bel: "unrecognized",
+        stCpr: true,
+        belCpr: true,
       })
 
       // Accepting the run root directory resolves raw/v3-run.draft.json + raw/Trace-parent.out too.
@@ -477,9 +612,10 @@ describe("real-caller runProbeBatch for xterm 414 trace control (#34529 Piece 54
 
     // Finished No rows: exact word-for-word record wording and accepted by parseObservation.
     for (const id of ids.filter((entry) => entry !== "extensions.osc176-app-id")) {
+      const expectedNote = id === "extensions.osc555-flash" ? XTERM_TRACE_OSC555_RECORD_NOTE : XTERM_TRACE_RECORD_NOTE
       const row = batch.results.find((entry) => entry.featureId === id)!
       expect(row.status, `${id} should be unsupported`).toBe("unsupported")
-      expect(row.reason).toBe(XTERM_TRACE_RECORD_NOTE)
+      expect(row.reason).toBe(expectedNote)
       const obs = batch.observations.find((entry) => entry.featureId === id)!
       expect(obs).toBeDefined()
       const parsedObs = parseObservation(
@@ -492,7 +628,7 @@ describe("real-caller runProbeBatch for xterm 414 trace control (#34529 Piece 54
         batch.textSnapshotRefs,
       )
       expect(parsedObs.outcome).toBe("unsupported")
-      expect(parsedObs.note).toBe(XTERM_TRACE_RECORD_NOTE)
+      expect(parsedObs.note).toBe(expectedNote)
     }
 
     // Open row (when trace shows command as known): stays probe-todo with no observation.
@@ -637,8 +773,7 @@ describe("real-caller runProbeBatch for xterm 414 trace control (#34529 Piece 54
       ids: ["extensions.osc133-a"],
       xtermTraceControl: makeControlRecord(),
       xtermDeliveredBuild: DELIVERED_BUILD,
-      replyForWrite: (chunk) =>
-        chunk.includes("133;A") ? "\x1b]133;reply\x1b\\\x1b[1;1R\x1b[?64;1c" : undefined,
+      replyForWrite: (chunk) => (chunk.includes("133;A") ? "\x1b]133;reply\x1b\\\x1b[1;1R\x1b[?64;1c" : undefined),
     })
     const rowReply = unexpectedReply.results.find((entry) => entry.featureId === "extensions.osc133-a")!
     expect(rowReply.status).toBe("probe-todo")
@@ -698,16 +833,185 @@ describe("real-caller runProbeBatch for xterm 414 trace control (#34529 Piece 54
       },
     })
     const combined = written.join("")
-    expect(combined).toContain(`\x1b]${XTERM_TRACE_KNOWN_OSC2}\x1b\\`)
-    expect(combined).toContain(`\x1b]${XTERM_TRACE_KNOWN_OSC2}\x07`)
-    expect(combined).toContain(`\x1b]${XTERM_TRACE_UNKNOWN_7999}\x1b\\`)
-    expect(combined).toContain(`\x1b]${XTERM_TRACE_UNKNOWN_7999}\x07`)
+    for (const payload of XTERM_TRACE_CONTROL_PAYLOADS) {
+      expect(combined).toContain(`\x1b]${payload}\x1b\\`)
+      expect(combined).toContain(`\x1b]${payload}\x07`)
+    }
     expect(combined).toContain("\x1b]133;A\x1b\\")
     expect(combined).toContain("\x1b]133;A\x07")
     expect(combined).toContain("\x1b]9;4;1;50\x1b\\")
     expect(combined).toContain("\x1b]9;4;1;50\x07")
     expect(batch.results.find((entry) => entry.featureId === "extensions.osc133-a")?.status).toBe("probe-todo")
     expect(batch.results.find((entry) => entry.featureId === "extensions.osc9-progress")?.status).toBe("probe-todo")
+  })
+
+  test("Piece 63 OSC 555: grades No with exact wording (parseObservation) and stays open on every single failing condition", async () => {
+    // 1. Passing case: all Piece 63 control lines + CPR answers + clean delivered sends -> No with exact wording.
+    const written: string[] = []
+    const okBatch = await runXtermBatch({
+      ids: ["extensions.osc555-flash"],
+      xtermTraceControl: makeControlRecord(),
+      xtermDeliveredBuild: DELIVERED_BUILD,
+      written,
+    })
+    expect(written.join("")).toContain("\x1b]555\x1b\\")
+    expect(written.join("")).toContain("\x1b]555\x07")
+    const okRow = okBatch.results.find((entry) => entry.featureId === "extensions.osc555-flash")!
+    expect(okRow.status).toBe("unsupported")
+    expect(okRow.reason).toBe(XTERM_TRACE_OSC555_RECORD_NOTE)
+    const okObs = okBatch.observations.find((entry) => entry.featureId === "extensions.osc555-flash")!
+    const parsedOk = parseObservation(
+      JSON.parse(JSON.stringify(okObs)),
+      "xterm-trace-piece63:osc555",
+      new Set(["extensions.osc555-flash"]),
+      okBatch.rawReplies,
+      JSON.parse(JSON.stringify(okBatch.assertions.filter((a) => a.featureId === "extensions.osc555-flash"))),
+      okBatch.screenshotRefs,
+      okBatch.textSnapshotRefs,
+    )
+    expect(parsedOk.outcome).toBe("unsupported")
+    expect(parsedOk.note).toBe(XTERM_TRACE_OSC555_RECORD_NOTE)
+
+    // 2. One failing case per Piece 63 condition (any missing/wrong line or missing CPR -> open).
+    const traceFailureCases: Array<{
+      name: string
+      traceOverrides: Parameters<typeof makeTraceText>[0]
+      expectedReason: RegExp
+    }> = [
+      {
+        name: "bare 555 missing on BEL",
+        traceOverrides: { "555": { st: "found-no-data", bel: "omit" } },
+        expectedReason: /bare OSC 555/,
+      },
+      {
+        name: "bare 555 marked known instead of found-no-data",
+        traceOverrides: { "555": { st: "known", bel: "known" } },
+        expectedReason: /bare OSC 555/,
+      },
+      {
+        name: "bare 7999 missing",
+        traceOverrides: { [XTERM_TRACE_BARE_7999]: { st: "omit", bel: "omit" } },
+        expectedReason: /bare made-up OSC 7999/,
+      },
+      {
+        name: "bare 7999 marked known instead of found-no-data",
+        traceOverrides: { [XTERM_TRACE_BARE_7999]: { st: "known", bel: "known" } },
+        expectedReason: /bare made-up OSC 7999/,
+      },
+      {
+        name: "bare known 4 missing",
+        traceOverrides: { [XTERM_TRACE_BARE_KNOWN_4]: { st: "omit", bel: "omit" } },
+        expectedReason: /bare known OSC 4/,
+      },
+      {
+        name: "bare known 4 marked known instead of found-no-data",
+        traceOverrides: { [XTERM_TRACE_BARE_KNOWN_4]: { st: "known", bel: "known" } },
+        expectedReason: /bare known OSC 4/,
+      },
+      {
+        name: "555;made-up missing on ST",
+        traceOverrides: { [XTERM_TRACE_OSC555_WITH_TEXT]: { st: "omit", bel: "unrecognized" } },
+        expectedReason: /OSC 555 with text/,
+      },
+      {
+        name: "555;made-up marked known instead of unrecognized",
+        traceOverrides: { [XTERM_TRACE_OSC555_WITH_TEXT]: { st: "known", bel: "known" } },
+        expectedReason: /OSC 555 with text/,
+      },
+      {
+        name: "7999;made-up marked known instead of unrecognized",
+        traceOverrides: { [XTERM_TRACE_UNKNOWN_7999]: { st: "known", bel: "known" } },
+        expectedReason: /made-up OSC 7999/,
+      },
+      {
+        name: "OSC 2 marked unrecognized instead of known",
+        traceOverrides: { [XTERM_TRACE_KNOWN_OSC2]: { st: "unrecognized", bel: "unrecognized" } },
+        expectedReason: /OSC 2/,
+      },
+      {
+        name: "position answer (CPR) missing after bare 555 on BEL",
+        traceOverrides: { "555": { belCpr: false } },
+        expectedReason: /cursor position answer.*bare OSC 555/,
+      },
+      {
+        name: "position answer (CPR) missing after bare 7999 on ST",
+        traceOverrides: { [XTERM_TRACE_BARE_7999]: { stCpr: false } },
+        expectedReason: /cursor position answer.*bare made-up OSC 7999/,
+      },
+      {
+        name: "position answer (CPR) missing after bare known 4 on BEL",
+        traceOverrides: { [XTERM_TRACE_BARE_KNOWN_4]: { belCpr: false } },
+        expectedReason: /cursor position answer.*bare known OSC 4/,
+      },
+      {
+        name: "position answer (CPR) missing after 555;made-up on ST",
+        traceOverrides: { [XTERM_TRACE_OSC555_WITH_TEXT]: { stCpr: false } },
+        expectedReason: /cursor position answer.*OSC 555 with text/,
+      },
+      {
+        name: "position answer (CPR) missing after 7999;made-up on BEL",
+        traceOverrides: { [XTERM_TRACE_UNKNOWN_7999]: { belCpr: false } },
+        expectedReason: /cursor position answer.*made-up OSC 7999/,
+      },
+      {
+        name: "position answer (CPR) missing after OSC 2 on ST",
+        traceOverrides: { [XTERM_TRACE_KNOWN_OSC2]: { stCpr: false } },
+        expectedReason: /cursor position answer.*OSC 2/,
+      },
+    ]
+
+    for (const tc of traceFailureCases) {
+      const batch = await runXtermBatch({
+        ids: ["extensions.osc555-flash"],
+        xtermTraceControl: makeControlRecord({ traceOverrides: tc.traceOverrides }),
+        xtermDeliveredBuild: DELIVERED_BUILD,
+      })
+      const row = batch.results.find((entry) => entry.featureId === "extensions.osc555-flash")!
+      expect(row.status, tc.name).toBe("probe-todo")
+      expect(row.reason, tc.name).toMatch(tc.expectedReason)
+      expect(
+        batch.observations.find((entry) => entry.featureId === "extensions.osc555-flash"),
+        tc.name,
+      ).toBeUndefined()
+    }
+
+    // 3. Delivered run failing conditions for OSC 555: unexpected reply beside CPR, or unanswered CPR -> open.
+    const extraReply = await runXtermBatch({
+      ids: ["extensions.osc555-flash"],
+      xtermTraceControl: makeControlRecord(),
+      xtermDeliveredBuild: DELIVERED_BUILD,
+      replyForWrite: (chunk) => (chunk.includes("555") ? "\x1b]555;ack\x1b\\\x1b[1;1R\x1b[?64;1c" : undefined),
+    })
+    expect(extraReply.results.find((entry) => entry.featureId === "extensions.osc555-flash")?.status).toBe("probe-todo")
+    expect(extraReply.results.find((entry) => entry.featureId === "extensions.osc555-flash")?.reason).toMatch(
+      /unexpected answer/,
+    )
+
+    const missingCpr = await runXtermBatch({
+      ids: ["extensions.osc555-flash"],
+      xtermTraceControl: makeControlRecord(),
+      xtermDeliveredBuild: DELIVERED_BUILD,
+      replyForWrite: (chunk) => (chunk.includes("555") ? "\x1b[?64;1c" : undefined),
+    })
+    expect(missingCpr.results.find((entry) => entry.featureId === "extensions.osc555-flash")?.status).toBe("probe-todo")
+    expect(missingCpr.results.find((entry) => entry.featureId === "extensions.osc555-flash")?.reason).toMatch(
+      /did not answer the cursor position question/,
+    )
+
+    // 4. Backward compatibility with a pre-Piece-63 control trace (like Run 242, lacking bare 7999 / bare 4 / 555;made-up):
+    //    semicolon rows still grade No while extensions.osc555-flash stays open.
+    const legacyPayloads = XTERM_TRACE_ALL_PAYLOADS.filter(
+      (p) => p !== XTERM_TRACE_BARE_7999 && p !== XTERM_TRACE_BARE_KNOWN_4 && p !== XTERM_TRACE_OSC555_WITH_TEXT,
+    )
+    const legacyBatch = await runXtermBatch({
+      ids: ["extensions.osc133-a", "extensions.osc555-flash"],
+      xtermTraceControl: makeControlRecord({ payloads: legacyPayloads }),
+      xtermDeliveredBuild: DELIVERED_BUILD,
+    })
+    expect(legacyBatch.results.find((entry) => entry.featureId === "extensions.osc133-a")?.status).toBe("unsupported")
+    expect(legacyBatch.results.find((entry) => entry.featureId === "extensions.osc555-flash")?.status).toBe(
+      "probe-todo",
+    )
   })
 
   test("end-to-end control file hand-off: extract_xterm_trace_control_record -> xtermTraceControlRecordPath -> runProbeBatch grades all 22 rows No", async () => {
@@ -753,9 +1057,10 @@ describe("real-caller runProbeBatch for xterm 414 trace control (#34529 Piece 54
       expect(batch.ungradedDiagnostics).toEqual({})
       expect(batch.screenshotRefs).toEqual([])
       for (const id of all22) {
+        const expectedNote = id === "extensions.osc555-flash" ? XTERM_TRACE_OSC555_RECORD_NOTE : XTERM_TRACE_RECORD_NOTE
         const row = batch.results.find((entry) => entry.featureId === id)!
         expect(row.status, `${id} should be unsupported`).toBe("unsupported")
-        expect(row.reason).toBe(XTERM_TRACE_RECORD_NOTE)
+        expect(row.reason).toBe(expectedNote)
         const obs = batch.observations.find((entry) => entry.featureId === id)!
         const parsedObs = parseObservation(
           JSON.parse(JSON.stringify(obs)),
@@ -767,6 +1072,7 @@ describe("real-caller runProbeBatch for xterm 414 trace control (#34529 Piece 54
           batch.textSnapshotRefs,
         )
         expect(parsedObs.outcome).toBe("unsupported")
+        expect(parsedObs.note).toBe(expectedNote)
       }
     } finally {
       rmSync(dir, { recursive: true, force: true })
