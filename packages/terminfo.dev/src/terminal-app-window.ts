@@ -722,24 +722,17 @@ export const TERMINAL_APP_CLOSE_SCRIPT = `function run(argv) {
   var windowId = Number(argv[0]);
   var app = Application("Terminal");
   if (!app.running()) return "0";
-  var closed = 0;
-  for (var w = 0; w < app.windows.length; w++) {
-    var id;
-    try { id = Number(app.windows[w].id()); } catch (error) {
-      if (/-(1719|1728)\\b/.test(String(error && error.message ? error.message : error))) continue;
-      throw error;
-    }
-    if (id !== windowId) continue;
-    try {
-      if (typeof app.windows.byId === "function") app.windows.byId(windowId).close();
-      else app.windows[w].close();
-      closed += 1;
-    } catch (error) {
-      if (/-(1719|1728)\\b/.test(String(error && error.message ? error.message : error))) continue;
-      throw error;
-    }
+  var ids = app.windows.id();
+  var present = 0;
+  for (var i = 0; i < ids.length; i++) if (Number(ids[i]) === windowId) present += 1;
+  if (present === 0) return "0";
+  try {
+    app.windows.byId(windowId).close();
+    return "1";
+  } catch (error) {
+    if (/-(1719|1728)\\b/.test(String(error && error.message ? error.message : error))) return "0";
+    throw error;
   }
-  return String(closed);
 }`
 
 /** Ask Terminal to close every window with one recorded id; a count, never an absence claim. */
@@ -758,10 +751,10 @@ export function closeTerminalAppWindows(windowId: number, run: TerminalAppCloseR
 
 /**
  * A Terminal window whose tab has already gone (tabs = 0, measured 2026-11-26) is invisible to AX and AppleScript's
- * `close` silently ignores it. Activate Terminal, re-find the recorded window by id after activation (never reuse a
- * pre-activate positional index, which can land on a neighbour window when the list shrinks), front it by id, and
- * close it with the Window menu's own shortcut; the front-window id is re-read before the keystroke so a vanished
- * window cannot close another one. Only gone-window errors (-1719, -1728) become absent; any other error throws.
+ * `close` silently ignores it. Read all window ids in one `app.windows.id()` call, activate Terminal, re-check the
+ * recorded id after activation, and front it strictly through `app.windows.byId(windowId)` (never a positional index,
+ * which can land on a neighbour window when the list shrinks); the front-window id is re-read via `app.windows.id()`
+ * before Cmd-W so a vanished window cannot close another one. Only gone-window errors (-1719, -1728) become absent.
  */
 export const TERMINAL_APP_FORCE_CLOSE_SCRIPT = `function run(argv) {
   var windowId = Number(argv[0]);
@@ -772,29 +765,16 @@ export const TERMINAL_APP_FORCE_CLOSE_SCRIPT = `function run(argv) {
     var match = /-(1719|1728)\\b/.exec(text);
     return match ? { code: "-" + match[1], text: text } : null;
   }
-  function findUnique() {
-    var present = 0, found = null;
-    for (var w = 0; w < app.windows.length; w++) {
-      var win = app.windows[w];
-      var id;
-      try { id = Number(win.id()); } catch (error) {
-        if (goneError(error) !== null) continue;
-        throw error;
-      }
-      if (id !== windowId) continue;
-      present += 1;
-      found = win;
-    }
-    return { present: present, win: found };
+  function countById() {
+    var ids = app.windows.id();
+    var present = 0;
+    for (var i = 0; i < ids.length; i++) if (Number(ids[i]) === windowId) present += 1;
+    return present;
   }
-  function windowById(found) {
-    return typeof app.windows.byId === "function" ? app.windows.byId(windowId) : found;
-  }
-  var before = findUnique();
-  if (before.present !== 1) return JSON.stringify({ status: "absent", reason: "the owned window id is not present exactly once" });
+  if (countById() !== 1) return JSON.stringify({ status: "absent", reason: "the owned window id is not present exactly once" });
   var tabs;
   try {
-    tabs = Number(windowById(before.win).tabs.length);
+    tabs = Number(app.windows.byId(windowId).tabs.length);
   } catch (error) {
     var goneTabs = goneError(error);
     if (goneTabs !== null) {
@@ -803,12 +783,11 @@ export const TERMINAL_APP_FORCE_CLOSE_SCRIPT = `function run(argv) {
     throw error;
   }
   app.activate();
-  var after = findUnique();
-  if (after.present !== 1) {
+  if (countById() !== 1) {
     return JSON.stringify({ status: "absent", reason: "the owned window id disappeared after activate", tabs: tabs });
   }
   try {
-    windowById(after.win).index.set(1);
+    app.windows.byId(windowId).index.set(1);
   } catch (error) {
     var goneIndex = goneError(error);
     if (goneIndex !== null) {
@@ -817,17 +796,8 @@ export const TERMINAL_APP_FORCE_CLOSE_SCRIPT = `function run(argv) {
     throw error;
   }
   if (!Boolean(app.frontmost())) return JSON.stringify({ status: "absent", reason: "Terminal is not frontmost yet", tabs: tabs });
-  var frontId;
-  try {
-    frontId = Number(app.windows[0].id());
-  } catch (error) {
-    var goneFront = goneError(error);
-    if (goneFront !== null) {
-      return JSON.stringify({ status: "absent", reason: "owned window gone before keystroke (" + goneFront.code + "): " + goneFront.text, tabs: tabs });
-    }
-    throw error;
-  }
-  if (frontId !== windowId) {
+  var frontIds = app.windows.id();
+  if (frontIds.length === 0 || Number(frontIds[0]) !== windowId) {
     return JSON.stringify({ status: "absent", reason: "the owned window did not come to the front", tabs: tabs });
   }
   Application("System Events").keystroke("w", { using: "command down" });
@@ -869,15 +839,9 @@ export const TERMINAL_APP_WINDOW_COUNT_SCRIPT = `function run(argv) {
   var windowId = Number(argv[0]);
   var app = Application("Terminal");
   if (!app.running()) return "0";
+  var ids = app.windows.id();
   var count = 0;
-  for (var w = 0; w < app.windows.length; w++) {
-    var id;
-    try { id = Number(app.windows[w].id()); } catch (error) {
-      if (/-(1719|1728)\\b/.test(String(error && error.message ? error.message : error))) continue;
-      throw error;
-    }
-    if (id === windowId) count += 1;
-  }
+  for (var i = 0; i < ids.length; i++) if (Number(ids[i]) === windowId) count += 1;
   return String(count);
 }`
 
@@ -988,7 +952,7 @@ export function closeOwnedTerminalWindow(window: OwnedTerminalWindow): string | 
         // window still has to be closed again afterwards, so close and dismiss repeat until the id's count is zero.
         const rounds: Array<Record<string, unknown>> = []
         trace.rounds = rounds
-        let remaining = 0
+        let remaining: number | null = null
         let refused: string | undefined
         try {
           remaining = countTerminalAppWindows(window.windowId)

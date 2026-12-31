@@ -13,6 +13,7 @@ import { describe, expect, test, vi } from "vitest"
 import {
   assertOwnedTerminalWindow,
   closeOwnedTerminalWindow,
+  countTerminalAppWindows,
   createTerminalAppTabTitleReader,
   dismissTerminalAppCloseSheet,
   forceCloseTerminalAppWindow,
@@ -1021,7 +1022,7 @@ describe("37257 Terminal.app close sheet", () => {
         if (state.processes <= 0) state.windows = 0
         return ok(JSON.stringify({ status: "pressed", candidates: 1, sheets: 1, pressed: 1 }))
       }
-      if (script.includes("windows[w].close()")) {
+      if (script.includes("byId(windowId).close()")) {
         if (state.windows > 0 && !state.noSheet) state.sheet = true
         return ok(state.windows > 0 ? "1" : "0")
       }
@@ -1051,7 +1052,7 @@ describe("37257 Terminal.app close sheet", () => {
       if (script.includes("AXSheet")) {
         return ok(JSON.stringify({ status: "no-terminate", candidates: 1, sheets: 1, pressed: 0 }))
       }
-      return script.includes("windows[w].close()") ? ok("1") : ok("1")
+      return script.includes("byId(windowId).close()") ? ok("1") : ok("1")
     }) as never)
     expect(() => closeOwnedTerminalWindow(window)).toThrow(
       /closing and dismissing its sheets left the window id listed/,
@@ -1237,6 +1238,14 @@ describe("37257 Terminal.app close sheet", () => {
       },
     })
     const windows = [makeWindow(10), makeWindow(36, 0), makeWindow(20)]
+    const windowCollection = Object.assign(windows, {
+      id: () => windows.map((win) => win.id()),
+      byId: (id: number) => {
+        const hit = windows.find((win) => win.id() === id)
+        if (!hit) throw new Error(`Error: Can't get window id ${id}. (-1728)`)
+        return hit
+      },
+    })
     const reply = forceCloseTerminalAppWindow(36, (script, argv) => ({
       status: 0,
       stderr: "",
@@ -1254,7 +1263,7 @@ describe("37257 Terminal.app close sheet", () => {
             return {
               running: () => true,
               frontmost: () => true,
-              windows,
+              windows: windowCollection,
               activate: () => {
                 // Owned window 36 closes on activate; neighbour 20 shifts into index 1.
                 windows.splice(1, 1)
@@ -1286,6 +1295,14 @@ describe("37257 Terminal.app close sheet", () => {
         },
       },
     ]
+    const windowCollection = Object.assign(windows, {
+      id: () => windows.map((win) => win.id()),
+      byId: (id: number) => {
+        const hit = windows.find((win) => win.id() === id)
+        if (!hit) throw new Error(`Error: Can't get window id ${id}. (-1728)`)
+        return hit
+      },
+    })
     const reply = forceCloseTerminalAppWindow(36, (script, argv) => ({
       status: 0,
       stderr: "",
@@ -1295,7 +1312,7 @@ describe("37257 Terminal.app close sheet", () => {
           Application: (name: string) =>
             name === "System Events"
               ? { keystroke: (k: string) => keystrokes.push(k) }
-              : { running: () => true, frontmost: () => true, windows, activate: () => {} },
+              : { running: () => true, frontmost: () => true, windows: windowCollection, activate: () => {} },
         }),
       ),
     }))
@@ -1316,12 +1333,25 @@ describe("37257 Terminal.app close sheet", () => {
         },
       },
     ]
+    const windowCollection = Object.assign(windows, {
+      id: () => windows.map((win) => win.id()),
+      byId: (id: number) => {
+        const hit = windows.find((win) => win.id() === id)
+        if (!hit) throw new Error(`Error: Can't get window id ${id}. (-1728)`)
+        return hit
+      },
+    })
     expect(() =>
       forceCloseTerminalAppWindow(36, (script, argv) => {
         try {
           const out = runInNewContext(`${script}\nrun(argv)`, {
             argv,
-            Application: () => ({ running: () => true, frontmost: () => true, windows, activate: () => {} }),
+            Application: () => ({
+              running: () => true,
+              frontmost: () => true,
+              windows: windowCollection,
+              activate: () => {},
+            }),
           })
           return { status: 0, stderr: "", stdout: String(out) }
         } catch (error) {
@@ -1348,7 +1378,7 @@ describe("37257 Terminal.app close sheet", () => {
         windows = 0
         return ok(JSON.stringify({ status: "no-window", candidates: 0, sheets: 0, pressed: 0 }))
       }
-      if (script.includes("windows[w].close()")) return ok("1")
+      if (script.includes("byId(windowId).close()")) return ok("1")
       return ok(String(windows))
     }) as never)
     const result = JSON.parse(String(closeOwnedTerminalWindow(window))) as {
@@ -1374,7 +1404,7 @@ describe("37257 Terminal.app close sheet", () => {
       if (script.includes("AXSheet")) {
         return ok(JSON.stringify({ status: "no-sheet", candidates: 1, sheets: 0, pressed: 0 }))
       }
-      if (script.includes("windows[w].close()")) return ok("1")
+      if (script.includes("byId(windowId).close()")) return ok("1")
       return ok("1")
     }) as never)
     let caught: (Error & { captureCommand?: { rounds?: unknown[] } }) | undefined
@@ -1404,7 +1434,7 @@ describe("37257 Terminal.app close sheet", () => {
       if (script.includes("AXSheet")) {
         return ok(JSON.stringify({ status: "no-sheet", candidates: 1, sheets: 0, pressed: 0 }))
       }
-      if (script.includes("windows[w].close()")) return ok("1")
+      if (script.includes("byId(windowId).close()")) return ok("1")
       return ok("1")
     }) as never)
     let caught: (Error & { captureCommand?: { rounds?: unknown[] } }) | undefined
@@ -1416,6 +1446,63 @@ describe("37257 Terminal.app close sheet", () => {
     expect(caught?.name).toBe("CaptureRestoreFailed")
     expect(caught?.message).toContain("-1743")
     expect(caught?.captureCommand?.rounds).toHaveLength(1)
+  })
+
+  test("count reads all ids in one app.windows.id() call: [10, 36] losing 10 mid-walk never returns 0", () => {
+    // Positional iteration reads index 0 (id 10), then 10 closes so [36] has length 1 and index 1 throws -1719.
+    // On 551ee556a9 that skipped -1719 and returned 0 while 36 was still open. Reading app.windows.id() once gets [10, 36] -> 1.
+    const list: Array<{ id: () => number }> = [
+      {
+        id: () => {
+          list.splice(0, 1)
+          return 10
+        },
+      },
+      { id: () => 36 },
+    ]
+    const windows = Object.assign(
+      new Proxy(list, {
+        get(target, prop, receiver) {
+          if (prop === "id") return () => [10, 36]
+          if (typeof prop === "string" && /^[0-9]+$/.test(prop) && Number(prop) >= target.length) {
+            return {
+              id: () => {
+                throw new Error("Error: Invalid index. (-1719)")
+              },
+            }
+          }
+          return Reflect.get(target, prop, receiver)
+        },
+      }),
+    )
+    const count = countTerminalAppWindows(36, (script, argv) => ({
+      status: 0,
+      stderr: "",
+      stdout: String(
+        runInNewContext(`${script}\nrun(argv)`, {
+          argv,
+          Application: () => ({ running: () => true, windows }),
+        }),
+      ),
+    }))
+    expect(count).toBe(1)
+  })
+
+  test("if the very first count fails, trace.remainingAfterDismissal is null (not 0)", () => {
+    vi.mocked(spawnSync).mockReset()
+    vi.mocked(spawnSync).mockImplementation(((command: string, args?: readonly string[]) => {
+      if (command === "sleep") return ok("")
+      if (args?.[0] === "-e") return ok("1\n")
+      return { status: 1, stdout: "", stderr: "osascript count failed" } as ReturnType<typeof spawnSync>
+    }) as never)
+    let caught: (Error & { captureCommand?: { remainingAfterDismissal?: number | null } }) | undefined
+    try {
+      closeOwnedTerminalWindow(window)
+    } catch (error) {
+      caught = error as Error & { captureCommand?: { remainingAfterDismissal?: number | null } }
+    }
+    expect(caught?.name).toBe("CaptureRestoreFailed")
+    expect(caught?.captureCommand?.remainingAfterDismissal).toBeNull()
   })
 })
 
