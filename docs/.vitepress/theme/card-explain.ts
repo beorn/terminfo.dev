@@ -1255,7 +1255,12 @@ export function explainSentCommand(
     // Two questions with the same words, and only the first is answered by the example beside them (page review of Dec 28).
     const hex = /^\x1bP\+Q((?:[0-9a-f]{2})+)/i.exec(raw)?.[1]
     const name = hex?.replace(/../g, (two) => String.fromCharCode(Number.parseInt(two, 16)))
-    const words = name && /^[\w.*]+$/.test(name) ? `Ask for the xterm setting “${name}”` : "Ask for an xterm setting"
+    const words =
+      name === "terminfoNoSuchXres"
+        ? "Ask for a made-up xterm setting, to compare"
+        : name && /^[\w.*]+$/.test(name)
+          ? `Ask for the xterm setting “${name}”`
+          : "Ask for an xterm setting"
     return { words, fallback: false }
   }
 
@@ -1303,7 +1308,9 @@ export function explainSentCommand(
           ? "Ask for the pointer shape"
           : arg === "terminfo-unknown-shape"
             ? MADE_UP_SHAPE_WORDS
-            : "Set pointer shape",
+            : arg === ""
+              ? "Reset pointer shape"
+              : `Set pointer shape to “${arg}”`,
         fallback: false,
       }
     if (code === "50") return { words: arg === "?" ? "Ask font name" : "Set font name", fallback: false }
@@ -7254,6 +7261,42 @@ export function themeSwitchesAreShown(model: CardModel, evidence: readonly strin
 }
 
 /**
+ * Warp's new-tab folder test keeps the host and run folder out of `writes`, so the card shows the four tab checks it
+ * ran — with the OSC 7654 comparison and the two OSC 7 folder commands — instead of internal focus pings (#34529).
+ */
+export function warpFolderTabsAreShown(
+  model: CardModel,
+  featureId: string,
+  evidence: readonly string[] | undefined,
+): CardModel {
+  if (featureId !== "extensions.osc7-cwd") return model
+  if (!evidence?.some((line) => line.startsWith("Opened a new tab before sending anything"))) return model
+  const passed = model.verdict?.tone === "ok"
+  const steps: CardStepRow[] = [
+    { num: 1, code: "", words: "Open a new tab (control)" },
+    {
+      num: 2,
+      code: "ESC ]7654;file://<host>/… BEL",
+      words: "Send an unknown command, to compare, and open a new tab",
+    },
+    {
+      num: 3,
+      code: "ESC ]7;file://<host>/… BEL",
+      words: "Set working folder (OSC 7) to folder A and open a new tab",
+    },
+    {
+      num: 4,
+      code: "ESC ]7;file://<host>/… BEL",
+      words: "Set working folder (OSC 7) to folder B and open a new tab",
+      underTest: true,
+      result: passed ? ("pass" as const) : ("fail" as const),
+    },
+  ]
+  const { replyFamily: _replyFamily, ...rest } = model
+  return { ...rest, steps }
+}
+
+/**
  * The rewrap test prints a long line, widens the window and looks, then prints another and narrows it. All its other
  * output draws pictures to compare with: tmux's card listed 3,941 steps before the one that changed the width (#34529).
  */
@@ -8796,8 +8839,20 @@ function marksTheRoundItShows(
   }
 }
 
-/** A green card's mark on the try that decided (decidingTry); a red card gets its mark in proveRedCard. */
+/** A green card's mark on the try that decided (decidingTry); XTGETXRES red cards mark their real setting questions. */
 function theDecidingTryIsMarked(model: CardModel, featureId: string): CardModel {
+  if (featureId === "device.xtgetxres" && model.verdict?.tone === "no") {
+    const failed = decidingTry(model.steps, featureId, "fail")
+    if (failed.length > 0) {
+      return {
+        ...model,
+        steps: model.steps.map((step, i) => {
+          const { result: _result, ...plain } = step
+          return failed.includes(i) ? { ...plain, result: "fail" as const } : plain
+        }),
+      }
+    }
+  }
   const marked = model.steps.findIndex((step) => step.underTest && step.result === "pass")
   const [at] = marked < 0 ? [] : decidingTry(model.steps, featureId, "pass")
   if (at === undefined || at === marked || model.steps[marked]!.code !== model.steps[at]!.code) return model
@@ -9129,7 +9184,7 @@ function theAnsweredQuestionIsMarked(model: CardModel, featureId: string): CardM
   if (featureId === "extensions.osc22-pointer" && model.verdict?.tone === "no") {
     // The ✕ says which command failed, and that is never the made-up shape, which has to change nothing.
     const madeUp = model.steps.findIndex((step) => step.result && step.words === MADE_UP_SHAPE_WORDS)
-    const real = model.steps.findIndex((step) => step.words === "Set pointer shape")
+    const real = model.steps.findIndex((step) => step.words.startsWith("Set pointer shape"))
     if (madeUp < 0 || real < 0) return model
     const { result, underTest, ...plain } = model.steps[madeUp]!
     const marked = { ...model.steps[real]!, result, ...(underTest ? { underTest } : {}) }
@@ -9142,7 +9197,7 @@ function theAnsweredQuestionIsMarked(model: CardModel, featureId: string): CardM
     const shape =
       /^“(.+)”$/.exec(model.received?.value ?? "")?.[1] ?? /\]22;([\w-]+)/.exec(model.received?.code ?? "")?.[1]
     const set = model.steps.findIndex((step) =>
-      shape === undefined ? step.words === "Set pointer shape" : step.code?.startsWith(`ESC ]22;${shape} `),
+      shape === undefined ? step.words.startsWith("Set pointer shape") : step.code?.startsWith(`ESC ]22;${shape} `),
     )
     if (set < 0) return model
     const at = model.steps[set + 1]?.words.startsWith("Ask for the pointer shape") ? set + 1 : set
@@ -9758,7 +9813,7 @@ export function runSentence(
   const who = side === "lib" ? "The library" : side === "mux" ? "The multiplexer" : "The terminal"
   const { code, fullCode, codeNote, differs, ...plain } = model.expected ?? { words: "" }
   const kept = { ...(code ? { code } : {}), ...(fullCode ? { fullCode } : {}), ...(codeNote ? { codeNote } : {}) }
-  const { value, codeMuted, ...seen } = model.received
+  const { value, codeMuted, modeValue, ...seen } = model.received
   const own = tone === "ok" ? row.yes : typeof row.no === "function" ? row.no(seen.words) : row.no
   const said = (own ?? seen.words).replace("{who}", who)
   return {
@@ -9777,6 +9832,7 @@ export function runSentence(
       : {}),
     received: {
       ...seen,
+      ...(modeValue !== undefined && row.modeValue !== false ? { modeValue } : {}),
       ...(value !== undefined && row.value !== false ? { value } : {}),
       // A row that names the bytes that came replaces "nothing" (Zellij's keypad, #34529).
       ...(row.receivedCode ? { code: row.receivedCode } : codeMuted ? { codeMuted } : {}),
@@ -9911,6 +9967,7 @@ export function buildCardModel(input: BuildCardInput): CardModel {
     (m) => linkClicksAreShown(m, input.featureId, input.exchange?.evidence ?? input.traceEvidence),
     (m) => selectedTextIsShown(m, input.exchange?.evidence ?? input.traceEvidence),
     (m) => themeSwitchesAreShown(m, input.exchange?.evidence ?? input.traceEvidence),
+    (m) => warpFolderTabsAreShown(m, input.featureId, input.exchange?.evidence ?? input.traceEvidence),
     (m) => notificationNamesItsDelivery(m, input.assertionType, input.exchange?.evidence),
     (m) => columnSwitchNamesItsWidth(m, input.featureId),
     (m) => osc66NamesItsAnsweredRead(m, input.featureId, input.exchange?.assertions?.[0]?.expected),

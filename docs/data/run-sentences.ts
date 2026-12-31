@@ -31,6 +31,8 @@ export interface RunSentence {
   readonly receivedCode?: string
   /** false: the line under Actual belongs to another comparison and goes. */
   readonly value?: false
+  /** false: a mode-question reply stored beside a picture test does not decide the card and goes. */
+  readonly modeValue?: false
   /** The command the run judged, when the mark stood on another step; the last step that matches carries it. */
   readonly step?: RegExp
   /** With `step`: the first match after the first step that matches this. */
@@ -180,6 +182,24 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     when: /"hostHistory":\{"available":false/,
     expected: "The library keeps a scroll history",
     no: "The library keeps no scroll history",
+  },
+  {
+    // New output printed while the view is scrolled up is what proves the view stayed put (#34529).
+    test: "scrollback.viewport-hold-output",
+    kind: "term",
+    on: "ok",
+    sent: /^[0-9a-f]{4}-o\d+$/,
+    step: /^[0-9a-f]{4}-o\d+$/,
+  },
+  {
+    // Which output moved the view: the line printed while the view was held back, not the lines before it.
+    test: "scrollback.viewport-hold-output",
+    kind: "term",
+    on: "no",
+    when: /moved down one line with the new output/,
+    no: "The view moves with new output instead of staying in place",
+    step: /^[0-9a-f]{4}-o\d+$/,
+    value: false,
   },
   {
     // Which output moved the view: the line printed while the view was held back, not the lines before it.
@@ -492,6 +512,35 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     expected: "After erasing, scrolling up no longer shows the old lines",
     yes: "After erasing, scrolling up no longer shows the old lines",
   },
+  {
+    test: "erase.screen.scrollback",
+    check: /^ED3 erases the lines above the screen while leaving the screen unchanged$/,
+    on: "both",
+    expected: "After erasing, scrolling up no longer shows the old lines",
+    yes: "After erasing, scrolling up no longer shows the old lines",
+    no: "The older lines are still there after erasing",
+    step: /^ESC \[ 3 J$/,
+    value: false,
+  },
+  {
+    test: "scrollback.alt-screen",
+    when: /Scrolled up with the mouse wheel to read the first screen's history/,
+    on: "both",
+    expected: "The second screen’s lines stay out of the history",
+    yes: "The second screen’s lines stay out of the history",
+    no: "The lines printed after the switch command end up in the history",
+    step: /^ESC \[ \?1049 h$/,
+    value: false,
+  },
+  {
+    test: "extensions.kitty-graphics.animation",
+    when: /This version's own code refuses the animation commands/,
+    on: "no",
+    expected: "The animation plays",
+    no: "The image shows, but it doesn’t move",
+    step: /^ESC _Ga=a,.*\bs=3/,
+    value: false,
+  },
   ...(
     [
       [/\?(?:8|9) u/, "{who} answers that flag 8 is on, but flag 16 is off"],
@@ -660,6 +709,15 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     expected: "The folder we sent is recorded",
     yes: "The folder we sent is recorded",
     no: "The folder we sent isn’t recorded",
+  },
+  {
+    test: "extensions.osc7-cwd",
+    when: /Opened a new tab before sending anything/,
+    on: "both",
+    expected: "A new tab starts in the folder we sent",
+    yes: "A new tab starts in the folder we sent",
+    no: "New tabs stay in the start folder",
+    value: false,
   },
   ...(["Clicked", "Double-clicked"] as const).map((verb) => {
     const click = `${verb.toLowerCase()} with Cmd held`
@@ -1007,6 +1065,7 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     check: /captured-window changes/,
     expected: "The window looks different at 37 % and 73 %, and as before once it’s cleared",
     yes: "The window looks different at 37 % and 73 %, and as before once it’s cleared",
+    step: /^ESC \]9;4;1;73 BEL$/,
   },
   {
     test: "extensions.osc4-palette",
@@ -1026,6 +1085,16 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     check: /more than half the window/,
     on: "no",
     expected: "More than half the window flashes, then it looks as before",
+  },
+  {
+    test: "extensions.osc555-flash",
+    check: /^OSC 555 flashes the window and returns by itself in all three rounds/,
+    on: "both",
+    expected: "The screen flashes and returns by itself",
+    yes: "The screen flashes and returns by itself",
+    no: "The window stays unchanged after OSC 555",
+    step: /^ESC \]555\b/,
+    value: false,
   },
   {
     test: "extensions.osc633-e",
@@ -1175,9 +1244,14 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
   },
   {
     test: "modes.decsscls",
-    check: /settled row in the target's first band capture/,
-    on: "no",
+    check: /settled row/,
+    on: "both",
+    expected: "The scroll slows to the chosen speed",
+    yes: "The scroll slows to the chosen speed",
+    no: "The scroll doesn’t slow to the chosen speed",
     step: /^ESC \[ [0-8]? ?SP p/,
+    stepAfter: /^ESC \[ 9 SP p/,
+    value: false,
   },
   {
     test: "modes.insert-replace",
@@ -1300,6 +1374,42 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     no: "The text jumps, with the mode on just as without it",
   },
   {
+    test: "modes.decsclm",
+    check: /^With mode 4 on, at least two pictures in every pair/,
+    when: /names the mode when asked, but does nothing with it/,
+    on: "no",
+    expected: "With mode 4 on, the text scrolls smoothly",
+    expectedCode: null,
+    no: "The text jumps, with the mode on just as without it; the app names the mode, but does nothing with it",
+    step: /^ESC \[ \?4 h/,
+    value: false,
+    modeValue: false,
+  },
+  {
+    test: "modes.decsclm",
+    check: /^With mode 4 on, at least two pictures in every pair/,
+    on: "both",
+    expected: "With mode 4 on, the text scrolls smoothly",
+    expectedCode: null,
+    yes: "With mode 4 on, the text scrolls smoothly",
+    no: "The text jumps, with the mode on just as without it",
+    step: /^ESC \[ \?4 h/,
+    value: false,
+    modeValue: false,
+  },
+  {
+    test: "modes.synchronized-output",
+    check: /^In all three rounds \(round 2 held first\), paint stays off screen/,
+    on: "both",
+    expected: "Output stays hidden until synchronized output is turned off",
+    expectedCode: null,
+    yes: "Output stays hidden until synchronized output is turned off",
+    no: "The text appears before synchronized output is turned off",
+    step: /^ESC \[ \?2026 h/,
+    value: false,
+    modeValue: false,
+  },
+  {
     test: "modes.synchronized-output",
     check: /^The new paint stays hidden until release/,
     on: "no",
@@ -1321,6 +1431,20 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     receivedCode: "ESC [ ?2026;1 $ y",
     step: /^ESC \[ \?2026 \$ p/,
     stepAfter: /^ESC \[ \?2026 h/,
+  },
+  {
+    test: "scrollback.accumulate",
+    check: /^a line written more than one screen above the bottom is seen again after the wheel$/,
+    expected: "The scroll history grows",
+    yes: "The scroll history grows",
+    value: false,
+  },
+  {
+    test: "scrollback.total-lines",
+    check: /^a line written more than one screen above the bottom is seen again after the wheel$/,
+    expected: "Older lines can be scrolled back into view",
+    yes: "Older lines can be scrolled back into view",
+    value: false,
   },
   {
     test: "scrollback.total-lines",
@@ -1389,7 +1513,7 @@ export const STEP_WORDS: readonly {
   { test: /osc7577/, code: /^ESC \]7577;\?/, words: "Send the reserved “?”, which must stay silent (OSC 7577)" },
   { test: /osc7577/, code: /^ESC \]7577;/, words: "Send program resume report (OSC 7577)" },
   { test: /kitty-graphics/, code: /^ESC _Ga=d,d=i/, words: "Remove the image from the screen" },
-  { test: /kitty-graphics/, code: /^ESC _Ga=f,q=1,m=0/, words: "Send the rest of the second picture" },
+  { test: /kitty-graphics/, code: /^ESC _Ga=f,(?:q=1,)?m=0/, words: "Send the rest of the second picture" },
   { test: /kitty-graphics/, code: /^ESC _Ga=T,U=1/, words: "Send a test image for placeholder characters" },
   { test: /kitty-graphics/, code: /^ESC _Ga=a,.*\bc=\d/, words: "Show one picture by hand" },
   { test: /kitty-graphics/, code: /^ESC _Ga=a,.*\br=1,.*\bz=\d/, words: "Set how long the first picture stays" },

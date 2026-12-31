@@ -59,6 +59,8 @@ export type ScreenDetail =
     }
   /** The app marks two lines by its own menu command; the test's command had two other lines of the same screen (#34529). */
   | { kind: "own-marks"; made: boolean }
+  /** Scroll rate (DECSSCLS): jump mode vs 9 lines a second, watching whether a red band has already reached its row (#34529). */
+  | { kind: "scroll-rate"; slowed: boolean; lines: number; settledRow: number }
   | { kind: "scroll-up"; stayedAtBottom: boolean }
   | { kind: "animation"; elapsedMs: number; refused: string | false; samplesEqual: boolean }
   | { kind: "reflow"; fromCols: number; toCols: number; shrink: string; grow: string }
@@ -160,10 +162,32 @@ export type EvidenceFacts =
   | { kind: "app-state"; read: "mac-icon-title"; editor: boolean; places: readonly string[]; shown: MacIconPlace }
   /** macOS: the folder the app keeps after each of two folders was sent (#34529). */
   | { kind: "app-state"; read: "mac-folder"; followed: boolean }
+  /** macOS, Warp: whether a new tab opens in the folder set by OSC 7 (#34529). */
+  | { kind: "app-state"; read: "mac-folder-tab"; followed: boolean }
+  /** macOS: rapid pictures of the window across our own brief flash, a made-up command, and OSC 555 (#34529). */
+  | { kind: "app-state"; read: "mac-flash"; flashed: boolean }
+  /** macOS: rapid pictures of nine scrolled lines with mode 4 on and off, order reversed once (#34529). */
+  | { kind: "app-state"; read: "mac-smooth-scroll"; smooth: boolean; namedMode: boolean }
+  /** macOS: rapid pictures of a colored block with synchronized output on and off, plus how long it holds left open (#34529). */
+  | { kind: "app-state"; read: "mac-sync-output"; held: boolean; selfReleaseMs?: number }
   /** macOS, cmux: the window and the app's own progress after each command, beside its own way to show one (#34529). */
   | { kind: "app-state"; read: "mac-progress" }
   /** The view scrolled up, with new lines printed below it, once plainly and once inside a synchronized update (#34529). */
   | { kind: "app-state"; read: "held-view" }
+  /** macOS, Warp: scrolled up with the mouse wheel, printed new lines, and checked whether the view held (#34529 Piece 68). */
+  | { kind: "app-state"; read: "warp-wheel-hold"; held: boolean; snapped?: boolean; inSync?: boolean }
+  /** macOS, Warp: lines written past the bottom and read back with the mouse wheel without reaching the end (#34529 Piece 68). */
+  | { kind: "app-state"; read: "warp-wheel-history"; lines: number }
+  /** macOS, Warp: mouse-wheel history before and after filling the alternate screen (#34529 Piece 68). */
+  | { kind: "app-state"; read: "warp-wheel-alt-screen"; keptSeparate: boolean; lines: number }
+  /** macOS, Warp: mouse-wheel history before and after ESC [ 3 J (#34529 Piece 68). */
+  | { kind: "app-state"; read: "warp-wheel-erase"; erased: boolean; lines: number }
+  /** Direct app whose own source refuses Kitty animation commands silently while pictures show nothing moves (#34529). */
+  | { kind: "app-state"; read: "animation-source-refusal" }
+  /** Whole-window pictures across 37 %, 73 %, 37 % replay, clears, and made-up/plain controls (#34529). */
+  | { kind: "app-state"; read: "osc9-progress-window" }
+  /** XTGETXRES where every asked setting and a made-up control name answered "not set" (#34529). */
+  | { kind: "app-state"; read: "xtgetxres-not-set"; names: readonly string[]; madeUp?: string }
   /** macOS: what the Mac's own sound output did after the app's bell and after the command (#34529). */
   | { kind: "app-state"; read: "mac-sound"; played: boolean }
   /** macOS: the shape of the mouse pointer over our window, asked from the system (#34529). */
@@ -1551,6 +1575,43 @@ function ownMarkScreen(stored: StoredEvidence): ScreenResult | undefined {
   return { outcome: made ? "expected" : "unchanged", detail: { kind: "own-marks", made } }
 }
 
+/**
+ * Scroll rate (DECSSCLS): jump mode vs 9 lines a second, checking whether the red band has already reached its row.
+ * Applies to Yes runs and to Piece-65 runs that checked the jump control across multiple looks (`controlLooks`);
+ * earlier No runs without `controlLooks` keep their existing `smooth-scroll` detail.
+ */
+function scrollRateScreen(
+  stored: StoredEvidence,
+  cb: Record<string, unknown> | undefined,
+): ScreenResult | undefined {
+  if (stored.featureId !== "modes.decsscls" || !cb) return undefined
+  const passed = stored.status === "supported"
+  if (!passed && typeof cb.controlLooks !== "number") return undefined
+  const settledRow = at(cb, "marker.settledRow")
+  const lines = cb.lines
+  const controlBand = at(cb, "marker.control")
+  const targetBand = at(cb, "marker.target")
+  const pairOf = (value: unknown, first: boolean, second: boolean) =>
+    Array.isArray(value) && value.length === 2 && value[0] === first && value[1] === second
+  if (
+    !Number.isSafeInteger(settledRow) ||
+    !Number.isSafeInteger(lines) ||
+    typeof cb.targetFirstBandElapsedMs !== "number" ||
+    typeof cb.throttledDurationMs !== "number" ||
+    cb.controlChanged !== false ||
+    !pairOf(controlBand, true, true) ||
+    (passed
+      ? !pairOf(targetBand, false, true) || cb.targetChanged !== true
+      : !pairOf(targetBand, true, true) || cb.targetFirstBandElapsedMs >= cb.throttledDurationMs)
+  ) {
+    fail(stored, "screen", "scroll-rate pictures whose control or marker don't fit")
+  }
+  return {
+    outcome: passed ? "expected" : "changed",
+    detail: { kind: "scroll-rate", slowed: passed, lines: lines as number, settledRow: settledRow as number },
+  }
+}
+
 function screenResult(stored: StoredEvidence, kind: "screen" | "text-readback"): ScreenResult {
   const captures = captureObjects(stored.callback)
   const resolved =
@@ -1558,6 +1619,7 @@ function screenResult(stored: StoredEvidence, kind: "screen" | "text-readback"):
     flagScreen(stored) ??
     nearestColorScreen(stored) ??
     ownMarkScreen(stored) ??
+    scrollRateScreen(stored, captures[0]) ??
     screenTripleOutcome(stored, captures) ??
     screenSamplesOutcome(stored, captures) ??
     screenSpecializedDetail(stored, captures[0])
@@ -1936,6 +1998,221 @@ function heldView(stored: StoredEvidence): boolean {
   })
 }
 
+const isWarpWheelRoute = (route: unknown): boolean =>
+  typeof route === "string" && route.includes("mouse wheel over owned window")
+
+/** Warp's five mouse-wheel history rows (#34529 Piece 68, ccbacf956c0). */
+function warpWheelReading(stored: StoredEvidence): EvidenceFacts | undefined {
+  const read = (path: string) => at(stored.callback, path)
+  if (!isWarpWheelRoute(read("route"))) return undefined
+  const passed = stored.status === "supported"
+  const refuse = (what: string) => fail(stored, "app-state", what)
+
+  if (stored.featureId === "scrollback.viewport-hold-output") {
+    const phases = read("phases")
+    if (!Array.isArray(phases) || phases.length === 0) refuse("a wheel-hold reading with no phases")
+    if (passed) {
+      const ok =
+        phases.map((phase) => at(phase, "phase")).join() === "ordinary,synchronized" &&
+        phases.every((phase) => {
+          const [held, bottom] = [at(phase, "held"), at(phase, "bottom")]
+          return isDigest(held) && isDigest(bottom) && held !== bottom && at(phase, "restored") === bottom
+        })
+      if (!ok) refuse("a wheel-hold Yes without both ordinary and synchronized phases held")
+      return { kind: "app-state", read: "warp-wheel-hold", held: true }
+    }
+    const last = phases.at(-1)
+    const phaseName = at(last, "phase")
+    if (phaseName !== "ordinary" && phaseName !== "synchronized") refuse("a wheel-hold No without a valid phase")
+    const bottom = at(last, "bottom")
+    if (!isDigest(bottom) || at(last, "restored") !== bottom) refuse("a wheel-hold No without a restored bottom")
+    const snapped = at(last, "outcome") === "snapped"
+    if (snapped) {
+      const held = at(last, "held")
+      if (!Array.isArray(held) || held.length === 0 || !held.every(isDigest)) {
+        refuse("a wheel-hold snap without target digests")
+      }
+      return { kind: "app-state", read: "warp-wheel-hold", held: false, snapped: true, inSync: phaseName === "synchronized" }
+    }
+    const [shift, controlShift] = [at(last, "shift"), at(last, "controlShift")]
+    if (!Number.isSafeInteger(shift) || shift !== controlShift || !isDigest(at(last, "held"))) {
+      refuse("a wheel-hold follow reading whose shifts or digest don't fit")
+    }
+    return { kind: "app-state", read: "warp-wheel-hold", held: false, snapped: false, inSync: phaseName === "synchronized" }
+  }
+
+  if (stored.featureId === "scrollback.accumulate" || stored.featureId === "scrollback.total-lines") {
+    const lines = read("readBackLines")
+    if (
+      !passed ||
+      !Number.isSafeInteger(lines) ||
+      (lines as number) < 1 ||
+      read("shift") !== lines ||
+      read("endOfHistoryReached") !== false ||
+      !isDigest(read("held")) ||
+      !isDigest(read("reference"))
+    ) {
+      refuse("a mouse-wheel history reading whose lines or pictures don't fit")
+    }
+    return { kind: "app-state", read: "warp-wheel-history", lines: lines as number }
+  }
+
+  if (stored.featureId === "scrollback.alt-screen") {
+    const shift = read("shift")
+    if (
+      !Number.isSafeInteger(shift) ||
+      (shift as number) < 1 ||
+      !isDigest(read("beforeHeld")) ||
+      !isDigest(read("held")) ||
+      !isDigest(read("reference"))
+    ) {
+      refuse("a mouse-wheel alternate-screen reading whose shift or pictures don't fit")
+    }
+    return { kind: "app-state", read: "warp-wheel-alt-screen", keptSeparate: passed, lines: shift as number }
+  }
+
+  if (stored.featureId === "erase.screen.scrollback") {
+    if (!isDigest(read("beforeHeld")) || !isDigest(read("afterScreen"))) {
+      refuse("a mouse-wheel erase reading without its before/after pictures")
+    }
+    if (passed) {
+      const beforeShift = read("beforeShift")
+      const afterHeld = read("afterHeld")
+      if (
+        !Number.isSafeInteger(beforeShift) ||
+        (beforeShift as number) < 1 ||
+        !isDigest(read("beforeReference")) ||
+        !Array.isArray(afterHeld) ||
+        afterHeld.length === 0 ||
+        !afterHeld.every(isDigest)
+      ) {
+        refuse("a mouse-wheel erase Yes whose control shift or post-erase pictures don't fit")
+      }
+      return { kind: "app-state", read: "warp-wheel-erase", erased: true, lines: beforeShift as number }
+    }
+    const shift = read("shift")
+    if (!Number.isSafeInteger(shift) || (shift as number) < 1 || !isDigest(read("held")) || !isDigest(read("reference"))) {
+      refuse("a mouse-wheel erase No whose remaining history shift or pictures don't fit")
+    }
+    return { kind: "app-state", read: "warp-wheel-erase", erased: false, lines: shift as number }
+  }
+
+  return undefined
+}
+
+/** Direct app whose own source refuses Kitty animation commands silently while pictures show nothing moves (#34529). */
+function animationSourceRefusalReading(stored: StoredEvidence): EvidenceFacts | undefined {
+  if (stored.featureId !== "extensions.kitty-graphics.animation" || stored.status !== "unsupported") return undefined
+  const read = (path: string) => at(stored.callback, path)
+  const sourceRefusal = read("sourceRefusal")
+  if (typeof sourceRefusal !== "string" || sourceRefusal.trim().length === 0) return undefined
+  const refuse = (what: string) => fail(stored, "app-state", what)
+  const blank = read("digests.blank")
+  const reference = read("digests.reference")
+  const still = read("digests.still")
+  const clientFrame = read("digests.clientFrame")
+  const clientFrameWhole = read("digests.clientFrameWhole")
+  const samples = read("playbackSamples")
+  const stillOk =
+    Array.isArray(still) &&
+    still.length === 2 &&
+    isDigest(still[0]) &&
+    still[0] === still[1] &&
+    isDigest(blank) &&
+    still[0] !== blank &&
+    isDigest(reference) &&
+    still[0] === reference
+  const samplesOk =
+    Array.isArray(samples) &&
+    samples.length >= 5 &&
+    samples.every((s) => isDigest(at(s, "digest")) && at(s, "digest") === (still as unknown[])[0]) &&
+    samples.every((s) => isDigest(at(s, "wholeDigest")) && at(s, "wholeDigest") === at(samples[0], "wholeDigest"))
+  const handOk =
+    Array.isArray(clientFrame) &&
+    clientFrame.length === 2 &&
+    clientFrame[0] === (still as unknown[])[0] &&
+    clientFrame[1] === (still as unknown[])[0] &&
+    Array.isArray(clientFrameWhole) &&
+    clientFrameWhole.length === 2 &&
+    isDigest(clientFrameWhole[0]) &&
+    clientFrameWhole[0] === clientFrameWhole[1]
+  if (!stillOk || !samplesOk || !handOk) {
+    refuse("moving-image pictures whose still image, playback, or hand selection don't fit")
+  }
+  return { kind: "app-state", read: "animation-source-refusal" }
+}
+
+/** Whole-window progress-bar pictures across 37 %, 73 %, 37 % replay, clears, and two controls (#34529). */
+function osc9ProgressPixelsReading(stored: StoredEvidence): EvidenceFacts | undefined {
+  if (stored.featureId !== "extensions.osc9-progress" || stored.status !== "supported") return undefined
+  const frames = at(stored.callback, "frames")
+  if (!Array.isArray(frames) || frames.length < 13) return undefined
+  const byLabel = new Map<string, string>()
+  for (const frame of frames) {
+    const label = at(frame, "label")
+    const digest = at(frame, "pixelsDigest")
+    if (typeof label === "string" && isDigest(digest)) byLabel.set(label, digest)
+  }
+  const get = (suffix: string) => byLabel.get(`extensions.osc9-progress: ${suffix}`)
+  const base1 = get("stable first")
+  const base2 = get("stable second")
+  const madeUp = get("made-up OSC control")
+  const notice = get("numbered text-notification control")
+  const p37a = get("normal 37 first")
+  const p37b = get("normal 37 second")
+  const c37 = get("normal 37 cleared")
+  const p73a = get("normal 73 first")
+  const p73b = get("normal 73 second")
+  const c73 = get("normal 73 cleared")
+  const r37a = get("normal 37 replay first")
+  const r37b = get("normal 37 replay second")
+  const cr37 = get("normal 37 replay cleared")
+  if (!base1 || !p37a || !p73a || !r37a) return undefined
+  const ok =
+    base1 === base2 &&
+    madeUp === base1 &&
+    notice === base1 &&
+    p37a === p37b &&
+    p37a !== base1 &&
+    c37 === base1 &&
+    p73a === p73b &&
+    p73a !== base1 &&
+    p73a !== p37a &&
+    c73 === base1 &&
+    r37a === r37b &&
+    r37a === p37a &&
+    cr37 === base1
+  if (!ok) {
+    fail(stored, "app-state", "progress-bar pictures whose 37 %, 73 %, clear, or control digests don't match")
+  }
+  return { kind: "app-state", read: "osc9-progress-window" }
+}
+
+/** XTGETXRES where the run asked several named settings plus a made-up control, all answered "not set" (#34529). */
+function xtgetxresAllNotSetReading(stored: StoredEvidence): EvidenceFacts | undefined {
+  if (stored.featureId !== "device.xtgetxres" || stored.status !== "unsupported") return undefined
+  const queries = at(stored.callback, "queries")
+  if (!Array.isArray(queries) || queries.length < 2) return undefined
+  const names: string[] = []
+  let madeUp: string | undefined
+  for (const entry of queries) {
+    const name = at(entry, "name")
+    const status = at(entry, "status")
+    const frame = at(entry, "frame")
+    if (typeof name !== "string" || !/^[A-Za-z0-9_.*]{1,40}$/.test(name) || status !== "not-set") {
+      fail(stored, "app-state", "an XTGETXRES record that isn't all not-set replies")
+    }
+    const hex = typeof frame === "string" ? /^\x1bP0\+R([0-9A-Fa-f]+)\x1b\\$/.exec(frame)?.[1] : undefined
+    if (!hex || hexText(hex) !== name) {
+      fail(stored, "app-state", "an XTGETXRES not-set reply whose hex doesn't match the asked name")
+    }
+    if (name === "terminfoNoSuchXres") madeUp = name
+    else names.push(name)
+  }
+  if (names.length === 0) fail(stored, "app-state", "an XTGETXRES record without real setting names")
+  return { kind: "app-state", read: "xtgetxres-not-set", names, ...(madeUp ? { madeUp } : {}) }
+}
+
 /** The Mac's own readers for titles, links and folders. Each says only what its controls in the same run allow (#34529). */
 function macReading(stored: StoredEvidence): EvidenceFacts | undefined {
   const read = (path: string) => at(stored.callback, path)
@@ -2082,6 +2359,137 @@ function macReading(stored: StoredEvidence): EvidenceFacts | undefined {
       refuse("a folder reading whose controls or result don't fit")
     }
     return { kind: "app-state", read: "mac-folder", followed: passed }
+  }
+  if (reader === "warp-new-tab-osc7") {
+    const [a, b] = passed ? ["A", "B"] : ["start folder", "start folder"]
+    if (
+      read("programFolderUnchanged") !== "yes" ||
+      read("allStepsOurTabActive") !== true ||
+      read("allTabsClosedBySighup") !== true ||
+      read("control") !== "start folder" ||
+      read("unknown") !== "start folder" ||
+      read("targetA") !== a ||
+      read("targetB") !== b ||
+      (!passed && read("sameAsOurTab") !== "yes")
+    ) {
+      refuse("a new-tab folder reading whose controls or result don't fit")
+    }
+    return { kind: "app-state", read: "mac-folder-tab", followed: passed }
+  }
+  if (reader === "scstream-osc555" && stored.featureId === "extensions.osc555-flash") {
+    const rounds = read("rounds")
+    const maxGap = read("maxGapMs")
+    const ok =
+      read("permission") === true &&
+      read("promptDetected") !== true &&
+      read("streamStopped") === false &&
+      Array.isArray(rounds) &&
+      rounds.length === 3 &&
+      rounds.every(
+        (round) =>
+          at(round, "osc7999PositionAnswered") === true &&
+          at(round, "osc7999Changed") === false &&
+          at(round, "osc555PositionAnswered") === true &&
+          at(round, "unknownFrames") === 0 &&
+          (passed
+            ? at(round, "osc555Changed") === true && at(round, "osc555Returned") === true
+            : at(round, "ownFlashBeforeSeen") === true &&
+              at(round, "ownFlashBeforeReturned") === true &&
+              at(round, "ownFlashAfterSeen") === true &&
+              at(round, "ownFlashAfterReturned") === true &&
+              at(round, "osc555Changed") === false),
+      ) &&
+      (passed ? typeof read("effectRef") === "string" : typeof maxGap === "number" && maxGap <= 40)
+    if (!ok) refuse("a flash reading whose controls or result don't fit")
+    return { kind: "app-state", read: "mac-flash", flashed: passed }
+  }
+  if (reader === "scstream-smooth-scroll" && stored.featureId === "modes.decsclm") {
+    const trials = read("trials")
+    const snapshot = read("snapshot")
+    const afterSet = read("afterSet")
+    const maxGap = read("maxJumpGapMs")
+    const namedMode = [snapshot, afterSet].some((ps) => ps === 1 || ps === 2 || ps === 3)
+    const list = Array.isArray(trials) ? trials : []
+    const on = list.filter((trial) => at(trial, "modeOn") === true)
+    const off = list.filter((trial) => at(trial, "modeOn") === false)
+    const ok =
+      read("permission") === true &&
+      read("promptDetected") !== true &&
+      read("streamStopped") === false &&
+      read("glidedWithModeOff") === false &&
+      list.length === 6 &&
+      on.length === 3 &&
+      off.length === 3 &&
+      list.every(
+        (trial) =>
+          at(trial, "startedAtOld") === true &&
+          at(trial, "reachedNew") === true &&
+          at(trial, "posBeforeAnswered") === true &&
+          at(trial, "posAfterAnswered") === true &&
+          at(trial, "unknownFrames") === 0,
+      ) &&
+      off.every((trial) => at(trial, "intermediateFrames") === 0) &&
+      (passed
+        ? on.every((trial) => {
+            const count = at(trial, "intermediateFrames")
+            return typeof count === "number" && count >= 2
+          }) &&
+          snapshot !== 4 &&
+          afterSet !== 4 &&
+          typeof read("midOnRef") === "string"
+        : on.every((trial) => at(trial, "intermediateFrames") === 0) &&
+          typeof maxGap === "number" &&
+          maxGap <= 40 &&
+          (snapshot !== null || read("snapshotEndAnswered") === true) &&
+          (afterSet !== null || read("afterSetEndAnswered") === true))
+    if (!ok) refuse("a smooth-scroll reading whose trials or result don't fit")
+    return { kind: "app-state", read: "mac-smooth-scroll", smooth: passed, namedMode }
+  }
+  if (reader === "scstream-sync-output" && stored.featureId === "modes.synchronized-output") {
+    const rounds = read("rounds")
+    const probeMs = read("selfReleaseProbeMs")
+    const snapshot = read("snapshot")
+    const ok =
+      read("permission") === true &&
+      read("promptDetected") !== true &&
+      read("streamStopped") === false &&
+      Array.isArray(rounds) &&
+      rounds.length === 3 &&
+      rounds.every(
+        (round) =>
+          typeof at(round, "controlLatencyMs") === "number" &&
+          at(round, "controlSettled") === true &&
+          at(round, "controlCleared") === true &&
+          at(round, "heldCleared") === true &&
+          at(round, "unknownFrames") === 0 &&
+          at(round, "allPositionsAnswered") === true &&
+          (passed
+            ? at(round, "heldShowedMarker") === false &&
+              typeof at(round, "heldFrameCount") === "number" &&
+              (at(round, "heldFrameCount") as number) >= 3 &&
+              at(round, "releasedShowedMarker") === true &&
+              at(round, "releasedSettled") === true &&
+              typeof at(round, "releasedFromPaintMs") === "number"
+            : at(round, "heldShowedMarker") === true &&
+              typeof at(round, "heldFirstMarkerMs") === "number" &&
+              (at(round, "heldFirstMarkerMs") as number) <= 100 &&
+              typeof at(round, "heldGapMs") === "number" &&
+              (at(round, "heldGapMs") as number) <= 40),
+      ) &&
+      (passed
+        ? typeof read("releasedRef") === "string" && (probeMs === null || (typeof probeMs === "number" && probeMs > 100))
+        : typeof probeMs === "number" &&
+          probeMs <= 100 &&
+          snapshot !== 2 &&
+          (snapshot !== null || read("snapshotEndAnswered") === true))
+    if (!ok) refuse("a synchronized-output reading whose rounds or result don't fit")
+    const selfReleaseMs = passed && typeof probeMs === "number" ? Math.round(probeMs / 10) * 10 : undefined
+    return {
+      kind: "app-state",
+      read: "mac-sync-output",
+      held: passed,
+      ...(selfReleaseMs !== undefined && { selfReleaseMs }),
+    }
   }
   return undefined
 }
@@ -2352,6 +2760,14 @@ export function evidenceFacts(stored: StoredEvidence): EvidenceFacts {
   // Pictures taken beside a macOS reading, such as cmux's own page beside a link, don't decide it.
   const mac = macReading(stored)
   if (mac) return mac
+  const warpWheel = warpWheelReading(stored)
+  if (warpWheel) return warpWheel
+  const animSource = animationSourceRefusalReading(stored)
+  if (animSource) return animSource
+  const progressWindow = osc9ProgressPixelsReading(stored)
+  if (progressWindow) return progressWindow
+  const xresNotSet = xtgetxresAllNotSetReading(stored)
+  if (xresNotSet) return xresNotSet
   if (heldView(stored)) return { kind: "app-state", read: "held-view" }
   // A No from the app's own command log, also when the test had taken pictures before it asked the log.
   const log = stored.status === "unsupported" ? (consoleTrace(stored) ?? ownTrace(stored)) : undefined
@@ -2585,6 +3001,13 @@ function screenDetailSentences(detail: ScreenDetail, region?: Region): string[] 
         detail.made
           ? "All four lines got the same mark, and a made-up command left none."
           : "The app's own marks showed up both times, but this command left none.",
+      ]
+    case "scroll-rate":
+      return [
+        `Scrolled ${detail.lines} lines with a red band that ends on row ${detail.settledRow}, first in jump mode and then set to 9 lines a second.`,
+        detail.slowed
+          ? `In jump mode the red band was already on row ${detail.settledRow} at the first look; at 9 lines a second it had not arrived yet and reached row ${detail.settledRow} afterwards.`
+          : `The red band was already on row ${detail.settledRow} at the first look, while a 9-lines-a-second scroll would still be running, just as in jump mode.`,
       ]
     case "theme-switch":
       return [
@@ -2825,6 +3248,63 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
         "The older lines stayed in place, also when the new ones came inside a synchronized update; back at the bottom, the new ones were there.",
       ]
     }
+    if (facts.read === "warp-wheel-hold") {
+      return [
+        `Scrolled up with the mouse wheel, printed ${facts.held ? "new lines" : "a new line"}, and compared pictures of the view.`,
+        facts.held
+          ? "The older lines stayed in place, also when the new ones came inside a synchronized update; back at the bottom, the new ones were there."
+          : facts.snapped
+            ? `As soon as the new line arrived${facts.inSync ? " inside a synchronized update" : ""}, the view jumped back to the bottom.`
+            : `The view moved down one line with the new output${facts.inSync ? " inside a synchronized update" : ""} instead of holding the older lines in place.`,
+      ]
+    }
+    if (facts.read === "warp-wheel-history") {
+      const unit = facts.lines === 1 ? "line" : "lines"
+      return [
+        "Wrote lines past the bottom of the screen and scrolled up with the mouse wheel, matching the pictures against the same lines drawn fresh.",
+        `We read back ${facts.lines} ${unit} of history; we didn't reach the end of the history.`,
+      ]
+    }
+    if (facts.read === "warp-wheel-alt-screen") {
+      const unit = facts.lines === 1 ? "line" : "lines"
+      return [
+        "Scrolled up with the mouse wheel to read the first screen's history, switched to the alternate screen and filled it past one screen, then switched back and scrolled up again.",
+        facts.keptSeparate
+          ? `The first screen came back unchanged, and we read back the same ${facts.lines} ${unit} of its history with none from the alternate screen; we didn't reach the end of the history.`
+          : `Scrolling up after leaving the alternate screen showed ${facts.lines} ${unit} including lines written on the alternate screen, so it wasn't kept separate.`,
+      ]
+    }
+    if (facts.read === "warp-wheel-erase") {
+      const unit = facts.lines === 1 ? "line" : "lines"
+      return [
+        `Read back ${facts.lines} ${unit} of history with the mouse wheel, sent ESC [ 3 J, and tried the mouse wheel again.`,
+        facts.erased
+          ? "The visible screen stayed unchanged and the mouse wheel showed no older lines, so the history was erased."
+          : `The mouse wheel still showed the same ${facts.lines} older ${unit}, so the history wasn't erased.`,
+      ]
+    }
+    if (facts.read === "animation-source-refusal") {
+      return [
+        "The still image showed, nothing moved across several turns, and asking for the second picture changed nothing either.",
+        "This version's own code refuses the animation commands without sending an answer back.",
+      ]
+    }
+    if (facts.read === "osc9-progress-window") {
+      return [
+        "Compared pictures of the whole window at 37 % and 73 % progress, after clearing, and after a made-up command and a plain OSC 9 notice.",
+        "At 37 % and 73 % the window looked different, 37 % repeated the same way, clearing restored the window every time, and neither the made-up command nor the plain notice changed it.",
+      ]
+    }
+    if (facts.read === "xtgetxres-not-set") {
+      const countWord =
+        ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight"][facts.names.length] ??
+        String(facts.names.length)
+      const list = facts.names.join(", ")
+      const asked = facts.madeUp
+        ? `Asked for ${countWord} xterm settings (${list}) and one made-up name (${facts.madeUp}).`
+        : `Asked for ${countWord} xterm settings (${list}).`
+      return [asked, "The terminal answered “not set” to every one."]
+    }
     if (facts.read === "mac-progress") {
       return [
         "Compared the whole window, side bar included, after each command, and asked cmux itself whether it had a progress.",
@@ -2837,6 +3317,42 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
         facts.followed
           ? "It was the folder we had just sent, both times; a made-up command changed nothing."
           : "It changed for neither, though the same reading showed another change in this run.",
+      ]
+    }
+    if (facts.read === "mac-folder-tab") {
+      return [
+        "Opened a new tab before sending anything, after a made-up command, and after sending two folders with OSC 7, while our own program stayed in its start folder.",
+        facts.followed
+          ? "The new tabs opened in the two folders we sent; before and after the made-up command, they stayed in the start folder."
+          : "Every new tab stayed in the start folder, even though new tabs otherwise open in the active tab's folder.",
+      ]
+    }
+    if (facts.read === "mac-flash") {
+      return [
+        "Watched the whole window across three rounds of our own brief flash, a made-up command, and OSC 555.",
+        facts.flashed
+          ? "The window flashed and returned by itself after OSC 555 in all three rounds; the made-up command changed nothing."
+          : "The window stayed unchanged after OSC 555 in all three rounds, while our own brief flash showed before and after every round.",
+      ]
+    }
+    if (facts.read === "mac-smooth-scroll") {
+      return [
+        "Scrolled nine lines three times with mode 4 on and three times with it off, changing the order once, and watched where the lines were in between.",
+        facts.smooth
+          ? "With mode 4 on, the lines were caught moving in between every time; with it off, they jumped straight there."
+          : facts.namedMode
+            ? "The lines jumped straight to the new place every time, with mode 4 on just as with it off; the app names the mode when asked, but does nothing with it."
+            : "The lines jumped straight to the new place every time, with mode 4 on just as with it off.",
+      ]
+    }
+    if (facts.read === "mac-sync-output") {
+      return [
+        "Drew a colored block three times with synchronized output on and three times with it off, changing the order once, and checked when it appeared.",
+        facts.held
+          ? facts.selfReleaseMs !== undefined
+            ? `The block stayed hidden while the mode was on and appeared once it was turned off, all three times; left open, the app lets go by itself after about ${facts.selfReleaseMs} ms.`
+            : "The block stayed hidden while the mode was on and appeared once it was turned off, all three times."
+          : "The block appeared right away while the mode was still on, all three times, just as without it.",
       ]
     }
     if (facts.read === "mac-sound") {
