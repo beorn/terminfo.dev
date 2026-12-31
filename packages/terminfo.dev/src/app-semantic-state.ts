@@ -980,7 +980,6 @@ export const declarations: readonly AppSemanticCapability[] = [
       "extensions.osc633-b",
       "extensions.osc633-c",
       "extensions.osc633-d",
-      "extensions.osc633-e",
       "extensions.osc-633-vscode",
     ].map((featureId) => ({
       kind: "term" as const,
@@ -990,6 +989,33 @@ export const declarations: readonly AppSemanticCapability[] = [
       featureId,
       reason:
         'Untestable (no way): cmux 0.65.2 has no OSC 633 parser — the fork OSC command table lists 133 and no 633 — so the sequence is dropped without a target-state reading or a report. Read tag v0.65.2 (9d01f956c51cd895e10e7d56b6dd7b5f6fcce625) and the vendored ghostty fork cb1ef7091cdef0b581ee2cbd83742b653253523e: src/terminal/osc.zig:371 lists @"133" in the command table (with @"8" at :335) and the file has zero occurrences of 633. No read surface carries a mark: the control-socket read plane (ControlCommandExecutionPolicy+ReadPlane.swift) enumerates only surface/workspace/window/pane/system list-and-text methods, cmux-tui/spec/sdk-schema.json (protocol 12, 118 commands, 50 events) has zero case-insensitive "prompt", and docs/cli-contract.md has no mark verb (read-screen returns {text}, vt-state returns the PTY byte stream, jump-to-last-prompt only focuses).',
+    })),
+    // #34529 Piece 45 point 4 (@cpo/term Dec 31): cmux 0.65.2 (build 113, cmux.dmg SHA-256
+    // 18e8848e19d4e08ff0aefb30f180fdb3eafb3f32f0b361394351a58e505d397f, executable SHA-256
+    // 5976e09cd8d5af3f3f165728bd2b67118b4935f2395fbd8e71cf2d2988cfe667, tag v0.65.2 9d01f956c51c) embeds
+    // manaflow-ai/ghostty@cb1ef7091cdef0b581ee2cbd83742b653253523e. Its OSC parser drops 176 (src/terminal/osc.zig:578,
+    // 619,656,670-672), 666 (:583,695-696,701-705), and 633 (:583,695-698) into state .invalid (:555 ignores remaining
+    // bytes; :797 returns null with zero log.* calls) so Parser.zig:270-273 emits null and never reaches
+    // stream.zig:2410's log.debug("unimplemented OSC callback: {}", .{cmd}) (unlike OSC 3008 .context_signal at :2408).
+    // OSC 440 also drops at osc.zig:581,651,670-672,797 but stays open here for Point 5 (host audio capture check).
+    ...(
+      [
+        ["extensions.osc176-app-id", "an application id (OSC 176)"],
+        ["extensions.osc666-termprop", "a terminal property (OSC 666)"],
+        ["extensions.osc633-e", "a recorded command line (OSC 633 E)"],
+      ] as const
+    ).map(([featureId, what]) => ({
+      kind: "term" as const,
+      id: "cmux",
+      version,
+      os: "macos",
+      featureId,
+      reason: `Untestable (no way): cmux ${version} on macOS drops ${what} silently inside its embedded parser with no reply, screen change, log line, or control-socket read. Unlike OSC 3008, this sequence never reaches the parser's unimplemented-OSC log call.`,
+      reviewed: {
+        on: "2026-12-31",
+        build:
+          "cmux 0.65.2 (build 113, v0.65.2 9d01f956c51c, vendored ghostty@cb1ef7091, executable SHA-256 5976e09cd8d5af3f3f165728bd2b67118b4935f2395fbd8e71cf2d2988cfe667, cmux.dmg SHA-256 18e8848e19d4e08ff0aefb30f180fdb3eafb3f32f0b361394351a58e505d397f)",
+      },
     })),
     {
       kind: "term" as const,

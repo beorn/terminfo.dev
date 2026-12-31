@@ -446,6 +446,54 @@ describe("Terminal.app 2.15 on macOS reviewed no-way declarations (Piece 45 poin
   })
 })
 
+// @failure cmux 0.65.2 OSC 176/666/633-e reviewed declarations stay open, close osc440-audio prematurely, or leak to other versions.
+// @consumer appSemanticDeclarations -> runProbeBatch canonical recorder.
+describe("cmux 0.65.2 on macOS drops OSC 176, 666 and 633 E silently (Piece 45 point 4)", () => {
+  const cmux = {
+    kind: "term" as const,
+    id: "cmux",
+    version: "0.65.2",
+    os: "macos" as const,
+  }
+  const reviewedIds = ["extensions.osc176-app-id", "extensions.osc666-termprop", "extensions.osc633-e"] as const
+
+  it("selects only 176, 666 and 633-e for cmux 0.65.2 on macOS and leaves 440 open for point 5", () => {
+    const selected = appSemanticDeclarations(cmux)
+    expect(Object.keys(selected).sort()).toEqual([...reviewedIds].sort())
+    expect(selected["extensions.osc440-audio"]).toBeUndefined()
+    for (const id of reviewedIds) {
+      expect(selected[id]).toContain("cmux 0.65.2")
+      expect(selected[id]).toContain("Unlike OSC 3008")
+    }
+    expect(appSemanticDeclarations({ ...cmux, version: "0.66.0" })).toEqual({})
+    expect(appSemanticDeclarations({ ...cmux, os: "linux" })).toEqual({})
+  })
+
+  it.each(reviewedIds)("records %s as untestable through runProbeBatch and leaves osc440-audio open", async (id) => {
+    verifiedBatchFixture()
+    const origWrite = process.stdout.write
+    process.stdout.write = ((chunk: string | Uint8Array) => {
+      answerPosition(chunk)
+      return true
+    }) as typeof process.stdout.write
+    try {
+      const batch = await runProbeBatch({
+        ids: [id, "extensions.osc440-audio"],
+        subject: cmux,
+        appDeclarations: appSemanticDeclarations(cmux),
+        ownedTerminal: geometryOwner(measured(30, 100)),
+      })
+      expect(batch.results.find((result) => result.featureId === id)).toMatchObject({
+        status: "untestable",
+        reason: appSemanticDeclarations(cmux)[id],
+      })
+      expect(batch.results.find((result) => result.featureId === "extensions.osc440-audio")?.status).toBe("probe-todo")
+    } finally {
+      process.stdout.write = origWrite
+    }
+  })
+})
+
 // @failure An owned pointer route missing from this run reads as a decided App property.
 it.each([
   ["wezterm", "20240203-110809-5046fc22"],
