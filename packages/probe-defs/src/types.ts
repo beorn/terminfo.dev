@@ -2541,6 +2541,84 @@ export interface TermProbeSource {
     readonly markKey: "super+u"
     readonly postMarkKey: () => Promise<void>
   }
+  /**
+   * #34529 Piece 45 point 6: four-surface OSC 9;4 progress reader (window, tab bar, title bar, Dock icon)
+   * for Terminal.app and Warp on macOS (read-only on the Dock).
+   */
+  macOsc9Progress?: {
+    readonly readAuxSurfaces: (label: string) => Promise<{
+      readonly titleBar: string | null
+      readonly tabBar: string
+      readonly dockReadable: boolean
+      readonly dockFound: boolean
+      readonly dockDigest: string | undefined
+      readonly dockRef?: string
+      readonly dockStatusLabel: string | null
+      readonly dockProgressValues: readonly string[]
+    }>
+    readonly waitMs?: (ms: number) => Promise<void>
+  }
+  /**
+   * #34529 Piece 45 point 5: read-only macOS CoreAudio output-running probe for OSC 440
+   * (`kAudioDevicePropertyDeviceIsRunningSomewhere` + `kAudioHardwarePropertyProcessObjectList`, zero TCC).
+   */
+  macOsc440Audio?: {
+    readonly readOutputDevices: () => Promise<{
+      readonly outputDeviceCount: number
+      readonly outputDevices: readonly {
+        readonly id: number
+        readonly name: string
+        readonly channels: number
+        readonly isDefault: boolean
+        readonly runningSomewhere: boolean
+      }[]
+      readonly defaultOutputId: number | null
+      readonly defaultRunningSomewhere: boolean
+      readonly anyRunningSomewhere: boolean
+      readonly runningOutputBundles: readonly string[]
+    }>
+    readonly pollOutputRunning: (
+      intervalMs: number,
+      durationMs: number,
+    ) => Promise<{
+      readonly outputDeviceCount: number
+      readonly outputDevices: readonly {
+        readonly id: number
+        readonly name: string
+        readonly channels: number
+        readonly isDefault: boolean
+        readonly runningSomewhere: boolean
+      }[]
+      readonly sampleCount: number
+      readonly anyRunningSomewhere: boolean
+      readonly runningSampleCount: number
+      readonly runningOutputBundles: readonly string[]
+      readonly firstRunningOffsetMs: number | null
+    }>
+    readonly waitOutputSilent: (
+      intervalMs: number,
+      maxWaitMs: number,
+    ) => Promise<{
+      readonly silent: boolean
+      readonly waitedMs: number
+      readonly sampleCount: number
+      readonly runningOutputBundles: readonly string[]
+    }>
+    readonly soundFileExists: (path: string) => Promise<boolean>
+  }
+  /**
+   * #34529 Piece 45 point 7: hosted macOS OSC 5522 write probe driver for Terminal.app & iTerm2
+   * (app's own Copy control + Kitty OSC 5522 write + CSI c + pbpaste + dialog check).
+   */
+  macOsc5522Write?: {
+    readonly copyFromApp: () => Promise<void>
+    readonly inspectDialogs: () => Promise<{
+      readonly sheets: number
+      readonly otherWindowsCount: number
+      readonly question: string | null
+    }>
+    readonly waitMs?: (ms: number) => Promise<void>
+  }
   /** The owned synchronized-output route can attempt the hold-and-release comparison with captured pixels. */
   syncOutputRenderedHold?: true
   /**

@@ -12,6 +12,9 @@ import {
   ONE_WINDOW_TITLE,
   CMUX_NOTIFICATION_PROBES,
   TERMINAL_APP_PROMPT_MARK_FEATURES,
+  MAC_OSC9_PROGRESS_APPS,
+  MAC_OSC440_AUDIO_APPS,
+  MAC_OSC5522_WRITE_APPS,
   HOSTED_PAGE_ROUTES,
   resolveProbeIds,
   recordExecutedProbe,
@@ -931,6 +934,12 @@ async function runProbeBatchInRun(
     readCmuxNotifications?: TermProbeSource["readCmuxNotifications"]
     /** Terminal.app 2.15 prompt-mark visual reader using `Command-U` (`super+u`) as positive control (#34529 Piece 45 point 2). */
     macTerminalAppMark?: TermProbeSource["terminalAppPromptMark"]
+    /** Four-surface OSC 9;4 progress reader (window, tab bar, title bar, Dock icon) for Terminal.app & Warp (#34529 Piece 45 point 6). */
+    macOsc9Progress?: TermProbeSource["macOsc9Progress"]
+    /** Read-only CoreAudio output-running reader for OSC 440 (#34529 Piece 45 point 5). */
+    macOsc440Audio?: TermProbeSource["macOsc440Audio"]
+    /** Hosted macOS OSC 5522 write probe driver for Terminal.app & iTerm2 (#34529 Piece 45 point 7). */
+    macOsc5522Write?: TermProbeSource["macOsc5522Write"]
     /**
      * 34753: the response that asked for this run is gone. Checked between rows and never allowed to
      * become a row's own collector-error, so a cancelled collection stops instead of finishing a batch
@@ -1650,6 +1659,33 @@ async function runProbeBatchInRun(
       ) {
         probeSource.terminalAppPromptMark = options.macTerminalAppMark
       }
+      if (
+        options.macOsc9Progress &&
+        options.subject?.kind === "term" &&
+        MAC_OSC9_PROGRESS_APPS.has(options.subject.id) &&
+        options.subject.os === "macos" &&
+        probe.id === "extensions.osc9-progress"
+      ) {
+        probeSource.macOsc9Progress = options.macOsc9Progress
+      }
+      if (
+        options.macOsc440Audio &&
+        options.subject?.kind === "term" &&
+        MAC_OSC440_AUDIO_APPS.has(options.subject.id) &&
+        options.subject.os === "macos" &&
+        probe.id === "extensions.osc440-audio"
+      ) {
+        probeSource.macOsc440Audio = options.macOsc440Audio
+      }
+      if (
+        options.macOsc5522Write &&
+        options.subject?.kind === "term" &&
+        MAC_OSC5522_WRITE_APPS.has(options.subject.id) &&
+        options.subject.os === "macos" &&
+        probe.id === "extensions.osc5522-clipboard"
+      ) {
+        probeSource.macOsc5522Write = options.macOsc5522Write
+      }
       const read = options.ownedTerminal?.getScrollback
       if (read) probeSource.getScrollback = () => withTTYOperation(read, out, verify)
       const readLinks = options.ownedTerminal?.readLinks
@@ -1857,7 +1893,8 @@ async function runProbeBatchInRun(
           (paste ||
             probe.id === "extensions.osc52-write" ||
             probe.id === "extensions.osc52-read" ||
-            probe.id === "extensions.osc52-clipboard")) ||
+            probe.id === "extensions.osc52-clipboard" ||
+            (options.macOsc5522Write !== undefined && probe.id === "extensions.osc5522-clipboard"))) ||
         (isVerifiedLinuxMux &&
           (probe.id === "extensions.clipboard-paste" ||
             probe.id === "modes.bracketed-paste" ||

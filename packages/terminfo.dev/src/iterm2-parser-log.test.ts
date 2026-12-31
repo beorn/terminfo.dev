@@ -141,8 +141,10 @@ async function runSimulatedLook(options?: Parameters<typeof simulateITerm2Sessio
 
 // @failure iTerm2 3.7.10 debug-log reader leaks screen text, fails to delete /tmp/debuglog.txt, or grades No without every safeguard.
 // @consumer serve.ts -> runProbeBatch -> withConsoleFacts -> gradeParserTrace.
-describe("iTerm2 3.7.10 debug-log unknown-OSC reader (Piece 45 point 3)", () => {
-  it("grades all four rows (176, 3008, 440, 666) as unsupported through runProbeBatch and strips all raw/screen text", async () => {
+describe("iTerm2 3.7.10 debug-log unknown-OSC reader (Piece 45 points 3 & 9b)", () => {
+  it("grades all five rows (176, 3008, 440, 666, 777) as unsupported through runProbeBatch and strips all raw/screen text", async () => {
+    expect(ITERM2_DEBUG_LOG_PROBES).toContain("extensions.osc777-notify")
+    expect(ITERM2_DEBUG_LOG_PROBES).toHaveLength(5)
     const { plan, rawLog } = await runSimulatedLook({
       extraSecretScreenText: "SUPER_SECRET_SCREEN_BUFFER_TEXT",
     })

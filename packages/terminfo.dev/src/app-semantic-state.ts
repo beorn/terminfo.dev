@@ -997,7 +997,7 @@ export const declarations: readonly AppSemanticCapability[] = [
     // 619,656,670-672), 666 (:583,695-696,701-705), and 633 (:583,695-698) into state .invalid (:555 ignores remaining
     // bytes; :797 returns null with zero log.* calls) so Parser.zig:270-273 emits null and never reaches
     // stream.zig:2410's log.debug("unimplemented OSC callback: {}", .{cmd}) (unlike OSC 3008 .context_signal at :2408).
-    // OSC 440 also drops at osc.zig:581,651,670-672,797 but stays open here for Point 5 (host audio capture check).
+    // OSC 440 is NOT declared Untestable here: mac-osc440-audio.ts checks CoreAudio output devices and BEL controls live.
     ...(
       [
         ["extensions.osc176-app-id", "an application id (OSC 176)"],
@@ -1189,6 +1189,46 @@ export const declarations: readonly AppSemanticCapability[] = [
         "Warp v0.2026.12.09.08.19.stable_01, executable SHA-256 db9dd4b5349d8befcde377de0141c800b1b786b5fb0d18a59e5b05d083276941, Warp.dmg SHA-256 727a732973121f3d23c1c766b73418e5290ac00672eb95201cfbf087799d0c94",
     },
   })),
+  // #34529 Piece 45 point 9b (@cpo/term 7b5e5958, 2026-12-31): five macOS notification rows where the app
+  // cannot post a system notification until a person presses Allow at macOS's prompt.
+  // iTerm2 3.7.10 OSC 777 is measured instead via iTerm2's debug log (ITERM2_DEBUG_LOG_PROBES: VT100XtermParser.m:301-355
+  // has no 777 branch -> VT100_NOTSUPPORT). VS Code and Cursor OSC 9 stay open per Piece 38 C.
+  ...(
+    [
+      [
+        "iterm2",
+        "3.7.10",
+        ["extensions.notifications"] as const,
+        "iTerm2 3.7.10, executable SHA-256 cd9f91eb8c5322a37f2a5f72d19f4aeffa7ef263175a2d126ef1a27ffa29f883",
+      ],
+      [
+        "terminal-app",
+        "2.15",
+        ["extensions.notifications", "extensions.osc777-notify"] as const,
+        "Terminal.app 2.15 (470.2): exercised on macOS 26.6.2 build 25G83 (CDHash arm64 113489a0, x86_64 df446fa4, Terminal.sdef SHA-256 efc515ec); Terminal.sdef (efc515ecd1be) and MainMenu.nib compared unchanged on macOS 26.7.3 build 25G342 (executable SHA-256 dc8af3c42d67, CDHash arm64 7616c741d6e8 / x86_64 bfb1cab192a8) on 2026-12-31 by @cpo/term",
+      ],
+      [
+        "warp",
+        "v0.2026.12.09.08.19.stable_01",
+        ["extensions.notifications", "extensions.osc777-notify"] as const,
+        "Warp v0.2026.12.09.08.19.stable_01, executable SHA-256 db9dd4b5349d8befcde377de0141c800b1b786b5fb0d18a59e5b05d083276941, Warp.dmg SHA-256 727a732973121f3d23c1c766b73418e5290ac00672eb95201cfbf087799d0c94",
+      ],
+    ] as const
+  ).flatMap(([id, version, featureIds, build]) =>
+    featureIds.map((featureId) => ({
+      kind: "term" as const,
+      id,
+      version,
+      os: "macos",
+      featureId,
+      reason:
+        "Untestable (no setup): macOS asks the person before an app may show notifications. Our test never presses Allow, so it can't see whether this command would show one.",
+      reviewed: {
+        on: "2026-12-31",
+        build,
+      },
+    })),
+  ),
   // 34596 (REVISION 3): a no-setup reason, not a no-way one.
   ...["extensions.osc133-d", "extensions.semantic-prompts"].map((featureId) => ({
     kind: "term" as const,

@@ -436,6 +436,29 @@ export {
   gradeTerminalAppPromptMark,
 } from "./terminal-app-prompt-marks.ts"
 export {
+  MAC_OSC9_PROGRESS_APPS,
+  MAC_OSC9_PROGRESS_SURFACES,
+  gradeMacOsc9Progress,
+  type MacOsc9ProgressDriver,
+} from "./mac-osc9-progress.ts"
+export {
+  MAC_OSC440_AUDIO_APPS,
+  MAC_NO_SOUND_OUTPUT_REASON,
+  MAC_AUDIO_POLL_INTERVAL_MS,
+  MAC_AUDIO_POLL_DURATION_MS,
+  gradeMacOsc440Audio,
+  type MacAudioDevicesSnapshot,
+  type MacAudioPollSample,
+  type MacOsc440AudioDriver,
+} from "./mac-osc440-audio.ts"
+export {
+  MAC_OSC5522_WRITE_APPS,
+  gradeMacOsc5522Write,
+  kittyOsc5522WriteFrames,
+  parseOsc5522ReplyBeforeDa1,
+  type MacOsc5522WriteDriver,
+} from "./mac-osc5522-write.ts"
+export {
   OSC7577_2048_BYTE_64_ARGV_REPORT,
   OSC7577_CUT_SHORT_REPORT,
   OSC7577_MUX_SENTINEL_TOKEN,

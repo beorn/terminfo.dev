@@ -13,6 +13,9 @@ import {
 import { OSC720_SCROLL_UP, heldOsc720, heldViewportReader } from "./held-viewport-rows.ts"
 import { warpPromptMarkAppResult, type WarpMarkKind } from "./warp-prompt-marks.ts"
 import { TERMINAL_APP_PROMPT_MARK_FEATURES, terminalAppPromptMarkResult } from "./terminal-app-prompt-marks.ts"
+import { macOsc9ProgressResult } from "./mac-osc9-progress.ts"
+import { macOsc440AudioResult } from "./mac-osc440-audio.ts"
+import { macOsc5522WriteResult } from "./mac-osc5522-write.ts"
 import { createHash } from "node:crypto"
 import { frameDigests, OTHER_WINDOW_OPENED } from "./types.ts"
 import { withAppSemanticObservation } from "./app-semantic-state.ts"
@@ -3213,6 +3216,9 @@ async function wholeWindowOscAppCapture(
   kind: "progress" | "flash",
 ): Promise<ProbeCallbackResult> {
   const id = kind === "progress" ? "extensions.osc9-progress" : "extensions.osc555-flash"
+  if (kind === "progress" && ctx.macOsc9Progress) {
+    return macOsc9ProgressResult(ctx, () => wholeWindowOscAppCapture({ ...ctx, macOsc9Progress: undefined }, "progress"))
+  }
   const fallback: ProbeCallbackResult = {
     pass: false,
     tests: [
@@ -11955,6 +11961,12 @@ const extensionDefinitions: ProbeDefinition[] = [
       },
       async (ctx) => {
         const reply = await ctx.queryWithSentinelOutcome("\x1b[?5522$p", decrpmReplyPattern(5522))
+        // #34529 Piece 45 point 7 (@cpo/term 7b5e5958): on a hosted GitHub Mac for Terminal.app & iTerm2,
+        // try Kitty's OSC 5522 write directly against the app's own Copy control + CSI c + pbpaste
+        // (an answer "4" or DECRPM silence alone decides nothing).
+        if (ctx.macOsc5522Write && ctx.withClipboardFixture) {
+          return macOsc5522WriteResult(ctx, reply.raw, () => Promise.resolve(osc5522DetectionResult(reply)))
+        }
         // #32569 (@cto third-table ruling 2026-11-06): the same silent-sibling control as the library arm.
         if (sentinelSilenceResult(reply, "OSC5522 detection reply") !== null) {
           const controls = []
@@ -12452,6 +12464,14 @@ const extensionDefinitions: ProbeDefinition[] = [
     "extensions.osc440-audio",
     noSamePathControl("\x1b]440;bell.wav\x07"),
     async (ctx) => {
+      if (ctx.macOsc440Audio) {
+        return macOsc440AudioResult(ctx, async () => {
+          ctx.write("\x1b[1;1H\x1b[2K")
+          ctx.write("\x1b]440;bell.wav\x07")
+          const pos = await ctx.queryCursorPosition()
+          return unmeasuredCellResult(pos, "OSC 440 audio playback")
+        })
+      }
       ctx.write("\x1b[1;1H\x1b[2K")
       ctx.write("\x1b]440;bell.wav\x07")
       const pos = await ctx.queryCursorPosition()

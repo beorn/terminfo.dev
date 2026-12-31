@@ -32,6 +32,7 @@
 // back through the app's own TTY.
 
 import AppKit
+import CoreAudio
 import CoreGraphics
 import CoreText
 import CryptoKit
@@ -667,6 +668,291 @@ func inspectWindowState(_ pid: pid_t, _ target: Int) -> [String: Any] {
         "dockReadable": dock.readable,
         "dockMinimized": dock.titles,
     ]
+}
+
+/// Read-only Accessibility inspection of this app's Dock icon (`AXApplicationDockItem`) in `com.apple.dock`.
+/// NEVER presses or invokes any action on the Dock (#34529 Piece 45 point 6, same read-only discipline as Piece 14).
+func readDockAppIcon(_ pid: pid_t) -> [String: Any] {
+    guard let dockApp = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first else {
+        return ["readable": false, "found": false, "reason": "Dock process not running"]
+    }
+    let targetApp = NSRunningApplication(processIdentifier: pid)
+    let targetUrl = targetApp?.bundleURL?.standardizedFileURL.path
+    let targetName = targetApp?.localizedName
+    let dock = AXUIElementCreateApplication(dockApp.processIdentifier)
+    var childrenRaw: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(dock, kAXChildrenAttribute as CFString, &childrenRaw) == .success,
+          let lists = childrenRaw as? [AXUIElement] else {
+        return ["readable": false, "found": false, "reason": "Dock AXChildren unreadable"]
+    }
+    for list in lists {
+        var itemsRaw: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(list, kAXChildrenAttribute as CFString, &itemsRaw) == .success,
+              let items = itemsRaw as? [AXUIElement] else { continue }
+        for item in items {
+            let role = axString(item, kAXRoleAttribute) ?? ""
+            let subrole = axString(item, kAXSubroleAttribute) ?? ""
+            guard role == "AXDockItem" && subrole == "AXApplicationDockItem" else { continue }
+            var urlRaw: CFTypeRef?
+            let itemUrl = (AXUIElementCopyAttributeValue(item, kAXURLAttribute as CFString, &urlRaw) == .success
+                ? (urlRaw as? URL)?.standardizedFileURL.path : nil)
+            let itemTitle = axString(item, kAXTitleAttribute)
+            let matchedByUrl = targetUrl != nil && itemUrl == targetUrl
+            let matchedByName = targetUrl == nil && targetName != nil && itemTitle == targetName
+            guard matchedByUrl || matchedByName else { continue }
+            let statusLabel = axString(item, "AXStatusLabel")
+            var frameObj: Any = NSNull()
+            if let rect = elementFrame(item), rect.width > 0 && rect.height > 0 {
+                frameObj = [
+                    "x": Int(rect.origin.x.rounded()),
+                    "y": Int(rect.origin.y.rounded()),
+                    "width": Int(rect.size.width.rounded()),
+                    "height": Int(rect.size.height.rounded()),
+                ]
+            }
+            var progressValues: [String] = []
+            var subRaw: CFTypeRef?
+            if AXUIElementCopyAttributeValue(item, kAXChildrenAttribute as CFString, &subRaw) == .success,
+               let subChildren = subRaw as? [AXUIElement] {
+                for child in subChildren {
+                    if axString(child, kAXRoleAttribute) == kAXProgressIndicatorRole {
+                        var valRaw: CFTypeRef?
+                        if AXUIElementCopyAttributeValue(child, kAXValueAttribute as CFString, &valRaw) == .success,
+                           let val = valRaw {
+                            progressValues.append(String(describing: val))
+                        } else {
+                            progressValues.append("present")
+                        }
+                    }
+                }
+            }
+            return [
+                "readable": true,
+                "found": true,
+                "title": itemTitle ?? NSNull(),
+                "statusLabel": statusLabel ?? NSNull(),
+                "frame": frameObj,
+                "progressValues": progressValues,
+            ]
+        }
+    }
+    return ["readable": true, "found": false, "reason": "No matching AXApplicationDockItem found in Dock"]
+}
+
+/// Read-only CoreAudio HAL inspection of output devices and whether any audio output is running (#34529 Piece 45 point 5).
+/// Uses kAudioDevicePropertyDeviceIsRunningSomewhere and (macOS 14.2+) kAudioHardwarePropertyProcessObjectList /
+/// kAudioProcessPropertyBundleID / kAudioProcessPropertyIsRunningOutput: pure metadata reads, ZERO TCC permission,
+/// ZERO recording, ZERO devices created, ZERO volume changes.
+func coreAudioOutputSnapshot() -> [String: Any] {
+    var defaultOutputId = AudioDeviceID(kAudioObjectUnknown)
+    var defaultAddr = AudioObjectPropertyAddress(
+        mSelector: kAudioHardwarePropertyDefaultOutputDevice,
+        mScope: kAudioObjectPropertyScopeGlobal,
+        mElement: kAudioObjectPropertyElementMain
+    )
+    var defaultSize = UInt32(MemoryLayout<AudioDeviceID>.size)
+    _ = AudioObjectGetPropertyData(
+        AudioObjectID(kAudioObjectSystemObject),
+        &defaultAddr,
+        0,
+        nil,
+        &defaultSize,
+        &defaultOutputId
+    )
+
+    var devicesAddr = AudioObjectPropertyAddress(
+        mSelector: kAudioHardwarePropertyDevices,
+        mScope: kAudioObjectPropertyScopeGlobal,
+        mElement: kAudioObjectPropertyElementMain
+    )
+    var devicesSize: UInt32 = 0
+    var deviceIds: [AudioDeviceID] = []
+    if AudioObjectGetPropertyDataSize(AudioObjectID(kAudioObjectSystemObject), &devicesAddr, 0, nil, &devicesSize) == noErr,
+       devicesSize > 0 {
+        let count = Int(devicesSize) / MemoryLayout<AudioDeviceID>.size
+        deviceIds = Array(repeating: AudioDeviceID(kAudioObjectUnknown), count: count)
+        if AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &devicesAddr, 0, nil, &devicesSize, &deviceIds) != noErr {
+            deviceIds = []
+        }
+    }
+
+    var outputDevices: [[String: Any]] = []
+    var anyDeviceRunning = false
+    var defaultRunningSomewhere = false
+
+    for devId in deviceIds {
+        var streamAddr = AudioObjectPropertyAddress(
+            mSelector: kAudioDevicePropertyStreamConfiguration,
+            mScope: kAudioDevicePropertyScopeOutput,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        var streamSize: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(devId, &streamAddr, 0, nil, &streamSize) == noErr,
+              streamSize >= UInt32(MemoryLayout<AudioBufferList>.size) else { continue }
+        let rawBuf = UnsafeMutableRawPointer.allocate(byteCount: Int(streamSize), alignment: MemoryLayout<AudioBufferList>.alignment)
+        defer { rawBuf.deallocate() }
+        guard AudioObjectGetPropertyData(devId, &streamAddr, 0, nil, &streamSize, rawBuf) == noErr else { continue }
+        let abl = UnsafeMutableAudioBufferListPointer(rawBuf.assumingMemoryBound(to: AudioBufferList.self))
+        let outChannels = abl.reduce(0) { $0 + Int($1.mNumberChannels) }
+        guard outChannels > 0 else { continue }
+
+        var nameAddr = AudioObjectPropertyAddress(
+            mSelector: kAudioDevicePropertyDeviceNameCFString,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        var nameRef: Unmanaged<CFString>?
+        var nameSize = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+        var name = "(unnamed)"
+        if AudioObjectGetPropertyData(devId, &nameAddr, 0, nil, &nameSize, &nameRef) == noErr,
+           let str = nameRef?.takeRetainedValue() as String? {
+            name = str
+        }
+
+        var runAddr = AudioObjectPropertyAddress(
+            mSelector: kAudioDevicePropertyDeviceIsRunningSomewhere,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        var runningVal: UInt32 = 0
+        var runSize = UInt32(MemoryLayout<UInt32>.size)
+        let running = AudioObjectGetPropertyData(devId, &runAddr, 0, nil, &runSize, &runningVal) == noErr && runningVal != 0
+        let isDefault = devId == defaultOutputId
+        if running { anyDeviceRunning = true }
+        if isDefault && running { defaultRunningSomewhere = true }
+
+        outputDevices.append([
+            "id": Int(devId),
+            "name": name,
+            "channels": outChannels,
+            "isDefault": isDefault,
+            "runningSomewhere": running,
+        ])
+    }
+
+    var runningBundles: [String] = []
+    if #available(macOS 14.2, *) {
+        var procListAddr = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyProcessObjectList,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        var procSize: UInt32 = 0
+        if AudioObjectGetPropertyDataSize(AudioObjectID(kAudioObjectSystemObject), &procListAddr, 0, nil, &procSize) == noErr,
+           procSize > 0 {
+            let procCount = Int(procSize) / MemoryLayout<AudioObjectID>.size
+            var procIds = Array(repeating: AudioObjectID(kAudioObjectUnknown), count: procCount)
+            if AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &procListAddr, 0, nil, &procSize, &procIds) == noErr {
+                for procObj in procIds {
+                    var outAddr = AudioObjectPropertyAddress(
+                        mSelector: kAudioProcessPropertyIsRunningOutput,
+                        mScope: kAudioObjectPropertyScopeGlobal,
+                        mElement: kAudioObjectPropertyElementMain
+                    )
+                    var isOut: UInt32 = 0
+                    var outSize = UInt32(MemoryLayout<UInt32>.size)
+                    guard AudioObjectGetPropertyData(procObj, &outAddr, 0, nil, &outSize, &isOut) == noErr, isOut != 0 else { continue }
+                    var bundleAddr = AudioObjectPropertyAddress(
+                        mSelector: kAudioProcessPropertyBundleID,
+                        mScope: kAudioObjectPropertyScopeGlobal,
+                        mElement: kAudioObjectPropertyElementMain
+                    )
+                    var bundleRef: Unmanaged<CFString>?
+                    var bundleSize = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+                    let bundle = (AudioObjectGetPropertyData(procObj, &bundleAddr, 0, nil, &bundleSize, &bundleRef) == noErr
+                        ? (bundleRef?.takeRetainedValue() as String? ?? "")
+                        : "")
+                    runningBundles.append(bundle.isEmpty ? "(unknown)" : bundle)
+                }
+            }
+        }
+    }
+
+    return [
+        "outputDeviceCount": outputDevices.count,
+        "outputDevices": outputDevices,
+        "defaultOutputId": defaultOutputId == AudioDeviceID(kAudioObjectUnknown) ? NSNull() : Int(defaultOutputId),
+        "defaultRunningSomewhere": defaultRunningSomewhere,
+        "anyRunningSomewhere": anyDeviceRunning || !runningBundles.isEmpty,
+        "runningOutputBundles": runningBundles,
+    ]
+}
+
+func pollCoreAudioOutput(intervalMs: Int, durationMs: Int) -> [String: Any] {
+    let clampedInterval = max(5, min(intervalMs, 250))
+    let clampedDuration = max(clampedInterval, min(durationMs, 10_000))
+    let start = DispatchTime.now().uptimeNanoseconds
+    let end = start + UInt64(clampedDuration) * 1_000_000
+    var sampleCount = 0
+    var runningSampleCount = 0
+    var firstRunningOffsetMs: Int? = nil
+    var seenBundles = Set<String>()
+    var lastSnap: [String: Any] = [:]
+
+    while true {
+        let now = DispatchTime.now().uptimeNanoseconds
+        let snap = coreAudioOutputSnapshot()
+        lastSnap = snap
+        sampleCount += 1
+        let running = (snap["anyRunningSomewhere"] as? Bool) ?? false
+        if running {
+            runningSampleCount += 1
+            if firstRunningOffsetMs == nil {
+                firstRunningOffsetMs = Int((now - start) / 1_000_000)
+            }
+        }
+        if let bundles = snap["runningOutputBundles"] as? [String] {
+            for b in bundles { seenBundles.insert(b) }
+        }
+        if now >= end { break }
+        usleep(useconds_t(clampedInterval * 1000))
+    }
+
+    return [
+        "outputDeviceCount": lastSnap["outputDeviceCount"] ?? 0,
+        "outputDevices": lastSnap["outputDevices"] ?? [],
+        "sampleCount": sampleCount,
+        "anyRunningSomewhere": runningSampleCount > 0,
+        "runningSampleCount": runningSampleCount,
+        "runningOutputBundles": Array(seenBundles).sorted(),
+        "firstRunningOffsetMs": firstRunningOffsetMs ?? NSNull(),
+    ]
+}
+
+/// Wait until CoreAudio reports no output running (up to maxWaitMs) so a previous bell tail never bleeds into the next step.
+func waitCoreAudioSilent(intervalMs: Int, maxWaitMs: Int) -> [String: Any] {
+    let clampedInterval = max(5, min(intervalMs, 250))
+    let clampedMaxWait = max(clampedInterval, min(maxWaitMs, 15_000))
+    let start = DispatchTime.now().uptimeNanoseconds
+    let end = start + UInt64(clampedMaxWait) * 1_000_000
+    var sampleCount = 0
+    var lastBundles: [String] = []
+
+    while true {
+        let now = DispatchTime.now().uptimeNanoseconds
+        let snap = coreAudioOutputSnapshot()
+        sampleCount += 1
+        let running = (snap["anyRunningSomewhere"] as? Bool) ?? false
+        lastBundles = (snap["runningOutputBundles"] as? [String]) ?? []
+        let waitedMs = Int((now - start) / 1_000_000)
+        if !running {
+            return [
+                "silent": true,
+                "waitedMs": waitedMs,
+                "sampleCount": sampleCount,
+                "runningOutputBundles": [],
+            ]
+        }
+        if now >= end {
+            return [
+                "silent": false,
+                "waitedMs": waitedMs,
+                "sampleCount": sampleCount,
+                "runningOutputBundles": lastBundles.sorted(),
+            ]
+        }
+        usleep(useconds_t(clampedInterval * 1000))
+    }
 }
 
 /// Minimize our own window via kAXMinimizedAttribute (rentedMac only) and read Dock AXMinimizedWindowDockItem titles.
@@ -1396,6 +1682,28 @@ case "window-state":
     let pid = processId(arguments[2])
     let target = windowId(arguments[3], "window-state")
     out(serialize(inspectWindowState(pid, target)))
+case "dock-icon":
+    guard arguments.count == 3 else { fail("usage: darwin-input-helper dock-icon <pid>") }
+    requireTrust()
+    let pid = processId(arguments[2])
+    out(serialize(readDockAppIcon(pid)))
+case "audio-output-devices":
+    guard arguments.count == 2 else { fail("usage: darwin-input-helper audio-output-devices") }
+    out(serialize(coreAudioOutputSnapshot()))
+case "audio-output-poll":
+    guard arguments.count == 4,
+          let intervalMs = Int(arguments[2]),
+          let durationMs = Int(arguments[3]) else {
+        fail("usage: darwin-input-helper audio-output-poll <interval-ms> <duration-ms>")
+    }
+    out(serialize(pollCoreAudioOutput(intervalMs: intervalMs, durationMs: durationMs)))
+case "audio-output-wait-silent":
+    guard arguments.count == 4,
+          let intervalMs = Int(arguments[2]),
+          let maxWaitMs = Int(arguments[3]) else {
+        fail("usage: darwin-input-helper audio-output-wait-silent <interval-ms> <max-wait-ms>")
+    }
+    out(serialize(waitCoreAudioSilent(intervalMs: intervalMs, maxWaitMs: maxWaitMs)))
 case "minimize":
     guard arguments.count == 4 else { fail("usage: darwin-input-helper minimize <pid> <window-id>") }
     requireTrust()
