@@ -493,7 +493,17 @@ export const muxColorStackGrade = (operation: keyof typeof MUX_COLOR_STACK_ROWS)
     },
   })
 
-/** DECRQCRA through a multiplexer: no answer, although the multiplexer answered the end marker (@cpo/term f649c457). */
+/**
+ * DECRQCRA through Screen or tmux using Kitty's `--dump-bytes` raw byte file (#34529 Piece 50 step 4, @cpo/term).
+ * A No requires ALL of:
+ * (a) direct Kitty control run of the same version wrote this exact DECRQCRA command into its raw bytes file,
+ * (b) a passed-on command (the title) stands in the mux run's raw bytes file AFTER the place where DECRQCRA should be,
+ * (c) the cursor-position question (CSI 6 n) behind DECRQCRA was answered,
+ * (d) no checksum answer came (with DA1 sentinel answered cleanly),
+ * (e) two equal runs (enforced across runs at review/placement).
+ * Command present in raw bytes -> Open (and report to @cpo/term). File missing, empty, or cut off -> Open.
+ * Raw bytes themselves are NEVER copied into the record — only the file's byte length and SHA-256.
+ */
 export const MUX_CHECKSUM_ROW: MuxOuterRow = {
   branch: "decrqcra-mux-outer-command",
   label: "the checksum request (DECRQCRA)",
@@ -501,11 +511,97 @@ export const MUX_CHECKSUM_ROW: MuxOuterRow = {
 }
 /** A made-up request of the same form. The record names whether it got through; it decides nothing. */
 export const MUX_CHECKSUM_MADE_UP = "\u001b[1;1;1;1;1;5*k"
-export const muxChecksumGrade = muxOuterRowGrade(MUX_CHECKSUM_ROW, {
-  passedOn: "Open: the multiplexer passed the checksum request on, but no answer came back to the program in this run.",
-  dropped: "The multiplexer neither answers this request nor passes it on",
-  unsettled: () => undefined,
-})
+
+export function muxChecksumGrade(read: OuterCommandRead, callback?: ProbeCallbackResult): ProbeCallbackResult {
+  const row = MUX_CHECKSUM_ROW
+  const seen = callback?.response ? (JSON.parse(callback.response) as Record<string, unknown>) : undefined
+  const state = { outerCommands: read, ...(seen !== undefined && { seen }) }
+  const open = (status: "probe-todo" | "probe-invalid", reason: string): ProbeCallbackResult => ({
+    pass: false,
+    response: JSON.stringify(state),
+    criterionBranch: row.branch,
+    tests: [{ id: "outer-command-record", status, reason }],
+  })
+  if (read.status !== "measured") {
+    if (read.noReader) return open("probe-todo", MUX_OUTER_NO_READER)
+    if (read.noPrintedControl) return open("probe-todo", read.reason)
+    return open("probe-invalid", `${MUX_OUTER_NO_RECORD} ${read.reason}`)
+  }
+  if (read.targetSent) {
+    return open(
+      "probe-todo",
+      "Open: the checksum command (DECRQCRA) appears in Kitty's raw bytes file, so the multiplexer passed it on; report to @cpo/term.",
+    )
+  }
+  const mux = seen?.mux
+  if (mux !== "screen" && mux !== "tmux") {
+    return open("probe-todo", "Open: Kitty raw-bytes grading for editing.decrqcra applies only to Screen or tmux.")
+  }
+  if (seen?.checksumAnswered !== false || seen?.sentinelAnswered !== true) {
+    return open("probe-todo", "Open: checksum silence with a clean sentinel was not established before reading raw bytes.")
+  }
+  const fence = seen?.fence as { row?: unknown; col?: unknown } | null | undefined
+  if (!fence || typeof fence.row !== "number" || typeof fence.col !== "number") {
+    return open(
+      "probe-todo",
+      "Open: no cursor-position answer came back behind the checksum command, so the multiplexer may not have read it yet.",
+    )
+  }
+  if (read.findings?.rawBytes !== true) {
+    return open("probe-todo", "Open: editing.decrqcra requires Kitty's raw bytes file (--dump-bytes), not --dump-commands.")
+  }
+  if (read.findings?.directKittyControlVerified !== true) {
+    return open(
+      "probe-todo",
+      "Open: no verified direct Kitty raw-bytes control run proves this Kitty version writes DECRQCRA into its raw bytes file.",
+    )
+  }
+  if (read.findings?.titleAfterCommand !== true) {
+    return open(
+      "probe-todo",
+      "Open: Kitty's raw bytes file does not show the passed-on title command after the place where DECRQCRA should be.",
+    )
+  }
+  const detail = read.detail as
+    | {
+        bytesFile?: { length?: unknown; sha256?: unknown }
+        directControl?: { controlRunId?: unknown; version?: unknown; bytesFileLength?: unknown; bytesFileSha256?: unknown }
+      }
+    | undefined
+  const bytesFile = detail?.bytesFile
+  const directControl = detail?.directControl
+  if (
+    typeof bytesFile?.length !== "number" ||
+    !Number.isSafeInteger(bytesFile.length) ||
+    bytesFile.length <= 0 ||
+    typeof bytesFile.sha256 !== "string" ||
+    !/^[0-9a-f]{64}$/.test(bytesFile.sha256)
+  ) {
+    return open("probe-todo", "Open: Kitty's raw bytes file length or SHA-256 is missing from the record.")
+  }
+  if (
+    typeof directControl?.controlRunId !== "string" ||
+    directControl.controlRunId.length === 0 ||
+    directControl.version !== read.outer.version ||
+    typeof directControl.bytesFileLength !== "number" ||
+    directControl.bytesFileLength <= 0 ||
+    typeof directControl.bytesFileSha256 !== "string" ||
+    !/^[0-9a-f]{64}$/.test(directControl.bytesFileSha256)
+  ) {
+    return open("probe-todo", "Open: direct Kitty raw-bytes control metadata is incomplete or version-mismatched.")
+  }
+  const muxLabel = mux === "screen" ? "Screen" : "tmux"
+  const card = `${muxLabel} neither answers this command nor passes it on.`
+  return {
+    ...parserStateResult(
+      false,
+      "direct Kitty raw-bytes control contains DECRQCRA, cursor question behind DECRQCRA answered, passed-on title stands after DECRQCRA in raw bytes, and DECRQCRA is absent from raw bytes",
+      state,
+      card,
+    ),
+    criterionBranch: row.branch,
+  }
+}
 
 /**
  * Asking for the background color where the terminal around the multiplexer answers. That answer is right: the pane shows

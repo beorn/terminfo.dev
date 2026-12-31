@@ -1153,8 +1153,10 @@ const editingProbeDefinitions: ProbeDefinition[] = [
 ]
 
 /**
- * DECRQCRA in a multiplexer whose outer log is read (#34529): an answer is graded as everywhere else. Silence, with the
- * end marker answered, leaves the log to say whether the request was passed on.
+ * DECRQCRA in Screen or tmux with Kitty's raw bytes file (#34529 Piece 50 step 4):
+ * - If a framed checksum reply arrives with request id 1, run the edit + second request and grade Yes/checksum directly.
+ * - If no checksum reply arrives (with DA1 sentinel answered cleanly), send the made-up request, ask the cursor
+ *   position behind our command (CSI 6 n), write the printed + title controls, and let the outer raw-bytes reader decide.
  */
 function checksumThroughMux(definition: ProbeDefinition): ProbeDefinition {
   const term = definition.term
@@ -1162,18 +1164,47 @@ function checksumThroughMux(definition: ProbeDefinition): ProbeDefinition {
   return {
     ...definition,
     term: async (ctx) => {
-      if (ctx.outerCommandLog !== true) return term(ctx)
+      if (ctx.outerCommandLog !== true || (ctx.mux !== "screen" && ctx.mux !== "tmux")) return term(ctx)
       ctx.write(`\x1b[0m\x1b[2J\x1b[H${DECRQCRA_SEED}\x1b[1;1H`)
       const reply = await ctx.queryWithSentinelOutcome(MUX_CHECKSUM_ROW.write, /\x1bP1!~[0-9A-Fa-f]{4}\x1b\\/)
-      if (reply.match || !sentinelNegativeResult(reply.raw, reply.sentinel, "Complete checksum reply")) {
+      if (reply.match) {
+        const firstFrame = reply.match[0] ?? ""
+        const da1At = sentinelAnswer(reply.raw)?.start ?? -1
+        const unorderedLate = da1At !== -1 && reply.raw.indexOf(firstFrame) > da1At && !reply.sentinel
+        if (!unorderedLate) {
+          ctx.write(`${DECRQCRA_EDIT}\x1b[1;1H`)
+          const secondReply = await ctx.queryWithSentinelOutcome(MUX_CHECKSUM_ROW.write, /\x1bP1!~[0-9A-Fa-f]{4}\x1b\\/)
+          const secondFrame = secondReply.match?.[0] ?? ""
+          const da1At2 = sentinelAnswer(secondReply.raw)?.start ?? -1
+          const unorderedLate2 = da1At2 !== -1 && secondReply.raw.indexOf(secondFrame) > da1At2 && !secondReply.sentinel
+          if (secondReply.match && !unorderedLate2) {
+            const lateNote = reply.sentinel || secondReply.sentinel ? REPLY_AFTER_SENTINEL_NOTE : undefined
+            return checksumResult(firstFrame, secondFrame, lateNote)
+          }
+          return {
+            pass: false,
+            response: JSON.stringify({ first: firstFrame, second: secondReply.raw }),
+            note: "Request 1 got a checksum reply, but request 2 got no complete checksum reply.",
+            observation: { outcome: "inconclusive", assertionType: "query_reply", reason: "no-response" },
+          }
+        }
+      }
+      if (!sentinelNegativeResult(reply.raw, reply.sentinel, "Complete checksum reply")) {
         return notTestedResult(
-          "An answer to the checksum request in a multiplexer has no reading yet, or its end marker stayed unanswered",
-          { reply: reply.raw },
+          "No complete checksum answer came back and the end marker stayed unanswered",
+          { mux: ctx.mux, reply: reply.raw },
         )
       }
       ctx.write(MUX_CHECKSUM_MADE_UP)
+      const fence = await ctx.queryCursorPosition()
       writeMuxOuterControls(ctx)
-      return waitingForOuterLog(MUX_CHECKSUM_ROW, { reply: reply.raw })
+      return waitingForOuterLog(MUX_CHECKSUM_ROW, {
+        mux: ctx.mux,
+        reply: reply.raw,
+        sentinelAnswered: true,
+        checksumAnswered: false,
+        fence,
+      })
     },
     outerCommands: { branch: MUX_CHECKSUM_ROW.branch, grade: muxChecksumGrade },
   }

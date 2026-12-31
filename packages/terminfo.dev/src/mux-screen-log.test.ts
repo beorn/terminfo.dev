@@ -6,7 +6,7 @@
  * @consumer modes.focus-tracking, modes.xtpushcolors, modes.xtpopcolors, editing.decrqcra, extensions.osc11-bg-color
  * @testonly none
  */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createCallLog, snapshotCallLog, withCallLog } from "viprobe"
@@ -23,6 +23,10 @@ type Pane = {
   mux?: keyof typeof VERSIONS
   /** What Kitty logs for this row, before the printed text. */
   log?: string[]
+  /** Extra raw bytes written into Kitty's `--dump-bytes` file (for editing.decrqcra). */
+  rawBytes?: string
+  /** Whether the cursor-position question (CSI 6 n) behind DECRQCRA is answered (default true). */
+  cursorAnswered?: boolean
   /** The pane's own answer to a question, after its end marker; undefined is silence. */
   answer?: (question: string, writes: string) => string | undefined
   /** The picture of the pane, by everything written so far. */
@@ -32,7 +36,7 @@ type Pane = {
   startedWith?: string
 }
 
-async function measure(featureId: string, { mux = "screen", log: lines = [], ...pane }: Pane) {
+async function measure(featureId: string, { mux = "screen", log: lines = [], rawBytes = "", cursorAnswered = true, ...pane }: Pane) {
   const definition = ALL_PROBES.find((probe) => probe.id === featureId)!
   const writes: string[] = []
   let arrived = ""
@@ -51,6 +55,7 @@ async function measure(featureId: string, { mux = "screen", log: lines = [], ...
       rows: 20,
       randomUUID: () => "01234567-89ab-cdef-0123-456789abcdef",
       write: (bytes: string) => void writes.push(bytes),
+      queryCursorPosition: async () => (cursorAnswered ? { row: 1, col: 1 } : null),
       queryWithSentinel: async () => null,
       queryWithSentinelOutcome: async (question: string, pattern: RegExp) => {
         const answer = pane.answer?.(question, writes.join(""))
@@ -94,9 +99,27 @@ async function measure(featureId: string, { mux = "screen", log: lines = [], ...
   const directory = mkdtempSync(join(tmpdir(), "mux-screen-log-"))
   try {
     const daemon = join(directory, "daemon.log")
+    const bytesFile = join(directory, "kitty-bytes.bin")
+    const controlFile = join(directory, "outer-kitty-bytes-control.json")
     mkdirSync(join(directory, "artifacts"))
     writeFileSync(daemon, "")
+    writeFileSync(bytesFile, "", { mode: 0o600 })
+    chmodSync(bytesFile, 0o600)
+    writeFileSync(
+      controlFile,
+      JSON.stringify({
+        terminalId: "kitty",
+        controlRunId: "f".repeat(32),
+        version: "0.51.1",
+        executableSha256: "a".repeat(64),
+        bytesFileLength: 64,
+        bytesFileSha256: "b".repeat(64),
+        commandPresent: true,
+      }),
+    )
     vi.stubEnv("TERMINFO_CAPTURE_DIRECTORY", join(directory, "artifacts"))
+    vi.stubEnv("TERMINFO_KITTY_DUMP_BYTES", bytesFile)
+    vi.stubEnv("TERMINFO_OUTER_KITTY_BYTES_CONTROL_RECORD", controlFile)
     vi.stubEnv("TERMINFO_RUN_ID", RUN)
     vi.stubEnv("TERMINFO_MUX_KIND", mux)
     vi.stubEnv("TERMINFO_TARGET_ID", "kitty")
@@ -114,6 +137,8 @@ async function measure(featureId: string, { mux = "screen", log: lines = [], ...
     const name = /tdv-title-[0-9a-f]{24}/.exec(writes.join(""))![0]
     const all = [...lines, "draw " + name, `set_title ${name}`]
     writeFileSync(daemon, all.map((line) => line + "\n").join(""))
+    writeFileSync(bytesFile, `ABCDE${rawBytes}${name}\x1b]2;${name}\x07`, { mode: 0o600 })
+    chmodSync(bytesFile, 0o600)
     const outer = await read.read(JSON.stringify(snapshotCallLog(log)))
     return said(definition.outerCommands!.grade(outer as never, result as never))
   } finally {
@@ -179,17 +204,18 @@ test("the color stack needs the picture where a background color gets through", 
   await Promise.all([check("modes.xtpushcolors", cases("push")), check("modes.xtpopcolors", cases("pop"))])
 })
 
-test("silence on a checksum request is a No when the terminal around never saw it", LONG, async () => {
+test("silence on a checksum request is a No when Kitty raw bytes never saw it", LONG, async () => {
   const [silent, madeUp] = await check("editing.decrqcra", [
-    [{}, /^unsupported: The multiplexer neither answers this request nor passes it on/],
-    [{ log: [kittyError("k")] }, /^unsupported: /],
-    [{ log: [kittyError("y")] }, /^probe-todo: Open: the multiplexer passed the checksum request on/],
-    [{ answer: () => "\x1bP1!~FE00\x1b\\" }, DECIDES_NOTHING],
-    [{ mux: "tmux" }, /^unsupported: /],
+    [{}, /^unsupported: Screen neither answers this command nor passes it on\.$/],
+    [{ rawBytes: "\x1b[1;1;1;1;1;5*k" }, /^unsupported: Screen neither answers this command nor passes it on\.$/],
+    [{ rawBytes: "\x1b[1;1;1;1;1;5*y" }, /^probe-todo: Open: the checksum command \(DECRQCRA\) appears in Kitty's raw bytes file/],
+    [{ cursorAnswered: false }, /^probe-todo: Open: no cursor-position answer came back behind the checksum command/],
+    [{ answer: (_q, w) => (w.includes("\x1b[1;5HF") ? "\x1bP1!~FE01\x1b\\" : "\x1bP1!~FE00\x1b\\") }, /^supported: /],
+    [{ mux: "tmux" }, /^unsupported: tmux neither answers this command nor passes it on\.$/],
   ])
   // How the multiplexer treats a made-up request is on record and decides nothing.
-  expect(JSON.parse(silent!).outerCommands.findings).toEqual({ madeUp: false })
-  expect(JSON.parse(madeUp!).outerCommands.findings).toEqual({ madeUp: true })
+  expect(JSON.parse(silent!).outerCommands.findings).toMatchObject({ rawBytes: true, madeUp: false })
+  expect(JSON.parse(madeUp!).outerCommands.findings).toMatchObject({ rawBytes: true, madeUp: true })
 })
 
 test("the background color is a Yes only with this run's own color and the question in the log", LONG, async () => {
