@@ -40,6 +40,7 @@ import {
   recordCollectorSelection,
   recordCollectorAttempt,
   EDITOR_LOG_TRACED_PROBES,
+  CMUX_NOTIFICATION_PROBES,
   TRACED_COMMANDS,
   collectorIds,
   resolveProbeIds,
@@ -1268,8 +1269,17 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
         frameRecord?.(result.result)
         return result
       }
-      const captureRawFrame = async (featureId: string, label: string, deadline: number, noOtherWindow?: true) =>
-        (await captureRawRecorded(featureId, label, deadline, "control", noOtherWindow)).decoded
+      const captureRawFrame = async (featureId: string, label: string, deadline: number, noOtherWindow?: true) => {
+        const raw = await captureRawRecorded(featureId, label, deadline, "control", noOtherWindow)
+        return {
+          ...raw.decoded,
+          retained: {
+            ref: raw.result.frame.ref,
+            ...(raw.result.frame.sourceRef !== undefined && { sourceRef: raw.result.frame.sourceRef }),
+            capturedAt: raw.result.frame.capturedAt,
+          },
+        }
+      }
       captureChromeFrame = async (featureId, phase) => {
         if (calibrationError) throw calibrationError
         if (!textOrigin) {
@@ -2807,6 +2817,35 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                 readParserTrace = async (commands) => editorParserTraceReading(look, commands)
                 checkpoint()
               }
+              let readCmuxNotifications: TermProbeSource["readCmuxNotifications"]
+              if (
+                terminal.os === "macos" &&
+                ownedTerminal?.hostedAppId === "cmux" &&
+                ownedTerminal.cmuxNotifications &&
+                selectedIds.some((id) => CMUX_NOTIFICATION_PROBES.includes(id))
+              ) {
+                const cmuxInfo = ownedTerminal.cmuxNotifications
+                const { lookAtCmuxNotifications } = await import("./cmux-notifications.ts")
+                const look = await cmuxInfo
+                  .verifyOwner()
+                  .then(() =>
+                    lookAtCmuxNotifications({
+                      executable: cmuxInfo.executable,
+                      surface: cmuxInfo.surface,
+                      appPid: cmuxInfo.appPid,
+                      configAtLaunch: cmuxInfo.configAtLaunch,
+                      observeConfig: cmuxInfo.observeConfig,
+                      sendAndConfirm: async (sequence) => {
+                        const reply = await queryWithSentinelOutcome(`${sequence}\x1b[6n`, /\x1b\[\d+;\d+R/, 2000)
+                        return Boolean(reply.match)
+                      },
+                    }),
+                  )
+                  .catch((error: unknown) => ({ unavailable: String(error) }))
+                draft.rawReplies["collector.cmuxNotifications"] = JSON.stringify(look)
+                readCmuxNotifications = async () => look
+                checkpoint()
+              }
               const sessionBus = terminal.os === "linux" ? readSessionBus() : undefined
               const fontVersion =
                 declarationVersion ?? declaredAppVersion(measuredTerminal.version, process.env.TERMINFO_TARGET_VERSION)
@@ -3000,6 +3039,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                 ...(darwinColorScheme && { darwinColorScheme }),
                 ...(ownedTerminal && { ownedTerminal }),
                 ...(readParserTrace && { readParserTrace }),
+                ...(readCmuxNotifications && { readCmuxNotifications }),
                 ...(ownedTerminal?.observeWrite && { onWrite: ownedTerminal.observeWrite.bind(ownedTerminal) }),
                 ...(geometryCorroboration && { geometryCorroboration }),
                 ...(prepareCapture && { prepareCapture }),

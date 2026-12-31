@@ -15,9 +15,11 @@ import {
   type PixelCellCrop,
   type CalibrationSentinel,
   type CaptureCells,
+  type CaptureRectangle,
   type CaptureRequest,
   type CapturePixelGeometry,
   type DeclaredViewportHold,
+  type DiagnosticObservationFrame,
 } from "@terminfo/probe-defs"
 import { locateChangedColour, type CapturedFrame, type NamedTextOrigin, type OriginResolver } from "./capture-core.ts"
 import type { CalibratedPaintClass, CalibratedPaintClasses } from "./capture-calibration.ts"
@@ -163,16 +165,55 @@ export class SentinelFrameMoved extends Error {
    * observed — never zero rows (33982, @cto).
    */
   readonly rowShift: { rows: number; px: number } | undefined
+  /** Bounding box of the non-sentinel changed pixels between pre-paint and the refused picture (#34529 Piece 39). */
+  readonly changedBox: CaptureRectangle | undefined
+  /** The pre-paint and refused pictures kept solely as diagnostic frames of the refused row (#34529 Piece 39). */
+  readonly diagnosticFrames: readonly DiagnosticObservationFrame[] | undefined
 
   constructor(
     message: string,
-    evidence: { changedOutside: number; changedOutsideGrid?: number; rowShift?: { rows: number; px: number } },
+    evidence: {
+      changedOutside: number
+      changedOutsideGrid?: number
+      rowShift?: { rows: number; px: number }
+      changedBox?: CaptureRectangle
+      diagnosticFrames?: readonly DiagnosticObservationFrame[]
+    },
   ) {
     super(message)
     this.changedOutside = evidence.changedOutside
     this.changedOutsideGrid = evidence.changedOutsideGrid
     this.rowShift = evidence.rowShift
+    this.changedBox = evidence.changedBox
+    this.diagnosticFrames = evidence.diagnosticFrames
   }
+}
+
+function refusalDiagnosticFrames(
+  label: string,
+  before: CapturedFrame,
+  after: CapturedFrame,
+): DiagnosticObservationFrame[] {
+  const frames: DiagnosticObservationFrame[] = []
+  if (before.retained) {
+    frames.push({
+      role: "diagnostic",
+      ref: before.retained.ref,
+      capturedAt: before.retained.capturedAt,
+      label: `${label}: refused pre-paint`,
+      ...(before.retained.sourceRef !== undefined && { sourceRef: before.retained.sourceRef }),
+    })
+  }
+  if (after.retained) {
+    frames.push({
+      role: "diagnostic",
+      ref: after.retained.ref,
+      capturedAt: after.retained.capturedAt,
+      label: `${label}: refused picture`,
+      ...(after.retained.sourceRef !== undefined && { sourceRef: after.retained.sourceRef }),
+    })
+  }
+  return frames
 }
 
 /**
@@ -415,10 +456,24 @@ export async function readThroughSentinel<T>(input: {
     })
     if (covered.length === 0) return
     const { rgb } = input.sentinel
-    const changedOutside = locateChangedColour(before, frame, rgb, paintClasses?.sentinel.members).ignoredPixels
+    const { ignoredPixels: changedOutside, ignoredBounds: changedBox } = locateChangedColour(
+      before,
+      frame,
+      rgb,
+      paintClasses?.sentinel.members,
+    )
+    const boxClause =
+      changedBox === undefined
+        ? ""
+        : ` in a ${changedBox.width}x${changedBox.height} box at ${changedBox.x},${changedBox.y}`
+    const diagnosticFrames = refusalDiagnosticFrames(input.label, before, frame)
     throw new SentinelFrameMoved(
-      `${input.label}: ${covered.map((cell) => `cell ${cell.row},${cell.col}`).join(" and ")} looked empty, but text appeared beside it after the sentinel was painted: the picture the cells were chosen from came late, so the sentinel may have wiped text (45872; ${changedOutside} other changed px)`,
-      { changedOutside },
+      `${input.label}: ${covered.map((cell) => `cell ${cell.row},${cell.col}`).join(" and ")} looked empty, but text appeared beside it after the sentinel was painted: the picture the cells were chosen from came late, so the sentinel may have wiped text (45872; ${changedOutside} other changed px${boxClause})`,
+      {
+        changedOutside,
+        ...(changedBox !== undefined && { changedBox }),
+        ...(diagnosticFrames.length > 0 && { diagnosticFrames }),
+      },
     )
   }
   // One projected copy per pre-paint capture, reused by selection (`choose`) and landing-pose (`pairClearBeforePaint`).
@@ -847,21 +902,25 @@ function acceptOrRefuseMovedSentinelOrigin(input: {
           basisDetail: `the text area moved ${rowShift.rows} whole rows (${rowShift.px} px) since ${where} were chosen, and those cells were clear where they sat in the frame this read painted over (33982)`,
         }
       }
+      const diagnosticFrames = refusalDiagnosticFrames(label, before, frame)
       throw new SentinelFrameMoved(
         `${label}: the frame moved after ${where} were chosen at ${reading.x},${reading.y} — the pair landed ${dx},${dy} px from it — so this read cannot show those cells were blank in the frame it painted, and it will not re-anchor from a pair that may have covered ink`,
         {
           changedOutside: insideGrid,
           changedOutsideGrid: outsideGrid,
           rowShift,
+          ...(diagnosticFrames.length > 0 && { diagnosticFrames }),
         },
       )
     }
   }
+  const diagnosticFrames = refusalDiagnosticFrames(label, before, frame)
   throw new SentinelFrameMoved(
     `${label}: the frame moved after ${where} were chosen at ${reading.x},${reading.y} — the pair landed ${dx},${dy} px from it — so this read cannot show those cells were blank in the frame it painted, and it will not re-anchor from a pair that may have covered ink`,
     {
       changedOutside: ignoredPixels,
       ...(rowShift !== undefined ? { rowShift } : {}),
+      ...(diagnosticFrames.length > 0 && { diagnosticFrames }),
     },
   )
 }

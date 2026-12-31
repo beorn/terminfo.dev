@@ -48,6 +48,10 @@ export type {
   TerminalScrollbackReset,
   TermFeaturesReading,
   ProgramResumeTokenReading,
+  CmuxNotificationMatch,
+  CmuxNotificationReading,
+  CmuxNotificationStepReading,
+  CmuxUnexpectedWindow,
   ParserTraceReading,
   TracedCommand,
   AppSemanticReading,
@@ -108,6 +112,7 @@ export type {
   Observation,
   ConsoleBufferOwner,
   ObservationFrame,
+  DiagnosticObservationFrame,
   TextCellsObservationFrame,
   TextQualification,
   TextQualificationOwnership,
@@ -382,6 +387,12 @@ export {
 
 export { OSC22_CURRENT_QUERY, OSC22_SHAPE_REPLY } from "./extensions.ts"
 export { settledTitle } from "./title-settle.ts"
+export {
+  CMUX_NOTIFICATION_MIN_WAIT_MS,
+  CMUX_NOTIFICATION_ORDER,
+  CMUX_NOTIFICATION_PROBES,
+  gradeCmuxNotification,
+} from "./cmux-notifications.ts"
 export {
   BACKGROUND_NOT_CALIBRATED,
   EDITOR_LOG_NOT_HANDLED,

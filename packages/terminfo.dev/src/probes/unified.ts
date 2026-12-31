@@ -10,6 +10,7 @@ import { renameSync, writeFileSync } from "node:fs"
 import {
   ALL_PROBES as PROBE_DEFS,
   ONE_WINDOW_TITLE,
+  CMUX_NOTIFICATION_PROBES,
   HOSTED_PAGE_ROUTES,
   resolveProbeIds,
   recordExecutedProbe,
@@ -40,6 +41,7 @@ import {
   type PasteRoute,
   type Observation,
   type ObservationFrame,
+  type DiagnosticObservationFrame,
   type ProbeAssertion,
   type ProbeDefinition,
   type ProbeCallbackResult,
@@ -858,6 +860,8 @@ async function runProbeBatchInRun(
     ownedTerminal?: OwnedTerminal
     /** The classic console's own trace, read before the batch (#34529). */
     readParserTrace?: TermProbeSource["readParserTrace"]
+    /** cmux's `notification.list` reading over the `cmuxOnly` control socket (#34529 Piece 38). */
+    readCmuxNotifications?: TermProbeSource["readCmuxNotifications"]
     /**
      * 34753: the response that asked for this run is gone. Checked between rows and never allowed to
      * become a row's own collector-error, so a cancelled collection stops instead of finishing a batch
@@ -1333,6 +1337,7 @@ async function runProbeBatchInRun(
     const clipboardEvents: ClipboardTraceEvent[] = []
     const titleReads: Array<{ title: string } | { error: string }> = []
     const captures: Array<{ frame: ObservationFrame; trace: Record<string, unknown> }> = []
+    const diagnosticFrames: DiagnosticObservationFrame[] = []
     let captureAttempted = false
     // 34606: an owned App reader may write only through its private writer (WezTerm OSC 7), leaving no write
     // event; its reading is still this row's recorded evidence, so the assertion must cite the row's trace.
@@ -1505,6 +1510,13 @@ async function runProbeBatchInRun(
         probeSource.readParserTrace = (commands) => {
           appSemanticRead = true
           return parserTrace(commands)
+        }
+      }
+      const cmuxNotifications = options.readCmuxNotifications
+      if (cmuxNotifications && CMUX_NOTIFICATION_PROBES.includes(probe.id)) {
+        probeSource.readCmuxNotifications = () => {
+          appSemanticRead = true
+          return cmuxNotifications()
         }
       }
       const read = options.ownedTerminal?.getScrollback
@@ -3045,6 +3057,15 @@ async function runProbeBatchInRun(
             ...(queries.length || captureAttempted || clipboardEvents.length ? { rawReplyRef: probe.id } : {}),
           })
         } else {
+          if (error instanceof SentinelFrameMoved && error.diagnosticFrames) {
+            for (const diag of error.diagnosticFrames) {
+              if (diag.role !== "diagnostic" || !/^sha256:[a-f0-9]{64}$/.test(diag.ref)) {
+                throw new Error(`Refusal diagnostic frame for ${probe.id} is invalid`)
+              }
+              diagnosticFrames.push(diag)
+              if (!batch.screenshotRefs.includes(diag.ref)) batch.screenshotRefs.push(diag.ref)
+            }
+          }
           batch.ungradedDiagnostics[probe.id] = {
             kind: "collector-error",
             name,
@@ -3057,6 +3078,10 @@ async function runProbeBatchInRun(
                     changedOutside: error.changedOutside,
                     ...(error.changedOutsideGrid !== undefined ? { changedOutsideGrid: error.changedOutsideGrid } : {}),
                     ...(error.rowShift !== undefined ? { rowShift: error.rowShift } : {}),
+                    ...(error.changedBox !== undefined ? { changedBox: error.changedBox } : {}),
+                    ...(error.diagnosticFrames !== undefined && error.diagnosticFrames.length > 0
+                      ? { diagnosticFrames: error.diagnosticFrames }
+                      : {}),
                   },
                 }
               : {}),
@@ -3112,6 +3137,7 @@ async function runProbeBatchInRun(
         ...(clipboardEvents.length ? { clipboard: clipboardEvents } : {}),
         ...(titleReads.length ? { titleReads } : {}),
         ...(captureAttempted ? { captures } : {}),
+        ...(diagnosticFrames.length > 0 ? { diagnosticFrames } : {}),
         ...(activeWallBudget.source !== "declared" ? { wallBudget: activeWallBudget } : {}),
         ...(widthChangeRecord ? { widthChange: widthChangeRecord } : {}),
         ...(callbackEvidence !== undefined ? { evidence: callbackEvidence } : {}),

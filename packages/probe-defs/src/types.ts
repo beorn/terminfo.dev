@@ -1314,6 +1314,14 @@ export interface ProbeAssertion {
   decidingCalls?: DecidingCalls
 }
 
+export interface DiagnosticObservationFrame {
+  readonly role: "diagnostic"
+  readonly ref: string
+  readonly capturedAt: number
+  readonly label: string
+  readonly sourceRef?: string
+}
+
 export type UngradedDiagnostic =
   /**
    * HISTORICAL ONLY. Raised by the collector before the one-probe-result-path refactor (27832) and
@@ -1335,6 +1343,8 @@ export type UngradedDiagnostic =
         changedOutside: number
         changedOutsideGrid?: number
         rowShift?: { rows: number; px: number }
+        changedBox?: CaptureRectangle
+        diagnosticFrames?: readonly DiagnosticObservationFrame[]
       }
     }
 
@@ -2119,6 +2129,75 @@ export type TerminalScrollbackReset = Readonly<{
   capacity: number
 }>
 
+/** One matched entry from cmux's `notification.list` control socket (#34529 Piece 38). */
+export interface CmuxNotificationMatch {
+  readonly id: string
+  readonly title: string
+  readonly subtitle: string
+  readonly body: string
+  readonly surfaceId: string | null
+  readonly isRead: boolean
+}
+
+/** One step of the ordered cmux notification sequence (`7999 -> 99 -> 777 -> 9`). */
+export interface CmuxNotificationStepReading {
+  readonly selector: "7999" | "99" | "777" | "9"
+  readonly sequence: string
+  readonly nonce: string
+  readonly titleNonce?: string
+  readonly positionAnswered: boolean
+  readonly beforeCount: number
+  readonly afterCount: number
+  readonly matchedEntry: CmuxNotificationMatch | null
+  readonly arrivalMs: number | null
+  readonly waitedMs: number
+  readonly totalWaitedMs: number
+  /** New notification entries appearing during this step that carried none of this run's nonces. */
+  readonly otherNewEntries: {
+    readonly count: number
+    readonly titles: readonly string[]
+  }
+}
+
+export interface CmuxUnexpectedWindow {
+  readonly owner: string
+  readonly ownerPid?: number | null
+  readonly windowNumber: number
+  readonly width: number
+  readonly height: number
+}
+
+/** The cmux `notification.list` reading taken through the `cmuxOnly` control socket, window focused. */
+export type CmuxNotificationReading =
+  | {
+      readonly unavailable: string
+      readonly macOsPromptDetected?: boolean
+      readonly focused?: boolean
+      readonly unexpectedWindow?: CmuxUnexpectedWindow
+    }
+  | {
+      readonly channel: "terminal-only"
+      readonly surface: string
+      readonly configGuard: "unchanged" | "changed"
+      readonly focused: boolean
+      readonly macOsPromptDetected: boolean
+      readonly promptOwner?: string
+      readonly unexpectedWindow?: CmuxUnexpectedWindow
+      readonly order: readonly ("7999" | "99" | "777" | "9")[]
+      readonly minWaitMs: number
+      readonly longestArrivalMs: number
+      readonly requiredWaitMs: number
+      readonly baselineCount: number
+      readonly steps: {
+        readonly "7999": CmuxNotificationStepReading
+        readonly "99": CmuxNotificationStepReading
+        readonly "777": CmuxNotificationStepReading
+        readonly "9": CmuxNotificationStepReading
+      }
+      readonly dismissedIds: readonly string[]
+      readonly cleanupErrors: readonly string[]
+    }
+
 export interface TermProbeSource {
   readonly kind: ProbeSourceKind
   /**
@@ -2178,6 +2257,8 @@ export interface TermProbeSource {
   oneWindowTitle?: string
   /** The console parser's trace of this run, taken before the tests, for these commands. */
   readParserTrace?: (commands: readonly string[]) => Promise<ParserTraceReading>
+  /** cmux's `notification.list` reading over the `cmuxOnly` control socket (#34529 Piece 38). */
+  readCmuxNotifications?: () => Promise<CmuxNotificationReading>
   /** One allowlisted export, qualified by the fresh launch and this child's run/PID/TTY. */
   readTermFeatures?: () => Promise<TermFeaturesReading>
   /** OSC7577_TOKEN from the same child read as TERM_FEATURES; never carries the token itself. */

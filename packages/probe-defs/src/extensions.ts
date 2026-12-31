@@ -15,6 +15,7 @@ import { warpPromptMarkAppResult, type WarpMarkKind } from "./warp-prompt-marks.
 import { createHash } from "node:crypto"
 import { frameDigests, OTHER_WINDOW_OPENED } from "./types.ts"
 import { withAppSemanticObservation } from "./app-semantic-state.ts"
+import { gradeCmuxNotification } from "./cmux-notifications.ts"
 import { withConsoleFacts } from "./console-facts.ts"
 import { settledTitle, TITLE_SETTLE_REREADS } from "./title-settle.ts"
 import { programResumeProbes } from "./program-resume.ts"
@@ -6860,6 +6861,9 @@ export const NOTIFICATION_UNREAD =
  * wait starts at its answer, and one more control notification must arrive after the wait (#34529).
  */
 async function liveNotificationProbe(ctx: TermProbeSource, selector: "9" | "99" | "777"): Promise<ProbeCallbackResult> {
+  if (!ctx.withNotificationObserver && ctx.readCmuxNotifications) {
+    return gradeCmuxNotification(await ctx.readCmuxNotifications(), selector)
+  }
   if (!ctx.withNotificationObserver) {
     const note = `No owned desktop notification observer for OSC ${selector}`
     return {
@@ -12122,6 +12126,7 @@ const extensionDefinitions: ProbeDefinition[] = [
         const reply = await ctx.queryWithSentinelOutcome(`\x1b]99;i=${id}:p=?;\x1b\\`, osc99Reply(id))
         if (reply.match) return passedOnReply(ctx, reply) ?? notificationQueryResult(reply, id)
         if (ctx.withNotificationObserver) return liveNotificationProbe(ctx, "99")
+        if (ctx.readCmuxNotifications) return gradeCmuxNotification(await ctx.readCmuxNotifications(), "99")
         // cmux keeps its notifications in its own list, which this row cannot read yet (README: OSC 9/99/777).
         if (ctx.backendName === "cmux") {
           return notTestedResult(
