@@ -1,0 +1,25 @@
+darwin input installed (keys only: the capture's window 33, a key-window proof p
+er post, clicks only after their own proof): pid 6042, window 33, tty unrecorded
+, self-test echoed "z"; helper reads accessibility=true post=true listen=true; o
+bserver target=observed key="z"; receiver tap=observed received=true; receiver c
+ontrol does not qualify target silence                                          
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
+                                                                                
