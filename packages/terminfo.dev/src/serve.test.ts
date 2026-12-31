@@ -6082,7 +6082,7 @@ describe("private finite daemon startup", () => {
             let serial = 0
             let clock = 5000
             const clickedButtons = []
-            // Each wheel turn plus its pictures took Warp about 2.6 s, up and down again (run 53047560961).
+            // One wheel step took 2.2 s on Warp (run 53047560961).
             const realNow = Date.now
             let wheelTime = 0
             Date.now = () => realNow() + wheelTime
@@ -6241,7 +6241,7 @@ describe("private finite daemon startup", () => {
                 mechanism: "CGEvent",
                 injectKey: async (k) => { pressedKeys.push(k) },
                 injectClick: async (button) => {
-                  if (button !== clickedButtons.at(-1)) wheelTime += 2_600
+                  wheelTime += 2_200
                   clickedButtons.push(button)
                   if (button === 4) {
                     const maxShift = shellBlockAfterEd3 ? shellLines.length : history.length

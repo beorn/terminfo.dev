@@ -1798,7 +1798,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                     },
                   }),
                   mark: currentTTYTraceMark,
-                  // One wheel turn takes Warp about 2.2 s each way (run 53047560961), so a look needs about 7 s.
+                  // One wheel step takes 2.2 s on Warp, and the way back to the bottom is three (run 53047560961).
                   timeoutMs: heldRoute === WARP_WHEEL_VIEWPORT_ROUTE ? 15_000 : DEFAULT_TIMEOUT_MS,
                 })
             }
