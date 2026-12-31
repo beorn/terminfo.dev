@@ -801,6 +801,11 @@ const REVERSE_WRAP_READS: readonly string[] = [
 
 export const OBSERVED_SHAPES: Readonly<Record<string, (observed: string) => boolean>> = {
   "extensions.kitty-keyboard": kittyKeyDeliveryShape,
+  // What was drawn in place of the shift, compared pixel by pixel (#34529).
+  "editing.sl": (observed) =>
+    /^sha256:[0-9a-f]{64}, equal to the alternative paint "characters were inserted instead of moving the text to the left"$/.test(
+      observed,
+    ),
   "extensions.osc7577-token": (observed) => /^present, \d+ characters, equal to planted outer sentinel$/.test(observed),
   "extensions.kitty-keyboard.disambiguate": kittyKeyDeliveryShape,
   "extensions.kitty-keyboard.report-all-keys": kittyKeyDeliveryShape,

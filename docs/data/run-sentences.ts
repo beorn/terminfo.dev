@@ -1030,13 +1030,13 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     on: "no",
     step: /^ESC \]133;/,
   },
-  {
+  ...(["lib", "mux"] as const).map((kind) => ({
     test: "modes.alt-scroll-1007",
-    kind: "lib",
+    kind,
     check: /./,
-    on: "no",
+    on: "no" as const,
     step: /^ESC \[ \?1007 h/,
-  },
+  })),
   // Apps read by pictures: the comparison that decides is made after leaving, with the first screen's text back.
   {
     test: "modes.alt-screen.enter",
@@ -1158,6 +1158,31 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     on: "no" as const,
     no,
   })),
+  // Zellij answers for one capability of the three we ask for (#34529).
+  {
+    test: "device.xtgettcap",
+    kind: "mux",
+    check: /status 1 for Ms\b/,
+    expected: "The multiplexer answers with the value for Ms (clipboard)",
+    yes: "The multiplexer answers with the value for Ms (clipboard)",
+    step: /4d73/i,
+  },
+  {
+    test: "editing.sl",
+    kind: "mux",
+    when: /characters were inserted instead/,
+    on: "no",
+    no: "The multiplexer inserts characters instead of moving the text to the left",
+  },
+  {
+    test: "modes.auto-wrap",
+    kind: "mux",
+    check: /wraps only with DECAWM set/,
+    on: "ok",
+    yes: "The extra character starts the next row while auto-wrap is on",
+    step: /^ESC \[ \?7 h/,
+    stepAfter: /^W/,
+  },
   {
     test: "modes.auto-wrap",
     kind: "term",

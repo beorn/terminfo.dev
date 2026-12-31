@@ -1508,7 +1508,8 @@
   },
   "device.xtgettcap": {
     "app": [
-      "The terminal answers with the capability’s value"
+      "The terminal answers with the capability’s value",
+      "The multiplexer answers with the value for Ms (clipboard)"
     ],
     "lib": [
       "The library answers with the capability’s value"
