@@ -24,7 +24,6 @@ import { execFileSync } from "node:child_process"
 import { fileURLToPath } from "node:url"
 import { isDeepStrictEqual } from "node:util"
 import { resolveCaptureRunId } from "./run-identity.ts"
-import { ITERM2_OSC10_STARTUP_KEY, settleITerm2Osc10Startup } from "./iterm2-startup.ts"
 import {
   assertCalibratedCaptureGeometry,
   type CaptureCells,
@@ -131,7 +130,6 @@ import { isMacTitleAppId } from "./mac-titles.ts"
 import { darwinPasteRoute } from "./darwin-clipboard.ts"
 import {
   createOwnedTerminal,
-  recordSettledStartupGeometry,
   viewportKeyInput,
   parseProcessOwnerAssertion,
   parseTerminalAppOwner,
@@ -2179,36 +2177,6 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
       }
     }
     let darwinTitleRead: TermProbeSource["readTitle"]
-    let iterm2Osc10StartupEvidence: string | undefined
-    const maybeSettleITerm2Osc10 = async (owner: OwnedTerminal): Promise<void> => {
-      if (measuredTerminal.name !== "iterm2" || muxSubject !== undefined) return
-      const readGeometry =
-        typeof owner.readGeometry === "function" ? () => owner.readGeometry() : async () => owner.geometryAtGrant
-      const settled = await withRawMode(
-        () =>
-          withTTYOperation(
-            () =>
-              settleITerm2Osc10Startup({
-                readGeometry,
-                queryWithSentinelOutcome,
-                write: (text) => {
-                  out.write(text)
-                },
-              }),
-            out,
-          ),
-        out,
-      )
-      iterm2Osc10StartupEvidence = JSON.stringify(settled.record)
-      if (settled.stopReason) {
-        draft.rawReplies[ITERM2_OSC10_STARTUP_KEY] = iterm2Osc10StartupEvidence
-        checkpoint()
-        throw new Error(settled.stopReason)
-      }
-      if (settled.settledGeometry) {
-        recordSettledStartupGeometry(owner, settled.settledGeometry)
-      }
-    }
     const readDarwinTitle = async (): Promise<string> => {
       const read = darwinTitleRead
       if (!read) throw new Error("Darwin window title read has no installed capture owner")
@@ -2374,7 +2342,6 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
           ...(muxSubject && outerApp && { darwinMux: { subject: muxSubject, outerApp } }),
           darwinPreflight: !muxSubject,
         })
-        await maybeSettleITerm2Osc10(ownedTerminal)
         await installDarwinCapture(ownedTerminal)
         // #30723 (@cto PROCEED, 24 Dec): the rented Mac installed capture and no input, so its click, wheel and
         // key cells had no fixture at all — not even a per-cell refusal. It installs over the window the capture
@@ -2436,7 +2403,6 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
           },
         })
         assertHostedIdentity(terminal.name, ownedTerminal, "Darwin")
-        await maybeSettleITerm2Osc10(ownedTerminal)
         await installDarwinCapture(ownedTerminal)
         // 34313: the route applies from the qualified subject (owned-terminal.ts viewportKeys), so a failed keys-only
         // install keeps the route and makes every press a named apparatus failure, never a fall back to "no pane read".
@@ -2610,7 +2576,6 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
         startedAt: collectionStartedAt,
         ids: selectedIds,
       })
-      if (iterm2Osc10StartupEvidence) draft.rawReplies[ITERM2_OSC10_STARTUP_KEY] = iterm2Osc10StartupEvidence
       if (darwinColorSchemeRefusal) draft.rawReplies["collector.darwinColorSchemeRefusal"] = darwinColorSchemeRefusal
       if (darwinFontVerifierRefusal) draft.rawReplies["collector.darwinFontProofRefusal"] = darwinFontVerifierRefusal
       // #45040: from here a wall that cuts the run off keeps what it measured, because the checkpoint
@@ -3099,7 +3064,6 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
     if (darwinInputBuildEvidence) batch.rawReplies["collector.inputHelperBuild"] = darwinInputBuildEvidence
     // Named for what it is now: the row names the measured app, not the helper (@cto 2cbd8483).
     if (darwinInputGrantEvidence) batch.rawReplies["collector.inputAppGrant"] = darwinInputGrantEvidence
-    if (iterm2Osc10StartupEvidence) batch.rawReplies[ITERM2_OSC10_STARTUP_KEY] = iterm2Osc10StartupEvidence
     if (ownedTerminal) batch.rawReplies["collector.terminalOwnership"] = ownedTerminal.summary
     if (clipboard) batch.rawReplies["collector.clipboardFixture"] = clipboard.summary
     const measuredVersion =
