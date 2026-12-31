@@ -70,6 +70,7 @@ describe("nonDefaultSetting", () => {
   it.each([
     ["Lua config text", "return { enable_kitty_keyboard = true }\n"],
     ["--config argv", "wezterm --config front_end=WebGpu --config enable_kitty_keyboard=true start --"],
+    ["editor's settings file", '{"update.mode":"none","enable_kitty_keyboard":true}'],
   ])("carries a setting whose %s applies it", (_kind, launchEvidence) => {
     expect(load({ ...setting, launchEvidence }).nonDefaultSetting).toEqual({ ...setting, launchEvidence })
   })
@@ -77,6 +78,8 @@ describe("nonDefaultSetting", () => {
   it.each([
     ["launch text that never applied it", { launchEvidence: "return {}\n" }, "does not apply enable_kitty_keyboard = true"],
     ["launch text with another value", { launchEvidence: "return { enable_kitty_keyboard = false }\n" }, "does not apply"],
+    ["a settings file with another value", { launchEvidence: '{"enable_kitty_keyboard":false}' }, "does not apply"],
+    ["a settings file with a longer name", { launchEvidence: '{"x.enable_kitty_keyboard":true}' }, "does not apply"],
     ["a glob feature entry", { features: ["extensions.kitty-keyboard*"] }, "is a glob; name each feature id"],
     ["a feature outside the suite", { features: ["extensions.kitty-keyboard.flags"] }, "names extensions.kitty-keyboard.flags, which is not in suite nds-suite"],
     ["an empty feature list", { features: [] }, "features must be a non-empty list"],

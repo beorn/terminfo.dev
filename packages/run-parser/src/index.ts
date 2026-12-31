@@ -192,13 +192,19 @@ export function parseNonDefaultSetting(raw: unknown, path: string): RunNonDefaul
   if (new Set(value.features).size !== value.features.length) fail(path, `${where}.features cannot contain duplicates`)
   if (!nonempty(value.launchEvidence)) fail(path, `${where}.launchEvidence must be the config text or launch argv`)
   const setting = { setting: value.setting, value: value.value, default: value.default }
-  if (!launchEvidenceApplies(setting, value.launchEvidence)) {
+  if (!launchEvidenceApplies(setting, value.launchEvidence) && !settingsFileApplies(setting, value.launchEvidence)) {
     fail(
       path,
       `${where}.launchEvidence does not apply ${value.setting} = ${value.value}: ${JSON.stringify(value.launchEvidence)}`,
     )
   }
   return { ...setting, features: [...value.features], launchEvidence: value.launchEvidence }
+}
+
+/** An editor's settings file writes `"name":value` (#34529); the next test version accepts it in launchEvidenceApplies. */
+function settingsFileApplies(setting: { setting: string; value: string }, evidence: string): boolean {
+  const [name, value] = [setting.setting, setting.value].map((text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+  return new RegExp(`"${name}"\\s*:\\s*${value}(\\s|[,}]|$)`).test(evidence)
 }
 
 function fail(path: string, message: string): never {
