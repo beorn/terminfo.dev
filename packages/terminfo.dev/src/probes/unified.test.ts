@@ -205,11 +205,11 @@ it.each([
   async ({ end, reviewed, reason }) => {
     verifiedBatchFixture()
     const id = "extensions.osc7-cwd"
-    const subject = { kind: "term" as const, id: "xterm", version: "414", os: "linux" as const }
+    const subject = { kind: "term" as const, id: "xterm", version: "412", os: "linux" as const }
     const { reviewed: _review, ...prepared } = preparedEntries.find(
       (entry) => entry.id === subject.id && entry.version === subject.version && entry.featureId === id,
     )!
-    const entry = reviewed ? { ...prepared, reviewed: { on: "2026-12-30", build: "xterm 414" } } : prepared
+    const entry = reviewed ? { ...prepared, reviewed: { on: "2026-12-30", build: "xterm 412" } } : prepared
     const probe = ALL_PROBES.find((candidate) => candidate.id === id)!
     const original = {
       term: probe.term,
@@ -960,9 +960,9 @@ it.each([
   // #34529: Alacritty's own log answers what it doesn't know; OSC 8 and the two notification rows stay prepared.
   { kind: "term", id: "alacritty", version: "0.17.0", count: 3, feature: "extensions.osc8" },
   { kind: "term", id: "ghostty", version: "1.4.0", count: 16, feature: "extensions.osc8" },
-  // #44173: the same rows for the next builds, each read again in its own source.
+  // #44173 + #34529 Piece 54: xterm 414 measures its 22 OSC rows via trace control; only the 2 missing-bus notification declarations stay.
   { kind: "term", id: "wezterm", version: "0-unstable-2026-12-10", count: 8, feature: "extensions.osc133-d" },
-  { kind: "term", id: "xterm", version: "414", count: 23, feature: "extensions.osc8" },
+  { kind: "term", id: "xterm", version: "414", count: 2, feature: "extensions.notifications" },
   { kind: "mux", id: "tmux", version: "3.8a", count: 8, feature: "extensions.osc633-e" },
 ] as const)(
   "routes only the audited $id version through the canonical recorder",

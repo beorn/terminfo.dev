@@ -1443,7 +1443,7 @@ esac`,
   it.each([
     ["bogus", "default", "default", "Unknown target"],
     ["kitty", "unknown", "default", "Kitty takes --preset baseline|current"],
-    ["xterm", "baseline", "default", "xterm has only the default preset"],
+    ["xterm", "baseline", "default", "xterm takes --preset default|trace"],
     ["kitty", "current", "unknown", "Unknown clipboard profile"],
   ])("refuses invalid target/preset/profile %s/%s/%s before preparing a run", (target, preset, profile, error) => {
     const result = spawnSync(

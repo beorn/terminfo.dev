@@ -93,6 +93,7 @@ import {
 import { createHeldViewportReader } from "./held-viewport.ts"
 import {
   ALL_PROBES,
+  resolveEnvXtermDeliveredBuild,
   runProbeBatch,
   type GeometryCorroboration,
   type HeldViewportReaderFor,
@@ -2943,6 +2944,37 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                       )?.fixture.font,
                     )
                   : undefined
+              const xtermBuildPreset =
+                !muxSubject && terminal.os === "linux" && measuredTerminal.name === "xterm"
+                  ? process.env.TERMINFO_TARGET_PRESET
+                  : undefined
+              const xtermTraceCapture =
+                xtermBuildPreset === "trace" && process.env.TERMINFO_XTERM_TRACE_BUILD === "1"
+              const xtermDeliveredBuild =
+                !muxSubject && terminal.os === "linux" && measuredTerminal.name === "xterm"
+                  ? resolveEnvXtermDeliveredBuild(declarationVersion)
+                  : undefined
+              const xtermConfigureFlagsRaw =
+                !muxSubject && terminal.os === "linux" && measuredTerminal.name === "xterm"
+                  ? process.env.TERMINFO_XTERM_CONFIGURE_FLAGS
+                  : undefined
+              if (xtermConfigureFlagsRaw) {
+                try {
+                  const parsedFlags: unknown = JSON.parse(xtermConfigureFlagsRaw)
+                  if (Array.isArray(parsedFlags) && parsedFlags.every((flag) => typeof flag === "string")) {
+                    draft.rawReplies["collector.xtermBuild"] = JSON.stringify({
+                      preset: xtermBuildPreset ?? "default",
+                      configureFlags: parsedFlags,
+                    })
+                  }
+                } catch {
+                  // Malformed flags are not recorded; trace control comparison will refuse and stay open.
+                }
+              }
+              const xtermTraceControlRecordPath =
+                !xtermTraceCapture && !muxSubject && terminal.os === "linux" && measuredTerminal.name === "xterm"
+                  ? process.env.TERMINFO_XTERM_TRACE_CONTROL_RECORD?.trim() || undefined
+                  : undefined
               const signal = consoleStop
                 ? options.signal
                   ? AbortSignal.any([options.signal, consoleStop.signal])
@@ -3198,6 +3230,9 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                 ...(viewportScroll && { viewportScroll }),
                 ...(darwinColorScheme && { darwinColorScheme }),
                 ...(ownedTerminal && { ownedTerminal }),
+                ...(xtermTraceCapture && { xtermTraceCapture: true }),
+                ...(xtermTraceControlRecordPath && { xtermTraceControlRecordPath }),
+                ...(xtermDeliveredBuild && { xtermDeliveredBuild }),
                 ...(readParserTrace && { readParserTrace }),
                 ...(readCmuxNotifications && { readCmuxNotifications }),
                 ...(ownedTerminal?.observeWrite && { onWrite: ownedTerminal.observeWrite.bind(ownedTerminal) }),
