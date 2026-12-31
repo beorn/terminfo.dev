@@ -1996,7 +1996,7 @@ export type AppSemanticReading =
       unknown: string
       beside: string
       target: { opened: string; expected: string }
-      visible: { opened: string; expected: string }
+      visible?: { opened: string; expected: string }
       detail: object
     }
   | {

@@ -18,11 +18,12 @@
  *   question text and optional retained screenshot are recorded as `asks first` (`status: "unavailable"`).
  */
 import { createServer, type AddressInfo } from "node:http"
-import type { AppSemanticReading, TermProbeSource } from "@terminfo/probe-defs"
+import type { AppSemanticReading, ObservationFrame, PixelObservationFrame, TermProbeSource } from "@terminfo/probe-defs"
 
 const FEATURE = "extensions.osc8"
 const WORD = "link-word"
 const BESIDE_WORD = "plain-word"
+const LAYOUT_CHANGED_REASON = "The app changed its layout during the test."
 const MIN_WAIT_AFTER_CLICK_MS = 2_000
 const DEFAULT_WARMUP_TIMEOUT_MS = 60_000
 const DEFAULT_SELFTEST_TIMEOUT_MS = 10_000
@@ -166,6 +167,114 @@ export interface MacLinkClickDriver {
 
 /** The target row is never the first one. */
 const PARKED = "\x1b[1;1H"
+
+export interface DrawnWordPlacementCheck {
+  readonly ok: boolean
+  readonly wordChanged: boolean
+  readonly beforeInkCount?: number
+  readonly wordInkCount?: number
+  readonly wordContrast?: number
+  readonly backgroundMatched?: boolean
+  readonly blankUnchanged?: boolean
+  readonly blankMatchedEmpty?: boolean
+  readonly reason?: string
+}
+
+function asPixelFrame(frame: ObservationFrame | undefined): PixelObservationFrame | undefined {
+  return frame && frame.kind !== "text-cells" ? frame : undefined
+}
+
+/**
+ * Verify that the word actually drew at `wordCells` and the equal-width blank cells beside it stayed empty
+ * (#34529 Piece 32). Catches layout shifts such as VS Code opening an in-app browser tab over the terminal,
+ * where `before -> hover` pixels change from dark tab chrome to a solid white web page with zero ink.
+ */
+export function checkDrawnWordPlacement(
+  beforeRaw: ObservationFrame | undefined,
+  hoverRaw: ObservationFrame | undefined,
+  sameWidthBlank: boolean,
+): DrawnWordPlacementCheck {
+  const before = asPixelFrame(beforeRaw)
+  const hover = asPixelFrame(hoverRaw)
+  const wordChanged =
+    before?.regionDigest !== undefined &&
+    hover?.regionDigest !== undefined &&
+    hover.regionDigest !== before.regionDigest
+  if (!wordChanged) {
+    return {
+      ok: false,
+      wordChanged: false,
+      ...(before?.rendering ? { beforeInkCount: before.rendering.inkCount } : {}),
+      ...(hover?.rendering ? { wordInkCount: hover.rendering.inkCount, wordContrast: hover.rendering.contrast } : {}),
+      reason: "word cells did not change after writing",
+    }
+  }
+  const beforeInkCount = before?.rendering?.inkCount
+  const wordInkCount = hover?.rendering?.inkCount
+  const wordContrast = hover?.rendering?.contrast
+  const backgroundMatched =
+    before?.rendering !== undefined && hover?.rendering !== undefined
+      ? hover.rendering.background === before.rendering.background
+      : undefined
+  const blankUnchanged =
+    before?.controlRegionDigest !== undefined && hover?.controlRegionDigest !== undefined
+      ? hover.controlRegionDigest === before.controlRegionDigest
+      : undefined
+  const blankMatchedEmpty =
+    before?.regionDigest !== undefined && hover?.controlRegionDigest !== undefined
+      ? !sameWidthBlank || hover.controlRegionDigest === before.regionDigest
+      : undefined
+
+  let reason: string | undefined
+  if (beforeInkCount !== undefined && beforeInkCount > 0) {
+    reason = `cleared word cells already carried ink (${beforeInkCount} px)`
+  } else if (wordInkCount !== undefined && (wordInkCount <= 0 || (wordContrast !== undefined && wordContrast <= 0))) {
+    reason = `hover word cells carried no drawn ink (ink=${wordInkCount}, contrast=${wordContrast ?? 0})`
+  } else if (backgroundMatched === false) {
+    reason = `word background changed (${before?.rendering?.background} -> ${hover?.rendering?.background})`
+  } else if (blankUnchanged === false) {
+    reason = "blank cells beside the word changed between clear and hover"
+  } else if (blankMatchedEmpty === false) {
+    reason = "blank cells beside the word did not match the empty cleared row"
+  }
+
+  return {
+    ok: reason === undefined,
+    wordChanged: true,
+    ...(beforeInkCount !== undefined ? { beforeInkCount } : {}),
+    ...(wordInkCount !== undefined ? { wordInkCount } : {}),
+    ...(wordContrast !== undefined ? { wordContrast } : {}),
+    ...(backgroundMatched !== undefined ? { backgroundMatched } : {}),
+    ...(blankUnchanged !== undefined ? { blankUnchanged } : {}),
+    ...(blankMatchedEmpty !== undefined ? { blankMatchedEmpty } : {}),
+    ...(reason ? { reason } : {}),
+  }
+}
+
+function blankCellsBeside(
+  wordCells: MacLinkCellRange,
+  textRight: number,
+  cols: number,
+): { readonly cells: MacLinkCellRange; readonly sameWidth: boolean } | undefined {
+  const width = wordCells.right - wordCells.left + 1
+  if (textRight < cols) {
+    const left = textRight + 1
+    const right = Math.min(cols, left + width - 1)
+    return {
+      cells: { top: wordCells.top, bottom: wordCells.bottom, left, right },
+      sameWidth: right - left + 1 === width,
+    }
+  }
+  if (wordCells.left > 1) {
+    const right = wordCells.left - 1
+    const left = Math.max(1, right - width + 1)
+    return {
+      cells: { top: wordCells.top, bottom: wordCells.bottom, left, right },
+      sameWidth: right - left + 1 === width,
+    }
+  }
+  return undefined
+}
 
 export async function readMacLinks(
   featureId: string,
@@ -357,6 +466,35 @@ export async function readMacLinks(
       return undefined
     }
 
+    const readTerminalSize = async (): Promise<{ readonly rows: number; readonly cols: number } | undefined> => {
+      if (source.readSystemSize) {
+        return source.readSystemSize()
+      }
+      const reply = await source.query("\x1b[18t", /\x1b\[8;(\d+);(\d+)t/, 1000)
+      if (reply) {
+        const r = Number(reply[1])
+        const c = Number(reply[2])
+        if (Number.isSafeInteger(r) && Number.isSafeInteger(c) && r > 0 && c > 0) return { rows: r, cols: c }
+      }
+      return undefined
+    }
+
+    const checkTerminalSize = async (): Promise<
+      | { readonly ok: true; readonly size?: { readonly rows: number; readonly cols: number } }
+      | { readonly ok: false; readonly observed?: { readonly rows: number; readonly cols: number } }
+    > => {
+      const observed = await readTerminalSize()
+      if (observed === undefined) {
+        // When the collector installed a live PTY size reader and it failed to measure, refuse rather than guess.
+        if (source.readSystemSize) return { ok: false }
+        return { ok: true }
+      }
+      if (observed.rows !== rows || observed.cols !== cols) {
+        return { ok: false, observed }
+      }
+      return { ok: true, size: observed }
+    }
+
     const runStep = async (step: {
       readonly name: string
       readonly expectedUrl?: string
@@ -364,7 +502,12 @@ export async function readMacLinks(
       readonly render: (
         col: number,
         row: number,
-      ) => { readonly bytes: string; readonly text: string; readonly wordCells: MacLinkCellRange }
+      ) => {
+        readonly bytes: string
+        readonly text: string
+        readonly wordCells: MacLinkCellRange
+        readonly textRight?: number
+      }
     }): Promise<
       { readonly ok: true; readonly opened: string } | { readonly ok: false; readonly reading: AppSemanticReading }
     > => {
@@ -382,9 +525,29 @@ export async function readMacLinks(
 
       const col = targetCol
       const row = rowOf(steps.length)
-      const { bytes, text, wordCells } = step.render(col, row)
+      const { bytes, text, wordCells, textRight } = step.render(col, row)
+      const blank = blankCellsBeside(wordCells, textRight ?? wordCells.right, cols)
 
-      // Clear the target row first so the before-write picture shows blank cells at wordCells.
+      // Check terminal rows and columns BEFORE writing or clicking anything (#34529 Piece 32).
+      const sizeBefore = await checkTerminalSize()
+      if (!sizeBefore.ok) {
+        steps.push({
+          step: step.name,
+          col,
+          row,
+          wordCells,
+          ...(blank ? { blankCells: blank.cells } : {}),
+          expectedSize: { rows, cols },
+          ...(sizeBefore.observed ? { observedSize: sizeBefore.observed } : {}),
+          layoutChanged: true,
+          text,
+          gesture: gesture.label,
+          opened: "",
+        })
+        return { ok: false, reading: unavailable(LAYOUT_CHANGED_REASON) }
+      }
+
+      // Clear the target row first so the before-write picture shows blank cells at wordCells and blankCells.
       // The cursor waits in the first row for both pictures: drawn in the word's cells, it would count as a change.
       write(`\x1b[${row};1H\x1b[2K${PARKED}`)
       if (!(await source.queryCursorPosition())) {
@@ -399,6 +562,7 @@ export async function readMacLinks(
         label: `extensions.osc8: ${step.name} before`,
         pixelGeometry: geometry,
         cells: wordCells,
+        ...(blank ? { controlCells: blank.cells } : {}),
       })
       const origin = beforeFrame.cellCrop?.origin
       if (!origin) {
@@ -451,25 +615,53 @@ export async function readMacLinks(
         }
       }
 
+      // Re-check terminal size right before hovering/clicking.
+      const sizeBeforeHover = await checkTerminalSize()
+      if (!sizeBeforeHover.ok) {
+        steps.push({
+          step: step.name,
+          col,
+          row,
+          point,
+          ...(reportedCell ? { reportedCell } : {}),
+          wordCells,
+          ...(blank ? { blankCells: blank.cells } : {}),
+          beforeRef: beforeFrame.ref,
+          expectedSize: { rows, cols },
+          ...(sizeBeforeHover.observed ? { observedSize: sizeBeforeHover.observed } : {}),
+          layoutChanged: true,
+          text,
+          gesture: gesture.label,
+          opened: "",
+        })
+        return { ok: false, reading: unavailable(LAYOUT_CHANGED_REASON) }
+      }
+
       // Snapshot existing app windows and sheets right before this click so only NEW ones count as "asks first".
       const dialogsBefore = await driver.inspectDialogs().catch(() => undefined)
       const startCount = syncOtherRequests().length
       seenHits = startCount
       let hoverFrame: Awaited<ReturnType<typeof capture>> | undefined
-      let wordChanged = false
+      let placement: DrawnWordPlacementCheck = { ok: false, wordChanged: false }
+      let sizeMovedAtHover: { readonly rows: number; readonly cols: number } | undefined
+      let sizeFailedAtHover = false
       try {
         await driver.cmdClick(gesture.clickCount, point, async () => {
+          const sizeAtHover = await checkTerminalSize()
+          if (!sizeAtHover.ok) {
+            sizeFailedAtHover = true
+            sizeMovedAtHover = sizeAtHover.observed
+            return false
+          }
           hoverFrame = await capture({
             role: "control",
             label: `extensions.osc8: ${step.name} hover`,
             pixelGeometry: geometry,
             cells: wordCells,
+            ...(blank ? { controlCells: blank.cells } : {}),
           })
-          wordChanged =
-            beforeFrame.regionDigest !== undefined &&
-            hoverFrame.regionDigest !== undefined &&
-            hoverFrame.regionDigest !== beforeFrame.regionDigest
-          return wordChanged
+          placement = checkDrawnWordPlacement(beforeFrame, hoverFrame, blank?.sameWidth ?? false)
+          return placement.ok
         })
       } catch (error) {
         return {
@@ -478,6 +670,26 @@ export async function readMacLinks(
             `Step ${step.name}: ${gesture.label} was refused (window not on top or lost focus): ${error instanceof Error ? error.message : String(error)}`,
           ),
         }
+      }
+
+      if (sizeFailedAtHover) {
+        steps.push({
+          step: step.name,
+          col,
+          row,
+          point,
+          ...(reportedCell ? { reportedCell } : {}),
+          wordCells,
+          ...(blank ? { blankCells: blank.cells } : {}),
+          beforeRef: beforeFrame.ref,
+          expectedSize: { rows, cols },
+          ...(sizeMovedAtHover ? { observedSize: sizeMovedAtHover } : {}),
+          layoutChanged: true,
+          text,
+          gesture: gesture.label,
+          opened: "",
+        })
+        return { ok: false, reading: unavailable(LAYOUT_CHANGED_REASON) }
       }
 
       if (!hoverFrame) {
@@ -494,18 +706,21 @@ export async function readMacLinks(
         point,
         ...(reportedCell ? { reportedCell } : {}),
         wordCells,
+        ...(blank ? { blankCells: blank.cells } : {}),
         beforeRef: beforeFrame.ref,
         hoverRef: hoverFrame.ref,
-        wordChanged,
+        wordChanged: placement.wordChanged,
+        placement,
+        expectedSize: { rows, cols },
         text,
         gesture: gesture.label,
       }
 
-      if (!wordChanged) {
-        steps.push({ ...stepBase, opened: "" })
+      if (!placement.ok) {
+        steps.push({ ...stepBase, layoutChanged: true, opened: "" })
         return {
           ok: false,
-          reading: unavailable("The text wasn't under the pointer"),
+          reading: unavailable(LAYOUT_CHANGED_REASON),
         }
       }
 
@@ -618,6 +833,40 @@ export async function readMacLinks(
     })
     if (!unknown.ok) return unknown.reading
 
+    // Order (#34529 Piece 32): bare, unknown, beside, target. An app that opens links inside its own
+    // pane or tab (VS Code, cmux) then changes its layout only on the last click, never before beside.
+    // "visible" runs only when "target" opened nothing, because only a No needs it.
+    const besideUrl = address("beside")
+    const beside = await runStep({
+      name: "beside",
+      issueUrl: besideUrl,
+      render: (col, row) => {
+        const prefixWidth = WORD.length + 3 // "link-word   " before "plain-word"
+        if (col >= prefixWidth + 1 && cols >= prefixWidth + BESIDE_WORD.length) {
+          const plainStart = Math.max(
+            prefixWidth + 1,
+            Math.min(cols - BESIDE_WORD.length + 1, col - Math.floor(BESIDE_WORD.length / 2)),
+          )
+          const startCol = plainStart - prefixWidth
+          const wordCells = { top: row, bottom: row, left: plainStart, right: plainStart + BESIDE_WORD.length - 1 }
+          return {
+            bytes: writeAt(row, startCol, `\x1b]8;;${besideUrl}\x07${WORD}\x1b]8;;\x07   ${BESIDE_WORD}`),
+            text: `${WORD}   ${BESIDE_WORD}`,
+            wordCells,
+            textRight: wordCells.right,
+          }
+        }
+        const fullText = `${BESIDE_WORD}   ${WORD}`
+        return {
+          bytes: writeAt(row, 1, `${BESIDE_WORD}   \x1b]8;;${besideUrl}\x07${WORD}\x1b]8;;\x07`),
+          text: fullText,
+          wordCells: { top: row, bottom: row, left: 1, right: Math.min(cols, BESIDE_WORD.length) },
+          textRight: Math.min(cols, fullText.length),
+        }
+      },
+    })
+    if (!beside.ok) return beside.reading
+
     const targetUrl = address("target")
     const target = await runStep({
       name: "target",
@@ -634,33 +883,18 @@ export async function readMacLinks(
     })
     if (!target.ok) return target.reading
 
-    // Write a real OSC 8 link AND a plain word right beside it, placing the clicked cell on the plain word BESIDE the link.
-    const besideUrl = address("beside")
-    const beside = await runStep({
-      name: "beside",
-      issueUrl: besideUrl,
-      render: (col, row) => {
-        const prefixWidth = WORD.length + 3 // "link-word   " before "plain-word"
-        if (col >= prefixWidth + 1 && cols >= prefixWidth + BESIDE_WORD.length) {
-          const plainStart = Math.max(
-            prefixWidth + 1,
-            Math.min(cols - BESIDE_WORD.length + 1, col - Math.floor(BESIDE_WORD.length / 2)),
-          )
-          const startCol = plainStart - prefixWidth
-          return {
-            bytes: writeAt(row, startCol, `\x1b]8;;${besideUrl}\x07${WORD}\x1b]8;;\x07   ${BESIDE_WORD}`),
-            text: `${WORD}   ${BESIDE_WORD}`,
-            wordCells: { top: row, bottom: row, left: plainStart, right: plainStart + BESIDE_WORD.length - 1 },
-          }
-        }
-        return {
-          bytes: writeAt(row, 1, `${BESIDE_WORD}   \x1b]8;;${besideUrl}\x07${WORD}\x1b]8;;\x07`),
-          text: `${BESIDE_WORD}   ${WORD}`,
-          wordCells: { top: row, bottom: row, left: 1, right: Math.min(cols, BESIDE_WORD.length) },
-        }
-      },
-    })
-    if (!beside.ok) return beside.reading
+    if (target.opened !== "") {
+      return {
+        status: "measured",
+        reader: "link-click",
+        runId,
+        bare: bare.opened,
+        unknown: unknown.opened,
+        beside: beside.opened,
+        target: { opened: target.opened, expected: targetUrl },
+        detail,
+      }
+    }
 
     const visibleUrl = address("visible")
     const visible = await runStep({

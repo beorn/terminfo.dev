@@ -327,7 +327,11 @@ export function gradeAppSemanticState(reading: AppSemanticReading): ProbeCallbac
         reading,
       )
     }
-    if (reading.target.opened === "" && reading.visible.opened === reading.visible.expected) {
+    if (
+      reading.target.opened === "" &&
+      reading.visible !== undefined &&
+      reading.visible.opened === reading.visible.expected
+    ) {
       return parserStateResult(
         false,
         "Clicking the plain address opened it; clicking the OSC 8 link opened nothing",

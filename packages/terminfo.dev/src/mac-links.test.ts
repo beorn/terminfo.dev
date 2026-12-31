@@ -18,6 +18,7 @@ import { createDarwinLinkClickDriver } from "./darwin-input.ts"
 import * as ownedTerminalModule from "./owned-terminal.ts"
 import { appSemanticDeclarations } from "./app-semantic-state.ts"
 import {
+  checkDrawnWordPlacement,
   MAC_LINK_GESTURES,
   readMacLinks,
   type LoopbackLinkHit,
@@ -111,27 +112,57 @@ function fakeCaptureFrame(
   request: {
     readonly label: string
     readonly cells?: { readonly top: number; readonly bottom: number; readonly left: number; readonly right: number }
+    readonly controlCells?: {
+      readonly top: number
+      readonly bottom: number
+      readonly left: number
+      readonly right: number
+    }
   },
   origin: { readonly x: number; readonly y: number },
   cell: { readonly width: number; readonly height: number },
   grid: { readonly cols: number; readonly rows: number },
   index: number,
-  wordNotDrawn = false,
+  options: { readonly wordNotDrawn?: boolean; readonly pageOverlayOnHover?: boolean } = {},
 ): PixelFrame {
+  const { wordNotDrawn = false, pageOverlayOnHover = false } = options
   const screen = parseRenderedScreen(writes)
-  let slice = ""
-  if (!wordNotDrawn && request.cells) {
-    for (let r = request.cells.top; r <= request.cells.bottom; r++) {
-      const line = screen.get(r)
-      for (let c = request.cells.left; c <= request.cells.right; c++) {
-        slice += line?.get(c)?.ch ?? " "
+  const readRect = (rect?: {
+    readonly top: number
+    readonly bottom: number
+    readonly left: number
+    readonly right: number
+  }) => {
+    let slice = ""
+    if (rect) {
+      for (let r = rect.top; r <= rect.bottom; r++) {
+        const line = screen.get(r)
+        for (let c = rect.left; c <= rect.right; c++) {
+          slice += line?.get(c)?.ch ?? " "
+        }
       }
     }
+    return slice
   }
+  const isHover = request.label.endsWith(" hover")
+  const slice = wordNotDrawn || (pageOverlayOnHover && isHover) ? "" : readRect(request.cells)
+  const controlSlice = pageOverlayOnHover && isHover ? "" : readRect(request.controlCells)
   const hasInk = slice.trim().length > 0
+  const controlHasInk = controlSlice.trim().length > 0
   const hex = (n: number) => n.toString(16).padStart(64, "0")
-  const regionDigest = `sha256:${hex(hasInk ? 0x1000 + index : 0x0001)}`
+  const emptyBgDigest = `sha256:${hex(0x0001)}`
+  const whiteOverlayDigest = `sha256:${hex(0xffff)}`
+  const regionDigest =
+    pageOverlayOnHover && isHover ? whiteOverlayDigest : hasInk ? `sha256:${hex(0x1000 + index)}` : emptyBgDigest
+  const controlRegionDigest = request.controlCells
+    ? pageOverlayOnHover && isHover
+      ? whiteOverlayDigest
+      : controlHasInk
+        ? `sha256:${hex(0x2000 + index)}`
+        : emptyBgDigest
+    : undefined
   const ref = `sha256:${hex(0xa000 + index)}`
+  const bg = pageOverlayOnHover && isHover ? "#ffffff" : "#191a1b"
   return {
     kind: "pixels",
     role: "control",
@@ -141,6 +172,13 @@ function fakeCaptureFrame(
     sourceRef: ref,
     pixelsDigest: ref,
     regionDigest,
+    rendering: {
+      background: bg,
+      inkColour: hasInk ? "#d4d4d4" : bg,
+      inkCount: hasInk ? slice.trim().length * 32 : 0,
+      contrast: hasInk ? 180 : 0,
+    },
+    ...(controlRegionDigest ? { controlRegionDigest } : {}),
     cellCrop: {
       origin,
       basis: "calibration witnessed raster",
@@ -161,9 +199,11 @@ interface HarnessOptions {
   readonly cell?: { readonly width: number; readonly height: number }
   readonly reportedRowDelta?: number
   readonly wordNotDrawn?: boolean
+  readonly pageOverlayOnStep?: number
+  readonly resizeAfterStep?: { readonly afterStep: number; readonly rows: number; readonly cols: number }
   readonly pointerMissesWord?: boolean
   readonly besideAlsoOpens?: boolean
-  readonly lateTargetDuringBeside?: boolean
+  readonly lateTargetDuringVisible?: boolean
   readonly keepsOldLinks?: boolean
   readonly safariStaysInFrontOnStep?: number
   readonly refrontFailsOnCall?: number
@@ -189,9 +229,11 @@ async function runOsc8ProbeThroughRealCaller(options: HarnessOptions) {
     cell = { width: 8, height: 16 },
     reportedRowDelta = 0,
     wordNotDrawn = false,
+    pageOverlayOnStep,
+    resizeAfterStep,
     pointerMissesWord = false,
     besideAlsoOpens = false,
-    lateTargetDuringBeside = false,
+    lateTargetDuringVisible = false,
     keepsOldLinks = false,
     safariStaysInFrontOnStep,
     refrontFailsOnCall,
@@ -217,6 +259,8 @@ async function runOsc8ProbeThroughRealCaller(options: HarnessOptions) {
   let refrontCalls = 0
   let stepIndex = 0
   let captureIndex = 0
+  let currentRows = rows
+  let currentCols = cols
   let lastTargetUrl: string | undefined
   let warmupUrlSeen: string | undefined
   let dialogOpen = false
@@ -276,12 +320,16 @@ async function runOsc8ProbeThroughRealCaller(options: HarnessOptions) {
       clickCountsSeen.push(clickCount)
       clickedPoints.push(point)
       stepIndex++
-      // Optionally fire a late warm-up request during step 4 (`beside`): must land in otherRequests, never as a step.
-      if (lateWarmupDuringBeside && stepIndex === 4 && warmupUrlSeen) {
+      if (resizeAfterStep && stepIndex === resizeAfterStep.afterStep) {
+        currentRows = resizeAfterStep.rows
+        currentCols = resizeAfterStep.cols
+      }
+      // Step 3 is `beside` — optionally fire a late warm-up request: must land in otherRequests, never as a step.
+      if (lateWarmupDuringBeside && stepIndex === 3 && warmupUrlSeen) {
         await hitLoopback(warmupUrlSeen)
       }
-      // Step 4 is `beside` — optionally fire a late hit from step 3 (`target`)!
-      if (lateTargetDuringBeside && stepIndex === 4 && lastTargetUrl) {
+      // Step 5 is `visible` — optionally fire a late hit from step 4 (`target`)!
+      if (lateTargetDuringVisible && stepIndex === 5 && lastTargetUrl) {
         await hitLoopback(lastTargetUrl)
         return
       }
@@ -302,15 +350,15 @@ async function runOsc8ProbeThroughRealCaller(options: HarnessOptions) {
         dialogOpen = true
         return
       }
-      if (besideAlsoOpens && stepIndex === 4) {
+      if (besideAlsoOpens && stepIndex === 3) {
         // Simulate a broken negative control where clicking beside the link still opens a URL.
         const lastWrite = writes.at(-1) ?? ""
         const m = /http:\/\/127\.0\.0\.1:\d+\/[^\x07]+/.exec(lastWrite)
         if (m) await hitLoopback(m[0])
         return
       }
-      // Step 3 (`target`): if lateTargetDuringBeside, delay sending target until step 4.
-      if (lateTargetDuringBeside && stepIndex === 3) {
+      // Step 4 (`target`): if lateTargetDuringVisible, delay sending target until step 5 (`visible`).
+      if (lateTargetDuringVisible && stepIndex === 4) {
         return
       }
       if (rendered.osc8Url && supportsOsc8) {
@@ -348,6 +396,7 @@ async function runOsc8ProbeThroughRealCaller(options: HarnessOptions) {
     randomUUID: () => "00000000-0000-4000-8000-000000000000",
     rows,
     cols,
+    readSystemSize: async () => ({ rows: currentRows, cols: currentCols }),
     captureGeometry: {
       geometry: {
         cellWidth: cell.width,
@@ -359,7 +408,10 @@ async function runOsc8ProbeThroughRealCaller(options: HarnessOptions) {
     },
     capture: async (request) => {
       captureIndex++
-      const frame = fakeCaptureFrame(writes, request, origin, cell, { cols, rows }, captureIndex, wordNotDrawn)
+      const frame = fakeCaptureFrame(writes, request, origin, cell, { cols, rows }, captureIndex, {
+        wordNotDrawn,
+        pageOverlayOnHover: pageOverlayOnStep !== undefined && stepIndex + 1 === pageOverlayOnStep,
+      })
       captureRefs.push(frame.ref)
       return frame
     },
@@ -423,31 +475,29 @@ describe("hosted macOS OSC 8 Cmd-click reader (Piece 13)", () => {
         })["extensions.osc8"],
       ).toBeUndefined()
 
-      // Yes: linked word opens exact address, plain word beside it opens nothing (even if plain URLs don't auto-link).
+      // Yes: bare, unknown, beside, target (stops once target opens our address; visible is omitted on Yes).
       const yes = await runOsc8ProbeThroughRealCaller({ appId, supportsOsc8: true, supportsPlainUrl: false })
       expect(yes.result.pass).toBe(true)
       expect(yes.result.observation?.outcome).toBe("supported")
-      expect(yes.clickCountsSeen).toEqual([
-        expectedClicks,
-        expectedClicks,
-        expectedClicks,
-        expectedClicks,
-        expectedClicks,
-      ])
-      expect(yes.refrontCalls).toBe(7)
+      expect(yes.clickCountsSeen).toEqual([expectedClicks, expectedClicks, expectedClicks, expectedClicks])
+      expect(yes.refrontCalls).toBe(6)
       const yesReading = JSON.parse(yes.result.response!) as {
+        visible?: { opened: string; expected: string }
         detail: {
+          steps: Array<{ step: string }>
           gesture: { clickCount: number; documentation: string }
           warmup: { url: string; arrived: boolean; warmupMs: number }
           timing: { selfTestMs: number; waitAfterClickMs: number }
         }
       }
+      expect(yesReading.detail.steps.map((s) => s.step)).toEqual(["bare", "unknown", "beside", "target"])
+      expect(yesReading.visible).toBeUndefined()
       expect(yesReading.detail.gesture).toEqual(MAC_LINK_GESTURES[appId])
       expect(yesReading.detail.warmup.url).toMatch(/-warmup$/)
       expect(yesReading.detail.warmup.arrived).toBe(true)
       expect(yesReading.detail.timing.waitAfterClickMs).toBeGreaterThanOrEqual(yesReading.detail.timing.selfTestMs * 3)
 
-      // No: plain full address opens in the same run, OSC 8 linked word does not.
+      // No: plain full address opens in the same run (step 5 visible), OSC 8 linked word does not.
       const no = await runOsc8ProbeThroughRealCaller({ appId, supportsOsc8: false, supportsPlainUrl: true })
       expect(no.result.pass).toBe(false)
       expect(no.result.observation?.outcome).toBe("unsupported")
@@ -458,6 +508,12 @@ describe("hosted macOS OSC 8 Cmd-click reader (Piece 13)", () => {
         expectedClicks,
         expectedClicks,
       ])
+      const noReading = JSON.parse(no.result.response!) as {
+        visible?: { opened: string; expected: string }
+        detail: { steps: Array<{ step: string }> }
+      }
+      expect(noReading.detail.steps.map((s) => s.step)).toEqual(["bare", "unknown", "beside", "target", "visible"])
+      expect(noReading.visible?.opened).toBe(noReading.visible?.expected)
     },
   )
 
@@ -508,8 +564,8 @@ describe("hosted macOS OSC 8 Cmd-click reader (Piece 13)", () => {
       ).outcome,
     ).toBe("supported")
 
-    // Exact middle of the linked word's cell (col=20, row=16): x = 17 + floor(19.5*8) = 173, y = 46 + floor(15.5*16) = 294 (inside [286, 302)).
-    expect(warp.clickedPoints).toEqual([230, 262, 294, 326, 358].map((y) => ({ x: 173, y })))
+    // Exact middle of the 4 Yes steps (bare, unknown, beside, target): rows 12, 14, 16, 18 -> y = 230, 262, 294, 326.
+    expect(warp.clickedPoints).toEqual([230, 262, 294, 326].map((y) => ({ x: 173, y })))
     const reading = JSON.parse(warp.result.response!) as {
       detail: {
         steps: Array<{
@@ -524,7 +580,7 @@ describe("hosted macOS OSC 8 Cmd-click reader (Piece 13)", () => {
         }>
       }
     }
-    expect(reading.detail.steps).toHaveLength(5)
+    expect(reading.detail.steps).toHaveLength(4)
     for (const [index, s] of reading.detail.steps.entries()) {
       expect(s.col).toBe(20)
       expect(s.row).toBe(12 + index * 2)
@@ -538,17 +594,17 @@ describe("hosted macOS OSC 8 Cmd-click reader (Piece 13)", () => {
   })
 
   // cmux 0.65.2, run 52933218059: the first opened address took the right half of the window.
-  test("every word and click stays in the left half, which is all cmux leaves the terminal after it opened an address", async () => {
+  test("every word and click stays in the left half, and Yes stops after target in bare/unknown/beside/target order", async () => {
     const cmux = await runOsc8ProbeThroughRealCaller({ appId: "cmux", cols: 94, rows: 36, supportsOsc8: true })
     const { steps } = (
       JSON.parse(cmux.result.response!) as {
         detail: { steps: Array<{ step: string; col: number; wordCells: { left: number; right: number } }> }
       }
     ).detail
-    expect(steps.map((s) => s.step)).toEqual(["bare", "unknown", "target", "beside", "visible"])
+    expect(steps.map((s) => s.step)).toEqual(["bare", "unknown", "beside", "target"])
     // Our own cursor stands in the first row whenever a picture is taken, never in the word's cells.
     const drawn = cmux.writes.filter((text) => text.includes("\x1b[2K"))
-    expect(drawn).toHaveLength(10)
+    expect(drawn).toHaveLength(8)
     for (const text of drawn) expect(text.endsWith("\x1b[1;1H")).toBe(true)
     for (const { col, wordCells } of steps) {
       expect(wordCells.left).toBeGreaterThanOrEqual(1)
@@ -558,7 +614,7 @@ describe("hosted macOS OSC 8 Cmd-click reader (Piece 13)", () => {
     }
   })
 
-  test("Piece 28: when the word is not drawn under the pointer, the click is cancelled and the row stays open with both picture refs", async () => {
+  test("Piece 32: when the word is not drawn under the pointer, the click is cancelled and the row stays open naming layout change", async () => {
     const undrawn = await runOsc8ProbeThroughRealCaller({
       appId: "warp",
       cols: 96,
@@ -569,7 +625,7 @@ describe("hosted macOS OSC 8 Cmd-click reader (Piece 13)", () => {
     })
     expect(undrawn.result.observation).toBeUndefined()
     expect(undrawn.result.tests?.[0]?.status).toBe("probe-todo")
-    expect(undrawn.result.tests?.[0]?.reason).toBe("The text wasn't under the pointer")
+    expect(undrawn.result.tests?.[0]?.reason).toBe("The app changed its layout during the test.")
     // Click was cancelled before pressing when before/hover cells matched.
     expect(undrawn.clickCountsSeen).toEqual([])
     const reading = JSON.parse(undrawn.result.response!) as {
@@ -637,17 +693,95 @@ describe("hosted macOS OSC 8 Cmd-click reader (Piece 13)", () => {
       const run = await runOsc8ProbeThroughRealCaller({ appId: "warp", keepsOldLinks: true, rows })
       expect(run.result.observation?.outcome).toBe("supported")
       const used = (JSON.parse(run.result.response!).detail.steps as { row: number }[]).map((step) => step.row)
-      expect(new Set(used).size).toBe(5)
+      expect(new Set(used).size).toBe(4)
       expect(Math.min(...used)).toBeGreaterThan(1)
       expect(Math.max(...used)).toBeLessThan(rows)
     }
   })
 
   test("a late request from an earlier step makes the run open (never counted for the current step)", async () => {
-    const late = await runOsc8ProbeThroughRealCaller({ appId: "warp", lateTargetDuringBeside: true })
+    const late = await runOsc8ProbeThroughRealCaller({ appId: "warp", lateTargetDuringVisible: true })
     expect(late.result.observation).toBeUndefined()
     expect(late.result.tests?.[0]?.status).toBe("probe-invalid")
     expect(late.result.tests?.[0]?.reason).toMatch(/Late request for earlier step target/)
+  })
+
+  test("Piece 32: stops without clicking when terminal rows/cols shrink or a blank web page paints over the word, and lets VS Code pass when target shrinks it last", async () => {
+    // 1. Mid-test resize (e.g. 39 -> 11 rows after step 2) refuses step 3 (`beside`) without clicking.
+    const shrunkEarly = await runOsc8ProbeThroughRealCaller({
+      appId: "com.microsoft.VSCode",
+      cols: 133,
+      rows: 39,
+      resizeAfterStep: { afterStep: 2, rows: 11, cols: 133 },
+    })
+    expect(shrunkEarly.result.observation).toBeUndefined()
+    expect(shrunkEarly.result.tests?.[0]?.status).toBe("probe-todo")
+    expect(shrunkEarly.result.tests?.[0]?.reason).toBe("The app changed its layout during the test.")
+    expect(shrunkEarly.clickCountsSeen).toHaveLength(2)
+
+    // 2. VS Code 52965123473 `beside` failure mode: a white page paints over wordCells + blankCells between before
+    //    and hover (regionDigest changes, but inkCount = 0, bg flips #191a1b -> #ffffff, controlRegionDigest changes).
+    const pageOverlay = await runOsc8ProbeThroughRealCaller({
+      appId: "com.microsoft.VSCode",
+      cols: 133,
+      rows: 39,
+      pageOverlayOnStep: 3,
+    })
+    expect(pageOverlay.result.observation).toBeUndefined()
+    expect(pageOverlay.result.tests?.[0]?.status).toBe("probe-todo")
+    expect(pageOverlay.result.tests?.[0]?.reason).toBe("The app changed its layout during the test.")
+    expect(pageOverlay.clickCountsSeen).toHaveLength(2)
+    const overlayReading = JSON.parse(pageOverlay.result.response!) as {
+      detail: {
+        steps: Array<{ step: string; wordChanged: boolean; placement?: { ok: boolean; wordInkCount?: number } }>
+      }
+    }
+    expect(overlayReading.detail.steps[2]?.step).toBe("beside")
+    expect(overlayReading.detail.steps[2]?.wordChanged).toBe(true)
+    expect(overlayReading.detail.steps[2]?.placement?.ok).toBe(false)
+    expect(overlayReading.detail.steps[2]?.placement?.wordInkCount).toBe(0)
+
+    // 3. Direct unit proof of checkDrawnWordPlacement against the exact 52965123473 `beside` and cmux `visible` shapes.
+    const solidBefore = {
+      kind: "pixels" as const,
+      role: "control" as const,
+      label: "before",
+      capturedAt: 1,
+      ref: "sha256:01",
+      regionDigest: "sha256:dark-empty",
+      controlRegionDigest: "sha256:dark-empty",
+      rendering: { background: "#121314", inkColour: "#121314", inkCount: 0, contrast: 0 },
+    }
+    const whitePageHover = {
+      kind: "pixels" as const,
+      role: "control" as const,
+      label: "hover",
+      capturedAt: 2,
+      ref: "sha256:02",
+      regionDigest: "sha256:white-page",
+      controlRegionDigest: "sha256:white-page",
+      rendering: { background: "#ffffff", inkColour: "#ffffff", inkCount: 0, contrast: 0 },
+    }
+    expect(checkDrawnWordPlacement(solidBefore, whitePageHover, true)).toMatchObject({
+      ok: false,
+      wordChanged: true,
+      wordInkCount: 0,
+      backgroundMatched: false,
+      blankUnchanged: false,
+    })
+
+    // 4. VS Code opens its browser tab ONLY on step 4 (`target`, LAST) and shrinks to 11 rows: Yes still passes cleanly.
+    const vscodeYes = await runOsc8ProbeThroughRealCaller({
+      appId: "com.microsoft.VSCode",
+      cols: 133,
+      rows: 39,
+      supportsOsc8: true,
+      supportsPlainUrl: false,
+      resizeAfterStep: { afterStep: 4, rows: 11, cols: 133 },
+    })
+    expect(vscodeYes.result.pass).toBe(true)
+    expect(vscodeYes.result.observation?.outcome).toBe("supported")
+    expect(vscodeYes.clickCountsSeen).toHaveLength(4)
   })
 
   test("browser /favicon.ico and /apple-touch-icon.png requests go into detail.otherRequests without breaking Yes or No", async () => {
@@ -1104,7 +1238,7 @@ describe("hosted macOS OSC 8 Cmd-click reader (Piece 13)", () => {
       expect(batch.ungradedDiagnostics["extensions.osc8"]).toBeUndefined()
       const obs = batch.observations.find((entry) => entry.featureId === "extensions.osc8")
       expect(obs?.frames).toBeUndefined()
-      expect(batch.screenshotRefs.length).toBe(10)
+      expect(batch.screenshotRefs.length).toBe(8)
     } finally {
       verifiedSpy.mockRestore()
       process.stdout.write = origWrite
