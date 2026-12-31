@@ -11,7 +11,8 @@ import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { describe, expect, test, vi } from "vitest"
 import { ALL_PROBES } from "@terminfo/probe-defs"
-import type { TermProbeSource } from "@terminfo/probe-defs"
+import type { ProbeAssertion, TermProbeSource } from "@terminfo/probe-defs"
+import { parseObservation, validateCurrentAssertions } from "../../run-parser/src/observations.ts"
 import { createDarwinOsc1WindowControl, type DarwinOsc1WindowControl } from "./darwin-input.ts"
 import * as ownedTerminalModule from "./owned-terminal.ts"
 import {
@@ -247,6 +248,9 @@ async function runOsc1(options: {
     }
   }
 
+  const matchOurText = (actual: string, expected: string): "whole" | "part" | "none" =>
+    actual === expected ? "whole" : actual.includes(expected) ? "part" : "none"
+
   const windowControl: DarwinOsc1WindowControl = {
     inspectWindowState: async () => ({
       windowCount: 1,
@@ -255,22 +259,20 @@ async function runOsc1(options: {
       tabGroupCount: hasTabBar ? 1 : 0,
       tabs: hasTabBar && tab !== null ? [{ role: "AXRadioButton", subrole: "AXTabButton", title: tab }] : [],
       dockReadable: behavior !== "minimized-unreadable",
-      dockMinimized: [],
     }),
-    minimize: async () => {
+    minimize: async (expectedText: string) => {
       minimizeCalls += 1
       eventLog.push("minimize")
       if (behavior === "minimize-throws-unminimize-ok" || behavior === "minimize-throws-unminimize-fails") {
         throw new Error("window did not report kAXMinimizedAttribute=true within 2 s")
       }
+      const readable = behavior !== "minimized-unreadable"
       return {
         minimized: true,
-        dockReadable: behavior !== "minimized-unreadable",
-        dockBefore: ["Other App"],
-        dockAfter: behavior === "minimized-unreadable" ? [] : ["Other App", dockTitle],
-        newDockItems: behavior === "minimized-unreadable" ? [] : [dockTitle],
-        cgNameWhileMinimized: dockTitle,
-        axTitleWhileMinimized: dockTitle,
+        dockReadable: readable,
+        ours: readable ? "yes" : "no",
+        ourText: readable ? matchOurText(dockTitle, expectedText) : "none",
+        newDockItemCount: readable ? 1 : 0,
       }
     },
     unminimize: async () => {
@@ -548,16 +550,13 @@ describe("hosted macOS OSC 1 icon-name reader (Piece 14 Commit 2)", () => {
                 tabGroupCount: 0,
                 tabs: [],
                 dockReadable: true,
-                dockMinimized: [],
               }),
-              minimize: async () => ({
+              minimize: async (expectedText: string) => ({
                 minimized: true,
                 dockReadable: true,
-                dockBefore: [],
-                dockAfter: [dock],
-                newDockItems: [dock],
-                cgNameWhileMinimized: dock,
-                axTitleWhileMinimized: dock,
+                ours: "yes",
+                ourText: dock === expectedText ? "whole" : dock.includes(expectedText) ? "part" : "none",
+                newDockItemCount: 1,
               }),
               unminimize: async () => ({ restored: true, keyProof: "ok" }),
             },
@@ -678,16 +677,13 @@ describe("hosted macOS OSC 1 icon-name reader (Piece 14 Commit 2)", () => {
                 tabGroupCount: 0,
                 tabs: [],
                 dockReadable: true,
-                dockMinimized: [],
               }),
-              minimize: async () => ({
+              minimize: async (expectedText: string) => ({
                 minimized: true,
                 dockReadable: true,
-                dockBefore: [],
-                dockAfter: [title],
-                newDockItems: [title],
-                cgNameWhileMinimized: title,
-                axTitleWhileMinimized: title,
+                ours: "yes",
+                ourText: title === expectedText ? "whole" : title.includes(expectedText) ? "part" : "none",
+                newDockItemCount: 1,
               }),
               unminimize: async () => {
                 throw new Error("window did not return")
@@ -876,16 +872,13 @@ describe("hosted macOS OSC 1 quiet-time chrome settling through runProbeBatch", 
               tabGroupCount: 0,
               tabs: [],
               dockReadable: true,
-              dockMinimized: [],
             }),
-            minimize: async () => ({
+            minimize: async (expectedText: string) => ({
               minimized: true,
               dockReadable: true,
-              dockBefore: [],
-              dockAfter: [dockTitle],
-              newDockItems: [dockTitle],
-              cgNameWhileMinimized: dockTitle,
-              axTitleWhileMinimized: dockTitle,
+              ours: "yes",
+              ourText: dockTitle === expectedText ? "whole" : dockTitle.includes(expectedText) ? "part" : "none",
+              newDockItemCount: 1,
             }),
             unminimize: async () => ({ restored: true, keyProof: "frontmost=true pid=1234" }),
           },
@@ -995,5 +988,236 @@ describe("hosted macOS OSC 1 quiet-time chrome settling through runProbeBatch", 
     expect(changed.result.status).toBe("probe-todo")
     expect(changed.result.reason).toMatch(/changed after OSC 1 payload B/)
     expect(changed.chromePictures.steps["after-B"]?.lastChangeMs).toBe(0)
+  })
+
+  test("PIECE 53b: keeps only ours (yes/no) and ourText (whole/part/none) for minimized windows, never raw titles in record or log, and passes Yes/No through parseObservation", async () => {
+    // 1) Verify native/darwin-input/main.swift never emits dockBefore, dockAfter, newDockItems, or dockMinimized raw titles.
+    const swift = readFileSync(resolve(import.meta.dirname, "../../../native/darwin-input/main.swift"), "utf8")
+    const minStart = swift.indexOf("func minimizeOwnedWindow(")
+    const minEnd = swift.indexOf("func unminimizeOwnedWindow(", minStart)
+    const minFn = swift.slice(minStart, minEnd)
+    expect(minFn).toContain('"ours": isOurs ? "yes" : "no"')
+    expect(minFn).toContain('"ourText": ourText')
+    expect(minFn).not.toContain('"dockBefore"')
+    expect(minFn).not.toContain('"dockAfter"')
+    expect(minFn).not.toContain('"newDockItems"')
+    expect(swift).not.toContain('"dockMinimized"')
+
+    // 2) Verify createDarwinOsc1WindowControl strips any extra foreign title fields, passes --own-only & --expect,
+    //    and NEVER writes raw titles into its log callback.
+    const SECRET_OTHER_WINDOW = "Private-Bank-Statement-Other-Minimized-Window"
+    const logged: string[] = []
+    const helperCalls: string[][] = []
+    const control = createDarwinOsc1WindowControl({
+      helperPath: "/fixture/darwin-input-helper",
+      appPid: 4321,
+      windowId: 8765,
+      platform: "darwin",
+      env: { GITHUB_ACTIONS: "true", RUNNER_ENVIRONMENT: "github-hosted" },
+      log: (line) => logged.push(line),
+      run: async (_file, args) => {
+        helperCalls.push([...args])
+        if (args[0] === "window-state") {
+          return JSON.stringify({
+            windowCount: 1,
+            axTitle: "our-title",
+            minimized: false,
+            tabGroupCount: 0,
+            tabs: [],
+            dockReadable: true,
+            dockMinimized: [SECRET_OTHER_WINDOW],
+          })
+        }
+        if (args[0] === "minimize") {
+          return JSON.stringify({
+            minimized: true,
+            dockReadable: true,
+            ours: "yes",
+            ourText: "part",
+            newDockItemCount: 1,
+            dockBefore: [SECRET_OTHER_WINDOW],
+            dockAfter: [SECRET_OTHER_WINDOW, "our-title"],
+            newDockItems: [SECRET_OTHER_WINDOW],
+          })
+        }
+        return JSON.stringify({ restored: true, keyProof: "ok" })
+      },
+    })
+    const winState = await control.inspectWindowState()
+    const minRes = await control.minimize("expected-token")
+    const unminRes = await control.unminimize()
+    expect(helperCalls[0]).toEqual(["window-state", "4321", "8765", "--own-only"])
+    expect(helperCalls[1]).toEqual(["minimize", "4321", "8765", "--expect", "expected-token"])
+    expect(minRes).toEqual({
+      minimized: true,
+      dockReadable: true,
+      ours: "yes",
+      ourText: "part",
+      newDockItemCount: 1,
+    })
+    expect(unminRes.restored).toBe(true)
+    expect(JSON.stringify({ winState, minRes, unminRes })).not.toContain(SECRET_OTHER_WINDOW)
+    expect(logged.join("\n")).not.toContain(SECRET_OTHER_WINDOW)
+    expect(logged.join("\n")).toContain("ours=yes ourText=part")
+
+    // 3) Drive BOTH finished Yes AND finished No through real runProbeBatch -> parseObservation + validateCurrentAssertions,
+    //    plus an unprovable (ours: "no") case -> Open, verifying zero foreign minimized titles anywhere in record or log.
+    const runBatchWithControl = async (mode: "yes-min-part" | "no" | "ambiguous-not-ours") => {
+      let winTitle = "initial-shell"
+      let dockTitle = "initial-shell"
+      const batchLogs: string[] = []
+      const origWrite = process.stdout.write.bind(process.stdout)
+      process.stdout.write = ((chunk: unknown, ...rest: unknown[]) => {
+        const text = typeof chunk === "string" ? chunk : Buffer.isBuffer(chunk) ? chunk.toString("utf8") : ""
+        for (const m of text.matchAll(/\x1b\](\d+);([^\x07]*)\x07/g)) {
+          const code = Number(m[1])
+          const value = m[2]!
+          if (code === 2 || code === 0) {
+            winTitle = value
+            dockTitle = `${value} — -zsh`
+          } else if (code === 1 && mode === "yes-min-part") {
+            dockTitle = `${winTitle} — ${value}`
+          }
+        }
+        return (origWrite as (...args: unknown[]) => boolean)(chunk, ...rest)
+      }) as typeof process.stdout.write
+      const verifiedSpy = vi.spyOn(ownedTerminalModule, "ownedTerminalVerifiedFor").mockReturnValue(true)
+      const measuredGeometry = {
+        status: "measured" as const,
+        at: "2026-12-31T18:30:00.000Z",
+        source: "stty size on a /dev/fd reopen of the verified output device" as const,
+        rows: 24,
+        cols: 80,
+        stdout: "24 80\n",
+        stderr: "",
+      }
+      try {
+        const driverControl = createDarwinOsc1WindowControl({
+          helperPath: "/fixture/darwin-input-helper",
+          appPid: 4321,
+          windowId: 8765,
+          platform: "darwin",
+          env: { GITHUB_ACTIONS: "true", RUNNER_ENVIRONMENT: "github-hosted" },
+          log: (line) => batchLogs.push(line),
+          run: async (_file, args) => {
+            if (args[0] === "window-state") {
+              return JSON.stringify({
+                windowCount: 1,
+                axTitle: winTitle,
+                minimized: false,
+                tabGroupCount: 0,
+                tabs: [],
+                dockReadable: true,
+              })
+            }
+            if (args[0] === "minimize") {
+              const expected = args[4] ?? ""
+              if (mode === "ambiguous-not-ours") {
+                return JSON.stringify({
+                  minimized: true,
+                  dockReadable: true,
+                  ours: "no",
+                  ourText: "none",
+                  newDockItemCount: 2,
+                  dockBefore: [SECRET_OTHER_WINDOW],
+                  dockAfter: [SECRET_OTHER_WINDOW, dockTitle, "Another-Foreign-Window"],
+                })
+              }
+              const ourText =
+                dockTitle === expected ? "whole" : dockTitle.includes(expected) ? "part" : "none"
+              return JSON.stringify({
+                minimized: true,
+                dockReadable: true,
+                ours: "yes",
+                ourText,
+                newDockItemCount: 1,
+              })
+            }
+            return JSON.stringify({ restored: true, keyProof: "ok" })
+          },
+        })
+        const batch = await runProbeBatch({
+          ids: ["extensions.osc1-icon"],
+          captureRunId: "0123456789abcdef0123456789abcdef",
+          subject: { kind: "term", id: "terminal-app", version: "2.15", os: "macos" },
+          ownedTerminal: {
+            geometrySource: measuredGeometry.source,
+            geometryAtGrant: measuredGeometry,
+            summary: "{}",
+            readGeometry: async () => measuredGeometry,
+            dispose: async () => {},
+          },
+          macOsc1: {
+            appId: "terminal-app",
+            nonce: () => "priv53b1",
+            settleRereads: 0,
+            readTitle: async () => winTitle,
+            windowControl: driverControl,
+          },
+        })
+        return { batch, batchLogs }
+      } finally {
+        verifiedSpy.mockRestore()
+        process.stdout.write = origWrite
+      }
+    }
+
+    const assertParsed = (
+      batch: Awaited<ReturnType<typeof runBatchWithControl>>["batch"],
+      expectedOutcome: "supported" | "unsupported",
+    ) => {
+      const featureId = "extensions.osc1-icon"
+      const row = batch.results.find((r) => r.featureId === featureId)!
+      expect(row.status).toBe(expectedOutcome)
+      const assertions: ProbeAssertion[] = batch.assertions.filter((a) => a.featureId === featureId)
+      expect(assertions).toHaveLength(1)
+      const parsed = parseObservation(
+        {
+          featureId,
+          outcome: expectedOutcome,
+          assertionType: row.assertionType,
+          rawReplyRef: row.rawReplyRef,
+          ...(row.note !== undefined && { note: row.note }),
+        },
+        "mac-titles.test",
+        new Set([featureId]),
+        batch.rawReplies,
+        assertions,
+        batch.screenshotRefs,
+        batch.textSnapshotRefs,
+        4,
+      )
+      expect(parsed.outcome).toBe(expectedOutcome)
+      expect(() =>
+        validateCurrentAssertions(assertions, batch.rawReplies, batch.results, "term", "mac-titles.test"),
+      ).not.toThrow()
+      const observed = JSON.parse(assertions[0]!.observed) as {
+        minimizedTitle: Record<string, unknown>
+      }
+      expect(observed.minimizedTitle.afterA).toBeUndefined()
+      expect(observed.minimizedTitle.afterB).toBeUndefined()
+      expect(observed.minimizedTitle.oursA).toBe("yes")
+      expect(observed.minimizedTitle.oursB).toBe("yes")
+      expect(["whole", "part", "none"]).toContain(observed.minimizedTitle.ourTextA)
+      expect(["whole", "part", "none"]).toContain(observed.minimizedTitle.ourTextB)
+    }
+
+    const yesRun = await runBatchWithControl("yes-min-part")
+    assertParsed(yesRun.batch, "supported")
+    expect(JSON.stringify(yesRun.batch)).not.toContain(SECRET_OTHER_WINDOW)
+    expect(yesRun.batchLogs.join("\n")).not.toContain(SECRET_OTHER_WINDOW)
+
+    const noRun = await runBatchWithControl("no")
+    assertParsed(noRun.batch, "unsupported")
+    expect(JSON.stringify(noRun.batch)).not.toContain(SECRET_OTHER_WINDOW)
+    expect(noRun.batchLogs.join("\n")).not.toContain(SECRET_OTHER_WINDOW)
+
+    const ambiguousRun = await runBatchWithControl("ambiguous-not-ours")
+    const ambRow = ambiguousRun.batch.results.find((r) => r.featureId === "extensions.osc1-icon")!
+    expect(ambRow.status).toBe("probe-todo")
+    expect(ambRow.reason).toContain("expected 1 new minimized Dock item")
+    expect(JSON.stringify(ambiguousRun.batch)).not.toContain(SECRET_OTHER_WINDOW)
+    expect(JSON.stringify(ambiguousRun.batch)).not.toContain("Another-Foreign-Window")
+    expect(ambiguousRun.batchLogs.join("\n")).not.toContain(SECRET_OTHER_WINDOW)
   })
 })

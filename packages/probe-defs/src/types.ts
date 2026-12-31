@@ -2049,8 +2049,12 @@ export type AppSemanticReading =
         unreadableReason?: string
       }
       minimizedTitle: {
-        afterA: string | null
-        afterB: string | null
+        oursA?: "yes" | "no"
+        ourTextA?: "whole" | "part" | "none"
+        oursB?: "yes" | "no"
+        ourTextB?: "whole" | "part" | "none"
+        afterA?: string | null
+        afterB?: string | null
         matchedA: boolean
         matchedB: boolean
         matchMode: "exact" | "substring" | "none"

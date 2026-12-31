@@ -371,11 +371,6 @@ function tabStringsFromSnapshot(snapshot: DarwinWindowStateSnapshot): string[] {
   return out
 }
 
-function matchText(haystack: string | null, needle: string, mode: "exact" | "substring"): boolean {
-  if (haystack === null) return false
-  return mode === "exact" ? haystack === needle : haystack.includes(needle)
-}
-
 export async function readMacOsc1(
   featureId: string,
   runId: string,
@@ -430,19 +425,33 @@ export async function readMacOsc1(
   detail.tokens = { titleA, dockControlA, negativeText, payloadB }
 
   /**
-   * Minimize our own window, read Dock AXMinimizedWindowDockItem title, and ALWAYS call unminimize
-   * once minimize has been started (even if minimize throws halfway through — e.g. timeout or bad JSON).
-   * If unminimize fails, throw MacWindowRestoreFailed to stop the run immediately.
+   * Minimize our own window, check whether our single newly minimized Dock item matches `expectedText`,
+   * and ALWAYS call unminimize once minimize has been started (even if minimize throws halfway through —
+   * e.g. timeout or bad JSON). If unminimize fails, throw MacWindowRestoreFailed to stop the run immediately.
+   *
+   * Privacy (#34529 Piece 53b): keeps ONLY `ours: "yes" | "no"` and `ourText: "whole" | "part" | "none"`,
+   * never a raw title of another minimized window or a window we cannot prove is ours.
    */
-  const readMinimizedOnce = async (
-    phase: string,
-  ): Promise<{ title: string | null; unreadableReason?: string; raw?: unknown }> => {
+  type MinimizedRead = {
+    ours: "yes" | "no"
+    ourText: "whole" | "part" | "none"
+    unreadableReason?: string
+    raw?: {
+      minimized: boolean
+      dockReadable: boolean
+      ours: "yes" | "no"
+      ourText: "whole" | "part" | "none"
+      newDockItemCount?: number
+    }
+  }
+
+  const readMinimizedOnce = async (phase: string, expectedText: string): Promise<MinimizedRead> => {
     let minResult: Awaited<ReturnType<DarwinOsc1WindowControl["minimize"]>> | undefined
     let minimizeStarted = false
     let minimizeError: unknown
     try {
       minimizeStarted = true
-      minResult = await driver.windowControl.minimize()
+      minResult = await driver.windowControl.minimize(expectedText)
     } catch (error) {
       minimizeError = error
     } finally {
@@ -463,28 +472,50 @@ export async function readMacOsc1(
     }
     if (minimizeError !== undefined) {
       return {
-        title: null,
+        ours: "no",
+        ourText: "none",
         unreadableReason: `minimize failed at ${phase}: ${minimizeError instanceof Error ? minimizeError.message : String(minimizeError)}`,
       }
     }
+    const ours: "yes" | "no" = minResult?.ours === "yes" ? "yes" : "no"
+    const ourText: "whole" | "part" | "none" =
+      ours === "yes" && (minResult?.ourText === "whole" || minResult?.ourText === "part" || minResult?.ourText === "none")
+        ? minResult.ourText
+        : "none"
+    const safeRaw = minResult
+      ? {
+          minimized: minResult.minimized === true,
+          dockReadable: minResult.dockReadable === true,
+          ours,
+          ourText,
+          ...(typeof minResult.newDockItemCount === "number" ? { newDockItemCount: minResult.newDockItemCount } : {}),
+        }
+      : undefined
     if (!minResult?.minimized) {
       return {
-        title: null,
+        ours: "no",
+        ourText: "none",
         unreadableReason: `minimize returned minimized=false at ${phase}`,
-        raw: minResult,
+        raw: safeRaw,
       }
     }
     if (!minResult.dockReadable) {
-      return { title: null, unreadableReason: "Dock Accessibility tree was not readable", raw: minResult }
-    }
-    if (minResult.newDockItems.length !== 1) {
       return {
-        title: null,
-        unreadableReason: `expected 1 new minimized Dock item at ${phase}, saw ${minResult.newDockItems.length}`,
-        raw: minResult,
+        ours: "no",
+        ourText: "none",
+        unreadableReason: "Dock Accessibility tree was not readable",
+        raw: safeRaw,
       }
     }
-    return { title: minResult.newDockItems[0]!, raw: minResult }
+    if (ours !== "yes") {
+      return {
+        ours: "no",
+        ourText: "none",
+        unreadableReason: `expected 1 new minimized Dock item at ${phase}, saw ${minResult.newDockItemCount ?? "unknown"}`,
+        raw: safeRaw,
+      }
+    }
+    return { ours: "yes", ourText, raw: safeRaw }
   }
 
   const readTabPlace = async (
@@ -833,30 +864,34 @@ export async function readMacOsc1(
           }
 
           // 4 (Warp/cmux): now check minimized Dock tile (after-B first, then OSC 2 dockControlA if needed for No).
-          const minAfterB = await readMinimizedOnce("after-B")
-          const minMatchedB = minAfterB.title !== null && minAfterB.title.includes(payloadB)
-          let minAfterA: { title: string | null; unreadableReason?: string; raw?: unknown } = { title: null }
-          let minMatchMode: "exact" | "substring" | "none" = minMatchedB
-            ? minAfterB.title === payloadB
-              ? "exact"
-              : "substring"
-            : "none"
+          const minAfterB = await readMinimizedOnce("after-B", payloadB)
+          const minMatchedB = minAfterB.ours === "yes" && (minAfterB.ourText === "whole" || minAfterB.ourText === "part")
+          let minAfterA: MinimizedRead = { ours: "no", ourText: "none" }
+          let minMatchMode: "exact" | "substring" | "none" =
+            minAfterB.ours !== "yes"
+              ? "none"
+              : minAfterB.ourText === "whole"
+                ? "exact"
+                : minAfterB.ourText === "part"
+                  ? "substring"
+                  : "none"
           if (!minMatchedB && winAfterB === titleA) {
             write(`\x1b]2;${dockControlA}\x07`)
             const sDock = await settledTitle(driver.readTitle, dockControlA, [titleA, payloadB], driver.settleRereads)
             if (sDock.value !== dockControlA) {
               minAfterA = {
-                title: null,
+                ours: "no",
+                ourText: "none",
                 unreadableReason: `OSC 2 dock control title did not settle (expected ${JSON.stringify(dockControlA)}, saw ${JSON.stringify(sDock.value)})`,
               }
             } else {
-              minAfterA = await readMinimizedOnce("control-A")
+              minAfterA = await readMinimizedOnce("control-A", dockControlA)
               minMatchMode =
-                minAfterA.title === null
+                minAfterA.ours !== "yes"
                   ? "none"
-                  : minAfterA.title === dockControlA
+                  : minAfterA.ourText === "whole"
                     ? "exact"
-                    : minAfterA.title.includes(dockControlA)
+                    : minAfterA.ourText === "part"
                       ? "substring"
                       : "none"
             }
@@ -884,8 +919,10 @@ export async function readMacOsc1(
               ...(chromeUnreadableReason ? { unreadableReason: chromeUnreadableReason } : {}),
             },
             minimizedTitle: {
-              afterA: minAfterA.title,
-              afterB: minAfterB.title,
+              oursA: minAfterA.ours,
+              ourTextA: minAfterA.ourText,
+              oursB: minAfterB.ours,
+              ourTextB: minAfterB.ourText,
               matchedA: minMatchMode !== "none",
               matchedB: minMatchedB,
               matchMode: minMatchMode,
@@ -911,7 +948,7 @@ export async function readMacOsc1(
               }
             }
           }
-          const minAfterA = await readMinimizedOnce("after-A")
+          const minAfterA = await readMinimizedOnce("after-A", titleA)
           detail.afterA = {
             windowTitle: winAfterA,
             tab: tabAfterA,
@@ -927,11 +964,11 @@ export async function readMacOsc1(
                 ? "substring"
                 : "none"
           const minMatchMode: "exact" | "substring" | "none" =
-            minAfterA.title === null
+            minAfterA.ours !== "yes"
               ? "none"
-              : minAfterA.title === titleA
+              : minAfterA.ourText === "whole"
                 ? "exact"
-                : minAfterA.title.includes(titleA)
+                : minAfterA.ourText === "part"
                   ? "substring"
                   : "none"
 
@@ -954,7 +991,7 @@ export async function readMacOsc1(
               }
             }
           }
-          const minAfterB = await readMinimizedOnce("after-B")
+          const minAfterB = await readMinimizedOnce("after-B", payloadB)
           detail.afterB = {
             windowTitle: winAfterB,
             rereads: sB.rereads,
@@ -967,10 +1004,10 @@ export async function readMacOsc1(
             tabAfterB.hasPlace &&
             tabAfterB.values.some((v) => (tabMatchMode === "exact" ? v === payloadB : v.includes(payloadB)))
           const minMatchedB =
-            minAfterB.title !== null &&
+            minAfterB.ours === "yes" &&
             (minMatchMode === "exact"
-              ? matchText(minAfterB.title, payloadB, "exact")
-              : matchText(minAfterB.title, payloadB, "substring"))
+              ? minAfterB.ourText === "whole"
+              : minAfterB.ourText === "whole" || minAfterB.ourText === "part")
           const outerMatchedB = outerAfterB !== null && outerAfterB.includes(payloadB)
 
           outcome = {
@@ -994,8 +1031,10 @@ export async function readMacOsc1(
                 : {}),
             },
             minimizedTitle: {
-              afterA: minAfterA.title,
-              afterB: minAfterB.title,
+              oursA: minAfterA.ours,
+              ourTextA: minAfterA.ourText,
+              oursB: minAfterB.ours,
+              ourTextB: minAfterB.ourText,
               matchedA: minMatchMode !== "none",
               matchedB: minMatchedB,
               matchMode: minMatchMode,

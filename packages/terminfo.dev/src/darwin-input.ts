@@ -1366,18 +1366,17 @@ export interface DarwinWindowStateSnapshot {
   readonly tabGroupCount: number
   /** `null` when any Accessibility child in the window's tab walk was unreadable (unknown for the whole list). */
   readonly tabs: readonly DarwinWindowTabEntry[] | null
-  readonly dockReadable: boolean
-  readonly dockMinimized: readonly string[]
+  readonly dockReadable?: boolean
 }
 
 export interface DarwinMinimizeResult {
   readonly minimized: boolean
   readonly dockReadable: boolean
-  readonly dockBefore: readonly string[]
-  readonly dockAfter: readonly string[]
-  readonly newDockItems: readonly string[]
-  readonly cgNameWhileMinimized: string | null
-  readonly axTitleWhileMinimized: string | null
+  /** Whether minimizing our own window added exactly one Dock minimized item (provably ours). */
+  readonly ours: "yes" | "no"
+  /** How our expected text matched that single owned Dock item: whole, part, or none. */
+  readonly ourText: "whole" | "part" | "none"
+  readonly newDockItemCount?: number
 }
 
 export interface DarwinUnminimizeResult {
@@ -1387,14 +1386,16 @@ export interface DarwinUnminimizeResult {
 
 export interface DarwinOsc1WindowControl {
   readonly inspectWindowState: () => Promise<DarwinWindowStateSnapshot>
-  readonly minimize: () => Promise<DarwinMinimizeResult>
+  readonly minimize: (expectedText: string) => Promise<DarwinMinimizeResult>
   readonly unminimize: () => Promise<DarwinUnminimizeResult>
 }
 
 /**
  * Create the hosted macOS window-state / minimize / unminimize controller backed by `darwin-input-helper`
- * (#34529 Piece 14). Minimizing and restoring go strictly through our own window's kAXMinimizedAttribute
- * (never pressing anything in the Dock), and are refused outside a disposable GitHub-hosted macOS runner.
+ * (#34529 Piece 14, Piece 53b). Minimizing and restoring go strictly through our own window's
+ * kAXMinimizedAttribute (never pressing anything in the Dock), and are refused outside a disposable
+ * GitHub-hosted macOS runner. Never logs raw helper output and never retains raw titles of other
+ * minimized windows — keeps only `ours: "yes" | "no"` and `ourText: "whole" | "part" | "none"`.
  */
 export function createDarwinOsc1WindowControl(options: {
   readonly helperPath: string
@@ -1411,9 +1412,7 @@ export function createDarwinOsc1WindowControl(options: {
   const runHelper =
     options.run ??
     (async (file: string, args: readonly string[]) => {
-      const output = (await command(file, [...args])).toString("utf8").trim()
-      if (output) log?.(output)
-      return output
+      return (await command(file, [...args])).toString("utf8").trim()
     })
   const requireHosted = (verb: string) => {
     if (!isHostedGitHubDarwin(env, platform)) {
@@ -1424,18 +1423,58 @@ export function createDarwinOsc1WindowControl(options: {
   }
   return {
     async inspectWindowState(): Promise<DarwinWindowStateSnapshot> {
-      const raw = await runHelper(helperPath, ["window-state", String(appPid), String(windowId)])
-      return JSON.parse(raw) as DarwinWindowStateSnapshot
+      const raw = await runHelper(helperPath, ["window-state", String(appPid), String(windowId), "--own-only"])
+      const parsed = JSON.parse(raw) as DarwinWindowStateSnapshot
+      // Strip any unexpected Dock title arrays and log only safe counts (never raw titles).
+      const sanitized: DarwinWindowStateSnapshot = {
+        windowCount: parsed.windowCount,
+        ...(parsed.windowReadable !== undefined ? { windowReadable: parsed.windowReadable } : {}),
+        ...(parsed.windowUnreadableReason !== undefined
+          ? { windowUnreadableReason: parsed.windowUnreadableReason }
+          : {}),
+        axTitle: parsed.axTitle,
+        minimized: parsed.minimized,
+        tabGroupCount: parsed.tabGroupCount,
+        tabs: parsed.tabs,
+        ...(parsed.dockReadable !== undefined ? { dockReadable: parsed.dockReadable } : {}),
+      }
+      log?.(`window-state windowCount=${sanitized.windowCount} tabGroupCount=${sanitized.tabGroupCount}`)
+      return sanitized
     },
-    async minimize(): Promise<DarwinMinimizeResult> {
+    async minimize(expectedText: string): Promise<DarwinMinimizeResult> {
       requireHosted("minimize")
-      const raw = await runHelper(helperPath, ["minimize", String(appPid), String(windowId)])
-      return JSON.parse(raw) as DarwinMinimizeResult
+      const raw = await runHelper(helperPath, ["minimize", String(appPid), String(windowId), "--expect", expectedText])
+      const parsed = JSON.parse(raw) as Record<string, unknown>
+      const ours: "yes" | "no" = parsed.ours === "yes" ? "yes" : "no"
+      const ourText: "whole" | "part" | "none" =
+        ours === "yes" && (parsed.ourText === "whole" || parsed.ourText === "part" || parsed.ourText === "none")
+          ? parsed.ourText
+          : "none"
+      const newDockItemCount =
+        typeof parsed.newDockItemCount === "number" && Number.isSafeInteger(parsed.newDockItemCount)
+          ? parsed.newDockItemCount
+          : undefined
+      const sanitized: DarwinMinimizeResult = {
+        minimized: parsed.minimized === true,
+        dockReadable: parsed.dockReadable === true,
+        ours,
+        ourText,
+        ...(newDockItemCount !== undefined ? { newDockItemCount } : {}),
+      }
+      log?.(
+        `minimize minimized=${sanitized.minimized} dockReadable=${sanitized.dockReadable} ours=${sanitized.ours} ourText=${sanitized.ourText}`,
+      )
+      return sanitized
     },
     async unminimize(): Promise<DarwinUnminimizeResult> {
       requireHosted("unminimize")
       const raw = await runHelper(helperPath, ["unminimize", String(appPid), String(windowId)])
-      return JSON.parse(raw) as DarwinUnminimizeResult
+      const parsed = JSON.parse(raw) as DarwinUnminimizeResult
+      log?.(`unminimize restored=${parsed.restored === true}`)
+      return {
+        restored: parsed.restored === true,
+        keyProof: typeof parsed.keyProof === "string" ? parsed.keyProof : "",
+      }
     },
   }
 }
