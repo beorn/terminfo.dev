@@ -1558,7 +1558,6 @@ export interface UnhandledSequence {
   readonly code: string
 }
 
-/** Source for library probing (synchronous cell-state access) */
 /** What the run read as its locale without modifying the environment (#34529 Piece 71). */
 export interface LocaleReading {
   readonly source: "env" | "windows-os"
@@ -1568,6 +1567,7 @@ export interface LocaleReading {
   readonly reason?: string
 }
 
+/** Source for library probing (synchronous cell-state access) */
 export interface LibProbeSource {
   /**
    * The locale of the process that owns this run (LC_ALL, else LC_CTYPE, else LANG): the one a program laying out
