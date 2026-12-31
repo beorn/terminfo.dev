@@ -1765,4 +1765,208 @@ describe("Piece 70: cards for the five new picture tests (#34529)", () => {
       ),
     ).toThrow(/moving-image pictures/)
   })
+
+  it("8. Piece 72: Kitty progress bar, cmux pointer step labels, iTerm2 xtgetxres, and proveRedCard marks", () => {
+    // 8a. Kitty progress bar (linux245-kitty shape): non-bare evidence, marks 73 %, refuses contradictory digests
+    const base = digest("base")
+    const p37 = digest("p37")
+    const p73 = digest("p73")
+    const frame = (suffix: string, pixelsDigest: string) => ({
+      label: `extensions.osc9-progress: ${suffix}`,
+      pixelsDigest,
+    })
+    const progressFrames = [
+      frame("stable first", base),
+      frame("stable second", base),
+      frame("made-up OSC control", base),
+      frame("numbered text-notification control", base),
+      frame("normal 37 first", p37),
+      frame("normal 37 second", p37),
+      frame("normal 37 cleared", base),
+      frame("normal 73 first", p73),
+      frame("normal 73 second", p73),
+      frame("normal 73 cleared", base),
+      frame("normal 37 replay first", p37),
+      frame("normal 37 replay second", p37),
+      frame("normal 37 replay cleared", base),
+    ]
+    const progressCard = fullCard(
+      "extensions.osc9-progress",
+      "supported",
+      { frames: progressFrames },
+      "OSC9 normal 37/73/37 produces stable, distinct and repeatable captured-window changes",
+      ["\x1b]9;4;0\x07", "X", "\x1b]99999\x07", "\x1b]9;4;1;37\x07", "\x1b]9;4;0\x07", "\x1b]9;4;1;73\x07", "\x1b]9;4;0\x07"],
+    )
+    expect(progressCard.evidence.join(" ")).not.toContain("Checked the screen after the test")
+    expect(progressCard.evidence.join(" ")).not.toMatch(forbidden)
+    expect(progressCard.evidence[0]).toContain("37 % and 73 % progress")
+    expect(progressCard.model.steps.find((s) => s.result === "pass")?.code).toBe("ESC ]9;4;1;73 BEL")
+    expect(() =>
+      evidenceFacts(
+        storedFor("extensions.osc9-progress", "supported", {
+          frames: progressFrames.map((f) => (f.label.endsWith("normal 73 first") ? { ...f, pixelsDigest: p37 } : f)),
+        }),
+      ),
+    ).toThrow(/progress-bar pictures/)
+
+    // 8b. cmux pointer (mac46-cmux-pointer): each shape and reset has its own plain label
+    const pointerModel = buildCardModel({
+      status: "supported",
+      featureId: "extensions.osc22-pointer",
+      featureName: "Pointer shape",
+      shortSubjectName: "cmux",
+      subjectKind: "term",
+      os: "macos",
+      assertionType: "screenshot",
+      declaredSequence: "",
+      expectedSentence: "",
+      traceEvidence: ["Asked macOS for the shape of the mouse pointer over the window."],
+      hasPicture: true,
+      exchange: {
+        status: "supported",
+        evidence: ["Asked macOS for the shape of the mouse pointer over the window."],
+        writes: ["\x1b]22;terminfo-unknown-shape\x07", "\x1b]22;crosshair\x07", "\x1b]22;pointer\x07", "\x1b]22;\x07", "\x1b]22;text\x07"],
+        events: [
+          "\x1b]22;terminfo-unknown-shape\x07",
+          "\x1b]22;crosshair\x07",
+          "\x1b]22;pointer\x07",
+          "\x1b]22;\x07",
+          "\x1b]22;text\x07",
+        ].map((sequence) => ({ kind: "write", sequence })),
+        assertions: [{ kind: "positive", expected: "", observed: "" }],
+      },
+    } as never)
+    expect(pointerModel.steps.map((s) => s.words)).toEqual([
+      "Set a made-up shape, to compare",
+      "Set pointer shape to “crosshair”",
+      "Set pointer shape to “pointer”",
+      "Reset pointer shape",
+      "Set pointer shape to “text”",
+    ])
+    expect(pointerModel.steps.find((s) => s.result === "pass")?.words).toBe("Set pointer shape to “crosshair”")
+
+    // 8c. iTerm2 xtgetxres (mac57-iterm2-resources): 5 real + 1 made-up all not-set; 5 real marked, proveRedCard leaves them
+    const toHex = (s: string) => Buffer.from(s, "utf8").toString("hex")
+    const xresNames = ["saveLines", "background", "foreground", "cursorColor", "scrollBar", "terminfoNoSuchXres"]
+    const xresCb = {
+      queries: xresNames.map((name) => ({
+        name,
+        query: `\x1bP+Q${toHex(name)}\x1b\\`,
+        status: "not-set",
+        frame: `\x1bP0+R${toHex(name)}\x1b\\`,
+      })),
+    }
+    const xresEvents = xresNames.flatMap((name) => [
+      { kind: "query", sequence: `\x1bP+Q${toHex(name)}\x1b\\\x1b[c`, match: [`\x1bP0+R${toHex(name)}\x1b\\`] },
+      { kind: "query", sequence: "\x1b[6n", match: ["\x1b[1;1R", "1", "1"] },
+    ])
+    const xresStored = {
+      ...storedFor("device.xtgetxres", "unsupported", xresCb, "buffer_state", "XTGETXRES"),
+      assertionType: "query_reply",
+    } as unknown as StoredEvidence
+    const xresEv = evidenceSentences("device.xtgetxres", evidenceFacts(xresStored))
+    expect(xresEv).toEqual([
+      "Asked for five xterm settings (saveLines, background, foreground, cursorColor, scrollBar) and one made-up name (terminfoNoSuchXres).",
+      "The terminal answered “not set” to every one.",
+    ])
+    const xresModel = buildCardModel({
+      status: "unsupported",
+      featureId: "device.xtgetxres",
+      featureName: "XTGETXRES",
+      shortSubjectName: "iTerm2",
+      subjectKind: "term",
+      os: "macos",
+      assertionType: "query_reply",
+      declaredSequence: "",
+      expectedSentence: "",
+      traceEvidence: xresEv,
+      hasPicture: false,
+      exchange: {
+        status: "unsupported",
+        evidence: xresEv,
+        writes: [],
+        events: xresEvents,
+        assertions: [{ kind: "negative", expected: "XTGETXRES", observed: JSON.stringify(xresCb) }],
+      },
+    } as never)
+    expect(xresModel.steps.filter((s) => s.result === "fail").map((s) => s.words)).toEqual([
+      "Ask for the xterm setting “saveLines”",
+      "Ask for the xterm setting “background”",
+      "Ask for the xterm setting “foreground”",
+      "Ask for the xterm setting “cursorColor”",
+      "Ask for the xterm setting “scrollBar”",
+    ])
+    expect(xresModel.steps.some((s) => s.words === "Ask for a made-up xterm setting, to compare" && !s.result)).toBe(true)
+    const xresRed = proveRedCard(xresModel, "device.xtgetxres", {
+      events: xresEvents as never,
+      assertionType: "query_reply",
+      subject: "iterm2",
+      status: "unsupported",
+    })
+    expect(xresRed.applied).toEqual([])
+    expect(xresRed.model.steps.filter((s) => s.result === "fail")).toHaveLength(5)
+
+    // 8d. proveRedCard keeps marks on OSC 5522 clipboard, OSC 9 progress No, and Screen/tmux DECRQCRA
+    for (const [fid, subject, assertionType, writes, evidenceLines, expectedText, expectedCode] of [
+      [
+        "extensions.osc5522-clipboard",
+        "terminal-app",
+        "clipboard",
+        ["\x1b]5522;type=write\x1b\\", "\x1b]5522;type=wdata:mime=dGV4dC9wbGFpbg==;YWJj\x1b\\", "\x1b]5522;type=wdata\x1b\\"],
+        ["Read the clipboard after the command.", "It still held the text our test had put there before."],
+        "OSC 5522 write returns status=DONE and replaces the control text in pbpaste",
+        "ESC ]5522;type=wdata ESC \\",
+      ],
+      [
+        "extensions.osc9-progress",
+        "cmux",
+        "screenshot",
+        ["\x1b]9;4;0\x07", "X", "\x1b]99999\x07", "\x1b]9;4;1;50\x07", "\x1b]9;4;2;50\x07", "\x1b]9;4;0\x07"],
+        ["Compared the whole window, side bar included, after each command, and asked cmux itself whether it had a progress."],
+        "draws progress in cmux's sidebar",
+        "ESC ]9;4;1;50 BEL",
+      ],
+      [
+        "editing.decrqcra",
+        "tmux",
+        "buffer_state",
+        ["ABCDE", "\x1b[1;1;1;1;1;5*y", "\x1b[c", "\x1b[1;1;1;1;1;5*k", "\x1b]2;tdv-title-abc\x1b\\"],
+        [
+          "Read every byte the outer terminal got.",
+          "The checksum request did not reach it, but the title sent after it did, with the multiplexer's set-titles setting on.",
+        ],
+        "direct Kitty raw-bytes control contains DECRQCRA",
+        "ESC [ 1;1;1;1;1;5 * y",
+      ],
+    ] as const) {
+      const m = buildCardModel({
+        status: "unsupported",
+        featureId: fid,
+        featureName: fid,
+        shortSubjectName: subject,
+        subjectKind: subject === "tmux" ? "mux" : "term",
+        os: subject === "tmux" ? "linux" : "macos",
+        assertionType,
+        declaredSequence: "",
+        expectedSentence: "",
+        traceEvidence: [...evidenceLines],
+        hasPicture: assertionType === "screenshot",
+        exchange: {
+          status: "unsupported",
+          evidence: [...evidenceLines],
+          writes: [...writes],
+          events: writes.map((sequence) => ({ kind: "write", sequence })),
+          assertions: [{ kind: "negative", expected: expectedText, observed: "" }],
+        },
+      } as never)
+      const r = proveRedCard(m, fid, {
+        events: writes.map((sequence) => ({ kind: "write", sequence })) as never,
+        assertionType,
+        subject,
+        status: "unsupported",
+      })
+      expect(r.applied).toEqual([])
+      expect(r.model.steps.find((s) => s.result === "fail")?.code).toBe(expectedCode)
+    }
+  })
 })

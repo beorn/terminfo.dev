@@ -184,6 +184,10 @@ export type EvidenceFacts =
   | { kind: "app-state"; read: "warp-wheel-erase"; erased: boolean; lines: number }
   /** Direct app whose own source refuses Kitty animation commands silently while pictures show nothing moves (#34529). */
   | { kind: "app-state"; read: "animation-source-refusal" }
+  /** Whole-window pictures across 37 %, 73 %, 37 % replay, clears, and made-up/plain controls (#34529). */
+  | { kind: "app-state"; read: "osc9-progress-window" }
+  /** XTGETXRES where every asked setting and a made-up control name answered "not set" (#34529). */
+  | { kind: "app-state"; read: "xtgetxres-not-set"; names: readonly string[]; madeUp?: string }
   /** macOS: what the Mac's own sound output did after the app's bell and after the command (#34529). */
   | { kind: "app-state"; read: "mac-sound"; played: boolean }
   /** macOS: the shape of the mouse pointer over our window, asked from the system (#34529). */
@@ -2138,6 +2142,77 @@ function animationSourceRefusalReading(stored: StoredEvidence): EvidenceFacts | 
   return { kind: "app-state", read: "animation-source-refusal" }
 }
 
+/** Whole-window progress-bar pictures across 37 %, 73 %, 37 % replay, clears, and two controls (#34529). */
+function osc9ProgressPixelsReading(stored: StoredEvidence): EvidenceFacts | undefined {
+  if (stored.featureId !== "extensions.osc9-progress" || stored.status !== "supported") return undefined
+  const frames = at(stored.callback, "frames")
+  if (!Array.isArray(frames) || frames.length < 13) return undefined
+  const byLabel = new Map<string, string>()
+  for (const frame of frames) {
+    const label = at(frame, "label")
+    const digest = at(frame, "pixelsDigest")
+    if (typeof label === "string" && isDigest(digest)) byLabel.set(label, digest)
+  }
+  const get = (suffix: string) => byLabel.get(`extensions.osc9-progress: ${suffix}`)
+  const base1 = get("stable first")
+  const base2 = get("stable second")
+  const madeUp = get("made-up OSC control")
+  const notice = get("numbered text-notification control")
+  const p37a = get("normal 37 first")
+  const p37b = get("normal 37 second")
+  const c37 = get("normal 37 cleared")
+  const p73a = get("normal 73 first")
+  const p73b = get("normal 73 second")
+  const c73 = get("normal 73 cleared")
+  const r37a = get("normal 37 replay first")
+  const r37b = get("normal 37 replay second")
+  const cr37 = get("normal 37 replay cleared")
+  if (!base1 || !p37a || !p73a || !r37a) return undefined
+  const ok =
+    base1 === base2 &&
+    madeUp === base1 &&
+    notice === base1 &&
+    p37a === p37b &&
+    p37a !== base1 &&
+    c37 === base1 &&
+    p73a === p73b &&
+    p73a !== base1 &&
+    p73a !== p37a &&
+    c73 === base1 &&
+    r37a === r37b &&
+    r37a === p37a &&
+    cr37 === base1
+  if (!ok) {
+    fail(stored, "app-state", "progress-bar pictures whose 37 %, 73 %, clear, or control digests don't match")
+  }
+  return { kind: "app-state", read: "osc9-progress-window" }
+}
+
+/** XTGETXRES where the run asked several named settings plus a made-up control, all answered "not set" (#34529). */
+function xtgetxresAllNotSetReading(stored: StoredEvidence): EvidenceFacts | undefined {
+  if (stored.featureId !== "device.xtgetxres" || stored.status !== "unsupported") return undefined
+  const queries = at(stored.callback, "queries")
+  if (!Array.isArray(queries) || queries.length < 2) return undefined
+  const names: string[] = []
+  let madeUp: string | undefined
+  for (const entry of queries) {
+    const name = at(entry, "name")
+    const status = at(entry, "status")
+    const frame = at(entry, "frame")
+    if (typeof name !== "string" || !/^[A-Za-z0-9_.*]{1,40}$/.test(name) || status !== "not-set") {
+      fail(stored, "app-state", "an XTGETXRES record that isn't all not-set replies")
+    }
+    const hex = typeof frame === "string" ? /^\x1bP0\+R([0-9A-Fa-f]+)\x1b\\$/.exec(frame)?.[1] : undefined
+    if (!hex || hexText(hex) !== name) {
+      fail(stored, "app-state", "an XTGETXRES not-set reply whose hex doesn't match the asked name")
+    }
+    if (name === "terminfoNoSuchXres") madeUp = name
+    else names.push(name)
+  }
+  if (names.length === 0) fail(stored, "app-state", "an XTGETXRES record without real setting names")
+  return { kind: "app-state", read: "xtgetxres-not-set", names, ...(madeUp ? { madeUp } : {}) }
+}
+
 /** The Mac's own readers for titles, links and folders. Each says only what its controls in the same run allow (#34529). */
 function macReading(stored: StoredEvidence): EvidenceFacts | undefined {
   const read = (path: string) => at(stored.callback, path)
@@ -2689,6 +2764,10 @@ export function evidenceFacts(stored: StoredEvidence): EvidenceFacts {
   if (warpWheel) return warpWheel
   const animSource = animationSourceRefusalReading(stored)
   if (animSource) return animSource
+  const progressWindow = osc9ProgressPixelsReading(stored)
+  if (progressWindow) return progressWindow
+  const xresNotSet = xtgetxresAllNotSetReading(stored)
+  if (xresNotSet) return xresNotSet
   if (heldView(stored)) return { kind: "app-state", read: "held-view" }
   // A No from the app's own command log, also when the test had taken pictures before it asked the log.
   const log = stored.status === "unsupported" ? (consoleTrace(stored) ?? ownTrace(stored)) : undefined
@@ -3209,6 +3288,22 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
         "The still image showed, nothing moved across several turns, and asking for the second picture changed nothing either.",
         "This version's own code refuses the animation commands without sending an answer back.",
       ]
+    }
+    if (facts.read === "osc9-progress-window") {
+      return [
+        "Compared pictures of the whole window at 37 % and 73 % progress, after clearing, and after a made-up command and a plain OSC 9 notice.",
+        "At 37 % and 73 % the window looked different, 37 % repeated the same way, clearing restored the window every time, and neither the made-up command nor the plain notice changed it.",
+      ]
+    }
+    if (facts.read === "xtgetxres-not-set") {
+      const countWord =
+        ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight"][facts.names.length] ??
+        String(facts.names.length)
+      const list = facts.names.join(", ")
+      const asked = facts.madeUp
+        ? `Asked for ${countWord} xterm settings (${list}) and one made-up name (${facts.madeUp}).`
+        : `Asked for ${countWord} xterm settings (${list}).`
+      return [asked, "The terminal answered “not set” to every one."]
     }
     if (facts.read === "mac-progress") {
       return [

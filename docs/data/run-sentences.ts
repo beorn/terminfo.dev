@@ -184,6 +184,14 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     no: "The library keeps no scroll history",
   },
   {
+    // New output printed while the view is scrolled up is what proves the view stayed put (#34529).
+    test: "scrollback.viewport-hold-output",
+    kind: "term",
+    on: "ok",
+    sent: /^[0-9a-f]{4}-o\d+$/,
+    step: /^[0-9a-f]{4}-o\d+$/,
+  },
+  {
     // Which output moved the view: the line printed while the view was held back, not the lines before it.
     test: "scrollback.viewport-hold-output",
     kind: "term",
@@ -1057,6 +1065,7 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     check: /captured-window changes/,
     expected: "The window looks different at 37 % and 73 %, and as before once it’s cleared",
     yes: "The window looks different at 37 % and 73 %, and as before once it’s cleared",
+    step: /^ESC \]9;4;1;73 BEL$/,
   },
   {
     test: "extensions.osc4-palette",
