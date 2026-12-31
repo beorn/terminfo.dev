@@ -1652,7 +1652,8 @@
       "The library knows color scheme reporting (mode 2031)"
     ],
     "app": [
-      "The terminal knows color scheme reporting (mode 2031)"
+      "The terminal knows color scheme reporting (mode 2031)",
+      "The terminal reports each switch between light and dark"
     ]
   },
   "modes.xtpushsgr": {

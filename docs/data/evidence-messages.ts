@@ -50,6 +50,8 @@ export type ScreenDetail =
   | { kind: "ligatures"; pairs?: number; changed?: number; font?: string }
   /** Two flags in an app: one character each, one picture over two characters, or the letters side by side (#34529). */
   | { kind: "flags"; drawn: "character" | "picture" | "letters" }
+  /** Light and dark, switched four times: a report with the mode on, or how the app showed that it followed (#34529). */
+  | { kind: "theme-switch"; seen: "report" | "answer" | "background" }
   | { kind: "scroll-up"; stayedAtBottom: boolean }
   | { kind: "animation"; elapsedMs: number; refused: string | false; samplesEqual: boolean }
   | { kind: "reflow"; fromCols: number; toCols: number; shrink: string; grow: string }
@@ -1409,6 +1411,30 @@ function flagScreen(stored: StoredEvidence): ScreenResult | undefined {
   return { outcome: passed ? "expected" : "changed", detail: { kind: "flags", drawn } }
 }
 
+function themeSwitchScreen(stored: StoredEvidence): ScreenResult | undefined {
+  const [off, on, offAgain] = ["off", "on", "offAgain"].map((key) => at(stored.callback, key))
+  if (stored.featureId !== "modes.color-scheme-reporting" || !off || !Array.isArray(on) || !offAgain) return undefined
+  const turns: unknown[] = [off, ...on, offAgain]
+  const [reports, answers, grounds] = ["report", "answer", "textBackground"].map((key) => turns.map((t) => at(t, key)))
+  const [codes, expected] = [
+    ["", "\x1b[?997;2n", "\x1b[?997;1n", ""],
+    ["1", "2", "1", "2"],
+  ]
+  const same = (list: unknown[] | undefined, other: readonly unknown[]) =>
+    JSON.stringify(list) === JSON.stringify(other)
+  const passed = stored.status === "supported"
+  const [dark, light] = grounds as [unknown, unknown]
+  const followed = typeof dark === "string" && typeof light === "string" && dark !== light
+  const seen = passed ? "report" : same(answers, expected) ? "answer" : "background"
+  if (
+    !same(reports, passed ? codes : ["", "", "", ""]) ||
+    (seen === "background" && !(followed && same(grounds, [dark, light, dark, light])))
+  ) {
+    fail(stored, "screen", "a light/dark reading that doesn't fit its result")
+  }
+  return { outcome: passed ? "expected" : "changed", detail: { kind: "theme-switch", seen } }
+}
+
 function screenResult(stored: StoredEvidence, kind: "screen" | "text-readback"): ScreenResult {
   const captures = captureObjects(stored.callback)
   const resolved =
@@ -1826,12 +1852,14 @@ function selectedText(stored: StoredEvidence): EvidenceFacts | undefined {
     return undefined
   }
   const cut = stored.status === "supported"
-  const protocol = at(samples[0], "detail.protocol")
+  const recorded = at(samples[0], "detail.protocol")
+  // Before the test also tried OSC 633 it knew one family and didn't write its number down (Ghostty on Linux, #34529).
+  const protocol = recorded ?? (stored.featureId.startsWith("extensions.osc133-") ? "133" : undefined)
   const fits = samples.every((one) => {
     const [before, wanted] = [at(one, "target.before"), at(one, "target.expected")]
     return (
       before !== wanted &&
-      at(one, "detail.protocol") === protocol &&
+      at(one, "detail.protocol") === recorded &&
       at(one, "unknown.after") === before &&
       at(one, "handled.after") === wanted &&
       at(one, "target.after") === (cut ? wanted : before)
@@ -1987,6 +2015,9 @@ export function evidenceFacts(stored: StoredEvidence): EvidenceFacts {
   }
   if (stored.assertionType === "process_environment") return environment(stored)
   if (stored.assertionType === "notification") return notification(stored)
+  // Judged by the reports, with pictures (macOS) or without (Linux).
+  const themeSwitch = themeSwitchScreen(stored)
+  if (themeSwitch) return { kind: "screen", ...themeSwitch }
   // App-state report/state logs (e.g. OSC 555 unhandled-command logs) stay app-state even if capture metadata sits alongside.
   const readerKind = at(stored.callback, "reader")
   if (readerKind === "report" || readerKind === "state") return appState(stored)
@@ -2173,6 +2204,15 @@ function screenDetailSentences(detail: ScreenDetail, region?: Region): string[] 
       return [
         "Ligature cells matched isolated single-character controls.",
         "Every cell matched its isolated glyph with no ligature substitution.",
+      ]
+    case "theme-switch":
+      return [
+        "Switched the system between light and dark four times, twice with the mode on, and listened after each switch.",
+        detail.seen === "report"
+          ? "The right report came both times the mode was on, and none while it was off."
+          : detail.seen === "answer"
+            ? "No report came, although each time we asked, the app named the right theme."
+            : "No report came, although the app changed its own background each time.",
       ]
     case "scroll-up":
       return [

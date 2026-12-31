@@ -10,6 +10,7 @@ import {
   linkClickCarriesTheMark,
   linkClicksAreShown,
   selectedTextIsShown,
+  themeSwitchesAreShown,
   muxForwardingNamesItsFailure,
   runSentence,
   testedMethodOf,
@@ -766,6 +767,69 @@ describe("titles, links and folders read on macOS (#34529)", () => {
   })
 })
 
+describe("light and dark, switched by the system (#34529)", () => {
+  const [light, dark] = ["\x1b[?997;2n", "\x1b[?997;1n"]
+  const told = (status: string, reports: string[], answers: (string | null)[], grounds: string[]) => {
+    const turn = (index: number) => ({
+      ...{ report: reports[index], answer: answers[index] ?? undefined, textBackground: grounds[index] },
+    })
+    const stored = {
+      ...{ runId: "r", featureId: "modes.color-scheme-reporting", subjectKind: "app", os: "macos", status, writes: [] },
+      ...{ frameKinds: [], exchangeExtra: {}, assertionType: "query_reply" },
+      queries: [{ sequence: "\x1b[6n", reason: "reply", raw: "\x1b[1;1R", match: ["\x1b[1;1R", "1", "1"] }],
+      ...{ assertions: [{ kind: "positive", expected: "", observed: "{}" }] },
+      callback: { snapshot: null, off: turn(0), on: [turn(1), turn(2)], offAgain: turn(3) },
+    } as unknown as StoredEvidence
+    const evidence = evidenceSentences(stored.featureId, evidenceFacts(stored))!
+    const codes = ["?2031 $ p", "c", "6 n", "?996 n", "?2031 h", "?996 n", "?996 n", "?2031 l", "?996 n"]
+    const model = {
+      steps: codes.map((code, index) => ({ num: index + 1, words: code, code: `ESC [ ${code}` })),
+      expected: { words: "" },
+      received: { words: "", code: "ESC [ ?997;2 n" },
+      verdict: { tone: status === "supported" ? "ok" : "no" },
+    } as never
+    const shown = themeSwitchesAreShown(model, evidence)
+    const card = runSentence(shown, stored.featureId, "term", evidence.join(" "), "CSI ? 997 ; 2 n after the switch")
+    return {
+      ...{ saw: evidence[1], received: card.received?.words, code: shown.received?.code },
+      steps: shown.steps.map((step) => `${step.words}${step.result ? ` ${step.result}` : ""}`).join(" / "),
+    }
+  }
+  const [none, quiet, still] = [
+    ["", "", "", ""],
+    [null, null, null, null],
+    ["#111111", "#111111", "#111111", "#111111"],
+  ]
+  const follows = ["#212734", "#ffffff", "#212734", "#ffffff"]
+
+  it("names each switch and marks the last one made with the mode on", () => {
+    expect(told("supported", ["", light, dark, ""], quiet, still)).toEqual({
+      saw: "The right report came both times the mode was on, and none while it was off.",
+      received: "The terminal reports each switch between light and dark",
+      code: "ESC [ ?997;2 n",
+      steps:
+        "?2031 $ p / c / Switch the system to dark / ?2031 h / Switch the system to light → “Light theme” / Switch the system to dark → “Dark theme” pass / ?2031 l / Switch the system to light",
+    })
+  })
+
+  it("says how the app showed that it followed, and never that it doesn't know the mode", () => {
+    const byGround = told("unsupported", none, quiet, follows)
+    expect(byGround.saw).toBe("No report came, although the app changed its own background each time.")
+    expect(byGround.received).toBe("The terminal sends no report when the system switches")
+    expect(byGround.code).toBeUndefined()
+    expect(byGround.steps).not.toContain("?996")
+    const byAnswer = told("unsupported", none, ["1", "2", "1", "2"], still)
+    expect(byAnswer.saw).toBe("No report came, although each time we asked, the app named the right theme.")
+    expect(byAnswer.steps.match(/\?996/g)).toHaveLength(4)
+  })
+
+  it("refuses a result that its own reading contradicts", () => {
+    expect(() => told("unsupported", none, quiet, still)).toThrow(/light\/dark reading/)
+    expect(() => told("unsupported", ["", light, dark, ""], quiet, follows)).toThrow(/light\/dark reading/)
+    expect(() => told("supported", ["", light, dark, light], quiet, follows)).toThrow(/light\/dark reading/)
+  })
+})
+
 describe("ligatures: each pair against its characters drawn apart (#34529)", () => {
   const digest = (letter: string) => `sha256:${letter.repeat(64)}`
   const say = (status: string, together: readonly string[], font?: string) => {
@@ -827,9 +891,9 @@ describe("shell marks read by a triple click say so (#34529)", () => {
     target: { before: "xxxxxM 6", after, expected: "M 6 end" },
     ...more,
   })
-  const say = (status: string, detail: object) => {
+  const say = (status: string, detail: object, feature = "osc633-d") => {
     const stored = {
-      ...{ runId: "r", featureId: "extensions.osc633-d", subjectKind: "app", os: "macos", status, writes: [] },
+      ...{ runId: "r", featureId: `extensions.${feature}`, subjectKind: "app", os: "macos", status, writes: [] },
       ...{ frameKinds: [], queries: [], exchangeExtra: {}, assertionType: "app-state" },
       ...{ assertions: [], callback: { reader: "state", detail } },
     } as unknown as StoredEvidence
@@ -846,6 +910,17 @@ describe("shell marks read by a triple click say so (#34529)", () => {
     expect(say("unsupported", { readings: [both, both, both] })[0]).toBe(
       "Put each of the three marks into two lines, triple-clicked the text after it, and copied the selection.",
     )
+  })
+  // Ghostty 1.4.0 on Linux, run 0c0cde4739: measured before the test wrote the family's number down.
+  it("reads the older record of an OSC 133 mark, which names no family", () => {
+    const attempts = [{ selected: "xxxxxM 6" }, { selected: "M 6 end" }]
+    const older = {
+      samples: [sample("M 6 end", { detail: { attempts } }), sample("M 6 end", { detail: { attempts } })],
+    }
+    expect(say("supported", older, "osc133-b")).toEqual(
+      say("supported", { samples: [sample("M 6 end"), sample("M 6 end")] }, "osc133-b"),
+    )
+    expect(() => say("supported", older)).toThrow("don't fit")
   })
   it("refuses a result its controls don't carry", () => {
     expect(() => say("supported", { samples: [sample("M 6 end"), sample("xxxxxM 6")] })).toThrow("don't fit")

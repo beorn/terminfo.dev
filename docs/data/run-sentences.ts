@@ -1072,6 +1072,14 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
   },
   {
     test: "modes.color-scheme-reporting",
+    when: /Switched the system between light and dark/,
+    on: "both",
+    expected: "{who} reports each switch between light and dark",
+    yes: "{who} reports each switch between light and dark",
+    no: "{who} sends no report when the system switches",
+  },
+  {
+    test: "modes.color-scheme-reporting",
     check: /or an answer to CSI \? 996 n/,
     on: "no",
     expected: "{who} knows mode 2031 or answers whether it’s light or dark",

@@ -7174,6 +7174,37 @@ export function selectedTextIsShown(model: CardModel, evidence: readonly string[
   return { ...model, steps: steps.map((step, index) => ({ ...step, num: index + 1 })) }
 }
 
+/** The switches happen in the system, so the run records no command for them: the card names each one (#34529). */
+export function themeSwitchesAreShown(model: CardModel, evidence: readonly string[] | undefined): CardModel {
+  if (!evidence?.some((line) => line.startsWith("Switched the system between light and dark"))) return model
+  const passed = model.verdict?.tone === "ok"
+  const asked = evidence.some((line) => line.includes("each time we asked"))
+  const asks = model.steps.filter((step) => step.code === "ESC [ ?996 n")
+  const first = model.steps.findIndex((step) => step.code === "ESC [ ?996 n" || step.code === "ESC [ 6 n")
+  const mode = (end: string) => model.steps.filter((step) => step.code === `ESC [ ?2031 ${end}`)
+  const turn = (index: number, theme: "dark" | "light", report = ""): Omit<CardStepRow, "num">[] => [
+    { words: `Switch the system to ${theme}${passed ? report : ""}`, code: "" },
+    ...(asked && asks[index] ? [asks[index]] : []),
+  ]
+  const steps = [
+    ...model.steps.slice(0, Math.max(first, 0)),
+    ...turn(0, "dark"),
+    ...mode("h"),
+    ...turn(1, "light", " → “Light theme”"),
+    ...turn(2, "dark", " → “Dark theme”"),
+    ...mode("l"),
+    ...turn(3, "light"),
+  ].map(({ result: _result, ...step }, index) => ({ ...step, num: index + 1 }))
+  const judged = steps.findLastIndex((step) => step.words.startsWith("Switch the system to dark"))
+  return {
+    ...model,
+    ...(!passed && model.received && { received: { words: model.received.words } }),
+    steps: steps.map((step, index) =>
+      index === judged ? { ...step, underTest: true, result: passed ? ("pass" as const) : ("fail" as const) } : step,
+    ),
+  }
+}
+
 /** The run on macOS names the address it judges "…-target": the mark belongs on the click after that link (#34529). */
 export function linkClickCarriesTheMark(model: CardModel, featureId: string | undefined): CardModel {
   if (featureId !== "extensions.osc8") return model
@@ -9746,6 +9777,7 @@ export function buildCardModel(input: BuildCardInput): CardModel {
     (m) => editorLogNamesItsFailure(m, input.exchange?.evidence),
     (m) => linkClicksAreShown(m, input.featureId, input.exchange?.evidence ?? input.traceEvidence),
     (m) => selectedTextIsShown(m, input.exchange?.evidence ?? input.traceEvidence),
+    (m) => themeSwitchesAreShown(m, input.exchange?.evidence ?? input.traceEvidence),
     (m) => notificationNamesItsDelivery(m, input.assertionType, input.exchange?.evidence),
     (m) => columnSwitchNamesItsWidth(m, input.featureId),
     (m) => osc66NamesItsAnsweredRead(m, input.featureId, input.exchange?.assertions?.[0]?.expected),
