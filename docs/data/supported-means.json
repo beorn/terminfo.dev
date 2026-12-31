@@ -983,7 +983,8 @@
   },
   "extensions.osc8": {
     "app": [
-      "The link is recorded under the text"
+      "The link is recorded under the text",
+      "The link opened when it was clicked with Ctrl held"
     ],
     "lib": [
       "The link is recorded under the text"

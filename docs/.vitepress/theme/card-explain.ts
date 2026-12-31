@@ -7079,6 +7079,35 @@ export function consoleReportNamesItsFailure(model: CardModel, evidence: readonl
   }
 }
 
+/**
+ * Where a run clicked on links, the commands around each click are the test's own way to find the place on screen. The
+ * card shows the click itself, after each text it was made on (#34529).
+ */
+export function linkClicksAreShown(
+  model: CardModel,
+  featureId: string,
+  evidence: readonly string[] | undefined,
+): CardModel {
+  if (featureId !== "extensions.osc8" || !evidence?.some((line) => /^Clicked \d+ places with Ctrl held/.test(line))) {
+    return model
+  }
+  const steps: Omit<CardStepRow, "num">[] = []
+  let open = false
+  for (const { num: _num, ...step } of model.steps) {
+    if (/^ESC \[ \?100[06] [hl]$/.test(step.code)) continue
+    // The command that closes the link comes between the text and the click.
+    const closes = /^ESC \](?:8|99991);; ?BEL$/.test(step.code)
+    if (open && !closes) {
+      steps.push({ words: "Click it with Ctrl held", code: "" })
+      open = false
+    }
+    steps.push(step)
+    if (step.words === "Print text") open = true
+  }
+  if (open) steps.push({ words: "Click it with Ctrl held", code: "" })
+  return { ...model, steps: steps.map((step, index) => ({ ...step, num: index + 1 })) }
+}
+
 const MUX_QUERY_FORWARDED: ReadonlySet<string> = new Set([
   "extensions.osc701-locale",
   "extensions.osc702-version",
@@ -9607,6 +9636,7 @@ export function buildCardModel(input: BuildCardInput): CardModel {
       ),
     (m) => muxForwardingNamesItsFailure(m, input.featureId, input.exchange?.evidence, input.subjectKind),
     (m) => consoleReportNamesItsFailure(m, input.exchange?.evidence),
+    (m) => linkClicksAreShown(m, input.featureId, input.exchange?.evidence ?? input.traceEvidence),
     (m) => notificationNamesItsDelivery(m, input.assertionType, input.exchange?.evidence),
     (m) => columnSwitchNamesItsWidth(m, input.featureId),
     (m) => osc66NamesItsAnsweredRead(m, input.featureId, input.exchange?.assertions?.[0]?.expected),

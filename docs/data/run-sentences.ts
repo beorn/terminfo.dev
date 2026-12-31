@@ -1096,6 +1096,16 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     expected: "The accent takes no cell of its own",
     yes: "The accent takes no cell of its own",
   },
+  // Herdr's run clicked on the word: nobody read a stored link (#34529).
+  ...(["ok", "no"] as const).map((on) => ({
+    test: "extensions.osc8",
+    on,
+    when: /Clicked \d+ places with Ctrl held/,
+    expected: "The link opens when it’s clicked with Ctrl held",
+    yes: "The link opened when it was clicked with Ctrl held",
+    no: "The link doesn’t open when it’s clicked with Ctrl held",
+    value: false as const,
+  })),
   {
     test: "text.newline",
     check: /LF advances from row 3 to row 4/,

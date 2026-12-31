@@ -418,3 +418,73 @@ describe("the complete reading of Dec 29 (#45888): a card claims no more than it
     expect(model.steps[crossed - 1]?.words).toMatch(/^Turn on X10/)
   })
 })
+
+// #34529: Herdr opens a link on Ctrl+click, and a run notes each address its stand-in for the browser gets.
+describe("a multiplexer's row decided by what happened, not by a reply (#34529)", () => {
+  const runId = "59a2591d41379359b47bc5962d6806ef"
+  const at = (letter: string) => `https://example.com/${runId.slice(0, 10)}${letter}`
+  const stored = (more: object): StoredEvidence =>
+    ({
+      ...{ runId, subjectKind: "mux", subjectId: "herdr", os: "linux", frameKinds: [], writes: [], queries: [] },
+      ...{ exchangeExtra: {}, assertions: [{ kind: "positive", expected: "", observed: "{}" }], ...more },
+    }) as never
+  const clicks = (opened: readonly string[], status = "supported") => {
+    const steps = opened.map((address) => ({ opened: address }))
+    const callback = { reader: "state", detail: { opener: "a recorder", steps } }
+    return stored({ featureId: "extensions.osc8", assertionType: "buffer_state", status, callback })
+  }
+  const said = (one: StoredEvidence) => evidenceSentences(one.featureId, evidenceFacts(one))
+
+  it("says what each click opened, and refuses a run whose controls did something else", () => {
+    expect(said(clicks([at("a"), "", "", at("d"), "", at("f")]))[1]).toMatch(
+      /^The word with the link opened the link's/,
+    )
+    expect(said(clicks([at("a"), "", "", "", "", at("f")], "unsupported"))[1]).toMatch(
+      /^The word with the link opened nothing/,
+    )
+    for (const wrong of [
+      ["", "", "", at("d"), "", at("f")],
+      [at("a"), at("a"), "", at("d"), "", at("f")],
+      [at("a"), "", at("c"), at("d"), "", at("f")],
+      [at("a"), "", "", at("a"), "", at("f")],
+      [at("a"), "", "", "", "", at("f")],
+    ]) {
+      expect(() => said(clicks(wrong)), wrong.join()).toThrow(/clicks on a link without the controls/)
+    }
+  })
+
+  it("shows the click after each text, not the commands that found the place on screen", () => {
+    const evidence = said(clicks([at("a"), "", "", at("d"), "", at("f")]))
+    const find = ["\x1b[?1000h", "\x1b[?1006h", "\x1b[?1006l", "\x1b[?1000l"]
+    const writes = [...find, at("a"), ...find, `\x1b]8;;${at("d")}\x07`, "link-word", "\x1b]8;;\x07", ...find]
+    const model = buildCardModel({
+      ...{ status: "supported", featureId: "extensions.osc8", featureName: "OSC 8", shortSubjectName: "Herdr" },
+      ...{ subjectKind: "mux", assertionType: "buffer_state", expectedSentence: "", traceEvidence: evidence },
+      exchange: {
+        events: writes.map((sequence) => ({ kind: "write", sequence })),
+        ...{ evidence, assertions: [{ kind: "positive", expected: "", observed: "{}" }], withheldReply: false },
+      },
+    } as never)
+    expect(model.expected?.words).toBe("The link opens when it’s clicked with Ctrl held")
+    expect(model.received?.words).toBe("The link opened when it was clicked with Ctrl held")
+    expect(model.steps.map((step) => step.words)).toEqual([
+      ...["Print text", "Click it with Ctrl held"],
+      ...["Start hyperlink", "Print text", "End hyperlink", "Click it with Ctrl held"],
+    ])
+    expect(model.steps.map((step) => step.num)).toEqual([1, 2, 3, 4, 5, 6])
+  })
+
+  it("names the clipboard's old text as the reason for a No, only when it was this run's own", () => {
+    const write = (observed: string) =>
+      stored({
+        ...{ featureId: "extensions.osc52-write", assertionType: "clipboard", status: "unsupported" },
+        queries: [{ sequence: "\x1b[6n", match: ["\x1b[1;35R"], timeoutMs: 200 }],
+        assertions: [{ kind: "negative", expected: "", observed }],
+      })
+    expect(said(write(`terminfo-owned-clipboard-${runId}`))).toEqual([
+      "Read the clipboard after the command.",
+      "It still held the text our test had put there before.",
+    ])
+    expect(said(write("terminfo-owned-clipboard-of-another-run")).join(" ")).not.toContain("still held")
+  })
+})

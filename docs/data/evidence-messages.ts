@@ -121,6 +121,10 @@ export type EvidenceFacts =
   | { kind: "app-state"; read: "report"; code: string; listed: boolean; controlListed: boolean }
   | { kind: "app-state"; read: "cursor"; command: string; control: string; reports: number; unchanged: number }
   | { kind: "app-state"; read: "console-trace"; commands: number }
+  /** Clicks with Ctrl held on a word that carries the link, and on the same word without it (#34529). */
+  | { kind: "app-state"; read: "link-clicks"; clicks: number; opened: boolean }
+  /** The clipboard after a write that changed nothing: still the text the run had put there itself. */
+  | { kind: "app-state"; read: "clipboard-kept" }
   | { kind: "notification"; text: CardValue; delivered: boolean; deadlineMs: number }
   | { kind: "untestable"; sent: number; answered: number; reasonCode?: string }
   | { kind: "library-state"; state: CardValue | { block: true } }
@@ -849,6 +853,8 @@ export type AppStateRead =
   | { read: "mux-progress" }
   /** The link an app keeps for each character of the row, against the one the test put there (#44175). */
   | { read: "links" }
+  /** Herdr keeps no link per character that a run can read, so the run clicks and notes what gets opened (#34529). */
+  | { read: "link-clicks" }
 
 const ICON_AND_TITLE: AppStateRead = {
   read: "readings",
@@ -945,7 +951,7 @@ export const APP_STATE_READS: Readonly<Record<string, readonly AppStateRead[]>> 
   ],
   "extensions.osc7577-silent": [{ read: "cursor", command: "OSC 7577 program-resume report" }],
   "extensions.osc88-silent": [{ read: "cursor", command: "OSC 88 resume command" }],
-  "extensions.osc8": [{ read: "links" }],
+  "extensions.osc8": [{ read: "links" }, { read: "link-clicks" }],
   "extensions.osc9-progress": [{ read: "mux-progress" }, outerLog("The OSC 9;4 progress command")],
   // #34529: Zellij and Herdr, from the outer log. Other subjects keep their own evidence.
   "extensions.osc113-reset-pointer-fg": [outerLog("The OSC 113 command")],
@@ -1385,6 +1391,7 @@ function declaredRead(stored: StoredEvidence): AppStateRead | undefined {
     if (read.read === "mux-progress")
       return ["before", "control", "secondControl", "indeterminate", "cleared", "restored"]
     if (read.read === "links") return ["links"]
+    if (read.read === "link-clicks") return ["detail.opener", "detail.steps"]
     if (read.read === "outer-reverse") return ["outerCommands.findings", "pixels"]
     return ["outerCommands"]
   }
@@ -1414,6 +1421,26 @@ function linkList(stored: StoredEvidence, value: unknown): Array<string | null> 
   return (value as unknown[]).map((link) => at(link, "uri") as string | null)
 }
 
+/** Clicks in order: visible address, plain word, word in a made-up command, word with the link, plain word, address. */
+function linkClicks(stored: StoredEvidence): EvidenceFacts {
+  const steps = at(stored.callback, "detail.steps")
+  const opened = Array.isArray(steps) ? steps.map((step) => at(step, "opened")) : []
+  const [first, plain, madeUp, linked, again, last] = opened
+  const address = (value: unknown, letter: string) =>
+    typeof value === "string" && value.startsWith("https://example.com/") && value.endsWith(letter)
+  if (
+    opened.length !== 6 ||
+    !address(first, "a") ||
+    !address(last, "f") ||
+    [plain, madeUp, again].some((value) => value !== "") ||
+    !(linked === "" || address(linked, "d")) ||
+    (linked !== "") !== (stored.status === "supported")
+  ) {
+    fail(stored, "app-state", "clicks on a link without the controls that open a visible address and nothing else")
+  }
+  return { kind: "app-state", read: "link-clicks", clicks: opened.length, opened: linked !== "" }
+}
+
 function declaredFacts(stored: StoredEvidence, read: AppStateRead): EvidenceFacts {
   if (read.read === "links") {
     const kept = linkList(stored, at(stored.callback, "links"))
@@ -1431,6 +1458,7 @@ function declaredFacts(stored: StoredEvidence, read: AppStateRead): EvidenceFact
       leaked: put.filter((uri, index) => uri === null && kept[index] !== null).length,
     }
   }
+  if (read.read === "link-clicks") return linkClicks(stored)
   if (read.read === "readings") {
     return {
       kind: "app-state",
@@ -1766,6 +1794,14 @@ export function evidenceFacts(stored: StoredEvidence): EvidenceFacts {
     return { kind: "screen", ...screenResult(stored, "screen") }
   }
   if (stored.assertionType === "buffer_state") return appState(stored)
+  // The replies of such a run belong to its own checks before and after the write.
+  if (
+    stored.assertionType === "clipboard" &&
+    stored.status === "unsupported" &&
+    stored.assertions.some(({ observed }) => observed === `terminfo-owned-clipboard-${stored.runId}`)
+  ) {
+    return { kind: "app-state", read: "clipboard-kept" }
+  }
   if (stored.queries.length > 0) {
     const replies = stored.queries
       .filter(answered)
@@ -2094,6 +2130,17 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
             : "."
         }`,
       ]
+    }
+    if (facts.read === "link-clicks") {
+      return [
+        `Clicked ${facts.clicks} places with Ctrl held; our test noted the address instead of opening a browser.`,
+        facts.opened
+          ? "The word with the link opened the link's hidden address; the same word without a link, or inside a made-up command, opened nothing."
+          : "The word with the link opened nothing, while an address in plain sight was opened.",
+      ]
+    }
+    if (facts.read === "clipboard-kept") {
+      return ["Read the clipboard after the command.", "It still held the text our test had put there before."]
     }
     if (facts.read === "console-trace") {
       return [
