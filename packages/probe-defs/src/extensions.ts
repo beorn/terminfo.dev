@@ -169,6 +169,7 @@ import {
   decideKittyPlaceholders,
   kittyBlockOrigin,
   kittyBlockPixels,
+  kittyClientIdTransfer,
   kittyDeleteImage,
   kittyDeletePlacements,
   kittyFrameTransfer,
@@ -5778,6 +5779,11 @@ function imageTransferRequest(imageNumber: number, row: KittyImageRow): string {
   return `\x1b_Ga=t,f=24,s=1,v=1,t=d,I=${imageNumber};${pixel}\x1b\\`
 }
 
+function clientIdImageTransferRequest(imageId: number, row: KittyImageRow): string {
+  const pixel = Buffer.from(KITTY_ROW_IMAGES[row].image).toString("base64")
+  return `\x1b_Ga=t,f=24,s=1,v=1,t=d,i=${imageId};${pixel}\x1b\\`
+}
+
 function allocatedImageResult(
   response: string,
   imageNumber: number,
@@ -5901,11 +5907,26 @@ async function kittyPixelPrerequisite(ctx: TermProbeSource, row: KittyImageRow):
     const query = await ctx.queryWithSentinelOutcome(GRAPHICS_QUERY, GRAPHICS_QUERY_REPLY)
     const transferNegative = sentinelSilenceResult(transfer, "The RGB image transfer is acknowledged")
     const queryNegative = sentinelSilenceResult(query, "The canonical RGB graphics query is acknowledged")
-    const result =
-      transferNegative?.observation && queryNegative?.observation
-        ? kittyDisplayWithoutTransmit(null, imageNumber)
-        : uploaded.result
-    return { ...result, response: JSON.stringify({ imageNumber, transfer, query }) }
+    if (transferNegative?.observation && queryNegative?.observation) {
+      return { ...kittyDisplayWithoutTransmit(null, imageNumber), response: JSON.stringify({ imageNumber, transfer, query }) }
+    }
+    // #34529 Piece 46 Step 2: if uppercase I= stays silent while lowercase a=q,i=31 answers OK, verify
+    // client-chosen lowercase i= transmission so animation and unicode-placeholders can run their picture probes.
+    if (query.match?.[1] === "OK") {
+      const clientTransfer = await ctx.queryWithSentinelOutcome(
+        clientIdImageTransferRequest(imageNumber, row),
+        kittyReplyFrame({ i: String(imageNumber) }),
+      )
+      if (clientTransfer.reason === "reply" && clientTransfer.match?.[2] === "OK") {
+        ctx.write(kittyDeleteImage(imageNumber))
+        return null
+      }
+      return notTestedResult(
+        `Open: Kitty graphics answered a=q,i=31 with OK, but client-id a=t,i=${String(imageNumber)} did not return OK (${clientTransfer.match?.[2] ?? clientTransfer.reason})`,
+        { imageNumber, transfer, query, clientTransfer },
+      )
+    }
+    return { ...uploaded.result, response: JSON.stringify({ imageNumber, transfer, query }) }
   }
   if (!uploaded.imageId) return uploaded.result
   ctx.write(kittyDeleteImage(uploaded.imageId))
@@ -6138,6 +6159,139 @@ async function kittyDisplayPixels(
 }
 
 /**
+ * Client-chosen lowercase `i=` pixel arm for transmit and display (#34529 Piece 46 Step 2), reached ONLY when
+ * uppercase `I=` allocation stayed silent AND `a=q,i=31` returned `OK` (e.g. Warp).
+ * Transmits and displays the row's own colour block with lowercase `i=`, then grades Supported ONLY when two
+ * captures of the placed block match an independent SGR painting of the same colour distinct from blank — NEVER
+ * from `;OK` alone. Every other reading stays Open (`probe-todo`).
+ */
+async function kittyClientIdImagePixels(
+  ctx: TermProbeSource,
+  id: KittyImageRow,
+  imageId: number,
+  silentTransfer: TerminalQueryOutcome,
+  graphicsQuery: TerminalQueryOutcome,
+): Promise<ProbeCallbackResult> {
+  const capture = ctx.capture
+  const calibrated = ctx.captureGeometry?.geometry
+  if (!capture || ctx.captureKind === "text-cells" || !calibrated) {
+    return kittyUnobservableResult(
+      id,
+      "a=q,i=31 answered OK after silent I= transfer, but client-id (i=) transmit/display is graded Yes only by captured pixels, never by OK alone",
+    )
+  }
+  const grid = Object.create(ctx, {
+    rows: { value: calibrated.textHeight / calibrated.cellHeight },
+    cols: { value: calibrated.textWidth / calibrated.cellWidth },
+  }) as TermProbeSource
+  const refusal = sgrCaptureTooSmall(grid, id)
+  if (refusal) return refusal
+  const reported = await captureRegionGeometry(grid, id, { region: { ...KITTY_REGION }, ...KITTY_BOUNDS })
+  if ("pass" in reported) return reported
+  const geometry = reported.geometry
+  if (!geometry) {
+    return kittyUnobservableResult(
+      id,
+      "this client-id (i=) pixel arm reported no cell-to-pixel geometry, so the placement block cannot be aligned to cells",
+    )
+  }
+  const size = kittyBlockPixels(geometry)
+  const frames: ObservationFrame[] = []
+  const shoot = async (role: "control" | "target", label: string) => {
+    const frame = await capture({ role, label, cells: { ...KITTY_REGION }, pixelGeometry: geometry })
+    frames.push(frame)
+    return frame
+  }
+  beginCaptureLifecycle(ctx)
+  try {
+    ctx.write(KITTY_CLEAR)
+    ctx.write(kittyPark())
+    const blank = await shoot("control", "Blank block captured before client-id (i=) transmit and placement")
+    const clientTransfer = await ctx.queryWithSentinelOutcome(
+      kittyClientIdTransfer(imageId, { ...size, rgb: KITTY_ROW_IMAGES[id].image }),
+      kittyReplyFrame({ i: String(imageId) }),
+    )
+    const transferMsg = clientTransfer.match?.[2]
+    const transferError =
+      clientTransfer.reason === "reply" && transferMsg !== undefined && transferMsg !== "OK" ? transferMsg : undefined
+    ctx.write(kittyBlockOrigin())
+    const blockPlacement = await ctx.queryWithSentinelOutcome(
+      kittyPlace(imageId),
+      kittyReplyFrame({ i: String(imageId) }),
+    )
+    ctx.write(kittyPark())
+    const first = await shoot("target", `Client-id (i=${String(imageId)}) image placed over the block with a=p`)
+    await kittyWait(KITTY_GAP_MS * KITTY_WAIT_FACTOR)
+    const second = await shoot("target", "The same client-id (i=) placement re-captured after a delayed interval")
+    ctx.write(kittyDeletePlacements(imageId))
+    kittyPaintReference(ctx, KITTY_ROW_IMAGES[id].image)
+    const reference = await shoot("control", "Independent SGR reference in the row's own image colour, same block")
+    const placementMsg = blockPlacement.match?.[2]
+    const placementError =
+      transferError ??
+      (blockPlacement.reason === "reply" && placementMsg !== undefined && placementMsg !== "OK"
+        ? placementMsg
+        : undefined)
+    const decision = decideKittyDisplayPixels({
+      blank: blank.regionDigest,
+      target: [first.regionDigest, second.regionDigest],
+      reference: reference.regionDigest,
+      ...(placementError !== undefined ? { placementError } : {}),
+    })
+    const observed = JSON.stringify({
+      id,
+      region: KITTY_REGION,
+      imageId,
+      mode: "client-id-i",
+      uppercaseI: { reason: silentTransfer.reason, raw: silentTransfer.raw },
+      query: { reason: graphicsQuery.reason, raw: graphicsQuery.raw },
+      clientTransfer: { reason: clientTransfer.reason, raw: clientTransfer.raw },
+      blockPlacement: { reason: blockPlacement.reason, raw: blockPlacement.raw },
+      blank: blank.regionDigest,
+      target: [first.regionDigest, second.regionDigest],
+      reference: reference.regionDigest,
+      frames: frames.map((frame) => frame.ref),
+    })
+    const note = `${decision.note}; transmitted and placed with client-chosen i= after a=q,i=31 answered OK`
+    return {
+      pass: decision.outcome === "supported",
+      response: observed,
+      observation: {
+        outcome: decision.outcome,
+        ...(decision.outcome === "inconclusive" ? { reason: "insufficient-evidence" as const } : {}),
+        assertionType: "screenshot",
+        screenshotRef: second.ref,
+        frames,
+        note,
+      },
+      ...(decision.decidedBy === "a missing region digest"
+        ? {
+            criterionBranch: HEADLESS_OBSERVABLE_REVIEW,
+            tests: [{ id: "review" as const, status: "probe-todo" as const, reason: note }],
+          }
+        : {}),
+      ...(decision.outcome === "supported"
+        ? {
+            assertions: [
+              {
+                assertionType: "screenshot" as const,
+                kind: "positive" as const,
+                expected:
+                  "The client-id (i=) image transmitted and placed over the block is pixel-identical, in two captures, to an independent SGR painting of its colour that differs from blank",
+                observed,
+                note: `decided by ${decision.decidedBy}`,
+              },
+            ],
+          }
+        : {}),
+    }
+  } finally {
+    ctx.write(kittyDeleteImage(imageId))
+    endCaptureLifecycle(ctx)
+  }
+}
+
+/**
  * A named inconclusive for a run that cannot see pixels at all. No image is cited because none was
  * taken, and the note says which measurement is missing rather than implying a negative.
  */
@@ -6270,6 +6424,11 @@ function kittyImageTransferProbe(id: KittyImageRow, display: boolean): ProbeDefi
             if (negative) {
               if (display) return kittyDisplayWithoutTransmit(null, imageNumber)
               return negative
+            }
+            // #34529 Piece 46 Step 2: if uppercase I= stayed silent while lowercase a=q,i=31 answered OK,
+            // transmit and display using client-chosen lowercase i= and grade Yes ONLY by captured pixels.
+            if (query.match?.[1] === "OK") {
+              return await kittyClientIdImagePixels(ctx, id, imageNumber, transfer, query)
             }
           }
           if (uploaded.refusal && display) {
