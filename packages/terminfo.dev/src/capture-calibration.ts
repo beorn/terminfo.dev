@@ -1168,11 +1168,11 @@ export async function calibrateCaptureOrigin({
     reverse: ["\x1b[7m ", "\x1b[27m "],
     block: ["\x1b[31;41m\u2588", "\x1b[30;40m\u2588"],
   }
-  const paintGrid = (stage: "solid" | "columns" | "rows", form: CalibrationSentinelForm) => {
+  const paintGrid = (stage: "solid" | "columns" | "rows", form: CalibrationSentinelForm, inset = 0) => {
     let text = ""
-    for (let row = 0; row < ctx.rows; row++) {
-      text += `\x1b[${row + 1};1H`
-      for (let col = 0; col < ctx.cols; col++) {
+    for (let row = inset; row < ctx.rows - inset; row++) {
+      text += `\x1b[${row + 1};${inset + 1}H`
+      for (let col = inset; col < ctx.cols - inset; col++) {
         const on = stage === "solid" || (stage === "columns" ? col : row) % 2 === 0
         text += stage === "solid" ? CALIBRATION_SOLID_PAINT[form] : edgePaint[form][on ? 0 : 1]
       }
@@ -1189,6 +1189,7 @@ export async function calibrateCaptureOrigin({
     label: (candidate: CalibrationSentinelForm) => string,
     reference: CapturedFrame,
     timedOut: (cause: unknown) => boolean,
+    inset = 0,
   ): Promise<{
     observed?: {
       frame: CapturedFrame
@@ -1204,7 +1205,7 @@ export async function calibrateCaptureOrigin({
     let shown: CapturedFrame | undefined
     for (const candidate of CALIBRATION_SENTINEL_FORMS) {
       ctx.write("\x1b[0m")
-      paintGrid("solid", candidate)
+      paintGrid("solid", candidate, inset)
       try {
         // The next form has to change the last picture too, so a late picture of the form before can't count as this one.
         const frame = await confirmedFrame(
@@ -1677,10 +1678,16 @@ export async function calibrateCaptureOrigin({
             reason: `${altMode} blank canvas was not confirmed after entering alternate screen`,
           }
         }
+        // Leave a 1-cell default-background border around the alternate-screen witness whenever the
+        // grid is at least 3x3 (#34529 piece 5): no corner cell or outer window margin is painted, so
+        // neither rounded-corner fillets nor alternate-screen margin-color extension (e.g. iTerm2)
+        // touch the measured interior rectangle, while CORNER_FILLET_BOUND stays unchanged.
+        const altInset = ctx.rows >= 3 && ctx.cols >= 3 ? 1 : 0
         const altPaint = await solidPaintCandidates(
           (candidate) => `${altMode} screen solid paint ${candidate}`,
           altBlank,
           reverseStageTimedOut,
+          altInset,
         )
         if (!altPaint.observed) {
           return {
@@ -1700,20 +1707,40 @@ export async function calibrateCaptureOrigin({
             altMeasured.witnessClass,
           )
           const at = (rect: CaptureRectangle) => `${rect.width}x${rect.height} at ${rect.x},${rect.y}`
-          if (altShrunk.grid.width !== grid.width || altShrunk.grid.height !== grid.height) {
+          if (altInset === 1 && altShrunk.fillets.length > 0) {
             return {
               status: "unavailable",
-              reason: `${altMode} grid ${at(altShrunk.grid)} differs from primary grid ${at(grid)}`,
+              reason: `${altMode} witness ambiguous: interior cells touched a corner fillet`,
             }
           }
-          const altOrigin = { x: altShrunk.grid.x - columnLead, y: altShrunk.grid.y - rowLead }
-          if (altOrigin.x < 0 || altOrigin.y < 0) {
+          const expectedWidth = altInset === 1 ? (ctx.cols - 2) * measured.cellWidth : grid.width
+          const expectedHeight = altInset === 1 ? (ctx.rows - 2) * measured.cellHeight : grid.height
+          if (altShrunk.grid.width !== expectedWidth || altShrunk.grid.height !== expectedHeight) {
+            return {
+              status: "unavailable",
+              reason:
+                altInset === 1
+                  ? `${altMode} grid ${at(altShrunk.grid)} differs from expected interior ${expectedWidth}x${expectedHeight}`
+                  : `${altMode} grid ${at(altShrunk.grid)} differs from primary grid ${at(grid)}`,
+            }
+          }
+          const altOrigin =
+            altInset === 1
+              ? { x: altShrunk.grid.x - measured.cellWidth, y: altShrunk.grid.y - measured.cellHeight }
+              : { x: altShrunk.grid.x - columnLead, y: altShrunk.grid.y - rowLead }
+          if (
+            altOrigin.x < 0 ||
+            altOrigin.y < 0 ||
+            altOrigin.x + authored.width > altSolid.width ||
+            altOrigin.y + authored.height > altSolid.height
+          ) {
             return {
               status: "unavailable",
               reason: `${altMode} origin ${altOrigin.x},${altOrigin.y} lies outside the captured image`,
             }
           }
-          const altFillets = dilateFilletMask(altShrunk.fillets, altShrunk.grid, altSolid.width)
+          const altFillets =
+            altInset === 1 ? new Set<number>() : dilateFilletMask(altShrunk.fillets, altShrunk.grid, altSolid.width)
           const altBackground = findBackgroundPaintClass(altBlank, altShrunk.grid, altFillets, altMeasured.witnessClass)
           const [altR, altG, altB] = altMeasured.witness
           alternateTrace += `; ${altMode} origin ${altOrigin.x},${altOrigin.y} sentinel ${altForm} rgb ${altR},${altG},${altB}`

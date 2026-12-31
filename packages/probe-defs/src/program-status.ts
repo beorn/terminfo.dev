@@ -24,11 +24,14 @@ export const OSC7501_ECHO_NONCE_B64 = Buffer.from(OSC7501_ECHO_NONCE, "utf8").to
 export const OSC7501_ECHO_REPORT = `\x1b]7501;state=working:id=${OSC7501_ECHO_NONCE}:title=${OSC7501_ECHO_NONCE_B64}:msg=${OSC7501_ECHO_NONCE_B64}\x1b\\`
 export const OSC7501_QUERY = "\x1b]7501;?\x1b\\"
 export const OSC7501_REPLY_PATTERN = /\x1b\]7501;\?(?::([^\x07\x1b]*))?(?:\x07|\x1b\\)/
+export const OSC7501_CONTROL_QUERY = "\x1b]7999;?\x1b\\"
+export const OSC7501_CONTROL_REPLY_PATTERN = /\x1b\]7999;\?(?::([^\x07\x1b]*))?(?:\x07|\x1b\\)/
 
 export const OSC7501_ALL_STATES = ["idle", "working", "done", "blocked", "error"] as const
 export const OSC7501_ALL_KINDS = ["permission", "question", "auth"] as const
 
 const OSC7501_EXPECTED = "OSC 7501 detection reply (ESC ] 7501 ; ? … ST) before DA1 without echoing any status report"
+const OSC7501_CONTROL_EXPECTED = "made-up OSC 7999 ; ? stays silent before DA1"
 
 export interface ParsedOsc7501DetectionReply {
   /** Comma-separated state tokens when `states` was present; `null` when absent (all five states). */
@@ -165,6 +168,52 @@ function osc7501OutcomeResult(outcome: TerminalQueryOutcome, echoedBeforeQuery =
   return osc7501QueryResult(echoedBeforeQuery + outcome.raw, outcome.sentinel)
 }
 
+function applyOsc7501Control(
+  primary: ProbeCallbackResult,
+  control: { readonly silent: boolean; readonly raw: string; readonly detail: string },
+): ProbeCallbackResult {
+  if (!primary.pass) return primary
+  if (!control.silent) {
+    const note = `Made-up OSC 7999 ; ? control did not stay silent (${control.detail}); cannot separate OSC 7501 reply from echo (${PROGRAM_STATUS_SPEC})`
+    return {
+      pass: false,
+      response: JSON.stringify({ reply: primary.response, control: control.raw }),
+      note,
+      observation: {
+        outcome: "inconclusive",
+        reason: "invalid-reply",
+        assertionType: "query_reply",
+        note,
+      },
+      tests: [{ id: "criterion", status: "probe-invalid", reason: note }],
+    }
+  }
+  const note = `${primary.note}; made-up OSC 7999 ; ? stayed silent before DA1`
+  return {
+    ...primary,
+    note,
+    ...(primary.observation ? { observation: { ...primary.observation, note } } : {}),
+    assertions: [
+      ...(primary.assertions ?? []),
+      {
+        assertionType: "query_reply",
+        kind: "positive",
+        expected: OSC7501_CONTROL_EXPECTED,
+        observed: control.raw,
+      },
+    ],
+  }
+}
+
+function applyOsc7501SentinelControl(primary: ProbeCallbackResult, control: TerminalQueryOutcome): ProbeCallbackResult {
+  const silent = sentinelNegativeResult(control.raw, control.sentinel, OSC7501_CONTROL_EXPECTED) !== null
+  return applyOsc7501Control(primary, {
+    silent,
+    raw: control.raw,
+    detail: `${control.reason}: ${JSON.stringify(control.raw)}`,
+  })
+}
+
 export interface Osc7501Report {
   readonly label: string
   readonly bytes: string
@@ -215,14 +264,26 @@ export const programStatusProbes: ProbeDefinition[] = [
       (ctx) => {
         ctx.feed(OSC7501_ECHO_REPORT)
         if (ctx.queryWithSentinelOutcome) {
-          return osc7501OutcomeResult(ctx.queryWithSentinelOutcome(OSC7501_QUERY, OSC7501_REPLY_PATTERN))
+          const primary = osc7501OutcomeResult(ctx.queryWithSentinelOutcome(OSC7501_QUERY, OSC7501_REPLY_PATTERN))
+          if (!primary.pass) return primary
+          const control = ctx.queryWithSentinelOutcome(OSC7501_CONTROL_QUERY, OSC7501_CONTROL_REPLY_PATTERN)
+          return applyOsc7501SentinelControl(primary, control)
         }
-        const raw = ctx.feedCapture(OSC7501_QUERY)
-        return osc7501QueryResult(raw)
+        const primary = osc7501QueryResult(ctx.feedCapture(OSC7501_QUERY))
+        if (!primary.pass) return primary
+        const controlRaw = ctx.feedCapture(OSC7501_CONTROL_QUERY)
+        return applyOsc7501Control(primary, {
+          silent: controlRaw.length === 0,
+          raw: controlRaw,
+          detail: `reply: ${JSON.stringify(controlRaw)}`,
+        })
       },
       async (ctx) => {
         ctx.write(OSC7501_ECHO_REPORT)
-        return osc7501OutcomeResult(await ctx.queryWithSentinelOutcome(OSC7501_QUERY, OSC7501_REPLY_PATTERN))
+        const primary = osc7501OutcomeResult(await ctx.queryWithSentinelOutcome(OSC7501_QUERY, OSC7501_REPLY_PATTERN))
+        if (!primary.pass) return primary
+        const control = await ctx.queryWithSentinelOutcome(OSC7501_CONTROL_QUERY, OSC7501_CONTROL_REPLY_PATTERN)
+        return applyOsc7501SentinelControl(primary, control)
       },
       "query_reply",
     ),

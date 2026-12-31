@@ -103,13 +103,22 @@ function traceRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value)
 }
 
+function validMatchArray(value: unknown): value is Array<string | undefined | null> {
+  return (
+    Array.isArray(value) &&
+    value.length > 0 &&
+    typeof value[0] === "string" &&
+    value.slice(1).every((item) => typeof item === "string" || item === undefined || item === null)
+  )
+}
+
 function projectedQuery(value: unknown): QueryOutcome {
   if (
     !traceRecord(value) ||
     !["reply", "timeout", "sentinel"].includes(String(value.reason)) ||
     typeof value.raw !== "string" ||
     typeof value.rawBase64 !== "string" ||
-    !(value.match === null || (Array.isArray(value.match) && value.match.every((item) => typeof item === "string")))
+    !(value.match === null || validMatchArray(value.match))
   ) {
     throw new IncompleteReplay("TTY call log contains an invalid query outcome")
   }
@@ -131,7 +140,7 @@ function projectedQuery(value: unknown): QueryOutcome {
     reason: value.reason as QueryOutcome["reason"],
     raw: value.raw,
     rawBase64: value.rawBase64,
-    match: value.match === null ? null : [...value.match],
+    match: value.match === null ? null : (value.match.map((item) => (item === null ? undefined : item)) as string[]),
     ...(measuredSentinel === undefined ? {} : { sentinel: measuredSentinel }),
   }
 }

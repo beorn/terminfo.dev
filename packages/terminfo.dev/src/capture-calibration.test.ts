@@ -141,3 +141,138 @@ describe("the empty-screen check", () => {
     expect(() => mostlyChanged(wider)(blank)).toThrow(/window dimensions changed/)
   })
 })
+
+// #34529 piece 5 (@cpo/term): on alternate screens, painting a 1-cell-inset rectangle keeps window corners
+// and alternate-screen margin-color extension out of the witness without raising CORNER_FILLET_BOUND (8 px).
+describe("alternate-screen interior calibration", () => {
+  const W = 72
+  const H = 92
+  const CELL_W = 12
+  const CELL_H = 16
+  const ROWS = 4
+  const COLS = 4
+  const ORIGIN = { x: 8, y: 12 } as const
+  const BG: readonly [number, number, number] = [250, 250, 250]
+  const MAGENTA: readonly [number, number, number] = [192, 64, 190]
+  const RED: readonly [number, number, number] = [205, 49, 49]
+  const DARK: readonly [number, number, number] = [20, 20, 20]
+
+  const renderGrid = (
+    mode: "blank" | "solid" | "columns" | "rows" | "inset",
+    options?: {
+      primaryCornerRows?: number
+      insetHole?: boolean
+      insetExtraWidth?: number
+    },
+  ): CapturedFrame => {
+    const rgba = new Uint8Array(W * H * 4)
+    const gridW = COLS * CELL_W
+    const gridH = ROWS * CELL_H
+    const cornerRows = options?.primaryCornerRows ?? 3
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const off = (y * W + x) * 4
+        let rgb = BG
+        let alpha = 255
+        const inGrid = x >= ORIGIN.x && x < ORIGIN.x + gridW && y >= ORIGIN.y && y < ORIGIN.y + gridH
+        if (inGrid) {
+          const col = Math.floor((x - ORIGIN.x) / CELL_W)
+          const row = Math.floor((y - ORIGIN.y) / CELL_H)
+          if (mode === "solid") {
+            rgb = MAGENTA
+          } else if (mode === "columns") {
+            rgb = col % 2 === 0 ? RED : DARK
+          } else if (mode === "rows") {
+            rgb = row % 2 === 0 ? RED : DARK
+          } else if (mode === "inset") {
+            const xEnd = ORIGIN.x + (COLS - 1) * CELL_W + (options?.insetExtraWidth ?? 0)
+            const inInset =
+              x >= ORIGIN.x + CELL_W && x < xEnd && y >= ORIGIN.y + CELL_H && y < ORIGIN.y + (ROWS - 1) * CELL_H
+            if (inInset) rgb = MAGENTA
+          }
+          // Bottom-left rounded corner staircase on the primary grid boundary.
+          const dyFromBottom = ORIGIN.y + gridH - 1 - y
+          const dxFromLeft = x - ORIGIN.x
+          if (dyFromBottom < cornerRows && dxFromLeft < Math.max(1, cornerRows - dyFromBottom)) {
+            alpha = 0
+          }
+        }
+        if (options?.insetHole && mode === "inset" && x === ORIGIN.x + CELL_W + 4 && y === ORIGIN.y + CELL_H + 4) {
+          rgb = BG
+        }
+        rgba[off] = rgb[0]
+        rgba[off + 1] = rgb[1]
+        rgba[off + 2] = rgb[2]
+        rgba[off + 3] = alpha
+      }
+    }
+    return { width: W, height: H, rgba }
+  }
+
+  const runAlt = async (options?: { primaryCornerRows?: number; insetHole?: boolean; insetExtraWidth?: number }) => {
+    const writes: string[] = []
+    let inAlt = false
+    let stage: "blank" | "solid" | "columns" | "rows" | "inset" = "blank"
+    const ctx = {
+      kind: "live",
+      rows: ROWS,
+      cols: COLS,
+      write: (text: string) => {
+        writes.push(text)
+        if (text.includes("\x1b[?1049h") || text.includes("\x1b[?47h")) {
+          inAlt = true
+          stage = "blank"
+        } else if (text.includes("\x1b[?1049l") || text.includes("\x1b[?47l")) {
+          inAlt = false
+          stage = "blank"
+        } else if (text.includes("\x1b[45m ")) {
+          // Verify alternate screen paints only interior cells (row 2..3, col 2..3), never row 1 or col 1.
+          stage = inAlt ? "inset" : "solid"
+        } else if (text.includes("\x1b[41m ")) {
+          stage = text.includes("\x1b[1;1H\x1b[41m \x1b[40m ") ? "columns" : "rows"
+        } else if (text.includes("\x1b[2J") || text.includes("\x1b[2K")) {
+          stage = "blank"
+        }
+      },
+    } as unknown as TermProbeSource
+    const result = await calibrateCaptureOrigin({
+      ctx,
+      timeoutMs: 200,
+      screenModes: ["alternate-1049", "alternate-47"],
+      captureRaw: async () => renderGrid(stage, options),
+    })
+    return { result, writes }
+  }
+
+  it("calibrates alternate-1049 and alternate-47 from the 1-cell-inset rectangle without touching corners", async () => {
+    const { result, writes } = await runAlt()
+    expect(result.origin).toEqual(ORIGIN)
+    expect(result.alternateScreens?.["alternate-1049"]).toMatchObject({ status: "witnessed", origin: ORIGIN })
+    expect(result.alternateScreens?.["alternate-47"]).toMatchObject({ status: "witnessed", origin: ORIGIN })
+    // Confirm the alternate-screen solid write starts at row 2, col 2 and skips the outer ring.
+    const altSolidWrite = writes[writes.findIndex((w) => w.includes("\x1b[?1049h")) + 2]!
+    expect(altSolidWrite).toContain("\x1b[2;2H")
+    expect(altSolidWrite).not.toContain("\x1b[1;1H")
+    expect(altSolidWrite).not.toContain("\x1b[4;1H")
+  })
+
+  it("refuses alternate-screen calibration when a stray hole appears inside the inset rectangle", async () => {
+    const { result } = await runAlt({ insetHole: true })
+    expect(result.alternateScreens?.["alternate-1049"]).toMatchObject({
+      status: "unavailable",
+      reason: expect.stringContaining("non-solid grid"),
+    })
+  })
+
+  it("refuses alternate-screen calibration when the inset width differs by even 1 px", async () => {
+    const { result } = await runAlt({ insetExtraWidth: 1 })
+    expect(result.alternateScreens?.["alternate-1049"]).toMatchObject({
+      status: "unavailable",
+      reason: expect.stringContaining("differs from expected interior"),
+    })
+  })
+
+  it("keeps the 8 px primary corner bound unchanged (9 rows still refuses)", async () => {
+    await expect(runAlt({ primaryCornerRows: 9 })).rejects.toThrow(/beyond the 8 px corner bound/)
+  })
+})
