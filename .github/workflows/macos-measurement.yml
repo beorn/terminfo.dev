@@ -48,7 +48,7 @@ on:
         required: false
         default: false
       setting:
-        description: "Turn on one setting for the tests it names, and only for those (#34529): iterm2-clear-history, cmux-clipboard-read, com.microsoft.VSCode-text-blinking or cursor-text-blinking from packages/admin/src/non-default-settings.json. iterm2-clear-asks turns nothing on; it leaves out our own refusal, so iTerm2 asks as delivered"
+        description: "Turn on one setting for the tests it names, and only for those (#34529): iterm2-clear-history, cmux-clipboard-read, com.microsoft.VSCode-text-blinking, cursor-text-blinking, com.microsoft.VSCode-font-ligatures, cursor-font-ligatures, iterm2-font-ligatures or warp-font-ligatures from packages/admin/src/non-default-settings.json. iterm2-clear-asks turns nothing on; it leaves out our own refusal, so iTerm2 asks as delivered"
         type: string
         required: false
         default: ""
@@ -504,6 +504,40 @@ jobs:
           fi
           PROBE_IDS_ARGS=""
           if [[ "$PROBE_IDS" != null ]]; then PROBE_IDS_ARGS="$(printf ' --probe-ids %q' "$PROBE_IDS")"; fi
+          # #34529: font ligatures setup (JetBrains Mono v2.304, SIL OFL 1.1) — installed only on a disposable
+          # GitHub-hosted runner for a single-row ["extensions.font-ligatures"] run, into this runner's own user
+          # font folder ($HOME/Library/Fonts), verified against its pinned SHA-256 before any app launches.
+          TERMINFO_LIGATURE_FONT_FAMILY=""
+          TERMINFO_LIGATURE_FONT_POSTSCRIPT=""
+          TERMINFO_LIGATURE_FONT_TTF=""
+          TERMINFO_LIGATURE_FONT_SHA256=""
+          if [ "${GITHUB_ACTIONS:-}" = true ] && [ "${RUNNER_ENVIRONMENT:-}" = github-hosted ] && jq -e --argjson ids "$PROBE_IDS" '($ids | type) == "array" and $ids == ["extensions.font-ligatures"]' >/dev/null <<<'null'; then
+            FONT_ZIP="$OUT/JetBrainsMono-2.304.zip"
+            FONT_ZIP_URL="https://github.com/JetBrains/JetBrainsMono/releases/download/v2.304/JetBrainsMono-2.304.zip"
+            FONT_ZIP_SHA="6f6376c6ed2960ea8a963cd7387ec9d76e3f629125bc33d1fdcd7eb7012f7bbf"
+            curl -fsSL "$FONT_ZIP_URL" -o "$FONT_ZIP"
+            ACTUAL_FONT_ZIP_SHA="$(shasum -a 256 "$FONT_ZIP" | awk '{print $1}')"
+            test "$ACTUAL_FONT_ZIP_SHA" = "$FONT_ZIP_SHA" || {
+              echo "JetBrainsMono-2.304.zip SHA-256 mismatch: expected $FONT_ZIP_SHA, got $ACTUAL_FONT_ZIP_SHA" >&2
+              exit 1
+            }
+            mkdir -p "$HOME/Library/Fonts"
+            unzip -oj "$FONT_ZIP" 'fonts/ttf/JetBrainsMono-*.ttf' -d "$HOME/Library/Fonts" > "$OUT/ligature-font-unzip.log"
+            rm -f "$FONT_ZIP"
+            TERMINFO_LIGATURE_FONT_FAMILY="JetBrains Mono"
+            TERMINFO_LIGATURE_FONT_POSTSCRIPT="JetBrainsMono-Regular"
+            TERMINFO_LIGATURE_FONT_TTF="$HOME/Library/Fonts/JetBrainsMono-Regular.ttf"
+            test -f "$TERMINFO_LIGATURE_FONT_TTF" || {
+              echo "Extracted JetBrainsMono-Regular.ttf missing from $HOME/Library/Fonts" >&2
+              exit 1
+            }
+            TERMINFO_LIGATURE_FONT_SHA256="$(shasum -a 256 "$TERMINFO_LIGATURE_FONT_TTF" | awk '{print $1}')"
+            jq -n --arg family "$TERMINFO_LIGATURE_FONT_FAMILY" --arg ps "$TERMINFO_LIGATURE_FONT_POSTSCRIPT" \
+              --arg url "$FONT_ZIP_URL" --arg zipSha "$FONT_ZIP_SHA" --arg ttf "$TERMINFO_LIGATURE_FONT_TTF" \
+              --arg ttfSha "$TERMINFO_LIGATURE_FONT_SHA256" \
+              '{family:$family,postScriptName:$ps,version:"2.304",license:"SIL OFL 1.1",zipUrl:$url,zipSha256:$zipSha,ttfPath:$ttf,ttfSha256:$ttfSha}' > "$OUT/ligature-font.json"
+            export TERMINFO_LIGATURE_FONT_FAMILY TERMINFO_LIGATURE_FONT_POSTSCRIPT TERMINFO_LIGATURE_FONT_TTF TERMINFO_LIGATURE_FONT_SHA256
+          fi
           # #34529: the run records the setting with the line read back from the app's own store, so it can't claim one
           # the launch skipped. A run that also asks for another test, or for another app, is refused here.
           SETTING_STORE=""
@@ -518,9 +552,11 @@ jobs:
             }
             case "$RUN_SETTING" in
               iterm2-clear-history) SETTING_STORE="/usr/bin/defaults read com.googlecode.iterm2 | tr -d ';'" ;;
+              iterm2-font-ligatures) SETTING_STORE="cat \"$OUT/iterm2-dynamic-profile.json\"" ;;
               cmux-*) SETTING_STORE='cat "$HOME/.config/ghostty/config"' ;;
-              com.microsoft.VSCode-text-blinking) SETTING_STORE="cat \"\$(jq -er '.run | \"\\(.directory)/vscode-\\(.id)/User/settings.json\"' \"$OUT/editor-launch.json\")\"" ;;
-              cursor-text-blinking) SETTING_STORE="cat \"\$(jq -er '.run | \"\\(.directory)/cursor-\\(.id)/User/settings.json\"' \"$OUT/editor-launch.json\")\"" ;;
+              warp-font-ligatures) SETTING_STORE='cat "$HOME/.warp/settings.toml"' ;;
+              com.microsoft.VSCode-text-blinking|com.microsoft.VSCode-font-ligatures) SETTING_STORE="cat \"\$(jq -er '.run | \"\\(.directory)/vscode-\\(.id)/User/settings.json\"' \"$OUT/editor-launch.json\")\"" ;;
+              cursor-text-blinking|cursor-font-ligatures) SETTING_STORE="cat \"\$(jq -er '.run | \"\\(.directory)/cursor-\\(.id)/User/settings.json\"' \"$OUT/editor-launch.json\")\"" ;;
               iterm2-clear-asks) ;; # the app as delivered: nothing is written, so nothing is read back
               *)
                 echo "Setting $RUN_SETTING has no way to switch it on here; launch refused" >&2
@@ -542,6 +578,9 @@ jobs:
           # out of the log (@cpo/term runs L, M, N and O: the collector writes no Accessibility row on any route).
           export RUNNER_ENVIRONMENT="${RUNNER_ENVIRONMENT:-}"
           export GITHUB_ACTIONS="${GITHUB_ACTIONS:-}"
+          export TERMINFO_LIGATURE_FONT_FAMILY="${TERMINFO_LIGATURE_FONT_FAMILY:-}"
+          export TERMINFO_LIGATURE_FONT_TTF="${TERMINFO_LIGATURE_FONT_TTF:-}"
+          export TERMINFO_LIGATURE_FONT_SHA256="${TERMINFO_LIGATURE_FONT_SHA256:-}"
           if [ -n '${SETTING_STORE:+set}' ]; then
             setting_name="\$(jq -r .setting "$OUT/setting.json")"
             setting_line="\$(${SETTING_STORE:-true} | grep -F "\$setting_name")"
@@ -612,11 +651,13 @@ jobs:
           const { launchTerminalWindowCensus } = require(process.cwd() + "/packages/admin/src/terminal-app-receipt.ts");
           // The owned-window launch replaces `open -a`: the window id and exact tab TTY are the close handle.
           // #33152 (@cto 5c2b1f65): the launch transaction census goes in the launch record.
-          const { terminalWindow, beforeIds, afterIds, newIds } = launchTerminalWindowCensus(process.env.COMMAND_PATH);
+          // #34529 condition 3: when JetBrains Mono is installed for ligatures, launchTerminalWindowCensus reads
+          // TERMINFO_LIGATURE_FONT_POSTSCRIPT, sets font on this window, reads back font and size before collector-ready.
+          const { terminalWindow, beforeIds, afterIds, newIds, fontSetup } = launchTerminalWindowCensus(process.env.COMMAND_PATH);
           if (!terminalWindow || !terminalWindow.tty) throw new Error("Hosted Terminal launch resolved no owned window id and TTY");
           const out = join(process.env.RUNNER_TEMP, "measurement-artifacts");
-          writeFileSync(join(out, "terminal-launch.json"), JSON.stringify({ appId: process.env.APP_ID, terminalWindow, beforeIds, afterIds, newIds }), { mode: 0o600 });
-          console.log(JSON.stringify({ terminalWindow }));
+          writeFileSync(join(out, "terminal-launch.json"), JSON.stringify({ appId: process.env.APP_ID, terminalWindow, beforeIds, afterIds, newIds, ...(fontSetup ? { fontSetup } : {}) }), { mode: 0o600 });
+          console.log(JSON.stringify({ terminalWindow, ...(fontSetup ? { fontSetup } : {}) }));
           HOSTED_TERMINAL_LAUNCH
           )" > "$OUT/launcher.log" 2>&1
               ;;
@@ -638,7 +679,13 @@ jobs:
               iterm_profiles="$HOME/Library/Application Support/iTerm2/DynamicProfiles"
               iterm_keypad=
               if [ "$ITERM_KEYPAD_ALLOWED" = true ]; then iterm_keypad=',"Application Keypad Allowed":true'; fi
-              if ! mkdir -p "$iterm_profiles" || ! printf '%s\n' '{"Profiles":[{"Name":"terminfo-measure","Guid":"terminfo-measure-0001","Show Offscreen Command line":false'"$iterm_keypad"'}]}' > "$iterm_profiles/terminfo-measure.json" || ! cp "$iterm_profiles/terminfo-measure.json" "$OUT/iterm2-dynamic-profile.json"; then
+              iterm_font=
+              if [ -n "${TERMINFO_LIGATURE_FONT_POSTSCRIPT:-}" ]; then iterm_font=',"Normal Font":"'"$TERMINFO_LIGATURE_FONT_POSTSCRIPT"' 12"'; fi
+              iterm_ligatures=
+              if [ "${RUN_SETTING:-}" = iterm2-font-ligatures ]; then
+                iterm_ligatures=",$(jq -r '"\(.setting | tojson):\(.value)"' "$OUT/setting.json")"
+              fi
+              if ! mkdir -p "$iterm_profiles" || ! printf '%s\n' '{"Profiles":[{"Name":"terminfo-measure","Guid":"terminfo-measure-0001","Show Offscreen Command line":false'"$iterm_keypad$iterm_font$iterm_ligatures"'}]}' > "$iterm_profiles/terminfo-measure.json" || ! cp "$iterm_profiles/terminfo-measure.json" "$OUT/iterm2-dynamic-profile.json"; then
                 echo "iTerm2 dynamic profile could not be written to $iterm_profiles" >&2
                 printf 'iterm_launch_end=%s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" >> "$GITHUB_OUTPUT"
                 echo 'iterm_failure=true' >> "$GITHUB_OUTPUT"
@@ -763,8 +810,8 @@ jobs:
               # hands it to its child shell is what the first hosted run proves (@cto c8b7704b point 2).
               term_features_launch_env || exit 1
               COMMAND_PATH="$COMMAND_PATH" "${TERM_FEATURES_LAUNCH_ENV[@]}" bun --eval "$(cat <<'HOSTED_WARP_START'
-          const { mkdirSync, writeFileSync, copyFileSync, statSync, constants } = require("node:fs");
-          const { join } = require("node:path");
+          const { mkdirSync, readFileSync, writeFileSync, copyFileSync, statSync, constants } = require("node:fs");
+          const { dirname, join } = require("node:path");
           const { homedir } = require("node:os");
           const { randomUUID } = require("node:crypto");
           const { spawn, spawnSync } = require("node:child_process");
@@ -855,6 +902,20 @@ jobs:
             throw new Error("Warp unattended setup failed for " + domain + "/" + key + "; see " + setupPath + ": " + error);
           } finally {
             writeFileSync(setupPath, JSON.stringify(setup, null, 2), { flag: "wx", mode: 0o600 });
+          }
+          if (process.env.TERMINFO_LIGATURE_FONT_FAMILY) {
+            if (setup.settingsFile.exists) {
+              throw new Error("Warp ligature font setup refuses to overwrite existing " + setup.settingsFile.path);
+            }
+            const lines = ["[appearance.text]", "font_name = " + JSON.stringify(process.env.TERMINFO_LIGATURE_FONT_FAMILY)];
+            if (process.env.RUN_SETTING === "warp-font-ligatures") {
+              const declared = JSON.parse(readFileSync(join(out, "setting.json"), "utf8"));
+              lines.push(declared.setting + " = " + declared.value);
+            }
+            const toml = lines.join("\n") + "\n";
+            mkdirSync(dirname(setup.settingsFile.path), { recursive: true, mode: 0o700 });
+            writeFileSync(setup.settingsFile.path, toml, { flag: "wx", mode: 0o600 });
+            writeFileSync(join(out, "warp-settings.toml"), toml, { flag: "wx", mode: 0o600 });
           }
           const name = warpRunName(randomUUID());
           const { directory, path: configPath, uri, yaml } = warpLaunchConfiguration(homedir(), name, process.cwd(), process.env.COMMAND_PATH);

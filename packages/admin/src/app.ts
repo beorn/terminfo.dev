@@ -131,7 +131,12 @@ interface AppDef {
     env?: Record<string, string>
     /** Run-scoped files the marker refers to, written once the marker is validated and before the
      * launch. A marker that names a config file needs that file to exist; no other app needs this. */
-    prepare?: (run: Run, markerValue: string, nonDefaultSetting?: NonDefaultSettingDeclaration) => void
+    prepare?: (
+      run: Run,
+      markerValue: string,
+      nonDefaultSetting?: NonDefaultSettingDeclaration,
+      ligatureFontFamily?: string,
+    ) => void
     /** #44175 (@cto bad6bc50): the setting prepare turns on that the app ships off; the run records it with the
      * config text prepare wrote, read back from the marker file, so a row cannot claim a setting the launch skipped. */
     nonDefaultSetting?: NonDefaultSettingDeclaration
@@ -542,7 +547,7 @@ const APPS: AppDef[] = [
       markerFlag: "--user-data-dir",
       markerValue: (run) => join(run.directory, `cursor-${run.id}`),
       env: { CURSOR_CLI_BLOCK_CURSOR_AGENT: "true" },
-      prepare: (run, markerValue, nonDefaultSetting) => {
+      prepare: (run, markerValue, nonDefaultSetting, ligatureFontFamily) => {
         assertCursorBundlePinsShipped(cursorBundle)
         prepareEditorFixture(run, markerValue, "cursor")
         const user = join(markerValue, "User")
@@ -554,6 +559,7 @@ const APPS: AppDef[] = [
             "update.mode": "none",
             "workbench.panel.opensMaximized": "always",
             "terminal.integrated.tabs.title": "${sequence}${separator}${progress}",
+            ...(ligatureFontFamily ? { "terminal.integrated.fontFamily": ligatureFontFamily } : {}),
             ...(nonDefaultSetting ? { [nonDefaultSetting.setting]: jsonSettingValue(nonDefaultSetting.value) } : {}),
           }),
           { flag: "wx", mode: 0o600 },
@@ -590,7 +596,7 @@ const APPS: AppDef[] = [
       executablePath: "/Applications/Visual Studio Code.app/Contents/MacOS/Code",
       markerFlag: "--user-data-dir",
       markerValue: (run) => join(run.directory, `vscode-${run.id}`),
-      prepare: (run, markerValue, nonDefaultSetting) => {
+      prepare: (run, markerValue, nonDefaultSetting, ligatureFontFamily) => {
         prepareEditorFixture(run, markerValue, "vscode")
         const user = join(markerValue, "User")
         mkdirSync(user, { mode: 0o700 })
@@ -604,6 +610,7 @@ const APPS: AppDef[] = [
             "workbench.welcomePage.experimentalOnboarding": false,
             "workbench.panel.opensMaximized": "always",
             "terminal.integrated.tabs.title": "${sequence}${separator}${progress}",
+            ...(ligatureFontFamily ? { "terminal.integrated.fontFamily": ligatureFontFamily } : {}),
             ...(nonDefaultSetting ? { [nonDefaultSetting.setting]: jsonSettingValue(nonDefaultSetting.value) } : {}),
           }),
           { flag: "wx", mode: 0o600 },
@@ -812,6 +819,24 @@ function resolveEditorRunSetting(
   return declared
 }
 
+/**
+ * Setup font for single-row `extensions.font-ligatures` runs in VS Code / Cursor (#34529):
+ * written into the run's own `<run.directory>/<prefix>-<run.id>/User/settings.json` before launch,
+ * so the window opens in that font and grid measurement happens after the font is in force.
+ */
+function resolveEditorLigatureFont(appId: string, probeIds?: readonly string[]): string | undefined {
+  if (appId !== "cursor" && appId !== "com.microsoft.VSCode") return undefined
+  const family = process.env.TERMINFO_LIGATURE_FONT_FAMILY?.trim()
+  if (!family) return undefined
+  const ids = probeIds ?? parseWorkflowProbeIds(process.env.PROBE_IDS)
+  if (!ids || ids.length !== 1 || ids[0] !== "extensions.font-ligatures") {
+    throw new Error(
+      `Ligature font ${family} may only be set for ["extensions.font-ligatures"] in ${appId}; launch refused`,
+    )
+  }
+  return family
+}
+
 /** Prepare the existing CLI recipe without writing the caller's command or starting a daemon. */
 export function prepareCliLaunch(
   appId: string,
@@ -830,13 +855,14 @@ export function prepareCliLaunch(
   const recipe = app.cliLaunch
   const editorDebugLog = needsEditorDebugLog(app.id, probeIds)
   const editorSetting = resolveEditorRunSetting(app.id, probeIds, settingName)
+  const editorLigatureFont = resolveEditorLigatureFont(app.id, probeIds)
   const marker = runScopedMarker({
     appName: app.name,
     runId: run.id,
     flag: recipe.markerFlag,
     value: recipe.markerValue(run),
   })
-  recipe.prepare?.(run, marker.value, editorSetting)
+  recipe.prepare?.(run, marker.value, editorSetting, editorLigatureFont)
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     ...recipe.env,

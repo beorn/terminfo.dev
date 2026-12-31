@@ -33,6 +33,15 @@ export function launchTerminalWindow(scriptPath: string): TerminalAppWindow {
   return launchTerminalWindowCensus(scriptPath).terminalWindow
 }
 
+/** Font setup applied on the owned Terminal.app window before geometry measurement (#34529 condition 3). */
+export interface TerminalFontSetup {
+  readonly requested: string
+  readonly readBack: string
+  readonly cols: number
+  readonly rows: number
+  readonly bounds: readonly [number, number, number, number]
+}
+
 /** #33152 (@cto 5c2b1f65): the owned window plus the census this one transaction already computes. */
 export interface TerminalLaunchCensus {
   terminalWindow: TerminalAppWindow
@@ -40,9 +49,13 @@ export interface TerminalLaunchCensus {
   afterIds: number[]
   /** tty is the sole tab's tty; null for a window with more than one tab, which has no single tty. */
   newIds: Array<{ windowId: number; tabCount: number; tty: string | null }>
+  fontSetup?: TerminalFontSetup
 }
 
-export function launchTerminalWindowCensus(scriptPath: string): TerminalLaunchCensus {
+export function launchTerminalWindowCensus(
+  scriptPath: string,
+  options?: { readonly fontName?: string },
+): TerminalLaunchCensus {
   // The path is interpolated into `do script` verbatim, so a missing one reaches AppleScript as the
   // literal `undefined` and fails as a script error instead of naming the broken caller (30729).
   if (typeof scriptPath !== "string" || !isAbsolute(scriptPath)) {
@@ -50,6 +63,17 @@ export function launchTerminalWindowCensus(scriptPath: string): TerminalLaunchCe
       `Terminal launch requires the absolute path of the command script to run, but received ${JSON.stringify(scriptPath)}`,
     )
   }
+  const fontName = (options?.fontName ?? process.env.TERMINFO_LIGATURE_FONT_POSTSCRIPT)?.trim()
+  const fontBlock = fontName
+    ? `
+        set font name of current settings of t to ${JSON.stringify(fontName)}
+        delay 0.3
+        set actualFont to (font name of current settings of t) as string
+        set afterCols to (number of columns of t) as string
+        set afterRows to (number of rows of t) as string
+        set afterBounds to (bounds of w) as string
+        set inventory to inventory & linefeed & "font:" & actualFont & "|" & afterCols & "|" & afterRows & "|" & afterBounds`
+    : ""
   const script = `tell application "Terminal"
   set AppleScript's text item delimiters to ","
   set priorList to id of every window
@@ -70,7 +94,7 @@ export function launchTerminalWindowCensus(scriptPath: string): TerminalLaunchCe
       -- THIS window and refuse a window the app did not actually put on screen.
       if onlyTTY is launchedTTY then
         activate
-        set index of w to 1
+        set index of w to 1${fontBlock}
         set wVisible to (visible of w)
         set wMiniaturized to (miniaturized of w)
         if (not wVisible) or wMiniaturized then error "owned Terminal window " & (windowId as string) & " is not visible after launch (visible=" & (wVisible as string) & ", miniaturized=" & (wMiniaturized as string) & ")"
@@ -101,7 +125,38 @@ end tell`
   const [before, returnedTTY, ...rest] = lines
   const last = rest.at(-1)
   const afterLine = last?.startsWith("after:") ? last.slice("after:".length) : undefined
-  const windows = afterLine === undefined ? rest : rest.slice(0, -1)
+  const bodyLines = afterLine === undefined ? rest : rest.slice(0, -1)
+  const fontLine = bodyLines.find((line) => line.startsWith("font:"))
+  const windows = bodyLines.filter((line) => !line.startsWith("font:"))
+  let fontSetup: TerminalFontSetup | undefined
+  if (fontName) {
+    if (!fontLine) {
+      throw new Error(`Terminal launch requested font ${fontName} but returned no font/size readback`)
+    }
+    const parts = fontLine.slice("font:".length).split("|")
+    const readBack = parts[0] ?? ""
+    const cols = Number(parts[1])
+    const rows = Number(parts[2])
+    const bounds = (parts[3] ?? "").split(",").map((value) => Number(value.trim()))
+    if (
+      readBack !== fontName ||
+      !Number.isSafeInteger(cols) ||
+      cols < 1 ||
+      !Number.isSafeInteger(rows) ||
+      rows < 1 ||
+      bounds.length !== 4 ||
+      bounds.some((n) => !Number.isFinite(n))
+    ) {
+      throw new Error(`Terminal launch font readback mismatch for ${fontName}: got ${JSON.stringify(fontLine)}`)
+    }
+    fontSetup = {
+      requested: fontName,
+      readBack,
+      cols,
+      rows,
+      bounds: [bounds[0]!, bounds[1]!, bounds[2]!, bounds[3]!],
+    }
+  }
   const launchedTTY = tty(returnedTTY ?? "")
   const priorIds = before?.trim() ? before.split(",").map((value) => Number(value.trim())) : []
   if (priorIds.some((id) => !Number.isSafeInteger(id) || id < 1) || new Set(priorIds).size !== priorIds.length) {
@@ -143,6 +198,7 @@ end tell`
     beforeIds: priorIds,
     afterIds,
     newIds,
+    ...(fontSetup ? { fontSetup } : {}),
   }
 }
 

@@ -236,6 +236,35 @@ test("iTerm2's keypad setting reaches its profile only when the run asks for it"
     }
     expect(profileFor("false")).not.toHaveProperty("Application Keypad Allowed")
     expect(profileFor("true")).toEqual({ ...profileFor("false"), "Application Keypad Allowed": true })
+
+    // #34529 piece 16: iTerm2 dynamic profile takes JetBrainsMono-Regular for ligatures and turns on ASCII Ligatures only when named.
+    const settings = JSON.parse(readFileSync(join(root, "packages/admin/src/non-default-settings.json"), "utf8"))
+    writeFileSync(join(home, "setting.json"), JSON.stringify(settings["iterm2-font-ligatures"]))
+    const profileWith = (extra: Record<string, string>) => {
+      const r = spawnSync("/bin/bash", ["-euo", "pipefail"], {
+        input: arm,
+        encoding: "utf8",
+        env: {
+          PATH: process.env.PATH,
+          HOME: home,
+          OUT: home,
+          GITHUB_OUTPUT: join(home, "output"),
+          ITERM_KEYPAD_ALLOWED: "false",
+          ...extra,
+        },
+      })
+      expect(r.status, r.stderr).toBe(0)
+      return JSON.parse(readFileSync(join(home, "iterm2-dynamic-profile.json"), "utf8")).Profiles[0]
+    }
+    const fontOnly = profileWith({ TERMINFO_LIGATURE_FONT_POSTSCRIPT: "JetBrainsMono-Regular" })
+    expect(fontOnly["Normal Font"]).toBe("JetBrainsMono-Regular 12")
+    expect(fontOnly).not.toHaveProperty("ASCII Ligatures")
+    const ligOn = profileWith({
+      TERMINFO_LIGATURE_FONT_POSTSCRIPT: "JetBrainsMono-Regular",
+      RUN_SETTING: "iterm2-font-ligatures",
+    })
+    expect(ligOn["Normal Font"]).toBe("JetBrainsMono-Regular 12")
+    expect(ligOn["ASCII Ligatures"]).toBe(true)
   } finally {
     rmSync(home, { recursive: true, force: true })
   }
@@ -323,6 +352,85 @@ test("a setting is turned on only for its own app and tests, and the collector g
       expect(run(settingName, appId, [...blink, "sgr.bold"]).stderr).toContain("launch refused")
       expect(run(settingName, appId, null).stderr).toContain("launch refused")
     }
+    const ligatures = ["extensions.font-ligatures"]
+    for (const [settingName, appId, prefix] of [
+      ["com.microsoft.VSCode-font-ligatures", "com.microsoft.VSCode", "vscode"],
+      ["cursor-font-ligatures", "cursor", "cursor"],
+    ] as const) {
+      const runDir = join(home, `${prefix}-lig-run`)
+      const runId = "e".repeat(32)
+      const userDir = join(runDir, `${prefix}-${runId}`, "User")
+      mkdirSync(userDir, { recursive: true })
+      const settingsFile = join(userDir, "settings.json")
+      writeFileSync(join(home, "editor-launch.json"), JSON.stringify({ appId, run: { id: runId, directory: runDir } }))
+      writeFileSync(
+        settingsFile,
+        JSON.stringify({
+          "update.mode": "none",
+          "terminal.integrated.fontFamily": "JetBrains Mono",
+          "terminal.integrated.fontLigatures.enabled": true,
+        }),
+      )
+      const editor = run(settingName, appId, ligatures)
+      expect(editor.status, editor.stderr).toBe(0)
+      expect(parseNonDefaultSetting(JSON.parse(bash(editor.stdout).stdout), "run")).toMatchObject({
+        setting: "terminal.integrated.fontLigatures.enabled",
+        value: "true",
+        default: "off",
+        features: ["extensions.font-ligatures"],
+      })
+      writeFileSync(
+        settingsFile,
+        JSON.stringify({ "update.mode": "none", "terminal.integrated.fontLigatures.enabled": false }),
+      )
+      expect(() => parseNonDefaultSetting(JSON.parse(bash(editor.stdout, {}, "-u").stdout), "run")).toThrow(
+        /launchEvidence/,
+      )
+      const otherApp = appId === "cursor" ? "com.microsoft.VSCode" : "cursor"
+      expect(run(settingName, otherApp, ligatures).stderr).toContain("launch refused")
+      expect(run(settingName, appId, [...ligatures, "sgr.bold"]).stderr).toContain("launch refused")
+    }
+    // iTerm2 and Warp ligature switches (#34529 piece 16)
+    writeFileSync(
+      join(home, "iterm2-dynamic-profile.json"),
+      '{"Profiles":[{"Name":"terminfo-measure","Guid":"terminfo-measure-0001","Normal Font":"JetBrainsMono-Regular 12","ASCII Ligatures":true}]}\n',
+    )
+    const itermLig = run("iterm2-font-ligatures", "iterm2", ligatures)
+    expect(itermLig.status, itermLig.stderr).toBe(0)
+    expect(parseNonDefaultSetting(JSON.parse(bash(itermLig.stdout).stdout), "run")).toMatchObject({
+      setting: "ASCII Ligatures",
+      value: "true",
+      default: "off",
+      features: ["extensions.font-ligatures"],
+    })
+    writeFileSync(
+      join(home, "iterm2-dynamic-profile.json"),
+      '{"Profiles":[{"Name":"terminfo-measure","Guid":"terminfo-measure-0001","Normal Font":"JetBrainsMono-Regular 12"}]}\n',
+    )
+    expect(() => parseNonDefaultSetting(JSON.parse(bash(itermLig.stdout, {}, "-u").stdout), "run")).toThrow(
+      /launchEvidence/,
+    )
+    expect(run("iterm2-font-ligatures", "warp", ligatures).stderr).toContain("launch refused")
+    expect(run("iterm2-font-ligatures", "iterm2", [...ligatures, "sgr.bold"]).stderr).toContain("launch refused")
+
+    mkdirSync(join(home, ".warp"), { recursive: true })
+    const warpToml = join(home, ".warp/settings.toml")
+    writeFileSync(warpToml, '[appearance.text]\nfont_name = "JetBrains Mono"\nligature_rendering_enabled = true\n')
+    const warpLig = run("warp-font-ligatures", "warp", ligatures)
+    expect(warpLig.status, warpLig.stderr).toBe(0)
+    expect(parseNonDefaultSetting(JSON.parse(bash(warpLig.stdout).stdout), "run")).toMatchObject({
+      setting: "ligature_rendering_enabled",
+      value: "true",
+      default: "off",
+      features: ["extensions.font-ligatures"],
+      launchEvidence: "ligature_rendering_enabled = true",
+    })
+    writeFileSync(warpToml, '[appearance.text]\nfont_name = "JetBrains Mono"\nligature_rendering_enabled = false\n')
+    expect(() => parseNonDefaultSetting(JSON.parse(bash(warpLig.stdout, {}, "-u").stdout), "run")).toThrow(
+      /launchEvidence/,
+    )
+    expect(run("warp-font-ligatures", "iterm2", ligatures).stderr).toContain("launch refused")
+    expect(run("warp-font-ligatures", "warp", [...ligatures, "sgr.bold"]).stderr).toContain("launch refused")
     for (const args of [
       ["", "warp", null],
       ["iterm2-clear-asks", "iterm2", erase],
@@ -1611,6 +1719,10 @@ test.each([
   // #34899 setup refusal: a fresh runner has never run Warp, so SnackbarEnabled is absent and `read-type` exits 1.
   "snackbar-absent",
   "existing-settings",
+  // #34529 piece 16: Warp ligatures font-only, switch-on, and refusing to overwrite an existing settings.toml.
+  "ligature-font-only",
+  "ligature-switch-on",
+  "ligature-existing-settings-refused",
 ] as const)("Warp hosted caller prepares only the fresh Stable domain: %s", (scenario) => {
   const workflow = readFileSync(join(root, ".github/workflows/macos-measurement.yml"), "utf8")
   const source = workflow.split("<<'HOSTED_WARP_START'\n")[1]?.split("\n          HOSTED_WARP_START")[0]
@@ -1624,9 +1736,13 @@ test.each([
   for (const path of [out, home, bin, dirname(command)]) mkdirSync(path, { recursive: true })
   writeFileSync(command, "the actual generated command bytes")
   const settingsPath = join(home, ".warp", "settings.toml")
-  if (scenario === "existing-settings") {
+  if (scenario === "existing-settings" || scenario === "ligature-existing-settings-refused") {
     mkdirSync(dirname(settingsPath), { recursive: true })
     writeFileSync(settingsPath, "retained existing settings")
+  }
+  if (scenario === "ligature-switch-on") {
+    const declared = JSON.parse(readFileSync(join(root, "packages/admin/src/non-default-settings.json"), "utf8"))
+    writeFileSync(join(out, "setting.json"), JSON.stringify(declared["warp-font-ligatures"]))
   }
   // Fixed absolute production commands are redirected to PATH shims only in this
   // subprocess's platform boundary. The journal retains the original absolute argv.
@@ -1680,6 +1796,8 @@ childBoundary.spawn = (file, args, options) => {
         RUNNER_TEMP: directory,
         WARP_SETUP_SCENARIO: scenario,
         WARP_BLOCK_CHROME: scenario === "stock-chrome" ? "true" : "",
+        TERMINFO_LIGATURE_FONT_FAMILY: scenario.startsWith("ligature-") ? "JetBrains Mono" : "",
+        RUN_SETTING: scenario === "ligature-switch-on" ? "warp-font-ligatures" : "",
         WARP_SETUP_HOME: home,
         WARP_SETUP_JOURNAL: journal,
         WARP_SETUP_BUN: BUN,
@@ -1715,11 +1833,20 @@ childBoundary.spawn = (file, args, options) => {
           ),
       ),
     ).toBe(true)
+    if (scenario === "ligature-existing-settings-refused") {
+      expect(result.status, result.stderr).not.toBe(0)
+      expect(result.stderr).toContain("Warp ligature font setup refuses to overwrite existing")
+      expect(readFileSync(settingsPath, "utf8")).toBe("retained existing settings")
+      expect(launches).toHaveLength(0)
+      return
+    }
     if (
       scenario !== "success" &&
       scenario !== "existing-settings" &&
       scenario !== "stock-chrome" &&
-      scenario !== "snackbar-absent"
+      scenario !== "snackbar-absent" &&
+      scenario !== "ligature-font-only" &&
+      scenario !== "ligature-switch-on"
     ) {
       expect(result.status, result.stderr).not.toBe(0)
       expect(result.stderr).toContain("Warp unattended setup failed")
@@ -1749,6 +1876,16 @@ childBoundary.spawn = (file, args, options) => {
     if (scenario === "existing-settings") {
       expect(readFileSync(settingsPath, "utf8")).toBe("retained existing settings")
       expect(setup.commands.find((row) => row.label === "migration-marker")?.stdout.trim()).toBe("true")
+    }
+    if (scenario === "ligature-font-only") {
+      const expectedToml = '[appearance.text]\nfont_name = "JetBrains Mono"\n'
+      expect(readFileSync(settingsPath, "utf8")).toBe(expectedToml)
+      expect(readFileSync(join(out, "warp-settings.toml"), "utf8")).toBe(expectedToml)
+    }
+    if (scenario === "ligature-switch-on") {
+      const expectedToml = '[appearance.text]\nfont_name = "JetBrains Mono"\nligature_rendering_enabled = true\n'
+      expect(readFileSync(settingsPath, "utf8")).toBe(expectedToml)
+      expect(readFileSync(join(out, "warp-settings.toml"), "utf8")).toBe(expectedToml)
     }
     if (scenario === "stock-chrome") {
       expect(setup.snackbar).toMatchObject({ mode: "stock", written: false })

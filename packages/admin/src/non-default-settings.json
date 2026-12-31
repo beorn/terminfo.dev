@@ -43,5 +43,29 @@
     "value": "true",
     "default": "off",
     "features": ["sgr.blink"]
+  },
+  "com.microsoft.VSCode-font-ligatures": {
+    "setting": "terminal.integrated.fontLigatures.enabled",
+    "value": "true",
+    "default": "off",
+    "features": ["extensions.font-ligatures"]
+  },
+  "cursor-font-ligatures": {
+    "setting": "terminal.integrated.fontLigatures.enabled",
+    "value": "true",
+    "default": "off",
+    "features": ["extensions.font-ligatures"]
+  },
+  "iterm2-font-ligatures": {
+    "setting": "ASCII Ligatures",
+    "value": "true",
+    "default": "off",
+    "features": ["extensions.font-ligatures"]
+  },
+  "warp-font-ligatures": {
+    "setting": "ligature_rendering_enabled",
+    "value": "true",
+    "default": "off",
+    "features": ["extensions.font-ligatures"]
   }
 }

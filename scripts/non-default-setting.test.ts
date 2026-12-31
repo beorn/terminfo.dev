@@ -15,6 +15,7 @@ import { parseNonDefaultSetting } from "@terminfo/run-parser"
 import {
   filledSupportNote,
   hiddenScrollbarNote,
+  ligatureFontNote,
   nonDefaultSettingQualifier,
   rowSettingQualifier,
   secondProfileNote,
@@ -260,11 +261,27 @@ describe("second profile wording", () => {
     expect(hiddenScrollbarNote(ghostty, "erase.screen.all")).toBeUndefined()
   })
 
+  it("names only known ligature fonts on the font-ligatures card, never arbitrary Mono/Code text (#34529)", () => {
+    const note = "Measured with JetBrains Mono, a font with ligatures."
+    expect(ligatureFontNote("JetBrains Mono", "extensions.font-ligatures")).toBe(note)
+    expect(ligatureFontNote(`JetBrains Mono (${"a".repeat(64)})`, "extensions.font-ligatures")).toBe(note)
+    expect(ligatureFontNote("ghostty --font-family='JetBrains Mono' -e bun", "extensions.font-ligatures")).toBe(note)
+    expect(ligatureFontNote("Visual Studio Code", "extensions.font-ligatures")).toBeUndefined()
+    expect(ligatureFontNote("DejaVu Sans Mono", "extensions.font-ligatures")).toBeUndefined()
+    expect(ligatureFontNote("JetBrains Mono", "sgr.bold")).toBeUndefined()
+    expect(ligatureFontNote(null, "extensions.font-ligatures")).toBeUndefined()
+  })
+
   it("the card prints the sentence under the name line, in the bold line's place and never beside it", () => {
     const card = readFileSync(join(import.meta.dirname, "..", "docs/.vitepress/theme/ResultEvidenceCell.vue"), "utf8")
     expect(card).toMatch(
       /<p v-if="profileNote" class="rc-profile">\{\{ secondProfileSentence\(profileNote\) \}\}<\/p>\s*<p v-else-if="testedWith" class="rc-tested">\{\{ testedWith \}\}<\/p>/,
     )
+    // The ligature font sentence stands beside profileNote / testedWith / offByDefault, never inside testedWith's ?? chain (#34529).
+    expect(card).toMatch(
+      /<p v-else-if="testedWith" class="rc-tested">\{\{ testedWith \}\}<\/p>\s*<p v-if="ligatureFont" class="rc-tested">\{\{ ligatureFont \}\}<\/p>/,
+    )
+    expect(card).not.toMatch(/hiddenScrollbarNote\([^)]+\)\s*\?\?\s*ligatureFontNote/)
     expect(card).toContain("testedWithSentence(effectiveStatus.value, currentResult.value?.supplement)")
     expect(card).toMatch(/conditionNote\.value \?\?\s*hiddenScrollbarNote\(sourceRun\.value\?\.subject\.config,/)
     // The one function behind every green row's condition asks for a filled result's setting too (#45888).

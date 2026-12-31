@@ -105,7 +105,8 @@ import {
   type ReverseScreenWitness,
 } from "./capture-calibration.ts"
 import { collectTextQualification, recordTextQualificationTests } from "./text-qualification.ts"
-import { encodeFramePng, retain, type NamedTextOrigin } from "./capture-core.ts"
+import { encodeFramePng, getComparisonRegion, retain, type NamedTextOrigin } from "./capture-core.ts"
+import { createDarwinFontLigatureVerifier, type DarwinFontLigatureVerifier } from "./darwin-font-ligatures.ts"
 import { muxAttachmentConfigMatches, muxAttachmentVersionMatches } from "./disposable-receipt.ts"
 import { createLinuxInput } from "./linux-input.ts"
 import {
@@ -1987,6 +1988,8 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
       }
     let darwinColorScheme: DarwinColorSchemeSwitcher | undefined
     let darwinColorSchemeRefusal: string | undefined
+    let darwinFontVerifier: DarwinFontLigatureVerifier | undefined
+    let darwinFontVerifierRefusal: string | undefined
     const installDarwinInput = async (
       terminal: OwnedTerminal,
       owned: { windowId?: number; windowTty?: string },
@@ -2445,6 +2448,23 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
             darwinColorSchemeRefusal = switcherResult.reason
           }
         }
+        if (
+          !muxSubject &&
+          selectedIds.includes("extensions.font-ligatures") &&
+          process.env.TERMINFO_LIGATURE_FONT_TTF
+        ) {
+          const verifierResult = createDarwinFontLigatureVerifier({
+            helperPath: darwinInputHelperPath,
+            ttfPath: process.env.TERMINFO_LIGATURE_FONT_TTF,
+            expectedSha256: process.env.TERMINFO_LIGATURE_FONT_SHA256,
+            appId: measuredTerminal.name,
+          })
+          if (verifierResult.status === "ready") {
+            darwinFontVerifier = verifierResult.verifier
+          } else {
+            darwinFontVerifierRefusal = verifierResult.reason
+          }
+        }
         if (viewportKeys !== undefined) {
           viewportScroll = viewportScrollRoute(
             viewportKeys,
@@ -2575,6 +2595,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
       })
       if (iterm2Osc10StartupEvidence) draft.rawReplies[ITERM2_OSC10_STARTUP_KEY] = iterm2Osc10StartupEvidence
       if (darwinColorSchemeRefusal) draft.rawReplies["collector.darwinColorSchemeRefusal"] = darwinColorSchemeRefusal
+      if (darwinFontVerifierRefusal) draft.rawReplies["collector.darwinFontProofRefusal"] = darwinFontVerifierRefusal
       // #45040: from here a wall that cuts the run off keeps what it measured, because the checkpoint
       // already carries the measured identity the finalizer needs (the client fills the app's version).
       checkpointMeasuredIdentity(
@@ -2935,6 +2956,23 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                 ...(capture && { capture }),
                 ...(capture && !textCapture && captureSeries && { captureSeries }),
                 ...(qualifiedLigatureFont && { qualifiedLigatureFont }),
+                ...(darwinFontVerifier && {
+                  darwinLigatureFont: {
+                    family: darwinFontVerifier.fontFamily,
+                    verify: async ({ ref, cellWidth, cellHeight }) => {
+                      const region = getComparisonRegion(ref)
+                      if (!region) {
+                        throw new Error(`No retained RGBA region for font fingerprint capture ${ref}`)
+                      }
+                      return darwinFontVerifier!.verify({
+                        rgba: region.rgba,
+                        stripWidth: region.width,
+                        cellWidth,
+                        cellHeight,
+                      })
+                    },
+                  },
+                }),
                 ...(captureInstallationRefusal && { captureGeometryRefusal: captureInstallationRefusal }),
                 ...(capture && !textCapture && captureSettleMs !== undefined && { captureSettleMs }),
                 ...(capture && !textCapture && captureDuringSettle !== undefined && { captureDuringSettle }),
