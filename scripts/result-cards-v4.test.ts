@@ -10,7 +10,7 @@
 import { createHash } from "node:crypto"
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { basename, join } from "node:path"
 import { proveRedCard } from "../docs/.vitepress/theme/card-proof.ts"
 import { describe, expect, it } from "vitest"
 import {
@@ -89,7 +89,7 @@ import {
 import { publicFeatureIds } from "../docs/data/public-features.ts"
 import { projectResults, readVerifiedArtifact } from "../docs/data/selected-results.ts"
 import { readStoredRunText } from "../packages/admin/corpus-placement.ts"
-import { readStored } from "../packages/admin/stored-files.ts"
+import { readStored, storedRuns } from "../packages/admin/stored-files.ts"
 import {
   classifyUntestableCause,
   currentTrace,
@@ -3751,7 +3751,10 @@ describe("card-explain #38777 — command under test, deciding values, library s
           exchange: { assertions: assertions as never },
         })
       const kitty = JSON.parse(
-        readFileSync(join(contentDir, "probes-apps/kitty-0.51.1-linux-9b85b93a6a282eafc5a3ec0ea42f0b3a.json"), "utf8"),
+        readStoredRunText(
+          join(contentDir, "probes-apps/kitty-0.51.1-linux-9b85b93a6a282eafc5a3ec0ea42f0b3a.json"),
+          contentDir,
+        ),
       ) as { assertions: { featureId: string; expected: string; observed: string }[] }
       const stored = kitty.assertions.filter((assertion) => assertion.featureId === "scrollback.alt-screen")
       expect(stored[0]?.observed).toContain('"k1":44')
@@ -4098,7 +4101,10 @@ describe("card-explain #38777 — command under test, deciding values, library s
     })
 
     it("Kitty's color test marks the answered question, not the clean-up after it (#45888)", () => {
-      const cards = readdirSync("content/probes-libs")
+      const libFiles = storedRuns(contentDir)
+        .filter((path) => path.includes("/probes-libs/"))
+        .map((path) => basename(path))
+      const cards = libFiles
         .filter((name) => name.startsWith("kitty-0.51.1-"))
         .map((name) => cardFor(`probes-libs/${name}`, "extensions.osc21-kitty-color", "lib").card)
         .filter((card) => card.steps.some((step) => step.words.startsWith("Set the text color")))
@@ -4115,17 +4121,20 @@ describe("card-explain #38777 — command under test, deciding values, library s
     })
 
     it("J11: a passed library card never prints the name of a stored field (#45920)", () => {
+      const libFiles = storedRuns(contentDir)
+        .filter((path) => path.includes("/probes-libs/"))
+        .map((path) => basename(path))
       const run = "probes-libs/vterm-0.17.0-linux-ded59949-9a33-42d8-be60-0f7522cc0c99.json"
       const received = (test: string) => cardFor(run, test, "lib").card.received
       expect(received("modes.mouse-sgr")?.value).toBe("It knows mode 1006: on after setting it")
       expect(received("text.wide.emoji-zwj")?.value).toBe("Width: 2 columns")
       // Two columns only after the setting: the first read alone would contradict the sentence.
-      const ghostty = readdirSync("content/probes-libs").find((name) => name.startsWith("ghostty-native-1.1.0-"))!
+      const ghostty = libFiles.find((name) => name.startsWith("ghostty-native-1.1.0-"))!
       expect(cardFor(`probes-libs/${ghostty}`, "text.wide.emoji-vs16", "lib").card.received?.value).toBe(
         "Width: 1 column at first, 2 columns with mode 2027 on",
       )
       // WezTerm's library never got mode 2027: its own switch made the emoji wide.
-      const wezterm = readdirSync("content/probes-libs")
+      const wezterm = libFiles
         .filter((name) => name.startsWith("wezterm-"))
         .map((name) => cardFor(`probes-libs/${name}`, "text.wide.emoji-vs16", "lib").card.received?.value)
       expect(wezterm).toContain("Width: 1 column at first, 2 columns with UnicodeVersion=14")
