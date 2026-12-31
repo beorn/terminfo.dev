@@ -289,6 +289,11 @@
               hash = "sha256-HFGzH6BeB8xNnxjXKxzrXLe+u2V1EY+Z5v4lOUZ60rQ=";
             };
           };
+        # #34529 Piece 54: control-only xterm build from the exact same archive and options plus --enable-trace.
+        # Its run carries nonDefaultSetting and can never be placed as xterm's result.
+        xtermTrace = xtermCurrent.overrideAttrs (old: {
+          configureFlags = (old.configureFlags or [ ]) ++ [ "--enable-trace" ];
+        });
         # #38759: herdr as a measured mux context. Upstream publishes a static-pie Linux binary per release and
         # nixpkgs has no herdr, so the release asset is pinned by hash. Independent of the fleet's own herdr (0.9.1).
         herdrCurrent = pkgs.stdenvNoCC.mkDerivation {
@@ -594,6 +599,19 @@
           preset = "default";
           targetPackage = xtermCurrent;
           binaryName = "xterm";
+          extraEnv = [
+            "TERMINFO_XTERM_CONFIGURE_FLAGS=${builtins.toJSON (xtermCurrent.configureFlags or [ ])}"
+          ];
+        };
+        packages."xterm-visual-trace-image" = mkVisualImage {
+          targetId = "xterm";
+          preset = "trace";
+          targetPackage = xtermTrace;
+          binaryName = "xterm";
+          extraEnv = [
+            "TERMINFO_XTERM_CONFIGURE_FLAGS=${builtins.toJSON (xtermTrace.configureFlags or [ ])}"
+            "TERMINFO_XTERM_TRACE_BUILD=1"
+          ];
         };
         packages."ghostty-visual-default-image" = mkVisualImage {
           targetId = "ghostty";

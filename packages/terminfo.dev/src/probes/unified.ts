@@ -30,6 +30,20 @@ import {
   storedAssertion,
   withDecidingCalls,
   declaredUntestableResult,
+  notTestedResult,
+  parserStateResult,
+  reportsDecidedOutcome,
+  XTERM_TRACE_RECORD_NOTE,
+  XTERM_TRACE_KNOWN_OSC2,
+  XTERM_TRACE_UNKNOWN_7999,
+  XTERM_TRACE_ROW_COMMANDS,
+  XTERM_TRACE_WHOLE_SET_MEMBERS,
+  validateXtermTraceControlBuild,
+  checkXtermTraceControlVerdict,
+  exactCprOnly,
+  type XtermTraceCommandVerdict,
+  type XtermTraceControlRecord,
+  type XtermDeliveredBuild,
   type MuxOuterImageContext,
   type OuterImageControlRun,
   type OuterKittyAnimationControl,
@@ -862,6 +876,97 @@ export function readOuterKittyAnimationControlRecord(recordPath: string): OuterK
   }
 }
 
+function parseXtermTraceCommandVerdict(raw: unknown): XtermTraceCommandVerdict | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined
+  const value = raw as Record<string, unknown>
+  if (typeof value.payload !== "string" || value.payload.length === 0) return undefined
+  const validVerdict = (v: unknown): v is "unrecognized" | "known" | "mixed" =>
+    v === "unrecognized" || v === "known" || v === "mixed"
+  if (value.st !== undefined && !validVerdict(value.st)) return undefined
+  if (value.bel !== undefined && !validVerdict(value.bel)) return undefined
+  return {
+    payload: value.payload,
+    ...(value.st !== undefined && { st: value.st }),
+    ...(value.bel !== undefined && { bel: value.bel }),
+  }
+}
+
+/**
+ * Read the extracted xterm `--enable-trace` control record written by `scripts/linux-container-run.sh` from a single
+ * stored control run and its sibling `Trace-parent.out` (#34529 Piece 54). Never falls back or guesses.
+ */
+export function readXtermTraceControlRecord(recordPath: string): XtermTraceControlRecord | undefined {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(readFileSync(recordPath, "utf8"))
+  } catch {
+    return undefined
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return undefined
+  const record = parsed as Record<string, unknown>
+  if ("missing" in record) return undefined
+  if (record.terminalId !== "xterm") return undefined
+  if (typeof record.controlRunId !== "string" || record.controlRunId.trim().length === 0) return undefined
+  if (typeof record.version !== "string" || record.version.trim().length === 0) return undefined
+  if (typeof record.sourceArchiveSha256 !== "string" || !SHA256_HEX_PATTERN.test(record.sourceArchiveSha256)) {
+    return undefined
+  }
+  if (typeof record.traceSha256 !== "string" || !SHA256_HEX_PATTERN.test(record.traceSha256)) return undefined
+  if (
+    !Array.isArray(record.configureFlags) ||
+    !record.configureFlags.every((flag): flag is string => typeof flag === "string")
+  ) {
+    return undefined
+  }
+  if (!record.controls || typeof record.controls !== "object" || Array.isArray(record.controls)) return undefined
+  const controlsRaw = record.controls as Record<string, unknown>
+  const osc2 = parseXtermTraceCommandVerdict(controlsRaw.osc2)
+  const madeUp7999 = parseXtermTraceCommandVerdict(controlsRaw.madeUp7999)
+  if (!osc2 || !madeUp7999) return undefined
+  if (!record.commands || typeof record.commands !== "object" || Array.isArray(record.commands)) return undefined
+  const commands: Record<string, XtermTraceCommandVerdict> = {}
+  for (const [key, entry] of Object.entries(record.commands as Record<string, unknown>)) {
+    const verdict = parseXtermTraceCommandVerdict(entry)
+    if (!verdict || verdict.payload !== key) return undefined
+    commands[key] = verdict
+  }
+  return {
+    terminalId: "xterm",
+    controlRunId: record.controlRunId.trim(),
+    version: record.version.trim(),
+    sourceArchiveSha256: record.sourceArchiveSha256,
+    configureFlags: [...record.configureFlags],
+    traceSha256: record.traceSha256,
+    controls: { osc2, madeUp7999 },
+    commands,
+  }
+}
+
+/** Convert Nix SRI `sha256-<base64>` to 64-lowercase-hex SHA-256; returns `undefined` on any other string. */
+export function sha256HexFromSri(sri: string | undefined): string | undefined {
+  if (!sri || !sri.startsWith("sha256-")) return undefined
+  const bytes = Buffer.from(sri.slice("sha256-".length), "base64")
+  if (bytes.length !== 32) return undefined
+  const hex = bytes.toString("hex")
+  return SHA256_HEX_PATTERN.test(hex) ? hex : undefined
+}
+
+/** Parse the delivered xterm build metadata from the container environment when not explicitly supplied. */
+export function resolveEnvXtermDeliveredBuild(version: string | undefined): XtermDeliveredBuild | undefined {
+  if (!version) return undefined
+  const sourceArchiveSha256 = sha256HexFromSri(process.env.TERMINFO_TARGET_SOURCE_SRI)
+  const rawFlags = process.env.TERMINFO_XTERM_CONFIGURE_FLAGS
+  if (!sourceArchiveSha256 || !rawFlags) return undefined
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(rawFlags)
+  } catch {
+    return undefined
+  }
+  if (!Array.isArray(parsed) || !parsed.every((flag): flag is string => typeof flag === "string")) return undefined
+  return { version, sourceArchiveSha256, configureFlags: [...parsed] }
+}
+
 async function runProbeBatchInRun(
   options: {
     ids?: string[]
@@ -971,6 +1076,14 @@ async function runProbeBatchInRun(
     /** Outer terminal version and start-settings SHA-256 for mux image attribution (#34529 Piece 43 Step 1). */
     outerVersion?: string
     outerConfigSha256?: string
+    /** True ONLY in the control-only xterm `--enable-trace` run: sends commands with both endings to record Trace-parent.out (#34529 Piece 54). */
+    xtermTraceCapture?: boolean
+    /** Stored xterm `--enable-trace` control record for delivered xterm runs (#34529 Piece 54). */
+    xtermTraceControl?: XtermTraceControlRecord
+    /** Path to the extracted xterm-trace-control.json record written by `scripts/linux-container-run.sh` (#34529 Piece 54). */
+    xtermTraceControlRecordPath?: string
+    /** Delivered xterm build's source archive SHA-256 and configure flags for control comparison (#34529 Piece 54). */
+    xtermDeliveredBuild?: XtermDeliveredBuild
     /** The target this run is measuring, from the measured side (the launched app), never read out
      * of the receipt. A receipt naming another target is refused before the first write (27874). */
     subject?: {
@@ -1395,6 +1508,34 @@ async function runProbeBatchInRun(
   // Page Up, numbered reference and return before any other viewport test.
   const cursorKeys =
     (options.ownedTerminal?.viewportKeys?.route ?? options.viewportScroll?.route) === HOSTED_PAGE_ROUTES.cursor
+  const xtermTraceCapture =
+    options.xtermTraceCapture === true && options.subject?.kind === "term" && options.subject.id === "xterm"
+  const xtermTraceRecordPath =
+    options.xtermTraceControlRecordPath?.trim() || process.env.TERMINFO_XTERM_TRACE_CONTROL_RECORD?.trim()
+  const xtermTraceDeliveredActive =
+    !xtermTraceCapture &&
+    options.subject?.kind === "term" &&
+    options.subject.id === "xterm" &&
+    (options.xtermTraceControl !== undefined || Boolean(xtermTraceRecordPath))
+  const xtermTraceControlRecord = xtermTraceDeliveredActive
+    ? (options.xtermTraceControl ?? (xtermTraceRecordPath ? readXtermTraceControlRecord(xtermTraceRecordPath) : undefined))
+    : undefined
+  const xtermDeliveredBuild = xtermTraceDeliveredActive
+    ? (options.xtermDeliveredBuild ?? resolveEnvXtermDeliveredBuild(options.subject?.version))
+    : undefined
+  if (xtermTraceCapture && ownsTerminal) {
+    // Control-only xterm --enable-trace run (#34529 Piece 54): send OSC 2 (known) and OSC 7999 (made-up) with both
+    // ST and BEL endings before row commands so Trace-parent.out records both controls in the same trace.
+    for (const payload of [XTERM_TRACE_KNOWN_OSC2, XTERM_TRACE_UNKNOWN_7999]) {
+      for (const suffix of ["\x1b\\", "\x07"] as const) {
+        await withTTYOperation(
+          () => queryWithSentinelOutcome(`\x1b]${payload}${suffix}\x1b[6n`, /\x1b\[\d+;\d+R/, 2000),
+          out,
+          verify,
+        )
+      }
+    }
+  }
   for (const probe of selected) {
     // 34753: a closed client stops the batch here, before another row touches the terminal. The
     // AbortError travels to collectProbeRun's cancelled path, which records the draft loudly.
@@ -2285,10 +2426,17 @@ async function runProbeBatchInRun(
           (imageSubject.id === "ghostty" && imageSubject.version === "1.4.0") ||
           (imageSubject.id === "alacritty" && imageSubject.version === "0.17.0")))
     let onCaptureAttempted: ((captureKind: "pixels" | "text-cells") => void) | undefined
+    const xtermTraceRowCommands =
+      xtermTraceCapture || xtermTraceDeliveredActive ? XTERM_TRACE_ROW_COMMANDS[probe.id] : undefined
+    const xtermTraceNoCaptureRow = xtermTraceRowCommands !== undefined
     const captureWouldBeEligible =
-      pointerImageEligible && captureAdapterEligible(probe, attemptCaptureKind, captureGeometryRefusal)
+      !xtermTraceNoCaptureRow &&
+      pointerImageEligible &&
+      captureAdapterEligible(probe, attemptCaptureKind, captureGeometryRefusal)
     const captureEligible =
-      pointerImageEligible && captureAdapterEligible(probe, attemptCaptureKind, rowCaptureGeometryRefusal)
+      !xtermTraceNoCaptureRow &&
+      pointerImageEligible &&
+      captureAdapterEligible(probe, attemptCaptureKind, rowCaptureGeometryRefusal)
     if (capture && captureEligible) {
       // One served path for both kinds. The caller measurement starts at the served entry, BEFORE
       // withTTYOperation, or the queue and verification interval before the adapter disappears
@@ -2617,7 +2765,124 @@ async function runProbeBatchInRun(
     }
     try {
       if (!probe.term) throw new Error(`No app callback for ${probe.id}`)
-      const callback = probe.term
+      let callback: NonNullable<ProbeDefinition["term"]> = probe.term
+      if (xtermTraceCapture && xtermTraceRowCommands !== undefined) {
+        const commands = xtermTraceRowCommands
+        callback = async (ctx: TermProbeSource): Promise<ProbeCallbackResult> => {
+          const sent: Array<{ payload: string; ending: "st" | "bel"; cpr: string | null }> = []
+          for (const payload of commands) {
+            for (const [ending, suffix] of [
+              ["st", "\x1b\\"],
+              ["bel", "\x07"],
+            ] as const) {
+              const reply = await ctx.queryWithSentinelOutcome(
+                `\x1b]${payload}${suffix}\x1b[6n`,
+                /\x1b\[\d+;\d+R/,
+                2000,
+              )
+              const check = exactCprOnly(reply.raw)
+              sent.push({ payload, ending, cpr: check.ok ? check.cpr : null })
+            }
+          }
+          return notTestedResult("xterm trace control run: commands sent to record Trace-parent.out only", {
+            controlOnly: true,
+            sent,
+          })
+        }
+      } else if (xtermTraceDeliveredActive && xtermTraceRowCommands !== undefined) {
+        const ownCallback = probe.term
+        const commands = xtermTraceRowCommands
+        const control = xtermTraceControlRecord
+        const delivered = xtermDeliveredBuild
+        callback = async (ctx: TermProbeSource): Promise<ProbeCallbackResult> => {
+          const own = await ownCallback(ctx)
+          const ownSupported = own.pass === true || own.observation?.outcome === "supported"
+          if (ownSupported) {
+            return notTestedResult(
+              "Open: delivered xterm run showed an effect for this row; delivered run wins over trace control",
+              { own: own.response, deliveredWins: true },
+            )
+          }
+          if (reportsDecidedOutcome(own)) return own
+          const sent: Array<{
+            payload: string
+            ending: "st" | "bel"
+            ok: boolean
+            cpr?: string
+            reason?: string
+            raw: string
+          }> = []
+          for (const payload of commands) {
+            for (const [ending, suffix] of [
+              ["st", "\x1b\\"],
+              ["bel", "\x07"],
+            ] as const) {
+              const reply = await ctx.queryWithSentinelOutcome(
+                `\x1b]${payload}${suffix}\x1b[6n`,
+                /\x1b\[\d+;\d+R/,
+                2000,
+              )
+              const check = exactCprOnly(reply.raw)
+              sent.push(
+                check.ok
+                  ? { payload, ending, ok: true, cpr: check.cpr, raw: reply.raw }
+                  : { payload, ending, ok: false, reason: check.reason, raw: reply.raw },
+              )
+            }
+          }
+          const failedSend = sent.find((entry) => !entry.ok)
+          if (failedSend) {
+            return notTestedResult(`Open: ${failedSend.reason} (${failedSend.payload}, ${failedSend.ending})`, {
+              sent,
+              deliveredWins: true,
+            })
+          }
+          if (!control) {
+            return notTestedResult("Open: xterm trace control record is missing or unreadable", { sent })
+          }
+          if (!delivered) {
+            return notTestedResult(
+              "Open: delivered xterm build metadata (source archive SHA-256 and configure flags) is missing",
+              { sent, controlRunId: control.controlRunId },
+            )
+          }
+          const buildError = validateXtermTraceControlBuild(control, delivered)
+          if (buildError) {
+            return notTestedResult(`Open: ${buildError}`, {
+              sent,
+              controlRunId: control.controlRunId,
+              controlArchiveSha256: control.sourceArchiveSha256,
+              deliveredArchiveSha256: delivered.sourceArchiveSha256,
+            })
+          }
+          const verdictError = checkXtermTraceControlVerdict(control, commands)
+          if (verdictError) {
+            return notTestedResult(`Open: ${verdictError}`, {
+              sent,
+              controlRunId: control.controlRunId,
+              controls: control.controls,
+            })
+          }
+          const evidence = {
+            controlRunId: control.controlRunId,
+            version: control.version,
+            sourceArchiveSha256: control.sourceArchiveSha256,
+            traceSha256: control.traceSha256,
+            controls: control.controls,
+            commands: Object.fromEntries(commands.map((payload) => [payload, control.commands[payload]])),
+            deliveredSends: sent,
+          }
+          return {
+            ...parserStateResult(
+              false,
+              "xterm's own trace reports this command as recognized",
+              evidence,
+              XTERM_TRACE_RECORD_NOTE,
+            ),
+            criterionBranch: "xterm-trace-control",
+          }
+        }
+      }
       // #30932 AC1/AC3 + #30933: record the complete ordered TermProbeSource call log for every executed probe,
       // discard the live return value, and derive the row's domain result strictly from offline replay of the
       // canonical log. The inner TTY trace still projects all legacy transport events (queries, writes, events).
@@ -3660,8 +3925,57 @@ async function runProbeBatchInRun(
   if (runMux && options.colourControl) {
     applyColourSiblingSeparation(batch, { mux: runMux, runId: options.captureRunId, ...options.colourControl })
   }
+  applyWholeSetPromptRule(batch)
   applyUnreachedSteps(batch)
   return batch
+}
+
+/**
+ * Whole-set rule (#34529 Piece 54 & Piece 51): `extensions.semantic-prompts` and `extensions.osc-633-vscode` graded
+ * through xterm's trace control (or Screen's outer Kitty log) may stay No (`unsupported`) ONLY when A, C, and D are
+ * each No (`unsupported`) in the same run. Anything missing or non-No demotes the whole-set row back to open.
+ */
+export function applyWholeSetPromptRule(
+  batch: Pick<ProbeBatch, "results" | "observations" | "assertions" | "notTested">,
+): void {
+  for (const [wholeSetId, members] of Object.entries(XTERM_TRACE_WHOLE_SET_MEMBERS)) {
+    const index = batch.results.findIndex((result) => result.featureId === wholeSetId)
+    const row = batch.results[index]
+    if (
+      row === undefined ||
+      row.status !== "unsupported" ||
+      row.attempt.scope === "none" ||
+      (row.criterionBranch !== "xterm-trace-control" && row.criterionBranch !== "screen-kitty-log")
+    ) {
+      continue
+    }
+    const missing = members.filter((memberId) => {
+      const member = batch.results.find((result) => result.featureId === memberId)
+      return member?.status !== "unsupported"
+    })
+    if (missing.length === 0) continue
+    const reason = `Open: whole-set row ${wholeSetId} requires ${members.join(", ")} to each be unsupported in the same run; not unsupported: ${missing.join(", ")}`
+    batch.observations = batch.observations.filter((entry) => entry.featureId !== wholeSetId)
+    batch.assertions = batch.assertions.filter((entry) => entry.featureId !== wholeSetId)
+    const rawReplyRef = row.rawReplyRef ?? wholeSetId
+    const coverage: NotTestedCoverage = {
+      featureId: wholeSetId,
+      reason: "no-semantic-observable",
+      noObservable: reason,
+      rawReplyRef,
+    }
+    const existingNotTested = batch.notTested.findIndex((entry) => entry.featureId === wholeSetId)
+    if (existingNotTested < 0) batch.notTested.push(coverage)
+    else batch.notTested[existingNotTested] = coverage
+    batch.results[index] = recordExecutedProbe({
+      featureId: wholeSetId,
+      attempt: row.attempt,
+      coverage,
+      assertions: [],
+      tests: [{ id: "criterion", status: "probe-todo", reason, assertionRefs: [] }],
+      rawReplyRef,
+    })
+  }
 }
 
 /**

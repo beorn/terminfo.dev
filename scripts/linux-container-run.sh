@@ -313,6 +313,128 @@ extract_outer_kitty_animation_control_record() {
   fi
 }
 
+# #34529 Piece 54: extract xterm --enable-trace control facts from ONE stored control run and its sibling
+# Trace-parent.out (beside daemon.log). Never guesses or falls back: any missing/invalid run, build metadata,
+# or trace file yields {missing: ...}, so delivered xterm rows stay open.
+extract_xterm_trace_control_record() {
+  local control_input=$1 output=$2
+  local control_run=""
+  if [[ -z "$control_input" ]]; then
+    jq -n --arg reason "stored xterm trace control run path is empty" '{missing: $reason}' > "$output"
+    return 0
+  elif [[ -d "$control_input" ]]; then
+    if [[ -r "$control_input/v3-run.draft.json" ]]; then
+      control_run="$control_input/v3-run.draft.json"
+    elif [[ -r "$control_input/raw/v3-run.draft.json" ]]; then
+      control_run="$control_input/raw/v3-run.draft.json"
+    else
+      jq -n --arg reason "stored xterm trace control directory lacks readable v3-run.draft.json" '{missing: $reason}' > "$output"
+      return 0
+    fi
+  elif [[ -r "$control_input" ]]; then
+    control_run="$control_input"
+  else
+    jq -n --arg reason "stored xterm trace control run is missing or unreadable" '{missing: $reason}' > "$output"
+    return 0
+  fi
+  local trace_file
+  trace_file="$(dirname "$control_run")/Trace-parent.out"
+  if [[ ! -s "$trace_file" || ! -r "$trace_file" ]]; then
+    jq -n --arg reason "stored xterm trace control lacks readable non-empty Trace-parent.out beside daemon.log" '{missing: $reason}' > "$output"
+    return 0
+  fi
+  local meta
+  if ! meta=$(jq -ce '
+    ((.rawReplies["collector.xtermBuild"] // null) | if type == "string" then (try fromjson catch null) else null end) as $build |
+    if (.runId | type) != "string" or (.runId | length) == 0 then
+      {missing: "xterm trace control run lacks runId"}
+    elif (.subject.kind // null) != "term" or (.subject.mux // null) != null or (.subject.outerTerminal // null) != null then
+      {missing: "xterm trace control run is not a direct terminal run"}
+    elif (.subject.id // null) != "xterm" then
+      {missing: "xterm trace control run terminal is not xterm"}
+    elif (.subject.version | type) != "string" or (.subject.version | length) == 0 then
+      {missing: "xterm trace control run lacks subject.version"}
+    elif (.provenance.sourceArtifact.sha256 | type) != "string" or (.provenance.sourceArtifact.sha256 | test("^[0-9a-f]{64}$") | not) then
+      {missing: "xterm trace control run lacks provenance.sourceArtifact.sha256"}
+    elif (.nonDefaultSetting.setting // null) != "configureFlag" or (.nonDefaultSetting.value // null) != "--enable-trace" then
+      {missing: "xterm trace control run lacks configureFlag = --enable-trace nonDefaultSetting"}
+    elif ($build | type) != "object" or ($build.preset // null) != "trace" or ($build.configureFlags | type) != "array" or (($build.configureFlags | all(type == "string")) | not) then
+      {missing: "xterm trace control run lacks collector.xtermBuild trace configureFlags"}
+    elif (($build.configureFlags | index("--enable-trace")) == null) then
+      {missing: "xterm trace control run configureFlags do not include --enable-trace"}
+    elif ((.nonDefaultSetting.launchEvidence // "") | contains(($build.configureFlags | tojson))) | not then
+      {missing: "xterm trace control run nonDefaultSetting.launchEvidence disagrees with collector.xtermBuild configureFlags"}
+    else
+      {
+        terminalId: "xterm",
+        controlRunId: .runId,
+        version: .subject.version,
+        sourceArchiveSha256: .provenance.sourceArtifact.sha256,
+        configureFlags: $build.configureFlags
+      }
+    end
+  ' "$control_run" 2>/dev/null); then
+    jq -n --arg reason "stored xterm trace control run is not valid JSON" '{missing: $reason}' > "$output"
+    return 0
+  fi
+  if jq -e 'has("missing")' <<<"$meta" >/dev/null; then
+    printf '%s\n' "$meta" > "$output"
+    return 0
+  fi
+  local trace_sha parsed_trace
+  trace_sha=$(sha256sum "$trace_file" | cut -d ' ' -f 1)
+  if ! parsed_trace=$(jq -Rsc '
+    def merge_verdict($cur; $next):
+      if $cur == null then $next
+      elif $cur == $next then $cur
+      else "mixed" end;
+    split("\n")
+    | map(rtrimstr("\r") | sub("[ \t]+$"; ""))
+    | reduce .[] as $line (
+        {prev: "", lastIdx: null, entries: []};
+        if $line == "do_osc - unrecognized code" then
+          (if .lastIdx != null then .entries[.lastIdx].unrecognized = true else . end)
+          | .lastIdx = null
+          | .prev = $line
+        elif ($line | startswith("do_osc ")) then
+          ($line[7:]) as $payload |
+          (if (.prev | startswith("CASE_ST:")) then "st"
+           elif (.prev | startswith("CASE_BELL")) then "bel"
+           else "unknown" end) as $term |
+          .lastIdx = (.entries | length)
+          | .entries += [{payload: $payload, terminator: $term, unrecognized: false}]
+          | .prev = $line
+        elif ($line | length) > 0 then
+          .prev = $line
+        else
+          .
+        end
+      )
+    | .entries
+    | reduce .[] as $e (
+        {};
+        ($e.payload) as $p |
+        (if $e.unrecognized then "unrecognized" else "known" end) as $v |
+        .[$p] = ((.[$p] // {payload: $p})
+          | if $e.terminator == "st" then .st = merge_verdict(.st // null; $v)
+            elif $e.terminator == "bel" then .bel = merge_verdict(.bel // null; $v)
+            else . end)
+      )
+    | {
+        controls: {
+          osc2: (.["2;known-title-2"] // {payload: "2;known-title-2"}),
+          madeUp7999: (.["7999;made-up"] // {payload: "7999;made-up"})
+        },
+        commands: .
+      }
+  ' "$trace_file" 2>/dev/null); then
+    jq -n --arg reason "could not parse xterm Trace-parent.out" '{missing: $reason}' > "$output"
+    return 0
+  fi
+  jq -c --arg traceSha "$trace_sha" --argjson parsed "$parsed_trace" \
+    '. + {traceSha256: $traceSha, controls: $parsed.controls, commands: $parsed.commands}' <<<"$meta" > "$output"
+}
+
 # Write the host-measured facts once, before the container is created. Inputs below
 # are the image/build metadata measured by the host portion of this launcher.
 write_host_receipt() {
@@ -1251,6 +1373,25 @@ if [[ "${1:-}" == "--inside" ]]; then
       # Measured 2026-10-07 in xterm-visual-default-image: XTVERSION "XTerm(411)", DA1 "?64;...".
       target_xtversion_mode=require
       target_xtversion_expect="XTerm($target_version)"
+      if [[ "$target_preset" == trace ]]; then
+        [[ "${TERMINFO_XTERM_TRACE_BUILD:-}" == 1 ]] || {
+          echo "xterm trace preset requires the --enable-trace control image (TERMINFO_XTERM_TRACE_BUILD=1)" >&2
+          exit 2
+        }
+        [[ -n "${TERMINFO_NON_DEFAULT_SETTING_DECLARATION:-}" ]] || {
+          echo "xterm trace preset requires its nonDefaultSetting declaration" >&2
+          exit 2
+        }
+        jq -e 'type == "array" and index("--enable-trace") != null' <<<"${TERMINFO_XTERM_CONFIGURE_FLAGS:-null}" >/dev/null || {
+          echo "xterm trace preset requires TERMINFO_XTERM_CONFIGURE_FLAGS including --enable-trace" >&2
+          exit 2
+        }
+        TERMINFO_NON_DEFAULT_SETTING=$(jq -c --arg flags "$TERMINFO_XTERM_CONFIGURE_FLAGS" \
+          '. + {launchEvidence: "\(.setting) = \(.value), configureFlags = \($flags)"}' \
+          <<<"$TERMINFO_NON_DEFAULT_SETTING_DECLARATION")
+        export TERMINFO_NON_DEFAULT_SETTING
+        non_default_setting_consumed=1
+      fi
       ;;
     ghostty)
       # A forced --title ignores application title sequences, including OSC 7's title fallback.
@@ -1321,9 +1462,11 @@ if [[ "${1:-}" == "--inside" ]]; then
       exit 2
     }
     # The collector records this as the run's nonDefaultSetting, with the config text as its launch evidence.
-    TERMINFO_NON_DEFAULT_SETTING=$(jq -c --rawfile evidence "$HOME/wezterm-config.lua" '. + {launchEvidence: $evidence}' \
-      <<<"$TERMINFO_NON_DEFAULT_SETTING_DECLARATION")
-    export TERMINFO_NON_DEFAULT_SETTING
+    if [[ -z "${TERMINFO_NON_DEFAULT_SETTING:-}" ]]; then
+      TERMINFO_NON_DEFAULT_SETTING=$(jq -c --rawfile evidence "$HOME/wezterm-config.lua" '. + {launchEvidence: $evidence}' \
+        <<<"$TERMINFO_NON_DEFAULT_SETTING_DECLARATION")
+      export TERMINFO_NON_DEFAULT_SETTING
+    fi
   fi
 
   case "$TERMINFO_CLIPBOARD_PROFILE" in
@@ -2104,11 +2247,20 @@ if [[ "${1:-}" == "--inside" ]]; then
       sessionBus:{path:"session-bus.json",sha256:$sessionBusSha},
       capture:$capture} + (if $ids == null then {} else {selectedIDs:$ids} end)' \
     > /out/container-receipt.json
+  if [[ "$target_id" == xterm && "$target_preset" == trace ]]; then
+    kill "$daemon_pid" 2>/dev/null || true
+    wait "$daemon_pid" 2>/dev/null || true
+    [[ -s "$HOME/Trace-parent.out" ]] || {
+      echo "xterm trace control run produced no Trace-parent.out" >&2
+      exit 2
+    }
+    install -m 0600 "$HOME/Trace-parent.out" /out/Trace-parent.out
+  fi
   exit 0
 fi
 
 usage() {
-  echo "Usage: $0 --target kitty|xterm|ghostty|wezterm|alacritty [--preset baseline|current|default] --clipboard-profile default|allow|deny-read [--mux tmux|screen|herdr|zellij] [--mux-profile default|truecolor|altscreen-truecolor|set-titles] [--ids ID,ID] OUTPUT_DIRECTORY" >&2
+  echo "Usage: $0 --target kitty|xterm|ghostty|wezterm|alacritty [--preset baseline|current|default|trace] --clipboard-profile default|allow|deny-read [--mux tmux|screen|herdr|zellij] [--mux-profile default|truecolor|altscreen-truecolor|set-titles] [--ids ID,ID] OUTPUT_DIRECTORY" >&2
   echo "A source-tree collector also needs TERMINFO_PROBE_HASH and TERMINFO_SOURCE_REVISION" >&2
   echo "  from sourceSuiteEnvironment() in packages/admin/versions.ts, or serve.ts refuses the run." >&2
   echo "Retains raw/v3-capture.json, then finalizes a private sibling." >&2
@@ -2183,6 +2335,11 @@ if [[ "$target_id" == kitty ]]; then
   case "$preset" in
     baseline|current) ;;
     *) echo "Kitty takes --preset baseline|current" >&2; exit 2 ;;
+  esac
+elif [[ "$target_id" == xterm && -z "$mux_kind" ]]; then
+  case "$preset" in
+    default|trace) ;;
+    *) echo "xterm takes --preset default|trace" >&2; exit 2 ;;
   esac
 elif [[ "$preset" != default ]]; then
   echo "$target_id has only the default preset" >&2
@@ -2418,6 +2575,18 @@ if [[ -n "$mux_kind" && -n "${TERMINFO_OUTER_KITTY_ANIMATION_CONTROL_RUN:-}" ]];
   extract_outer_kitty_animation_control_record "$TERMINFO_OUTER_KITTY_ANIMATION_CONTROL_RUN" "$prep/receipt/outer-kitty-animation-control.json"
   outer_kitty_anim_control_env=(--env "TERMINFO_OUTER_KITTY_ANIMATION_CONTROL_RECORD=/receipt/outer-kitty-animation-control.json")
 fi
+xterm_trace_control_env=()
+if [[ "$target_id" == xterm && "$preset" == default && -z "$mux_kind" && -n "${TERMINFO_XTERM_TRACE_CONTROL_RUN:-}" ]]; then
+  extract_xterm_trace_control_record "$TERMINFO_XTERM_TRACE_CONTROL_RUN" "$prep/receipt/xterm-trace-control.json"
+  xterm_trace_control_env=(--env "TERMINFO_XTERM_TRACE_CONTROL_RECORD=/receipt/xterm-trace-control.json")
+fi
+xterm_configure_flags_env=()
+if [[ "$target_id" == xterm ]]; then
+  xterm_configure_flags=$(jq -er '.[0].Config.Env | map(select(startswith("TERMINFO_XTERM_CONFIGURE_FLAGS="))) | .[0] // "" | sub("^[^=]*="; "")' "$prep/image-inspect.json")
+  if [[ -n "$xterm_configure_flags" ]]; then
+    xterm_configure_flags_env=(--env "TERMINFO_XTERM_CONFIGURE_FLAGS=$xterm_configure_flags")
+  fi
+fi
 
 # The run user is the INVOKING user, never the image's declared User: docker create overrides it with
 # --user (below) so the bind-mounted /out is writable by this process, and a program that then
@@ -2454,7 +2623,11 @@ rootless_env=()
 # #38538 (@cto 08154baf): container_cap_args is empty on rootful and (--cap-add SETGID) only on verified
 # rootless, because xterm calls initgroups when getpwuid(0) resolves and that needs CAP_SETGID in the userns.
 # #44175: the one declaration of a setting the launch turns on (empty when the target has none).
-non_default_setting_declaration=$(jq -c --arg id "$target_id" '.[$id] // empty' \
+non_default_setting_key=$target_id
+if [[ "$target_id" == xterm && "$preset" == trace ]]; then
+  non_default_setting_key=xterm-trace
+fi
+non_default_setting_declaration=$(jq -c --arg id "$non_default_setting_key" '.[$id] // empty' \
   "$vendor_root/packages/admin/src/non-default-settings.json")
 theme_files_declaration=$(jq -ce '.["kitty-theme-files"]' "$vendor_root/packages/admin/src/non-default-settings.json")
 container_id=$(docker create --user "$container_user" --network none --read-only \
@@ -2480,6 +2653,7 @@ container_id=$(docker create --user "$container_user" --network none --read-only
   --env "TERMINFO_TARGET_SOURCE_NAR_SRI=$proof_nar_sri" \
   --env "TERMINFO_TARGET_SOURCE_REVISION=$proof_revision" \
   "${grace_env[@]}" "${rootless_env[@]}" "${outer_image_control_env[@]}" "${outer_kitty_anim_control_env[@]}" \
+  "${xterm_trace_control_env[@]}" "${xterm_configure_flags_env[@]}" \
   --env "TERMINFO_DISPOSABLE_RECEIPT=/receipt/host-measured.json" \
   "$image_id")
 echo "$container_id" > "$prep/container-id.txt"

@@ -1,4 +1,21 @@
 export { evidenceRuntimeIdentity } from "./runtime-identity.ts"
+export {
+  XTERM_TRACE_RECORD_NOTE,
+  XTERM_TRACE_KNOWN_OSC2,
+  XTERM_TRACE_UNKNOWN_7999,
+  XTERM_TRACE_ROW_COMMANDS,
+  XTERM_TRACE_WHOLE_SET_MEMBERS,
+  XTERM_TRACE_ALL_PAYLOADS,
+  parseXtermTraceOsc,
+  configureFlagsDifferOnlyByEnableTrace,
+  validateXtermTraceControlBuild,
+  checkXtermTraceControlVerdict,
+  exactCprOnly,
+  type XtermTraceEndingVerdict,
+  type XtermTraceCommandVerdict,
+  type XtermTraceControlRecord,
+  type XtermDeliveredBuild,
+} from "./xterm-trace.ts"
 export { SOURCE_CLOCK_MISSING, SOURCE_RANDOM_MISSING, sourceNow, sourceRandomUUID } from "./source-clock.ts"
 export { sourceAnswerKey, parseSourceAnswerKey } from "./source-answers.ts"
 export {
@@ -166,6 +183,9 @@ export {
   DECLARED_UNTESTABLE_TEST,
   FENCED_SILENCE,
   declaredUntestableResult,
+  notTestedResult,
+  parserStateResult,
+  reportsDecidedOutcome,
   fencedSilenceResult,
   fencedSilenceStatus,
   isDeclaredUntestable,

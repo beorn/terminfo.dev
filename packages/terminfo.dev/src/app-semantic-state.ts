@@ -160,6 +160,12 @@ export const XTERM_LINUX_BUILDS = [
   },
 ] as const
 
+/**
+ * #34529 Piece 54: xterm 414 measures these 22 OSC rows via its `--enable-trace` control build instead of declaring
+ * them "Untestable (no way)". xterm 412 keeps its reviewed declarations intact.
+ */
+const XTERM_LINUX_412_ONLY = XTERM_LINUX_BUILDS.filter(({ version }) => version === "412")
+
 export const declarations: readonly AppSemanticCapability[] = [
   // CTO316a2912: this Mac apparatus cannot observe these rows; no capability verdict.
   ...[
@@ -468,7 +474,7 @@ export const declarations: readonly AppSemanticCapability[] = [
       reason: `Untestable (no setup): ${subject.id} ${subject.version} desktop notification delivery requires a session bus.`,
     })),
   ),
-  ...XTERM_LINUX_BUILDS.flatMap(({ version, sha256, ctlseqs, unknown }) =>
+  ...XTERM_LINUX_412_ONLY.flatMap(({ version, sha256, ctlseqs, unknown }) =>
     promptFeatures.map((featureId) => ({
       kind: "term",
       id: "xterm",
@@ -572,7 +578,7 @@ export const declarations: readonly AppSemanticCapability[] = [
     reason:
       "Untestable (no way): GNU Screen 5.0.3 drops OSC 666 without storing, reporting or forwarding a terminal property. Read ansi.c:1272-1294 in screen-5.0.3.tar.gz (SHA256 941c98ff); the OSC allowlist and non-title exit expose no property reading.",
   },
-  ...XTERM_LINUX_BUILDS.map(({ version, sha256, codes, unknown }) => ({
+  ...XTERM_LINUX_412_ONLY.map(({ version, sha256, codes, unknown }) => ({
     kind: "term",
     id: "xterm",
     version,
@@ -652,7 +658,7 @@ export const declarations: readonly AppSemanticCapability[] = [
     reason:
       "Untestable (no way): GNU Screen 5.0.3 drops OSC 3008 without storing, forwarding or reporting context tags. Read the complete StringEnd OSC dispatch in ansi.c:1242-1294 in screen-5.0.3.tar.gz (SHA256 941c98ff); the target reaches the non-title break at :1293-1294. No public context reading or command-specific rejection is exposed.",
   },
-  ...XTERM_LINUX_BUILDS.flatMap(({ version, sha256, unknown }) => [
+  ...XTERM_LINUX_412_ONLY.flatMap(({ version, sha256, unknown }) => [
     {
       kind: "term",
       id: "xterm",
@@ -696,7 +702,7 @@ export const declarations: readonly AppSemanticCapability[] = [
     reason:
       "Untestable (no way): Kitty 0.51.1 recognizes OSC 3008 but its context callback stores no state and exposes no readback. Read tag v0.51.1 kitty/vt-parser.c (unchanged from v0.49.2), kitty/screen.c:3834-3837 and kitty/window.py:1714-1715: dispatch reaches the empty Window.osc_context callback. Generic OSC consumption tracing is not a command-specific rejection or context reading.",
   },
-  ...XTERM_LINUX_BUILDS.flatMap(({ version, sha256, codes, dispatch, unknown, colours }) => [
+  ...XTERM_LINUX_412_ONLY.flatMap(({ version, sha256, codes, dispatch, unknown, colours }) => [
     {
       kind: "term",
       id: "xterm",
@@ -1314,7 +1320,7 @@ export const declarations: readonly AppSemanticCapability[] = [
     reason:
       "Untestable (no way): GNU Screen 5.0.3 drops OSC 8 without storing, forwarding or reporting a hyperlink. Read StringEnd in ansi.c:1242-1294 in screen-5.0.3.tar.gz (SHA256 941c98ff): OSC 8 is outside Screen's accepted OSC 83 and title/colour list (0, 1, 2, 11, 20, 39, 49) at :1272 and hits the non-title break at :1293-1294 without calling SetXtermOSC.",
   },
-  ...XTERM_LINUX_BUILDS.map(({ version, sha256, codes, dispatch, unknown, colours }) => ({
+  ...XTERM_LINUX_412_ONLY.map(({ version, sha256, codes, dispatch, unknown, colours }) => ({
     kind: "term",
     id: "xterm",
     version,
