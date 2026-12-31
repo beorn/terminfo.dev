@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process"
 import { randomBytes } from "node:crypto"
 import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
@@ -858,3 +859,403 @@ export async function createDarwinCapture(
  * startup window at the same place, so a size-based census either ties and refuses or photographs a
  * window this run never created. An absent or foreign record refuses by name rather than falling back.
  */
+
+export interface DarwinCaptureProbeGaps {
+  readonly min: number
+  readonly p50: number
+  readonly p95: number
+  readonly max: number
+}
+
+export interface DarwinCaptureProbeFrameTiming {
+  readonly displayMs: number
+  readonly receivedMs: number
+  readonly sentinelPixels: number
+}
+
+export interface DarwinCaptureProbeHelperOutput {
+  readonly permission: boolean
+  readonly promptDetected: boolean
+  readonly errorCode: number | null
+  readonly refusal: string | null
+  readonly hostedOnly: boolean
+  readonly targetWindowId: number
+  readonly durationMs: number
+  readonly requestedFps: number
+  readonly elapsedMs: number
+  readonly preCensusMs: number | null
+  readonly postCensusMs: number | null
+  readonly frameCount: number
+  readonly achievedFps: number
+  readonly gapsMs: DarwinCaptureProbeGaps | null
+  readonly frameTimings: readonly DarwinCaptureProbeFrameTiming[]
+}
+
+export interface DarwinCaptureProbeSummary {
+  readonly cut: "scstream-cut0"
+  readonly hostedOnly: true
+  readonly permission: boolean
+  readonly promptDetected: boolean
+  readonly errorCode: number | null
+  readonly refusal: string | null
+  readonly targetWindowId: number
+  readonly durationMs: number
+  readonly requestedFps: number
+  readonly elapsedMs: number
+  readonly preCensusMs: number | null
+  readonly postCensusMs: number | null
+  readonly frameCount: number
+  readonly achievedFps: number
+  readonly gapsMs: DarwinCaptureProbeGaps | null
+  readonly writeToFrameMs: (DarwinCaptureProbeGaps & { readonly samples: number }) | null
+  /** Cut 0 emits zero probe results; existing 50 ms / 100 ms limits stay untouched. */
+  readonly probeResultsEmitted: 0
+}
+
+export type DarwinCaptureProbeRunner = (
+  helperPath: string,
+  args: readonly string[],
+  timeoutMs: number,
+) => Promise<{ readonly status: number | null; readonly stdout: string; readonly stderr: string }>
+
+export interface DarwinCaptureProbeOptions {
+  readonly helperPath: string
+  readonly appPid: number
+  readonly windowId: number
+  /** When set, writes ONLY the numeric summary JSON (`scstream-cut0.json`), never any image file. */
+  readonly outDir?: string
+  readonly durationMs?: number
+  readonly fps?: number
+  readonly sentinelRgb?: readonly [number, number, number]
+  readonly sentinelCycles?: number
+  readonly sentinelIntervalMs?: number
+  readonly sentinelPixelThreshold?: number
+  readonly writeSentinel?: (cycle: number, on: boolean) => void | Promise<void>
+  readonly env?: Readonly<Record<string, string | undefined>>
+  readonly now?: () => number
+  readonly sleep?: (ms: number) => Promise<void>
+  readonly runHelper?: DarwinCaptureProbeRunner
+}
+
+export class DarwinCaptureProbeRefusalError extends Error {
+  readonly summary: DarwinCaptureProbeSummary
+  constructor(message: string, summary: DarwinCaptureProbeSummary) {
+    super(message)
+    this.name = "DarwinCaptureProbeRefusalError"
+    this.summary = summary
+  }
+}
+
+function roundTwo(value: number): number {
+  return Math.round(value * 100) / 100
+}
+
+function summarizeSortedNumbers(values: readonly number[]): DarwinCaptureProbeGaps | null {
+  if (values.length === 0) return null
+  const sorted = [...values].sort((a, b) => a - b)
+  const at = (p: number) => sorted[Math.min(sorted.length - 1, Math.max(0, Math.round((sorted.length - 1) * p)))]!
+  return {
+    min: roundTwo(sorted[0]!),
+    p50: roundTwo(at(0.5)),
+    p95: roundTwo(at(0.95)),
+    max: roundTwo(sorted[sorted.length - 1]!),
+  }
+}
+
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value)
+}
+
+function parseGaps(raw: unknown): DarwinCaptureProbeGaps | null {
+  if (raw === null || raw === undefined) return null
+  if (typeof raw !== "object" || Array.isArray(raw)) {
+    throw new Error("capture-probe gapsMs is not an object or null")
+  }
+  const obj = raw as Record<string, unknown>
+  if (!isFiniteNumber(obj.min) || !isFiniteNumber(obj.p50) || !isFiniteNumber(obj.p95) || !isFiniteNumber(obj.max)) {
+    throw new Error("capture-probe gapsMs lacks numeric min/p50/p95/max")
+  }
+  return { min: obj.min, p50: obj.p50, p95: obj.p95, max: obj.max }
+}
+
+/** Strict parser for `darwin-input-helper capture-probe` JSON (numbers/booleans/static refusal only). */
+export function parseDarwinCaptureProbeOutput(stdout: string): DarwinCaptureProbeHelperOutput {
+  const trimmed = stdout.trim()
+  let raw: unknown
+  try {
+    raw = JSON.parse(trimmed)
+  } catch {
+    throw new Error(`capture-probe returned non-JSON output (length ${trimmed.length})`)
+  }
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    throw new Error("capture-probe output is not a JSON object")
+  }
+  const obj = raw as Record<string, unknown>
+  if (
+    typeof obj.permission !== "boolean" ||
+    typeof obj.promptDetected !== "boolean" ||
+    typeof obj.hostedOnly !== "boolean" ||
+    !isFiniteNumber(obj.targetWindowId) ||
+    !isFiniteNumber(obj.durationMs) ||
+    !isFiniteNumber(obj.requestedFps) ||
+    !isFiniteNumber(obj.elapsedMs) ||
+    !isFiniteNumber(obj.frameCount) ||
+    !isFiniteNumber(obj.achievedFps) ||
+    !Array.isArray(obj.frameTimings)
+  ) {
+    throw new Error("capture-probe output is missing required numeric/boolean fields")
+  }
+  if (obj.errorCode !== null && !isFiniteNumber(obj.errorCode)) {
+    throw new Error("capture-probe errorCode must be a number or null")
+  }
+  if (obj.refusal !== null && typeof obj.refusal !== "string") {
+    throw new Error("capture-probe refusal must be a string or null")
+  }
+  if (obj.preCensusMs !== null && !isFiniteNumber(obj.preCensusMs)) {
+    throw new Error("capture-probe preCensusMs must be a number or null")
+  }
+  if (obj.postCensusMs !== null && !isFiniteNumber(obj.postCensusMs)) {
+    throw new Error("capture-probe postCensusMs must be a number or null")
+  }
+  const frameTimings: DarwinCaptureProbeFrameTiming[] = obj.frameTimings.map((entry, index) => {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+      throw new Error(`capture-probe frameTimings[${index}] is not an object`)
+    }
+    const item = entry as Record<string, unknown>
+    if (!isFiniteNumber(item.displayMs) || !isFiniteNumber(item.receivedMs) || !isFiniteNumber(item.sentinelPixels)) {
+      throw new Error(`capture-probe frameTimings[${index}] lacks numeric timings`)
+    }
+    return {
+      displayMs: item.displayMs,
+      receivedMs: item.receivedMs,
+      sentinelPixels: item.sentinelPixels,
+    }
+  })
+  return {
+    permission: obj.permission,
+    promptDetected: obj.promptDetected,
+    errorCode: obj.errorCode,
+    refusal: obj.refusal,
+    hostedOnly: obj.hostedOnly,
+    targetWindowId: obj.targetWindowId,
+    durationMs: obj.durationMs,
+    requestedFps: obj.requestedFps,
+    elapsedMs: obj.elapsedMs,
+    preCensusMs: obj.preCensusMs,
+    postCensusMs: obj.postCensusMs,
+    frameCount: obj.frameCount,
+    achievedFps: obj.achievedFps,
+    gapsMs: parseGaps(obj.gapsMs),
+    frameTimings,
+  }
+}
+
+function defaultRunCaptureProbeHelper(
+  helperPath: string,
+  args: readonly string[],
+  timeoutMs: number,
+): Promise<{ readonly status: number | null; readonly stdout: string; readonly stderr: string }> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(helperPath, [...args], {
+      stdio: ["ignore", "pipe", "pipe"],
+      timeout: timeoutMs,
+    })
+    let stdout = ""
+    let stderr = ""
+    child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
+      stdout += chunk
+    })
+    child.stderr.setEncoding("utf8").on("data", (chunk: string) => {
+      stderr += chunk
+    })
+    child.on("error", reject)
+    child.on("close", (status) => resolve({ status, stdout, stderr }))
+  })
+}
+
+function computeWriteToFrameLatencies(
+  writeOffsetsMs: readonly number[],
+  frames: readonly DarwinCaptureProbeFrameTiming[],
+  pixelThreshold: number,
+): (DarwinCaptureProbeGaps & { readonly samples: number }) | null {
+  if (writeOffsetsMs.length === 0 || frames.length === 0) return null
+  const deltas: number[] = []
+  let frameCursor = 0
+  for (let i = 0; i < writeOffsetsMs.length; i += 1) {
+    const writeAt = writeOffsetsMs[i]!
+    const nextWriteAt = writeOffsetsMs[i + 1] ?? Infinity
+    while (frameCursor < frames.length && frames[frameCursor]!.receivedMs < writeAt) {
+      frameCursor += 1
+    }
+    let found = -1
+    for (let j = frameCursor; j < frames.length; j += 1) {
+      const f = frames[j]!
+      if (f.receivedMs >= nextWriteAt) break
+      if (f.sentinelPixels >= pixelThreshold) {
+        found = j
+        break
+      }
+    }
+    if (found >= 0) {
+      deltas.push(Math.max(0, frames[found]!.receivedMs - writeAt))
+      frameCursor = found + 1
+    }
+  }
+  const summary = summarizeSortedNumbers(deltas)
+  return summary ? { ...summary, samples: deltas.length } : null
+}
+
+/**
+ * Cut 0 diagnostic caller for ScreenCaptureKit `capture-probe` (#34529 Piece 48):
+ * - Runs ONLY on a disposable GitHub-hosted macOS runner (`GITHUB_ACTIONS=true` & `RUNNER_ENVIRONMENT=github-hosted`).
+ * - Hard-stops on `-3801`, `permission === false`, any macOS prompt, or any refusal (nothing pressed, zero TCC writes).
+ * - Keeps pictures strictly in memory (zero image files written to disk); writes ONLY numbers to `$OUT/scstream-cut0.json`.
+ * - Emits ZERO probe results and leaves the existing 50 ms and 100 ms limits untouched.
+ */
+export async function runDarwinCaptureProbe(options: DarwinCaptureProbeOptions): Promise<DarwinCaptureProbeSummary> {
+  const env = options.env ?? process.env
+  const hosted = env.GITHUB_ACTIONS === "true" && env.RUNNER_ENVIRONMENT === "github-hosted"
+  if (!hosted) {
+    throw new Error("capture-probe runs only on a GitHub-hosted macOS runner (refused outside github-hosted CI)")
+  }
+  if (!Number.isSafeInteger(options.appPid) || options.appPid < 2) {
+    throw new Error(`capture-probe requires a valid app PID; got ${String(options.appPid)}`)
+  }
+  if (!Number.isSafeInteger(options.windowId) || options.windowId < 1) {
+    throw new Error(`capture-probe requires a positive window id; got ${String(options.windowId)}`)
+  }
+  const durationMs = options.durationMs ?? 1_200
+  const fps = options.fps ?? 60
+  if (!Number.isSafeInteger(durationMs) || durationMs < 100 || durationMs > 10_000) {
+    throw new Error(`capture-probe durationMs must be 100..10000; got ${String(durationMs)}`)
+  }
+  if (!Number.isSafeInteger(fps) || fps < 1 || fps > 120) {
+    throw new Error(`capture-probe fps must be 1..120; got ${String(fps)}`)
+  }
+  const sentinelRgb = options.sentinelRgb ?? ([255, 0, 255] as const)
+  const sentinelCycles = options.writeSentinel ? (options.sentinelCycles ?? 10) : 0
+  const sentinelIntervalMs = options.sentinelIntervalMs ?? 100
+  const sentinelPixelThreshold = options.sentinelPixelThreshold ?? 4
+  const now = options.now ?? (() => performance.now())
+  const sleep = options.sleep ?? ((ms: number) => Bun.sleep(ms))
+  const runHelper = options.runHelper ?? defaultRunCaptureProbeHelper
+
+  const args = [
+    "capture-probe",
+    String(options.appPid),
+    String(options.windowId),
+    "--duration-ms",
+    String(durationMs),
+    "--fps",
+    String(fps),
+    "--sentinel-rgb",
+    sentinelRgb.join(","),
+  ]
+
+  const writeOffsetsMs: number[] = []
+  const startedAt = now()
+  const helperPromise = runHelper(options.helperPath, args, durationMs + 15_000)
+
+  if (options.writeSentinel && sentinelCycles > 0) {
+    const toggle = options.writeSentinel
+    try {
+      for (let cycle = 0; cycle < sentinelCycles; cycle += 1) {
+        const targetOffset = (cycle + 1) * sentinelIntervalMs
+        const wait = targetOffset - (now() - startedAt)
+        if (wait > 0) await sleep(wait)
+        writeOffsetsMs.push(Math.max(0, now() - startedAt))
+        await toggle(cycle, true)
+        await sleep(Math.max(10, Math.floor(sentinelIntervalMs / 2)))
+        await toggle(cycle, false)
+      }
+    } finally {
+      try {
+        await toggle(sentinelCycles, false)
+      } catch {
+        // Best-effort clear of sentinel cell if the caller's stream closed.
+      }
+    }
+  }
+
+  const helperResult = await helperPromise
+
+  const persistSummary = (summary: DarwinCaptureProbeSummary) => {
+    if (!options.outDir) return
+    mkdirSync(options.outDir, { recursive: true })
+    writeFileSync(join(options.outDir, "scstream-cut0.json"), `${JSON.stringify(summary, null, 2)}\n`, "utf8")
+  }
+
+  let parsed: DarwinCaptureProbeHelperOutput
+  try {
+    parsed = parseDarwinCaptureProbeOutput(helperResult.stdout)
+  } catch (error) {
+    const refusal = `capture-probe helper failed (status=${String(helperResult.status)}, stderrLength=${helperResult.stderr.length}): ${
+      error instanceof Error ? error.message : "invalid output"
+    }`
+    const summary: DarwinCaptureProbeSummary = {
+      cut: "scstream-cut0",
+      hostedOnly: true,
+      permission: false,
+      promptDetected: false,
+      errorCode: null,
+      refusal,
+      targetWindowId: options.windowId,
+      durationMs,
+      requestedFps: fps,
+      elapsedMs: 0,
+      preCensusMs: null,
+      postCensusMs: null,
+      frameCount: 0,
+      achievedFps: 0,
+      gapsMs: null,
+      writeToFrameMs: null,
+      probeResultsEmitted: 0,
+    }
+    persistSummary(summary)
+    throw new DarwinCaptureProbeRefusalError(refusal, summary)
+  }
+
+  const writeToFrameMs = computeWriteToFrameLatencies(writeOffsetsMs, parsed.frameTimings, sentinelPixelThreshold)
+  const summary: DarwinCaptureProbeSummary = {
+    cut: "scstream-cut0",
+    hostedOnly: true,
+    permission: parsed.permission,
+    promptDetected: parsed.promptDetected,
+    errorCode: parsed.errorCode,
+    refusal: parsed.refusal,
+    targetWindowId: parsed.targetWindowId,
+    durationMs: parsed.durationMs,
+    requestedFps: parsed.requestedFps,
+    elapsedMs: parsed.elapsedMs,
+    preCensusMs: parsed.preCensusMs,
+    postCensusMs: parsed.postCensusMs,
+    frameCount: parsed.frameCount,
+    achievedFps: parsed.achievedFps,
+    gapsMs: parsed.gapsMs,
+    writeToFrameMs,
+    probeResultsEmitted: 0,
+  }
+
+  persistSummary(summary)
+
+  const hardStopReason =
+    parsed.errorCode === -3801
+      ? "SCStreamError -3801 (permission declined)"
+      : !parsed.permission
+        ? (parsed.refusal ?? "Screen Recording permission absent")
+        : parsed.promptDetected
+          ? (parsed.refusal ?? "macOS prompt window appeared during capture-probe")
+          : parsed.errorCode !== null
+            ? (parsed.refusal ?? `SCStream error ${parsed.errorCode}`)
+            : parsed.refusal !== null
+              ? parsed.refusal
+              : helperResult.status !== 0
+                ? `capture-probe exited with status ${String(helperResult.status)} (stderrLength=${helperResult.stderr.length})`
+                : null
+
+  if (hardStopReason !== null) {
+    throw new DarwinCaptureProbeRefusalError(`capture-probe hard stop: ${hardStopReason}`, summary)
+  }
+
+  return summary
+}

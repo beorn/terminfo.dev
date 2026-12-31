@@ -34,11 +34,14 @@
 import AppKit
 import CoreAudio
 import CoreGraphics
+import CoreMedia
 import CoreText
+import CoreVideo
 import CryptoKit
 import Darwin
 import ApplicationServices
 import Foundation
+import ScreenCaptureKit
 import Security
 
 var onFailCleanup: (() -> Void)? = nil
@@ -1695,6 +1698,478 @@ func holdInputLock() {
     }
 }
 
+/// Prompt/permission dialog owners that must cause an immediate hard stop without pressing anything.
+let captureProbePromptOwners: Set<String> = [
+    "UserNotificationCenter",
+    "CoreServicesUIAgent",
+    "SecurityAgent",
+]
+
+struct CaptureProbeCensusResult {
+    let ok: Bool
+    let promptDetected: Bool
+    let refusal: String?
+    let frame: CGRect?
+    let censusMs: Double
+}
+
+func captureProbeCensus(_ pid: pid_t, _ target: Int, expectedFrame: CGRect? = nil) -> CaptureProbeCensusResult {
+    let startNs = DispatchTime.now().uptimeNanoseconds
+    guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] else {
+        let elapsed = Double(DispatchTime.now().uptimeNanoseconds - startNs) / 1_000_000.0
+        return CaptureProbeCensusResult(
+            ok: false, promptDetected: false,
+            refusal: "CGWindowListCopyWindowInfo returned no list", frame: nil, censusMs: elapsed
+        )
+    }
+
+    var targetIndex: Int? = nil
+    var targetFrame: CGRect? = nil
+    var foreignAhead: [CGRect] = []
+
+    for (index, entry) in list.enumerated() {
+        if let ownerName = entry[kCGWindowOwnerName as String] as? String,
+           captureProbePromptOwners.contains(ownerName),
+           let bounds = entry[kCGWindowBounds as String] as? [String: Any],
+           number(bounds["Width"]) >= 1, number(bounds["Height"]) >= 1 {
+            let elapsed = Double(DispatchTime.now().uptimeNanoseconds - startNs) / 1_000_000.0
+            return CaptureProbeCensusResult(
+                ok: false, promptDetected: true,
+                refusal: "macOS prompt window present during capture-probe; stopped without pressing anything",
+                frame: nil, censusMs: elapsed
+            )
+        }
+        guard let bounds = entry[kCGWindowBounds as String] as? [String: Any] else { continue }
+        let rect = CGRect(
+            x: number(bounds["X"]), y: number(bounds["Y"]),
+            width: number(bounds["Width"]), height: number(bounds["Height"])
+        )
+        guard rect.width >= 1, rect.height >= 1 else { continue }
+        let ownerPid = (entry[kCGWindowOwnerPID as String] as? Int) ?? -1
+        let layer = (entry[kCGWindowLayer as String] as? Int) ?? -1
+        let winId = (entry[kCGWindowNumber as String] as? Int) ?? -1
+
+        if winId == target && ownerPid == Int(pid) && layer == 0 && targetIndex == nil {
+            targetIndex = index
+            targetFrame = rect
+        } else if targetIndex == nil && ownerPid != Int(pid) && layer >= 0 && layer < 20 {
+            let alpha = (entry[kCGWindowAlpha as String] as? Double) ?? 1.0
+            if alpha > 0 {
+                foreignAhead.append(rect)
+            }
+        }
+    }
+
+    let elapsed = Double(DispatchTime.now().uptimeNanoseconds - startNs) / 1_000_000.0
+    guard let frame = targetFrame else {
+        return CaptureProbeCensusResult(
+            ok: false, promptDetected: false,
+            refusal: "target window not owned, on-screen, and layer 0", frame: nil, censusMs: elapsed
+        )
+    }
+    for foreignRect in foreignAhead where foreignRect.intersects(frame) {
+        return CaptureProbeCensusResult(
+            ok: false, promptDetected: false,
+            refusal: "foreign window overlaps target window", frame: frame, censusMs: elapsed
+        )
+    }
+    if let expected = expectedFrame, !sameWindow(frame, expected) {
+        return CaptureProbeCensusResult(
+            ok: false, promptDetected: false,
+            refusal: "target window moved or resized during capture-probe", frame: frame, censusMs: elapsed
+        )
+    }
+    return CaptureProbeCensusResult(ok: true, promptDetected: false, refusal: nil, frame: frame, censusMs: elapsed)
+}
+
+func roundTwo(_ value: Double) -> Double {
+    (value * 100.0).rounded() / 100.0
+}
+
+func percentileSorted(_ sorted: [Double], _ p: Double) -> Double {
+    guard !sorted.isEmpty else { return 0.0 }
+    let idx = min(sorted.count - 1, max(0, Int((Double(sorted.count - 1) * p).rounded())))
+    return roundTwo(sorted[idx])
+}
+
+func emitCaptureProbeRefusal(
+    targetWindowId: Int,
+    durationMs: Int,
+    requestedFps: Int,
+    permission: Bool,
+    promptDetected: Bool = false,
+    errorCode: Int? = nil,
+    preCensusMs: Double? = nil,
+    postCensusMs: Double? = nil,
+    frameCount: Int = 0,
+    refusal: String
+) -> Never {
+    var payload: [String: Any] = [
+        "permission": permission,
+        "promptDetected": promptDetected,
+        "errorCode": errorCode.map { $0 as Any } ?? NSNull(),
+        "refusal": refusal,
+        "hostedOnly": true,
+        "targetWindowId": targetWindowId,
+        "durationMs": durationMs,
+        "requestedFps": requestedFps,
+        "elapsedMs": 0.0,
+        "preCensusMs": preCensusMs.map { roundTwo($0) as Any } ?? NSNull(),
+        "postCensusMs": postCensusMs.map { roundTwo($0) as Any } ?? NSNull(),
+        "frameCount": frameCount,
+        "achievedFps": 0.0,
+        "gapsMs": NSNull(),
+        "frameTimings": [],
+    ]
+    // Ensure numeric-only summary (zero titles, zero paths, zero pixels on disk).
+    out(serialize(payload))
+    exit(2)
+}
+
+@available(macOS 12.3, *)
+final class CaptureProbeCollector: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
+    struct FrameTiming {
+        let displayMs: Double
+        let receivedMs: Double
+        let sentinelPixels: Int
+    }
+
+    private let lock = NSLock()
+    private let startNs: UInt64
+    private let sentinelRgb: (UInt8, UInt8, UInt8)?
+    private let machNumer: UInt64
+    private let machDenom: UInt64
+    private var frames: [FrameTiming] = []
+    private var firstDisplayNs: UInt64? = nil
+    private var stoppedErrorCode: Int? = nil
+
+    init(startNs: UInt64, sentinelRgb: (UInt8, UInt8, UInt8)?) {
+        self.startNs = startNs
+        self.sentinelRgb = sentinelRgb
+        var info = mach_timebase_info_data_t()
+        mach_timebase_info(&info)
+        self.machNumer = UInt64(max(1, info.numer))
+        self.machDenom = UInt64(max(1, info.denom))
+        super.init()
+    }
+
+    var errorCode: Int? {
+        lock.lock()
+        defer { lock.unlock() }
+        return stoppedErrorCode
+    }
+
+    func snapshotFrames() -> [FrameTiming] {
+        lock.lock()
+        defer { lock.unlock() }
+        return frames
+    }
+
+    func stream(_ stream: SCStream, didStopWithError error: Error) {
+        let code = (error as NSError).code
+        lock.lock()
+        stoppedErrorCode = code
+        lock.unlock()
+    }
+
+    func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
+        guard type == .screen, CMSampleBufferIsValid(sampleBuffer) else { return }
+        guard let attachments = CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]],
+              let first = attachments.first,
+              let statusRaw = first[.status] as? Int,
+              let status = SCFrameStatus(rawValue: statusRaw),
+              status == .complete else {
+            return
+        }
+
+        let nowNs = DispatchTime.now().uptimeNanoseconds
+        let receivedMs = Double(nowNs >= startNs ? nowNs - startNs : 0) / 1_000_000.0
+
+        var displayNs: UInt64 = nowNs
+        if let rawDisplay = first[.displayTime] as? NSNumber {
+            let ticks = rawDisplay.uint64Value
+            if ticks > 0 {
+                displayNs = (ticks / machDenom) * machNumer + ((ticks % machDenom) * machNumer) / machDenom
+            }
+        }
+
+        // Scan in-memory BGRA pixel buffer for optional sentinel RGB; NEVER write pixels or images to disk.
+        var matchedPixels = 0
+        if let targetRgb = sentinelRgb, let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) {
+            CVPixelBufferLockBaseAddress(pixelBuffer, .readOnly)
+            defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, .readOnly) }
+            if let base = CVPixelBufferGetBaseAddress(pixelBuffer) {
+                let width = CVPixelBufferGetWidth(pixelBuffer)
+                let height = CVPixelBufferGetHeight(pixelBuffer)
+                let bytesPerRow = CVPixelBufferGetBytesPerRow(pixelBuffer)
+                let ptr = base.assumingMemoryBound(to: UInt8.self)
+                let sr = Int(targetRgb.0)
+                let sg = Int(targetRgb.1)
+                let sb = Int(targetRgb.2)
+                var y = 0
+                while y < height {
+                    let row = ptr.advanced(by: y * bytesPerRow)
+                    var x = 0
+                    while x < width {
+                        let off = x * 4
+                        let b = Int(row[off])
+                        let g = Int(row[off + 1])
+                        let r = Int(row[off + 2])
+                        if abs(r - sr) <= 12 && abs(g - sg) <= 12 && abs(b - sb) <= 12 {
+                            matchedPixels += 1
+                        }
+                        x += 2
+                    }
+                    y += 2
+                }
+            }
+        }
+
+        lock.lock()
+        if firstDisplayNs == nil {
+            firstDisplayNs = displayNs
+        }
+        let origin = firstDisplayNs ?? displayNs
+        let displayMs = displayNs >= origin ? Double(displayNs - origin) / 1_000_000.0 : receivedMs
+        frames.append(FrameTiming(displayMs: displayMs, receivedMs: receivedMs, sentinelPixels: matchedPixels))
+        lock.unlock()
+    }
+}
+
+/// Cut 0 SCStream diagnostic probe (#34529 Piece 48): hosted throwaway Mac ONLY, hard stop on
+/// CGPreflightScreenCaptureAccess() == false / -3801 / any refusal or prompt, pictures kept strictly
+/// in memory (zero files written to disk), emits numbers only.
+func runCaptureProbe(pid: pid_t, target: Int, durationMs: Int, fps: Int, sentinelRgb: (UInt8, UInt8, UInt8)?) -> Never {
+    guard rentedMac else {
+        emitCaptureProbeRefusal(
+            targetWindowId: target, durationMs: durationMs, requestedFps: fps,
+            permission: false,
+            refusal: "capture-probe runs only on a GitHub-hosted macOS runner"
+        )
+    }
+    guard #available(macOS 12.3, *) else {
+        emitCaptureProbeRefusal(
+            targetWindowId: target, durationMs: durationMs, requestedFps: fps,
+            permission: false,
+            refusal: "ScreenCaptureKit requires macOS 12.3 or later"
+        )
+    }
+
+    // Hard stop if Screen Recording access is absent — NEVER prompt, NEVER write TCC, NEVER click dialogs.
+    let preflight = CGPreflightScreenCaptureAccess()
+    if !preflight {
+        emitCaptureProbeRefusal(
+            targetWindowId: target, durationMs: durationMs, requestedFps: fps,
+            permission: false,
+            refusal: "CGPreflightScreenCaptureAccess returned false"
+        )
+    }
+
+    let pre = captureProbeCensus(pid, target)
+    if !pre.ok {
+        emitCaptureProbeRefusal(
+            targetWindowId: target, durationMs: durationMs, requestedFps: fps,
+            permission: preflight, promptDetected: pre.promptDetected,
+            preCensusMs: pre.censusMs,
+            refusal: pre.refusal ?? "pre-census failed"
+        )
+    }
+    guard let preFrame = pre.frame else {
+        emitCaptureProbeRefusal(
+            targetWindowId: target, durationMs: durationMs, requestedFps: fps,
+            permission: preflight, preCensusMs: pre.censusMs,
+            refusal: "pre-census returned no window frame"
+        )
+    }
+
+    final class ContentBox: @unchecked Sendable {
+        var content: SCShareableContent?
+        var errorCode: Int?
+    }
+    let contentBox = ContentBox()
+    let contentSem = DispatchSemaphore(value: 0)
+    SCShareableContent.getExcludingDesktopWindows(true, onScreenWindowsOnly: true) { content, error in
+        contentBox.content = content
+        if let err = error as NSError? {
+            contentBox.errorCode = err.code
+        }
+        contentSem.signal()
+    }
+    if contentSem.wait(timeout: .now() + .seconds(5)) == .timedOut {
+        emitCaptureProbeRefusal(
+            targetWindowId: target, durationMs: durationMs, requestedFps: fps,
+            permission: preflight, preCensusMs: pre.censusMs,
+            refusal: "SCShareableContent timed out"
+        )
+    }
+    if let code = contentBox.errorCode {
+        let declined = code == -3801
+        emitCaptureProbeRefusal(
+            targetWindowId: target, durationMs: durationMs, requestedFps: fps,
+            permission: declined ? false : preflight,
+            errorCode: code,
+            preCensusMs: pre.censusMs,
+            refusal: declined ? "SCStreamError -3801 (permission declined)" : "SCShareableContent refused"
+        )
+    }
+    guard let scWindow = contentBox.content?.windows.first(where: {
+        Int($0.windowID) == target && $0.owningApplication?.processID == pid
+    }) else {
+        emitCaptureProbeRefusal(
+            targetWindowId: target, durationMs: durationMs, requestedFps: fps,
+            permission: preflight, preCensusMs: pre.censusMs,
+            refusal: "owned window not listed by SCShareableContent"
+        )
+    }
+
+    let filter = SCContentFilter(desktopIndependentWindow: scWindow)
+    let config = SCStreamConfiguration()
+    config.pixelFormat = kCVPixelFormatType_32BGRA
+    config.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(fps))
+    config.showsCursor = false
+    config.queueDepth = 4
+    config.width = max(1, Int(preFrame.width.rounded()))
+    config.height = max(1, Int(preFrame.height.rounded()))
+
+    let startNs = DispatchTime.now().uptimeNanoseconds
+    let collector = CaptureProbeCollector(startNs: startNs, sentinelRgb: sentinelRgb)
+    let queue = DispatchQueue(label: "dev.terminfo.scstream.cut0", qos: .userInteractive)
+    let stream = SCStream(filter: filter, configuration: config, delegate: collector)
+
+    do {
+        try stream.addStreamOutput(collector, type: .screen, sampleHandlerQueue: queue)
+    } catch {
+        let code = (error as NSError).code
+        emitCaptureProbeRefusal(
+            targetWindowId: target, durationMs: durationMs, requestedFps: fps,
+            permission: code == -3801 ? false : preflight,
+            errorCode: code, preCensusMs: pre.censusMs,
+            refusal: "SCStream addStreamOutput refused"
+        )
+    }
+
+    final class ErrorBox: @unchecked Sendable {
+        var code: Int?
+    }
+    let startBox = ErrorBox()
+    let startSem = DispatchSemaphore(value: 0)
+    stream.startCapture { error in
+        if let err = error as NSError? {
+            startBox.code = err.code
+        }
+        startSem.signal()
+    }
+    if startSem.wait(timeout: .now() + .seconds(5)) == .timedOut {
+        emitCaptureProbeRefusal(
+            targetWindowId: target, durationMs: durationMs, requestedFps: fps,
+            permission: preflight, preCensusMs: pre.censusMs,
+            refusal: "SCStream startCapture timed out"
+        )
+    }
+    if let code = startBox.code {
+        let declined = code == -3801
+        emitCaptureProbeRefusal(
+            targetWindowId: target, durationMs: durationMs, requestedFps: fps,
+            permission: declined ? false : preflight,
+            errorCode: code, preCensusMs: pre.censusMs,
+            refusal: declined ? "SCStreamError -3801 (permission declined)" : "SCStream startCapture refused"
+        )
+    }
+
+    let deadlineNs = startNs + UInt64(durationMs) * 1_000_000
+    var midPromptDetected = false
+    while DispatchTime.now().uptimeNanoseconds < deadlineNs {
+        if collector.errorCode != nil { break }
+        let check = captureProbeCensus(pid, target, expectedFrame: preFrame)
+        if check.promptDetected {
+            midPromptDetected = true
+            break
+        }
+        Thread.sleep(forTimeInterval: 0.05)
+    }
+
+    let stopSem = DispatchSemaphore(value: 0)
+    stream.stopCapture { _ in
+        stopSem.signal()
+    }
+    _ = stopSem.wait(timeout: .now() + .seconds(2))
+
+    let elapsedMs = Double(DispatchTime.now().uptimeNanoseconds - startNs) / 1_000_000.0
+    let frames = collector.snapshotFrames()
+
+    if midPromptDetected {
+        emitCaptureProbeRefusal(
+            targetWindowId: target, durationMs: durationMs, requestedFps: fps,
+            permission: preflight, promptDetected: true,
+            preCensusMs: pre.censusMs, frameCount: frames.count,
+            refusal: "macOS prompt window appeared during capture-probe; stopped without pressing anything"
+        )
+    }
+    if let streamErr = collector.errorCode {
+        let declined = streamErr == -3801
+        emitCaptureProbeRefusal(
+            targetWindowId: target, durationMs: durationMs, requestedFps: fps,
+            permission: declined ? false : preflight,
+            errorCode: streamErr, preCensusMs: pre.censusMs, frameCount: frames.count,
+            refusal: declined ? "SCStreamError -3801 (permission declined)" : "SCStream stopped with error"
+        )
+    }
+
+    let post = captureProbeCensus(pid, target, expectedFrame: preFrame)
+    if !post.ok {
+        emitCaptureProbeRefusal(
+            targetWindowId: target, durationMs: durationMs, requestedFps: fps,
+            permission: preflight, promptDetected: post.promptDetected,
+            preCensusMs: pre.censusMs, postCensusMs: post.censusMs, frameCount: frames.count,
+            refusal: post.refusal ?? "post-census failed"
+        )
+    }
+
+    var gaps: [Double] = []
+    if frames.count >= 2 {
+        for idx in 1..<frames.count {
+            let delta = frames[idx].displayMs - frames[idx - 1].displayMs
+            if delta >= 0 { gaps.append(delta) }
+        }
+    }
+    let sortedGaps = gaps.sorted()
+    let gapsPayload: Any = sortedGaps.isEmpty
+        ? NSNull()
+        : [
+            "min": roundTwo(sortedGaps.first ?? 0.0),
+            "p50": percentileSorted(sortedGaps, 0.50),
+            "p95": percentileSorted(sortedGaps, 0.95),
+            "max": roundTwo(sortedGaps.last ?? 0.0),
+        ]
+    let achievedFps = elapsedMs > 0 ? roundTwo(Double(frames.count) * 1000.0 / elapsedMs) : 0.0
+    let frameTimings: [[String: Any]] = frames.map { item in
+        [
+            "displayMs": roundTwo(item.displayMs),
+            "receivedMs": roundTwo(item.receivedMs),
+            "sentinelPixels": item.sentinelPixels,
+        ]
+    }
+    let payload: [String: Any] = [
+        "permission": true,
+        "promptDetected": false,
+        "errorCode": NSNull(),
+        "refusal": NSNull(),
+        "hostedOnly": true,
+        "targetWindowId": target,
+        "durationMs": durationMs,
+        "requestedFps": fps,
+        "elapsedMs": roundTwo(elapsedMs),
+        "preCensusMs": roundTwo(pre.censusMs),
+        "postCensusMs": roundTwo(post.censusMs),
+        "frameCount": frames.count,
+        "achievedFps": achievedFps,
+        "gapsMs": gapsPayload,
+        "frameTimings": frameTimings,
+    ]
+    out(serialize(payload))
+    exit(0)
+}
+
 func windowId(_ raw: String, _ verb: String) -> Int {
     guard let target = Int(raw), target > 0 else {
         fail("\(verb) requires a positive window id; got \(raw)")
@@ -1809,6 +2284,44 @@ case "audio-output-wait-silent":
         fail("usage: darwin-input-helper audio-output-wait-silent <interval-ms> <max-wait-ms>")
     }
     out(serialize(waitCoreAudioSilent(intervalMs: intervalMs, maxWaitMs: maxWaitMs)))
+case "capture-probe":
+    guard arguments.count >= 4 else {
+        fail("usage: darwin-input-helper capture-probe <pid> <window-id> [--duration-ms <ms>] [--fps <fps>] [--sentinel-rgb <r,g,b>]")
+    }
+    let pid = processId(arguments[2])
+    let target = windowId(arguments[3], "capture-probe")
+    var durationMs = 1200
+    var fps = 60
+    var sentinelRgb: (UInt8, UInt8, UInt8)? = nil
+    var argIndex = 4
+    while argIndex < arguments.count {
+        let flag = arguments[argIndex]
+        guard argIndex + 1 < arguments.count else {
+            fail("capture-probe flag \(flag) requires a value")
+        }
+        let val = arguments[argIndex + 1]
+        if flag == "--duration-ms" {
+            guard let parsed = Int(val), parsed >= 100, parsed <= 10_000 else {
+                fail("capture-probe --duration-ms must be 100..10000; got \(val)")
+            }
+            durationMs = parsed
+        } else if flag == "--fps" {
+            guard let parsed = Int(val), parsed >= 1, parsed <= 120 else {
+                fail("capture-probe --fps must be 1..120; got \(val)")
+            }
+            fps = parsed
+        } else if flag == "--sentinel-rgb" {
+            let parts = val.split(separator: ",").compactMap { UInt8($0) }
+            guard parts.count == 3 else {
+                fail("capture-probe --sentinel-rgb must be R,G,B (0..255); got \(val)")
+            }
+            sentinelRgb = (parts[0], parts[1], parts[2])
+        } else {
+            fail("unknown capture-probe option: \(flag)")
+        }
+        argIndex += 2
+    }
+    runCaptureProbe(pid: pid, target: target, durationMs: durationMs, fps: fps, sentinelRgb: sentinelRgb)
 case "minimize":
     guard arguments.count == 4 else { fail("usage: darwin-input-helper minimize <pid> <window-id>") }
     requireTrust()
