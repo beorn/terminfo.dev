@@ -933,6 +933,11 @@ export interface CaptureRequest {
    * start, and keeps a picture of that window. For a query the program may answer with a question of its own.
    */
   noOtherWindow?: true
+  /**
+   * The one other background the window may show, for a test that has set it itself (OSC 11). The calibrated one stays
+   * allowed, and a picture with any third background is still refused.
+   */
+  otherBackground?: readonly [number, number, number]
   /** The region to digest, in cells. `pixelGeometry` is required with it. */
   cells?: CaptureCells
   /**

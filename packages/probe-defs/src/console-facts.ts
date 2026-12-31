@@ -87,46 +87,46 @@ async function oneTitleResult(
     return (await settledTitle(read, expected, previous, ctx.titleRereads ?? 20)).value
   }
   const seen = { basis: ctx.oneWindowTitle, before, control: "", unknown: "", title: "", restored: "" }
-  let result: ProbeCallbackResult
+  // Graded after the title is put back, so the record says that too.
+  let result: () => ProbeCallbackResult
   try {
     seen.control = await send(`\x1b]2;${TITLE_A}\x07`, TITLE_A, before)
     if (seen.control === TITLE_A) {
       seen.unknown = await send("\x1b]7999;terminfo-title-unknown\x07", "terminfo-title-unknown", TITLE_A)
     }
     if (seen.control !== TITLE_A || seen.unknown !== TITLE_A) {
-      result = replyFailure(
-        "The window title failed its controls: OSC 2 has to set it and a made-up command to leave it",
-      )
+      result = () =>
+        replyFailure("The window title failed its controls: OSC 2 has to set it and a made-up command to leave it")
     } else {
       seen.title = await send(`\x1b]${selector};${TITLE_B}\x07`, TITLE_B, TITLE_A)
       if (seen.title !== TITLE_A && seen.title !== TITLE_B) {
-        result = replyFailure(`OSC ${selector} changed the window title to an unexpected value`)
+        result = () => replyFailure(`OSC ${selector} changed the window title to an unexpected value`)
       } else if (selector === 0) {
-        result = parserStateResult(
-          seen.title === TITLE_B,
-          "OSC 0 sets the window title",
-          seen,
-          "Windows has one title per window and no icon name.",
-        )
+        result = () =>
+          parserStateResult(
+            seen.title === TITLE_B,
+            "OSC 0 sets the window title",
+            seen,
+            "Windows has one title per window and no icon name.",
+          )
       } else if (seen.title === TITLE_B) {
-        result = parserStateResult(
-          false,
-          "OSC 1 leaves the window title alone",
-          seen,
-          "The command changes the window title instead.",
-        )
+        result = () =>
+          parserStateResult(
+            false,
+            "OSC 1 leaves the window title alone",
+            seen,
+            "The command changes the window title instead.",
+          )
       } else {
-        result = notTestedResult(
-          "Open: OSC 1 left the window title alone, and Windows keeps no icon name to read",
-          seen,
-        )
+        result = () =>
+          notTestedResult("Open: OSC 1 left the window title alone, and Windows keeps no icon name to read", seen)
       }
     }
   } finally {
     seen.restored = await send(`\x1b]2;${before}\x07`, before, seen.title || TITLE_A)
   }
   return seen.restored === before
-    ? result
+    ? result()
     : notTestedResult(`Open: the window title was not put back: ${JSON.stringify(seen)}`, seen)
 }
 

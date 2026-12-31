@@ -15,6 +15,7 @@ import {
   type PixelCellCrop,
   type CalibrationSentinel,
   type CaptureCells,
+  type CaptureRequest,
   type CapturePixelGeometry,
   type DeclaredViewportHold,
 } from "@terminfo/probe-defs"
@@ -32,7 +33,11 @@ function projectCalibratedBackground(
   frame: CapturedFrame,
   background: CalibratedPaintClass,
   label?: string,
+  other?: CaptureRequest["otherBackground"],
 ): CapturedFrame {
+  // The background a test has set itself is one flat color, so it needs no collapsing.
+  const modal = other && frameBackground(frame.rgba, frame.width, frame.height)
+  if (other && modal === ((other[0] << 16) | (other[1] << 8) | other[2])) return frame
   const [ar, ag, ab] = background.anchor
   const anchorPacked = (ar << 16) | (ag << 8) | ab
   if (!background.members.has(anchorPacked)) {
@@ -269,6 +274,8 @@ export async function readThroughSentinel<T>(input: {
    * caller declares notches rather than rows.
    */
   scroll?: DeclaredViewportHold
+  /** The background the test itself may have set. See the capture request. */
+  otherBackground?: CaptureRequest["otherBackground"]
   /** Absolute deadline for re-capturing a frame that does not show the paint yet. */
   deadline: number
 }): Promise<T> {
@@ -406,7 +413,7 @@ export async function readThroughSentinel<T>(input: {
   }
   // One projected copy per pre-paint capture, reused by selection (`choose`) and landing-pose (`pairClearBeforePaint`).
   let beforeProjected = paintClasses
-    ? projectCalibratedBackground(before, paintClasses.background, input.label)
+    ? projectCalibratedBackground(before, paintClasses.background, input.label, input.otherBackground)
     : before
   chosen = choose(beforeProjected)
   const resolve: OriginResolver = ({ frame, pixelGeometry }) => {
@@ -639,7 +646,7 @@ export async function readThroughSentinel<T>(input: {
         refuseIfTextWasCovered(cleared)
         before = cleared
         beforeProjected = paintClasses
-          ? projectCalibratedBackground(before, paintClasses.background, input.label)
+          ? projectCalibratedBackground(before, paintClasses.background, input.label, input.otherBackground)
           : before
         chosen = choose(beforeProjected)
         paintCells()

@@ -209,6 +209,8 @@ export type ProbeCapture = (checkpoint: {
   settleMs?: CaptureRequest["settleMs"]
   /** Refuse when the program has opened another window since the start. */
   noOtherWindow?: CaptureRequest["noOtherWindow"]
+  /** The background the test itself may have set, forwarded verbatim to the collector. */
+  otherBackground?: CaptureRequest["otherBackground"]
   /** The cell-aligned region to digest; the collector maps it to window pixels itself. */
   cells?: CaptureCells
   /** A second cell-aligned region digested from the same captured image, beside `cells`. */
