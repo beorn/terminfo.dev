@@ -6,10 +6,15 @@
  * @consumer runProbeBatch -> extensions.osc8 -> readMacLinks -> createLoopbackLinkServer (hosted macOS only)
  * @testonly none
  */
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { setTimeout as sleep } from "node:timers/promises"
 import { describe, expect, test, vi } from "vitest"
 import { ALL_PROBES } from "@terminfo/probe-defs"
-import type { InputFixture, TermProbeSource } from "@terminfo/probe-defs"
+import type { InputFixture, PixelFrame, TermProbeSource } from "@terminfo/probe-defs"
+import { parseObservation } from "../../run-parser/src/observations.ts"
+import { createDarwinLinkClickDriver } from "./darwin-input.ts"
 import * as ownedTerminalModule from "./owned-terminal.ts"
 import { appSemanticDeclarations } from "./app-semantic-state.ts"
 import {
@@ -20,6 +25,7 @@ import {
   type MacLinkAppId,
   type MacLinkClickDriver,
   type MacLinkDialogCheck,
+  type MacLinkPoint,
 } from "./mac-links.ts"
 import { runProbeBatch, selectAppProbes } from "./probes/unified.ts"
 
@@ -31,16 +37,21 @@ const FIVE_MAC_APPS: readonly [MacLinkAppId, string, 1 | 2][] = [
   ["warp", "v0.2026.12.09.08.19.stable_01", 1],
 ]
 
-/** Parse the last rendered line from terminal writes and determine what sits at clicked column `clickCol`. */
-function parseRenderedRow(writes: readonly string[], clickCol: number): { osc8Url?: string; visibleUrl?: string } {
-  // Find the most recent CUP + line content write (`\x1b[<row>;<startCol>H<content>`).
-  for (let i = writes.length - 1; i >= 0; i--) {
-    const chunk = writes[i]!
-    const m = /\x1b\[\d+;1H\x1b\[2K\x1b\[\d+;(\d+)H([\s\S]*)$/.exec(chunk)
+/** Track rendered rows from CUP + EL2 writes so hit-testing and before/hover digests match drawn screen state. */
+function parseRenderedScreen(writes: readonly string[]): Map<number, Map<number, { ch: string; osc8?: string }>> {
+  const screen = new Map<number, Map<number, { ch: string; osc8?: string }>>()
+  for (const chunk of writes) {
+    const clearOnly = /^\x1b\[(\d+);1H\x1b\[2K$/.exec(chunk)
+    if (clearOnly) {
+      screen.delete(Number(clearOnly[1]))
+      continue
+    }
+    const m = /\x1b\[(\d+);1H\x1b\[2K\x1b\[(\d+);(\d+)H([\s\S]*)$/.exec(chunk)
     if (!m) continue
-    let col = Number(m[1])
-    const body = m[2]!
-    const cells: Array<{ ch: string; osc8?: string }> = []
+    const row = Number(m[2])
+    let col = Number(m[3])
+    const body = m[4]!
+    const line = new Map<number, { ch: string; osc8?: string }>()
     let activeOsc8: string | undefined
     let p = 0
     while (p < body.length) {
@@ -55,28 +66,99 @@ function parseRenderedRow(writes: readonly string[], clickCol: number): { osc8Ur
         p = bel + 1
         continue
       }
-      cells.push({ ch: body[p]!, ...(activeOsc8 ? { osc8: activeOsc8 } : {}) })
+      line.set(col, { ch: body[p]!, ...(activeOsc8 ? { osc8: activeOsc8 } : {}) })
+      col += 1
       p += 1
     }
-    const offset = clickCol - col
-    const atCell = offset >= 0 && offset < cells.length ? cells[offset] : undefined
-    const plain = cells.map((c) => c.ch).join("")
-    const urlMatch = /http:\/\/127\.0\.0\.1:\d+\/\S+/.exec(plain)
-    const visibleUrl =
-      urlMatch && offset >= urlMatch.index && offset < urlMatch.index + urlMatch[0].length ? urlMatch[0] : undefined
-    return {
-      ...(atCell?.osc8 ? { osc8Url: atCell.osc8 } : {}),
-      ...(visibleUrl ? { visibleUrl } : {}),
+    screen.set(row, line)
+  }
+  return screen
+}
+
+function hitTestDrawnPoint(
+  writes: readonly string[],
+  point: MacLinkPoint,
+  origin: { readonly x: number; readonly y: number },
+  cell: { readonly width: number; readonly height: number },
+): { osc8Url?: string; visibleUrl?: string; col: number; row: number } {
+  const col = Math.floor((point.x - origin.x) / cell.width) + 1
+  const row = Math.floor((point.y - origin.y) / cell.height) + 1
+  const screen = parseRenderedScreen(writes)
+  const line = screen.get(row)
+  if (!line) return { col, row }
+  const atCell = line.get(col)
+  const cols = [...line.keys()].sort((a, b) => a - b)
+  const minCol = cols[0] ?? 1
+  const maxCol = cols.at(-1) ?? 0
+  let plain = ""
+  for (let c = minCol; c <= maxCol; c++) plain += line.get(c)?.ch ?? " "
+  const urlMatch = /http:\/\/127\.0\.0\.1:\d+\/\S+/.exec(plain)
+  const offset = col - minCol
+  const visibleUrl =
+    urlMatch && offset >= urlMatch.index && offset < urlMatch.index + urlMatch[0].length ? urlMatch[0] : undefined
+  return {
+    col,
+    row,
+    ...(atCell?.osc8 ? { osc8Url: atCell.osc8 } : {}),
+    ...(visibleUrl ? { visibleUrl } : {}),
+  }
+}
+
+function fakeCaptureFrame(
+  writes: readonly string[],
+  request: {
+    readonly label: string
+    readonly cells?: { readonly top: number; readonly bottom: number; readonly left: number; readonly right: number }
+  },
+  origin: { readonly x: number; readonly y: number },
+  cell: { readonly width: number; readonly height: number },
+  grid: { readonly cols: number; readonly rows: number },
+  index: number,
+  wordNotDrawn = false,
+): PixelFrame {
+  const screen = parseRenderedScreen(writes)
+  let slice = ""
+  if (!wordNotDrawn && request.cells) {
+    for (let r = request.cells.top; r <= request.cells.bottom; r++) {
+      const line = screen.get(r)
+      for (let c = request.cells.left; c <= request.cells.right; c++) {
+        slice += line?.get(c)?.ch ?? " "
+      }
     }
   }
-  return {}
+  const hasInk = slice.trim().length > 0
+  const hex = (n: number) => n.toString(16).padStart(64, "0")
+  const regionDigest = `sha256:${hex(hasInk ? 0x1000 + index : 0x0001)}`
+  const ref = `sha256:${hex(0xa000 + index)}`
+  return {
+    kind: "pixels",
+    role: "control",
+    label: request.label,
+    capturedAt: 1_700_000_000_000 + index,
+    ref,
+    sourceRef: ref,
+    pixelsDigest: ref,
+    regionDigest,
+    cellCrop: {
+      origin,
+      basis: "calibration witnessed raster",
+      cell,
+      grid: { columns: grid.cols, rows: grid.rows },
+      image: { width: origin.x + grid.cols * cell.width + 16, height: origin.y + grid.rows * cell.height + 16 },
+    },
+  }
 }
 
 interface HarnessOptions {
   readonly appId: MacLinkAppId
   readonly supportsOsc8?: boolean
   readonly supportsPlainUrl?: boolean
-  readonly clickCol?: number
+  readonly cols?: number
+  readonly rows?: number
+  readonly origin?: { readonly x: number; readonly y: number }
+  readonly cell?: { readonly width: number; readonly height: number }
+  readonly reportedRowDelta?: number
+  readonly wordNotDrawn?: boolean
   readonly pointerMissesWord?: boolean
   readonly besideAlsoOpens?: boolean
   readonly lateTargetDuringBeside?: boolean
@@ -98,7 +180,12 @@ async function runOsc8ProbeThroughRealCaller(options: HarnessOptions) {
     appId,
     supportsOsc8 = true,
     supportsPlainUrl = true,
-    clickCol = 25,
+    cols = 80,
+    rows = 24,
+    origin = { x: 10, y: 39 },
+    cell = { width: 8, height: 16 },
+    reportedRowDelta = 0,
+    wordNotDrawn = false,
     pointerMissesWord = false,
     besideAlsoOpens = false,
     lateTargetDuringBeside = false,
@@ -120,27 +207,33 @@ async function runOsc8ProbeThroughRealCaller(options: HarnessOptions) {
 
   const writes: string[] = []
   const clickCountsSeen: (1 | 2)[] = []
+  const clickedPoints: MacLinkPoint[] = []
   const openedUrls: string[] = []
+  const captureRefs: string[] = []
   let refrontCalls = 0
   let stepIndex = 0
+  let captureIndex = 0
   let lastTargetUrl: string | undefined
   let warmupUrlSeen: string | undefined
   let dialogOpen = false
   let dialogScreenshots = 0
+  let lastMousePoint: MacLinkPoint | undefined
 
   const hitLoopback = async (url: string) => {
     await fetch(url)
     if (browserRequestsFavicon) {
-      const origin = new URL(url).origin
-      await fetch(`${origin}/favicon.ico`)
-      await fetch(`${origin}/apple-touch-icon.png`)
+      const originUrl = new URL(url).origin
+      await fetch(`${originUrl}/favicon.ico`)
+      await fetch(`${originUrl}/apple-touch-icon.png`)
     }
   }
 
   const input: InputFixture = {
     mechanism: "CGEvent",
     injectKey: async () => {},
-    injectClick: async () => {},
+    injectClick: async (_button, position) => {
+      lastMousePoint = position
+    },
   }
 
   const driver: MacLinkClickDriver = {
@@ -173,8 +266,11 @@ async function runOsc8ProbeThroughRealCaller(options: HarnessOptions) {
       if (selftestDelayMs > 0) await sleep(selftestDelayMs)
       await hitLoopback(url)
     },
-    cmdClick: async (clickCount) => {
+    cmdClick: async (clickCount, point, beforePress) => {
+      const shouldPress = await beforePress()
+      if (!shouldPress) return
       clickCountsSeen.push(clickCount)
+      clickedPoints.push(point)
       stepIndex++
       // Optionally fire a late warm-up request during step 4 (`beside`): must land in otherRequests, never as a step.
       if (lateWarmupDuringBeside && stepIndex === 4 && warmupUrlSeen) {
@@ -186,7 +282,7 @@ async function runOsc8ProbeThroughRealCaller(options: HarnessOptions) {
         return
       }
       if (pointerMissesWord) return
-      const rendered = parseRenderedRow(writes, clickCol)
+      const rendered = hitTestDrawnPoint(writes, point, origin, cell)
       if (rendered.osc8Url) lastTargetUrl = rendered.osc8Url
       if (asksFirstQuestion && (rendered.osc8Url || rendered.visibleUrl)) {
         dialogOpen = true
@@ -236,10 +332,25 @@ async function runOsc8ProbeThroughRealCaller(options: HarnessOptions) {
     kind: "live",
     now: () => Date.now(),
     randomUUID: () => "00000000-0000-4000-8000-000000000000",
-    rows: 24,
-    cols: 80,
+    rows,
+    cols,
+    captureGeometry: {
+      geometry: {
+        cellWidth: cell.width,
+        cellHeight: cell.height,
+        textWidth: cols * cell.width,
+        textHeight: rows * cell.height,
+      },
+      source: "measured by complete raster calibration",
+    },
+    capture: async (request) => {
+      captureIndex++
+      const frame = fakeCaptureFrame(writes, request, origin, cell, { cols, rows }, captureIndex, wordNotDrawn)
+      captureRefs.push(frame.ref)
+      return frame
+    },
     write: (text) => void writes.push(text),
-    queryCursorPosition: async () => ({ row: 5, col: clickCol }),
+    queryCursorPosition: async () => ({ row: Math.floor(rows / 2), col: Math.floor(cols / 2) }),
     measureRenderedWidth: async () => null,
     query: async () => null,
     queryOutcome: async () => ({ raw: "", rawBase64: "", match: null, reason: "timeout" }),
@@ -249,7 +360,10 @@ async function runOsc8ProbeThroughRealCaller(options: HarnessOptions) {
     readInput: async () => null,
     readInjected: async (_pattern, _timeoutMs, inject) => {
       await inject()
-      const raw = `\x1b[<0;${clickCol};5M\x1b[<0;${clickCol};5m`
+      const p = lastMousePoint ?? { x: origin.x + 20, y: origin.y + 20 }
+      const c = Math.floor((p.x - origin.x) / cell.width) + 1
+      const r = Math.floor((p.y - origin.y) / cell.height) + 1 + reportedRowDelta
+      const raw = `\x1b[<0;${c};${r}M\x1b[<0;${c};${r}m`
       return {
         raw,
         rawBase64: Buffer.from(raw).toString("base64"),
@@ -264,7 +378,7 @@ async function runOsc8ProbeThroughRealCaller(options: HarnessOptions) {
   }
 
   const result = await probe.term(source)
-  return { result, clickCountsSeen, openedUrls, refrontCalls, dialogScreenshots, writes }
+  return { result, clickCountsSeen, clickedPoints, openedUrls, refrontCalls, dialogScreenshots, writes, captureRefs }
 }
 
 describe("hosted macOS OSC 8 Cmd-click reader (Piece 13)", () => {
@@ -346,9 +460,147 @@ describe("hosted macOS OSC 8 Cmd-click reader (Piece 13)", () => {
     expect(besideOpened.result.tests?.[0]?.status).toBe("probe-invalid")
     expect(besideOpened.result.tests?.[0]?.reason).toMatch(/plain word beside the link opened an address/)
 
-    // 3. Even near the left edge (col=4), the beside step puts plain-word under the pointer and link-word to its right -> Yes stays clean.
-    const leftEdge = await runOsc8ProbeThroughRealCaller({ appId: "terminal-app", clickCol: 4 })
-    expect(leftEdge.result.observation?.outcome).toBe("supported")
+    // 3. Even on a narrow 20-column grid, the beside step puts plain-word under the pointer and link-word beside it -> Yes stays clean.
+    const narrow = await runOsc8ProbeThroughRealCaller({ appId: "terminal-app", cols: 20, rows: 10 })
+    expect(narrow.result.observation?.outcome).toBe("supported")
+  })
+
+  test("Piece 28: Warp numbers (origin 17,46; cell 8x16; reported row 17, drawn row 16) aim at the drawn middle, record reportedCell and both picture refs, with no frames on observation", async () => {
+    const warp = await runOsc8ProbeThroughRealCaller({
+      appId: "warp",
+      cols: 96,
+      rows: 32,
+      origin: { x: 17, y: 46 },
+      cell: { width: 8, height: 16 },
+      reportedRowDelta: 1, // Warp reports row 17 when drawn cell is row 16
+      supportsOsc8: true,
+      supportsPlainUrl: true,
+    })
+    expect(warp.result.pass).toBe(true)
+    expect(warp.result.observation?.outcome).toBe("supported")
+    // Piece 27: NO frames on the buffer_state observation, and parseObservation accepts the stored result.
+    expect(warp.result.observation?.frames).toBeUndefined()
+    const featureId = "extensions.osc8"
+    const assertions = warp.result.assertions!.map((a) => ({ ...a, featureId, rawReplyRef: featureId }))
+    expect(
+      parseObservation(
+        { ...warp.result.observation, featureId, rawReplyRef: featureId },
+        "run",
+        new Set([featureId]),
+        { [featureId]: warp.result.response! },
+        assertions as never,
+        warp.captureRefs,
+        [],
+      ).outcome,
+    ).toBe("supported")
+
+    // Exact middle of drawn cell (col=48, row=16): x = 17 + floor(47.5*8) = 397, y = 46 + floor(15.5*16) = 294 (inside [286, 302)).
+    expect(warp.clickedPoints).toEqual([
+      { x: 397, y: 294 },
+      { x: 397, y: 294 },
+      { x: 397, y: 294 },
+      { x: 397, y: 294 },
+      { x: 397, y: 294 },
+    ])
+    const reading = JSON.parse(warp.result.response!) as {
+      detail: {
+        steps: Array<{
+          step: string
+          col: number
+          row: number
+          point: MacLinkPoint
+          reportedCell?: { col: number; row: number }
+          beforeRef: string
+          hoverRef: string
+          wordChanged: boolean
+        }>
+      }
+    }
+    expect(reading.detail.steps).toHaveLength(5)
+    for (const s of reading.detail.steps) {
+      expect(s.col).toBe(48)
+      expect(s.row).toBe(16)
+      expect(s.point).toEqual({ x: 397, y: 294 })
+      expect(s.reportedCell).toEqual({ col: 48, row: 17 })
+      expect(s.beforeRef).toMatch(/^sha256:/)
+      expect(s.hoverRef).toMatch(/^sha256:/)
+      expect(s.hoverRef).not.toBe(s.beforeRef)
+      expect(s.wordChanged).toBe(true)
+    }
+  })
+
+  test("Piece 28: when the word is not drawn under the pointer, the click is cancelled and the row stays open with both picture refs", async () => {
+    const undrawn = await runOsc8ProbeThroughRealCaller({
+      appId: "warp",
+      cols: 96,
+      rows: 32,
+      origin: { x: 17, y: 46 },
+      cell: { width: 8, height: 16 },
+      wordNotDrawn: true,
+    })
+    expect(undrawn.result.observation).toBeUndefined()
+    expect(undrawn.result.tests?.[0]?.status).toBe("probe-todo")
+    expect(undrawn.result.tests?.[0]?.reason).toBe("The text wasn't under the pointer")
+    // Click was cancelled before pressing when before/hover cells matched.
+    expect(undrawn.clickCountsSeen).toEqual([])
+    const reading = JSON.parse(undrawn.result.response!) as {
+      detail: { steps: Array<{ beforeRef: string; hoverRef: string; wordChanged: boolean; opened: string }> }
+    }
+    expect(reading.detail.steps).toHaveLength(1)
+    expect(reading.detail.steps[0]?.beforeRef).toMatch(/^sha256:/)
+    expect(reading.detail.steps[0]?.hoverRef).toMatch(/^sha256:/)
+    expect(reading.detail.steps[0]?.wordChanged).toBe(false)
+    expect(reading.detail.steps[0]?.opened).toBe("")
+  })
+
+  test("Piece 28: createDarwinLinkClickDriver holds Cmd across hover-ready -> beforePress -> press or cancel", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "piece28-helper-"))
+    const helperPath = join(dir, "fake-helper.sh")
+    const tracePath = join(dir, "trace.log")
+    writeFileSync(
+      helperPath,
+      [
+        "#!/bin/sh",
+        `printf 'argv:%s\\n' "$*" >> "${tracePath}"`,
+        'echo "hover-ready owned=true pid=$3 window=$4 frontmost=true front-window=true key=true point=$6,$7"',
+        "read -r cmd",
+        `printf 'stdin:%s\\n' "$cmd" >> "${tracePath}"`,
+        'if [ "$cmd" = "press" ]; then echo "posted=cmd-click count=1"; else echo "cancelled=cmd-click"; fi',
+      ].join("\n"),
+    )
+    chmodSync(helperPath, 0o755)
+    try {
+      const logs: string[] = []
+      const driver = createDarwinLinkClickDriver({
+        appId: "warp",
+        helperPath,
+        appPid: 4242,
+        windowId: 77,
+        log: (line) => logs.push(line),
+      })
+      const order: string[] = []
+      await driver.cmdClick(1, { x: 397, y: 294 }, async () => {
+        order.push("capture-while-cmd-held")
+        return true
+      })
+      await driver.cmdClick(2, { x: 397, y: 294 }, async () => {
+        order.push("capture-cancel")
+        return false
+      })
+      expect(order).toEqual(["capture-while-cmd-held", "capture-cancel"])
+      const trace = readFileSync(tracePath, "utf8").trim().split("\n")
+      expect(trace).toEqual([
+        "argv:mouse cmd-click 4242 77 single 397 294 --hold-for-shot",
+        "stdin:press",
+        "argv:mouse cmd-click 4242 77 double 397 294 --hold-for-shot",
+        "stdin:cancel",
+      ])
+      expect(logs.some((l) => l.startsWith("hover-ready "))).toBe(true)
+      expect(logs.some((l) => l.startsWith("posted=cmd-click "))).toBe(true)
+      expect(logs.some((l) => l.startsWith("cancelled=cmd-click"))).toBe(true)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 
   test("a late request from an earlier step makes the run open (never counted for the current step)", async () => {
@@ -544,7 +796,12 @@ describe("hosted macOS OSC 8 Cmd-click reader (Piece 13)", () => {
 
     vi.useFakeTimers()
     const writes: string[] = []
-    const clickCol = 25
+    const cols = 80
+    const rows = 24
+    const origin = { x: 10, y: 39 }
+    const cell = { width: 8, height: 16 }
+    let captureIndex = 0
+    let lastMousePoint: MacLinkPoint | undefined
     const origWrite = process.stdout.write.bind(process.stdout)
     const origStdinEmit = process.stdin.emit.bind(process.stdin)
     let mouseOn = false
@@ -554,7 +811,7 @@ describe("hosted macOS OSC 8 Cmd-click reader (Piece 13)", () => {
       if (text.includes("\x1b[?1000h")) mouseOn = true
       if (text.includes("\x1b[?1000l")) mouseOn = false
       if (text.includes("\x1b[6n")) {
-        queueMicrotask(() => origStdinEmit("data", Buffer.from(`\x1b[5;${clickCol}R`)))
+        queueMicrotask(() => origStdinEmit("data", Buffer.from(`\x1b[12;40R`)))
       }
       return (origWrite as (...args: unknown[]) => boolean)(chunk, ...rest)
     }) as typeof process.stdout.write
@@ -564,9 +821,9 @@ describe("hosted macOS OSC 8 Cmd-click reader (Piece 13)", () => {
       status: "measured" as const,
       at: "2026-12-31T05:40:00.000Z",
       source: "stty size on a /dev/fd reopen of the verified output device" as const,
-      rows: 24,
-      cols: 80,
-      stdout: "24 80\n",
+      rows,
+      cols,
+      stdout: `${rows} ${cols}\n`,
       stderr: "",
     }
     const events: string[] = []
@@ -599,6 +856,22 @@ describe("hosted macOS OSC 8 Cmd-click reader (Piece 13)", () => {
           readGeometry: async () => measuredGeometry,
           dispose: async () => {},
         },
+        prepareCapture: async ({ source }) => {
+          source.captureGeometry = {
+            geometry: {
+              cellWidth: cell.width,
+              cellHeight: cell.height,
+              textWidth: cols * cell.width,
+              textHeight: rows * cell.height,
+            },
+            source: "measured by complete raster calibration",
+          }
+        },
+        capture: async (request) => {
+          captureIndex++
+          const frame = fakeCaptureFrame(writes, request, origin, cell, { cols, rows }, captureIndex)
+          return { frame, trace: {} }
+        },
         appDeclarations: appSemanticDeclarations(
           { kind: "term", id: "cmux", version: "0.65.2", os: "macos" },
           undefined,
@@ -608,13 +881,17 @@ describe("hosted macOS OSC 8 Cmd-click reader (Piece 13)", () => {
         input: {
           mechanism: "CGEvent",
           injectKey: async () => {},
-          injectClick: async () => {
+          injectClick: async (_button, position) => {
+            lastMousePoint = position
             if (mouseOn) {
-              queueMicrotask(() => origStdinEmit("data", Buffer.from(`\x1b[<0;${clickCol};5M\x1b[<0;${clickCol};5m`)))
+              const p = lastMousePoint ?? { x: origin.x + 20, y: origin.y + 20 }
+              const c = Math.floor((p.x - origin.x) / cell.width) + 1
+              const r = Math.floor((p.y - origin.y) / cell.height) + 1
+              queueMicrotask(() => origStdinEmit("data", Buffer.from(`\x1b[<0;${c};${r}M\x1b[<0;${c};${r}m`)))
             }
           },
         },
-        // Use all production timing defaults: 60 s warm-up, 10 s self-test, 2 s min wait, 600 ms settle, 180 s wall.
+        // Use all production timing defaults: 60 s warm-up, 10 s self-test, 2 s min wait, 600 ms settle, 270 s wall.
         macLinkClick: {
           appId: "cmux",
           createServer: () => fakeServer,
@@ -625,9 +902,11 @@ describe("hosted macOS OSC 8 Cmd-click reader (Piece 13)", () => {
             events.push(`open:${new URL(url).pathname}`)
             scheduleSafariFetch(url)
           },
-          cmdClick: async () => {
+          cmdClick: async (_clickCount, point, beforePress) => {
+            const shouldPress = await beforePress()
+            if (!shouldPress) return
             events.push("cmdClick")
-            const rendered = parseRenderedRow(writes, clickCol)
+            const rendered = hitTestDrawnPoint(writes, point, origin, cell)
             if (rendered.osc8Url) scheduleSafariFetch(rendered.osc8Url)
           },
           inspectDialogs: async () => ({ frontmostPid: 4242, otherWindows: [], sheets: 0, question: null }),
@@ -681,9 +960,14 @@ describe("hosted macOS OSC 8 Cmd-click reader (Piece 13)", () => {
     }
   })
 
-  test("runProbeBatch wires macLinkClick through real offline replay with zero DeclaredUntestableCollision", async () => {
+  test("runProbeBatch wires macLinkClick through real offline replay with Warp drawn-vs-reported numbers and zero frames on observation", async () => {
     const writes: string[] = []
-    const clickCol = 25
+    const cols = 96
+    const rows = 32
+    const origin = { x: 17, y: 46 }
+    const cell = { width: 8, height: 16 }
+    let captureIndex = 0
+    let lastMousePoint: MacLinkPoint | undefined
     const origWrite = process.stdout.write.bind(process.stdout)
     const origStdinEmit = process.stdin.emit.bind(process.stdin)
     let mouseOn = false
@@ -693,7 +977,7 @@ describe("hosted macOS OSC 8 Cmd-click reader (Piece 13)", () => {
       if (text.includes("\x1b[?1000h")) mouseOn = true
       if (text.includes("\x1b[?1000l")) mouseOn = false
       if (text.includes("\x1b[6n")) {
-        queueMicrotask(() => origStdinEmit("data", Buffer.from(`\x1b[5;${clickCol}R`)))
+        queueMicrotask(() => origStdinEmit("data", Buffer.from(`\x1b[16;48R`)))
       }
       return (origWrite as (...args: unknown[]) => boolean)(chunk, ...rest)
     }) as typeof process.stdout.write
@@ -703,16 +987,16 @@ describe("hosted macOS OSC 8 Cmd-click reader (Piece 13)", () => {
       status: "measured" as const,
       at: "2026-12-31T05:40:00.000Z",
       source: "stty size on a /dev/fd reopen of the verified output device" as const,
-      rows: 24,
-      cols: 80,
-      stdout: "24 80\n",
+      rows,
+      cols,
+      stdout: `${rows} ${cols}\n`,
       stderr: "",
     }
     try {
       const batch = await runProbeBatch({
         ids: ["extensions.osc8"],
         captureRunId: "0123456789abcdef0123456789abcdef",
-        subject: { kind: "term", id: "cmux", version: "0.65.2", os: "macos" },
+        subject: { kind: "term", id: "warp", version: "v0.2026.12.09.08.19.stable_01", os: "macos" },
         ownedTerminal: {
           geometrySource: measuredGeometry.source,
           geometryAtGrant: measuredGeometry,
@@ -720,8 +1004,24 @@ describe("hosted macOS OSC 8 Cmd-click reader (Piece 13)", () => {
           readGeometry: async () => measuredGeometry,
           dispose: async () => {},
         },
+        prepareCapture: async ({ source }) => {
+          source.captureGeometry = {
+            geometry: {
+              cellWidth: cell.width,
+              cellHeight: cell.height,
+              textWidth: cols * cell.width,
+              textHeight: rows * cell.height,
+            },
+            source: "measured by complete raster calibration",
+          }
+        },
+        capture: async (request) => {
+          captureIndex++
+          const frame = fakeCaptureFrame(writes, request, origin, cell, { cols, rows }, captureIndex)
+          return { frame, trace: {} }
+        },
         appDeclarations: appSemanticDeclarations(
-          { kind: "term", id: "cmux", version: "0.65.2", os: "macos" },
+          { kind: "term", id: "warp", version: "v0.2026.12.09.08.19.stable_01", os: "macos" },
           undefined,
           undefined,
           { hasOsc8ClickReader: true },
@@ -729,14 +1029,19 @@ describe("hosted macOS OSC 8 Cmd-click reader (Piece 13)", () => {
         input: {
           mechanism: "CGEvent",
           injectKey: async () => {},
-          injectClick: async () => {
+          injectClick: async (_button, position) => {
+            lastMousePoint = position
             if (mouseOn) {
-              queueMicrotask(() => origStdinEmit("data", Buffer.from(`\x1b[<0;${clickCol};5M\x1b[<0;${clickCol};5m`)))
+              // Simulate Warp reporting row 17 for a click inside drawn row 16.
+              const p = lastMousePoint ?? { x: origin.x + 20, y: origin.y + 20 }
+              const c = Math.floor((p.x - origin.x) / cell.width) + 1
+              const r = Math.floor((p.y - origin.y) / cell.height) + 2
+              queueMicrotask(() => origStdinEmit("data", Buffer.from(`\x1b[<0;${c};${r}M\x1b[<0;${c};${r}m`)))
             }
           },
         },
         macLinkClick: {
-          appId: "cmux",
+          appId: "warp",
           settleAfterWriteMs: 0,
           pollMs: 10,
           selfTestTimeoutMs: 250,
@@ -745,8 +1050,10 @@ describe("hosted macOS OSC 8 Cmd-click reader (Piece 13)", () => {
           openUrl: async (url) => {
             await fetch(url)
           },
-          cmdClick: async () => {
-            const rendered = parseRenderedRow(writes, clickCol)
+          cmdClick: async (_clickCount, point, beforePress) => {
+            const shouldPress = await beforePress()
+            if (!shouldPress) return
+            const rendered = hitTestDrawnPoint(writes, point, origin, cell)
             if (rendered.osc8Url) await fetch(rendered.osc8Url)
           },
           inspectDialogs: async () => ({ frontmostPid: 4242, otherWindows: [], sheets: 0, question: null }),
@@ -755,6 +1062,9 @@ describe("hosted macOS OSC 8 Cmd-click reader (Piece 13)", () => {
       const row = batch.results.find((entry) => entry.featureId === "extensions.osc8")
       expect(row?.status, row?.reason).toBe("supported")
       expect(batch.ungradedDiagnostics["extensions.osc8"]).toBeUndefined()
+      const obs = batch.observations.find((entry) => entry.featureId === "extensions.osc8")
+      expect(obs?.frames).toBeUndefined()
+      expect(batch.screenshotRefs.length).toBe(10)
     } finally {
       verifiedSpy.mockRestore()
       process.stdout.write = origWrite

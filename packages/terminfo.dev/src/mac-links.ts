@@ -136,10 +136,22 @@ export interface MacLinkDialogCheck {
   readonly question: string | null
 }
 
+export interface MacLinkPoint {
+  readonly x: number
+  readonly y: number
+}
+
+export interface MacLinkCellRange {
+  readonly top: number
+  readonly bottom: number
+  readonly left: number
+  readonly right: number
+}
+
 export interface MacLinkClickDriver {
   readonly appId: MacLinkAppId
   readonly refront: () => Promise<void>
-  readonly cmdClick: (clickCount: 1 | 2) => Promise<void>
+  readonly cmdClick: (clickCount: 1 | 2, point: MacLinkPoint, beforePress: () => Promise<boolean>) => Promise<void>
   readonly inspectDialogs: () => Promise<MacLinkDialogCheck>
   readonly openUrl: (url: string) => Promise<void>
   readonly captureDialog?: (label: string) => Promise<string | undefined>
@@ -183,10 +195,19 @@ export async function readMacLinks(
     detail,
   })
 
-  const { input, readInjected } = source
-  if (featureId !== FEATURE || !runId || !input || !readInjected) {
-    return unavailable("Missing the link row, run id, or macOS mouse input")
+  const { input, readInjected, capture } = source
+  const geometry = source.captureGeometry?.geometry
+  if (featureId !== FEATURE || !runId || !input || !readInjected || !capture || !geometry) {
+    return unavailable("Missing the link row, run id, calibrated pixels, or macOS mouse input")
   }
+  const cols = Math.floor(geometry.textWidth / geometry.cellWidth)
+  const rows = Math.floor(geometry.textHeight / geometry.cellHeight)
+  if (!Number.isFinite(cols) || !Number.isFinite(rows) || cols < 20 || rows < 3) {
+    return unavailable(`Calibrated grid ${cols}x${rows} is too small for macOS link click`)
+  }
+  // Choose the target cell up front; every step writes at (targetCol, targetRow) and clicks its drawn middle.
+  const targetRow = Math.min(rows - 1, Math.max(2, Math.floor(rows / 2)))
+  const targetCol = Math.min(cols - 10, Math.max(10, Math.floor(cols / 2)))
 
   const now = driver.now ?? (() => Date.now())
   const pollMs = driver.pollMs ?? DEFAULT_POLL_MS
@@ -333,11 +354,14 @@ export async function readMacLinks(
       readonly name: string
       readonly expectedUrl?: string
       readonly issueUrl?: string
-      readonly render: (col: number, row: number) => { readonly bytes: string; readonly text: string }
+      readonly render: (
+        col: number,
+        row: number,
+      ) => { readonly bytes: string; readonly text: string; readonly wordCells: MacLinkCellRange }
     }): Promise<
       { readonly ok: true; readonly opened: string } | { readonly ok: false; readonly reading: AppSemanticReading }
     > => {
-      // Re-front our terminal window after Safari (or prior step) and prove it is on top before any click.
+      // Re-front our terminal window after Safari (or prior step) and prove it is on top before capturing or clicking.
       try {
         await driver.refront()
       } catch (error) {
@@ -349,12 +373,46 @@ export async function readMacLinks(
         }
       }
 
-      // Calibrate the exact (col, row) under the pointer with a plain SGR mouse click (re-checks topmost).
+      const col = targetCol
+      const row = targetRow
+      const { bytes, text, wordCells } = step.render(col, row)
+
+      // Clear the target row first so the before-write picture shows blank cells at wordCells.
+      write(`\x1b[${row};1H\x1b[2K`)
+      if (!(await source.queryCursorPosition())) {
+        return {
+          ok: false,
+          reading: unavailable(`Step ${step.name}: terminal did not answer cursor query before clear picture`),
+        }
+      }
+
+      const beforeFrame = await capture({
+        role: "control",
+        label: `extensions.osc8: ${step.name} before`,
+        pixelGeometry: geometry,
+        cells: wordCells,
+      })
+      const origin = beforeFrame.cellCrop?.origin
+      if (!origin) {
+        return {
+          ok: false,
+          reading: unavailable(`Step ${step.name}: window capture lacks a measured text origin`),
+        }
+      }
+      // Click the exact MIDDLE of the chosen cell as it is DRAWN (calibrated origin and cell size).
+      const point: MacLinkPoint = {
+        x: origin.x + Math.floor((col - 0.5) * geometry.cellWidth),
+        y: origin.y + Math.floor((row - 0.5) * geometry.cellHeight),
+      }
+
+      // Record the terminal's reported SGR mouse cell at `point` beside the drawn cell; it no longer decides placement.
       write("\x1b[?1000h\x1b[?1006h")
-      let raw = ""
+      let rawMouse = ""
       try {
-        const reply = await readInjected(/^\x1b\[<0;\d+;\d+M\x1b\[<0;\d+;\d+m$/, 1000, () => input.injectClick(1))
-        raw = reply.raw
+        const reply = await readInjected(/^\x1b\[<0;\d+;\d+M\x1b\[<0;\d+;\d+m$/, 1000, () =>
+          input.injectClick(1, point),
+        )
+        rawMouse = reply.raw
       } catch (error) {
         return {
           ok: false,
@@ -365,15 +423,9 @@ export async function readMacLinks(
       } finally {
         write("\x1b[?1006l\x1b[?1000l")
       }
-      const cell = /^\x1b\[<0;(\d+);(\d+)M\x1b\[<0;\1;\2m$/.exec(raw)
-      if (!cell) {
-        return {
-          ok: false,
-          reading: unavailable(`Step ${step.name}: click on the pane did not come back as one exact mouse report`),
-        }
-      }
-      const [col, row] = [Number(cell[1]), Number(cell[2])]
-      const { bytes, text } = step.render(col, row)
+      const reportedMatch = /^\x1b\[<0;(\d+);(\d+)M\x1b\[<0;\1;\2m$/.exec(rawMouse)
+      const reportedCell = reportedMatch ? { col: Number(reportedMatch[1]), row: Number(reportedMatch[2]) } : undefined
+
       write(bytes)
       if (!(await source.queryCursorPosition())) {
         return { ok: false, reading: unavailable(`Step ${step.name}: terminal did not answer cursor query`) }
@@ -395,14 +447,57 @@ export async function readMacLinks(
       const dialogsBefore = await driver.inspectDialogs().catch(() => undefined)
       const startCount = syncOtherRequests().length
       seenHits = startCount
+      let hoverFrame: Awaited<ReturnType<typeof capture>> | undefined
+      let wordChanged = false
       try {
-        await driver.cmdClick(gesture.clickCount)
+        await driver.cmdClick(gesture.clickCount, point, async () => {
+          hoverFrame = await capture({
+            role: "control",
+            label: `extensions.osc8: ${step.name} hover`,
+            pixelGeometry: geometry,
+            cells: wordCells,
+          })
+          wordChanged =
+            beforeFrame.regionDigest !== undefined &&
+            hoverFrame.regionDigest !== undefined &&
+            hoverFrame.regionDigest !== beforeFrame.regionDigest
+          return wordChanged
+        })
       } catch (error) {
         return {
           ok: false,
           reading: unavailable(
             `Step ${step.name}: ${gesture.label} was refused (window not on top or lost focus): ${error instanceof Error ? error.message : String(error)}`,
           ),
+        }
+      }
+
+      if (!hoverFrame) {
+        return {
+          ok: false,
+          reading: unavailable(`Step ${step.name}: hover picture before press was not taken`),
+        }
+      }
+
+      const stepBase = {
+        step: step.name,
+        col,
+        row,
+        point,
+        ...(reportedCell ? { reportedCell } : {}),
+        wordCells,
+        beforeRef: beforeFrame.ref,
+        hoverRef: hoverFrame.ref,
+        wordChanged,
+        text,
+        gesture: gesture.label,
+      }
+
+      if (!wordChanged) {
+        steps.push({ ...stepBase, opened: "" })
+        return {
+          ok: false,
+          reading: unavailable("The text wasn't under the pointer"),
         }
       }
 
@@ -441,7 +536,7 @@ export async function readMacLinks(
       }
 
       const opened = stepHits.map((hit) => hit.url).join("\n")
-      steps.push({ step: step.name, col, row, text, gesture: gesture.label, opened })
+      steps.push({ ...stepBase, opened })
 
       // If nothing opened, check read-only whether this click created a NEW window or added a sheet ("asks first").
       if (opened === "") {
@@ -485,12 +580,18 @@ export async function readMacLinks(
     const writeAt = (row: number, startCol: number, content: string) =>
       `\x1b[${row};1H\x1b[2K\x1b[${row};${Math.max(1, startCol)}H${content}`
 
+    const wordStart = (col: number) => Math.max(1, Math.min(cols - WORD.length + 1, col - Math.floor(WORD.length / 2)))
+
     const bare = await runStep({
       name: "bare",
-      render: (col, row) => ({
-        bytes: writeAt(row, col - WORD.length + 3, WORD),
-        text: WORD,
-      }),
+      render: (col, row) => {
+        const startCol = wordStart(col)
+        return {
+          bytes: writeAt(row, startCol, WORD),
+          text: WORD,
+          wordCells: { top: row, bottom: row, left: startCol, right: startCol + WORD.length - 1 },
+        }
+      },
     })
     if (!bare.ok) return bare.reading
 
@@ -498,10 +599,14 @@ export async function readMacLinks(
     const unknown = await runStep({
       name: "unknown",
       issueUrl: unknownUrl,
-      render: (col, row) => ({
-        bytes: writeAt(row, col - WORD.length + 3, `\x1b]99991;;${unknownUrl}\x07${WORD}\x1b]99991;;\x07`),
-        text: WORD,
-      }),
+      render: (col, row) => {
+        const startCol = wordStart(col)
+        return {
+          bytes: writeAt(row, startCol, `\x1b]99991;;${unknownUrl}\x07${WORD}\x1b]99991;;\x07`),
+          text: WORD,
+          wordCells: { top: row, bottom: row, left: startCol, right: startCol + WORD.length - 1 },
+        }
+      },
     })
     if (!unknown.ok) return unknown.reading
 
@@ -510,10 +615,14 @@ export async function readMacLinks(
       name: "target",
       expectedUrl: targetUrl,
       issueUrl: targetUrl,
-      render: (col, row) => ({
-        bytes: writeAt(row, col - WORD.length + 3, `\x1b]8;;${targetUrl}\x07${WORD}\x1b]8;;\x07`),
-        text: WORD,
-      }),
+      render: (col, row) => {
+        const startCol = wordStart(col)
+        return {
+          bytes: writeAt(row, startCol, `\x1b]8;;${targetUrl}\x07${WORD}\x1b]8;;\x07`),
+          text: WORD,
+          wordCells: { top: row, bottom: row, left: startCol, right: startCol + WORD.length - 1 },
+        }
+      },
     })
     if (!target.ok) return target.reading
 
@@ -523,17 +632,23 @@ export async function readMacLinks(
       name: "beside",
       issueUrl: besideUrl,
       render: (col, row) => {
-        if (col >= WORD.length + 4) {
-          const prefixWidth = WORD.length + 3 // "link-word   " before "plain-word"
-          const startCol = Math.max(1, col - prefixWidth - 2)
+        const prefixWidth = WORD.length + 3 // "link-word   " before "plain-word"
+        if (col >= prefixWidth + 1 && cols >= prefixWidth + BESIDE_WORD.length) {
+          const plainStart = Math.max(
+            prefixWidth + 1,
+            Math.min(cols - BESIDE_WORD.length + 1, col - Math.floor(BESIDE_WORD.length / 2)),
+          )
+          const startCol = plainStart - prefixWidth
           return {
             bytes: writeAt(row, startCol, `\x1b]8;;${besideUrl}\x07${WORD}\x1b]8;;\x07   ${BESIDE_WORD}`),
             text: `${WORD}   ${BESIDE_WORD}`,
+            wordCells: { top: row, bottom: row, left: plainStart, right: plainStart + BESIDE_WORD.length - 1 },
           }
         }
         return {
           bytes: writeAt(row, 1, `${BESIDE_WORD}   \x1b]8;;${besideUrl}\x07${WORD}\x1b]8;;\x07`),
           text: `${BESIDE_WORD}   ${WORD}`,
+          wordCells: { top: row, bottom: row, left: 1, right: Math.min(cols, BESIDE_WORD.length) },
         }
       },
     })
@@ -544,10 +659,17 @@ export async function readMacLinks(
       name: "visible",
       expectedUrl: visibleUrl,
       issueUrl: visibleUrl,
-      render: (col, row) => ({
-        bytes: writeAt(row, col - Math.min(col - 1, Math.floor(visibleUrl.length / 2)), visibleUrl),
-        text: visibleUrl,
-      }),
+      render: (col, row) => {
+        const startCol = Math.max(
+          1,
+          Math.min(Math.max(1, cols - visibleUrl.length + 1), col - Math.floor(visibleUrl.length / 2)),
+        )
+        return {
+          bytes: writeAt(row, startCol, visibleUrl),
+          text: visibleUrl,
+          wordCells: { top: row, bottom: row, left: startCol, right: Math.min(cols, startCol + visibleUrl.length - 1) },
+        }
+      },
     })
     if (!visible.ok) return visible.reading
 
