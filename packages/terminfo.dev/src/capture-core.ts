@@ -288,10 +288,18 @@ export async function encodeFramePng(frame: CapturedFrame, deadline: number): Pr
 }
 
 /** One captured frame's raw pixels, exactly the bytes the collector digests. */
+export interface RetainedFrameMeta {
+  readonly ref: string
+  readonly sourceRef?: string
+  readonly capturedAt: number
+}
+
 export interface CapturedFrame {
   width: number
   height: number
   rgba: Uint8Array
+  /** Content-addressed retention metadata when this frame has already been stored on disk (#34529 Piece 39). */
+  retained?: RetainedFrameMeta
 }
 
 /**
@@ -922,7 +930,10 @@ export async function finishCapture(input: {
   }
   const located = locate === undefined ? undefined : locateColour(decoded, locate.rgb)
   if (cells !== undefined && pixelGeometry !== undefined) {
-    const placement = typeof origin === "function" ? await origin({ frame: decoded, pixelGeometry }) : origin
+    const placement =
+      typeof origin === "function"
+        ? await origin({ frame: { ...decoded, retained: { ref, sourceRef, capturedAt } }, pixelGeometry })
+        : origin
     if (!placement || typeof placement.basis !== "string" || placement.basis.trim().length === 0 || !placement.origin) {
       throw new Error(`Capture ${featureId} lacks a named text-area origin`)
     }
@@ -1129,7 +1140,7 @@ export function locateChangedColour(
   after: CapturedFrame,
   rgb: readonly [number, number, number],
   sentinelMembers?: ReadonlySet<number>,
-): { regions: CaptureLocated[]; ignoredPixels: number } {
+): { regions: CaptureLocated[]; ignoredPixels: number; ignoredBounds?: CaptureRectangle } {
   if (before.width !== after.width || before.height !== after.height) {
     throw new Error(
       `Frame difference needs two frames of one window; got ${before.width}x${before.height} and ${after.width}x${after.height}`,
@@ -1141,6 +1152,10 @@ export function locateChangedColour(
   const { width, height } = after
   const carries = new Uint8Array(width * height)
   let ignoredPixels = 0
+  let ignoredMinX = Number.POSITIVE_INFINITY
+  let ignoredMinY = Number.POSITIVE_INFINITY
+  let ignoredMaxX = -1
+  let ignoredMaxY = -1
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
       const offset = (y * width + x) * 4
@@ -1158,6 +1173,10 @@ export function locateChangedColour(
           : r === rgb[0] && g === rgb[1] && b === rgb[2]
       if (!matches) {
         ignoredPixels++
+        if (x < ignoredMinX) ignoredMinX = x
+        if (y < ignoredMinY) ignoredMinY = y
+        if (x > ignoredMaxX) ignoredMaxX = x
+        if (y > ignoredMaxY) ignoredMaxY = y
         continue
       }
       carries[y * width + x] = 1
@@ -1207,7 +1226,20 @@ export function locateChangedColour(
       regions.push({ box: { x: left, y: top, width: right - left + 1, height: bottom - top + 1 }, pixels })
     }
   }
-  return { regions, ignoredPixels }
+  return {
+    regions,
+    ignoredPixels,
+    ...(ignoredPixels > 0
+      ? {
+          ignoredBounds: {
+            x: ignoredMinX,
+            y: ignoredMinY,
+            width: ignoredMaxX - ignoredMinX + 1,
+            height: ignoredMaxY - ignoredMinY + 1,
+          },
+        }
+      : {}),
+  }
 }
 
 // ---------------------------------------------------------------------------------------------------

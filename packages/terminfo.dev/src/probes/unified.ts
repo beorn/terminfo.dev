@@ -41,6 +41,7 @@ import {
   type PasteRoute,
   type Observation,
   type ObservationFrame,
+  type DiagnosticObservationFrame,
   type ProbeAssertion,
   type ProbeDefinition,
   type ProbeCallbackResult,
@@ -1332,6 +1333,7 @@ async function runProbeBatchInRun(
     const clipboardEvents: ClipboardTraceEvent[] = []
     const titleReads: Array<{ title: string } | { error: string }> = []
     const captures: Array<{ frame: ObservationFrame; trace: Record<string, unknown> }> = []
+    const diagnosticFrames: DiagnosticObservationFrame[] = []
     let captureAttempted = false
     // 34606: an owned App reader may write only through its private writer (WezTerm OSC 7), leaving no write
     // event; its reading is still this row's recorded evidence, so the assertion must cite the row's trace.
@@ -3050,6 +3052,15 @@ async function runProbeBatchInRun(
             ...(queries.length || captureAttempted || clipboardEvents.length ? { rawReplyRef: probe.id } : {}),
           })
         } else {
+          if (error instanceof SentinelFrameMoved && error.diagnosticFrames) {
+            for (const diag of error.diagnosticFrames) {
+              if (diag.role !== "diagnostic" || !/^sha256:[a-f0-9]{64}$/.test(diag.ref)) {
+                throw new Error(`Refusal diagnostic frame for ${probe.id} is invalid`)
+              }
+              diagnosticFrames.push(diag)
+              if (!batch.screenshotRefs.includes(diag.ref)) batch.screenshotRefs.push(diag.ref)
+            }
+          }
           batch.ungradedDiagnostics[probe.id] = {
             kind: "collector-error",
             name,
@@ -3062,6 +3073,10 @@ async function runProbeBatchInRun(
                     changedOutside: error.changedOutside,
                     ...(error.changedOutsideGrid !== undefined ? { changedOutsideGrid: error.changedOutsideGrid } : {}),
                     ...(error.rowShift !== undefined ? { rowShift: error.rowShift } : {}),
+                    ...(error.changedBox !== undefined ? { changedBox: error.changedBox } : {}),
+                    ...(error.diagnosticFrames !== undefined && error.diagnosticFrames.length > 0
+                      ? { diagnosticFrames: error.diagnosticFrames }
+                      : {}),
                   },
                 }
               : {}),
@@ -3117,6 +3132,7 @@ async function runProbeBatchInRun(
         ...(clipboardEvents.length ? { clipboard: clipboardEvents } : {}),
         ...(titleReads.length ? { titleReads } : {}),
         ...(captureAttempted ? { captures } : {}),
+        ...(diagnosticFrames.length > 0 ? { diagnosticFrames } : {}),
         ...(activeWallBudget.source !== "declared" ? { wallBudget: activeWallBudget } : {}),
         ...(widthChangeRecord ? { widthChange: widthChangeRecord } : {}),
         ...(callbackEvidence !== undefined ? { evidence: callbackEvidence } : {}),

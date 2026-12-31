@@ -1269,8 +1269,17 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
         frameRecord?.(result.result)
         return result
       }
-      const captureRawFrame = async (featureId: string, label: string, deadline: number, noOtherWindow?: true) =>
-        (await captureRawRecorded(featureId, label, deadline, "control", noOtherWindow)).decoded
+      const captureRawFrame = async (featureId: string, label: string, deadline: number, noOtherWindow?: true) => {
+        const raw = await captureRawRecorded(featureId, label, deadline, "control", noOtherWindow)
+        return {
+          ...raw.decoded,
+          retained: {
+            ref: raw.result.frame.ref,
+            ...(raw.result.frame.sourceRef !== undefined && { sourceRef: raw.result.frame.sourceRef }),
+            capturedAt: raw.result.frame.capturedAt,
+          },
+        }
+      }
       captureChromeFrame = async (featureId, phase) => {
         if (calibrationError) throw calibrationError
         if (!textOrigin) {

@@ -1314,6 +1314,14 @@ export interface ProbeAssertion {
   decidingCalls?: DecidingCalls
 }
 
+export interface DiagnosticObservationFrame {
+  readonly role: "diagnostic"
+  readonly ref: string
+  readonly capturedAt: number
+  readonly label: string
+  readonly sourceRef?: string
+}
+
 export type UngradedDiagnostic =
   /**
    * HISTORICAL ONLY. Raised by the collector before the one-probe-result-path refactor (27832) and
@@ -1335,6 +1343,8 @@ export type UngradedDiagnostic =
         changedOutside: number
         changedOutsideGrid?: number
         rowShift?: { rows: number; px: number }
+        changedBox?: CaptureRectangle
+        diagnosticFrames?: readonly DiagnosticObservationFrame[]
       }
     }
 

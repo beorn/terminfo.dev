@@ -112,6 +112,7 @@ export type {
   Observation,
   ConsoleBufferOwner,
   ObservationFrame,
+  DiagnosticObservationFrame,
   TextCellsObservationFrame,
   TextQualification,
   TextQualificationOwnership,
