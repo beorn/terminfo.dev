@@ -1379,3 +1379,408 @@ describe("Piece 77: pulled-picture limits (tBeforeMs/tAfterMs) for mode 2026 wit
     expect(overlapBlank.reason).toContain("only 2 picture(s) during the held window in round 1")
   })
 })
+
+describe("Piece 79: Windows pulled-picture No rules (1-7) & 6-try self-check flash without changing Mac streams", () => {
+  type PulledInput = Parameters<typeof gradeMacSyncOutputStream>[0]
+
+  // Stored frame times copied verbatim from run 53055755607
+  // (win32-conhost-53055755607-1/artifacts/7c1f8c8fac9bb22a035fbe4737b73fc6.draft.json):
+  // [marker(0|1), tBeforeMs, tAfterMs]
+  const RUN_53055755607_FRAMES: ReadonlyArray<readonly [0 | 1, number, number]> = [
+    [0, 0.15, 12.65], [0, 17.22, 57.9], [0, 61.83, 104.74], [0, 108.13, 121.93],
+    [1, 127.25, 152.34], [1, 157.29, 183.85], [0, 193.48, 216.77], [0, 219.73, 262.59],
+    [0, 265.79, 278.92], [0, 281.52, 309.43], [0, 312.76, 326.21], [0, 328.79, 356.76],
+    [1, 360.84, 373.61], [1, 376.24, 404.22], [1, 406.93, 435.88], [1, 438.94, 453.04],
+    [1, 456.23, 483.42], [1, 486.09, 530.69], [1, 533.35, 547.29], [1, 550.55, 593.17],
+    [1, 595.83, 609.85], [1, 612.51, 656.1], [1, 659.37, 702.81], [1, 705.98, 719.76],
+    [1, 723.45, 750.25], [1, 754.29, 783.21], [1, 786.72, 828.51], [1, 831.1, 876.13],
+    [1, 879.73, 892.64], [1, 896.16, 938.87], [1, 941.54, 957.23], [1, 959.89, 1003.46],
+    [1, 1006.24, 1034.11], [1, 1036.73, 1065.02], [1, 1067.68, 1081.81], [1, 1084.44, 1115.05],
+    [1, 1118.37, 1144.38], [1, 1147.04, 1178.78], [1, 1181.53, 1210.13], [1, 1212.83, 1254.17],
+    [1, 1257.54, 1303.14], [1, 1305.83, 1364.03], [0, 1368.64, 1411.6], [0, 1414.58, 1475.09],
+    [0, 1478.7, 1507.05], [0, 1510.14, 1539.08], [1, 1543.76, 1600.13], [1, 1603.71, 1677],
+    [1, 1679.78, 1726.05], [1, 1729.51, 1756.52], [1, 1759.19, 1788.09], [1, 1791.37, 1819.41],
+    [0, 1823.66, 1879.81], [0, 1882.97, 1926.81], [0, 1930, 1958.36], [0, 1961.5, 1989.7],
+    [1, 1993.17, 2022.89], [1, 2025.79, 2051.7], [1, 2054.4, 2083.98], [1, 2087.19, 2129.97],
+    [1, 2133.53, 2178.65], [1, 2181.85, 2223.82], [1, 2227.03, 2271.64], [1, 2274.98, 2334.79],
+    [1, 2337.49, 2397.7], [1, 2400.78, 2444.98], [1, 2448.2, 2477.56], [0, 2481.96, 2523.76],
+    [0, 2527.03, 2540.68], [0, 2543.39, 2571.2], [0, 2573.91, 2588.07], [0, 2591.36, 2634.31],
+    [1, 2638.63, 2651.65], [1, 2654.8, 2699.44], [1, 2702.61, 2759.71], [1, 2762.75, 2777.08],
+    [1, 2780.43, 2806.79], [1, 2810.01, 2838.83], [1, 2842.47, 2855.61], [1, 2858.61, 2916.38],
+    [1, 2919.92, 2933.46], [1, 2936.56, 2979.42], [1, 2982.31, 3011.25], [1, 3013.9, 3028.06],
+    [1, 3031.28, 3073.64], [1, 3076.25, 3105.26], [0, 3109.21, 3123.89], [0, 3126.79, 3183.9],
+    [0, 3186.95, 3200.86], [0, 3204.03, 3232.99], [0, 3235.63, 3278.32], [1, 3281.68, 3309.71],
+    [1, 3313.01, 3358.17], [1, 3361.32, 3375.09], [1, 3378.17, 3419.16], [1, 3422.52, 3451.28],
+    [1, 3454.47, 3468.35], [1, 3471.53, 3498.4], [1, 3501.58, 3515.12], [1, 3518.27, 3547.06],
+    [0, 3550.93, 3577.62], [0, 3580.39, 3608.52], [0, 3611.75, 3639.82], [0, 3642.99, 3656.54],
+    [0, 3659.39, 3703.84], [1, 3707.92, 3722.37], [1, 3725.17, 3764.61], [1, 3767.59, 3781.54],
+    [1, 3785.24, 3812.19], [1, 3814.87, 3874.56], [1, 3878.01, 3891.54], [1, 3894.64, 3937],
+    [1, 3939.73, 3984.66], [0, 3989.17, 4001.23], [0, 4003.99, 4031.62], [0, 4034.72, 4048.8],
+    [0, 4051.91, 4079.13], [0, 4081.77, 4095.95], [0, 4099.33, 4126.47], [0, 4129.08, 4159.48],
+    [1, 4163.19, 4207.35], [1, 4210.8, 4237.14], [1, 4240.23, 4283.22], [1, 4286.39, 4330.81],
+    [1, 4333.57, 4347.88], [1, 4351.01, 4380.31], [1, 4383.86, 4412.24], [1, 4415.29, 4443.36],
+    [1, 4446.26, 4474.86], [1, 4477.99, 4521.96], [1, 4525.23, 4553.93], [1, 4556.77, 4585.63],
+    [1, 4588.87, 4631.94], [0, 4635.89, 4679.16], [0, 4682.29, 4726.1], [0, 4729.29, 4758.94],
+    [0, 4761.58, 4789.7], [1, 4795.27, 4836.68], [1, 4839.4, 4868.57], [0, 4872.37, 4900.12],
+    [0, 4903.45, 4947.31], [0, 4950.5, 4964.31], [0, 4967.44, 5010.65], [0, 5013.63, 5027.73],
+  ]
+
+  function buildRun53055755607Input(
+    opts: {
+      secondTryCaught?: boolean
+      sixAfterMisses?: boolean
+      extraFrames?: ReadonlyArray<readonly [0 | 1, number, number]>
+      overrideFrames?: (frames: MacSmoothScrollFrameSummary[]) => void
+      overrideInput?: Partial<PulledInput>
+    } = {},
+  ): PulledInput {
+    const baseEpoch = 1_798_760_052_684
+    const rawTuples: Array<readonly [0 | 1, number, number]> = [...RUN_53055755607_FRAMES]
+    const afterTries: Array<{
+      sentMs: number
+      flashEndMs: number
+      clearSentMs: number
+      clearPosAnswered: boolean
+      clearEndMs: number
+    }> = [{ sentMs: 4796, flashEndMs: 4872, clearSentMs: 4872, clearPosAnswered: true, clearEndMs: 5031 }]
+
+    if (opts.secondTryCaught) {
+      afterTries.push({ sentMs: 5035, flashEndMs: 5085, clearSentMs: 5085, clearPosAnswered: true, clearEndMs: 5240 })
+      rawTuples.push([1, 5040.5, 5065.2], [0, 5100.1, 5125.4], [0, 5140.2, 5165.8])
+    } else if (opts.sixAfterMisses) {
+      let cur = 5035
+      for (let t = 2; t <= 6; t += 1) {
+        afterTries.push({
+          sentMs: cur,
+          flashEndMs: cur + 55,
+          clearSentMs: cur + 55,
+          clearPosAnswered: true,
+          clearEndMs: cur + 210,
+        })
+        // Call starts 0.5 ms before sentMs so every try misses.
+        rawTuples.push([1, cur - 0.5, cur + 35], [0, cur + 70, cur + 95], [0, cur + 120, cur + 145])
+        cur += 215
+      }
+    }
+    if (opts.extraFrames) rawTuples.push(...opts.extraFrames)
+
+    const frames: MacSmoothScrollFrameSummary[] = rawTuples.map(([isMarker, tBeforeMs, tAfterMs], index) => ({
+      index,
+      status: "complete",
+      tMs: isMarker ? tAfterMs : tBeforeMs,
+      tBeforeMs,
+      tAfterMs,
+      displayMs: tBeforeMs,
+      receivedMs: tAfterMs,
+      sha256: isMarker ? MARKER_SHA : BLANK_SHA,
+      markerY: isMarker ? MARKER_Y : null,
+      markerPixels: isMarker ? 1536 : 0,
+    }))
+    opts.overrideFrames?.(frames)
+
+    return {
+      permission: true,
+      promptDetected: false,
+      streamStopped: false,
+      errorCode: null,
+      refusal: null,
+      startedAtEpochMs: baseEpoch,
+      appLabel: "Windows Console",
+      reader: "win32-printwindow-sync-output",
+      requireFlashChecks: true,
+      flashBefore: [{ sentMs: 127, flashEndMs: 193, clearSentMs: 193, clearPosAnswered: true, clearEndMs: 360 }],
+      flashAfter: afterTries,
+      ownershipChecks: [
+        { step: "before series", ok: true },
+        { step: "after series", ok: true },
+      ],
+      snapshot: 0,
+      snapshotEndAnswered: true,
+      blankStartMs: 0,
+      blankEndMs: 125,
+      probeSentMs: 360,
+      probePosAnswered: true,
+      probeEndMs: 1365,
+      probeClearSentMs: 1365,
+      probeClearPosAnswered: true,
+      probeClearEndMs: 1540,
+      frames,
+      rounds: [
+        {
+          round: 1,
+          heldFirst: false,
+          controlSentMs: 1541,
+          controlPosAnswered: true,
+          controlEndMs: 1820,
+          controlClearSentMs: 1820,
+          controlClearPosAnswered: true,
+          controlClearEndMs: 1990,
+          heldSentMs: 1991,
+          releaseSentMs: 2191,
+          releasePosAnswered: true,
+          releaseEndMs: 2478,
+          heldClearSentMs: 2478,
+          heldClearPosAnswered: true,
+          heldClearEndMs: 2635,
+        },
+        {
+          round: 2,
+          heldFirst: true,
+          heldSentMs: 2636,
+          releaseSentMs: 2836,
+          releasePosAnswered: true,
+          releaseEndMs: 3106,
+          heldClearSentMs: 3106,
+          heldClearPosAnswered: true,
+          heldClearEndMs: 3279,
+          controlSentMs: 3280,
+          controlPosAnswered: true,
+          controlEndMs: 3548,
+          controlClearSentMs: 3548,
+          controlClearPosAnswered: true,
+          controlClearEndMs: 3705,
+        },
+        {
+          round: 3,
+          heldFirst: false,
+          controlSentMs: 3706,
+          controlPosAnswered: true,
+          controlEndMs: 3985,
+          controlClearSentMs: 3985,
+          controlClearPosAnswered: true,
+          controlClearEndMs: 4160,
+          heldSentMs: 4161,
+          releaseSentMs: 4361,
+          releasePosAnswered: true,
+          releaseEndMs: 4632,
+          heldClearSentMs: 4632,
+          heldClearPosAnswered: true,
+          heldClearEndMs: 4795,
+        },
+      ],
+      blankPicture: { ref: shaRef(BLANK_PNG), pixelsSha256: BLANK_SHA, tMs: 108.13, capturedAt: baseEpoch + 122 },
+      controlPicture: { ref: shaRef(CONTROL_PNG), pixelsSha256: MARKER_SHA, tMs: 1819.41, capturedAt: baseEpoch + 1819 },
+      heldPicture: { ref: shaRef(HELD_BLANK_PNG), pixelsSha256: MARKER_SHA, tMs: 2178.65, capturedAt: baseEpoch + 2179 },
+      releasedPicture: { ref: shaRef(RELEASED_PNG), pixelsSha256: MARKER_SHA, tMs: 2477.56, capturedAt: baseEpoch + 2478 },
+      ...opts.overrideInput,
+    }
+  }
+
+  test("run 53055755607 stored frames: 1 try Open with 'not read' (never 'over 1,000'); 2nd try caught gives No with worst-case 46.35 ms", () => {
+    const oneTry = gradeMacSyncOutputStream(buildRun53055755607Input())
+    expect(oneTry.outcome).toBe("open")
+    expect(oneTry.reason).toContain("50 ms self-check flash (after)")
+    expect(oneTry.reason).toContain("-0.73..+40.68 ms")
+    // Rule 7: long hold was not read before early return -> "not read", never "over 1,000".
+    expect(oneTry.selfReleaseLabel).toBe("not read")
+    expect(oneTry.selfReleaseNote).toBe("not read")
+    expect(oneTry.observedEvidence.selfReleaseLabel).toBe("not read")
+    expect(oneTry.observedEvidence.selfReleaseNote).toBe("not read")
+
+    const twoTries = gradeMacSyncOutputStream(buildRun53055755607Input({ secondTryCaught: true }))
+    expect(twoTries.outcome).toBe("unsupported")
+    expect(twoTries.selfReleaseProbeMs).toBe(13.61)
+    expect(twoTries.reason).toContain("The paint appeared within 46.35 ms while synchronized output was on, in all three rounds.")
+    // Rule 2: pauses stay in the record as numbers even though > 40 ms no longer blocks pulled-picture No.
+    expect(twoTries.maxHeldGapMs).toBe(78.27)
+    expect(twoTries.observedEvidence.maxFrameGapMs).toBe(89.99)
+    expect(twoTries.observedEvidence.worstAppearedMs).toBe(46.35)
+    expect(twoTries.observedEvidence.flashAfterTries).toEqual([
+      expect.objectContaining({ tryNumber: 1, caught: false }),
+      expect.objectContaining({ tryNumber: 2, caught: true }),
+    ])
+  })
+
+  test("Rules 1-6 removed one at a time all turn run 53055755607 into Open", () => {
+    // Rule 1 (long hold drops back to blank before CSI ? 2026 l):
+    const probeBlankMidway = gradeMacSyncOutputStream(
+      buildRun53055755607Input({
+        secondTryCaught: true,
+        overrideFrames: (frames) => {
+          frames[20] = {
+            ...frames[20]!,
+            tMs: frames[20]!.tBeforeMs!,
+            sha256: BLANK_SHA,
+            markerY: null,
+            markerPixels: 0,
+          }
+        },
+      }),
+    )
+    expect(probeBlankMidway.outcome).toBe("open")
+    expect(probeBlankMidway.reason).toContain("did not keep showing the marker")
+
+    // Rule 1 (held round has marker ONLY in a call that started BEFORE heldSentMs):
+    const startedBeforePaint = gradeMacSyncOutputStream(
+      buildRun53055755607Input({
+        secondTryCaught: true,
+        overrideFrames: (frames) => {
+          // Turn frames[56..60] (round 1 held) into a single marker starting before 1991, rest blank.
+          frames[56] = { ...frames[56]!, tBeforeMs: 1989.5, tAfterMs: 2022.89, tMs: 2022.89 }
+          for (let i = 57; i <= 60; i += 1) {
+            frames[i] = { ...frames[i]!, tMs: frames[i]!.tBeforeMs!, sha256: BLANK_SHA, markerY: null, markerPixels: 0 }
+          }
+        },
+      }),
+    )
+    expect(startedBeforePaint.outcome).toBe("open")
+
+    // Rule 2 (first marker call ends at 101 ms in round 1):
+    const markerAt101Ms = gradeMacSyncOutputStream(
+      buildRun53055755607Input({
+        secondTryCaught: true,
+        overrideFrames: (frames) => {
+          // Make frames[56..58] blank; first marker in round 1 (heldSentMs=1991) ends at 2092 (+101 ms).
+          for (let i = 56; i <= 58; i += 1) {
+            frames[i] = { ...frames[i]!, tMs: frames[i]!.tBeforeMs!, sha256: BLANK_SHA, markerY: null, markerPixels: 0 }
+          }
+          frames[59] = { ...frames[59]!, tBeforeMs: 2080, tAfterMs: 2092, tMs: 2092 }
+        },
+      }),
+    )
+    expect(markerAt101Ms.outcome).toBe("open")
+    expect(markerAt101Ms.reason).toContain("101 ms")
+
+    // Rule 2 (long hold first marker call ends at 101 ms):
+    const probeAt101Ms = gradeMacSyncOutputStream(
+      buildRun53055755607Input({
+        secondTryCaught: true,
+        overrideFrames: (frames) => {
+          // Long hold probeSentMs=360: make frames[12..14] blank and frame[15] end at 461 (+101 ms).
+          for (let i = 12; i <= 14; i += 1) {
+            frames[i] = { ...frames[i]!, tMs: frames[i]!.tBeforeMs!, sha256: BLANK_SHA, markerY: null, markerPixels: 0 }
+          }
+          frames[15] = { ...frames[15]!, tBeforeMs: 445, tAfterMs: 461, tMs: 461 }
+        },
+      }),
+    )
+    expect(probeAt101Ms.outcome).toBe("open")
+    expect(probeAt101Ms.reason).toContain("101 ms")
+
+    // Rule 3 (marker ONLY in the picture overlapping CSI ? 2026 l in round 1):
+    const onlyOverlapRelease = gradeMacSyncOutputStream(
+      buildRun53055755607Input({
+        secondTryCaught: true,
+        overrideFrames: (frames) => {
+          // Frames[56..60] all blank; frame[61] (2181.85..2223.82) overlaps releaseSentMs=2191 with marker.
+          for (let i = 56; i <= 60; i += 1) {
+            frames[i] = { ...frames[i]!, tMs: frames[i]!.tBeforeMs!, sha256: BLANK_SHA, markerY: null, markerPixels: 0 }
+          }
+        },
+      }),
+    )
+    expect(onlyOverlapRelease.outcome).toBe("open")
+    expect(onlyOverlapRelease.reason).toContain("overlapping CSI ? 2026 l")
+
+    // Rule 4a (control round fails to show marker):
+    const badControl = gradeMacSyncOutputStream(
+      buildRun53055755607Input({
+        secondTryCaught: true,
+        overrideFrames: (frames) => {
+          for (let i = 46; i <= 51; i += 1) {
+            frames[i] = { ...frames[i]!, tMs: frames[i]!.tBeforeMs!, sha256: BLANK_SHA, markerY: null, markerPixels: 0 }
+          }
+        },
+      }),
+    )
+    expect(badControl.outcome).toBe("open")
+    expect(badControl.reason).toContain("control paint")
+
+    // Rule 4b (picture before held paint in round 2 is NOT blank):
+    const preHeldNotBlank = gradeMacSyncOutputStream(
+      buildRun53055755607Input({
+        secondTryCaught: true,
+        overrideFrames: (frames) => {
+          frames[71] = {
+            ...frames[71]!,
+            tMs: frames[71]!.tAfterMs!,
+            sha256: MARKER_SHA,
+            markerY: MARKER_Y,
+            markerPixels: 1536,
+          }
+        },
+      }),
+    )
+    expect(preHeldNotBlank.outcome).toBe("open")
+    expect(preHeldNotBlank.reason).toContain("not blank before the held paint in round 2")
+
+    // Rule 5a (app names mode 2026 in DECRPM):
+    const decrpmNamed = gradeMacSyncOutputStream(
+      buildRun53055755607Input({ secondTryCaught: true, overrideInput: { snapshot: 2 } }),
+    )
+    expect(decrpmNamed.outcome).toBe("open")
+    expect(decrpmNamed.reason).toContain("DECRPM")
+
+    // Rule 5b (unanswered cursor position during a flash try):
+    const badFlashPos = gradeMacSyncOutputStream(
+      buildRun53055755607Input({
+        secondTryCaught: true,
+        overrideInput: {
+          flashAfter: [
+            { sentMs: 4796, flashEndMs: 4872, clearSentMs: 4872, clearPosAnswered: false, clearEndMs: 5031 },
+            { sentMs: 5035, flashEndMs: 5085, clearSentMs: 5085, clearPosAnswered: true, clearEndMs: 5240 },
+          ],
+        },
+      }),
+    )
+    expect(badFlashPos.outcome).toBe("open")
+    expect(badFlashPos.reason).toContain("cursor position question went unanswered")
+    expect(badFlashPos.selfReleaseLabel).toBe("not read")
+
+    // Rule 5c (failed window ownership check during a flash try):
+    const badOwnership = gradeMacSyncOutputStream(
+      buildRun53055755607Input({
+        secondTryCaught: true,
+        overrideInput: {
+          ownershipChecks: [
+            { step: "before after 50ms flash try 2", ok: false },
+          ],
+        },
+      }),
+    )
+    expect(badOwnership.outcome).toBe("open")
+    expect(badOwnership.reason).toContain("ownership check failed")
+    expect(badOwnership.selfReleaseLabel).toBe("not read")
+
+    // Rule 6 (all 6 flash tries missed):
+    const sixMisses = gradeMacSyncOutputStream(buildRun53055755607Input({ sixAfterMisses: true }))
+    expect(sixMisses.outcome).toBe("open")
+    expect(sixMisses.reason).toContain("on all 6 tries")
+    expect(sixMisses.reason).toContain("the whole series counts for nothing")
+    expect(sixMisses.selfReleaseLabel).toBe("not read")
+    expect((sixMisses.observedEvidence.flashAfterTries as readonly unknown[]).length).toBe(6)
+  })
+
+  test("Rule 7: Mac stream early open says 'not read', never 'over 1,000'", () => {
+    const earlyMacOpen = gradeMacSyncOutputStream({
+      permission: false,
+      promptDetected: false,
+      streamStopped: true,
+      errorCode: 1,
+      refusal: "no Screen Recording permission",
+      appLabel: "Terminal",
+      reader: "scstream-sync-output",
+      snapshot: null,
+      snapshotEndAnswered: true,
+      blankStartMs: 0,
+      blankEndMs: 100,
+      probeSentMs: 0,
+      probePosAnswered: false,
+      probeEndMs: 0,
+      probeClearSentMs: 0,
+      probeClearPosAnswered: false,
+      probeClearEndMs: 0,
+      frames: [],
+      rounds: [],
+      blankPicture: null,
+      controlPicture: null,
+      heldPicture: null,
+      releasedPicture: null,
+    })
+    expect(earlyMacOpen.outcome).toBe("open")
+    expect(earlyMacOpen.selfReleaseLabel).toBe("not read")
+    expect(earlyMacOpen.selfReleaseNote).toBe("not read")
+    expect(earlyMacOpen.observedEvidence.selfReleaseLabel).toBe("not read")
+    expect(earlyMacOpen.observedEvidence.selfReleaseNote).toBe("not read")
+  })
+})

@@ -441,6 +441,8 @@ function createVirtualClock(epochBase = 1798132469000) {
 async function runWindowsSyncScenario(opts: {
   readonly holdsOutput: boolean
   readonly missFlash?: "before" | "after"
+  readonly missFlashTries?: { readonly before?: number; readonly after?: number }
+  readonly dropFlashCprAt?: { readonly which: "before" | "after"; readonly tryNumber: number }
   readonly printWindowDurationMs?: number
   readonly paceMs?: number
   readonly failOwnershipAtStep?: string
@@ -456,7 +458,11 @@ async function runWindowsSyncScenario(opts: {
   let mode2026On = false
   let pendingMarker = false
   let visibleMarker = false
-  let flashCount = 0
+  let seenMode2026 = false
+  let beforeFlashAttempt = 0
+  let afterFlashAttempt = 0
+  let mode2026Releases = 0
+  let inFlashKind: "before" | "after" | null = null
   let cprInsideHold = 0
   const blankBgra = makeBgraFrame(false)
   const markerBgra = makeBgraFrame(true)
@@ -473,11 +479,22 @@ async function runWindowsSyncScenario(opts: {
     }
     if (text.includes("\x1b[?2026h")) {
       mode2026On = true
+      seenMode2026 = true
+      inFlashKind = null
     }
     if (text.includes("\x1b[48;2;255;0;255m")) {
       if (!mode2026On) {
         visibleMarker = true
-        flashCount++
+        if (!seenMode2026) {
+          beforeFlashAttempt++
+          inFlashKind = "before"
+        } else if (mode2026Releases >= 4) {
+          // 1 long hold release + 3 round releases -> everything after is flashAfter.
+          afterFlashAttempt++
+          inFlashKind = "after"
+        } else {
+          inFlashKind = null
+        }
       } else if (opts.holdsOutput) {
         pendingMarker = true
       } else {
@@ -485,6 +502,7 @@ async function runWindowsSyncScenario(opts: {
       }
     }
     if (text.includes("\x1b[?2026l")) {
+      if (mode2026On) mode2026Releases++
       mode2026On = false
       if (pendingMarker) {
         visibleMarker = true
@@ -497,10 +515,22 @@ async function runWindowsSyncScenario(opts: {
     }
     if (text.includes("\x1b[6n")) {
       if (mode2026On) cprInsideHold++
-      queueMicrotask(() => process.stdin.emit("data", Buffer.from("\x1b[1;1R\x1b[?61;1;6;7;21;22;23;24;28;32;42c")))
+      const dropThisCpr =
+        opts.dropFlashCprAt !== undefined &&
+        inFlashKind === opts.dropFlashCprAt.which &&
+        (inFlashKind === "before" ? beforeFlashAttempt : afterFlashAttempt) === opts.dropFlashCprAt.tryNumber
+      if (!dropThisCpr) {
+        queueMicrotask(() => process.stdin.emit("data", Buffer.from("\x1b[1;1R\x1b[?61;1;6;7;21;22;23;24;28;32;42c")))
+      } else {
+        // Answer only the DA1 sentinel without the CPR reply so queryWithSentinelOutcome returns match: null immediately.
+        queueMicrotask(() => process.stdin.emit("data", Buffer.from("\x1b[?61;1;6;7;21;22;23;24;28;32;42c")))
+      }
     }
     return true
   }) as typeof process.stdout.write
+
+  const missBeforeLimit = opts.missFlash === "before" ? 6 : (opts.missFlashTries?.before ?? 0)
+  const missAfterLimit = opts.missFlash === "after" ? 6 : (opts.missFlashTries?.after ?? 0)
 
   let ownershipStepHit = ""
   const windowsSyncOutputStream = createWindowsSyncOutputStreamDriver({
@@ -530,9 +560,9 @@ async function runWindowsSyncScenario(opts: {
     openFastReader: () => ({
       captureBgra: () => {
         clock.advance(opts.printWindowDurationMs ?? 4)
-        // Simulate a stale PrintWindow frame missing the first (before) or last (after) 50 ms flash.
-        if (opts.missFlash === "before" && flashCount === 1) return blankBgra
-        if (opts.missFlash === "after" && flashCount >= 5) return blankBgra
+        // Simulate stale PrintWindow frames missing the configured number of before/after 50 ms flash tries.
+        if (inFlashKind === "before" && beforeFlashAttempt <= missBeforeLimit) return blankBgra
+        if (inFlashKind === "after" && afterFlashAttempt <= missAfterLimit) return blankBgra
         return visibleMarker ? markerBgra : blankBgra
       },
       dispose: () => {},
@@ -676,28 +706,92 @@ test("Piece 74 Part C: terminal that holds output under mode 2026 grades Yes wit
 })
 
 test.each(["before", "after"] as const)(
-  "Piece 74 Part C Condition 1: missing the %s 50ms flash invalidates the whole series (stays open, 0 PNGs)",
+  "Piece 74/79 Condition 1: missing all 6 %s 50ms flash tries invalidates the whole series (stays open, 0 PNGs, selfReleaseLabel='not read')",
   async (which) => {
     const res = await runWindowsSyncScenario({ holdsOutput: false, missFlash: which })
     expect(res.row?.status).toBe("probe-todo")
-    expect(res.row?.reason).toContain(`50 ms self-check flash (${which})`)
+    expect(res.row?.reason).toContain(`50 ms self-check flash (${which}) on all 6 tries`)
     expect(res.retained).toHaveLength(0)
     expect(res.filesOnDisk).toHaveLength(0)
     expect(res.singleCapture).not.toHaveBeenCalled()
+    const evidence = JSON.parse(res.batch.rawReplies["modes.synchronized-output.callbackResponse"] ?? "{}")
+    expect(evidence.selfReleaseLabel).toBe("not read")
+    expect(evidence.selfReleaseNote).toBe("not read")
+    const tries = which === "before" ? evidence.flashBeforeTries : evidence.flashAfterTries
+    expect(tries).toHaveLength(6)
+    expect(tries.every((t: { caught: boolean }) => !t.caught)).toBe(true)
+    const steps = evidence.ownershipChecks.map((c: { step: string }) => c.step)
+    for (let k = 1; k <= 6; k++) {
+      expect(steps).toContain(`before ${which} 50ms flash try ${k}`)
+      expect(steps).toContain(`after ${which} 50ms flash try ${k}`)
+    }
   },
 )
 
-test("Piece 74 Part C Conditions 2 & 3: harder-bound gap > 40 ms stays open, names measured gap, never falls back to single pictures", async () => {
-  // With printWindowDurationMs=22 and paceMs=25, gap = marker.tAfterMs - prevBlank.tBeforeMs = 25 + 22 = 47 ms > 40 ms
-  // (even though marker.tBeforeMs - prevBlank.tAfterMs = 3 ms!).
-  const res = await runWindowsSyncScenario({ holdsOutput: false, printWindowDurationMs: 22, paceMs: 25 })
+test.each([false, true] as const)(
+  "Piece 79 Rule 6: catching the 2nd flash try stops retrying at try 2 and succeeds (holdsOutput=%s)",
+  async (holdsOutput) => {
+    const res = await runWindowsSyncScenario({
+      holdsOutput,
+      missFlashTries: { before: 1, after: 1 },
+    })
+    expect(res.row?.status).toBe(holdsOutput ? "supported" : "unsupported")
+    const evidence = JSON.parse(res.batch.rawReplies["modes.synchronized-output.callbackResponse"] ?? "{}")
+    expect(evidence.flashBeforeTries).toHaveLength(2)
+    expect(evidence.flashBeforeTries.map((t: { caught: boolean }) => t.caught)).toEqual([false, true])
+    expect(evidence.flashAfterTries).toHaveLength(2)
+    expect(evidence.flashAfterTries.map((t: { caught: boolean }) => t.caught)).toEqual([false, true])
+    if (!holdsOutput) {
+      expect(res.row?.reason).toContain("The paint appeared within")
+      expect(res.row?.reason).toContain("while synchronized output was on, in all three rounds.")
+    }
+  },
+)
+
+test("Piece 79 Rule 5: unanswered cursor position during a flash try stops retrying and leaves row Open", async () => {
+  const res = await runWindowsSyncScenario({
+    holdsOutput: false,
+    missFlashTries: { before: 2 },
+    dropFlashCprAt: { which: "before", tryNumber: 2 },
+  })
   expect(res.row?.status).toBe("probe-todo")
-  expect(res.row?.reason).toMatch(/gap.*limit 40 ms/i)
+  expect(res.row?.reason).toContain("50 ms self-check flash (before) try 2 cursor position question went unanswered")
+  expect(res.retained).toHaveLength(0)
   const evidence = JSON.parse(res.batch.rawReplies["modes.synchronized-output.callbackResponse"] ?? "{}")
-  expect(evidence.maxFrameGapMs).toBeGreaterThan(40)
+  expect(evidence.flashBeforeTries).toHaveLength(2)
+  expect(evidence.flashBeforeTries[1]?.clearPosAnswered).toBe(false)
+  expect(evidence.selfReleaseLabel).toBe("not read")
+})
+
+test("Piece 79 Rule 5: ownership loss during flash try 2 purges buffers and leaves row Open", async () => {
+  const res = await runWindowsSyncScenario({
+    holdsOutput: false,
+    missFlashTries: { before: 2 },
+    failOwnershipAtStep: "before before 50ms flash try 2",
+  })
+  expect(res.ownershipStepHit).toBe("before before 50ms flash try 2")
+  expect(res.row?.status).toBe("probe-todo")
+  expect(res.row?.reason).toContain("window ownership failed (before before 50ms flash try 2)")
   expect(res.retained).toHaveLength(0)
   expect(res.filesOnDisk).toHaveLength(0)
-  expect(res.singleCapture).not.toHaveBeenCalled()
+})
+
+test("Piece 79 Rule 2: pulled-picture No allows gap > 40 ms when worst-case first marker <= 100 ms (and keeps maxFrameGapMs recorded), while > 100 ms stays open without fallback", async () => {
+  // With printWindowDurationMs=22 and paceMs=25, gap = 47 ms > 40 ms, but worst-case first marker <= 100 ms -> No!
+  const resNo = await runWindowsSyncScenario({ holdsOutput: false, printWindowDurationMs: 22, paceMs: 25 })
+  expect(resNo.row?.status).toBe("unsupported")
+  expect(resNo.row?.reason).toContain("The paint appeared within")
+  const evidenceNo = JSON.parse(resNo.batch.rawReplies["modes.synchronized-output.callbackResponse"] ?? "{}")
+  expect(evidenceNo.maxFrameGapMs).toBeGreaterThan(40)
+  expect(evidenceNo.worstAppearedMs).toBeLessThanOrEqual(100)
+  expect(resNo.singleCapture).not.toHaveBeenCalled()
+
+  // With printWindowDurationMs=105 and paceMs=110, every marker call ends past 100 ms (and misses 50 ms flash) -> Open, never falls back.
+  const resOpen = await runWindowsSyncScenario({ holdsOutput: false, printWindowDurationMs: 105, paceMs: 110 })
+  expect(resOpen.row?.status).toBe("probe-todo")
+  expect(resOpen.retained).toHaveLength(0)
+  expect(resOpen.filesOnDisk).toHaveLength(0)
+  expect(resOpen.singleCapture).not.toHaveBeenCalled()
 })
 
 test("Piece 74 Part C Condition 4: per-round ownership failure immediately purges & zero-fills every in-memory buffer and keeps 0 PNGs", async () => {
