@@ -1490,7 +1490,11 @@ export function createDarwinProgressSurfaceReader(options: {
           file,
         ])
         const png = readFileSync(file)
-        const digest = `sha256:${createHash("sha256").update(png).digest("hex")}`
+        // Hash decoded depth-8 RGBA pixels (same as capture-core.ts), never the raw PNG file bytes, so PNG
+        // timestamps or ancillary metadata chunks never cause spurious diffs across captures (#34529 Piece 45 point 6).
+        const rgba = await command("magick", ["png:-", "-depth", "8", "rgba:-"], png)
+        if (rgba.length === 0) return undefined
+        const digest = `sha256:${createHash("sha256").update(rgba).digest("hex")}`
         return { digest, ...(captureDirectory ? { ref: file } : {}) }
       } catch {
         return undefined

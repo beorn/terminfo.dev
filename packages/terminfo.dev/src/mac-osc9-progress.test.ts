@@ -37,7 +37,7 @@ interface SimOpts {
   readonly dockUnreadable?: boolean
   readonly plainPaintFails?: boolean
   readonly unstableBaseline?: boolean
-  readonly otherProgressControlShown?: boolean
+  readonly dropPositionOn?: number
 }
 
 async function runOsc9Progress(opts: SimOpts = {}) {
@@ -48,7 +48,9 @@ async function runOsc9Progress(opts: SimOpts = {}) {
   let progressState: "none" | "9;4;1;50" | "9;4;2;50" | "9;4;3" | "9;7999" = "none"
   let frameIdx = 0
   let baselineCall = 0
+  let cprCalls = 0
   const sent: string[] = []
+  const waits: number[] = []
 
   const origWrite = process.stdout.write
   process.stdout.write = ((chunk: string | Uint8Array) => {
@@ -61,6 +63,12 @@ async function runOsc9Progress(opts: SimOpts = {}) {
     if (text.includes("\x1b]9;4;2;50\x07")) progressState = "9;4;2;50"
     if (text.includes("\x1b]9;4;3\x07")) progressState = "9;4;3"
     if (text.includes("\x1b]9;4;0\x07") && !opts.clearFails) progressState = "none"
+    if (text.includes("\x1b[6n")) {
+      cprCalls += 1
+      if (opts.dropPositionOn !== cprCalls) {
+        queueMicrotask(() => process.stdin.emit("data", Buffer.from("\x1b[1;1R")))
+      }
+    }
     return true
   }) as typeof process.stdout.write
 
@@ -140,30 +148,32 @@ async function runOsc9Progress(opts: SimOpts = {}) {
       },
       macOsc9Progress: {
         readAuxSurfaces: reader.readAuxSurfaces,
-        ...(opts.otherProgressControlShown !== undefined && {
-          otherProgressControlShown: opts.otherProgressControlShown,
-        }),
+        waitMs: async (ms) => {
+          waits.push(ms)
+        },
       },
     })
-    return { batch, row: batch.results.find((r) => r.featureId === "extensions.osc9-progress"), sent }
+    return { batch, row: batch.results.find((r) => r.featureId === "extensions.osc9-progress"), sent, waits }
   } finally {
     process.stdout.write = origWrite
   }
 }
 
-// @failure Four-surface macOS OSC 9;4 probe misses Dock/tab/title bar, accepts failed controls, or emits No without another progress control.
+// @failure Four-surface macOS OSC 9;4 probe misses Dock/tab/title bar, skips CSI 6 n + 1 s wait, or accepts failed controls.
 // @consumer serve.ts -> runProbeBatch -> extensions.ts -> macOsc9ProgressResult.
 describe("Four-surface OSC 9;4 progress reader for Terminal.app and Warp (Piece 45 point 6)", () => {
   it.each(["terminal-app", "warp"] as const)(
-    "declares %s untestable naming window, tab bar, title bar and Dock icon when 9;4;1;50, 9;4;2;50, 9;4;3 and 9;7999 change nothing",
+    "declares %s untestable naming window, tab bar, title bar and Dock icon after CSI 6 n + 1 s waits",
     async (appId) => {
-      const { row, sent } = await runOsc9Progress({ appId })
+      const { row, sent, waits } = await runOsc9Progress({ appId })
       const joined = sent.join("")
       expect(joined).toContain("\x1b]9;7999\x07")
       expect(joined).toContain("\x1b]9;4;1;50\x07")
       expect(joined).toContain("\x1b]9;4;2;50\x07")
       expect(joined).toContain("\x1b]9;4;3\x07")
       expect(joined).toContain("\x1b]9;4;0\x07")
+      // All five commands wait for CSI 6 n followed by 1000 ms for Dock redraw.
+      expect(waits).toEqual([1000, 1000, 1000, 1000, 1000])
       expect(row?.status).toBe("untestable")
       expect(row?.reason).toContain("window")
       expect(row?.reason).toContain("tab bar")
@@ -177,13 +187,8 @@ describe("Four-surface OSC 9;4 progress reader for Terminal.app and Warp (Piece 
     expect(row?.status).toBe("supported")
   })
 
-  it("grades unsupported only when another command showed progress on these surfaces in the same run", async () => {
-    const { row } = await runOsc9Progress({ appId: "terminal-app", otherProgressControlShown: true })
-    expect(row?.status).toBe("unsupported")
-  })
-
   it("stays open when any safeguard fails (mutation check of every guard)", async () => {
-    // Safeguard 1: Dock unreadable -> open (never Untestable or No)
+    // Safeguard 1: Dock unreadable -> open (never Untestable)
     expect((await runOsc9Progress({ dockUnreadable: true })).row?.status).toBe("probe-todo")
     // Safeguard 2: made-up 9;7999 changes window
     expect((await runOsc9Progress({ windowShowsOn: "9;7999" })).row?.status).toBe("probe-todo")
@@ -195,5 +200,7 @@ describe("Four-surface OSC 9;4 progress reader for Terminal.app and Warp (Piece 
     expect((await runOsc9Progress({ unstableBaseline: true })).row?.status).toBe("probe-todo")
     // Safeguard 6: change does not clear back on 9;4;0
     expect((await runOsc9Progress({ dockShowsOn: "9;4;3", clearFails: true })).row?.status).toBe("probe-todo")
+    // Safeguard 7: CSI 6 n unanswered before Dock settle -> open
+    expect((await runOsc9Progress({ dropPositionOn: 2 })).row?.status).toBe("probe-todo")
   })
 })

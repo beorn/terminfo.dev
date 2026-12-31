@@ -2486,7 +2486,7 @@ export interface TermProbeSource {
       readonly dockStatusLabel: string | null
       readonly dockProgressValues: readonly string[]
     }>
-    readonly otherProgressControlShown?: boolean
+    readonly waitMs?: (ms: number) => Promise<void>
   }
   /**
    * #34529 Piece 45 point 5: read-only macOS CoreAudio output-running probe for OSC 440
