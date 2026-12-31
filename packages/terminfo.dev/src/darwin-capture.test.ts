@@ -299,3 +299,70 @@ test("blink series gives no result when the closing sentinel origin check fails"
   ).rejects.toThrow("sgr.blink series text origin moved")
   expect(finishCapture).not.toHaveBeenCalled()
 })
+
+test("series runs beforeShot right before each picture, after pre-check and before post-check and conversion", async () => {
+  const capture = await install()
+  censusCalls = 0
+  convertCalls = 0
+  const order: string[] = []
+  duringPicture = () => {
+    order.push(`shot-${photographed.length}:census=${censusCalls}:convert=${convertCalls}`)
+  }
+  const results = await capture.captureSeries(
+    [
+      {
+        offsetMs: 0,
+        checkpoint: { featureId: "modes.synchronized-output", role: "target", label: "held 1" },
+        beforeShot: () => order.push(`write-mode-on:census=${censusCalls}:convert=${convertCalls}`),
+      },
+      {
+        offsetMs: 0,
+        checkpoint: { featureId: "modes.synchronized-output", role: "target", label: "held 2" },
+      },
+      {
+        offsetMs: 0,
+        checkpoint: { featureId: "modes.synchronized-output", role: "control", label: "released" },
+        beforeShot: () => order.push(`write-mode-off:census=${censusCalls}:convert=${convertCalls}`),
+      },
+    ],
+    seriesOrigin,
+  )
+  expect(results).toHaveLength(3)
+  expect(censusCalls).toBe(2)
+  expect(convertCalls).toBe(3)
+  expect(order).toEqual([
+    "write-mode-on:census=1:convert=0",
+    "shot-1:census=1:convert=0",
+    "shot-2:census=1:convert=0",
+    "write-mode-off:census=1:convert=0",
+    "shot-3:census=1:convert=0",
+  ])
+  for (const item of results) {
+    const frame = item.frame as { captureStartedAt?: number; capturedAt?: number }
+    expect(frame.captureStartedAt).toBeTypeOf("number")
+    expect(frame.capturedAt).toBeTypeOf("number")
+    expect(frame.captureStartedAt!).toBeLessThanOrEqual(frame.capturedAt!)
+  }
+})
+
+test("series gives no result when the window number or process changes between the two checks", async () => {
+  const capture = await install()
+  duringPicture = () => {
+    if (photographed.length === 2) onScreen = { ...own, id: 792 }
+  }
+  await expect(capture.captureSeries(blinkSeriesRequests(3), seriesOrigin)).rejects.toThrow(
+    "names no window with that id for app PID 41",
+  )
+  expect(finishCapture).not.toHaveBeenCalled()
+
+  onScreen = own
+  photographed = []
+  const capture2 = await install()
+  duringPicture = () => {
+    if (photographed.length === 2) onScreen = { ...own, ownerPid: 77 }
+  }
+  await expect(capture2.captureSeries(blinkSeriesRequests(3), seriesOrigin)).rejects.toThrow(
+    "is owned by PID 77, not the launched app PID 41",
+  )
+  expect(finishCapture).not.toHaveBeenCalled()
+})

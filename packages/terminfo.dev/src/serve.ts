@@ -1487,15 +1487,21 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
           const seriesAdapter = adapter.captureSeries
           captureSeries = async (requests) => {
             if (requests.length === 0) return []
+            const featureId = requests[0]!.checkpoint.featureId
             for (const { checkpoint } of requests) {
-              if (checkpoint.featureId !== "sgr.blink") {
-                throw new Error(`Timed series capture is reserved for sgr.blink; refused ${checkpoint.featureId}`)
+              if (checkpoint.featureId !== "sgr.blink" && checkpoint.featureId !== "modes.synchronized-output") {
+                throw new Error(
+                  `Timed series capture is reserved for sgr.blink and modes.synchronized-output; refused ${checkpoint.featureId}`,
+                )
+              }
+              if (checkpoint.featureId !== featureId) {
+                throw new Error(`Timed series capture cannot mix ${featureId} and ${checkpoint.featureId}`)
               }
             }
             const first = requests[0]!.checkpoint
             const calibrated = assertCalibratedCaptureGeometry(textOrigin, first, platform)
             if (!calibrated) {
-              throw new Error("sgr.blink series capture requires calibrated capture geometry")
+              throw new Error(`${featureId} series capture requires calibrated capture geometry`)
             }
             const sentinel = calibrated.sentinel
             const source = pixelSource

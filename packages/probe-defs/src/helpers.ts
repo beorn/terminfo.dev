@@ -2890,13 +2890,214 @@ async function syncOutputRenderedHold(ctx: TermProbeSource, snapshot: DecrpmPs |
     }
   }
   const whole = (r: Read) => frameDigests(r.frame).whole
+  const seriesCapture = direct ? ctx.captureSeries : undefined
+  let seriesFailed = false
   let measured: HoldMeasure
   const earlyPaintMs: number[] = []
   const capturedAfter = (r: Read, at: number) => r.frame.capturedAt - start - at
+  const heldMatchesCleared = (held: Read, cleared: Read): boolean => {
+    const cmp = held.frame.kind === "text-cells" ? undefined : held.frame.windowComparison
+    const textAreaChecked =
+      cmp !== undefined &&
+      cmp.against === cleared.frame.ref &&
+      cmp.textArea !== undefined &&
+      cmp.changedInsideTextArea !== undefined
+    return textAreaChecked ? cmp.changedInsideTextArea! === 0 : whole(held) === whole(cleared)
+  }
   // A blinking cursor would make two frames of one unchanged screen differ.
   write("hide cursor", "\x1b[?25l")
   try {
+    const measureSeries = async (runSeries: NonNullable<TermProbeSource["captureSeries"]>): Promise<HoldMeasure> => {
+      const takeSeries = async (
+        steps: readonly {
+          phase: string
+          writePhase?: string
+          write?: string
+          offsetMs: number
+          request: CaptureRequest
+        }[],
+      ): Promise<Read[] | string> => {
+        let taken: ObservationFrame[]
+        try {
+          taken = await runSeries(
+            steps.map(({ offsetMs, write: stepWrite, request }) => ({
+              offsetMs,
+              ...(stepWrite !== undefined ? { write: stepWrite } : {}),
+              request,
+            })),
+          )
+        } catch (error) {
+          seriesFailed = true
+          return error instanceof Error ? error.message : String(error)
+        }
+        const returnedMs = elapsed()
+        if (taken.length !== steps.length) {
+          seriesFailed = true
+          return `the series capture returned ${taken.length} frames; expected ${steps.length}`
+        }
+        const out: Read[] = []
+        for (let i = 0; i < steps.length; i++) {
+          const step = steps[i]!
+          const frame = taken[i]!
+          if (frame.located === undefined)
+            return `the capture arm returned no located field for the ${step.phase} frame`
+          if (frame.captureStartedAt === undefined) {
+            return `the series capture returned no captureStartedAt timestamp for the ${step.phase} frame`
+          }
+          if (frame.capturedAt < frame.captureStartedAt) {
+            return `the ${step.phase} frame ended before it started`
+          }
+          const requestedMs = frame.captureStartedAt - start
+          if (i > 0 && frame.captureStartedAt < taken[i - 1]!.capturedAt) {
+            return `the ${step.phase} frame started before the previous series frame ended`
+          }
+          if (step.write !== undefined) {
+            writes.push({ phase: step.writePhase ?? step.phase, atMs: requestedMs, bytes: step.write })
+          }
+          frames.push(frame)
+          const pixelWindowComparison = frame.kind === "text-cells" ? undefined : frame.windowComparison
+          reads.push({
+            phase: step.phase,
+            ref: frame.ref,
+            requestedMs,
+            capturedMs: frame.capturedAt - start,
+            returnedMs,
+            located: frame.located,
+            ...(pixelWindowComparison === undefined ? {} : { windowComparison: pixelWindowComparison }),
+          })
+          out.push({ frame, requestedMs, returnedMs, located: frame.located })
+        }
+        return out
+      }
+
+      // Control arm: all pictures of the arm in one series (window check before, baseline, write paint + control,
+      // write blank + cleared, window check after).
+      const controlArm = await takeSeries([
+        {
+          phase: "baseline",
+          offsetMs: 0,
+          request: { role: "control", label: "synchronized-output baseline", locate: { rgb: sentinel.rgb } },
+        },
+        {
+          phase: "control",
+          writePhase: "control",
+          write: paint,
+          offsetMs: 0,
+          request: { role: "control", label: "synchronized-output control", locate: { rgb: sentinel.rgb } },
+        },
+        {
+          phase: "control cleared",
+          writePhase: "control clear",
+          write: blank,
+          offsetMs: 0,
+          request: {
+            role: "control",
+            label: "synchronized-output control cleared",
+            locate: { rgb: sentinel.rgb },
+            windowComparison: {},
+          },
+        },
+      ])
+      if (typeof controlArm === "string") return { kind: "unresolved", reason: controlArm }
+      const [baseline, control, cleared] = controlArm as [Read, Read, Read]
+      if (baseline.located !== null) {
+        return { kind: "unresolved", reason: "the sentinel colour was already on screen before any paint" }
+      }
+      if (control.located === null) {
+        return { kind: "unresolved", reason: "the control frame did not show the sentinel" }
+      }
+      if (cleared.located !== null) {
+        return { kind: "unresolved", reason: "the control cleared frame did not clear the sentinel" }
+      }
+      if (whole(cleared) === undefined) {
+        return { kind: "unresolved", reason: "the cleared baseline frame carries no whole-frame digest" }
+      }
+      const controlAt = control.requestedMs
+      const controlCapturedMs = capturedAfter(control, controlAt)
+      const controlReturnedMs = control.returnedMs - controlAt
+      const useCapturedAt =
+        control.frame.capturedAt >= start + control.requestedMs &&
+        control.frame.capturedAt <= start + control.returnedMs &&
+        controlCapturedMs >= 0
+      const latency = useCapturedAt ? controlCapturedMs : controlReturnedMs
+      evidence.controlLatencyMs = latency
+      evidence.controlLatencyBasis = useCapturedAt ? "capturedAt" : "returnedMs"
+
+      // Held arm: all pictures of the arm in one series (window check before, mode on + paint, two held pictures
+      // with the second starting strictly after control latency, mode off + released picture, window check after).
+      const heldArm = await takeSeries([
+        {
+          phase: "held",
+          writePhase: "held",
+          write: `\x1b[?2026h${paint}`,
+          offsetMs: 0,
+          request: {
+            role: "target",
+            label: "synchronized-output held",
+            locate: { rgb: sentinel.rgb },
+            windowComparison: { against: cleared.frame.ref },
+          },
+        },
+        {
+          phase: "held",
+          offsetMs: latency + 5,
+          request: {
+            role: "target",
+            label: "synchronized-output held",
+            locate: { rgb: sentinel.rgb },
+            windowComparison: { against: cleared.frame.ref },
+          },
+        },
+        {
+          phase: "released",
+          writePhase: "release",
+          write: "\x1b[?2026l",
+          offsetMs: 0,
+          request: {
+            role: "control",
+            label: "synchronized-output released",
+            locate: { rgb: sentinel.rgb },
+          },
+        },
+      ])
+      if (typeof heldArm === "string") return { kind: "unresolved", reason: heldArm }
+      const [held1, held2, released] = heldArm as [Read, Read, Read]
+      const heldAt = held1.requestedMs
+      if (held1.located !== null) {
+        if (checkEarlyPaint && !sameFrame(cleared.frame, baseline.frame)) {
+          return { kind: "unresolved", reason: "the control did not return to its blank baseline" }
+        }
+        return { kind: "not-held", held: held1, control, controlAt, heldAt }
+      }
+      if (!heldMatchesCleared(held1, cleared)) {
+        return { kind: "unresolved", reason: "a held frame differs from the cleared baseline" }
+      }
+      if (held2.located !== null) {
+        return {
+          kind: "unresolved",
+          reason: `the second held picture ended ${capturedAfter(held2, heldAt)} ms after DECSET 2026 and already showed the paint`,
+        }
+      }
+      if (!heldMatchesCleared(held2, cleared)) {
+        return { kind: "unresolved", reason: "a held frame differs from the cleared baseline" }
+      }
+      if (held2.requestedMs - heldAt <= latency) {
+        return {
+          kind: "unresolved",
+          reason: `the second held picture started ${held2.requestedMs - heldAt} ms after DECSET 2026, not strictly after the ${latency} ms control latency`,
+        }
+      }
+      if (released.located === null) {
+        return { kind: "unresolved", reason: "the released frame did not show the sentinel after DECRST 2026" }
+      }
+      if (JSON.stringify(released.located) !== JSON.stringify(control.located)) {
+        return { kind: "unresolved", reason: "the released paint does not have the control's footprint" }
+      }
+      return { kind: "held", held: held2, control, controlAt, heldAt, latency }
+    }
+
     const measure = async (): Promise<HoldMeasure> => {
+      if (seriesCapture) return measureSeries(seriesCapture)
       const baseline = await read("baseline")
       if (typeof baseline === "string") return { kind: "unresolved", reason: baseline }
       if (baseline.located !== null) {
@@ -2940,13 +3141,7 @@ async function syncOutputRenderedHold(ctx: TermProbeSource, snapshot: DecrpmPs |
           }
           return { kind: "not-held", held, control, controlAt, heldAt }
         }
-        const cmp = held.frame.kind === "text-cells" ? undefined : held.frame.windowComparison
-        const textAreaChecked =
-          cmp !== undefined &&
-          cmp.against === cleared.frame.ref &&
-          cmp.textArea !== undefined &&
-          cmp.changedInsideTextArea !== undefined
-        if (textAreaChecked ? cmp.changedInsideTextArea! > 0 : whole(held) !== whole(cleared)) {
+        if (!heldMatchesCleared(held, cleared)) {
           return { kind: "unresolved", reason: "a held frame differs from the cleared baseline" }
         }
       } while (count < 2 || held.requestedMs - heldAt <= latency)
@@ -2961,7 +3156,7 @@ async function syncOutputRenderedHold(ctx: TermProbeSource, snapshot: DecrpmPs |
     measured = await measure()
     // An app that reports the mode is first read with ordinary pictures. They come too late for a missing hold, because
     // an app may let go by itself; only then are the pictures taken without waiting.
-    let mayBeLate = claimed
+    let mayBeLate = claimed && (!seriesCapture || Boolean(ctx.captureDuringSettle))
     while ((checkEarlyPaint || claimed) && measured.kind === "not-held") {
       const { held, heldAt, control, controlAt } = measured
       const timely = (r: Read, at: number) =>
@@ -2987,8 +3182,11 @@ async function syncOutputRenderedHold(ctx: TermProbeSource, snapshot: DecrpmPs |
   }
   const restoredAt = elapsed()
   const afterRestore = await queryDecrpm(ctx, 2026)
-  const restored = await until("restored", false, restoredAt)
+  const restored = seriesFailed ? undefined : await until("restored", false, restoredAt)
   const response = { ...evidence, afterRestore }
+  if (seriesFailed && measured.kind === "unresolved") {
+    return open(`synchronized-output rendered hold unresolved: ${measured.reason}`, response)
+  }
   if (snapshot === 4) {
     if (afterRestore !== snapshot) return open("The mode 2026 reply changed after reset", response)
     if (measured.kind === "held") {
