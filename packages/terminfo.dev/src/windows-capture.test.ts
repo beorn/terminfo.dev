@@ -124,21 +124,20 @@ test("the console reads the visible caption and checks ownership on both sides o
       },
       onRetained: () => {},
     })
-    const owned = capture.consoleWindow!
-    expect(owned.readTitle()).toBe("visible 🐚")
-    expect(owned.readTitle()).toBe("visible 🐚")
+    expect(capture.readTitle()).toBe("visible 🐚")
+    expect(capture.readTitle()).toBe("visible 🐚")
     expect(internalReads).toBe(1)
     const log = diagnostics.mock.calls.map(([line]) => String(line)).join("")
     expect(log).toContain("prefixLength=8")
     expect(log).not.toContain("🐚")
     caption = ""
-    expect(owned.readTitle()).toBe("")
+    expect(capture.readTitle()).toBe("")
     caption = "cannot restore\x07"
-    expect(() => owned.readTitle()).toThrow(/control character/)
+    expect(() => capture.readTitle()).toThrow(/control character/)
     caption = "visible"
     changeDuringRead = true
-    expect(() => owned.readTitle()).toThrow(/different console/)
-    expect(() => owned.readTitle()).toThrow(/different console/)
+    expect(() => capture.readTitle()).toThrow(/different console/)
+    expect(() => capture.readTitle()).toThrow(/different console/)
     expect(reads).toBe(5)
   } finally {
     diagnostics.mockRestore()
@@ -146,15 +145,30 @@ test("the console reads the visible caption and checks ownership on both sides o
   }
 })
 
-test("an app without a bound classic console has no console title reader", async () => {
+test("another app's title is its own window's, never the hidden console's, and only while that window is there", async () => {
   const directory = mkdtempSync(join(tmpdir(), "other-windows-app-"))
   try {
+    let windows = [consoleWindow({ ownerPid: APP_PID })]
+    let closesDuringRead = false
     const capture = await createWindowsCapture(directory, {
       appPid: APP_PID,
-      os: fakeOs(() => [consoleWindow({ ownerPid: APP_PID })], []),
+      readInternalTitle: () => {
+        throw new Error("asked the hidden console")
+      },
+      os: {
+        ...fakeOs(() => windows, []),
+        windowTitle(hwnd) {
+          expect(hwnd).toBe(CONSOLE_HWND)
+          if (closesDuringRead) windows = []
+          return "the tab's title"
+        },
+      },
       onRetained: () => {},
     })
     expect(capture.consoleWindow).toBeUndefined()
+    expect(capture.readTitle()).toBe("the tab's title")
+    closesDuringRead = true
+    expect(() => capture.readTitle()).toThrow()
   } finally {
     rmSync(directory, { recursive: true, force: true })
   }

@@ -3337,7 +3337,8 @@ describe("private finite daemon startup", () => {
           // The factory seam delegates only a supplied production dependency; this mock cannot
           // manufacture the serve-to-capture bridge that the regression asserts.
           ...(arm === "process" && { readTitle: options.readDarwinTitle }),
-          ...(app === "conhost" && { consoleWindow: String(0x301cc), readTitle: options.windowsHosted.readConsoleCaption }),
+          ...(arm === "windowsHosted" && { readTitle: options.windowsHosted.readCaption }),
+          ...(app === "conhost" && { consoleWindow: String(0x301cc) }),
           ...(app === "conhost" && { clipboard: ownedClipboard(options.windowsHosted.ownedConsole) }),
           ...(consoleScroll && { viewportKeys: { route: "scroll fixture", keys: { pageUp: "SB_PAGEUP" } } }),
           geometryAtGrant: { status: "measured", rows: 24, cols: 80 },
@@ -3498,8 +3499,9 @@ describe("private finite daemon startup", () => {
           await options.assertTerminalOwned?.()
           return {
             windowId: "0x301cc",
+            readTitle: () => app + " caption",
             ...(app === "conhost" && { consoleWindow: {
-              hwnd: options.consoleHwnd, ownerPid: 7991, readTitle: () => "console caption",
+              hwnd: options.consoleHwnd, ownerPid: 7991,
               resized: size => { announced = size.width },
               assertOwned() { if (detached && stopConsole?.signal.aborted) throw new Error("console detached") },
             }}),
@@ -3530,7 +3532,7 @@ describe("private finite daemon startup", () => {
           capture = options.capture
           captureKind = options.captureKind ?? "absent"
           if (app === "conhost") {
-            assert.equal(await options.ownedTerminal.readTitle(), "console caption")
+            assert.equal(await options.ownedTerminal.readTitle(), "conhost caption")
             // The batch gets the look's verdicts, or the reason why there are none.
             assert.deepEqual(await options.readParserTrace?.(["133;A"]), !traced ? undefined
               : traceSilent ? { unavailable: "no trace of the console's parser: Error: the console did not answer after the traced commands" }
@@ -3631,6 +3633,10 @@ describe("private finite daemon startup", () => {
             assert.equal(typeof capture, "function", "Mac route must attempt a pixel frame")
             assert.equal(captureKind, "absent", "Mac route must not install text-cells")
             await assert.rejects(options.capture({ role: "witness", label: "route fixture" }), /pixel frame fixture/)
+          }
+          if (arm === "windowsHosted" && app !== "conhost") {
+            const { readTitle } = options.ownedTerminal
+            assert.equal(readTitle && await readTitle(), app === "windows-terminal" ? "windows-terminal caption" : undefined)
           }
           if (app === "windows-terminal" && route === "pixels") {
             // #45872: the same run reads claimed rows as text, and keeps the window's picture beside each target read.

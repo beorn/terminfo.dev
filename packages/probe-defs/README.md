@@ -326,6 +326,7 @@ Classic conhost title tests read the visible caption of the captured console
 window. The reader checks the console handle and window owner before and
 after each read. It compares the first caption with the internal console
 title for diagnostics. The visible caption decides the title checks.
+Windows Terminal's title tests read the caption of its own captured window the same way, never the hidden console's.
 An icon name needs separate evidence.
 
 For the App colour reset route, only an unchanged measured setup qualifies for the

@@ -1919,7 +1919,8 @@ export async function createOwnedTerminal(options: {
   darwinHosted?: { receiptPath: string }
   windowsHosted?: {
     receiptPath: string
-    readConsoleCaption?: TermProbeSource["readTitle"]
+    /** The caption of the app's own window. The collector hands it over for each app whose titles it reads. */
+    readCaption?: TermProbeSource["readTitle"]
     /** Present only in a run of the classic console's clipboard tests. It answers once the window has proven keys. */
     ownedConsole?: () => OwnedConsole
   }
@@ -2261,10 +2262,7 @@ export async function createOwnedTerminal(options: {
       darwinWindowTitle && hostedApp?.titleRead === "none"
         ? (hostedApp.titleUnavailable ?? "Hosted Darwin title read does not use System Events")
         : undefined
-    const consoleCaption =
-      binding.platform === "windows" && hostedWindowsApp?.id === "conhost"
-        ? windowsHosted?.readConsoleCaption
-        : undefined
+    const windowsCaption = binding.platform === "windows" ? windowsHosted?.readCaption : undefined
     const windowTitleReader = darwinWindowTitle
       ? options.readDarwinTitle
       : terminalApp
@@ -2332,7 +2330,7 @@ export async function createOwnedTerminal(options: {
     }
     const readTitle =
       nativeEditorId === undefined
-        ? (consoleCaption ?? windowTitleReader ?? terminalAppTitleReader)
+        ? (windowsCaption ?? windowTitleReader ?? terminalAppTitleReader)
         : createNativeEditorTitleReader({ runId: expectedLaunchRunId, assertProcess: assertNativeEditorProcess })
     // The Darwin clipboard adapter's assertOwned resolves without proving anything, so it stays bound to the
     // launcher variable exactly as before: it is a Linux-arm ownership proof and never a Darwin one (8c084f05).

@@ -1963,6 +1963,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
     let ownedConsole: OwnedConsole | undefined
     const consoleStop = consoleSelection ? new AbortController() : undefined
     let consoleCapture: Awaited<ReturnType<typeof createWindowsCapture>> | undefined
+    let windowsTitle: (() => string) | undefined
     const installWindowsHostedInput = async (terminal: OwnedTerminal): Promise<InputFixture | undefined> => {
       const record = (fact: string, screen: boolean) => {
         inputInstallFact = fact
@@ -2115,6 +2116,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
         },
         onRetained,
       })
+      windowsTitle = windowsCapture.readTitle
       if (windowsCapture.consoleWindow) consoleCapture = windowsCapture
       installPixelCapture(windowsCapture, undefined, undefined, windowsCapture.windowId)
     }
@@ -2303,10 +2305,10 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
           windowsHosted: {
             receiptPath: hostedReceipt,
             ...(captureDirectory &&
-              terminal.name === "conhost" && {
-                async readConsoleCaption() {
-                  if (!consoleCapture?.consoleWindow) throw new Error("Windows title read has no owned console window")
-                  return consoleCapture.consoleWindow.readTitle()
+              ["conhost", "windows-terminal"].includes(terminal.name) && {
+                async readCaption() {
+                  if (!windowsTitle) throw new Error("Windows title read has no owned window")
+                  return windowsTitle()
                 },
               }),
             ...(consoleSelection === "clipboard" && {
