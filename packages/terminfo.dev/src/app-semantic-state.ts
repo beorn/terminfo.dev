@@ -1189,24 +1189,44 @@ export const declarations: readonly AppSemanticCapability[] = [
         "Warp v0.2026.12.09.08.19.stable_01, executable SHA-256 db9dd4b5349d8befcde377de0141c800b1b786b5fb0d18a59e5b05d083276941, Warp.dmg SHA-256 727a732973121f3d23c1c766b73418e5290ac00672eb95201cfbf087799d0c94",
     },
   })),
-  // #34529 Piece 45 point 9 (@cpo/term Dec 31): draft notification-permission declarations for iTerm2 3.7.10,
-  // Terminal.app 2.15, and Warp v0.2026.12.09.08.19.stable_01 (OSC 9 and OSC 777). Intentionally UNREVIEWED until
-  // @cpo/term approves the wording ("I read it before it counts"). VS Code and Cursor OSC 9 stay open per Piece 38 C.
+  // #34529 Piece 45 point 9b (@cpo/term 7b5e5958, 2026-12-31): five macOS notification rows where the app
+  // cannot post a system notification until a person presses Allow at macOS's prompt.
+  // iTerm2 3.7.10 OSC 777 is measured instead via iTerm2's debug log (ITERM2_DEBUG_LOG_PROBES: VT100XtermParser.m:301-355
+  // has no 777 branch -> VT100_NOTSUPPORT). VS Code and Cursor OSC 9 stay open per Piece 38 C.
   ...(
     [
-      ["iterm2", "3.7.10"],
-      ["terminal-app", "2.15"],
-      ["warp", "v0.2026.12.09.08.19.stable_01"],
+      [
+        "iterm2",
+        "3.7.10",
+        ["extensions.notifications"] as const,
+        "iTerm2 3.7.10, executable SHA-256 cd9f91eb8c5322a37f2a5f72d19f4aeffa7ef263175a2d126ef1a27ffa29f883",
+      ],
+      [
+        "terminal-app",
+        "2.15",
+        ["extensions.notifications", "extensions.osc777-notify"] as const,
+        "Terminal.app 2.15 (470.2): exercised on macOS 26.6.2 build 25G83 (CDHash arm64 113489a0, x86_64 df446fa4, Terminal.sdef SHA-256 efc515ec); Terminal.sdef (efc515ecd1be) and MainMenu.nib compared unchanged on macOS 26.7.3 build 25G342 (executable SHA-256 dc8af3c42d67, CDHash arm64 7616c741d6e8 / x86_64 bfb1cab192a8) on 2026-12-31 by @cpo/term",
+      ],
+      [
+        "warp",
+        "v0.2026.12.09.08.19.stable_01",
+        ["extensions.notifications", "extensions.osc777-notify"] as const,
+        "Warp v0.2026.12.09.08.19.stable_01, executable SHA-256 db9dd4b5349d8befcde377de0141c800b1b786b5fb0d18a59e5b05d083276941, Warp.dmg SHA-256 727a732973121f3d23c1c766b73418e5290ac00672eb95201cfbf087799d0c94",
+      ],
     ] as const
-  ).flatMap(([id, version]) =>
-    (["extensions.notifications", "extensions.osc777-notify"] as const).map((featureId) => ({
+  ).flatMap(([id, version, featureIds, build]) =>
+    featureIds.map((featureId) => ({
       kind: "term" as const,
       id,
       version,
       os: "macos",
       featureId,
       reason:
-        "Untestable (no setup): macOS requires the user to grant Notifications permission in System Settings or at the system prompt before this app can post desktop notifications. Our test never clicks Allow or writes macOS notification permissions, so we cannot observe whether this command sends a notification.",
+        "Untestable (no setup): macOS asks the person before an app may show notifications. Our test never presses Allow, so it can't see whether this command would show one.",
+      reviewed: {
+        on: "2026-12-31",
+        build,
+      },
     })),
   ),
   // 34596 (REVISION 3): a no-setup reason, not a no-way one.

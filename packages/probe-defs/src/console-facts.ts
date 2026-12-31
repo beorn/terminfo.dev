@@ -61,11 +61,12 @@ export const NOT_HANDLED = "The console itself reports this command as not handl
 export const EDITOR_LOG_NOT_HANDLED = "The editor's own log lists the command as unknown."
 export const ITERM2_LOG_NOT_HANDLED = "iTerm2's own debug log lists the command as not supported."
 
-/** The macOS iTerm2 rows decided from iTerm2's own debug log (#34529 Piece 45 point 3). */
+/** The macOS iTerm2 rows decided from iTerm2's own debug log (#34529 Piece 45 points 3 & 9b). */
 export const ITERM2_DEBUG_LOG_PROBES: readonly string[] = [
   "extensions.osc176-app-id",
   "extensions.osc440-audio",
   "extensions.osc666-termprop",
+  "extensions.osc777-notify",
   "extensions.osc3008-context",
 ]
 
