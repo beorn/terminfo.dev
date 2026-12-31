@@ -55,6 +55,8 @@ export type {
   CmuxNotificationStepReading,
   CmuxNotificationTextField,
   CmuxUnexpectedWindow,
+  MuxOuterImageContext,
+  OuterImageControlRun,
   ParserTraceReading,
   TracedCommand,
   AppSemanticReading,

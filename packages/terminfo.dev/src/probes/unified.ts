@@ -6,7 +6,7 @@
  * and exports the same `Probe[]` interface the CLI expects.
  */
 
-import { renameSync, writeFileSync } from "node:fs"
+import { readFileSync, renameSync, writeFileSync } from "node:fs"
 import {
   ALL_PROBES as PROBE_DEFS,
   ONE_WINDOW_TITLE,
@@ -26,6 +26,8 @@ import {
   storedAssertion,
   withDecidingCalls,
   declaredUntestableResult,
+  type MuxOuterImageContext,
+  type OuterImageControlRun,
   type ProbeResult,
   type ProbeSubject,
   type RunDraft,
@@ -788,6 +790,42 @@ export function runProbeBatch(
   return withRunSignal(options?.signal, () => runProbeBatchInRun(options))
 }
 
+const SHA256_HEX_PATTERN = /^[0-9a-f]{64}$/
+
+/**
+ * Read the extracted WezTerm image control record written by `scripts/linux-container-run.sh` from a single
+ * stored control run file (#34529 Piece 43 Step 1). Never falls back to target env vars or defaults: any
+ * missing, malformed, or incomplete record returns `undefined` so mux image demotion stays in force.
+ */
+export function readOuterImageControlRecord(recordPath: string): OuterImageControlRun | undefined {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(readFileSync(recordPath, "utf8"))
+  } catch {
+    return undefined
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return undefined
+  const record = parsed as Record<string, unknown>
+  if ("missing" in record) return undefined
+  if (record.terminalId !== "wezterm") return undefined
+  if (typeof record.controlRunId !== "string" || record.controlRunId.trim().length === 0) return undefined
+  if (typeof record.version !== "string" || record.version.trim().length === 0) return undefined
+  if (typeof record.configSha256 !== "string" || !SHA256_HEX_PATTERN.test(record.configSha256)) return undefined
+  if (!Array.isArray(record.supportedFeatures)) return undefined
+  const supportedFeatures = record.supportedFeatures.filter(
+    (entry): entry is "extensions.iterm2-images" | "extensions.sixel" =>
+      entry === "extensions.iterm2-images" || entry === "extensions.sixel",
+  )
+  if (supportedFeatures.length === 0) return undefined
+  return {
+    terminalId: "wezterm",
+    controlRunId: record.controlRunId.trim(),
+    version: record.version.trim(),
+    configSha256: record.configSha256,
+    supportedFeatures,
+  }
+}
+
 async function runProbeBatchInRun(
   options: {
     ids?: string[]
@@ -876,9 +914,22 @@ async function runProbeBatchInRun(
     captureRunId?: string
     out?: NodeJS.WriteStream
     geometryCorroboration?: GeometryCorroboration
+    /** Stored direct WezTerm control run proving red and blue images for mux image rows (#34529 Piece 43 Step 1). */
+    outerImageControl?: OuterImageControlRun
+    /** Path to the extracted outer-image-control.json record read from ONE stored control run file (no fallback). */
+    outerImageControlRecordPath?: string
+    /** Outer terminal version and start-settings SHA-256 for mux image attribution (#34529 Piece 43 Step 1). */
+    outerVersion?: string
+    outerConfigSha256?: string
     /** The target this run is measuring, from the measured side (the launched app), never read out
      * of the receipt. A receipt naming another target is refused before the first write (27874). */
-    subject?: { kind: "term" | "lib" | "mux"; id: string; os: string; version?: string }
+    subject?: {
+      kind: "term" | "lib" | "mux"
+      id: string
+      os: string
+      version?: string
+      outerTerminal?: string | null
+    }
     /** Exact-version App declarations selected by the collector; only unresolved callbacks use them. */
     appDeclarations?: Readonly<Record<string, string>>
     draft?: Pick<RunDraft, "results"> & Partial<Pick<RunDraft, "subject">>
@@ -3246,12 +3297,43 @@ async function runProbeBatchInRun(
       const finalizerRefusal = attemptCaptureKind === "text-cells" ? undefined : probeSource.captureGeometryRefusal
       let finalized = recorded
       if (subject?.kind === "term" || subject?.kind === "mux") {
+        let muxOuterImage: MuxOuterImageContext | undefined
+        if (subject.kind === "mux" && (probe.id === "extensions.iterm2-images" || probe.id === "extensions.sixel")) {
+          const recordPath =
+            options.outerImageControlRecordPath?.trim() || process.env.TERMINFO_OUTER_IMAGE_CONTROL_RECORD?.trim()
+          const control: OuterImageControlRun | undefined =
+            options.outerImageControl ??
+            (subject.outerTerminal === "wezterm" && recordPath ? readOuterImageControlRecord(recordPath) : undefined)
+          const rawCallback = batch.rawReplies[`${probe.id}.callbackResponse`]
+          let redAndBlueVerified = false
+          if (typeof rawCallback === "string") {
+            try {
+              const parsed = JSON.parse(rawCallback) as {
+                muxImageNegative?: { ordinaryColorControlSeen?: boolean; red?: string | null; blue?: string | null }
+              }
+              const neg = parsed.muxImageNegative
+              redAndBlueVerified =
+                neg?.ordinaryColorControlSeen === true &&
+                (neg.red === "unchanged" || neg.red === "bytes-as-text") &&
+                neg.red === neg.blue
+            } catch {
+              redAndBlueVerified = false
+            }
+          }
+          muxOuterImage = {
+            ...(control ? { control } : {}),
+            outerVersion: options.outerVersion ?? process.env.TERMINFO_TARGET_VERSION,
+            outerConfigSha256: options.outerConfigSha256 ?? process.env.TERMINFO_OUTER_CONFIG_SHA256,
+            redAndBlueVerified,
+          }
+        }
         try {
           finalized = finalizeVisualResult(
             visualInput,
             subject,
             captures.map(({ frame }) => frame),
             finalizerRefusal,
+            muxOuterImage,
           )
         } catch (error) {
           if (!(error instanceof Error) || error.name !== "FrameUnavailable") throw error

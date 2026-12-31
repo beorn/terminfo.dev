@@ -221,6 +221,62 @@ compose_receipt() {
   mv "$output.partial" "$output"
 }
 
+# #34529 Piece 43 Step 1: extract WezTerm direct image control facts from ONE stored control-run file.
+# Reads runId, subject.version, sha256(nonDefaultSetting.launchEvidence), and the image rows that proved
+# BOTH red and blue (bothColorsVerified == true) strictly from that record; zero fallback. Missing or
+# mismatched fields yield {missing: ...}, so mux image demotion stays in force.
+extract_outer_image_control_record() {
+  local control_run=$1 output=$2
+  if [[ -z "$control_run" || ! -r "$control_run" ]]; then
+    jq -n --arg reason "stored outer image control run is missing or unreadable" '{missing: $reason}' > "$output"
+    return 0
+  fi
+  local summary
+  if ! summary=$(jq -ce '
+    def has_both_colors($run; $fid):
+      (($run.results // []) | any(.featureId == $fid and .status == "supported"))
+      and (
+        (($run.rawReplies[$fid + ".callbackResponse"] // null) | if type == "string" then (try fromjson catch null) else null end)
+        | (type == "object" and .bothColorsVerified == true)
+      );
+    . as $run |
+    if (.runId | type) != "string" or (.runId | length) == 0 then
+      {missing: "control run lacks runId"}
+    elif (.subject.kind // null) != "term" or (.subject.mux // null) != null or (.subject.outerTerminal // null) != null then
+      {missing: "control run is not a direct terminal run"}
+    elif (.subject.id // null) != "wezterm" then
+      {missing: "control run terminal is not wezterm"}
+    elif (.subject.version | type) != "string" or (.subject.version | length) == 0 then
+      {missing: "control run lacks subject.version"}
+    elif (.nonDefaultSetting.launchEvidence | type) != "string" or (.nonDefaultSetting.launchEvidence | length) == 0 then
+      {missing: "control run lacks nonDefaultSetting.launchEvidence for start-settings hash"}
+    else
+      (["extensions.iterm2-images", "extensions.sixel"] | map(select(has_both_colors($run; .)))) as $features |
+      if ($features | length) == 0 then
+        {missing: "control run proved neither extensions.iterm2-images nor extensions.sixel with both red and blue images"}
+      else
+        {
+          terminalId: "wezterm",
+          controlRunId: .runId,
+          version: .subject.version,
+          launchEvidence: .nonDefaultSetting.launchEvidence,
+          supportedFeatures: $features
+        }
+      end
+    end
+  ' "$control_run" 2>/dev/null); then
+    jq -n --arg reason "stored outer image control run is not valid JSON" '{missing: $reason}' > "$output"
+    return 0
+  fi
+  if jq -e 'has("missing")' <<<"$summary" >/dev/null; then
+    printf '%s\n' "$summary" > "$output"
+    return 0
+  fi
+  local config_sha
+  config_sha=$(jq -j '.launchEvidence' <<<"$summary" | sha256sum | cut -d ' ' -f 1)
+  jq -c --arg sha "$config_sha" 'del(.launchEvidence) + {configSha256: $sha}' <<<"$summary" > "$output"
+}
+
 # Write the host-measured facts once, before the container is created. Inputs below
 # are the image/build metadata measured by the host portion of this launcher.
 write_host_receipt() {
@@ -1196,6 +1252,8 @@ if [[ "${1:-}" == "--inside" ]]; then
         jq -r '"return { \(.setting) = \(.value) }"' <<<"$TERMINFO_NON_DEFAULT_SETTING_DECLARATION" > "$HOME/wezterm-config.lua"
         non_default_setting_consumed=1
       fi
+      TERMINFO_OUTER_CONFIG_SHA256=$(sha256sum "$HOME/wezterm-config.lua" | cut -d ' ' -f 1)
+      export TERMINFO_OUTER_CONFIG_SHA256
       target_launch_args=(--config-file "$HOME/wezterm-config.lua" --config log_unknown_escape_sequences=true)
       target_command_lead=(start --)
       # Measured 2026-10-07: with libglvnd on LD_LIBRARY_PATH and __EGL_VENDOR_LIBRARY_DIRS pointing
@@ -2313,6 +2371,12 @@ if [[ -n "$mux_kind" ]]; then
   fi
 fi
 
+outer_image_control_env=()
+if [[ -n "$mux_kind" && -n "${TERMINFO_OUTER_IMAGE_CONTROL_RUN:-}" ]]; then
+  extract_outer_image_control_record "$TERMINFO_OUTER_IMAGE_CONTROL_RUN" "$prep/receipt/outer-image-control.json"
+  outer_image_control_env=(--env "TERMINFO_OUTER_IMAGE_CONTROL_RECORD=/receipt/outer-image-control.json")
+fi
+
 # The run user is the INVOKING user, never the image's declared User: docker create overrides it with
 # --user (below) so the bind-mounted /out is writable by this process, and a program that then
 # resolves the user by uid finds no passwd entry at all - alacritty refuses `pw not found` before it
@@ -2373,7 +2437,7 @@ container_id=$(docker create --user "$container_user" --network none --read-only
   --env "TERMINFO_TARGET_SOURCE_KIND=$proof_kind" \
   --env "TERMINFO_TARGET_SOURCE_NAR_SRI=$proof_nar_sri" \
   --env "TERMINFO_TARGET_SOURCE_REVISION=$proof_revision" \
-  "${grace_env[@]}" "${rootless_env[@]}" \
+  "${grace_env[@]}" "${rootless_env[@]}" "${outer_image_control_env[@]}" \
   --env "TERMINFO_DISPOSABLE_RECEIPT=/receipt/host-measured.json" \
   "$image_id")
 echo "$container_id" > "$prep/container-id.txt"

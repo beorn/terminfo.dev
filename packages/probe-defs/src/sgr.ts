@@ -3,6 +3,7 @@ import { MUX_OUTER_REVERSE_VIDEO_ROW, MUX_OUTER_UNDERLINE_COLOUR_ROWS, withMuxOu
 import { throughTmux } from "./tmux-client.ts"
 import type {
   CaptureCells,
+  MuxOuterImageContext,
   ObservationFrame,
   ProbeDefinition,
   ProbeCallbackResult,
@@ -2176,6 +2177,7 @@ const muxVisualTests = new Map<string, { featureId: string | null; testId: strin
   ["sgr-selective-reset-saved-rendition", { featureId: "sgr.selective-reset.bold", testId: "criterion" }],
   ["iterm2-images-no-change", { featureId: "extensions.iterm2-images", testId: "criterion" }],
   ["sixel-advertised-unchanged", { featureId: "extensions.sixel", testId: "criterion" }],
+  ["sixel-no-change", { featureId: "extensions.sixel", testId: "criterion" }],
 ])
 
 /**
@@ -2201,9 +2203,34 @@ function finalizeMuxVisualNegative(
   recorded: ProbeResult,
   target: Pick<ProbeSubject, "kind"> & Partial<Pick<ProbeSubject, "outerTerminal">>,
   encoding = "",
+  muxOuterImage?: MuxOuterImageContext,
 ): ProbeResult {
   const selected = recorded.criterionBranch === undefined ? undefined : muxVisualTests.get(recorded.criterionBranch)
   if (target.kind !== "mux" || recorded.status !== "unsupported" || selected === undefined) return recorded
+  // #34529 Piece 43 Step 1: lift demotion for iTerm2 images / Sixel inside WezTerm ONLY when all conditions hold:
+  // (a) stored direct WezTerm control run id matching this WezTerm's version and start-settings hash (red + blue),
+  // (b) ordinary SGR colour area changed in the same place in this run, and (c) red and blue alike stayed negative.
+  // Outer terminal "wezterm" alone never lifts demotion; with any other terminal outside everything stays as it is.
+  const isWezTermImageRow =
+    selected.featureId === "extensions.iterm2-images" || selected.featureId === "extensions.sixel"
+  if (isWezTermImageRow && target.outerTerminal === "wezterm") {
+    const ctrl = muxOuterImage?.control
+    const hasControlRun =
+      ctrl !== undefined &&
+      ctrl.terminalId === "wezterm" &&
+      ctrl.controlRunId.trim().length > 0 &&
+      ctrl.version.trim().length > 0 &&
+      ctrl.configSha256.trim().length > 0 &&
+      ctrl.supportedFeatures.includes(selected.featureId as "extensions.iterm2-images" | "extensions.sixel")
+    const versionMatches = hasControlRun && muxOuterImage?.outerVersion === ctrl.version
+    const configMatches = hasControlRun && muxOuterImage?.outerConfigSha256 === ctrl.configSha256
+    const bothColorsChecked = muxOuterImage?.redAndBlueVerified === true
+    if (hasControlRun && versionMatches && configMatches && bothColorsChecked) {
+      const liftNote = `${recorded.reason ? `${recorded.reason}; ` : ""}outer wezterm ${ctrl.version} (config sha256 ${ctrl.configSha256.slice(0, 12)}) proved red and blue images directly in stored control run ${ctrl.controlRunId}; ordinary SGR colour area changed in the same place and red and blue images stayed negative alike`
+      const reason = encoding && !liftNote.includes(encoding) ? `Selected ${encoding}; ${liftNote}` : liftNote
+      return finalizeProbeResult({ ...recorded, reason })
+    }
+  }
   // #33630 (@cpo/term 2bbd1a0c): the iTerm2 image row stays open under kitty for one named reason. kitty has no OSC 1337
   // image path (its own direct row reads Unsupported), so neither its screen nor its command record can show a forward.
   const noImagePath = selected.featureId === "extensions.iterm2-images" && target.outerTerminal === "kitty"
@@ -2233,6 +2260,8 @@ export function finalizeVisualResult(
    * caller to record, instead of an ordinary open result. Absent, nothing is inferred from a missing screenshot.
    */
   captureRefusal?: string,
+  /** #34529 Piece 43 Step 1: stored WezTerm control-run witness for mux image negatives. */
+  muxOuterImage?: MuxOuterImageContext,
 ): ProbeResult {
   // #33630 Slice B (@cto 04909b3f, e6fa5a2c): on a Screen subject the four underline-colour rows' outer-row arm is
   // decided by the outer terminal's command record, which takes no frame; their paint criterion is not the evidence
@@ -2355,7 +2384,7 @@ export function finalizeVisualResult(
   // screenshot from this run's capture. A frame in the run beside a row decided by its parser reply or cell
   // state does not count: the row is not decided, and the reply stays as a note.
   if (hasScreenshot && recorded.assertionType === "screenshot") {
-    return finalizeMuxVisualNegative(recorded, target, encoding)
+    return finalizeMuxVisualNegative(recorded, target, encoding, muxOuterImage)
   }
   // #33165 (@cto f2adcbf3): a paint row is decided by what is painted. A DECRQSS status reply alone never
   // decides it; the reply stays in the record and the cell is not decided.

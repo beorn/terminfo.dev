@@ -9961,6 +9961,8 @@ const extensionDefinitions: ProbeDefinition[] = [
                 decided.note = note
                 decided.observation.note = note
                 decided.criterionBranch = "sixel-advertised-unchanged"
+              } else if (ctx.mux || ctx.insideMultiplexer) {
+                decided.criterionBranch = "sixel-no-change"
               }
             }
             return decided

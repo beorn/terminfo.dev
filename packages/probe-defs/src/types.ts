@@ -2215,6 +2215,26 @@ export type CmuxNotificationReading =
       readonly cleanupErrors: readonly string[]
     }
 
+/** Stored direct outer-terminal control run proving the outer terminal draws both red and blue images (#34529 Piece 43 Step 1). */
+export interface OuterImageControlRun {
+  readonly terminalId: "wezterm"
+  readonly version: string
+  /** SHA-256 of the outer terminal's start settings (`wezterm-config.lua`), matching this run's start settings. */
+  readonly configSha256: string
+  /** Stored direct control run id where this WezTerm (same version + start-settings hash) proved red and blue images directly. */
+  readonly controlRunId: string
+  /** Protocols verified Supported (red and blue) in that stored direct control run. */
+  readonly supportedFeatures: readonly ("extensions.iterm2-images" | "extensions.sixel")[]
+}
+
+/** Attribution witness passed to `finalizeVisualResult` for mux image negatives inside WezTerm (#34529 Piece 43 Step 1). */
+export interface MuxOuterImageContext {
+  readonly control?: OuterImageControlRun
+  readonly outerVersion?: string
+  readonly outerConfigSha256?: string
+  readonly redAndBlueVerified?: boolean
+}
+
 export interface TermProbeSource {
   readonly kind: ProbeSourceKind
   /**
@@ -2431,6 +2451,8 @@ export interface TermProbeSource {
    * Absent on Linux so existing Linux DECRPM-gated behavior stays unchanged.
    */
   switchColorSchemeAlways?: boolean
+  /** Stored direct WezTerm control run proving red and blue images for mux image rows (#34529 Piece 43 Step 1). */
+  outerImageControl?: OuterImageControlRun
   /** In a multiplexer: the setting that lets the terminal around it follow that switch. Recorded, never a condition. */
   outerColorSchemeSetting?: string
   /**
