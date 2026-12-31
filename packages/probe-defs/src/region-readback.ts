@@ -192,6 +192,8 @@ export interface RegionReadback {
   cursorAfterEdit?: true
   /** The row the fixture parks the cursor on before each witness; excluded from every region. */
   cursorRow: number
+  /** Optional prefix inserted between `${id}: ` and each capture step label (e.g. "second image (blue)"). */
+  labelPrefix?: string
   /** Writes that paint the seed frame. */
   seed: string
   /** The sequence under test, applied on top of the seed frame. */
@@ -2771,6 +2773,7 @@ export async function captureRegionReadbackDecision(
   const pollMs = spec.pollMs ?? DEFAULT_POLL_MS
   /** The last witness baseline: where calibration put the witness cell, for the layout check. */
   let witnessBaseline: RegionCapture | undefined
+  const framePrefix = spec.labelPrefix ? `${id}: ${spec.labelPrefix}` : id
   const steps: Array<{
     role: ObservationFrame["role"]
     label: string
@@ -2784,18 +2787,18 @@ export async function captureRegionReadbackDecision(
     screenMode?: CaptureScreenMode
   }> = savedRendition
     ? [
-        { role: "control", label: `${id}: initial N`, writes: spec.expected, phase: "baseline" },
+        { role: "control", label: `${framePrefix}: initial N`, writes: spec.expected, phase: "baseline" },
         ...savedRendition.subsets.flatMap((subset) => [
           {
             role: "control" as const,
-            label: `${id}: N before ${subset.label}`,
+            label: `${framePrefix}: N before ${subset.label}`,
             writes: `\x1b8${spec.expected}`,
             phase: "before" as const,
             subset: subset.label,
           },
           {
             role: "control" as const,
-            label: `${id}: subset ${subset.label}`,
+            label: `${framePrefix}: subset ${subset.label}`,
             writes: `${subset.sequence}${spec.expected}`,
             rendition: subset.sequence,
             phase: "styled" as const,
@@ -2803,23 +2806,28 @@ export async function captureRegionReadbackDecision(
           },
           {
             role: "control" as const,
-            label: `${id}: N restored after ${subset.label}`,
+            label: `${framePrefix}: N restored after ${subset.label}`,
             writes: `\x1b8${spec.expected}`,
             phase: "restored" as const,
             subset: subset.label,
           },
         ]),
-        { role: "control", label: `${id}: N before full setup`, writes: `\x1b8${spec.expected}`, phase: "before" },
-        { role: "control", label: `${id}: repeated full setup`, writes: spec.seed, phase: "setup" },
         {
           role: "control",
-          label: `${id}: ${savedRendition.control.label}`,
+          label: `${framePrefix}: N before full setup`,
+          writes: `\x1b8${spec.expected}`,
+          phase: "before",
+        },
+        { role: "control", label: `${framePrefix}: repeated full setup`, writes: spec.seed, phase: "setup" },
+        {
+          role: "control",
+          label: `${framePrefix}: ${savedRendition.control.label}`,
           writes: `${savedRendition.control.sequence}${spec.expected}`,
           phase: "control",
         },
         {
           role: "target",
-          label: `${id}: reset target`,
+          label: `${framePrefix}: reset target`,
           writes: spec.edit,
           phase: "target",
           ...(spec.editScreenMode === undefined ? {} : { underEdit: true as const }),
@@ -2828,14 +2836,14 @@ export async function captureRegionReadbackDecision(
     : [
         {
           role: "control" as const,
-          label: `${id}: pre-edit seed`,
+          label: `${framePrefix}: pre-edit seed`,
           writes: spec.seed,
           ...(spec.stepScreenModes?.seed !== undefined ? { screenMode: spec.stepScreenModes.seed } : {}),
           ...(spec.stepInsetEdgeColumns?.seed ? { insetEdgeColumns: true as const } : {}),
         },
         {
           role: "target" as const,
-          label: `${id}: post-sequence target`,
+          label: `${framePrefix}: post-sequence target`,
           writes: `${spec.seed}${spec.edit}`,
           ...(spec.editScreenMode === undefined ? {} : { underEdit: true as const }),
           ...(spec.stepScreenModes?.target !== undefined ? { screenMode: spec.stepScreenModes.target } : {}),
@@ -2843,7 +2851,7 @@ export async function captureRegionReadbackDecision(
         },
         {
           role: "control" as const,
-          label: `${id}: expected frame`,
+          label: `${framePrefix}: expected frame`,
           writes: spec.expected,
           ...(spec.stepScreenModes?.expected !== undefined ? { screenMode: spec.stepScreenModes.expected } : {}),
           ...(spec.stepInsetEdgeColumns?.expected ? { insetEdgeColumns: true as const } : {}),
@@ -2853,7 +2861,7 @@ export async function captureRegionReadbackDecision(
           : [
               {
                 role: "control" as const,
-                label: `${id}: ignored-attribute frame`,
+                label: `${framePrefix}: ignored-attribute frame`,
                 writes: spec.ignored,
                 ...(spec.stepScreenModes?.ignored !== undefined ? { screenMode: spec.stepScreenModes.ignored } : {}),
                 ...(spec.stepInsetEdgeColumns?.ignored ? { insetEdgeColumns: true as const } : {}),
@@ -2861,13 +2869,21 @@ export async function captureRegionReadbackDecision(
             ]),
         ...(spec.setupReference === undefined
           ? []
-          : [{ role: "control" as const, label: `${id}: setup reference frame`, writes: spec.setupReference }]),
+          : [
+              { role: "control" as const, label: `${framePrefix}: setup reference frame`, writes: spec.setupReference },
+            ]),
         ...(spec.noAttribute === undefined
           ? []
-          : [{ role: "control" as const, label: `${id}: no-attribute frame`, writes: spec.noAttribute }]),
+          : [{ role: "control" as const, label: `${framePrefix}: no-attribute frame`, writes: spec.noAttribute }]),
         ...(spec.walkedAttribute === undefined
           ? []
-          : [{ role: "control" as const, label: `${id}: walked-attribute frame`, writes: spec.walkedAttribute.frame }]),
+          : [
+              {
+                role: "control" as const,
+                label: `${framePrefix}: walked-attribute frame`,
+                writes: spec.walkedAttribute.frame,
+              },
+            ]),
       ]
   const frames: ObservationFrame[] = []
   let targetScreenshotRef: string | undefined
@@ -2915,7 +2931,7 @@ export async function captureRegionReadbackDecision(
       async () => {
         const measured = await read({
           role: "control",
-          label: `${id}: capture stability 1`,
+          label: `${framePrefix}: capture stability 1`,
           region: spec.region,
           pixelGeometry: pixelGeometry,
         })
@@ -2925,7 +2941,7 @@ export async function captureRegionReadbackDecision(
       async () => {
         const measured = await read({
           role: "control",
-          label: `${id}: capture stability 2`,
+          label: `${framePrefix}: capture stability 2`,
           region: spec.region,
           pixelGeometry: pixelGeometry,
         })
@@ -3312,7 +3328,15 @@ export async function captureRegionReadbackDecision(
       const layoutClause =
         assertionType === "screenshot"
           ? ((await layoutCheckFor(ctx, `${id}: same cells`, witnessCell, witnessBaseline, timeoutMs, pollMs)?.()) ??
-            (await comparedRegionLayout(ctx, id, spec.region, witnessCell, cropRectangles[0], timeoutMs, pollMs)))
+            (await comparedRegionLayout(
+              ctx,
+              framePrefix,
+              spec.region,
+              witnessCell,
+              cropRectangles[0],
+              timeoutMs,
+              pollMs,
+            )))
           : undefined
       return review(
         inconclusive(
@@ -3445,7 +3469,7 @@ export async function captureRegionReadbackDecision(
         ctx.write(park)
         const alternate = await read({
           role: "control",
-          label: `${id}: ${alternative.label}`,
+          label: `${framePrefix}: ${alternative.label}`,
           region: spec.region,
           pixelGeometry: pixelGeometry,
         })
@@ -3563,7 +3587,7 @@ export async function captureRegionReadbackDecision(
       // (e.g. Terminal.app #68a46e vs #6caa71). Runs the same command without a set background in this
       // run ONLY when exact digest comparison ends as a third distinct frame; never produces a No.
       if (assertionType === "screenshot" && spec.erasedWithoutBg !== undefined && ignored !== undefined) {
-        const defaultStepLabel = `${id}: erased without set background`
+        const defaultStepLabel = `${framePrefix}: erased without set background`
         const defaultStepIndex = steps.length
         ctx.write(spec.erasedWithoutBg)
         const sentinelWrite = `\x1b[${spec.sentinel.row};${spec.sentinel.col}H`

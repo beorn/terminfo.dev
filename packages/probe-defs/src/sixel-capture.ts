@@ -177,20 +177,25 @@ export function sixelReadback(
 const PALETTE_RED = "\x1b[48;5;196m"
 const PALETTE_BLUE = "\x1b[48;5;21m"
 
+const BLUE_LABEL_PREFIX = "second image (blue)"
+
 function readbackPlaneFrame(
   decided: ProbeCallbackResult | null,
   id: string,
   plane: string,
+  labelPrefix?: string,
 ): ObservationFrame | undefined {
-  return decided?.observation?.frames?.find((entry) => entry.label === `${id}: ${plane}`)
+  const prefix = labelPrefix ? `${id}: ${labelPrefix}` : id
+  return decided?.observation?.frames?.find((entry) => entry.label === `${prefix}: ${plane}`)
 }
 
 function planeRendering(
   decided: ProbeCallbackResult | null,
   id: string,
   plane: string,
+  labelPrefix?: string,
 ): CaptureRenderingAxes | undefined {
-  const frame = readbackPlaneFrame(decided, id, plane)
+  const frame = readbackPlaneFrame(decided, id, plane, labelPrefix)
   return frame && frame.kind !== "text-cells" ? frame.rendering : undefined
 }
 
@@ -199,8 +204,9 @@ export function readbackPlaneDigest(
   decided: ProbeCallbackResult | null,
   id: string,
   plane: string,
+  labelPrefix?: string,
 ): string | undefined {
-  const frame = readbackPlaneFrame(decided, id, plane)
+  const frame = readbackPlaneFrame(decided, id, plane, labelPrefix)
   return frame === undefined ? undefined : frameDigests(frame).cells
 }
 
@@ -294,29 +300,29 @@ export async function decideImageWithTwoColorNearest(
     return red
   }
 
-  let blue = await captureRegionReadbackDecision(ctx, id, blueSpec(), read)
-  const blueSeedInitial = readbackPlaneDigest(blue, id, "pre-edit seed")
+  let blue = await captureRegionReadbackDecision(ctx, id, { ...blueSpec(), labelPrefix: BLUE_LABEL_PREFIX }, read)
+  const blueSeedInitial = readbackPlaneDigest(blue, id, "pre-edit seed", BLUE_LABEL_PREFIX)
   if (
     blue?.observation?.outcome === "inconclusive" &&
     !blue.tests?.some((test) => test.status === "probe-invalid") &&
     blueSeedInitial !== undefined &&
-    blueSeedInitial === readbackPlaneDigest(blue, id, "expected frame")
+    blueSeedInitial === readbackPlaneDigest(blue, id, "expected frame", BLUE_LABEL_PREFIX)
   ) {
-    blue = await captureRegionReadbackDecision(ctx, id, blueSpec(PALETTE_BLUE), read)
+    blue = await captureRegionReadbackDecision(
+      ctx,
+      id,
+      { ...blueSpec(PALETTE_BLUE), labelPrefix: BLUE_LABEL_PREFIX },
+      read,
+    )
   }
 
   const redFrames = red.observation?.frames ?? []
   const blueFrames = blue?.observation?.frames ?? []
-  const relabelBlueFrame = (frame: ObservationFrame): ObservationFrame => {
-    const prefix = `${id}: `
-    const rest = frame.label.startsWith(prefix) ? frame.label.slice(prefix.length) : frame.label
-    return { ...frame, label: `${id}: second image (blue): ${rest}` }
-  }
-  const combinedFrames = [...redFrames, ...blueFrames.map(relabelBlueFrame)]
-  const blueSeedDigest = readbackPlaneDigest(blue, id, "pre-edit seed")
-  const blueAfterDigest = readbackPlaneDigest(blue, id, "post-sequence target")
-  const blueExpectedDigest = readbackPlaneDigest(blue, id, "expected frame")
-  const blueIgnoredDigest = readbackPlaneDigest(blue, id, "ignored-attribute frame")
+  const combinedFrames = [...redFrames, ...blueFrames]
+  const blueSeedDigest = readbackPlaneDigest(blue, id, "pre-edit seed", BLUE_LABEL_PREFIX)
+  const blueAfterDigest = readbackPlaneDigest(blue, id, "post-sequence target", BLUE_LABEL_PREFIX)
+  const blueExpectedDigest = readbackPlaneDigest(blue, id, "expected frame", BLUE_LABEL_PREFIX)
+  const blueIgnoredDigest = readbackPlaneDigest(blue, id, "ignored-attribute frame", BLUE_LABEL_PREFIX)
 
   const blueFailedControl =
     !blue ||
@@ -330,8 +336,8 @@ export async function decideImageWithTwoColorNearest(
   const seedAxes = planeRendering(red, id, "pre-edit seed")
   const redAfterAxes = planeRendering(red, id, "post-sequence target")
   const redRefAxes = planeRendering(red, id, "expected frame")
-  const blueAfterAxes = planeRendering(blue, id, "post-sequence target")
-  const blueRefAxes = planeRendering(blue, id, "expected frame")
+  const blueAfterAxes = planeRendering(blue, id, "post-sequence target", BLUE_LABEL_PREFIX)
+  const blueRefAxes = planeRendering(blue, id, "expected frame", BLUE_LABEL_PREFIX)
 
   const verdict = blueFailedControl
     ? {
