@@ -1329,6 +1329,11 @@ async function runProbeBatchInRun(
       readonly family: string
       readonly verify: NonNullable<TermProbeSource["verifyLigatureFont"]>
     }
+    /** Hosted Windows ligature font setup + same-run shape/DirectWrite verifier (#34529 Piece 74). */
+    windowsLigatureFont?: {
+      readonly family: string
+      readonly verify: NonNullable<TermProbeSource["verifyLigatureFont"]>
+    }
   } = {},
 ): Promise<ProbeBatch> {
   const out = options.out ?? process.stdout
@@ -2290,12 +2295,13 @@ async function runProbeBatchInRun(
     if (probe.id === "extensions.font-ligatures" && ownsTerminal && options.qualifiedLigatureFont) {
       Object.assign(probeSource, { qualifiedLigatureFont: options.qualifiedLigatureFont })
     }
-    if (probe.id === "extensions.font-ligatures" && ownsTerminal && options.darwinLigatureFont) {
-      const darwinFont = options.darwinLigatureFont
-      probeSource.configuredLigatureFont = darwinFont.family
+    const ligatureVerifier = options.darwinLigatureFont ?? options.windowsLigatureFont
+    if (probe.id === "extensions.font-ligatures" && ownsTerminal && ligatureVerifier) {
+      const proofKey = options.windowsLigatureFont ? "collector.windowsFontProof" : "collector.darwinFontProof"
+      probeSource.configuredLigatureFont = ligatureVerifier.family
       probeSource.verifyLigatureFont = async (args) => {
-        const res = await darwinFont.verify(args)
-        batch.rawReplies["collector.darwinFontProof"] = JSON.stringify(res.proof)
+        const res = await ligatureVerifier.verify(args)
+        batch.rawReplies[proofKey] = JSON.stringify(res.proof)
         return res
       }
     }

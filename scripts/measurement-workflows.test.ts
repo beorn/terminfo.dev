@@ -3390,15 +3390,16 @@ test("the script does each thing only for the console tests that need it", () =>
   const script = readFileSync(join(root, "scripts/prepare-windows-console.ps1"), "utf8")
   expect(script).toMatch(/^[\n\x20-\x7e]*$/u)
   // PowerShell ends such a text only where its closing mark starts the line.
-  expect(script.match(/@'$/gmu)).toHaveLength(2)
-  expect(script.match(/^'@$/gmu)).toHaveLength(2)
-  const [before, emptying, switching] = [
-    script.slice(0, script.indexOf("\nif ($ConsoleClipboard) {")),
-    script.slice(
-      script.indexOf("\nif ($ConsoleClipboard) {"),
-      script.indexOf("\nif ($ConsoleInput -and $tests -ccontains 'sgr.blink') {"),
-    ),
-    script.slice(script.indexOf("\nif ($ConsoleInput -and $tests -ccontains 'sgr.blink') {")),
+  expect(script.match(/@'$/gmu)).toHaveLength(3)
+  expect(script.match(/^'@$/gmu)).toHaveLength(3)
+  const clipAt = script.indexOf("\nif ($ConsoleClipboard) {")
+  const blinkAt = script.indexOf("\nif ($ConsoleInput -and $tests -ccontains 'sgr.blink') {")
+  const fontAt = script.indexOf("\nif ($env:GITHUB_ACTIONS -ceq 'true'")
+  const [before, emptying, switching, fontSetup] = [
+    script.slice(0, clipAt),
+    script.slice(clipAt, blinkAt),
+    script.slice(blinkAt, fontAt),
+    script.slice(fontAt),
   ]
   expect(before).toContain("\nif ($App -cne 'conhost') { return }\n")
   expect(before).not.toContain("Win32")
@@ -3409,6 +3410,20 @@ test("the script does each thing only for the console tests that need it", () =>
   expect(switching).toContain("::Write(0x1043, 0, [IntPtr]1, 2)")
   expect(switching).not.toContain("EmptyClipboard")
   expect(switching).toContain("TERMINFO_ANIMATION_EFFECTS_FOUND=$(")
+  // Piece 74 Part B: JetBrains Mono 2.304 installs only on GitHub-hosted Windows runners for the single ligatures row.
+  expect(fontSetup).toContain("$env:RUNNER_ENVIRONMENT -ceq 'github-hosted'")
+  expect(fontSetup).toContain("@($tests).Count -eq 1 -and @($tests)[0] -ceq 'extensions.font-ligatures'")
+  expect(fontSetup).toContain("6f6376c6ed2960ea8a963cd7387ec9d76e3f629125bc33d1fdcd7eb7012f7bbf")
+  expect(fontSetup).toContain("TERMINFO_LIGATURE_FONT_TTF=")
+  expect(fontSetup).toContain("TERMINFO_LIGATURE_FONT_SHA256=")
+  expect(fontSetup).toContain("$key $name before: $val")
+  expect(fontSetup).toContain("'not set'")
+  const workflow = parse(readFileSync(join(root, ".github/workflows/windows-measurement.yml"), "utf8"))
+  const collect = (workflow.jobs["measure-windows"].steps as { id?: string; run?: string }[]).find(
+    (s) => s.id === "collect",
+  )!.run!
+  expect(collect).toContain("TERMINFO_LIGATURE_FONT_TTF")
+  expect(collect).toContain("TERMINFO_LIGATURE_FONT_SHA256")
 })
 
 test("WezTerm's zip is checked and hashed, but not handed over with every run", () => {

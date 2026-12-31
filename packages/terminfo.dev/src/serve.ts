@@ -133,6 +133,7 @@ import {
   type OriginResolver,
 } from "./capture-core.ts"
 import { createDarwinFontLigatureVerifier, type DarwinFontLigatureVerifier } from "./darwin-font-ligatures.ts"
+import { createWindowsFontLigatureVerifier, type WindowsFontLigatureVerifier } from "./windows-fonts.ts"
 import { muxAttachmentConfigMatches, muxAttachmentVersionMatches } from "./disposable-receipt.ts"
 import { createLinuxInput } from "./linux-input.ts"
 import {
@@ -2079,6 +2080,8 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
     let darwinColorSchemeRefusal: string | undefined
     let darwinFontVerifier: DarwinFontLigatureVerifier | undefined
     let darwinFontVerifierRefusal: string | undefined
+    let windowsFontVerifier: WindowsFontLigatureVerifier | undefined
+    let windowsFontVerifierRefusal: string | undefined
     const installDarwinInput = async (
       terminal: OwnedTerminal,
       owned: { windowId?: number; windowTty?: string },
@@ -2592,6 +2595,23 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
         }
         const windowsInput = await installWindowsHostedInput(ownedTerminal)
         if (windowsInput) input = windowsInput
+        if (
+          !muxSubject &&
+          ownedTerminal.hostedAppId === "conhost" &&
+          selectedIds.includes("extensions.font-ligatures") &&
+          process.env.TERMINFO_LIGATURE_FONT_TTF
+        ) {
+          const verifierResult = createWindowsFontLigatureVerifier({
+            ttfPath: process.env.TERMINFO_LIGATURE_FONT_TTF,
+            expectedSha256: process.env.TERMINFO_LIGATURE_FONT_SHA256,
+            appId: measuredTerminal.name,
+          })
+          if (verifierResult.status === "ready") {
+            windowsFontVerifier = verifierResult.verifier
+          } else {
+            windowsFontVerifierRefusal = verifierResult.reason
+          }
+        }
       }
       clipboard = ownedTerminal?.clipboard
       if (kind === "darwinHosted" && clipboard && input) {
@@ -2673,6 +2693,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
       })
       if (darwinColorSchemeRefusal) draft.rawReplies["collector.darwinColorSchemeRefusal"] = darwinColorSchemeRefusal
       if (darwinFontVerifierRefusal) draft.rawReplies["collector.darwinFontProofRefusal"] = darwinFontVerifierRefusal
+      if (windowsFontVerifierRefusal) draft.rawReplies["collector.windowsFontProofRefusal"] = windowsFontVerifierRefusal
       // #45040: from here a wall that cuts the run off keeps what it measured, because the checkpoint
       // already carries the measured identity the finalizer needs (the client fills the app's version).
       checkpointMeasuredIdentity(
@@ -3408,6 +3429,23 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                         throw new Error(`No retained RGBA region for font fingerprint capture ${ref}`)
                       }
                       return darwinFontVerifier!.verify({
+                        rgba: region.rgba,
+                        stripWidth: region.width,
+                        cellWidth,
+                        cellHeight,
+                      })
+                    },
+                  },
+                }),
+                ...(windowsFontVerifier && {
+                  windowsLigatureFont: {
+                    family: windowsFontVerifier.fontFamily,
+                    verify: async ({ ref, cellWidth, cellHeight }) => {
+                      const region = getComparisonRegion(ref)
+                      if (!region) {
+                        throw new Error(`No retained RGBA region for font fingerprint capture ${ref}`)
+                      }
+                      return windowsFontVerifier!.verify({
                         rgba: region.rgba,
                         stripWidth: region.width,
                         cellWidth,
