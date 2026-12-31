@@ -33,10 +33,17 @@ const seenInTheTab = (part: "sequence" | "progress"): Readonly<Record<string, st
   return { "com.microsoft.VSCode": note, cursor: note }
 }
 
+/** Apps we test on macOS only, where a window has a title and no icon name of its own (#34529). */
+const MAC_APPS = ["terminal-app", "iterm2", "cmux", "warp"] as const
+
 /** Supported, but not quite as a reader expects, seen in the run itself: a brighter color (#45872), another last letter. */
 const LOOKS_DIFFERENT: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   "sgr.bold": { conhost: "bold is drawn brighter, not thicker" },
-  "extensions.osc0-icon-title": { conhost: "Windows has one title per window and no icon name" },
+  "extensions.osc0-icon-title": {
+    ...seenInTheTab("sequence"),
+    conhost: "Windows has one title per window and no icon name",
+    ...Object.fromEntries(MAC_APPS.map((app) => [app, "macOS uses the window title for the minimized window too"])),
+  },
   "extensions.osc2-title": seenInTheTab("sequence"),
   "extensions.osc9-progress": seenInTheTab("progress"),
   "modes.mouse-all": { conhost: "moves without a button end in a small m, like a release" },

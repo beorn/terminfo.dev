@@ -986,7 +986,9 @@
   "extensions.osc8": {
     "app": [
       "The link is recorded under the text",
-      "The link opens when it’s clicked with Ctrl held"
+      "The link opens when it’s clicked with Ctrl held",
+      "The link opens when it’s clicked with Cmd held",
+      "The link opens when it’s double-clicked with Cmd held"
     ],
     "lib": [
       "The link is recorded under the text"
@@ -1003,7 +1005,8 @@
   },
   "extensions.osc0-icon-title": {
     "app": [
-      "The window title becomes the test text, and the icon name changes too"
+      "The window title becomes the test text, and the icon name changes too",
+      "The title becomes the test text"
     ],
     "lib": [
       "The window title becomes the test text, and the icon name changes too"
@@ -1802,7 +1805,8 @@
   },
   "extensions.osc1-icon": {
     "app": [
-      "Only the icon name changes"
+      "Only the icon name changes",
+      "The text shows in the tab or with the minimized window, and the title stays"
     ],
     "lib": [
       "Only the icon name changes"

@@ -123,6 +123,14 @@ export type EvidenceFacts =
   | { kind: "app-state"; read: "console-trace"; commands: number; editor?: readonly string[] }
   /** Clicks with Ctrl held on a word that carries the link, and on the same word without it (#34529). */
   | { kind: "app-state"; read: "link-clicks"; clicks: number; opened: boolean }
+  /** macOS: clicks with Cmd held; a page of our own test noted each address that was opened (#34529). */
+  | { kind: "app-state"; read: "mac-links"; clicks: number; double: boolean; opened: boolean }
+  /** macOS: the title after two title commands, a made-up one and OSC 0 (#34529). */
+  | { kind: "app-state"; read: "mac-title"; editor: boolean; set: boolean }
+  /** macOS: where the text of OSC 1 showed, and which places were read for it (#34529). */
+  | { kind: "app-state"; read: "mac-icon-title"; editor: boolean; places: readonly string[]; shown: MacIconPlace }
+  /** macOS: the folder the app keeps after each of two folders was sent (#34529). */
+  | { kind: "app-state"; read: "mac-folder"; followed: boolean }
   /** The clipboard after a write that changed nothing: still the text the run had put there itself. */
   | { kind: "app-state"; read: "clipboard-kept" }
   | { kind: "notification"; text: CardValue; delivered: boolean; deadlineMs: number }
@@ -138,6 +146,8 @@ export type EvidenceFacts =
         matchState: ReplyFailureMatchState
       }>
     }
+
+export type MacIconPlace = "title" | "beside" | "tab" | "window" | "tab and window" | "none"
 
 /** One stored query as the run kept it (read windows are never read here). */
 export interface StoredQuery {
@@ -1651,7 +1661,118 @@ function titleSetting(stored: StoredEvidence): string {
   return TITLE_SETTINGS[stored.subjectId ?? ""] ?? fail(stored, "app-state", "a title setting without a known name")
 }
 
+/** The Mac's own readers for titles, links and folders. Each says only what its controls in the same run allow (#34529). */
+function macReading(stored: StoredEvidence): EvidenceFacts | undefined {
+  const read = (path: string) => at(stored.callback, path)
+  const reader = read("reader")
+  const passed = stored.status === "supported"
+  const editor = read("editorOnly") === true
+  const refuse = (what: string) => fail(stored, "app-state", what)
+  if (reader === "mac-osc0") {
+    const [second, after, wanted] = [read("controls.second"), read("target.after"), read("target.expected")]
+    const controls =
+      read("controls.first") === read("controls.expectedFirst") &&
+      second === read("controls.expectedSecond") &&
+      read("unknown.after") === second
+    if (!controls || typeof wanted !== "string" || after !== (passed ? wanted : second)) {
+      refuse("a title reading whose controls or result don't fit")
+    }
+    return { kind: "app-state", read: "mac-title", editor, set: passed }
+  }
+  if (reader === "mac-osc1") {
+    const [title, text, after] = [read("titleA"), read("payloadB"), read("windowTitle.afterB")]
+    if (typeof title !== "string" || typeof text !== "string" || read("unknown.after") !== title) {
+      refuse("a short-name reading without its controls")
+    }
+    const [tab, window] = [read("tabTitle.matchedB") === true, read("minimizedTitle.matchedB") === true]
+    const bar = read("shownTitle.afterB")
+    const shown: MacIconPlace =
+      after === text
+        ? "title"
+        : typeof bar === "string" && bar.includes(text as string)
+          ? "beside"
+          : tab && window && !editor
+            ? "tab and window"
+            : tab && !editor
+              ? "tab"
+              : window
+                ? "window"
+                : "none"
+    if ((shown !== "title" && after !== title) || (shown !== "title" && shown !== "none") !== passed) {
+      refuse("a short-name reading that doesn't fit its result")
+    }
+    const seen = (path: string) => read(path) !== undefined && read(`${path}.unreadableReason`) === undefined
+    const places = editor
+      ? ["the terminal's title", "the editor's window title"]
+      : ["the window title", ...(read("tabTitle.hasPlace") === true && seen("tabTitle") ? ["the tab"] : [])]
+    if (!seen("minimizedTitle")) refuse("a short-name reading without the minimized window")
+    return {
+      kind: "app-state",
+      read: "mac-icon-title",
+      editor,
+      places: [...places, "the name of the minimized window"],
+      shown,
+    }
+  }
+  if (reader === "link-click") {
+    const opened = read("target.opened")
+    const quiet = [read("bare"), read("unknown"), read("beside")].every((value) => value === "")
+    const label = read("detail.gesture.label")
+    const steps = read("detail.steps")
+    if (
+      !quiet ||
+      !Array.isArray(steps) ||
+      (label !== "Cmd+click" && label !== "Cmd+double-click") ||
+      (passed
+        ? opened !== read("target.expected")
+        : opened !== "" || read("visible.opened") !== read("visible.expected"))
+    ) {
+      refuse("clicks on a link without the controls that open nothing else")
+    }
+    return {
+      kind: "app-state",
+      read: "mac-links",
+      clicks: (steps as unknown[]).length,
+      double: label === "Cmd+double-click",
+      opened: passed,
+    }
+  }
+  if (reader === "mac-osc7") {
+    const both = (path: string, value: unknown) => {
+      const pair = read(path)
+      return Array.isArray(pair) && pair.length === 2 && pair.every((item) => item === value)
+    }
+    const start = (read("before") as unknown[] | undefined)?.[0]
+    const [a, b] = passed ? [read("expectedA"), read("expectedB")] : [start, start]
+    if (
+      read("programFolderUnchanged") !== "yes" ||
+      read("expectedA") === read("expectedB") ||
+      !both("unknown", start) ||
+      !both("targetA", a) ||
+      !both("targetB", b) ||
+      (!passed && read("routeControl.verified") !== true)
+    ) {
+      refuse("a folder reading whose controls or result don't fit")
+    }
+    return { kind: "app-state", read: "mac-folder", followed: passed }
+  }
+  return undefined
+}
+
+const listed = (items: readonly string[]) => `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`
+
+const MAC_ICON_SEEN: Readonly<Record<MacIconPlace, string>> = {
+  title: "Its text replaced the title.",
+  beside: "Its text appeared beside the title, in the title bar and in the name of the minimized window.",
+  tab: "Its text appeared in the tab; the window title stayed.",
+  window: "Its text appeared in the name of the minimized window; the window title stayed.",
+  "tab and window": "Its text appeared in the tab and in the name of the minimized window; the window title stayed.",
+  none: "Its text appeared in none of them.",
+}
+
 function appState(stored: StoredEvidence): EvidenceFacts {
+  const mac = macReading(stored)
+  if (mac) return mac
   const declared = declaredRead(stored)
   if (declared) return declaredFacts(stored, declared)
   const trace = consoleTrace(stored)
@@ -2161,6 +2282,35 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
         facts.opened
           ? "The word with the link opened the link's hidden address; the same word without a link, or inside a made-up command, opened nothing."
           : "The word with the link opened nothing, while an address in plain sight was opened.",
+      ]
+    }
+    if (facts.read === "mac-links") {
+      return [
+        `${facts.double ? "Double-clicked" : "Clicked"} ${facts.clicks} places with Cmd held; a small page of our test noted each address that was opened.`,
+        facts.opened
+          ? "The word with the link opened the link's address; a plain word beside it, and one inside a made-up command, opened nothing."
+          : "The word with the link opened nothing, while an address in plain sight was opened.",
+      ]
+    }
+    if (facts.read === "mac-title") {
+      const title = facts.editor ? "terminal's title" : "window title"
+      return [
+        `Read the ${title} after each command: OSC 2 set it twice, and a made-up command left it alone.`,
+        facts.set ? "This command then set it to the test text." : "This command left it alone too.",
+      ]
+    }
+    if (facts.read === "mac-icon-title") {
+      return [
+        `Set a title with OSC 2, sent this command with another text, and read ${listed(facts.places)}.`,
+        MAC_ICON_SEEN[facts.shown],
+      ]
+    }
+    if (facts.read === "mac-folder") {
+      return [
+        "Sent two folders, one after the other, and read which folder the app keeps for the window.",
+        facts.followed
+          ? "It was the folder we had just sent, both times; a made-up command changed nothing."
+          : "It changed for neither, though the same reading showed another change in this run.",
       ]
     }
     if (facts.read === "clipboard-kept") {

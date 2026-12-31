@@ -578,6 +578,61 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     expected: "The start of the prompt, the start of the output and the end are marked",
     no: "None of the three is marked",
   },
+  // macOS (#34529): it has no icon name of its own, only the title, the tab and the name of the minimized window.
+  {
+    test: "extensions.osc0-icon-title",
+    when: /Read the (?:terminal's|window) title after each command: OSC 2 set it twice/,
+    on: "both",
+    expected: "The title becomes the test text",
+    expectedCode: null,
+    expectedNote: "Read after the command",
+    yes: "The title becomes the test text",
+    no: "The title doesn’t become the test text",
+    value: false,
+  },
+  ...(
+    [
+      [/Its text replaced the title/, "The command changes the title instead"],
+      [/Its text appeared in none/, "The text shows in none of the places we read"],
+      [/Its text appeared beside/, "The text shows beside the title, which stays"],
+      [/Its text appeared in the tab;/, "The text shows in the tab, and the title stays"],
+      [/Its text appeared in the name/, "The text shows with the minimized window, and the title stays"],
+      [
+        /Its text appeared in the tab and/,
+        "The text shows in the tab and with the minimized window, and the title stays",
+      ],
+    ] as const
+  ).map(([when, words]) => ({
+    test: "extensions.osc1-icon",
+    when,
+    on: "both" as const,
+    expected: "The text shows in the tab or with the minimized window, and the title stays",
+    expectedCode: null,
+    expectedNote: "Read after the command",
+    yes: words,
+    no: words,
+    value: false as const,
+  })),
+  {
+    test: "extensions.osc7-cwd",
+    when: /Sent two folders, one after the other/,
+    on: "both",
+    expected: "The folder we sent is recorded",
+    yes: "The folder we sent is recorded",
+    no: "The folder we sent isn’t recorded",
+  },
+  ...(["Clicked", "Double-clicked"] as const).map((verb) => {
+    const click = `${verb.toLowerCase()} with Cmd held`
+    return {
+      test: "extensions.osc8",
+      on: "both" as const,
+      when: new RegExp(`(?:^|[^-])${verb} \\d+ places with Cmd held`),
+      expected: `The link opens when it’s ${click}`,
+      yes: `The link opened when it was ${click}`,
+      no: `The link doesn’t open when it’s ${click}`,
+      value: false as const,
+    }
+  }),
   {
     test: "extensions.osc1-icon",
     check: /^OSC 1 leaves the window title alone$/,

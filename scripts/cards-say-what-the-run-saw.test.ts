@@ -5,7 +5,13 @@
 import { readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
 import { askedApart, describeReplyBytes, describeSentBytes } from "../docs/data/step-table.ts"
-import { buildCardModel, muxForwardingNamesItsFailure, testedMethodOf } from "../docs/.vitepress/theme/card-explain.ts"
+import {
+  buildCardModel,
+  linkClicksAreShown,
+  muxForwardingNamesItsFailure,
+  runSentence,
+  testedMethodOf,
+} from "../docs/.vitepress/theme/card-explain.ts"
 import { evidenceFacts, evidenceSentences, type StoredEvidence } from "../docs/data/evidence-messages.ts"
 import { proveRedCard } from "../docs/.vitepress/theme/card-proof.ts"
 import { appSuppliesNote } from "../docs/data/app-supplies.ts"
@@ -612,5 +618,109 @@ describe("a multiplexer's row decided by what happened, not by a reply (#34529)"
       "It still held the text our test had put there before.",
     ])
     expect(said(write("terminfo-owned-clipboard-of-another-run")).join(" ")).not.toContain("still held")
+  })
+})
+
+// #34529: the Mac's own readers. Each record has the shape packages/terminfo.dev writes; the controls decide what may be said.
+describe("titles, links and folders read on macOS (#34529)", () => {
+  const [ok, no] = ["supported", "unsupported"]
+  const say = (feature: string, status: string, callback: object) => {
+    const stored = {
+      ...{ runId: "r", featureId: `extensions.${feature}`, subjectKind: "app", os: "macos", status, frameKinds: [] },
+      ...{ writes: [], queries: [], exchangeExtra: {}, assertionType: "buffer_state", callback },
+      assertions: [{ kind: "positive", expected: "", observed: "{}" }],
+    } as unknown as StoredEvidence
+    return evidenceSentences(stored.featureId, evidenceFacts(stored))
+  }
+  const card = (feature: string, status: string, callback: object) =>
+    runSentence(
+      {
+        steps: [],
+        expected: { words: "" },
+        received: { words: "" },
+        verdict: { tone: status === ok ? "ok" : "no" },
+      } as never,
+      ...([`extensions.${feature}`, "term", say(feature, status, callback).join(" ")] as const),
+    ).received?.words
+
+  it("reads the title after two known commands, a made-up one and OSC 0", () => {
+    const controls = { first: "A", expectedFirst: "A", second: "B", expectedSecond: "B" }
+    const title = (after: string, more: object = {}) => ({
+      ...{ reader: "mac-osc0", editorOnly: false, controls, unknown: { after: "B" }, target: { after, expected: "C" } },
+      ...more,
+    })
+    expect(say("osc0-icon-title", ok, title("C"))[1]).toBe("This command then set it to the test text.")
+    expect(card("osc0-icon-title", ok, title("C"))).toBe("The title becomes the test text")
+    expect(card("osc0-icon-title", no, title("B"))).toBe("The title doesn’t become the test text")
+    expect(say("osc0-icon-title", ok, title("C", { editorOnly: true }))[0]).toContain("terminal's title")
+    for (const wrong of [title("D"), title("B"), title("C", { unknown: { after: "X" } })]) {
+      expect(() => say("osc0-icon-title", ok, wrong)).toThrow(/title reading/)
+    }
+  })
+
+  it("says where the text of OSC 1 showed, and never names a place nobody could read", () => {
+    const record = (more: object = {}) => ({
+      ...{ reader: "mac-osc1", editorOnly: false, titleA: "A", payloadB: "B", unknown: { after: "A" } },
+      ...{ windowTitle: { afterA: "A", afterB: "A" }, tabTitle: { hasPlace: true, matchedB: false } },
+      ...{ minimizedTitle: { matchedB: false }, ...more },
+    })
+    const tab = { tabTitle: { hasPlace: true, matchedB: true } }
+    const window = { minimizedTitle: { matchedB: true } }
+    expect(card("osc1-icon", ok, record(tab))).toBe("The text shows in the tab, and the title stays")
+    expect(card("osc1-icon", ok, record(window))).toBe("The text shows with the minimized window, and the title stays")
+    expect(card("osc1-icon", ok, record({ ...tab, ...window }))).toBe(
+      "The text shows in the tab and with the minimized window, and the title stays",
+    )
+    expect(card("osc1-icon", ok, record({ ...window, shownTitle: { afterB: "x — A — B" } }))).toBe(
+      "The text shows beside the title, which stays",
+    )
+    expect(card("osc1-icon", no, record())).toBe("The text shows in none of the places we read")
+    expect(card("osc1-icon", no, record({ windowTitle: { afterB: "B" } }))).toBe(
+      "The command changes the title instead",
+    )
+    expect(say("osc1-icon", no, record())[0]).toContain(
+      "the window title, the tab and the name of the minimized window",
+    )
+    const blind = record({ tabTitle: { hasPlace: true, matchedB: false, unreadableReason: "no tab group" } })
+    expect(say("osc1-icon", no, blind)[0]).not.toContain("the tab")
+    expect(() => say("osc1-icon", ok, record())).toThrow(/doesn't fit/)
+    expect(() => say("osc1-icon", no, record(tab))).toThrow(/doesn't fit/)
+    expect(() => say("osc1-icon", no, record({ minimizedTitle: { unreadableReason: "gone" } }))).toThrow(/minimized/)
+  })
+
+  it("names the gesture that opens a link, and needs the plain address before it says nothing opened", () => {
+    const clicks = (label: string, opened: string, more: object = {}) => ({
+      ...{ reader: "link-click", bare: "", unknown: "", beside: "", target: { opened, expected: "u/target" } },
+      ...{
+        visible: { opened: "u/visible", expected: "u/visible" },
+        detail: { gesture: { label }, steps: [1, 2, 3, 4, 5] },
+      },
+      ...more,
+    })
+    expect(card("osc8", ok, clicks("Cmd+click", "u/target"))).toBe("The link opened when it was clicked with Cmd held")
+    expect(card("osc8", ok, clicks("Cmd+double-click", "u/target"))).toBe(
+      "The link opened when it was double-clicked with Cmd held",
+    )
+    expect(card("osc8", no, clicks("Cmd+click", ""))).toBe("The link doesn’t open when it’s clicked with Cmd held")
+    const deaf = clicks("Cmd+click", "", { visible: { opened: "", expected: "u/visible" } })
+    expect(() => say("osc8", no, deaf)).toThrow(/controls/)
+    expect(() => say("osc8", ok, clicks("Cmd+click", "u/target", { beside: "u/beside" }))).toThrow(/controls/)
+    const model = linkClicksAreShown(
+      { steps: [{ num: 1, words: "Print text", code: "link" }] } as never,
+      ...(["extensions.osc8", say("osc8", ok, clicks("Cmd+double-click", "u/target"))] as const),
+    )
+    expect(model.steps.map((step) => step.words)).toEqual(["Print text", "Double-click it with Cmd held"])
+  })
+
+  it("follows the folder only when both folders came back, and says no only when the reading worked", () => {
+    const folder = (a: string, b: string, verified = true) => ({
+      ...{ reader: "mac-osc7", programFolderUnchanged: "yes", expectedA: "/a", expectedB: "/b" },
+      ...{ before: ["/", "/"], unknown: ["/", "/"], targetA: [a, a], targetB: [b, b], routeControl: { verified } },
+    })
+    expect(card("osc7-cwd", ok, folder("/a", "/b"))).toBe("The folder we sent is recorded")
+    expect(card("osc7-cwd", no, folder("/", "/"))).toBe("The folder we sent isn’t recorded")
+    expect(() => say("osc7-cwd", no, folder("/", "/", false))).toThrow(/folder reading/)
+    expect(() => say("osc7-cwd", ok, folder("/a", "/a"))).toThrow(/folder reading/)
+    expect(say("osc7-cwd", ok, folder("/a", "/b")).join(" ")).not.toMatch(/\/a|\/b/)
   })
 })
