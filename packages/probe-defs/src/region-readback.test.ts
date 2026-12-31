@@ -800,6 +800,63 @@ test("a seed that reads as its expected frame declares Untestable for the underl
   expect(result?.notTested).toMatchObject({ reason: "no-semantic-observable", noObservable: reason })
 })
 
+test("a walked-zero SGR 58 setup (seed === ignored and setupReference === expected != ignored) declares Untestable for underline-colour reset (#34529 Piece 46 Step 3)", async () => {
+  const reason =
+    "Underline colour is not applied here (SGR 58 left the plain underline), so there is no colour for SGR 59 to reset"
+  const lastPlane = (writes: readonly string[]) =>
+    [...writes]
+      .reverse()
+      .find((w) => w === "REF" || w === "IGN" || w === PLANES.expected || w === PLANES.seed || w === PLANES.edit) ?? ""
+  const fake = ownedWindow({
+    repaintAfterPolls: 1,
+    regionDigest: (writes) => {
+      const plane = lastPlane(writes)
+      if (plane === "REF" || plane === PLANES.expected) return "plain-underline"
+      if (plane === "IGN" || plane === PLANES.seed || plane === PLANES.edit) return "plain-no-underline"
+      return "stability"
+    },
+  })
+  const result = await captureRegionReadbackDecision(
+    fake.ctx,
+    "sgr.underline-color-reset",
+    spec({
+      ...PLANE_SPEC,
+      ignored: "IGN",
+      setupReference: "REF",
+      setupAbsentReason: reason,
+    }),
+    fake.read,
+  )
+  expect(result?.observation).toBeUndefined()
+  expect(result?.criterionBranch).toBe("headless-observable-review")
+  expect(result?.tests).toMatchObject([{ id: "declared-untestable", status: "untestable", reason }])
+
+  // Safeguard: if setupReference differs from expected (e.g. a real setup mismatch), keep inconclusive.
+  const mismatch = ownedWindow({
+    repaintAfterPolls: 1,
+    regionDigest: (writes) => {
+      const plane = lastPlane(writes)
+      if (plane === "REF") return "different-ref"
+      if (plane === PLANES.expected) return "plain-underline"
+      if (plane === "IGN" || plane === PLANES.seed || plane === PLANES.edit) return "plain-no-underline"
+      return "stability"
+    },
+  })
+  const refused = await captureRegionReadbackDecision(
+    mismatch.ctx,
+    "sgr.underline-color-reset",
+    spec({
+      ...PLANE_SPEC,
+      ignored: "IGN",
+      setupReference: "REF",
+      setupAbsentReason: reason,
+    }),
+    mismatch.read,
+  )
+  expect(refused?.observation?.outcome).toBe("inconclusive")
+  expect(refused?.observation?.note).toContain("does not match the independent setup reference")
+})
+
 test("an unstable capture refuses before the first glyph is written", async () => {
   const fake = ownedWindow({ repaintAfterPolls: 1, regionDigest: painter({ applied: "edited" }), unstable: true })
   const result = await decide(fake)

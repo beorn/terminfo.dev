@@ -3320,6 +3320,20 @@ export async function captureRegionReadbackDecision(
     })
     if (cropRefusal) return cropRefusal
     if (setupReference !== undefined && seed !== setupReference) {
+      // #34529 Piece 46 Step 3: a terminal that walks ':0:' inside colon SGR 58:2::255:0:128 as SGR 0
+      // clears the preceding underline in seed (seed === ignored) while setupReference (58 before 4m)
+      // draws the exact plain underline (setupReference === expected != ignored). That still proves
+      // SGR 58 applied no underline colour, so the row has no setup to reset.
+      if (
+        spec.setupAbsentReason !== undefined &&
+        ctx.mux === undefined &&
+        ignored !== undefined &&
+        setupReference === expected &&
+        seed === ignored &&
+        expected !== ignored
+      ) {
+        return declaredUntestableResult(spec.setupAbsentReason, { capture: JSON.parse(observed) })
+      }
       const note = `${id}: the seed frame does not match the independent setup reference; required setup was not established (seed ${seed}, reference ${setupReference})`
       return review({
         ...inconclusive(id, note, "insufficient-evidence", assertionType, cite(frames.at(-1)?.ref, frames)),
