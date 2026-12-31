@@ -10798,6 +10798,8 @@ const extensionDefinitions: ProbeDefinition[] = [
         })
       },
     ),
+    // Herdr reads three marks in this one row, each with eight window resizes.
+    wallMs: 90_000,
     libAssertionType: "buffer_state",
   },
 

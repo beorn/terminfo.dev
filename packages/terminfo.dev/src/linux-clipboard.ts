@@ -24,7 +24,7 @@ import {
 } from "./clipboard-config.ts"
 import { readScreenScrollback, resetScreenScrollback } from "./linux-screen-text.ts"
 import { readPaneMarks } from "./pane-shell-marks.ts"
-import { readHerdrOutput } from "./herdr-output.ts"
+import { herdrReadsMark, readHerdrOutput } from "./herdr-output.ts"
 import { mappedLibX11, readSelectionTaker, selectionOwnerIo, type SelectionTakerRead } from "./linux-selection-owner.ts"
 import { WEZTERM_LINUX_CLIPBOARD_READ_DEFAULTS } from "./wezterm-linux-reviewed.ts"
 
@@ -787,7 +787,7 @@ export async function readOwnedPaneMarks(
         return action("read", id, "--source", "visible", "--format", "text")
       },
     }
-    if (featureId === "extensions.osc133-c" || featureId === "extensions.osc633-c") {
+    if (herdrReadsMark(featureId)) {
       const resize = paneWindow?.input?.resizeWindow
       const size = paneWindow?.readSystemSize
       if (!resize || !size) return { status: "unavailable", reason: "The owned pane has no resize control" }

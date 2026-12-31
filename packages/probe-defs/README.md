@@ -259,6 +259,12 @@ Herdr passes no links on as delivered: it opens them itself on Ctrl-click, with 
 puts a recorder of that name on the client's `PATH` and clicks a visible address, a word inside OSC 8 and the same word
 without a link (`herdr-links.ts`).
 
+Herdr's shell marks show when the window changes size (`herdr-output.ts`): it clears a marked prompt, from the row where
+the prompt starts down to the cursor, and leaves output alone. OSC 133 C and D keep the text after them. A and P set the
+row it clears from; the column isn't tested, and P is measured before the run sends an A. B makes text after C count as
+input again. A No for OSC 633 needs the same OSC 133 mark to work at the same places in the same run.
+The whole OSC 133 cycle needs all four marks in one run; the OSC 633 set is a No when its A, C and D each do nothing.
+
 A No for `extensions.font-ligatures` needs a font with ligatures. Alacritty names it in
 its launch arguments. On Linux xterm gets JetBrains Mono only in a run of that test alone.
 

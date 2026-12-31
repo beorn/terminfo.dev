@@ -61,6 +61,7 @@ import {
   readOwnedPaneMarks,
   type ClipboardAdapter,
 } from "./linux-clipboard.ts"
+import { herdrReadsMark } from "./herdr-output.ts"
 import { readLinuxKittyScrollback } from "./linux-kitty-text.ts"
 import { ownedHistoryReceipt, ttyName } from "./owned-history-receipt.ts"
 import {
@@ -1904,6 +1905,13 @@ async function readHostedGhosttySemanticCwd(input: {
   }
 }
 
+/** The mark and folder rows a Linux multiplexer's own pane can decide. Every other one goes to the reader for apps. */
+export function paneAnswersMark(mux: string, featureId: string): boolean {
+  if (mux === "zellij") return ITERM_PROMPT_FEATURES.has(featureId) || featureId === "extensions.osc7-cwd"
+  if (mux !== "herdr") return false
+  return featureId === "extensions.osc7-cwd" || featureId === "extensions.osc633-p" || herdrReadsMark(featureId)
+}
+
 /** The only path that registers a grant: platform validation, optional Linux fixture, then geometry. */
 export async function createOwnedTerminal(options: {
   captureRunId: string
@@ -3143,13 +3151,7 @@ export async function createOwnedTerminal(options: {
             linux &&
             clipboard &&
             muxAttachmentProof?.platform === "linux" &&
-            ((muxAttachmentProof.mux === "zellij" &&
-              (ITERM_PROMPT_FEATURES.has(featureId) || featureId === "extensions.osc7-cwd")) ||
-              (muxAttachmentProof.mux === "herdr" &&
-                (featureId === "extensions.osc7-cwd" ||
-                  featureId === "extensions.osc633-p" ||
-                  featureId === "extensions.osc133-c" ||
-                  featureId === "extensions.osc633-c")))
+            paneAnswersMark(muxAttachmentProof.mux, featureId)
           ) {
             await owner.readGeometry()
             return readOwnedPaneMarks(

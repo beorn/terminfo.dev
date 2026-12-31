@@ -1,7 +1,7 @@
 import { setTimeout as sleep } from "node:timers/promises"
 import type { AppSemanticReading, ClipboardFixture, TermProbeSource } from "@terminfo/probe-defs"
 import { command } from "./capture-core.ts"
-import { shellMarkReading } from "./shell-mark-reading.ts"
+import { shellMarkReading, shellMarkSet } from "./shell-mark-reading.ts"
 
 const osc = (mark: string) => "\x1b]133;" + mark + "\x07"
 const cup = (row: number, col: number) => "\x1b[" + row + ";" + col + "H"
@@ -35,26 +35,7 @@ export async function readGhosttyMarks(
   const read = (mark: string) => readGhosttyMark(`extensions.osc133-${mark}`, window, source, write, primary, verify)
   if (featureId !== "extensions.semantic-prompts")
     return readGhosttyMark(featureId, window, source, write, primary, verify)
-  const readings: Extract<AppSemanticReading, { reader: "state" }>[] = []
-  for (const mark of CYCLE) {
-    const reading = await read(mark.toLowerCase())
-    if (reading.status !== "measured") return reading
-    if (reading.reader !== "state" || reading.target.after !== reading.target.expected) {
-      return { status: "unavailable", reason: `The cycle stays open: mark ${mark} showed no effect`, detail: reading }
-    }
-    readings.push(reading)
-  }
-  const all = <Key extends "unknown" | "handled" | "target">(key: Key, side: keyof (typeof readings)[number][Key]) =>
-    JSON.stringify(readings.map((reading) => reading[key][side]))
-  return {
-    status: "measured",
-    reader: "state",
-    runId: window.runId,
-    unknown: { before: all("unknown", "before"), after: all("unknown", "after") },
-    handled: { before: all("handled", "before"), after: all("handled", "after"), expected: all("handled", "expected") },
-    target: { before: all("target", "before"), after: all("target", "after"), expected: all("target", "expected") },
-    detail: { marks: CYCLE, readings: readings.map(({ detail }) => detail) },
-  }
+  return shellMarkSet(window.runId, CYCLE, "each works", (mark) => read(mark.toLowerCase()))
 }
 
 async function readGhosttyMark(
