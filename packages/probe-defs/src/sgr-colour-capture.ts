@@ -155,6 +155,7 @@ const UNDERLINE_PHASE = {
   underline: "B plain underline",
   colour: (index: number) => `C underline 58:5:${index}`,
   route: (index: number) => `D' underline 38:5:${index}`,
+  routeSemicolon: (index: number) => `D' underline 38;5;${index}`,
 } as const
 
 export const UNDERLINE_INDEXED_PHASES: readonly SameRunPhase[] = [
@@ -170,6 +171,13 @@ export const UNDERLINE_INDEXED_PHASES: readonly SameRunPhase[] = [
     { name: UNDERLINE_PHASE.route(index), sequence: `\x1b[4m\x1b[38:5:${index}m`, sample: UNDERLINE_SAMPLE },
   ]),
 ]
+
+/** Fallback foreground-route controls in semicolon form when colon 38:5:N is ignored (#34529 Piece 46 Step 3). */
+const UNDERLINE_INDEXED_SEMICOLON_ROUTE_PHASES: readonly SameRunPhase[] = UNDERLINE_INDICES.map((index) => ({
+  name: UNDERLINE_PHASE.routeSemicolon(index),
+  sequence: `\x1b[4m\x1b[38;5;${index}m`,
+  sample: UNDERLINE_SAMPLE,
+}))
 
 /** Inside tmux, which rewrites what it draws: a made-up number must leave the plain underline as it is. */
 const UNDERLINE_MADE_UP: SameRunPhase = {
@@ -214,20 +222,29 @@ function compareUnderlineColours(
 }
 
 /** Controls first, then neither, both ignored, both matched, mixed; exact digest equality only. */
-export function underlineColourIndexedDecision(digest: (name: string) => string): UnderlineIndexedDecision {
+export function underlineColourIndexedDecision(
+  digest: (name: string) => string,
+  options?: { routeForm?: "colon" | "semicolon" },
+): UnderlineIndexedDecision {
   const id = UNDERLINE_INDEXED_ID
+  const routeForm = options?.routeForm ?? "colon"
+  const routeSep = routeForm === "semicolon" ? ";" : ":"
   const comparison = compareUnderlineColours(
     digest,
     UNDERLINE_INDICES.map((index) => ({
       index: String(index),
       colour: UNDERLINE_PHASE.colour(index),
-      route: UNDERLINE_PHASE.route(index),
+      route: routeForm === "semicolon" ? UNDERLINE_PHASE.routeSemicolon(index) : UNDERLINE_PHASE.route(index),
     })),
   )
   const { evidence, outcomes } = comparison
+  const encodingPrefix =
+    routeForm === "semicolon"
+      ? `${sgrColourEncoding(UNDERLINE_INDICES.map((index) => `\x1b[58:5:${index}m`).join(""))}; two contrasting palette entries rule out a coincidental default-colour match; foreground-route controls ${sgrColourEncoding(UNDERLINE_INDICES.map((index) => `\x1b[38;5;${index}m`).join(""))} (colon 38:5:N ignored)`
+      : colourEncoding(id)
   const decide = (status: UnderlineIndexedDecision["status"], note: string): UnderlineIndexedDecision => ({
     status,
-    note: `${colourEncoding(id)}; ${note}`,
+    note: `${encodingPrefix}; ${note}`,
     evidence,
   })
   // The order is the ruling (@cto b3d7680f 1): controls first, so a blind control never becomes a verdict on 58.
@@ -241,7 +258,7 @@ export function underlineColourIndexedDecision(digest: (name: string) => string)
     const { index } = comparison.blindRoute
     return decide(
       "probe-todo",
-      `${id}: the underline under foreground 38:5:${index} painted like the default underline, so palette entry ${index} cannot be told apart on the foreground route; a terminal whose underline does not follow the foreground stays undecided by this probe, and this says nothing about 58`,
+      `${id}: the underline under foreground 38${routeSep}5${routeSep}${index} painted like the default underline, so palette entry ${index} cannot be told apart on the foreground route; a terminal whose underline does not follow the foreground stays undecided by this probe, and this says nothing about 58`,
     )
   }
   const [first, second] = outcomes
@@ -255,7 +272,7 @@ export function underlineColourIndexedDecision(digest: (name: string) => string)
   if (neither) {
     return decide(
       "probe-todo",
-      `${id}: 58:5:${neither.index} changed the underline but matched neither the default underline nor the foreground-route underline (58:5:${neither.index} sample ${neither.colour}, 38:5:${neither.index} sample ${neither.route})`,
+      `${id}: 58:5:${neither.index} changed the underline but matched neither the default underline nor the foreground-route underline (58:5:${neither.index} sample ${neither.colour}, 38${routeSep}5${routeSep}${neither.index} sample ${neither.route})`,
     )
   }
   if (outcomes.every(({ outcome }) => outcome === "ignored")) {
@@ -343,16 +360,27 @@ function underlineColourResult(
 /** The capture arm: null when this run has no owned pixel capture. */
 export async function underlineColourIndexedCaptureResult(ctx: TermProbeSource): Promise<ProbeCallbackResult | null> {
   const tmux = ctx.mux === "tmux"
+  let usedSemicolonRoute = false
   return captureUnderlineColours(
     ctx,
     UNDERLINE_INDEXED_ID,
     tmux ? [...UNDERLINE_INDEXED_PHASES, UNDERLINE_MADE_UP] : UNDERLINE_INDEXED_PHASES,
     underlineColourIndexedResult,
     (digest) => {
-      const decision = underlineColourIndexedDecision(digest)
+      const decision = underlineColourIndexedDecision(digest, {
+        routeForm: usedSemicolonRoute ? "semicolon" : "colon",
+      })
       if (!tmux || digest(UNDERLINE_MADE_UP.name) === digest(UNDERLINE_PHASE.underline)) return decision
       const note = `${colourEncoding(UNDERLINE_INDEXED_ID)}; ${UNDERLINE_INDEXED_ID}: made-up SGR 99 changed the underline, so its pictures say nothing`
       return { ...decision, status: "probe-todo", note }
+    },
+    (digest) => {
+      const plain = digest(UNDERLINE_PHASE.underline)
+      const visible = plain !== digest(UNDERLINE_PHASE.blank)
+      const colonBlind = UNDERLINE_INDICES.some((index) => digest(UNDERLINE_PHASE.route(index)) === plain)
+      if (!visible || !colonBlind) return []
+      usedSemicolonRoute = true
+      return UNDERLINE_INDEXED_SEMICOLON_ROUTE_PHASES
     },
   )
 }
@@ -363,6 +391,7 @@ function captureUnderlineColours(
   phases: readonly SameRunPhase[],
   result: (run: SameRunCapture, decision: UnderlineIndexedDecision) => ProbeCallbackResult,
   decide: (digest: (name: string) => string) => UnderlineIndexedDecision,
+  extraPhases?: (digest: (name: string) => string) => readonly SameRunPhase[],
 ): Promise<ProbeCallbackResult | null> {
   return captureSameRunPhases(
     ctx,
@@ -376,6 +405,8 @@ function captureUnderlineColours(
         evidence: {},
       }),
     (run, digest) => result(run, decide(digest)),
+    0,
+    extraPhases,
   )
 }
 

@@ -888,7 +888,12 @@ const editingProbeDefinitions: ProbeDefinition[] = [
           // qualify it. On a terminal that ignores DECSACE, a blinking cursor alone moves the
           // compared-cell digest.
           beginCaptureLifecycle(ctx)
-          ctx.write(DECSACE_PAINT)
+          // #34529 Piece 46 Step 3.5: Terminal.app 2.15 ignores '$' in DECCARA (`CSI 1;2;2;3;7 $ r`) and parses it
+          // as DECSTBM `CSI 1;2 r`, setting a 1..2 scroll region and homing the cursor to (1,1). Resetting the scroll
+          // region (`CSI r`) and parking the cursor at the same cell outside the 2x8 crop before every read keeps
+          // seed, rectangle, and stream in identical layout state without altering any cell SGR attributes.
+          const resetAndPark = `${SCROLL_REGION_RESET}${ctx.rows >= 3 ? "\x1b[3;1H" : "\x1b[2;8H"}`
+          ctx.write(DECSACE_PAINT + resetAndPark)
           const stabilityFrames: ObservationFrame[] = []
           const stabilityRead = async (label: string) => {
             const frame = await capture({ role: "control", label, cells, pixelGeometry: reported.geometry })
@@ -910,14 +915,14 @@ const editingProbeDefinitions: ProbeDefinition[] = [
           if (seedRefusal) return seedRefusal
           if (instability) return instability
           const seed = seedCapture.frame
-          ctx.write(DECSACE_PAINT + "\x1b[2*x" + DECSACE_DEC_CARA)
+          ctx.write(DECSACE_PAINT + "\x1b[2*x" + DECSACE_DEC_CARA + resetAndPark)
           const rectangle = await capture({
             role: "target",
             label: "editing.decsace: DECSACE 2 rectangle frame",
             cells,
             pixelGeometry: reported.geometry,
           })
-          ctx.write(DECSACE_PAINT + "\x1b[0*x" + DECSACE_DEC_CARA)
+          ctx.write(DECSACE_PAINT + "\x1b[0*x" + DECSACE_DEC_CARA + resetAndPark)
           // The stream frame is the control: the same DECCARA under the other extent. Equal frames mean
           // this adapter cannot separate the extents, so the row is inconclusive BY NAME, never a pass.
           const stream = await capture({
