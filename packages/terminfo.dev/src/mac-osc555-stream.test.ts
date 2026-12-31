@@ -342,6 +342,7 @@ async function runMacOsc555Batch(options: {
   env?: Record<string, string | undefined>
   capture?: ProbeCapture
   extraLateMs?: number
+  throwInWait?: Error
   removeTempDir?: (dir: string) => void
   onHelperOutDir?: (outDir: string) => void
 }) {
@@ -361,6 +362,7 @@ async function runMacOsc555Batch(options: {
     env: options.env ?? { GITHUB_ACTIONS: "true", RUNNER_ENVIRONMENT: "github-hosted" },
     epochNow: () => clock.now,
     waitMs: async (ms) => {
+      if (options.throwInWait) throw options.throwInWait
       clock.now += ms
     },
     targetWindowMs: 1000 + (options.extraLateMs ?? 0),
@@ -603,6 +605,37 @@ describe("macOS fast SCStream for extensions.osc555-flash (#34529 Piece 64 Commi
     expect(unreadableRow.status).toBe("probe-todo")
     expect(unreadableRow.reason).toContain("code ENOENT")
     expect(unreadableRow.reason).not.toContain(missingDir)
+  })
+
+  test("a private folder that can't be removed is named beside every other failure, without a path", async () => {
+    const systemError = Object.assign(new Error("EIO: write '/private/x'"), { code: "EIO" })
+    let dirs: string[] = []
+    const removeTempDir = (dir: string) => {
+      dirs.push(dir)
+      rmSync(dir, { recursive: true, force: true })
+      throw Object.assign(new Error(`EACCES: permission denied, rmdir '${dir}'`), { code: "EACCES" })
+    }
+    const cases = [
+      { over: { streamOpts: { streamStopped: { refusal: "window check failed" } } }, says: "window check failed" },
+      { over: { throwInWait: systemError }, says: "capture-stream stopped by an error (code EIO)" },
+      { over: { throwInWait: new Error("our own words") }, says: "our own words" },
+    ]
+    for (const { over, says } of cases) {
+      dirs = []
+      const { batch, storedPngs } = await runMacOsc555Batch({ ...over, removeTempDir })
+      const row = batch.results.find((e) => e.featureId === "extensions.osc555-flash")!
+      expect(row.status).not.toMatch(/supported/)
+      expect(row.reason).toContain(says)
+      expect(row.reason).toContain("failed to remove capture-stream temp dir (code EACCES)")
+      expect(dirs).toHaveLength(1)
+      expect(row.reason).not.toContain(dirs[0]!)
+      expect(row.reason).not.toContain("/private/")
+      expect(storedPngs).toEqual([])
+    }
+    const cleaned = await runMacOsc555Batch({ throwInWait: systemError })
+    const row = cleaned.batch.results.find((e) => e.featureId === "extensions.osc555-flash")!
+    expect(row.reason).toContain("capture-stream stopped by an error (code EIO)")
+    expect(row.reason).not.toContain("/private/")
   })
 
   test("OPEN on a 41 ms gap between pictures inside the 1 s OSC 555 window", async () => {

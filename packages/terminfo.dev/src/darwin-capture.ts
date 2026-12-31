@@ -1612,9 +1612,26 @@ function errorCodeOf(error: unknown): string {
   return "unknown"
 }
 
-/** A run that stops early also says that its private folder could not be removed. */
-function withCleanupError(reason: string, cleanupError: string | null): string {
-  return cleanupError === null ? reason : `${reason}; ${cleanupError}`
+/** Whatever else ended the run, a private folder that could not be removed is always named beside it. */
+function withCleanupError(reason: string, cleanupError: string | null): string
+function withCleanupError(reason: string | null, cleanupError: string | null): string | null
+function withCleanupError(reason: string | null, cleanupError: string | null): string | null {
+  if (cleanupError === null) return reason
+  return reason === null ? cleanupError : `${reason}; ${cleanupError}`
+}
+
+/**
+ * What a stopped stream throws on. A system error has a code and may name a path, so only its code is kept. Our own
+ * errors have none; the run recognises some of them by their words, so those stay as they are.
+ */
+function captureStreamError(error: unknown, cleanupError: string | null): unknown {
+  const code = errorCodeOf(error)
+  if (code === "unknown" && cleanupError === null) return error
+  const reason =
+    code === "unknown" && error instanceof Error ? error.message : `capture-stream stopped by an error (code ${code})`
+  const stopped = new Error(withCleanupError(reason, cleanupError))
+  if (error instanceof Error) stopped.name = error.name
+  return stopped
 }
 
 /** Parse the final JSON line from `darwin-input-helper capture-stream` (#34529 Piece 64). */
@@ -2053,15 +2070,16 @@ export function createDarwinOsc555StreamDriver(
         const loadError = stillLoaded.error ?? ownFlashLoaded.error ?? effectLoaded.error ?? null
         const cleanupError = cleanupTempDir()
 
-        const refusal =
+        const refusal = withCleanupError(
           parsed.refusal ??
-          loadError ??
-          cleanupError ??
-          (helperResult.status !== 0
-            ? `capture-stream exited with status ${String(helperResult.status)}`
-            : !readyResolved
-              ? "capture-stream exited without emitting a ready line"
-              : null)
+            loadError ??
+            (helperResult.status !== 0
+              ? `capture-stream exited with status ${String(helperResult.status)}`
+              : !readyResolved
+                ? "capture-stream exited without emitting a ready line"
+                : null),
+          cleanupError,
+        )
 
         return {
           permission: parsed.permission,
@@ -2079,8 +2097,9 @@ export function createDarwinOsc555StreamDriver(
           ownFlashPicture: ownFlashLoaded.pic,
           effectPicture: effectLoaded.pic,
         }
-      } finally {
-        cleanupTempDir()
+      } catch (error) {
+        // Every way out above has removed the folder already; only an error thrown on the way gets here.
+        throw captureStreamError(error, cleanupTempDir())
       }
     },
     commitFrames: (frames) => {
@@ -2385,15 +2404,16 @@ export function createDarwinSmoothScrollStreamDriver(
         const loadError = beforeLoaded.error ?? afterLoaded.error ?? midOnLoaded.error ?? midOffLoaded.error ?? null
         const cleanupError = cleanupTempDir()
 
-        const refusal =
+        const refusal = withCleanupError(
           parsed.refusal ??
-          loadError ??
-          cleanupError ??
-          (helperResult.status !== 0
-            ? `capture-stream exited with status ${String(helperResult.status)}`
-            : !readyResolved
-              ? "capture-stream exited without emitting a ready line"
-              : null)
+            loadError ??
+            (helperResult.status !== 0
+              ? `capture-stream exited with status ${String(helperResult.status)}`
+              : !readyResolved
+                ? "capture-stream exited without emitting a ready line"
+                : null),
+          cleanupError,
+        )
 
         const scrollFrames: MacSmoothScrollFrameSummary[] = parsed.frames.map((frame) => ({
           index: frame.index,
@@ -2430,8 +2450,9 @@ export function createDarwinSmoothScrollStreamDriver(
           midOnPicture: midOnLoaded.pic,
           midOffPicture: midOffLoaded.pic,
         }
-      } finally {
-        cleanupTempDir()
+      } catch (error) {
+        // Every way out above has removed the folder already; only an error thrown on the way gets here.
+        throw captureStreamError(error, cleanupTempDir())
       }
     },
     commitFrames: (frames) => {

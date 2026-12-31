@@ -368,6 +368,7 @@ async function runMacSmoothBatch(options: {
   dropCprOnCall?: number
   env?: Record<string, string | undefined>
   capture?: ProbeCapture
+  throwInWait?: Error
   removeTempDir?: (dir: string) => void
   onHelperOutDir?: (outDir: string) => void
 }) {
@@ -392,6 +393,7 @@ async function runMacSmoothBatch(options: {
     env: options.env ?? { GITHUB_ACTIONS: "true", RUNNER_ENVIRONMENT: "github-hosted" },
     epochNow: () => clock.now,
     waitMs: async (ms) => {
+      if (options.throwInWait) throw options.throwInWait
       clock.now += ms
     },
     ...(options.removeTempDir && { removeTempDir: options.removeTempDir }),
@@ -676,6 +678,42 @@ describe("macOS fast SCStream for modes.decsclm smooth scrolling (#34529 Piece 6
       expect(cleanupFailed.storedPngs).toEqual([])
     },
   )
+
+  test("a private folder that can't be removed is named beside every other failure, without a path", async () => {
+    const systemError = Object.assign(new Error("EIO: write '/private/x'"), { code: "EIO" })
+    let dirs: string[] = []
+    const removeTempDir = (dir: string) => {
+      dirs.push(dir)
+      rmSync(dir, { recursive: true, force: true })
+      throw Object.assign(new Error(`EACCES: permission denied, rmdir '${dir}'`), { code: "EACCES" })
+    }
+    const cases = [
+      { over: { streamOpts: { streamStopped: { refusal: "window check failed" } } }, says: "window check failed" },
+      { over: { throwInWait: systemError }, says: "capture-stream stopped by an error (code EIO)" },
+      { over: { throwInWait: new Error("our own words") }, says: "our own words" },
+    ]
+    for (const { over, says } of cases) {
+      dirs = []
+      const { batch, storedPngs } = await runMacSmoothBatch({
+        ...over,
+        removeTempDir,
+        decrpmSnapshot: 0,
+        decrpmAfterSet: 0,
+      })
+      const row = batch.results.find((e) => e.featureId === "modes.decsclm")!
+      expect(row.status).not.toMatch(/supported/)
+      expect(row.reason).toContain(says)
+      expect(row.reason).toContain("failed to remove capture-stream temp dir (code EACCES)")
+      expect(dirs).toHaveLength(1)
+      expect(row.reason).not.toContain(dirs[0]!)
+      expect(row.reason).not.toContain("/private/")
+      expect(storedPngs).toEqual([])
+    }
+    const cleaned = await runMacSmoothBatch({ throwInWait: systemError, decrpmSnapshot: 0, decrpmAfterSet: 0 })
+    const row = cleaned.batch.results.find((e) => e.featureId === "modes.decsclm")!
+    expect(row.reason).toContain("capture-stream stopped by an error (code EIO)")
+    expect(row.reason).not.toContain("/private/")
+  })
 
   test("OPEN on a 41 ms gap around the jump", async () => {
     const { batch, storedPngs } = await runMacSmoothBatch({
