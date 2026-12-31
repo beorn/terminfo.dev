@@ -31,6 +31,8 @@ export interface RunSentence {
   readonly receivedCode?: string
   /** false: the line under Actual belongs to another comparison and goes. */
   readonly value?: false
+  /** false: a mode-question reply stored beside a picture test does not decide the card and goes. */
+  readonly modeValue?: false
   /** The command the run judged, when the mark stood on another step; the last step that matches carries it. */
   readonly step?: RegExp
   /** With `step`: the first match after the first step that matches this. */
@@ -1333,6 +1335,7 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     no: "The text jumps, with the mode on just as without it; the app names the mode, but does nothing with it",
     step: /^ESC \[ \?4 h/,
     value: false,
+    modeValue: false,
   },
   {
     test: "modes.decsclm",
@@ -1344,6 +1347,7 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     no: "The text jumps, with the mode on just as without it",
     step: /^ESC \[ \?4 h/,
     value: false,
+    modeValue: false,
   },
   {
     test: "modes.synchronized-output",
@@ -1355,6 +1359,7 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     no: "The text appears before synchronized output is turned off",
     step: /^ESC \[ \?2026 h/,
     value: false,
+    modeValue: false,
   },
   {
     test: "modes.synchronized-output",

@@ -2228,10 +2228,12 @@ function macReading(stored: StoredEvidence): EvidenceFacts | undefined {
       rounds.length === 3 &&
       rounds.every(
         (round) =>
-          at(round, "controlShowedMarker") === true &&
+          typeof at(round, "controlLatencyMs") === "number" &&
+          at(round, "controlSettled") === true &&
           at(round, "controlCleared") === true &&
           at(round, "heldCleared") === true &&
           at(round, "unknownFrames") === 0 &&
+          at(round, "allPositionsAnswered") === true &&
           (passed
             ? at(round, "heldShowedMarker") === false &&
               typeof at(round, "heldFrameCount") === "number" &&
@@ -2240,8 +2242,8 @@ function macReading(stored: StoredEvidence): EvidenceFacts | undefined {
               at(round, "releasedSettled") === true &&
               typeof at(round, "releasedFromPaintMs") === "number"
             : at(round, "heldShowedMarker") === true &&
-              typeof at(round, "heldLatencyMs") === "number" &&
-              (at(round, "heldLatencyMs") as number) <= 100 &&
+              typeof at(round, "heldFirstMarkerMs") === "number" &&
+              (at(round, "heldFirstMarkerMs") as number) <= 100 &&
               typeof at(round, "heldGapMs") === "number" &&
               (at(round, "heldGapMs") as number) <= 40),
       ) &&

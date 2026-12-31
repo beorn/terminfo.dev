@@ -9813,9 +9813,7 @@ export function runSentence(
       : {}),
     received: {
       ...seen,
-      ...(modeValue !== undefined && (row.expectedCode !== null || row.receivedCode !== undefined)
-        ? { modeValue }
-        : {}),
+      ...(modeValue !== undefined && row.modeValue !== false ? { modeValue } : {}),
       ...(value !== undefined && row.value !== false ? { value } : {}),
       // A row that names the bytes that came replaces "nothing" (Zellij's keypad, #34529).
       ...(row.receivedCode ? { code: row.receivedCode } : codeMuted ? { codeMuted } : {}),

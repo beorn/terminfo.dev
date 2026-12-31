@@ -1400,26 +1400,38 @@ describe("Piece 70: cards for the five new picture tests (#34529)", () => {
     const roundsYes = [1, 2, 3].map((round) => ({
       round,
       heldFirst: round === 2,
-      controlShowedMarker: true,
+      controlLatencyMs: 25.1,
+      controlSettled: true,
       controlCleared: true,
-      heldCleared: true,
-      heldShowedMarker: false,
+      heldDurationMs: 76,
       heldFrameCount: 4,
+      heldShowedMarker: false,
+      heldFirstMarkerMs: null,
+      heldGapMs: 17.5,
+      releasedShowedMarker: true,
+      releasedFromPaintMs: 95.4,
+      releasedSettled: true,
+      heldCleared: true,
+      unknownFrames: 0,
+      allPositionsAnswered: true,
+    }))
+    // Exact round shape from real Terminal run macos-terminal-app-53039990273-1/run.json.
+    const roundsNo = [
+      { round: 1, heldFirst: false, controlLatencyMs: 47.12, heldFirstMarkerMs: 38.73, heldGapMs: 16.92, releasedFromPaintMs: 213.72 },
+      { round: 2, heldFirst: true, controlLatencyMs: 49.21, heldFirstMarkerMs: 39.83, heldGapMs: 17.39, releasedFromPaintMs: 215.21 },
+      { round: 3, heldFirst: false, controlLatencyMs: 42.34, heldFirstMarkerMs: 50.72, heldGapMs: 17.29, releasedFromPaintMs: 207.28 },
+    ].map((r) => ({
+      ...r,
+      controlSettled: true,
+      controlCleared: true,
+      heldDurationMs: 201,
+      heldFrameCount: 12,
+      heldShowedMarker: true,
       releasedShowedMarker: true,
       releasedSettled: true,
-      releasedFromPaintMs: 95,
-      unknownFrames: 0,
-    }))
-    const roundsNo = [1, 2, 3].map((round) => ({
-      round,
-      heldFirst: round === 2,
-      controlShowedMarker: true,
-      controlCleared: true,
       heldCleared: true,
-      heldShowedMarker: true,
-      heldLatencyMs: 30,
-      heldGapMs: 18,
       unknownFrames: 0,
+      allPositionsAnswered: true,
     }))
     const base = {
       reader: "scstream-sync-output",
