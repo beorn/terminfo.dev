@@ -1104,7 +1104,7 @@ export const cursorProbes: ProbeDefinition[] = [
         const cols = ctx.cols
         const rows = ctx.getScrollback().screenLines
         const expected =
-          "Backspace goes back to row 1 with mode 45 set, and stays at column 1 of row 2 with it reset, " +
+          "Backspace goes back to the previous line with mode 45 set, and stays at the start of the current line with it reset, " +
           "on a wrapped line or a hard line break"
         if (!Number.isSafeInteger(cols) || cols < 2 || !Number.isSafeInteger(rows) || rows < 2) {
           return parserStateResult(
@@ -1240,7 +1240,7 @@ export const cursorProbes: ProbeDefinition[] = [
       },
       async (ctx) => {
         const expected =
-          "Backspace goes back to row 1 with mode 45 set, and stays at column 1 of row 2 with it reset, " +
+          "Backspace goes back to the previous line with mode 45 set, and stays at the start of the current line with it reset, " +
           "on a wrapped line or a hard line break"
         if (!Number.isSafeInteger(ctx.rows) || !Number.isSafeInteger(ctx.cols) || ctx.rows < 2 || ctx.cols < 2) {
           return {
