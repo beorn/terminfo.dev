@@ -7254,6 +7254,42 @@ export function themeSwitchesAreShown(model: CardModel, evidence: readonly strin
 }
 
 /**
+ * Warp's new-tab folder test keeps the host and run folder out of `writes`, so the card shows the four tab checks it
+ * ran — with the OSC 7654 comparison and the two OSC 7 folder commands — instead of internal focus pings (#34529).
+ */
+export function warpFolderTabsAreShown(
+  model: CardModel,
+  featureId: string,
+  evidence: readonly string[] | undefined,
+): CardModel {
+  if (featureId !== "extensions.osc7-cwd") return model
+  if (!evidence?.some((line) => line.startsWith("Opened a new tab before sending anything"))) return model
+  const passed = model.verdict?.tone === "ok"
+  const steps: CardStepRow[] = [
+    { num: 1, code: "", words: "Open a new tab (control)" },
+    {
+      num: 2,
+      code: "ESC ]7654;file://<host>/… BEL",
+      words: "Send an unknown command, to compare, and open a new tab",
+    },
+    {
+      num: 3,
+      code: "ESC ]7;file://<host>/… BEL",
+      words: "Set working folder (OSC 7) to folder A and open a new tab",
+    },
+    {
+      num: 4,
+      code: "ESC ]7;file://<host>/… BEL",
+      words: "Set working folder (OSC 7) to folder B and open a new tab",
+      underTest: true,
+      result: passed ? ("pass" as const) : ("fail" as const),
+    },
+  ]
+  const { replyFamily: _replyFamily, ...rest } = model
+  return { ...rest, steps }
+}
+
+/**
  * The rewrap test prints a long line, widens the window and looks, then prints another and narrows it. All its other
  * output draws pictures to compare with: tmux's card listed 3,941 steps before the one that changed the width (#34529).
  */
@@ -9758,7 +9794,7 @@ export function runSentence(
   const who = side === "lib" ? "The library" : side === "mux" ? "The multiplexer" : "The terminal"
   const { code, fullCode, codeNote, differs, ...plain } = model.expected ?? { words: "" }
   const kept = { ...(code ? { code } : {}), ...(fullCode ? { fullCode } : {}), ...(codeNote ? { codeNote } : {}) }
-  const { value, codeMuted, ...seen } = model.received
+  const { value, codeMuted, modeValue, ...seen } = model.received
   const own = tone === "ok" ? row.yes : typeof row.no === "function" ? row.no(seen.words) : row.no
   const said = (own ?? seen.words).replace("{who}", who)
   return {
@@ -9777,6 +9813,7 @@ export function runSentence(
       : {}),
     received: {
       ...seen,
+      ...(modeValue !== undefined && row.modeValue !== false ? { modeValue } : {}),
       ...(value !== undefined && row.value !== false ? { value } : {}),
       // A row that names the bytes that came replaces "nothing" (Zellij's keypad, #34529).
       ...(row.receivedCode ? { code: row.receivedCode } : codeMuted ? { codeMuted } : {}),
@@ -9911,6 +9948,7 @@ export function buildCardModel(input: BuildCardInput): CardModel {
     (m) => linkClicksAreShown(m, input.featureId, input.exchange?.evidence ?? input.traceEvidence),
     (m) => selectedTextIsShown(m, input.exchange?.evidence ?? input.traceEvidence),
     (m) => themeSwitchesAreShown(m, input.exchange?.evidence ?? input.traceEvidence),
+    (m) => warpFolderTabsAreShown(m, input.featureId, input.exchange?.evidence ?? input.traceEvidence),
     (m) => notificationNamesItsDelivery(m, input.assertionType, input.exchange?.evidence),
     (m) => columnSwitchNamesItsWidth(m, input.featureId),
     (m) => osc66NamesItsAnsweredRead(m, input.featureId, input.exchange?.assertions?.[0]?.expected),
