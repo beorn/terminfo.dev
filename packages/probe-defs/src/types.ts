@@ -882,7 +882,44 @@ export interface HeldViewportCandidate {
   readonly b1: HeldViewportFrame
   /** Text rows the held view sits above the bottom: held row r shows bottom row r - shift. */
   readonly shift: number
+  /** Set only on Warp `erase.screen.scrollback` when post-ED3 foreign rows above our screen were painted over in memory (#34529 Piece 78). */
+  readonly redactedEraseAbove?: RedactedEraseAboveSummary
   readonly qualified: false
+}
+
+/**
+ * Warp `erase.screen.scrollback` post-ED3 foreign-block check (#34529 Piece 78): when wheeling up after
+ * CSI 3 J shows an earlier Warp block above our own shifted screen, verify our own shifted screen and zero
+ * hits against our pre-ED3 older lines in memory, paint over everything above our first own row in memory,
+ * and store only the painted-over pictures after the bottom returns.
+ */
+export interface RedactedEraseAboveRequest {
+  /** Reference taken right after `fixture.prepare()`, whose top `initialHistoryRows` were pushed into history. */
+  readonly initialScreenRef: string
+  /** Number of top rows of `initialScreenRef` pushed into history before CSI 3 J (`GROWTH = 10`). */
+  readonly initialHistoryRows: number
+  /** Both held frames from the pre-ED3 wheel control (`control.held[0]`, `control.held[1]`). */
+  readonly preHeldRefs: readonly [string, string]
+  /** Shift in text rows measured by the pre-ED3 wheel control. */
+  readonly preHeldShift: number
+}
+
+/** Numbers-only summary of a post-ED3 held view whose rows above our own screen were painted over in memory (#34529 Piece 78). */
+export interface RedactedEraseAboveSummary {
+  /** Unique pixel shift dy >= cellHeight of our own bottom rows in the held view. */
+  readonly shiftPx: number
+  /** Whole text rows shifted down (`Math.floor(shiftPx / cellHeight)`). */
+  readonly shiftRows: number
+  /** Full consecutive non-blank own bottom rows matched from row 0 down to the bottom of the grid. */
+  readonly matchedOwnRows: number
+  /** Number of cellHeight-tall integer-y bands checked above our first own row (`shiftPx - cellHeight + 1`). */
+  readonly bandsAboveChecked: number
+  /** How many of those bands above our first own row were non-blank (must be >= 1). */
+  readonly nonBlankBandsAbove: number
+  /** How many bands above our first own row matched any pre-ED3 history line (must be 0). */
+  readonly matchedHistoryRows: number
+  /** Fixed confirmation that every pixel above our first own row was painted over before storage. */
+  readonly paintedOver: "rows above ours painted over"
 }
 
 export type HeldViewportReading =
@@ -920,6 +957,12 @@ export interface ReadHeldViewportOptions {
    * earlier Warp shell block never stores that block's picture.
    */
   readonly allowedHeldDigests?: readonly string[]
+  /**
+   * Warp `erase.screen.scrollback` post-ED3 only (#34529 Piece 78): when wheeling up after CSI 3 J shows rows
+   * above our own shifted screen, check our own rows and pre-ED3 history in memory, paint over everything above
+   * our first own row in memory, and commit only the painted-over pictures after the bottom returns.
+   */
+  readonly redactEraseAbove?: RedactedEraseAboveRequest
 }
 
 export type ReadHeldViewport = (

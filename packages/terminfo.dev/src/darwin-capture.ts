@@ -19,10 +19,11 @@ import {
   converterIdentity,
   finishCapture,
   retain,
+  type CapturedFrame,
   type NamedTextOrigin,
   type OriginResolver,
 } from "./capture-core.ts"
-import { decodePngBytes } from "./png-decode.ts"
+import { decodePngBytes, encodeRgbaPng } from "./png-decode.ts"
 import type { ProbeCapture } from "./probes/unified.ts"
 
 /**
@@ -720,10 +721,48 @@ export async function createDarwinCapture(
     if (checkpoint.duringSettle !== undefined) throw duringSettleRefused(checkpoint.label)
     if (checkpoint.settleMs !== undefined) throw settleMsRefused(checkpoint.label)
     const { source, png, decoded, trace } = await acquire(checkpoint, deadline)
+    let committed = false
+    const wipeUnpainted = () => {
+      png.fill(0)
+      source.bytes.fill(0)
+      decoded.rgba.fill(0)
+    }
     return {
       decoded,
-      commit: () =>
-        finishCapture({
+      supportsRedactedCommit: true as const,
+      discard: wipeUnpainted,
+      commit: (overrideDecoded?: CapturedFrame) => {
+        if (committed) {
+          throw new Error(`Darwin raw capture ${checkpoint.label} was already committed`)
+        }
+        committed = true
+        if (overrideDecoded !== undefined) {
+          if (
+            overrideDecoded.width !== decoded.width ||
+            overrideDecoded.height !== decoded.height ||
+            overrideDecoded.rgba.byteLength !== decoded.rgba.byteLength
+          ) {
+            wipeUnpainted()
+            throw new Error(
+              `Redacted frame dimensions ${overrideDecoded.width}x${overrideDecoded.height} (${overrideDecoded.rgba.byteLength} bytes) do not match captured ${decoded.width}x${decoded.height} (${decoded.rgba.byteLength} bytes)`,
+            )
+          }
+          const redactedPng = encodeRgbaPng(overrideDecoded)
+          wipeUnpainted()
+          return finishCapture({
+            directory,
+            onRetained,
+            checkpoint: { ...checkpoint, cells: undefined, controlCells: undefined, pixelGeometry: undefined },
+            source: { ...source, bytes: redactedPng, width: overrideDecoded.width, height: overrideDecoded.height },
+            png: redactedPng,
+            decoded: overrideDecoded,
+            origin: () => {
+              throw new Error("Darwin calibration raw capture cannot map cells before a named origin")
+            },
+            trace,
+          })
+        }
+        return finishCapture({
           directory,
           onRetained,
           checkpoint: { ...checkpoint, cells: undefined, controlCells: undefined, pixelGeometry: undefined },
@@ -734,7 +773,8 @@ export async function createDarwinCapture(
             throw new Error("Darwin calibration raw capture cannot map cells before a named origin")
           },
           trace,
-        }),
+        })
+      },
     }
   }
   const captureRaw = async (checkpoint: Parameters<ProbeCapture>[0], deadline?: number) => {

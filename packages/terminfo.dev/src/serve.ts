@@ -129,6 +129,7 @@ import {
   encodeFramePng,
   getComparisonRegion,
   retain,
+  type CapturedFrame,
   type NamedTextOrigin,
   type OriginResolver,
 } from "./capture-core.ts"
@@ -1789,10 +1790,12 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                       const acquired = await adapter.acquireRaw!({ featureId: rowId, role, label }, deadline)
                       return {
                         decoded: acquired.decoded,
-                        commit: async () => {
-                          const result = await acquired.commit()
+                        supportsRedactedCommit: acquired.supportsRedactedCommit,
+                        discard: acquired.discard,
+                        commit: async (overrideDecoded?: CapturedFrame) => {
+                          const result = await acquired.commit(overrideDecoded)
                           record(result)
-                          return { recorded: result.frame, decoded: acquired.decoded }
+                          return { recorded: result.frame, decoded: overrideDecoded ?? acquired.decoded }
                         },
                       }
                     },
