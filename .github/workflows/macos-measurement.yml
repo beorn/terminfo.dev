@@ -606,6 +606,36 @@ jobs:
                 ;;
             esac
           fi
+          # #34529 Piece 62: enable Warp's own ANSI debug log (`RUST_LOG=warp_terminal::model::ansi=debug`)
+          # ONLY when this Warp run explicitly selects a `WARP_DEBUG_LOG_PROBES` row. The raw stderr file lives
+          # in a private 0700 directory outside `$OUT`, is never copied to `$OUT`, never printed, and never uploaded,
+          # and is removed on EXIT even if the collector never completes.
+          WARP_RAW_LOG_DIR=""
+          WARP_RAW_LOG_PATH=""
+          WARP_LOG_SWITCH=""
+          cleanup_warp_raw_log() {
+            if [ -n "${WARP_RAW_LOG_PATH:-}" ] && { [ -e "$WARP_RAW_LOG_PATH" ] || [ -L "$WARP_RAW_LOG_PATH" ]; }; then
+              rm -f "$WARP_RAW_LOG_PATH" || true
+            fi
+            if [ -n "${WARP_RAW_LOG_DIR:-}" ] && [ -d "$WARP_RAW_LOG_DIR" ]; then
+              rmdir "$WARP_RAW_LOG_DIR" 2>/dev/null || true
+            fi
+          }
+          trap cleanup_warp_raw_log EXIT
+          if [ "$APP_ID" = warp ] && [ -n "${PROBE_IDS:-}" ] && [ "$PROBE_IDS" != null ]; then
+            warp_log_needed="$(PROBE_IDS="$PROBE_IDS" bun --eval '
+              const { WARP_DEBUG_LOG_PROBES } = require(process.cwd() + "/packages/probe-defs/src/console-facts.ts");
+              const ids = JSON.parse(process.env.PROBE_IDS || "null");
+              if (!Array.isArray(ids)) throw new Error("Expected PROBE_IDS JSON array");
+              process.stdout.write(ids.some((id) => WARP_DEBUG_LOG_PROBES.includes(id)) ? "yes" : "no");
+            ')"
+            if [ "$warp_log_needed" = yes ]; then
+              WARP_RAW_LOG_DIR="$(mktemp -d "${TMPDIR:-/tmp}/terminfo-warp-log.XXXXXX")"
+              chmod 700 "$WARP_RAW_LOG_DIR"
+              WARP_RAW_LOG_PATH="$WARP_RAW_LOG_DIR/warp-stderr.log"
+              WARP_LOG_SWITCH="RUST_LOG=warp_terminal::model::ansi=debug"
+            fi
+          fi
           cat > "$COMMAND_PATH" <<SCRIPT
           #!/bin/bash
           $TARGET_VERSION_EXPORT
@@ -626,6 +656,8 @@ jobs:
           export TERMINFO_HACK_FONT_TTF="${TERMINFO_HACK_FONT_TTF:-}"
           export TERMINFO_HACK_FONT_SHA256="${TERMINFO_HACK_FONT_SHA256:-}"
           export TERMINFO_ITERM2_PARSER_LOG_PATH="$OUT/iterm2-parser-log.json"
+          export TERMINFO_WARP_RAW_LOG_PATH="${WARP_RAW_LOG_PATH:-}"
+          export TERMINFO_WARP_LOG_SWITCH="${WARP_LOG_SWITCH:-}"
           printf 'phase=entry utc=%s pid=%s tty=%s\n' "\$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "\$\$" "\$(tty)" >> "$OUT/collector.log"
           exec 2>> "$OUT/collector.log"
           attempts=0
@@ -1065,8 +1097,8 @@ jobs:
               # Warp's stable binary inherits this bun process's environment (spawn without env); whether Warp
               # hands it to its child shell is what the first hosted run proves (@cto c8b7704b point 2).
               term_features_launch_env || exit 1
-              COMMAND_PATH="$COMMAND_PATH" "${TERM_FEATURES_LAUNCH_ENV[@]}" bun --eval "$(cat <<'HOSTED_WARP_START'
-          const { mkdirSync, readFileSync, writeFileSync, copyFileSync, statSync, constants } = require("node:fs");
+              COMMAND_PATH="$COMMAND_PATH" WARP_RAW_LOG_PATH="$WARP_RAW_LOG_PATH" WARP_LOG_SWITCH="$WARP_LOG_SWITCH" "${TERM_FEATURES_LAUNCH_ENV[@]}" bun --eval "$(cat <<'HOSTED_WARP_START'
+          const { closeSync, mkdirSync, openSync, readFileSync, writeFileSync, copyFileSync, statSync, constants } = require("node:fs");
           const { dirname, join } = require("node:path");
           const { homedir } = require("node:os");
           const { randomUUID } = require("node:crypto");
@@ -1208,11 +1240,28 @@ jobs:
           copyFileSync(process.env.COMMAND_PATH, join(out, "collect.command"), constants.COPYFILE_EXCL);
           writeFileSync(join(out, "warp-launch.yaml"), yaml, { flag: "wx", mode: 0o600 });
           const launchStart = new Date().toISOString();
-          writeFileSync(join(out, "warp-launch.json"), JSON.stringify({ name, configPath, commandPath: process.env.COMMAND_PATH, launchStart }), { flag: "wx", mode: 0o600 });
-          const child = spawn(process.env.APP_BUNDLE + "/Contents/MacOS/stable", [uri], {
-            detached: true, stdio: "inherit"
-          });
-          writeFileSync(join(out, "warp-launch-process.json"), JSON.stringify({ name, childPid: child.pid ?? null, launchStart, launchEnd: new Date().toISOString() }), { flag: "wx", mode: 0o600 });
+          const warpLogSwitch = process.env.WARP_LOG_SWITCH || "";
+          const warpRawLogPath = process.env.WARP_RAW_LOG_PATH || "";
+          const warpDebugLog = warpLogSwitch === "RUST_LOG=warp_terminal::model::ansi=debug" && warpRawLogPath.length > 0;
+          writeFileSync(join(out, "warp-launch.json"), JSON.stringify({ name, configPath, commandPath: process.env.COMMAND_PATH, launchStart, ...(warpDebugLog ? { logSwitch: warpLogSwitch } : {}) }), { flag: "wx", mode: 0o600 });
+          let child;
+          if (warpDebugLog) {
+            const rawLogFd = openSync(warpRawLogPath, "wx", 0o600);
+            try {
+              child = spawn(process.env.APP_BUNDLE + "/Contents/MacOS/stable", [uri], {
+                detached: true,
+                stdio: ["ignore", "ignore", rawLogFd],
+                env: { ...process.env, RUST_LOG: "warp_terminal::model::ansi=debug" },
+              });
+            } finally {
+              closeSync(rawLogFd);
+            }
+          } else {
+            child = spawn(process.env.APP_BUNDLE + "/Contents/MacOS/stable", [uri], {
+              detached: true, stdio: "inherit"
+            });
+          }
+          writeFileSync(join(out, "warp-launch-process.json"), JSON.stringify({ name, childPid: child.pid ?? null, launchStart, launchEnd: new Date().toISOString(), ...(warpDebugLog ? { logSwitch: warpLogSwitch } : {}) }), { flag: "wx", mode: 0o600 });
           child.unref();
           HOSTED_WARP_START
           )" > "$OUT/launcher.log" 2>&1

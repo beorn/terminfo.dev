@@ -115,6 +115,7 @@ const ADAPTER_SOURCE_PATHS = [
   "packages/terminfo.dev/src/mac-osc7.ts",
   "packages/terminfo.dev/src/held-viewport.ts",
   "packages/terminfo.dev/src/iterm2-parser-log.ts",
+  "packages/terminfo.dev/src/warp-parser-log.ts",
   "packages/terminfo.dev/src/mux-viewport-hold.ts",
   "packages/terminfo.dev/src/input-fixture.ts",
   "packages/terminfo.dev/src/terminal-environment.ts",

@@ -17,7 +17,12 @@ import { closeSync, existsSync, mkdirSync, openSync, readFileSync, realpathSync,
 import { createHash } from "node:crypto"
 import { execFileSync, spawn, spawnSync, type ChildProcess } from "node:child_process"
 import { once } from "node:events"
-import { EDITOR_LOG_TRACED_PROBES, type NonDefaultSettingDeclaration } from "@terminfo/probe-defs"
+import {
+  EDITOR_LOG_TRACED_PROBES,
+  WARP_DEBUG_LOG_PROBES,
+  WARP_LOG_SWITCH,
+  type NonDefaultSettingDeclaration,
+} from "@terminfo/probe-defs"
 import NON_DEFAULT_SETTINGS from "./non-default-settings.json" with { type: "json" }
 import { dirname, isAbsolute, join } from "node:path"
 import {
@@ -765,6 +770,7 @@ export interface PreparedCliLaunch {
 }
 
 const EDITOR_LOG_PROBES = new Set(EDITOR_LOG_TRACED_PROBES)
+const WARP_LOG_PROBES = new Set(WARP_DEBUG_LOG_PROBES)
 
 function parseWorkflowProbeIds(raw: string | undefined): readonly string[] | undefined {
   if (raw === undefined || raw === "" || raw === "null") return undefined
@@ -785,6 +791,13 @@ function needsEditorDebugLog(appId: string, probeIds?: readonly string[]): boole
   if (appId !== "cursor" && appId !== "com.microsoft.VSCode") return false
   const ids = probeIds ?? parseWorkflowProbeIds(process.env.PROBE_IDS)
   return ids !== undefined && ids.some((id) => EDITOR_LOG_PROBES.has(id))
+}
+
+/** Only enable `RUST_LOG=warp_terminal::model::ansi=debug` for Warp when the run explicitly includes a Piece 62 row. */
+function needsWarpDebugLog(appId: string, probeIds?: readonly string[]): boolean {
+  if (appId !== "warp") return false
+  const ids = probeIds ?? parseWorkflowProbeIds(process.env.PROBE_IDS)
+  return ids !== undefined && ids.some((id) => WARP_LOG_PROBES.has(id))
 }
 
 function jsonSettingValue(value: string): boolean | string {
@@ -854,6 +867,7 @@ export function prepareCliLaunch(
   }
   const recipe = app.cliLaunch
   const editorDebugLog = needsEditorDebugLog(app.id, probeIds)
+  const warpDebugLog = needsWarpDebugLog(app.id, probeIds)
   const editorSetting = resolveEditorRunSetting(app.id, probeIds, settingName)
   const editorLigatureFont = resolveEditorLigatureFont(app.id, probeIds)
   const marker = runScopedMarker({
@@ -869,6 +883,10 @@ export function prepareCliLaunch(
     TERMINFO_RUN_ID: run.id,
     TERMINFO_TERM_FEATURES_LAUNCH: run.id,
     ...(editorDebugLog && { TERMINFO_EDITOR_LOG_LEVEL: "debug" }),
+    ...(warpDebugLog && {
+      RUST_LOG: "warp_terminal::model::ansi=debug",
+      TERMINFO_WARP_LOG_SWITCH: WARP_LOG_SWITCH,
+    }),
   }
   if (recipe.nonDefaultSetting) {
     // The collector records this as the run's nonDefaultSetting; the run-parser checks launchEvidence applies it.
