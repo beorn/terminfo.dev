@@ -571,7 +571,12 @@ describe("Piece 66: cmux osc3008-context, Terminal.app osc666-termprop, after-D 
 
   test("a command end stays Open without any one of its cursor answers or stored pictures", async () => {
     const id = "extensions.osc133-d"
-    const statusWithout = async (unanswered: readonly number[], redrawn: (resets: number) => number = () => 0) => {
+    const statusWithout = async (
+      unanswered: readonly number[],
+      redrawn: (resets: number) => number = () => 0,
+      spoil: (label: string) => Partial<ObservationFrame> = () => ({}),
+      titled = true,
+    ) => {
       let asked = 0
       let resets = 0
       let row = 1
@@ -587,7 +592,7 @@ describe("Piece 66: cmux osc3008-context, Terminal.app osc666-termprop, after-D 
             row = Number(/^\x1b\[(\d+);1H$/.exec(text)?.[1] ?? row)
             const named = /^\x1b\]2;(.*)\x07$/.exec(text)?.[1]
             if (named === "") resets += 1
-            title = named ?? title
+            title = titled ? (named ?? title) : title
           },
           queryCursorPosition: async () => (unanswered.includes(++asked) ? null : { row, col: 1 }),
           capture: async ({ role, label }: { role: ObservationFrame["role"]; label: string }) => ({
@@ -597,6 +602,7 @@ describe("Piece 66: cmux osc3008-context, Terminal.app osc666-termprop, after-D 
             capturedAt: ++taken,
             ref: digest(`picture ${taken}`),
             pixelsDigest: digest(`${title} ${marked} ${redrawn(resets)}`),
+            ...spoil(label),
           }),
           terminalAppPromptMark: { postMarkKey: async () => void (marked = true) },
         } as unknown as TermProbeSource,
@@ -617,6 +623,20 @@ describe("Piece 66: cmux osc3008-context, Terminal.app osc666-termprop, after-D 
     expect(await statusWithout([14], once), "an answer missing in the second round").toBe("probe-todo")
     expect(await statusWithout([12], once), "no second round after a missing answer").toBe("probe-todo")
     expect(await statusWithout([], (resets) => resets), "another title after every reset").toBe("probe-todo")
+    // The second round needs a first one that is good evidence of a redraw (@dev/43, a627be7a).
+    const without = (part: RegExp, gone: Partial<ObservationFrame>) => (label: string) => (part.test(label) ? gone : {})
+    for (const [what, part, gone] of [
+      ["the first title's picture from before", /own-title-before/, { ref: undefined }],
+      ["the first title's digest from before", /own-title-before/, { pixelsDigest: undefined }],
+      ["the first title's picture from after", /own-title-after/, { ref: undefined }],
+      ["every picture of the first return", /title-back-\d/, { ref: undefined }],
+      ["one picture of the first return", /title-back-2/, { ref: undefined }],
+      ["three equal returns", /title-back-3/, { pixelsDigest: digest("another") }],
+      ["the second title's picture from before", /own-title-again-before/, { ref: undefined }],
+      ["the same picture at the second start", /own-title-again-before/, { pixelsDigest: digest("another") }],
+    ] as const)
+      expect(await statusWithout([], once, without(part, gone)), `without ${what}`).toBe("probe-todo")
+    expect(await statusWithout([], once, undefined, false), "our title never showed").toBe("probe-todo")
 
     const sample = RUN_53049010064_SAMPLES[id]
     const noFrames = gradeTerminalAppCommandEnd(sample, { backendName: "terminal-app", backendVersion: "2.15" }, [])

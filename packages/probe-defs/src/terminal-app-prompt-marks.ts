@@ -260,6 +260,8 @@ export interface TerminalAppCommandEndReading {
   readonly ownMarkControl?: TerminalAppMarkPair
   /** Our own title (OSC 2) beside the title from before: shows that the picture would have shown a changed title. */
   readonly titleControl: TerminalAppMarkPair
+  /** The first round of the title control, where Terminal drew its own title anew and `titleControl` is the second. */
+  readonly redrawnTitleControl?: TerminalAppMarkPair
   /** The window looks as before once the title is empty again. */
   readonly titleBack: boolean
   readonly afterZero: TerminalAppMarkPair
@@ -395,28 +397,46 @@ export async function terminalAppCommandEndObservation(
     const afterZero = await send(4, "target", "terminal-after-d-zero", spec.markZero)
     const afterNonZero = await send(8, "target", "terminal-after-d-nonzero", spec.markNonZero)
     const afterUnknown = await send(6, "control", "terminal-after-d-unknown", spec.unknownMark)
-    // Terminal draws its own title anew after ours is taken away, and on run 53054966953 one shade lighter than at the
-    // start. A second round starts from that newly drawn title, so before and after are drawn the same way.
     const titleRound = async (label: string) => {
       const pair = await send(10, "control", `terminal-after-d-own-title${label}`, "\x1b]2;terminfo-title-control\x07")
       ctx.write(NO_TITLE)
+      const looks: (string | undefined)[] = []
       let back = false
-      let allAnswered = pair.cursorUnchanged
-      for (let look = 1; look <= TITLE_LOOKS && !back; look++) {
+      while (looks.length < TITLE_LOOKS && !back) {
         const answered = (await queryCursor(ctx)) !== undefined
-        allAnswered &&= answered
-        const seen = await capture({ role: "control", label: `terminal-after-d-title-back${label}-${look}` })
-        back =
-          answered &&
-          seen.ref !== undefined &&
-          pair.beforeDigest !== undefined &&
-          digestOfFrame(seen) === pair.beforeDigest
+        const seen = await capture({
+          role: "control",
+          label: `terminal-after-d-title-back${label}-${looks.length + 1}`,
+        })
+        const digest = answered && seen.ref !== undefined ? digestOfFrame(seen) : undefined
+        looks.push(digest)
+        back = digest !== undefined && digest === pair.beforeDigest
       }
-      return { pair, back, allAnswered }
+      return { pair, looks, back }
     }
-    const first = await titleRound("")
-    const { pair: titleControl, back: titleBack } =
-      first.back || !first.allAnswered ? first : await titleRound("-again")
+    let { pair: titleControl, looks, back: titleBack } = await titleRound("")
+    // Terminal draws its own title anew after ours is taken away; on run 53054966953 it came one shade lighter and
+    // stayed so. Only after such a proven redraw a second round starts, from the very picture the first one ended with.
+    let redrawnTitleControl: TerminalAppMarkPair | undefined
+    const redrawn = looks[0]
+    if (
+      !titleBack &&
+      titleControl.cursorUnchanged &&
+      titleControl.beforeRef !== undefined &&
+      titleControl.afterRef !== undefined &&
+      titleControl.beforeDigest !== undefined &&
+      titleControl.afterDigest !== undefined &&
+      titleControl.beforeDigest !== titleControl.afterDigest &&
+      redrawn !== undefined &&
+      redrawn !== titleControl.afterDigest &&
+      looks.length === TITLE_LOOKS &&
+      looks.every((digest) => digest === redrawn)
+    ) {
+      redrawnTitleControl = titleControl
+      const again = await titleRound("-again")
+      titleControl = again.pair
+      titleBack = again.back && again.pair.beforeDigest === redrawn
+    }
 
     const reading: TerminalAppCommandEndReading = {
       featureId: spec.id,
@@ -425,6 +445,7 @@ export async function terminalAppCommandEndObservation(
       unknownMark: spec.unknownMark,
       ...(ownMarkControl && { ownMarkControl }),
       titleControl,
+      ...(redrawnTitleControl && { redrawnTitleControl }),
       titleBack,
       afterZero,
       afterNonZero,
