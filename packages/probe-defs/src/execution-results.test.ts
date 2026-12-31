@@ -1346,15 +1346,21 @@ const record = (callback: ProbeCallbackResult, featureId = "sgr.bold") =>
     })),
   })
 
-it.each([
+const REFUSED = "\x1bP0+r\x1b\\"
+it.each<{ name: string; color: string; clipboard?: string; status: string }>([
   { name: "\x1bP0+r\x1b\\", color: "\x1b[?62c", status: "probe-todo" },
   { name: "\x1bP0+r\x1b\\", color: "\x1bP1+r436f=323536\x1b\\", status: "supported" },
+  // Zellij 0.46.1: Ms is asked only after both refusals, and its value decides.
+  { name: REFUSED, color: REFUSED, clipboard: "\x1bP1+r4d73=1b5d35323b\x1b\\", status: "supported" },
+  { name: REFUSED, color: REFUSED, clipboard: REFUSED, status: "probe-todo" },
+  { name: REFUSED, color: REFUSED, clipboard: "\x1b[?62c", status: "probe-todo" },
   { name: "\x1b[?62c", color: "\x1b[?62c", status: "unsupported" },
-])("records XTGETTCAP name and color replies as $status", async ({ name, color, status }) => {
+])("records XTGETTCAP name, color and clipboard replies as $status", async ({ name, color, clipboard, status }) => {
   const probe = deviceProbes.find(({ id }) => id === "device.xtgettcap")!
   const callback = await probe.term!({
     queryWithSentinelOutcome: async (query: string, pattern: RegExp) => {
-      const raw = query.includes("544e") ? name : color
+      const raw = query.includes("544e") ? name : query.includes("436f") ? color : clipboard
+      if (raw === undefined) throw new Error("asked for Ms although TN and Co were not both refused")
       const match = pattern.exec(raw)
       return {
         raw,
@@ -1364,7 +1370,7 @@ it.each([
       }
     },
   } as unknown as TermProbeSource)
-  expect(JSON.parse(callback.response!)).toEqual([name, color])
+  expect(JSON.parse(callback.response!)).toEqual([name, color, ...(clipboard === undefined ? [] : [clipboard])])
   expect(record(callback, probe.id).status).toBe(status)
 })
 

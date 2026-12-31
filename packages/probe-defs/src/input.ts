@@ -42,6 +42,7 @@ import {
   type PixelGeometry,
 } from "./region-readback.ts"
 import { graphemeModeQualifier } from "./grapheme-mode-qualifier.ts"
+import { MUX_ALT_SCROLL_ROW, writeMuxOuterControls } from "./mux-outer-rows.ts"
 
 const inputDefinitions: ProbeDefinition[] = [
   {
@@ -1329,6 +1330,29 @@ export async function utf8Mouse1005(ctx: TermProbeSource): Promise<ProbeCallback
             if (silent && !ctx.insideMultiplexer) {
               return unsupportedInteraction("utf8-mouse-1005", expected, observed)
             }
+            // Zellij 0.46.1 writes UTF-8 without any form as well, so "off" can't tell. Then 1005 has to replace the SGR
+            // form, and a made-up mode in its place has to leave that alone (@cpo/term 7522f0bd). SGR both times stays
+            // open: a program may know 1005 and still prefer SGR while both are on.
+            if ([enabled, reset].every((read) => same(read.bytes, encoded(true))) && same(trackingReset.bytes, [97])) {
+              ctx.write("\x1b[?1000h\x1b[?1006h")
+              const sgrForm = await click(far)
+              ctx.write("\x1b[?9999h")
+              const madeUp = await click(far)
+              ctx.write("\x1b[?1005h")
+              const replaced = await click(far)
+              ctx.write("\x1b[?9999l\x1b[?1000l\x1b[?1005l\x1b[?1006l")
+              Object.assign(observed, { sgrForm, madeUp, replaced })
+              const isSgr = (read: typeof sgrForm) => read.text === `\x1b[<0;${x};${y}M\x1b[<0;${x};${y}ma`
+              if (isSgr(sgrForm) && isSgr(madeUp) && same(replaced.bytes, encoded(true))) {
+                const replaces =
+                  "SGR form until 1005 is switched on, UTF-8 form after; a made-up mode leaves the SGR form"
+                return interactionResult("utf8-mouse-1005", replaces, observed)
+              }
+              return notTestedResult(
+                "Open: the same UTF-8 form came with mode 1005 on and off, and switching it on didn't clearly replace the SGR form",
+                observed,
+              )
+            }
             if (!same(trackingReset.bytes, [97]) || !(oldFormStopsBefore || same(reset.bytes, encoded(false)))) {
               return invalidInteraction("UTF8 mouse reset coordinate/key or tracking-reset control failed", observed)
             }
@@ -1624,9 +1648,9 @@ const ALT_SCROLL_NOTCHES = 5
  * question (Terminal.app). Text on the main screen must go away with the switch and come back the same. Called and left
  * on the alternate screen.
  */
-async function alternateScreenByPicture(ctx: TermProbeSource, id: string) {
+async function alternateScreenByPicture(ctx: TermProbeSource, id: string, inMultiplexer = false) {
   const read = collectorRegionRead(ctx)
-  if (!read || ctx.captureKind === "text-cells" || ctx.insideMultiplexer) return undefined
+  if (!read || ctx.captureKind === "text-cells" || (ctx.insideMultiplexer && !inMultiplexer)) return undefined
   const region = { top: 3, left: 1, bottom: 3, right: 12 }
   ctx.write(ALT_SCREEN_RESET)
   try {
@@ -1676,6 +1700,7 @@ export async function altScroll1007(ctx: TermProbeSource): Promise<ProbeCallback
     return { reset, set, again: await wheel(notches) }
   }
   ctx.write(ALT_SCREEN_SET + ALT_SCROLL_RESET)
+  let left = false
   try {
     // One notch may be less than a line. It then sends nothing whatever the mode says, and the rest adds to the next.
     const first = await withMouseModes(ctx, () => wheel())
@@ -1711,6 +1736,31 @@ export async function altScroll1007(ctx: TermProbeSource): Promise<ProbeCallback
     if (sent(reset) === sent(set) && sent(set) === sent(again) && arrows(set) && !ctx.insideMultiplexer) {
       return unsupportedInteraction("alt-scroll-1007:4", expected, observed)
     }
+    // Inside a multiplexer the log of the terminal around it decides: with mouse reports on there and no 1007 passed on,
+    // that terminal sent reports, and the arrows are the multiplexer's own (@cpo/term 7522f0bd).
+    if (sent(reset) === sent(set) && sent(set) === sent(again) && arrows(set) && ctx.outerCommandLog === true) {
+      const pictures = await alternateScreenByPicture(ctx, "modes.alt-scroll-1007", true)
+      const seen = { ...observed, ...(pictures && { pictures }) }
+      if (!pictures?.switches) {
+        return notTestedResult("The run could not verify that the wheel stimulus ran in the alternate screen", seen)
+      }
+      // The two controls belong on the main screen: leaving the alternate one could take them away undrawn.
+      ctx.write(ALT_SCROLL_RESET + ALT_SCREEN_RESET)
+      left = true
+      writeMuxOuterControls(ctx)
+      return {
+        pass: false,
+        response: JSON.stringify(seen),
+        criterionBranch: MUX_ALT_SCROLL_ROW.branch,
+        tests: [
+          {
+            id: "outer-command-record",
+            status: "probe-todo",
+            reason: `Waiting for the outer terminal's command record for ${MUX_ALT_SCROLL_ROW.label}.`,
+          },
+        ],
+      }
+    }
     // The same quiet answer every time is what an alternate screen that is not on looks like: the mode question decides.
     if (reset === "a" && set === "a" && again === "a") {
       const alternate = await ctx.queryMode(1049)
@@ -1725,7 +1775,7 @@ export async function altScroll1007(ctx: TermProbeSource): Promise<ProbeCallback
       observed,
     )
   } finally {
-    ctx.write(ALT_SCROLL_RESET + ALT_SCREEN_RESET)
+    if (!left) ctx.write(ALT_SCROLL_RESET + ALT_SCREEN_RESET)
   }
 }
 

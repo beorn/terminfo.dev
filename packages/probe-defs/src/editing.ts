@@ -458,6 +458,14 @@ export const editingReadbackRows: readonly RegionReadbackRow[] = [
     sentinel: { row: 4, col: 1 },
     seedNote: "SL seed was not measured",
     controlNote: "SL's unchanged columns are not part of this row's claim",
+    // Zellij 0.46.1 overlooks the space in CSI 2 SP @ and runs CSI 2 @ (grid.rs, final byte "@").
+    instead: {
+      label: "characters were inserted instead of moving the text to the left",
+      cells: [
+        [" ", " ", "A", "B", "C", "D", "E", "F", "G"],
+        ["J", "K", "L", "M", "N", "O", "P", "Q", "R"],
+      ],
+    },
     reset: "",
   },
   {

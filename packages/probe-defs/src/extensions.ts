@@ -2275,21 +2275,30 @@ function regionDigests(result: ProbeCallbackResult | null): { seed?: string; aft
  * Supported, exactly `set` is Unsupported, anything else decides nothing. The caller has proved the set visible and
  * the made-up OSC inert, and passes only pictures its own controls accepted. `laterText` is the crop of cells
  * that stay empty until the reset is sent. Inside a multiplexer the terminal around
- * it can be the one that took the colour: undecided here.
+ * it can be the one that took the colour, so a colour that stays decides nothing there. A colour that goes is Supported
+ * for OSC 104, whoever put it back: `madeUp`, the sample behind a made-up command, still shows the set colour, and the
+ * last picture has the later text (@cpo/term 7522f0bd).
  */
 function resetPictureResult(
   ctx: Pick<TermProbeSource, "insideMultiplexer">,
   resetCode: number,
-  pictures: { before?: string | undefined; set?: string | undefined; after?: string | undefined },
+  pictures: {
+    before?: string | undefined
+    set?: string | undefined
+    after?: string | undefined
+    madeUp?: string | undefined
+  },
   laterText: { set: string | undefined; after: string | undefined },
   evidence: { response: string; screenshotRef: string | undefined; frames: ObservationFrame[] },
 ): ProbeCallbackResult | null {
   const { before, set, after } = pictures
-  if (ctx.insideMultiplexer || !before || !set || !after || before === set) return null
+  if (!before || !set || !after || before === set) return null
   if (after !== before && after !== set) return null
   const pass = after === before
   // An old picture that came late would look like a No. Text written behind the reset shows that this one is new.
-  if (!pass && (!laterText.set || !laterText.after || laterText.set === laterText.after)) return null
+  const fresh = laterText.set && laterText.after && laterText.set !== laterText.after
+  if (!pass && !fresh) return null
+  if (ctx.insideMultiplexer && !(pass && fresh && pictures.madeUp === set)) return null
   const note = pass
     ? `OSC ${resetCode} put the picture back to the one from before the colour was set`
     : `OSC ${resetCode} left the set colour in place: the picture after it is exactly the one with the colour set`
@@ -2446,6 +2455,19 @@ async function colorSetupAppCapture(
     // The reset rows decide from the sample painted again behind their reset, when that capture passed its own crop,
     // stability and made-up OSC controls.
     if (startsUntouched && id === `extensions.osc${resetCode}`) {
+      // Inside a multiplexer the set colour first has to outlast a made-up command in the reset's place.
+      const madeUp =
+        ctx.insideMultiplexer && palette
+          ? await captureRegionCallbackResult(
+              ctx,
+              id,
+              {
+                ...spec,
+                edit: `\x1b]${setCode};${index}rgb:12/34/56\x07\x1b]7104;${PALETTE_SAMPLE_INDEX}\x07${paint}`,
+              },
+              true,
+            )
+          : null
       const again = await paintAgain()
       const decided = resetPictureResult(
         ctx,
@@ -2454,15 +2476,16 @@ async function colorSetupAppCapture(
           before: regionDigests(control).seed,
           set: regionDigests(setup).after,
           after: again?.observation?.outcome === "unsupported" ? regionDigests(again).seed : undefined,
+          madeUp: regionDigests(madeUp).after,
         },
         {
           set: laterTextIn(picture(setup, "post-sequence target")),
           after: laterTextIn(picture(again, "pre-edit seed")),
         },
         {
-          response: JSON.stringify({ initial: fallback.response, control, setup, again }),
+          response: JSON.stringify({ initial: fallback.response, control, setup, ...(madeUp && { madeUp }), again }),
           screenshotRef: again?.observation?.screenshotRef,
-          frames: [control, setup, again].flatMap((result) => result?.observation?.frames ?? []),
+          frames: [control, setup, madeUp, again].flatMap((result) => result?.observation?.frames ?? []),
         },
       )
       if (decided) return decided
@@ -7231,7 +7254,8 @@ async function liveClipboardProbe(
       }
       if (readsThroughMux) {
         if (ownWriteNonce === undefined) {
-          const reason = "Open: writing to the clipboard didn't work in this run either, so a missing answer says nothing."
+          const reason =
+            "Open: writing to the clipboard didn't work in this run either, so a missing answer says nothing."
           return {
             pass: false,
             response: outcome.raw,

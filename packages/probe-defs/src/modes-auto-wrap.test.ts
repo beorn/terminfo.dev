@@ -33,6 +33,9 @@ const graded = async (cols: number, reset: Reading, set: Reading, resetAgain: Re
 test.each([
   ["Kitty 0.51.1 raw replies", [2, 1], [2, 2], [2, 1], "supported", true],
   ["the reference reading", [1, 61], [2, 2], [1, 61], "supported", false],
+  ["Zellij 0.46.1 raw replies, one past the last column", [1, 62], [2, 2], [1, 62], "supported", false],
+  ["one past the last column without a wrapping set", [1, 62], [1, 62], [1, 62], "probe-invalid", false],
+  ["two past the last column", [1, 63], [2, 2], [1, 63], "probe-invalid", false],
   ["row 2, col 1 without a wrapping set", [2, 1], [1, 61], [2, 1], "probe-invalid", false],
   ["a set that never wraps", [1, 61], [1, 61], [1, 61], "unsupported", false],
   ["a reset that still wraps", [2, 2], [2, 2], [2, 2], "unsupported", false],

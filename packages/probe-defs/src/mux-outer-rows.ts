@@ -387,6 +387,20 @@ export const muxClipboardReadGrade = muxOuterRowGrade(MUX_CLIPBOARD_READ_ROW, {
   dropped: "The multiplexer lets a program write to the clipboard, but doesn't answer when it asks to read it",
 })
 
+/**
+ * Mode 1007 in a multiplexer whose wheel sends the same arrow keys with the mode off, on and off again. The log is read
+ * from the start of the run, because the multiplexer asks for mouse reports when it starts.
+ */
+export const MUX_ALT_SCROLL_ROW: MuxOuterRow = {
+  branch: "alt-scroll-1007-mux-outer-command",
+  label: "mode 1007",
+  write: "\u001b[?1007h",
+}
+export const muxAltScrollGrade = muxOuterRowGrade(MUX_ALT_SCROLL_ROW, {
+  passedOn: "Open: the multiplexer passed mode 1007 on, so the arrow keys may come from the terminal around it.",
+  dropped: "The wheel sends arrow keys here whether the mode is on or off",
+})
+
 /** A mux arm for one row: send the target, then the two shared controls, and let the collector read the outer record. */
 export function withMuxOuterRows(
   rows: Readonly<Record<string, MuxOuterRow>>,

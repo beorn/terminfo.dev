@@ -396,6 +396,9 @@ well; a colour that stays changed is still Unsupported.
 An answer to the OSC 52 query counts in either order: the clipboard belongs to nobody in between, and a write that is
 passed on counts too. Without an answer, Zellij and Herdr are a No only when the same run saw their own write reach the
 clipboard, Kitty allowed reading, and Kitty's log shows the text and title sent afterwards but no question.
+Mode 1007 in Zellij: arrow keys that come whether the mode is on or off are a No only when Kitty's log, read from the
+start of the run, shows mouse reports switched on for the multiplexer and no mode 1007. OSC 104 inside a multiplexer can
+be a Yes from pictures, never a No.
 OSC 99 goes on after such a reply: the test sends a notification, and whether it reaches the run's own desktop
 through the multiplexer decides the row.
 `TermProbeSource.insideMultiplexer` carries the fact for all four multiplexers; `mux`
@@ -485,6 +488,8 @@ that read takes one complete DA1 answer out of the reply before reading it. The 
 [catalogue reader](../catalog/src/index.ts) currently
 refuses every declared silence rule until the suite manifest carries it to the collectors.
 For XTGETTCAP, a refused terminal name followed by silence on the color count stays To do.
+When both are refused, the row also asks for the clipboard entry, Ms. A proper value for it is Supported; without one
+the row stays To do.
 Both replies are retained. A valid color count still establishes support.
 Untestable still uses its separate declared-result path.
 

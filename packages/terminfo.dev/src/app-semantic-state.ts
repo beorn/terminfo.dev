@@ -17,6 +17,7 @@ import { createHash, randomUUID } from "node:crypto"
 import { readCallLog } from "viprobe"
 import { ANSI_REGEX } from "@silvery/ansi"
 import {
+  MUX_ALT_SCROLL_ROW,
   MUX_CLIPBOARD_READ_ROW,
   MUX_OUTER_LOG_ROWS,
   MUX_OUTER_UNDERLINE_COLOUR_ROWS,
@@ -214,6 +215,7 @@ export const declarations: readonly AppSemanticCapability[] = [
       more: [
         "extensions.osc22-pointer",
         "extensions.osc9-progress",
+        "modes.alt-scroll-1007",
         "sgr.hidden",
         "sgr.overline",
         "sgr.underline.double",
@@ -1490,6 +1492,8 @@ type OuterCommandPlan = {
 type OuterCommandMatcher = {
   label: string
   artifact: string
+  /** Read the log from the start of the run, for a state the multiplexer set before this row. */
+  fromStart?: true
   /** `titleBySetting`: tmux, which passes a title on only with set-titles, off as delivered. */
   plan(writes: readonly string[], titleBySetting: boolean): OuterCommandPlan
 }
@@ -1545,7 +1549,7 @@ const sgrPaintMatcher: OuterCommandMatcher = {
   },
 }
 
-/** The log can't show a gap: it lacks the printed text, or any command that this multiplexer passed on beside it. */
+/** The log can't show a gap: it lacks the printed text, any command passed on beside it, or a state the row needs. */
 class NoPrintedControl extends Error {}
 
 /** The run names its outer terminal, and this reader is not made for that terminal or its version. */
@@ -1564,6 +1568,8 @@ function controlTargetMatcher(spec: {
   target: { write: string; line?: string; match?: RegExp }
   otherForm?: RegExp
   artifact?: string
+  /** A gap counts only while the multiplexer has mouse reports switched on in the outer terminal (mode 1007). */
+  mouseReports?: true
 }): OuterCommandMatcher {
   const { line: targetLine, match: targetPattern } = spec.target
   if (targetLine === undefined && targetPattern === undefined) {
@@ -1577,6 +1583,7 @@ function controlTargetMatcher(spec: {
   return {
     label: spec.label,
     artifact: spec.artifact ?? "mux-commands",
+    ...(spec.mouseReports && { fromStart: true as const }),
     plan(writes, titleBySetting) {
       const [nonce, ...others] = names(writes, MUX_TITLE_CONTROL_WRITE)
       const [printed, ...otherTexts] = names(writes, MUX_PRINTED_CONTROL_WRITE)
@@ -1594,20 +1601,34 @@ function controlTargetMatcher(spec: {
         window: "deadline",
         scan(text) {
           const unknown: string[] = []
-          const seen: { control?: number; title?: number; titleBySetting?: number; target?: number } = {}
+          const seen: { control?: number; title?: number; titleBySetting?: number; target?: number; mouse?: boolean } =
+            {}
+          const mouse = new Set<string>()
           for (const match of text.matchAll(/([^\n]*)\n/g)) {
             const line = match[1] ?? ""
             const titled = title.exec(line)
+            const [, off, mode] = /^screen_(re)?set_mode (1000|1002|1003) 1$/.exec(line) ?? []
+            if (mode !== undefined && seen.control === undefined) {
+              if (off) mouse.delete(mode)
+              else mouse.add(mode)
+            }
             if (line.startsWith("draw ") && line.slice(5).trim() === nonce) seen.control ??= match.index
             else if (titled) {
               seen[titled[1] === undefined && !titleBySetting ? "title" : "titleBySetting"] ??= match.index
             } else if (isTargetLine(line)) seen.target ??= match.index
             else unknown.push(line)
           }
+          if (spec.mouseReports) seen.mouse = mouse.size > 0
           return { commands: seen, start: seen.target ?? seen.control, unknown: named(unknown) }
         },
         decide(scan) {
-          const seen = scan.commands as { control?: number; title?: number; titleBySetting?: number; target?: number }
+          const seen = scan.commands as {
+            control?: number
+            title?: number
+            titleBySetting?: number
+            target?: number
+            mouse?: boolean
+          }
           // A target passed on in another form (terminator, parameter, name) is not "did not send"
           // (@cto 18d11184). For an exact line the command word is its tokens before the value; a pattern row
           // names its own other form.
@@ -1628,6 +1649,11 @@ function controlTargetMatcher(spec: {
           if (seen.target === undefined && passedOn === undefined) {
             throw new NoPrintedControl(
               `The outer terminal's log shows the text printed after ${spec.label}, but not the title sent with it, so a missing ${spec.label} says nothing`,
+            )
+          }
+          if (seen.target === undefined && seen.mouse === false) {
+            throw new NoPrintedControl(
+              "The outer terminal's log doesn't show that the multiplexer had mouse reports switched on, so the arrow keys may come from the terminal around it",
             )
           }
           return {
@@ -1885,6 +1911,13 @@ const outerCommandMatchers: Readonly<Record<string, OuterCommandMatcher>> = {
     target: { write: MUX_CLIPBOARD_READ_ROW.write, match: /^clipboard_control 52 [^;]*;\?$/ },
     artifact: "mux-outer-row",
   }),
+  // Kitty names a mode it is sent, known or not: "screen_set_mode 1003 1".
+  "modes.alt-scroll-1007": controlTargetMatcher({
+    label: MUX_ALT_SCROLL_ROW.label,
+    target: { write: MUX_ALT_SCROLL_ROW.write, match: /^screen_(?:re)?set_mode 1007 1$/ },
+    artifact: "mux-outer-row",
+    mouseReports: true,
+  }),
   "extensions.osc22-pointer": controlTargetMatcher({
     label: "OSC 22",
     target: { write: "\x1b]22;pointer\x1b\\", line: "set_dynamic_color 22 pointer" },
@@ -2018,7 +2051,8 @@ export function beginMuxSgrCommandRead(input: {
     if (!matcher) throw new Error(`No outer command matcher for ${input.featureId}`)
     const outer = { app: subject.outerTerminal, version: env.TERMINFO_TARGET_VERSION }
     const log = openAppCommandLog(capture)
-    const offset = log.mark()
+    const now = log.mark()
+    const offset = matcher.fromStart ? 0 : now
     return {
       status: "ready" as const,
       async read(callLog: string | undefined) {

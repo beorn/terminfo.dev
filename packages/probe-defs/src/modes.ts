@@ -64,7 +64,9 @@ import {
 } from "./region-readback.ts"
 import { raiseRefusedCapture } from "./refused-capture.ts"
 import {
+  MUX_ALT_SCROLL_ROW,
   MUX_OUTER_REVERSE_VIDEO_ROW,
+  muxAltScrollGrade,
   muxReverseVideoGrade,
   muxTitleControlNonce,
   muxTitleControlWrite,
@@ -2204,8 +2206,11 @@ export async function controlledWrapEffect(
     const resetAgain = await readEffect(false)
     const observed = { decrpm, cols, home, control, reset, set, resetAgain }
     const response = JSON.stringify(observed)
-    const atMargin = (position: typeof reset) => position?.row === 1 && position.col === cols
     const wrapped = (position: typeof reset) => position?.row === 2 && position.col === 2
+    // Zellij 0.46.1 puts the cursor one past the last column (run 584e7058: 62 of 61). The character after the full line
+    // has been written by then, so this is no pending wrap; it counts only where the same text wrapped with the mode on.
+    const atMargin = (position: typeof reset) =>
+      position?.row === 1 && (position.col === cols || (wrapped(set) && position.col === cols + 1))
     const nextLineReport = (position: typeof reset) => wrapped(set) && position?.row === 2 && position.col === 1
     if (
       [reset, set, resetAgain].some(
@@ -3255,6 +3260,7 @@ const modeDefinitions: ProbeDefinition[] = [
   // ?1007 — alt-scroll: wheel-as-cursor-keys on alt-screen (decided-row move off DECRPM)
   {
     ...probe("modes.alt-scroll-1007", libraryAltScroll1007, altScroll1007, "input_bytes"),
+    outerCommands: { branch: MUX_ALT_SCROLL_ROW.branch, grade: muxAltScrollGrade },
     termNeedsDisposable: true,
     termNeedsGeometry: true,
     // Up to 21 wheel notches, about 1.6 s each on a hosted Mac.
