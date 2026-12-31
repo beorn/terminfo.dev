@@ -1102,8 +1102,10 @@ func unminimizeOwnedWindow(_ pid: pid_t, _ target: Int) -> [String: Any] {
 
 /// Read-only Accessibility + WindowServer inspection for sheets or confirmation dialogs belonging to `pid`
 /// without pressing anything (#34529).
-func inspectAppDialogs(_ pid: pid_t, _ target: Int) -> [String: Any] {
+func inspectAppDialogs(_ pid: pid_t, _ target: Int, countsOnly: Bool = false) -> [String: Any] {
     let otherWindows = windowRows(pid).filter { $0["id"] != target }
+    let frontPid = frontmostPid()
+    let frontmostOwnedApp = (frontPid == pid)
     var sheetCount = 0
     var texts: [String] = []
     var seen = Set<String>()
@@ -1136,10 +1138,34 @@ func inspectAppDialogs(_ pid: pid_t, _ target: Int) -> [String: Any] {
     }
     let app = AXUIElementCreateApplication(pid)
     var budget = 64
+    var focusedOwnedWindow = false
+    let ownedFrame = ownedWindowFrame(pid, target)
+    if let ownedFrame {
+        var focusedRaw: CFTypeRef?
+        if AXUIElementCopyAttributeValue(app, kAXFocusedWindowAttribute as CFString, &focusedRaw) == .success,
+           let focusedWin = focusedRaw {
+            let focusedElement = unsafeBitCast(focusedWin, to: AXUIElement.self)
+            if let focusedFrame = elementFrame(focusedElement), sameWindow(focusedFrame, ownedFrame) {
+                focusedOwnedWindow = true
+            }
+        }
+    }
+    var ownedWindowInFront = false
+    if let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] {
+        for row in list {
+            let layer = (row[kCGWindowLayer as String] as? Int) ?? 0
+            if layer != 0 { continue }
+            let alpha = (row[kCGWindowAlpha as String] as? Double) ?? 1.0
+            if alpha <= 0 { continue }
+            let owner = (row[kCGWindowOwnerPID as String] as? Int) ?? -1
+            let number = (row[kCGWindowNumber as String] as? Int) ?? -1
+            ownedWindowInFront = (owner == Int(pid) && number == target)
+            break
+        }
+    }
     var windowsRaw: CFTypeRef?
     if AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &windowsRaw) == .success,
        let axWindows = windowsRaw as? [AXUIElement] {
-        let ownedFrame = ownedWindowFrame(pid, target)
         for win in axWindows {
             var sheetsRaw: CFTypeRef?
             if AXUIElementCopyAttributeValue(win, "AXSheets" as CFString, &sheetsRaw) == .success,
@@ -1153,9 +1179,23 @@ func inspectAppDialogs(_ pid: pid_t, _ target: Int) -> [String: Any] {
         }
     }
     let joined = texts.joined(separator: " | ")
+    if countsOnly {
+        // #34529 @dev/43 repair 3: counts and booleans ONLY — never emit question text or window titles.
+        return [
+            "frontmostOwnedApp": frontmostOwnedApp,
+            "focusedOwnedWindow": focusedOwnedWindow,
+            "ownedWindowInFront": ownedWindowInFront,
+            "otherWindowsCount": otherWindows.count,
+            "sheets": sheetCount,
+            "hasQuestion": !joined.isEmpty,
+        ]
+    }
     let question: Any = joined.isEmpty ? NSNull() : String(joined.prefix(400))
     return [
-        "frontmostPid": Int(frontmostPid()),
+        "frontmostPid": Int(frontPid),
+        "frontmostOwnedApp": frontmostOwnedApp,
+        "focusedOwnedWindow": focusedOwnedWindow,
+        "ownedWindowInFront": ownedWindowInFront,
         "otherWindows": otherWindows,
         "sheets": sheetCount,
         "question": question,
@@ -1730,11 +1770,14 @@ case "windows":
     let pid = processId(arguments[2])
     out(serialize(windowRows(pid)))
 case "dialogs":
-    guard arguments.count == 4 else { fail("usage: darwin-input-helper dialogs <pid> <window-id>") }
+    let countsOnly = arguments.count == 5 && arguments[4] == "--counts-only"
+    guard arguments.count == 4 || countsOnly else {
+        fail("usage: darwin-input-helper dialogs <pid> <window-id> [--counts-only]")
+    }
     requireTrust()
     let pid = processId(arguments[2])
     let target = windowId(arguments[3], "dialogs")
-    out(serialize(inspectAppDialogs(pid, target)))
+    out(serialize(inspectAppDialogs(pid, target, countsOnly: countsOnly)))
 case "window-state":
     let ownOnly = arguments.count == 5 && arguments[4] == "--own-only"
     guard arguments.count == 4 || ownOnly else {

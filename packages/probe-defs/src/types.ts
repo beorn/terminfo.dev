@@ -2617,9 +2617,12 @@ export interface TermProbeSource {
   macOsc5522Write?: {
     readonly copyFromApp: () => Promise<void>
     readonly inspectDialogs: () => Promise<{
+      readonly frontmostOwnedApp: boolean
+      readonly focusedOwnedWindow: boolean
+      readonly ownedWindowInFront: boolean
       readonly sheets: number
       readonly otherWindowsCount: number
-      readonly question: string | null
+      readonly hasQuestion: boolean
     }>
     readonly waitMs?: (ms: number) => Promise<void>
   }

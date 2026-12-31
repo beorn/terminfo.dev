@@ -1,18 +1,22 @@
 /**
- * Hosted macOS OSC 5522 write probe for Terminal.app and iTerm2 (#34529 Piece 45 point 7, @cpo/term 7b5e5958).
+ * Hosted macOS OSC 5522 write probe for Terminal.app and iTerm2 (#34529 Piece 45 point 7 & @dev/43 repair 3).
  *
  * Runs ONLY on a disposable GitHub-hosted Mac, never storing prior clipboard contents:
- * 1. Control: write a distinct pre-sentinel to the clipboard, print a fresh per-run control token in the terminal,
+ * 1. Pre-key guard: BEFORE posting Cmd+A / Cmd+C, inspect dialogs and prove our owned window is frontmost and
+ *    focused (`frontmostOwnedApp && focusedOwnedWindow && ownedWindowInFront && no dialogs`). Any dialog or focus
+ *    doubt stops immediately as Open (`probe-todo`) with ZERO keys posted. Keeps ONLY counts and a boolean
+ *    `hasQuestion`, never question text.
+ * 2. Control: seed a distinct pre-sentinel on the clipboard, print a fresh per-run control token in the terminal,
  *    trigger the app's own Copy (`Cmd+A`, `Cmd+C`), and read it back via `pbpaste` (`fixture.readText()`).
- * 2. Target: send Kitty's documented OSC 5522 write sequence (`type=write`, `type=wdata:mime=<b64 text/plain>;<b64 nonce>`,
+ * 3. Target: send Kitty's documented OSC 5522 write sequence (`type=write`, `type=wdata:mime=<b64 text/plain>;<b64 nonce>`,
  *    `type=wdata`) followed by `CSI c` (DA1 fence).
- * 3. Read `pbpaste` and inspect all replies that arrived before the DA1 answer, plus check for any dialog/sheet.
+ * 4. Check dialogs again (counts + boolean only) and read `pbpaste`, inspecting all replies before the DA1 answer.
  *
- * Grading (@cpo/term Dec 31 ruling):
- * - Yes: control worked, no dialog, clipboard holds our write text AND reply before `CSI c` is `status=DONE`.
- * - No: control worked, no dialog, `CSI c` answered, no 5522 reply or an error status (other than EBUSY/EPERM),
- *   and clipboard still holds the exact control text (two equal runs on the site).
- * - Anything else, or macOS/app asks (dialog/sheet): Open (`probe-todo`), nothing pressed.
+ * Grading (@cpo/term Dec 31 ruling + @dev/43 repair 3):
+ * - Yes: focus proven before Copy, control worked, no dialog, clipboard holds our write text AND reply before `CSI c` is `status=DONE`.
+ * - No: focus proven before Copy, control worked, no dialog, `CSI c` answered, no 5522 reply or an error status
+ *   (other than EBUSY/EPERM), and clipboard still holds the exact control text (two equal runs on the site).
+ * - Anything else, focus doubt, or macOS/app asks (dialog/sheet): Open (`probe-todo`), nothing pressed.
  * - An initial DECRQM answer of "4" alone still decides nothing.
  */
 import { notTestedResult } from "./helpers.ts"
@@ -22,9 +26,12 @@ import type { ProbeCallbackResult, TermProbeSource } from "./types.ts"
 export const MAC_OSC5522_WRITE_APPS: ReadonlySet<string> = new Set(["terminal-app", "iterm2"])
 
 export interface MacOsc5522DialogCheck {
+  readonly frontmostOwnedApp: boolean
+  readonly focusedOwnedWindow: boolean
+  readonly ownedWindowInFront: boolean
   readonly sheets: number
   readonly otherWindowsCount: number
-  readonly question: string | null
+  readonly hasQuestion: boolean
 }
 
 export interface MacOsc5522WriteDriver {
@@ -38,7 +45,8 @@ export type MacOsc5522ReplyKind = "done" | "error" | "none" | "invalid"
 export interface MacOsc5522WriteReading {
   readonly decrpmRaw: string
   readonly controlCopyWorked: boolean
-  readonly dialogBefore: MacOsc5522DialogCheck
+  readonly dialogBeforeKey: MacOsc5522DialogCheck
+  readonly dialogAfterCopy?: MacOsc5522DialogCheck
   readonly dialogAfter?: MacOsc5522DialogCheck
   readonly da1Answered: boolean
   readonly beforeDa1Raw: string
@@ -94,15 +102,23 @@ export function parseOsc5522ReplyBeforeDa1(raw: string): {
 
 function normalizeDialog(check: MacOsc5522DialogCheck): MacOsc5522DialogCheck {
   return {
+    focusedOwnedWindow: check.focusedOwnedWindow,
+    frontmostOwnedApp: check.frontmostOwnedApp,
+    hasQuestion: check.hasQuestion,
     otherWindowsCount: check.otherWindowsCount,
-    question: check.question,
+    ownedWindowInFront: check.ownedWindowInFront,
     sheets: check.sheets,
   }
 }
 
 function hasDialog(check: MacOsc5522DialogCheck | undefined): boolean {
   if (!check) return false
-  return check.sheets > 0 || check.otherWindowsCount > 0 || check.question !== null
+  return check.sheets > 0 || check.otherWindowsCount > 0 || check.hasQuestion
+}
+
+function ownedWindowFocusedInFront(check: MacOsc5522DialogCheck | undefined): boolean {
+  if (!check) return false
+  return check.frontmostOwnedApp && check.focusedOwnedWindow && check.ownedWindowInFront
 }
 
 /** Pure grader for hosted macOS OSC 5522 write probe (Terminal.app & iTerm2). */
@@ -110,12 +126,19 @@ export function gradeMacOsc5522Write(rawReading: MacOsc5522WriteReading): ProbeC
   // Normalize nested objects so viprobe replay (which sorts decoded keys) serializes identically.
   const reading: MacOsc5522WriteReading = {
     ...rawReading,
-    dialogBefore: normalizeDialog(rawReading.dialogBefore),
+    dialogBeforeKey: normalizeDialog(rawReading.dialogBeforeKey),
+    ...(rawReading.dialogAfterCopy !== undefined && { dialogAfterCopy: normalizeDialog(rawReading.dialogAfterCopy) }),
     ...(rawReading.dialogAfter !== undefined && { dialogAfter: normalizeDialog(rawReading.dialogAfter) }),
   }
-  if (hasDialog(reading.dialogBefore) || hasDialog(reading.dialogAfter)) {
+  if (hasDialog(reading.dialogBeforeKey) || hasDialog(reading.dialogAfterCopy) || hasDialog(reading.dialogAfter)) {
     return notTestedResult(
       "Open: macOS or the terminal opened a dialog during the OSC 5522 write check; nothing was pressed",
+      reading,
+    )
+  }
+  if (!ownedWindowFocusedInFront(reading.dialogBeforeKey)) {
+    return notTestedResult(
+      "Open: owned terminal window was not proven in front with focus before Cmd+A/C; no key was pressed",
       reading,
     )
   }
@@ -216,9 +239,23 @@ export async function macOsc5522WriteResult(
     // Never read or store what was on the clipboard before; seed directly with our own pre-sentinel.
     await fixture.writeText(preSentinel)
 
-    // Step 1: Control — print controlToken, select + copy via the app's own Copy, read back via pbpaste.
+    // Step 1: Print controlToken, then prove no dialog AND our owned window is in front with focus BEFORE Cmd+A/C.
     ctx.write(`\x1b[2J\x1b[1;1H${controlToken}`)
     await ctx.queryCursorPosition()
+    const dialogBeforeKey = await driver.inspectDialogs()
+    if (hasDialog(dialogBeforeKey) || !ownedWindowFocusedInFront(dialogBeforeKey)) {
+      return gradeMacOsc5522Write({
+        decrpmRaw,
+        controlCopyWorked: false,
+        dialogBeforeKey,
+        da1Answered: false,
+        beforeDa1Raw: "",
+        replyKind: "none",
+        clipboardMatchesControl: false,
+        clipboardMatchesWrite: false,
+      })
+    }
+
     await driver.copyFromApp()
 
     let copied = preSentinel
@@ -228,13 +265,14 @@ export async function macOsc5522WriteResult(
       await waitMs(50)
     }
 
-    const dialogBefore = await driver.inspectDialogs()
+    const dialogAfterCopy = await driver.inspectDialogs()
     const controlCopyWorked = copied !== preSentinel && copied.includes(controlToken)
-    if (!controlCopyWorked || hasDialog(dialogBefore)) {
+    if (!controlCopyWorked || hasDialog(dialogAfterCopy)) {
       return gradeMacOsc5522Write({
         decrpmRaw,
         controlCopyWorked,
-        dialogBefore,
+        dialogBeforeKey,
+        dialogAfterCopy,
         da1Answered: false,
         beforeDa1Raw: "",
         replyKind: "none",
@@ -247,7 +285,7 @@ export async function macOsc5522WriteResult(
     const writeFrames = kittyOsc5522WriteFrames(writeToken)
     const outcome = await ctx.queryWithSentinelOutcome(writeFrames, /\x1b\]5522;[^\x07\x1b]*(?:\x07|\x1b\\)/)
 
-    // Step 3: Check dialogs and read pbpaste.
+    // Step 3: Check dialogs (counts + boolean only) and read pbpaste.
     const dialogAfter = await driver.inspectDialogs()
     const afterClipboard = await fixture.readText()
     const parsed = parseOsc5522ReplyBeforeDa1(outcome.raw)
@@ -256,7 +294,8 @@ export async function macOsc5522WriteResult(
     return gradeMacOsc5522Write({
       decrpmRaw,
       controlCopyWorked,
-      dialogBefore,
+      dialogBeforeKey,
+      dialogAfterCopy,
       dialogAfter,
       da1Answered,
       beforeDa1Raw: parsed.beforeDa1Raw,

@@ -1635,8 +1635,9 @@ export function createDarwinAudioOutputReader(options: {
 }
 
 /**
- * Hosted macOS OSC 5522 write driver for Terminal.app and iTerm2 (#34529 Piece 45 point 7):
- * uses the app's own Select All + Copy (`super+a`, `super+c`) and read-only dialog inspection (`dialogs`).
+ * Hosted macOS OSC 5522 write driver for Terminal.app and iTerm2 (#34529 Piece 45 point 7 & @dev/43 repair 3):
+ * uses the app's own Select All + Copy (`super+a`, `super+c`) and counts/booleans-only dialog & focus inspection
+ * (`dialogs --counts-only`). Never logs raw helper output or question text.
  */
 export function createDarwinOsc5522WriteDriver(options: {
   readonly helperPath: string
@@ -1650,9 +1651,8 @@ export function createDarwinOsc5522WriteDriver(options: {
   const runHelper =
     options.run ??
     (async (file: string, args: readonly string[]) => {
-      const output = (await command(file, [...args])).toString("utf8").trim()
-      if (output) log?.(output)
-      return output
+      // Never log raw helper output so dialog/question text can never reach logs.
+      return (await command(file, [...args])).toString("utf8").trim()
     })
   return {
     async copyFromApp() {
@@ -1660,17 +1660,29 @@ export function createDarwinOsc5522WriteDriver(options: {
       await postKey("super+c")
     },
     async inspectDialogs() {
-      const raw = await runHelper(helperPath, ["dialogs", String(appPid), String(windowId)])
+      const raw = await runHelper(helperPath, ["dialogs", String(appPid), String(windowId), "--counts-only"])
       const parsed = JSON.parse(raw) as {
+        readonly frontmostOwnedApp?: boolean
+        readonly focusedOwnedWindow?: boolean
+        readonly ownedWindowInFront?: boolean
         readonly sheets?: number
-        readonly otherWindows?: readonly unknown[]
-        readonly question?: string | null
+        readonly otherWindowsCount?: number
+        readonly hasQuestion?: boolean
       }
-      return {
-        sheets: parsed.sheets ?? 0,
-        otherWindowsCount: Array.isArray(parsed.otherWindows) ? parsed.otherWindows.length : 0,
-        question: parsed.question ?? null,
+      const check = {
+        frontmostOwnedApp: parsed.frontmostOwnedApp === true,
+        focusedOwnedWindow: parsed.focusedOwnedWindow === true,
+        ownedWindowInFront: parsed.ownedWindowInFront === true,
+        sheets: typeof parsed.sheets === "number" ? parsed.sheets : 0,
+        otherWindowsCount: typeof parsed.otherWindowsCount === "number" ? parsed.otherWindowsCount : 0,
+        hasQuestion: parsed.hasQuestion === true,
       }
+      log?.(
+        `osc5522-dialogs frontmostOwnedApp=${String(check.frontmostOwnedApp)} ` +
+          `focusedOwnedWindow=${String(check.focusedOwnedWindow)} ownedWindowInFront=${String(check.ownedWindowInFront)} ` +
+          `sheets=${String(check.sheets)} otherWindowsCount=${String(check.otherWindowsCount)} hasQuestion=${String(check.hasQuestion)}`,
+      )
+      return check
     },
   }
 }
