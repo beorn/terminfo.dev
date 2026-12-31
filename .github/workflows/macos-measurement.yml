@@ -231,7 +231,7 @@ jobs:
               url="https://github.com/wezterm/wezterm/releases/download/${version}/WezTerm-macos-${version}.zip"
               expected_sha256=e77388cad55f2e9da95a220a89206a6c58f865874a629b7c3ea3c162f5692224
               installer="$RUNNER_TEMP/measurement-artifacts/WezTerm-macos-${version}.zip"
-              curl --location --fail --silent --show-error "$url" --output "$installer"
+              curl --location --fail --silent --show-error --retry 2 --retry-all-errors "$url" --output "$installer"
               actual_sha256="$(shasum -a 256 "$installer" | awk '{print $1}')"
               jq -n --arg app "$APP_ID" --arg url "$url" --arg expectedSha256 "$expected_sha256" --arg actualSha256 "$actual_sha256" \
                 '{app:$app,url:$url,expectedSha256:$expectedSha256,actualSha256:$actualSha256}' > "$RUNNER_TEMP/measurement-artifacts/$APP_ID-installer.json"
@@ -269,7 +269,7 @@ jobs:
             const status = await result.exited;
             if (status !== 0) throw new Error(argv[0] + " exited " + status);
           }
-          await run(["curl", "--location", "--fail", "--silent", "--show-error", "--connect-timeout", "15", "--max-time", "180", url, "--output", installer]);
+          await run(["curl", "--location", "--fail", "--silent", "--show-error", "--retry", "2", "--retry-all-errors", "--connect-timeout", "15", "--max-time", "180", url, "--output", installer]);
           const actualSha256 = createHash("sha256").update(new Uint8Array(await Bun.file(installer).arrayBuffer())).digest("hex");
           writeFileSync(out + "/editor-installer.json", JSON.stringify({ app, arch: process.arch, url, expectedSha256, actualSha256 }));
           if (actualSha256 !== expectedSha256) throw new Error("Editor installer checksum mismatch: expected " + expectedSha256 + ", actual " + actualSha256);
@@ -299,7 +299,7 @@ jobs:
             const status = await child.exited;
             if (status !== 0) throw new Error(argv[0] + " exited " + status);
           }
-          await run(["curl", "--location", "--fail", "--silent", "--show-error", url, "--output", installer]);
+          await run(["curl", "--location", "--fail", "--silent", "--show-error", "--retry", "2", "--retry-all-errors", url, "--output", installer]);
           if (expectedSha256 !== undefined) {
             const actualSha256 = createHash("sha256").update(new Uint8Array(await Bun.file(installer).arrayBuffer())).digest("hex");
             const out = process.env.RUNNER_TEMP + "/measurement-artifacts";
