@@ -303,6 +303,50 @@ export interface CapturedFrame {
 }
 
 /**
+ * Single owner for in-memory picture buffers that must be zeroed if anything throws before handoff or commit
+ * (#34529 Piece 78b). Register every buffer the moment it exists; `release()` transfers ownership on normal
+ * completion, and `wipe()` / `wipeIfHeld()` zero every tracked buffer idempotently.
+ */
+export class HeldMemoryBuffers {
+  private readonly buffers: Uint8Array[] = []
+  private readonly cleaners: Array<() => void> = []
+  private released = false
+
+  /** Track a byte buffer (Buffer or Uint8Array) to be zeroed unless released. Returns the same buffer. */
+  track<T extends Uint8Array>(buffer: T): T {
+    this.buffers.push(buffer)
+    return buffer
+  }
+
+  /** Register an upstream wipe callback (e.g. a deferred capture's own owner). */
+  onWipe(cleaner: () => void): void {
+    this.cleaners.push(cleaner)
+  }
+
+  /** Zero every tracked buffer and invoke every registered cleaner, idempotently. */
+  wipe(): void {
+    while (this.cleaners.length > 0) {
+      const cleaner = this.cleaners.pop()!
+      cleaner()
+    }
+    while (this.buffers.length > 0) {
+      const buffer = this.buffers.pop()!
+      buffer.fill(0)
+    }
+  }
+
+  /** Transfer ownership so a `finally` calling `wipeIfHeld()` leaves buffers intact. */
+  release(): void {
+    this.released = true
+  }
+
+  /** For `finally` blocks: zeroes everything unless `release()` was called. */
+  wipeIfHeld(): void {
+    if (!this.released) this.wipe()
+  }
+}
+
+/**
  * Map a cell-aligned region to an absolute rectangle from the terminal's OWN pixel report and the
  * text area's own witnessed origin, and from nothing else: a window width
  * divided by a column count is a guess, and this rectangle decides pixels. A rectangle that leaves

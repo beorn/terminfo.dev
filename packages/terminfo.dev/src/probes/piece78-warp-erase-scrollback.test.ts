@@ -10,7 +10,7 @@
  * @testonly none
  */
 import { createHash } from "node:crypto"
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -32,6 +32,7 @@ import { retain, type CapturedFrame } from "../capture-core.ts"
 import { viewportScrollRoute } from "../darwin-input.ts"
 import {
   BLANK_ROW,
+  ERASE_ABOVE_COMPARISON,
   PAINT_OVER_RGBA,
   analyzeEraseAboveForeignBlock,
   assertPaintedOverAboveY,
@@ -40,6 +41,7 @@ import {
   extractHistoryRowDigests,
   paintOverAboveY,
   type HeldViewportGeometry,
+  type StagedRedactedFrame,
 } from "../held-viewport.ts"
 import * as terminalOwnership from "../owned-terminal.ts"
 import { hostedViewportKeys, viewportWheelInput } from "../owned-terminal.ts"
@@ -167,7 +169,8 @@ function loadRealWarpOwnSample() {
   }
 
   const historyDigests = extractHistoryRowDigests(
-    [{ label: "preHeld", decoded: preHeldFrame, rowCount: 3 }],
+    { label: "preHeld", decoded: preHeldFrame, rowCount: 3 },
+    [],
     geometry,
   )
   if (typeof historyDigests === "string") throw new Error(historyDigests)
@@ -194,6 +197,7 @@ describe("Piece 78 unit checks on run 53051237351 real own-row sample (invented 
       matchedOwnRows: 36,
       bandsAboveChecked: 33,
       matchedHistoryRows: 0,
+      comparison: ERASE_ABOVE_COMPARISON,
       paintedOver: "rows above ours painted over",
     })
     expect(whole.summary.nonBlankBandsAbove).toBeGreaterThan(0)
@@ -214,6 +218,7 @@ describe("Piece 78 unit checks on run 53051237351 real own-row sample (invented 
         matchedOwnRows: expectedMatched,
         bandsAboveChecked: expectedBands,
         matchedHistoryRows: 0,
+        comparison: ERASE_ABOVE_COMPARISON,
         paintedOver: "rows above ours painted over",
       })
       const painted = paintOverAboveY(subHeld, res.firstOwnRowY)
@@ -325,6 +330,21 @@ describe("Piece 78 unit checks on run 53051237351 real own-row sample (invented 
     const cleanHeld = sample.buildShiftedWithInventedForeign(48)
     expect(analyzeEraseAboveForeignBlock(bottomFrame, cleanHeld, geometry, new Set()).ok).toBe(false)
     expect(analyzeEraseAboveForeignBlock(bottomFrame, cleanHeld, geometry, new Set([BLANK_ROW])).ok).toBe(false)
+
+    // 12. Piece 78b: initialScreen top rows must be all distinct; two equal rows fail extractHistoryRowDigests.
+    const dupInitial: CapturedFrame = {
+      width: bottomFrame.width,
+      height: bottomFrame.height,
+      rgba: new Uint8Array(bottomFrame.rgba),
+    }
+    for (let line = 0; line < ch; line++) {
+      const src = ((oy + 0 * ch + line) * dupInitial.width + ox) * 4
+      const dst = ((oy + 1 * ch + line) * dupInitial.width + ox) * 4
+      dupInitial.rgba.set(dupInitial.rgba.subarray(src, src + 72 * 4), dst)
+    }
+    const dupHist = extractHistoryRowDigests({ label: "initialScreen", decoded: dupInitial, rowCount: 10 }, [], geometry)
+    expect(typeof dupHist).toBe("string")
+    expect(String(dupHist)).toContain("expected 10 distinct non-blank history rows, got 9")
   })
 })
 
@@ -341,6 +361,18 @@ interface Piece78SimOptions {
   readonly dropCursorReplyAt?: "prepare" | "beforeControl" | "afterEd3"
   readonly supportsRedactedCommit?: boolean
   readonly brokenPaintOverCommit?: boolean
+  /** Piece 78b: duplicate two of the top 10 initialScreen rows so initialScreen has <10 distinct rows. */
+  readonly duplicateInitialRows?: boolean
+  /** Piece 78b: inject 1 foreign row on top of the pre-ED3 control held view. */
+  readonly preEd3ForeignTopRow?: boolean
+  /** Piece 78b: fail the second writeRedacted call (after write 1 wrote its PNG to disk). */
+  readonly failSecondRedactedWrite?: boolean
+  /** Piece 78b: pre-create the painted PNG path before write 1 so rollback must leave pre-existing files alone. */
+  readonly preExistRedactedFile?: boolean
+  /** Piece 78b: throw on the second post-ED3 acquireRaw call to verify frame 1's buffer is zeroed. */
+  readonly throwOnSecondPostEd3Acquire?: boolean
+  /** Piece 78b: return a too-short frame on post-ED3 acquireRaw so cropRows throws and zeroes the buffer. */
+  readonly shortCropOnPostEd3Acquire?: boolean
 }
 
 function createPiece78DiskHarness(opts: Piece78SimOptions = {}) {
@@ -374,6 +406,9 @@ function createPiece78DiskHarness(opts: Piece78SimOptions = {}) {
   let cursorQueriesSeen = 0
   let postEd3HeldLookCount = 0
   let lateLooksLeft: number | undefined
+  let redactedWriteCount = 0
+  let firstWrittenRedactedPath: string | undefined
+  const trackedPendingBuffers: Array<{ label: string; rgba: Uint8Array }> = []
 
   const foreignLines = Array.from({ length: 10 }, (_, i) => `${FOREIGN_SECRET}-${i}`)
   const retainedArtifacts: Array<{ path: string; sha256: string }> = []
@@ -493,7 +528,14 @@ function createPiece78DiskHarness(opts: Piece78SimOptions = {}) {
             const all = [...primaryHistory, ...primaryScreen]
             const end = all.length - scrollShift
             const start = Math.max(0, end - rows)
-            return all.slice(start, end)
+            const slice = all.slice(start, end)
+            if (opts.duplicateInitialRows && primaryHistory.length === 0 && slice.length >= 2) {
+              slice[1] = slice[0]!
+            }
+            if (opts.preEd3ForeignTopRow && !ed3ErasedIntoShellBlock && scrollShift > 0) {
+              slice[0] = `${FOREIGN_SECRET}-PRE-ED3`
+            }
+            return slice
           })()
       for (let r = 0; r < rows; r++) {
         paintLine(rgba, lines[r] ?? "", originY + r * cellHeight)
@@ -511,20 +553,24 @@ function createPiece78DiskHarness(opts: Piece78SimOptions = {}) {
       }
     }
     const decoded: CapturedFrame = { rgba, width: frameWidth, height: frameHeight }
-    if (isForeignPostEd3 && !opts.allBlankAbove) {
+    if ((isForeignPostEd3 && !opts.allBlankAbove) || (opts.preEd3ForeignTopRow && !ed3ErasedIntoShellBlock && scrollShift > 0)) {
       unpaintedForeignLookCount++
       const rawPng = encodeRgbaPng(decoded)
       unpaintedForeignPngDigests.add(createHash("sha256").update(rawPng).digest("hex"))
       unpaintedForeignPixelDigests.add(createHash("sha256").update(decoded.rgba).digest("hex"))
       const cut = cropRows(decoded, geometry)
-      const injectedRow =
-        opts.injectHistoryAboveAtY !== undefined && (opts.injectHistoryAboveAtY - originY) % cellHeight === 0
-          ? (opts.injectHistoryAboveAtY - originY) / cellHeight
-          : -1
-      for (let r = 0; r < Math.floor(postEd3ShiftPx / cellHeight); r++) {
-        if (r === injectedRow) continue
-        const d = cut.rows[r]!
-        if (d !== BLANK_ROW) unpaintedForeignRowDigests.add(d)
+      if (opts.preEd3ForeignTopRow && !ed3ErasedIntoShellBlock && scrollShift > 0) {
+        if (cut.rows[0] !== BLANK_ROW) unpaintedForeignRowDigests.add(cut.rows[0]!)
+      } else {
+        const injectedRow =
+          opts.injectHistoryAboveAtY !== undefined && (opts.injectHistoryAboveAtY - originY) % cellHeight === 0
+            ? (opts.injectHistoryAboveAtY - originY) / cellHeight
+            : -1
+        for (let r = 0; r < Math.floor(postEd3ShiftPx / cellHeight); r++) {
+          if (r === injectedRow) continue
+          const d = cut.rows[r]!
+          if (d !== BLANK_ROW) unpaintedForeignRowDigests.add(d)
+        }
       }
     }
     return { decoded, isForeignPostEd3 }
@@ -674,6 +720,10 @@ function createPiece78DiskHarness(opts: Piece78SimOptions = {}) {
     get unpaintedForeignLookCount() {
       return unpaintedForeignLookCount
     },
+    get firstWrittenRedactedPath() {
+      return firstWrittenRedactedPath
+    },
+    trackedPendingBuffers,
     seenReadOptions,
     feed,
     makeReader(
@@ -694,10 +744,76 @@ function createPiece78DiskHarness(opts: Piece78SimOptions = {}) {
           return { recorded, decoded }
         },
         acquireRaw: async (label, _deadline, role) => {
+          if (opts.throwOnSecondPostEd3Acquire && label.includes("after ED3, pageUp: held crop 2")) {
+            throw new Error("simulated second acquire failure")
+          }
           const { decoded } = renderFrame()
+          if (opts.shortCropOnPostEd3Acquire && label.includes("after ED3, pageUp: held crop 1")) {
+            // Return a too-short frame with non-zero bytes so cropRows throws and must zero the buffer.
+            const shortRgba = new Uint8Array(16 * 16 * 4)
+            shortRgba.fill(77)
+            trackedPendingBuffers.push({ label, rgba: shortRgba })
+            return {
+              decoded: { width: 16, height: 16, rgba: shortRgba },
+              supportsRedactedCommit,
+              discard: () => {
+                shortRgba.fill(0)
+              },
+              commit: async () => {
+                throw new Error("unexpected commit on short frame")
+              },
+            }
+          }
+          trackedPendingBuffers.push({ label, rgba: decoded.rgba })
           const capturedAt = (clock += 40)
           const copyForBroken = opts.brokenPaintOverCommit
             ? { width: decoded.width, height: decoded.height, rgba: new Uint8Array(decoded.rgba) }
+            : undefined
+          const writeRedacted = supportsRedactedCommit
+            ? async (overrideDecoded: CapturedFrame): Promise<StagedRedactedFrame> => {
+                redactedWriteCount++
+                if (opts.failSecondRedactedWrite && redactedWriteCount === 2) {
+                  throw new Error("simulated disk write failure on second painted file")
+                }
+                const targetDecoded = opts.brokenPaintOverCommit ? copyForBroken! : overrideDecoded
+                const png = encodeRgbaPng(targetDecoded)
+                const sha256 = createHash("sha256").update(png).digest("hex")
+                const storedPath = join(outDir, `${sha256}.png`)
+                if (opts.preExistRedactedFile && redactedWriteCount === 1 && !existsSync(storedPath)) {
+                  writeFileSync(storedPath, png, { mode: 0o600 })
+                }
+                const createdByThisWrite = !existsSync(storedPath)
+                if (redactedWriteCount === 1) firstWrittenRedactedPath = storedPath
+                const stagedArtifacts: Array<{ path: string; sha256: string }> = []
+                const ref = retain(outDir, png, "png", (a) => stagedArtifacts.push(a))
+                const recorded: ObservationFrame = {
+                  ref,
+                  label,
+                  role,
+                  sha256,
+                  capturedAt,
+                  width: targetDecoded.width,
+                  height: targetDecoded.height,
+                }
+                return {
+                  recorded,
+                  storedPath,
+                  createdByThisWrite,
+                  readBackFromDisk: () => decodePngBytes(readFileSync(storedPath)),
+                  finalize: () => {
+                    for (const a of stagedArtifacts) retainedArtifacts.push(a)
+                    record({ frame: recorded, trace: {} })
+                  },
+                  rollback: () => {
+                    if (!createdByThisWrite) return
+                    try {
+                      unlinkSync(storedPath)
+                    } catch (e) {
+                      if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e
+                    }
+                  },
+                }
+              }
             : undefined
           return {
             decoded,
@@ -705,22 +821,8 @@ function createPiece78DiskHarness(opts: Piece78SimOptions = {}) {
             discard: () => {
               decoded.rgba.fill(0)
             },
+            ...(writeRedacted && { writeRedacted }),
             commit: async (overrideDecoded?: CapturedFrame) => {
-              if (opts.brokenPaintOverCommit) {
-                const fakeRef = `sha256:${"f".repeat(64)}`
-                return {
-                  recorded: {
-                    ref: fakeRef,
-                    label,
-                    role,
-                    sha256: "f".repeat(64),
-                    capturedAt,
-                    width: copyForBroken!.width,
-                    height: copyForBroken!.height,
-                  },
-                  decoded: copyForBroken!,
-                }
-              }
               const finalDecoded = overrideDecoded ?? decoded
               const recorded = retainFrame(label, role, finalDecoded, capturedAt)
               record({ frame: recorded, trace: {} })
@@ -926,6 +1028,7 @@ describe("Piece 78 end-to-end Warp erase.screen.scrollback + full $OUT privacy s
         matchedOwnRows: expectedMatchedOwn,
         bandsAboveChecked: expectedBands,
         matchedHistoryRows: 0,
+        comparison: ERASE_ABOVE_COMPARISON,
         paintedOver: "rows above ours painted over",
       })
       expect(Number(observed.nonBlankBandsAbove)).toBeGreaterThanOrEqual(1)
@@ -970,7 +1073,9 @@ describe("Piece 78 end-to-end Warp erase.screen.scrollback + full $OUT privacy s
     ["CSI 3 J changed the visible screen", { changeScreenAfterEd3: true }],
     ["pre-ED3 control finds no history", { noHistory: true }],
     ["deferred paint-over commit is unsupported", { supportsRedactedCommit: false }],
-    ["commit ignores overrideDecoded and returns unpainted pixels", { brokenPaintOverCommit: true }],
+    ["disk readback detects unpainted file on disk and rolls it back", { brokenPaintOverCommit: true }],
+    ["initialScreen has two equal rows among its top 10 (not 10 distinct lines)", { duplicateInitialRows: true }],
+    ["pre-ED3 control has one foreign row on top (nothing stored)", { preEd3ForeignTopRow: true }],
   ] as const)(
     "stays Open (probe-todo) and leaves $OUT clean when %s",
     async (_label, opts) => {
@@ -980,13 +1085,80 @@ describe("Piece 78 end-to-end Warp erase.screen.scrollback + full $OUT privacy s
       const row = batch.results.find((r) => r.featureId === "erase.screen.scrollback")!
       expect(row.status).toBe("probe-todo")
       assertOutPrivacyClean(harness, [])
-      // Verify zero post-ED3 target frames were committed on any Open/failure path!
+      // Verify zero post-ED3 target frames (and for preEd3ForeignTopRow, zero pre-ED3 target frames) were committed!
       const obs = batch.observations.find((o) => o.featureId === "erase.screen.scrollback")
-      const postEd3Targets = (obs?.frames ?? []).filter((f) => f.label.startsWith("erase.screen.scrollback: after ED3, pageUp: held crop"))
+      const postEd3Targets = (obs?.frames ?? []).filter((f) =>
+        f.label.startsWith("erase.screen.scrollback: after ED3, pageUp: held crop"),
+      )
       expect(postEd3Targets).toEqual([])
+      if ("preEd3ForeignTopRow" in opts && opts.preEd3ForeignTopRow) {
+        const preEd3Targets = (obs?.frames ?? []).filter((f) =>
+          f.label.startsWith("erase.screen.scrollback: before ED3, pageUp: held crop"),
+        )
+        expect(preEd3Targets).toEqual([])
+        const preBufs = harness.trackedPendingBuffers.filter((b) =>
+          b.label.startsWith("erase.screen.scrollback: before ED3, pageUp: held crop"),
+        )
+        expect(preBufs.length).toBeGreaterThanOrEqual(2)
+        for (const buf of preBufs) expect(buf.rgba.every((byte) => byte === 0)).toBe(true)
+      }
     },
     30_000,
   )
+
+  it("Piece 78b: zeroes pending buffers on second take throw and on too-short cropRows throw", async () => {
+    const secondThrow = await runPiece78Batch(
+      { ed3Mode: "earlier-shell-block", throwOnSecondPostEd3Acquire: true },
+      ["erase.screen.scrollback"],
+    )
+    expect(secondThrow.batch.results.find((r) => r.featureId === "erase.screen.scrollback")?.status).toBe("probe-todo")
+    const crop1Buf = secondThrow.harness.trackedPendingBuffers.find((b) =>
+      b.label.includes("after ED3, pageUp: held crop 1"),
+    )
+    expect(crop1Buf).toBeDefined()
+    expect(crop1Buf!.rgba.every((byte) => byte === 0)).toBe(true)
+
+    const shortCrop = await runPiece78Batch(
+      { ed3Mode: "earlier-shell-block", shortCropOnPostEd3Acquire: true },
+      ["erase.screen.scrollback"],
+    )
+    expect(shortCrop.batch.results.find((r) => r.featureId === "erase.screen.scrollback")?.status).toBe("probe-todo")
+    const shortBuf = shortCrop.harness.trackedPendingBuffers.find((b) =>
+      b.label.includes("after ED3, pageUp: held crop 1"),
+    )
+    expect(shortBuf).toBeDefined()
+    expect(shortBuf!.rgba.every((byte) => byte === 0)).toBe(true)
+  }, 30_000)
+
+  it("Piece 78b: failing second painted write rolls back file 1 only if created by this run, leaving zero frames in record", async () => {
+    // Case A: write 1 creates the file, write 2 fails -> file 1 MUST be removed from $OUT, zero target frames in record.
+    const createdCase = await runPiece78Batch(
+      { ed3Mode: "earlier-shell-block", failSecondRedactedWrite: true, preExistRedactedFile: false },
+      ["erase.screen.scrollback"],
+    )
+    expect(createdCase.batch.results.find((r) => r.featureId === "erase.screen.scrollback")?.status).toBe("probe-todo")
+    expect(createdCase.harness.firstWrittenRedactedPath).toBeDefined()
+    expect(existsSync(createdCase.harness.firstWrittenRedactedPath!)).toBe(false)
+    const obsA = createdCase.batch.observations.find((o) => o.featureId === "erase.screen.scrollback")
+    expect(
+      (obsA?.frames ?? []).filter((f) => f.label.includes("after ED3, pageUp: held crop")),
+    ).toEqual([])
+    assertOutPrivacyClean(createdCase.harness, [])
+
+    // Case B: file already existed before write 1, write 2 fails -> pre-existing file MUST stay on disk, zero target frames in record.
+    const preExistCase = await runPiece78Batch(
+      { ed3Mode: "earlier-shell-block", failSecondRedactedWrite: true, preExistRedactedFile: true },
+      ["erase.screen.scrollback"],
+    )
+    expect(preExistCase.batch.results.find((r) => r.featureId === "erase.screen.scrollback")?.status).toBe("probe-todo")
+    expect(preExistCase.harness.firstWrittenRedactedPath).toBeDefined()
+    expect(existsSync(preExistCase.harness.firstWrittenRedactedPath!)).toBe(true)
+    const obsB = preExistCase.batch.observations.find((o) => o.featureId === "erase.screen.scrollback")
+    expect(
+      (obsB?.frames ?? []).filter((f) => f.label.includes("after ED3, pageUp: held crop")),
+    ).toEqual([])
+    assertOutPrivacyClean(preExistCase.harness, [])
+  }, 30_000)
 
   it.each(["prepare", "beforeControl", "afterEd3"] as const)(
     "stays Open when cursor query goes unanswered at %s",
@@ -1017,6 +1189,7 @@ describe("Piece 78 end-to-end Warp erase.screen.scrollback + full $OUT privacy s
       bandsAboveChecked: 33,
       nonBlankBandsAbove: 33,
       matchedHistoryRows: 0,
+      comparison: ERASE_ABOVE_COMPARISON,
       paintedOver: "rows above ours painted over",
     }
     const tamperings: Partial<RedactedEraseAboveSummary>[] = [
@@ -1026,6 +1199,7 @@ describe("Piece 78 end-to-end Warp erase.screen.scrollback + full $OUT privacy s
       { bandsAboveChecked: 10 },
       { shiftRows: 2 },
       { shiftPx: 8 },
+      { comparison: "whole screen" as unknown as typeof ERASE_ABOVE_COMPARISON },
       { paintedOver: "not painted" as unknown as "rows above ours painted over" },
     ]
     for (const tamper of tamperings) {

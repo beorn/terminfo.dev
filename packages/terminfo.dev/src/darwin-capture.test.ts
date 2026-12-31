@@ -39,6 +39,10 @@ let foreign:
 /** Number of osascript census calls and convertCapture calls observed. */
 let censusCalls = 0
 let convertCalls = 0
+let lastConvertBytes: Buffer | undefined
+let nextConvert:
+  | (() => { png: Buffer; frame: { width: number; height: number; rgba: Uint8Array } })
+  | undefined
 /** A second window of the same program. */
 let second: { id: number; width: number; height: number; onscreen: boolean } | undefined
 
@@ -97,8 +101,14 @@ vi.mock("./capture-core.ts", async (original) => ({
     if (foreignRow && !foreign!.inFront) rows.push(foreignRow)
     return Buffer.from(JSON.stringify({ rows, innerMs: 1 }))
   },
-  convertCapture: async () => {
+  convertCapture: async (input: { bytes: Buffer }) => {
     convertCalls += 1
+    lastConvertBytes = input.bytes
+    if (nextConvert) {
+      const fn = nextConvert
+      nextConvert = undefined
+      return fn()
+    }
     return {
       png: Buffer.from("png"),
       frame: { width: onScreen.width, height: onScreen.height, rgba: Buffer.alloc(0) },
@@ -113,6 +123,8 @@ beforeEach(() => {
   foreign = undefined
   censusCalls = 0
   convertCalls = 0
+  lastConvertBytes = undefined
+  nextConvert = undefined
   second = undefined
   onScreen = own
   photographed = []
@@ -219,6 +231,8 @@ test("blink series checks the window once before and once after, converts at the
   const capture = await install()
   censusCalls = 0
   convertCalls = 0
+  lastConvertBytes = undefined
+  nextConvert = undefined
   let convertsDuringShots = 0
   duringPicture = () => {
     convertsDuringShots += convertCalls
@@ -304,6 +318,8 @@ test("series runs beforeShot right before each picture, after pre-check and befo
   const capture = await install()
   censusCalls = 0
   convertCalls = 0
+  lastConvertBytes = undefined
+  nextConvert = undefined
   const order: string[] = []
   duringPicture = () => {
     order.push(`shot-${photographed.length}:census=${censusCalls}:convert=${convertCalls}`)
@@ -365,4 +381,34 @@ test("series gives no result when the window number or process changes between t
     "is owned by PID 77, not the launched app PID 41",
   )
   expect(finishCapture).not.toHaveBeenCalled()
+})
+
+test("Piece 78b: acquireRaw zeroes raw bytes, png, and decoded rgba whenever post-capture conversion or scale check throws", async () => {
+  const capture = await install()
+  // 1. Throw inside convertCapture: raw captured bytes must be zeroed.
+  nextConvert = () => {
+    expect(lastConvertBytes && lastConvertBytes[0]).not.toBe(0)
+    throw new Error("conversion exploded")
+  }
+  await expect(
+    capture.acquireRaw({ featureId: "erase.screen.scrollback", role: "target", label: "convert-throw" }),
+  ).rejects.toThrow("conversion exploded")
+  expect(lastConvertBytes).toBeDefined()
+  expect(Array.from(lastConvertBytes!).every((b) => b === 0)).toBe(true)
+
+  // 2. Throw inside requireDarwinScale (wrong decoded dimensions): bytes, png, and decoded rgba must ALL be zeroed.
+  const pngRef = Buffer.from([11, 22, 33, 44])
+  const rgbaRef = new Uint8Array([55, 66, 77, 255])
+  nextConvert = () => ({
+    png: pngRef,
+    frame: { width: own.width * 2, height: own.height, rgba: rgbaRef },
+  })
+  await expect(
+    capture.acquireRaw({ featureId: "erase.screen.scrollback", role: "target", label: "scale-throw" }),
+  ).rejects.toThrow()
+  expect(Array.from(lastConvertBytes!).every((b) => b === 0)).toBe(true)
+  expect(pngRef[0]).toBe(0)
+  expect(Array.from(pngRef).every((b) => b === 0)).toBe(true)
+  expect(rgbaRef[0]).toBe(0)
+  expect(Array.from(rgbaRef).every((b) => b === 0)).toBe(true)
 })

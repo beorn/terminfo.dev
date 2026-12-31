@@ -14,7 +14,7 @@ import type {
   RedactedEraseAboveSummary,
   ViewportScroll,
 } from "@terminfo/probe-defs"
-import type { CapturedFrame } from "./capture-core.ts"
+import { HeldMemoryBuffers, type CapturedFrame } from "./capture-core.ts"
 import type { TTYTraceMark } from "./tty.ts"
 import type { ConsolePosition } from "./windows-console-ffi.ts"
 
@@ -35,6 +35,15 @@ export interface RecordedRawFrame {
   readonly decoded: CapturedFrame
 }
 
+export interface StagedRedactedFrame {
+  readonly recorded: ObservationFrame
+  readonly storedPath: string
+  readonly createdByThisWrite: boolean
+  readonly readBackFromDisk: () => CapturedFrame
+  readonly finalize: () => void
+  readonly rollback: () => void
+}
+
 export interface HeldViewportReaderOptions {
   readonly featureId: string
   /** Read at each call: the probe source installs its leased route per row. */
@@ -45,8 +54,9 @@ export interface HeldViewportReaderOptions {
   readonly captureRaw: (label: string, deadline: number, role: ObservationFrame["role"]) => Promise<RecordedRawFrame>
   /**
    * Optional deferred-commit raw capture: decodes the frame in memory and retains/records it only when
-   * `commit()` is called. Required when `allowedHeldDigests` is passed to `read` so non-fixture content
-   * (such as an earlier Warp shell block after CSI 3 J) is never stored on disk or in run.json (#34529 Piece 68).
+   * `commit()` or `writeRedacted()` is called. Required when `allowedHeldDigests` or `guardOwnRowsOnly` is
+   * passed to `read` so non-fixture content (such as an earlier Warp shell block) is never stored on disk or
+   * in run.json (#34529 Piece 68, Piece 78, Piece 78b).
    */
   readonly acquireRaw?: (
     label: string,
@@ -56,6 +66,7 @@ export interface HeldViewportReaderOptions {
     readonly decoded: CapturedFrame
     readonly supportsRedactedCommit?: boolean
     readonly discard?: () => void
+    readonly writeRedacted?: (overrideDecoded: CapturedFrame) => Promise<StagedRedactedFrame>
     commit(overrideDecoded?: CapturedFrame): Promise<RecordedRawFrame>
   }>
   /** The live TTY trace mark of the row this read runs in (tty.ts currentTTYTraceMark). */
@@ -261,19 +272,24 @@ export function paintOverAboveY(decoded: CapturedFrame, firstOwnRowY: number): C
   return painted
 }
 
+/** Exact scope wording recorded on every Piece 78 / 78b redacted erase-above decision. */
+export const ERASE_ABOVE_COMPARISON = "exact comparison of the text area without the scrollbar strip" as const
+
 /**
- * Extract the non-blank row digests of pre-ED3 history lines from our own committed reference frames
- * (`initialScreen` top `GROWTH` rows + both pre-ED3 held control frames' top `preHeldShift` rows).
- * Fails closed (returns an error string) if any expected history row is blank or out of range.
+ * Extract the non-blank row digests of pre-ED3 history lines from our own committed reference frames:
+ * FIRST the top `initialScreen.rowCount` rows of `initialScreen` must yield `rowCount` DISTINCT non-blank
+ * digests (if any two are equal, fail closed so the row stays Open); THEN add the non-blank rows of the
+ * extra sources (both pre-ED3 held control frames) (#34529 Piece 78b).
  */
 export function extractHistoryRowDigests(
-  sources: readonly { readonly label: string; readonly decoded: CapturedFrame; readonly rowCount: number }[],
+  initialScreen: { readonly label: string; readonly decoded: CapturedFrame; readonly rowCount: number },
+  extraSources: readonly { readonly label: string; readonly decoded: CapturedFrame; readonly rowCount: number }[],
   geometry: HeldViewportGeometry,
   span?: { readonly left: number; readonly right: number },
 ): ReadonlySet<string> | string {
-  if (sources.length === 0) return "no history reference frames supplied"
-  const digests = new Set<string>()
-  for (const source of sources) {
+  const readSourceRows = (
+    source: { readonly label: string; readonly decoded: CapturedFrame; readonly rowCount: number },
+  ): string[] | string => {
     if (!Number.isSafeInteger(source.rowCount) || source.rowCount < 1 || source.rowCount > geometry.rows) {
       return `${source.label}: invalid history row count ${source.rowCount} for ${geometry.rows}-row grid`
     }
@@ -287,6 +303,7 @@ export function extractHistoryRowDigests(
     if (right <= left) return `${source.label}: empty usable horizontal span`
     const xStart = rectangle.x + left
     const pixelWidth = right - left
+    const rows: string[] = []
     for (let row = 0; row < source.rowCount; row++) {
       const digest = bandDigest(
         source.decoded,
@@ -296,10 +313,22 @@ export function extractHistoryRowDigests(
         pixelWidth,
       )
       if (digest === BLANK_ROW) return `${source.label}: history row ${row} is blank`
-      digests.add(digest)
+      rows.push(digest)
     }
+    return rows
   }
-  if (digests.size === 0) return "no pre-ED3 history row digests extracted"
+
+  const initialRows = readSourceRows(initialScreen)
+  if (typeof initialRows === "string") return initialRows
+  const digests = new Set<string>(initialRows)
+  if (digests.size !== initialScreen.rowCount) {
+    return `${initialScreen.label}: expected ${initialScreen.rowCount} distinct non-blank history rows, got ${digests.size}`
+  }
+  for (const source of extraSources) {
+    const rows = readSourceRows(source)
+    if (typeof rows === "string") return rows
+    for (const digest of rows) digests.add(digest)
+  }
   return digests
 }
 
@@ -490,6 +519,7 @@ export function analyzeEraseAboveForeignBlock(
       bandsAboveChecked,
       nonBlankBandsAbove,
       matchedHistoryRows: 0,
+      comparison: ERASE_ABOVE_COMPARISON,
       paintedOver: "rows above ours painted over",
     },
   }
@@ -569,7 +599,7 @@ export function createHeldViewportReader(options: HeldViewportReaderOptions): {
       throw new Stop("capture-failed", "the view wasn't seen back at the bottom, so no further picture is taken")
     }
   }
-  /** One frame in memory. Only `commit` stores or records it (#34529 Piece 68). */
+  /** One frame in memory, owned by a HeldMemoryBuffers vault from the moment it exists (#34529 Piece 78b). */
   const takePending = async (
     label: string,
     geometry: HeldViewportGeometry,
@@ -588,21 +618,24 @@ export function createHeldViewportReader(options: HeldViewportReaderOptions): {
         messageOf(cause),
       )
     }
-    const cut = cropRows(acquired.decoded, geometry)
-    let discarded = false
-    const discard = () => {
-      if (discarded) return
-      discarded = true
-      acquired.discard?.()
-      acquired.decoded.rgba.fill(0)
+    const held = new HeldMemoryBuffers()
+    held.track(acquired.decoded.rgba)
+    if (acquired.discard) held.onWipe(acquired.discard)
+    let cut: ReturnType<typeof cropRows>
+    try {
+      cut = cropRows(acquired.decoded, geometry)
+    } catch (cause) {
+      held.wipe()
+      throw cause
     }
     return {
       cut,
       decoded: acquired.decoded,
-      supportsRedactedCommit: acquired.supportsRedactedCommit === true,
-      discard,
+      supportsRedactedCommit: acquired.supportsRedactedCommit === true && typeof acquired.writeRedacted === "function",
+      discard: () => held.wipe(),
       commit: async (): Promise<Cropped> => {
         const { recorded } = await acquired.commit()
+        held.release()
         const frame: HeldViewportFrame = {
           ref: recorded.ref,
           capturedAt: recorded.capturedAt,
@@ -612,27 +645,12 @@ export function createHeldViewportReader(options: HeldViewportReaderOptions): {
         }
         return { frame, rows: cut.rows, geometry: JSON.stringify(geometry), decoded: acquired.decoded }
       },
-      commitRedacted: async (redactedDecoded: CapturedFrame, firstOwnRowY: number): Promise<Cropped> => {
-        if (acquired.supportsRedactedCommit !== true) {
+      writeRedacted: async (redactedDecoded: CapturedFrame, firstOwnRowY: number): Promise<StagedRedactedFrame> => {
+        if (acquired.supportsRedactedCommit !== true || typeof acquired.writeRedacted !== "function") {
           throw new Stop("capture-failed", "deferred paint-over commit is not supported by this capture adapter")
         }
-        try {
-          assertPaintedOverAboveY(redactedDecoded, firstOwnRowY)
-          const redactedCut = cropRows(redactedDecoded, geometry)
-          const { recorded, decoded: committedDecoded } = await acquired.commit(redactedDecoded)
-          assertPaintedOverAboveY(committedDecoded, firstOwnRowY)
-          const frame: HeldViewportFrame = {
-            ref: recorded.ref,
-            capturedAt: recorded.capturedAt,
-            regionDigest: redactedCut.digest,
-            regionRectangle: redactedCut.rectangle,
-            recorded,
-          }
-          return { frame, rows: redactedCut.rows, geometry: JSON.stringify(geometry) }
-        } catch (cause) {
-          if (cause instanceof Stop) throw cause
-          throw new Stop("capture-failed", `redacted frame commit failed: ${messageOf(cause)}`)
-        }
+        assertPaintedOverAboveY(redactedDecoded, firstOwnRowY)
+        return acquired.writeRedacted(redactedDecoded)
       },
     }
   }
@@ -645,10 +663,19 @@ export function createHeldViewportReader(options: HeldViewportReaderOptions): {
     allowed: readonly string[],
   ): Promise<Cropped> => {
     const pending = await takePending(label, geometry, role, deadline)
-    if (allowed.includes(pending.cut.digest)) return pending.commit()
-    pending.discard()
-    viewUnsure = true
-    throw new Stop("reference-mismatch", `${label}: the window shows other lines than before (picture not stored)`)
+    const vault = new HeldMemoryBuffers()
+    vault.onWipe(pending.discard)
+    try {
+      if (allowed.includes(pending.cut.digest)) {
+        const committed = await pending.commit()
+        vault.release()
+        return committed
+      }
+      viewUnsure = true
+      throw new Stop("reference-mismatch", `${label}: the window shows other lines than before (picture not stored)`)
+    } finally {
+      vault.wipeIfHeld()
+    }
   }
   /** One raw frame through the recorded route, cropped and digested from its own bytes. */
   const takeCrop = async (
@@ -743,6 +770,8 @@ export function createHeldViewportReader(options: HeldViewportReaderOptions): {
   }
   const read: ReadHeldViewport = async (hold, label, bottom, readOptions) => {
     const allowedHeldDigests = readOptions?.allowedHeldDigests
+    const guardOwnRowsOnly = readOptions?.guardOwnRowsOnly
+    const deferredRead = allowedHeldDigests !== undefined || guardOwnRowsOnly !== undefined
     const frames: HeldViewportFrame[] = []
     let restored: "not-held" | "bottom-pressed" | "restore-failed" | "left-to-wall" = "not-held"
     let owesBottom = false
@@ -785,14 +814,18 @@ export function createHeldViewportReader(options: HeldViewportReaderOptions): {
       for (let n = 1; n <= SETTLE_CROPS; n++) {
         const step = `bottom reference after the hold${n === 1 ? "" : `, look ${n}`}`
         let seen: Cropped
-        if (allowedHeldDigests) {
+        if (deferredRead) {
           inTime(step)
           const pending = await takePending(`${label}: ${step}`, geometry, "control", deadline)
-          if (pending.cut.digest !== known) {
-            pending.discard()
-            continue
+          const vault = new HeldMemoryBuffers()
+          vault.onWipe(pending.discard)
+          try {
+            if (pending.cut.digest !== known) continue
+            seen = await pending.commit()
+            vault.release()
+          } finally {
+            vault.wipeIfHeld()
           }
-          seen = await pending.commit()
           frames.push(seen.frame)
           viewUnsure = false
         } else {
@@ -815,12 +848,12 @@ export function createHeldViewportReader(options: HeldViewportReaderOptions): {
     if (hold === "already-held") {
       route.adoptHold?.()
       owesBottom = true
-      if (allowedHeldDigests) viewUnsure = true
+      if (deferredRead) viewUnsure = true
     }
     try {
       const geometry = options.geometry()
       if (!geometry) throw new Stop("capture-failed", "no calibrated origin is settled for this row")
-      if (allowedHeldDigests && !options.acquireRaw) {
+      if (deferredRead && !options.acquireRaw) {
         throw new Stop("capture-failed", "deferred raw capture is required to keep other lines out of stored pictures")
       }
       let b0: Cropped
@@ -851,7 +884,7 @@ export function createHeldViewportReader(options: HeldViewportReaderOptions): {
       const openedAt = now()
       if (hold !== "already-held") {
         inTime(`the ${hold} step`)
-        if (allowedHeldDigests) viewUnsure = true
+        if (deferredRead) viewUnsure = true
         // Owed before dispatch: a post can land and its helper still reject (@cto e1cfff79 item 2).
         owesBottom = true
         try {
@@ -863,12 +896,17 @@ export function createHeldViewportReader(options: HeldViewportReaderOptions): {
       let first: Cropped
       let second: Cropped
       let shift: number | string
-      if (allowedHeldDigests !== undefined) {
+      if (deferredRead) {
         const redactReq: RedactedEraseAboveRequest | undefined = readOptions?.redactEraseAbove
         const geometryKey = JSON.stringify(geometry)
-        const takeDeferred = (step: string) => {
+        // Single owner for all deferred pictures taken in this read (#34529 Piece 78b): any throw at any
+        // point zeroes every pending buffer automatically.
+        const pendingVault = new HeldMemoryBuffers()
+        const takeDeferred = async (step: string) => {
           inTime(step)
-          return takePending(`${label}: ${step}`, geometry, "target", deadline)
+          const pending = await takePending(`${label}: ${step}`, geometry, "target", deadline)
+          pendingVault.onWipe(pending.discard)
+          return pending
         }
         const evaluateRedact = (
           pending1: Awaited<ReturnType<typeof takePending>>,
@@ -913,8 +951,8 @@ export function createHeldViewportReader(options: HeldViewportReaderOptions): {
             return { ok: false, reason: "the two held crops differ in pixel bytes: the view was still moving" }
           }
           const historyDigests = extractHistoryRowDigests(
+            { label: "initialScreen", decoded: initial.decoded, rowCount: redactReq.initialHistoryRows },
             [
-              { label: "initialScreen", decoded: initial.decoded, rowCount: redactReq.initialHistoryRows },
               { label: "preHeld0", decoded: preHeld0.decoded, rowCount: redactReq.preHeldShift },
               { label: "preHeld1", decoded: preHeld1.decoded, rowCount: redactReq.preHeldShift },
             ],
@@ -926,11 +964,67 @@ export function createHeldViewportReader(options: HeldViewportReaderOptions): {
           }
           return analyzeEraseAboveForeignBlock(b0.decoded, pending2.decoded, geometry, historyDigests, span)
         }
+        const evaluateOwnRowsOnly = (
+          pending1: Awaited<ReturnType<typeof takePending>>,
+          pending2: Awaited<ReturnType<typeof takePending>>,
+        ): { readonly ok: true } | { readonly ok: false; readonly reason: string } => {
+          if (!guardOwnRowsOnly) return { ok: true }
+          if (!b0.decoded) return { ok: false, reason: "missing decoded pixels for bottom reference" }
+          const initial = references.get(guardOwnRowsOnly.initialScreenRef)
+          if (!initial?.decoded) return { ok: false, reason: "missing initial screen reference pixels" }
+          if (initial.geometry !== geometryKey) return { ok: false, reason: "initial screen grid geometry changed" }
+          const rect = gridRectangle(b0.decoded, geometry)
+          const span = solidHorizontalSpan([b0.decoded, initial.decoded, pending1.decoded, pending2.decoded], rect)
+          if (span.right <= span.left) return { ok: false, reason: "empty usable horizontal span" }
+          if (
+            !scanlinesEqual(
+              pending1.decoded,
+              rect.y,
+              pending2.decoded,
+              rect.y,
+              rect.height,
+              rect.x + span.left,
+              span.right - span.left,
+            )
+          ) {
+            return { ok: false, reason: "the two held crops differ in pixel bytes: the view was still moving" }
+          }
+          const initialDigests = extractHistoryRowDigests(
+            { label: "initialScreen", decoded: initial.decoded, rowCount: guardOwnRowsOnly.initialHistoryRows },
+            [],
+            geometry,
+            span,
+          )
+          if (typeof initialDigests === "string") return { ok: false, reason: initialDigests }
+          const xStart = rect.x + span.left
+          const pixelWidth = span.right - span.left
+          const allowedRows = new Set<string>(initialDigests)
+          for (let row = 0; row < geometry.rows; row++) {
+            const d = bandDigest(b0.decoded, rect.y + row * geometry.cell.height, geometry.cell.height, xStart, pixelWidth)
+            if (d === BLANK_ROW) return { ok: false, reason: `bottom screen row ${row} is blank` }
+            allowedRows.add(d)
+          }
+          for (let row = 0; row < geometry.rows; row++) {
+            const d = bandDigest(
+              pending2.decoded,
+              rect.y + row * geometry.cell.height,
+              geometry.cell.height,
+              xStart,
+              pixelWidth,
+            )
+            if (!allowedRows.has(d)) {
+              return {
+                ok: false,
+                reason: `pre-ED3 held row ${row} is not one of the ${guardOwnRowsOnly.initialHistoryRows} first-screen rows or bottom screen rows`,
+              }
+            }
+          }
+          return { ok: true }
+        }
 
-        let firstPending = await takeDeferred("held crop 1")
-        let secondPending = await takeDeferred("held crop 2")
-        let pendingCommitted = false
         try {
+          let firstPending = await takeDeferred("held crop 1")
+          let secondPending = await takeDeferred("held crop 2")
           shift = uniqueRowShift(b0.rows, secondPending.cut.rows)
           const pendingSettled = () => {
             if (firstPending.cut.digest !== secondPending.cut.digest) return false
@@ -955,11 +1049,59 @@ export function createHeldViewportReader(options: HeldViewportReaderOptions): {
           if (firstPending.cut.digest !== secondPending.cut.digest) {
             throw new Stop("no-unique-shift", "the two held crops differ: the view was still moving")
           }
-          if (!allowedHeldDigests.includes(secondPending.cut.digest)) {
+          // Pre-ED3 Warp control guard (#34529 Piece 78b): store only if every row is one of our 10 first-screen
+          // rows or bottom-screen rows, and only after returning to the bottom.
+          if (guardOwnRowsOnly !== undefined && allowedHeldDigests === undefined) {
+            const ownCheck = evaluateOwnRowsOnly(firstPending, secondPending)
+            if (!ownCheck.ok) {
+              pendingVault.wipe()
+              await goToBottom()
+              await seeBottomAgain(geometry, b0)
+              throw new Stop(
+                "no-unique-shift",
+                `before CSI 3 J, ${ownCheck.reason} (picture not stored)`,
+              )
+            }
+            if (typeof shift === "string") {
+              pendingVault.wipe()
+              await goToBottom()
+              await seeBottomAgain(geometry, b0)
+              throw new Stop("no-unique-shift", `${shift} (picture not stored)`)
+            }
+            const bracket: HeldViewportBracket = {
+              id: `${options.featureId}:${label}:${++reads}`,
+              started: m0.started,
+              openedAt,
+              closedAt: now(),
+            }
+            await goToBottom()
+            const b1 = await seeBottomAgain(geometry, b0)
+            first = await firstPending.commit()
+            second = await secondPending.commit()
+            pendingVault.release()
+            frames.push(first.frame, second.frame)
+            references.set(first.frame.ref, first)
+            references.set(second.frame.ref, second)
+            const candidate: HeldViewportCandidate = {
+              kind: "held-viewport-candidate",
+              featureId: options.featureId,
+              label,
+              route: route.route,
+              hold,
+              geometry,
+              bracket,
+              b0: b0.frame,
+              held: [first.frame, second.frame],
+              b1: b1.frame,
+              shift,
+              qualified: false,
+            }
+            return { status: "candidate", candidate }
+          }
+          if (allowedHeldDigests !== undefined && !allowedHeldDigests.includes(secondPending.cut.digest)) {
             if (!redactReq) {
               // Never commit or retain pictures that show an earlier Warp shell block or unexpected lines.
-              firstPending.discard()
-              secondPending.discard()
+              pendingVault.wipe()
               await goToBottom()
               await seeBottomAgain(geometry, b0)
               throw new Stop(
@@ -968,8 +1110,7 @@ export function createHeldViewportReader(options: HeldViewportReaderOptions): {
               )
             }
             if (!firstPending.supportsRedactedCommit || !secondPending.supportsRedactedCommit) {
-              firstPending.discard()
-              secondPending.discard()
+              pendingVault.wipe()
               await goToBottom()
               await seeBottomAgain(geometry, b0)
               throw new Stop(
@@ -979,8 +1120,7 @@ export function createHeldViewportReader(options: HeldViewportReaderOptions): {
             }
             const analysis = evaluateRedact(firstPending, secondPending)
             if (!analysis.ok) {
-              firstPending.discard()
-              secondPending.discard()
+              pendingVault.wipe()
               await goToBottom()
               await seeBottomAgain(geometry, b0)
               throw new Stop(
@@ -994,8 +1134,7 @@ export function createHeldViewportReader(options: HeldViewportReaderOptions): {
               redacted1 = paintOverAboveY(firstPending.decoded, analysis.firstOwnRowY)
               redacted2 = paintOverAboveY(secondPending.decoded, analysis.firstOwnRowY)
             } catch (cause) {
-              firstPending.discard()
-              secondPending.discard()
+              pendingVault.wipe()
               await goToBottom()
               await seeBottomAgain(geometry, b0)
               throw new Stop(
@@ -1003,9 +1142,8 @@ export function createHeldViewportReader(options: HeldViewportReaderOptions): {
                 `failed to paint over rows above our screen in memory: ${messageOf(cause)} (picture not stored)`,
               )
             }
-            // Zero unpainted buffers in RAM immediately before returning to bottom or committing painted copies.
-            firstPending.discard()
-            secondPending.discard()
+            // Zero unpainted buffers in RAM immediately before returning to bottom or writing painted copies.
+            pendingVault.wipe()
             const bracket: HeldViewportBracket = {
               id: `${options.featureId}:${label}:${++reads}`,
               started: m0.started,
@@ -1014,13 +1152,63 @@ export function createHeldViewportReader(options: HeldViewportReaderOptions): {
             }
             await goToBottom()
             const b1 = await seeBottomAgain(geometry, b0)
-            // Commit ONLY painted-over frames, and ONLY after the bottom has returned.
-            first = await firstPending.commitRedacted(redacted1, analysis.firstOwnRowY)
-            second = await secondPending.commitRedacted(redacted2, analysis.firstOwnRowY)
-            pendingCommitted = true
-            if (first.frame.regionDigest !== second.frame.regionDigest) {
-              throw new Stop("capture-failed", "the two painted-over held crops differ")
+            // Two files, one moment (#34529 Piece 78b): write both painted files, read BOTH back from disk and
+            // verify the painted area on the decoded disk files, and finalize NEITHER if anything fails (rolling
+            // back any file this run created, by its exact name, and only if it wasn't there before).
+            let staged1: StagedRedactedFrame | undefined
+            let staged2: StagedRedactedFrame | undefined
+            try {
+              staged1 = await firstPending.writeRedacted(redacted1, analysis.firstOwnRowY)
+              staged2 = await secondPending.writeRedacted(redacted2, analysis.firstOwnRowY)
+              const disk1 = staged1.readBackFromDisk()
+              const disk2 = staged2.readBackFromDisk()
+              assertPaintedOverAboveY(disk1, analysis.firstOwnRowY)
+              assertPaintedOverAboveY(disk2, analysis.firstOwnRowY)
+              const cut1 = cropRows(disk1, geometry)
+              const cut2 = cropRows(disk2, geometry)
+              if (cut1.digest !== cut2.digest) {
+                throw new Error("the two painted-over held files on disk differ")
+              }
+              staged1.finalize()
+              staged2.finalize()
+              first = {
+                frame: {
+                  ref: staged1.recorded.ref,
+                  capturedAt: staged1.recorded.capturedAt,
+                  regionDigest: cut1.digest,
+                  regionRectangle: cut1.rectangle,
+                  recorded: staged1.recorded,
+                },
+                rows: cut1.rows,
+                geometry: geometryKey,
+              }
+              second = {
+                frame: {
+                  ref: staged2.recorded.ref,
+                  capturedAt: staged2.recorded.capturedAt,
+                  regionDigest: cut2.digest,
+                  regionRectangle: cut2.rectangle,
+                  recorded: staged2.recorded,
+                },
+                rows: cut2.rows,
+                geometry: geometryKey,
+              }
+            } catch (cause) {
+              let rollbackError: unknown
+              try {
+                staged2?.rollback()
+              } catch (e) {
+                rollbackError = e
+              }
+              try {
+                staged1?.rollback()
+              } catch (e) {
+                rollbackError ??= e
+              }
+              const also = rollbackError ? `; rollback also failed: ${messageOf(rollbackError)}` : ""
+              throw new Stop("capture-failed", `redacted frame commit failed: ${messageOf(cause)}${also}`)
             }
+            pendingVault.release()
             frames.push(first.frame, second.frame)
             const candidate: HeldViewportCandidate = {
               kind: "held-viewport-candidate",
@@ -1041,13 +1229,10 @@ export function createHeldViewportReader(options: HeldViewportReaderOptions): {
           }
           first = await firstPending.commit()
           second = await secondPending.commit()
-          pendingCommitted = true
+          pendingVault.release()
           frames.push(first.frame, second.frame)
         } finally {
-          if (!pendingCommitted) {
-            firstPending.discard()
-            secondPending.discard()
-          }
+          pendingVault.wipeIfHeld()
         }
       } else {
         first = await crop("held crop 1", geometry, "target")

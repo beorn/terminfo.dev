@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process"
 import { createHash, randomBytes } from "node:crypto"
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import {
@@ -14,6 +14,7 @@ import {
   type TermProbeSource,
 } from "@terminfo/probe-defs"
 import {
+  HeldMemoryBuffers,
   command,
   convertCapture,
   converterIdentity,
@@ -655,100 +656,161 @@ export async function createDarwinCapture(
       }
       if (seen.length > 0) throw new Error(`${OTHER_WINDOW_OPENED} (${seen.join("; ")})`)
     }
-    const imageStart = performance.now()
-    const producing = await run(windowArgs)
-    // The window server can refuse the image of a window it holds no backing store for (an Electron window under the
-    // macOS 26 VM compositor, 30390). A piece of the screen in its place could show another window, on any Mac.
-    const refused = producing.stdout === undefined && producing.stderr.toString().includes(WINDOW_IMAGE_REFUSAL)
-    const bytes =
-      producing.bytes ??
-      fail(
-        refused
-          ? "Darwin window server refused the image of the selected window, and no screen region is taken in its place"
-          : "Darwin screenshot capture failed",
-        producing,
-      )
-    const imageMs = Math.round(performance.now() - imageStart)
-    const capturedAt = Date.now()
-    const restoreStart = performance.now()
-    const postCapture = await assertOwned("restore confirmation", windowId)
-    const restoreMs = Math.round(performance.now() - restoreStart)
-    // The one converter owner reads the screenshot's own extent, then decodes it (two processes); the
-    // screencapture PNG is retained as acquired (#34549). Scale acceptance stays this adapter's.
-    // #35129 (Ghostty run 45287200654): do not hand the paint deadline to convertCapture — screencapture
-    // and the restore census can leave only a few milliseconds (e.g. 5 ms) on the paint budget, causing
-    // magick to be SIGKILLed mid-decode instead of returning the already-captured frame to calibration's
-    // own `late` check. Omitting deadline gives each magick subprocess command()'s own 10 s budget,
-    // matching DARWIN_CENSUS_TIMEOUT_MS above.
-    const convertStart = performance.now()
-    const { png, frame: decoded } = await convertCapture({
-      bytes,
-      format: "png",
-      retain: "original",
-      featureId,
-    })
-    const convertMs = Math.round(performance.now() - convertStart)
-    requireDarwinScale(window, decoded)
-    const trace = {
-      platform: "darwin",
-      window,
-      // The census the frame was taken under: the other owned windows and why each was passed over (30685).
-      ownedWindows: preCapture.ownedWindows,
-      measuredAppPid: appPid,
-      scale: 1,
-      // Disjoint elapsed acquisition steps for this frame. Installation and conversion are separate.
-      censusMs,
-      // Inner JXA includes imports, CG enumeration and projection; the outer residual also
-      // contains process/transport/serialization work and is not an isolated startup measurement.
-      censusInnerMs: preCapture.innerMs,
-      imageMs,
-      restoreMs,
-      restoreInnerMs: postCapture.innerMs,
-      // The converter's wall time for this frame: extent query plus decode (#34549).
-      convertMs,
-      captureCommand: [producing.file, ...producing.args.slice(0, -1)],
+    const held = new HeldMemoryBuffers()
+    try {
+      const imageStart = performance.now()
+      const producing = await run(windowArgs)
+      if (producing.bytes) held.track(producing.bytes)
+      // The window server can refuse the image of a window it holds no backing store for (an Electron window under the
+      // macOS 26 VM compositor, 30390). A piece of the screen in its place could show another window, on any Mac.
+      const refused = producing.stdout === undefined && producing.stderr.toString().includes(WINDOW_IMAGE_REFUSAL)
+      const bytes =
+        producing.bytes ??
+        fail(
+          refused
+            ? "Darwin window server refused the image of the selected window, and no screen region is taken in its place"
+            : "Darwin screenshot capture failed",
+          producing,
+        )
+      const imageMs = Math.round(performance.now() - imageStart)
+      const capturedAt = Date.now()
+      const restoreStart = performance.now()
+      const postCapture = await assertOwned("restore confirmation", windowId)
+      const restoreMs = Math.round(performance.now() - restoreStart)
+      // The one converter owner reads the screenshot's own extent, then decodes it (two processes); the
+      // screencapture PNG is retained as acquired (#34549). Scale acceptance stays this adapter's.
+      // #35129 (Ghostty run 45287200654): do not hand the paint deadline to convertCapture — screencapture
+      // and the restore census can leave only a few milliseconds (e.g. 5 ms) on the paint budget, causing
+      // magick to be SIGKILLed mid-decode instead of returning the already-captured frame to calibration's
+      // own `late` check. Omitting deadline gives each magick subprocess command()'s own 10 s budget,
+      // matching DARWIN_CENSUS_TIMEOUT_MS above.
+      const convertStart = performance.now()
+      const { png, frame: decoded } = await convertCapture({
+        bytes,
+        format: "png",
+        retain: "original",
+        featureId,
+      })
+      held.track(png)
+      held.track(decoded.rgba)
+      const convertMs = Math.round(performance.now() - convertStart)
+      requireDarwinScale(window, decoded)
+      const trace = {
+        platform: "darwin",
+        window,
+        // The census the frame was taken under: the other owned windows and why each was passed over (30685).
+        ownedWindows: preCapture.ownedWindows,
+        measuredAppPid: appPid,
+        scale: 1,
+        // Disjoint elapsed acquisition steps for this frame. Installation and conversion are separate.
+        censusMs,
+        // Inner JXA includes imports, CG enumeration and projection; the outer residual also
+        // contains process/transport/serialization work and is not an isolated startup measurement.
+        censusInnerMs: preCapture.innerMs,
+        imageMs,
+        restoreMs,
+        restoreInnerMs: postCapture.innerMs,
+        // The converter's wall time for this frame: extent query plus decode (#34549).
+        convertMs,
+        captureCommand: [producing.file, ...producing.args.slice(0, -1)],
+      }
+      const source = { bytes, format: "png" as const, width: decoded.width, height: decoded.height, capturedAt }
+      return { source, png, decoded, trace, held }
+    } catch (cause) {
+      held.wipe()
+      throw cause
     }
-    const source = { bytes, format: "png" as const, width: decoded.width, height: decoded.height, capturedAt }
-    return { source, png, decoded, trace }
   }
   const capture = async (checkpoint: Parameters<ProbeCapture>[0], origin: NamedTextOrigin | OriginResolver) => {
     if (checkpoint.duringSettle !== undefined) throw duringSettleRefused(checkpoint.label)
     if (checkpoint.settleMs !== undefined) throw settleMsRefused(checkpoint.label)
-    const acquired = await acquire(checkpoint)
-    return finishCapture({ directory, onRetained, checkpoint, ...acquired, origin })
+    const { held, ...acquired } = await acquire(checkpoint)
+    try {
+      const result = await finishCapture({ directory, onRetained, checkpoint, ...acquired, origin })
+      held.release()
+      return result
+    } finally {
+      held.wipeIfHeld()
+    }
   }
   const acquireRaw = async (checkpoint: Parameters<ProbeCapture>[0], deadline?: number) => {
     if (checkpoint.duringSettle !== undefined) throw duringSettleRefused(checkpoint.label)
     if (checkpoint.settleMs !== undefined) throw settleMsRefused(checkpoint.label)
-    const { source, png, decoded, trace } = await acquire(checkpoint, deadline)
+    const { source, png, decoded, trace, held } = await acquire(checkpoint, deadline)
     let committed = false
-    const wipeUnpainted = () => {
-      png.fill(0)
-      source.bytes.fill(0)
-      decoded.rgba.fill(0)
+    const encodeRedacted = (overrideDecoded: CapturedFrame): Buffer => {
+      if (
+        overrideDecoded.width !== decoded.width ||
+        overrideDecoded.height !== decoded.height ||
+        overrideDecoded.rgba.byteLength !== decoded.rgba.byteLength
+      ) {
+        held.wipe()
+        throw new Error(
+          `Redacted frame dimensions ${overrideDecoded.width}x${overrideDecoded.height} (${overrideDecoded.rgba.byteLength} bytes) do not match captured ${decoded.width}x${decoded.height} (${decoded.rgba.byteLength} bytes)`,
+        )
+      }
+      const redactedPng = encodeRgbaPng(overrideDecoded)
+      held.wipe()
+      return redactedPng
     }
     return {
       decoded,
       supportsRedactedCommit: true as const,
-      discard: wipeUnpainted,
+      discard: () => held.wipe(),
+      writeRedacted: async (overrideDecoded: CapturedFrame) => {
+        if (committed) {
+          throw new Error(`Darwin raw capture ${checkpoint.label} was already committed`)
+        }
+        committed = true
+        const redactedPng = encodeRedacted(overrideDecoded)
+        const hash = createHash("sha256").update(redactedPng).digest("hex")
+        const storedPath = join(directory, `${hash}.png`)
+        const createdByThisWrite = !existsSync(storedPath)
+        const stagedArtifacts: Array<{ path: string; sha256: string }> = []
+        const removeIfCreated = () => {
+          if (!createdByThisWrite) return
+          try {
+            unlinkSync(storedPath)
+          } catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error
+          }
+        }
+        let result: Awaited<ReturnType<typeof finishCapture>>
+        try {
+          result = await finishCapture({
+            directory,
+            onRetained: (artifact) => stagedArtifacts.push(artifact),
+            checkpoint: { ...checkpoint, cells: undefined, controlCells: undefined, pixelGeometry: undefined },
+            source: { ...source, bytes: redactedPng, width: overrideDecoded.width, height: overrideDecoded.height },
+            png: redactedPng,
+            decoded: overrideDecoded,
+            origin: () => {
+              throw new Error("Darwin calibration raw capture cannot map cells before a named origin")
+            },
+            trace,
+          })
+        } catch (cause) {
+          removeIfCreated()
+          throw cause
+        }
+        return {
+          result,
+          storedPath,
+          createdByThisWrite,
+          readBackFromDisk: () => decodePngBytes(readFileSync(storedPath)),
+          finalize: () => {
+            for (const artifact of stagedArtifacts) onRetained(artifact)
+          },
+          rollback: removeIfCreated,
+        }
+      },
       commit: (overrideDecoded?: CapturedFrame) => {
         if (committed) {
           throw new Error(`Darwin raw capture ${checkpoint.label} was already committed`)
         }
         committed = true
         if (overrideDecoded !== undefined) {
-          if (
-            overrideDecoded.width !== decoded.width ||
-            overrideDecoded.height !== decoded.height ||
-            overrideDecoded.rgba.byteLength !== decoded.rgba.byteLength
-          ) {
-            wipeUnpainted()
-            throw new Error(
-              `Redacted frame dimensions ${overrideDecoded.width}x${overrideDecoded.height} (${overrideDecoded.rgba.byteLength} bytes) do not match captured ${decoded.width}x${decoded.height} (${decoded.rgba.byteLength} bytes)`,
-            )
-          }
-          const redactedPng = encodeRgbaPng(overrideDecoded)
-          wipeUnpainted()
+          const redactedPng = encodeRedacted(overrideDecoded)
           return finishCapture({
             directory,
             onRetained,
