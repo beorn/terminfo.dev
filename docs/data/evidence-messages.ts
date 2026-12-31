@@ -141,7 +141,8 @@ export type EvidenceFacts =
   | { kind: "app-state"; read: "selected-text"; protocol: string; marks: number; cut: boolean }
   /** The clipboard after a write that changed nothing: still the text the run had put there itself. */
   | { kind: "app-state"; read: "clipboard-kept" }
-  | { kind: "notification"; text: CardValue; delivered: boolean; deadlineMs: number }
+  /** `listed`: read from the app's own list of notifications, not on the desktop. */
+  | { kind: "notification"; text: CardValue; delivered: boolean; deadlineMs: number; listed?: true }
   | { kind: "untestable"; sent: number; answered: number; reasonCode?: string }
   | { kind: "library-state"; state: CardValue | { block: true }; clipboardHeld?: true }
   | {
@@ -1949,7 +1950,46 @@ function appState(stored: StoredEvidence): EvidenceFacts {
   return fail(stored, "app-state", "no declared reading for this feature")
 }
 
+/** cmux lists its own notifications; the test sends one text per command and looks for it there (#34529). */
+const CMUX_NOTIFICATION_STEPS: Readonly<Record<string, string>> = {
+  "extensions.notifications": "9",
+  "extensions.osc777-notify": "777",
+  "extensions.osc99-kitty-notify": "99",
+}
+
+type CmuxStep = { readonly sequence?: unknown; readonly nonce?: unknown; readonly matchedEntry?: unknown }
+
+/** The steps of this run that sent the feature's command, in each form it has; undefined for any other record. */
+export function cmuxNotificationSteps(featureId: string, callback: unknown): readonly CmuxStep[] | undefined {
+  const command = CMUX_NOTIFICATION_STEPS[featureId]
+  const record = (callback ?? {}) as { channel?: unknown; order?: readonly string[]; steps?: Record<string, CmuxStep> }
+  if (command === undefined || record.channel !== "terminal-only") return undefined
+  return (record.order ?? []).flatMap((key) =>
+    key === command || key.startsWith(`${command}-`) ? [record.steps?.[key] ?? {}] : [],
+  )
+}
+
+function cmuxNotification(stored: StoredEvidence): EvidenceFacts | undefined {
+  const steps = cmuxNotificationSteps(stored.featureId, stored.callback)
+  if (steps === undefined) return undefined
+  const waited = at(stored.callback, "requiredWaitMs")
+  const arrived = steps.find((step) => step.matchedEntry != null)
+  const text = (arrived ?? steps[0])?.nonce
+  if (typeof text !== "string" || !Number.isSafeInteger(waited)) {
+    fail(stored, "notification", "a notification list without its text and wait")
+  }
+  return {
+    kind: "notification",
+    text: { shown: text },
+    delivered: arrived !== undefined,
+    deadlineMs: waited as number,
+    listed: true,
+  }
+}
+
 function notification(stored: StoredEvidence): EvidenceFacts {
+  const listed = cmuxNotification(stored)
+  if (listed) return listed
   const nonce = at(stored.callback, "nonce")
   const deadlineMs = at(stored.callback, "deadlineMs")
   const missed = at(stored.callback, "noNonceCallByDeadline")
@@ -2544,11 +2584,15 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
       }`,
     ]
   },
-  notification: ({ text, delivered, deadlineMs }) => [
+  notification: ({ text, delivered, deadlineMs, listed }) => [
     `Sent a desktop notification with the text ${quoted(text)}.`,
-    delivered
-      ? `It reached the desktop within ${deadlineMs} ms.`
-      : `No notification with that text reached the desktop within ${deadlineMs} ms.`,
+    listed
+      ? delivered
+        ? `The app added it to its own list of notifications within ${deadlineMs} ms.`
+        : `The app's own list of notifications didn't show it within ${deadlineMs} ms.`
+      : delivered
+        ? `It reached the desktop within ${deadlineMs} ms.`
+        : `No notification with that text reached the desktop within ${deadlineMs} ms.`,
   ],
   untestable: ({ sent, answered: replies, reasonCode }) => {
     const why = reasonCode === undefined ? undefined : UNTESTABLE_REASON[reasonCode]

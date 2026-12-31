@@ -7522,7 +7522,8 @@ export function resetColorNamesItsSamePicture(
  * what the run measured, in the words the other notification rows already carry. A run whose stored reason holds no
  * such line keeps the sentence it has.
  */
-const NOTIFICATION_NEVER_REACHED = /No notification with that text reached the desktop/
+const NOTIFICATION_NEVER_REACHED =
+  /No notification with that text reached the desktop|own list of notifications didn't show it/
 
 export function notificationNamesItsDelivery(
   model: CardModel,
