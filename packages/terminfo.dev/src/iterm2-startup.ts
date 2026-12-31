@@ -22,11 +22,12 @@ export interface ITerm2Osc10StartupRecord {
   stableReads: number
   polls: number
   /**
+   * Present only when OSC 10 was written back (`wrote: true`).
    * iTerm2 PTYSession.m:20131-20195, 20227-20250: the first escape-sequence color write calls
    * baselinesRememberingKeys: before overwriting _profile, so OSC 110 restores the profile's own
    * pre-escape-sequence baseline (which here equals the color written back).
    */
-  osc110ResetTarget: "profile-baseline-same-as-written"
+  osc110ResetTarget?: "profile-baseline-same-as-written"
 }
 
 export interface ITerm2Osc10StartupResult {
@@ -84,7 +85,6 @@ export async function settleITerm2Osc10Startup(input: {
         changed: false,
         stableReads: 0,
         polls: 0,
-        osc110ResetTarget: "profile-baseline-same-as-written",
       },
       settledGeometry: undefined,
     }
@@ -99,7 +99,6 @@ export async function settleITerm2Osc10Startup(input: {
         changed: false,
         stableReads: 0,
         polls: 0,
-        osc110ResetTarget: "profile-baseline-same-as-written",
       },
       settledGeometry: undefined,
     }

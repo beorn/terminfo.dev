@@ -194,6 +194,7 @@ async function primaryRestoreCapture(
     minCols: 8,
     timeoutMs: DEFAULT_TIMEOUT_MS,
   }
+  const insetAlt1047 = mode === 1047 && Boolean(ctx.capture) && ctx.captureKind !== "text-cells"
   const primaryStepScreenModes =
     altMode !== undefined && ctx.capture && ctx.captureKind !== "text-cells"
       ? mode === 1049
@@ -207,6 +208,7 @@ async function primaryRestoreCapture(
     expected: baseline,
     ignored: alternateFrame,
     ...(primaryStepScreenModes !== undefined && { stepScreenModes: primaryStepScreenModes }),
+    ...(insetAlt1047 && { stepInsetEdgeColumns: { seed: true, ignored: true } }),
     ...(ctx.captureKind !== "text-cells" && {
       discriminator: {
         signal: "primary-marker-restored",
@@ -286,6 +288,7 @@ async function primaryRestoreCapture(
     expected: paintedAlternate,
     ignored: blankAlternate,
     ...(retentionStepScreenModes !== undefined && { stepScreenModes: retentionStepScreenModes }),
+    ...(insetAlt1047 && { stepInsetEdgeColumns: { target: true, expected: true, ignored: true } }),
     cleanup: legacyLeave,
   })
   if (!retention) throw new Error(`${id}: owned alternate retention capture disappeared`)
@@ -320,6 +323,7 @@ async function primaryRestoreCapture(
       edit: `${leave}${legacyEnter}`,
       expected: blankAlternate,
       ignored: paintedAlternate,
+      ...(insetAlt1047 && { stepInsetEdgeColumns: { seed: true, target: true, expected: true, ignored: true } }),
       cleanup: legacyLeave,
     })
     if (!cleared) throw new Error(`${id}: owned alternate clearing capture disappeared`)

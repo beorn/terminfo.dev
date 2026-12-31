@@ -276,6 +276,8 @@ export async function readThroughSentinel<T>(input: {
   scroll?: DeclaredViewportHold
   /** The background the test itself may have set. See the capture request. */
   otherBackground?: CaptureRequest["otherBackground"]
+  /** Keep sentinel cells off col 1 and col N even without a calibrated alternate `screenMode` (#34529). */
+  insetEdgeColumns?: boolean
   /** Absolute deadline for re-capturing a frame that does not show the paint yet. */
   deadline: number
 }): Promise<T> {
@@ -294,8 +296,10 @@ export async function readThroughSentinel<T>(input: {
    * own drawing is never covered (@dev/15's 19-row diagnosis, 33981).
    */
   const chooseOrigin = input.chooseOrigin ?? input.reading
-  const isAlternateScreen =
-    input.settled?.screenMode === "alternate-1049" || input.settled?.screenMode === "alternate-47"
+  const insetEdgeColumns =
+    input.insetEdgeColumns === true ||
+    input.settled?.screenMode === "alternate-1049" ||
+    input.settled?.screenMode === "alternate-47"
   const choose = (frame: CapturedFrame) => {
     try {
       return sentinelCellsInFrame({
@@ -310,7 +314,7 @@ export async function readThroughSentinel<T>(input: {
         // Alternate-screen terminals (iTerm2 extendBackgroundColorIntoMargins) can extend col 1 / col N
         // backgrounds into the side margins, turning a 7x17 cell into 12x17 (#34529). Keep every
         // alternate-screen sentinel off the first and last column; primary screen stays unchanged.
-        ...(isAlternateScreen ? { insetColumns: 1 } : {}),
+        ...(insetEdgeColumns ? { insetColumns: 1 } : {}),
       })
     } catch (error) {
       if (

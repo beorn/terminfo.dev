@@ -119,6 +119,7 @@ import {
 import { darwinPasteRoute } from "./darwin-clipboard.ts"
 import {
   createOwnedTerminal,
+  recordSettledStartupGeometry,
   viewportKeyInput,
   parseProcessOwnerAssertion,
   parseTerminalAppOwner,
@@ -1270,7 +1271,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
           // #34932 (@cto 34932-reverse-seam-ruling-2325 item 4): a read under the reverse screen mode selects the paint this
           // calibration witnessed under it, or fails by name. It never falls back to the normal paint, and
           // the adapter never sees the field: frames are unchanged.
-          const { screenMode, ...request } = checkpoint
+          const { screenMode, insetEdgeColumns, ...request } = checkpoint
           let reverse: Extract<ReverseScreenWitness, { status: "witnessed" }> | undefined
           let alternate:
             | {
@@ -1397,6 +1398,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
             cell: { width: settledPixelGeometry.cellWidth, height: settledPixelGeometry.cellHeight },
             ...(checkpoint.avoid ? { avoid: checkpoint.avoid } : {}),
             ...(checkpoint.otherBackground && { otherBackground: checkpoint.otherBackground }),
+            ...(insetEdgeColumns ? { insetEdgeColumns: true } : {}),
             deadline: Date.now() + DEFAULT_TIMEOUT_MS,
           }).catch((error: unknown) => {
             if (!(error instanceof SentinelPaintWiderThanCell)) throw error
@@ -2047,8 +2049,8 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
     }
     let darwinTitleRead: TermProbeSource["readTitle"]
     let iterm2Osc10StartupEvidence: string | undefined
-    const maybeSettleITerm2Osc10 = async (owner: OwnedTerminal): Promise<OwnedTerminal> => {
-      if (measuredTerminal.name !== "iterm2" || muxSubject !== undefined) return owner
+    const maybeSettleITerm2Osc10 = async (owner: OwnedTerminal): Promise<void> => {
+      if (measuredTerminal.name !== "iterm2" || muxSubject !== undefined) return
       const readGeometry =
         typeof owner.readGeometry === "function" ? () => owner.readGeometry() : async () => owner.geometryAtGrant
       const settled = await withRawMode(
@@ -2067,7 +2069,9 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
         out,
       )
       iterm2Osc10StartupEvidence = JSON.stringify(settled.record)
-      return settled.settledGeometry ? { ...owner, geometryAtGrant: settled.settledGeometry } : owner
+      if (settled.settledGeometry) {
+        recordSettledStartupGeometry(owner, settled.settledGeometry)
+      }
     }
     const readDarwinTitle = async (): Promise<string> => {
       const read = darwinTitleRead
@@ -2234,7 +2238,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
           ...(muxSubject && outerApp && { darwinMux: { subject: muxSubject, outerApp } }),
           darwinPreflight: !muxSubject,
         })
-        ownedTerminal = await maybeSettleITerm2Osc10(ownedTerminal)
+        await maybeSettleITerm2Osc10(ownedTerminal)
         await installDarwinCapture(ownedTerminal)
         // #30723 (@cto PROCEED, 24 Dec): the rented Mac installed capture and no input, so its click, wheel and
         // key cells had no fixture at all — not even a per-cell refusal. It installs over the window the capture
@@ -2296,7 +2300,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
           },
         })
         assertHostedIdentity(terminal.name, ownedTerminal, "Darwin")
-        ownedTerminal = await maybeSettleITerm2Osc10(ownedTerminal)
+        await maybeSettleITerm2Osc10(ownedTerminal)
         await installDarwinCapture(ownedTerminal)
         // 34313: the route applies from the qualified subject (owned-terminal.ts viewportKeys), so a failed keys-only
         // install keeps the route and makes every press a named apparatus failure, never a fall back to "no pane read".
