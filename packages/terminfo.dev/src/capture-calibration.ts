@@ -1662,7 +1662,11 @@ export async function calibrateCaptureOrigin({
       const leaveSeq = altMode === "alternate-1049" ? "\x1b[?1049l" : "\x1b[?47l"
       const previousFrame = lastPaintedFrame
       activeAlternateLeave = leaveSeq
-      ctx.write(`${enterSeq}\x1b[0m${eraseVisibleGrid}`)
+      // xterm.js's WebGL renderer clears its cell model on buffer switch without clearing cached
+      // background rectangles, so an alternate screen of only null cells with a hidden cursor keeps
+      // showing the primary screen's magenta fill. Writing one default-colored space at top left
+      // marks cell (0,0) changed (code 32 vs 0) and forces WebGL to rebuild the background layer.
+      ctx.write(`${enterSeq}\x1b[0m${eraseVisibleGrid} ${cursorHome()}`)
       const witness = await (async (): Promise<AlternateScreenWitness> => {
         let altBlank: CapturedFrame
         try {

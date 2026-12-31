@@ -209,10 +209,17 @@ describe("alternate-screen interior calibration", () => {
     return { width: W, height: H, rgba }
   }
 
-  const runAlt = async (options?: { primaryCornerRows?: number; insetHole?: boolean; insetExtraWidth?: number }) => {
+  const runAlt = async (options?: {
+    primaryCornerRows?: number
+    insetHole?: boolean
+    insetExtraWidth?: number
+    staleAltBgUntilNonNull?: boolean
+    altNeverClears?: boolean
+  }) => {
     const writes: string[] = []
     let inAlt = false
     let stage: "blank" | "solid" | "columns" | "rows" | "inset" = "blank"
+    const stripCsi = (value: string) => value.replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, "")
     const ctx = {
       kind: "live",
       rows: ROWS,
@@ -221,7 +228,15 @@ describe("alternate-screen interior calibration", () => {
         writes.push(text)
         if (text.includes("\x1b[?1049h") || text.includes("\x1b[?47h")) {
           inAlt = true
-          stage = "blank"
+          if (options?.altNeverClears) {
+            // A screen that genuinely never clears keeps showing the primary solid fill.
+          } else if (options?.staleAltBgUntilNonNull) {
+            // Mirrors xterm.js WebGL: buffer switch keeps stale background rectangles while only null cells arrive.
+            const afterEnter = text.replace(/^[\s\S]*?\x1b\[\?(?:1049|47)h/, "")
+            if (stripCsi(afterEnter).length > 0) stage = "blank"
+          } else {
+            stage = "blank"
+          }
         } else if (text.includes("\x1b[?1049l") || text.includes("\x1b[?47l")) {
           inAlt = false
           stage = "blank"
@@ -254,6 +269,28 @@ describe("alternate-screen interior calibration", () => {
     expect(altSolidWrite).toContain("\x1b[2;2H")
     expect(altSolidWrite).not.toContain("\x1b[1;1H")
     expect(altSolidWrite).not.toContain("\x1b[4;1H")
+  })
+
+  it("calibrates a screen that keeps stale background rectangles on an all-null alternate buffer", async () => {
+    const { result, writes } = await runAlt({ staleAltBgUntilNonNull: true })
+    expect(result.alternateScreens?.["alternate-1049"]).toMatchObject({ status: "witnessed", origin: ORIGIN })
+    expect(result.alternateScreens?.["alternate-47"]).toMatchObject({ status: "witnessed", origin: ORIGIN })
+    const enter1049 = writes.find((w) => w.includes("\x1b[?1049h"))!
+    const enter47 = writes.find((w) => w.includes("\x1b[?47h"))!
+    expect(enter1049).toMatch(/ \x1b\[H$/)
+    expect(enter47).toMatch(/ \x1b\[H$/)
+  })
+
+  it("keeps alternate-1049 and alternate-47 unavailable when a screen genuinely never clears", async () => {
+    const { result } = await runAlt({ altNeverClears: true })
+    expect(result.alternateScreens?.["alternate-1049"]).toMatchObject({
+      status: "unavailable",
+      reason: expect.stringContaining("blank canvas was not confirmed"),
+    })
+    expect(result.alternateScreens?.["alternate-47"]).toMatchObject({
+      status: "unavailable",
+      reason: expect.stringContaining("blank canvas was not confirmed"),
+    })
   })
 
   it("refuses alternate-screen calibration when a stray hole appears inside the inset rectangle", async () => {
