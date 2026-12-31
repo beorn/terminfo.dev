@@ -344,7 +344,7 @@ Windows Terminal's title tests read the caption of its own captured window the s
 An icon name needs separate evidence.
 Keys that Windows Terminal keeps for itself, by its measured version's defaults, are refused before they are sent.
 The Kitty test for alternate keys therefore presses Ctrl+Shift+G there, not Ctrl+Shift+D.
-On Windows, a plain a that never comes back ends the whole run: the keys may be going to another tab.
+A plain a that brings back nothing at all ends the whole run: the keys may be going to another tab.
 
 For the App colour reset route, only an unchanged measured setup qualifies for the
 **Untestable (no setup)** declaration. The callback retains the attempted set and its

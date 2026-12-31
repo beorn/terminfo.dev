@@ -1170,8 +1170,8 @@ async function runProbeBatchInRun(
   // Any answered position question clears the streak: that answer is what "the view came back" looks like in the trace.
   let unansweredWheelDownPresses = 0
   let wheelDownStall: string | undefined
-  // Windows only (#34529): a plain "a" that no test read went somewhere else, once into a shell that had opened in the
-  // same window. Nothing more is sent, and the whole run ends: what came just before may have measured the wrong place.
+  // #34529: a plain "a" that brought nothing back went somewhere else, once into a shell that had opened in the same
+  // window. Nothing more is sent, and the whole run ends: what came just before may have measured the wrong place.
   let keyLost: string | undefined
   const stopOnLostKey = () => {
     if (keyLost !== undefined) throw new Error(keyLost)
@@ -1689,28 +1689,31 @@ async function runProbeBatchInRun(
         }
         await withTTYOperation(act, out, verify)
       }
-      const inputRead = async <T>(presses: boolean, read: () => Promise<T>, silent: (value: T) => boolean): Promise<T> => {
+      const inputRead = async <T>(presses: boolean, read: () => Promise<T>): Promise<T> => {
         if (presses) await terminalHasRead()
         openReads += 1
         pressedInRead = []
         try {
-          const value = await read()
-          if (options.subject?.os === "windows" && pressedInRead.join() === "a" && silent(value)) {
-            keyLost = `The run ended here: a plain "a" pressed in ${probe.id} never came back, so it went somewhere else`
-          }
-          return value
+          return await read()
         } finally {
           openReads -= 1
         }
       }
       const { readInput, readInjected } = probeSource
-      if (readInput) {
-        probeSource.readInput = (pattern, timeoutMs, inject) =>
-          inputRead(inject !== undefined, () => readInput(pattern, timeoutMs, inject), (match) => match === null)
-      }
-      if (readInjected) {
-        probeSource.readInjected = (pattern, timeoutMs, inject) =>
-          inputRead(true, () => readInjected(pattern, timeoutMs, inject), ({ raw }) => raw === "")
+      if (readInput && readInjected) {
+        // An "a" that arrives in another form, or after a focus report, did arrive: only silence means it was lost.
+        const readPressed: typeof readInjected = async (pattern, timeoutMs, inject) => {
+          const outcome = await inputRead(true, () => readInjected(pattern, timeoutMs, inject))
+          if (pressedInRead.join() === "a" && outcome.raw === "") {
+            keyLost = `The run ended here: a plain "a" pressed in ${probe.id} never came back, so it went somewhere else`
+          }
+          return outcome
+        }
+        probeSource.readInjected = readPressed
+        probeSource.readInput = async (pattern, timeoutMs = 1000, inject) =>
+          inject
+            ? (await readPressed(pattern, timeoutMs, inject)).match
+            : inputRead(false, () => readInput(pattern, timeoutMs))
       }
       probeSource.input = {
         injectKey: (keys) => press(() => input.injectKey(keys), keys),

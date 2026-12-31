@@ -2118,10 +2118,7 @@ describe("the position question before a press", () => {
   })
 
   // #34529, run 52871415766: a second tab had opened, and ten plain a's went into its shell.
-  it.each([
-    ["windows", "ends the run after one press"],
-    ["linux", "leaves its row open"],
-  ] as const)("on %s, a plain a that never comes back %s", async (os) => {
+  it.each(["windows", "linux", "macos"] as const)("on %s, a plain a that never comes back ends the run after one press", async (os) => {
     verifiedBatchFixture()
     const { input } = slowTerminal({})
     const pressed: string[] = []
@@ -2143,21 +2140,41 @@ describe("the position question before a press", () => {
         ownedTerminal: geometryOwner(noGeometry),
         input: { ...input, injectKey: async (key: string) => void pressed.push(key) },
       })
-      if (os === "windows") {
-        await expect(run).rejects.toThrow('a plain "a" pressed in device.primary-da never came back')
-        expect(pressed).toEqual(["a"])
-        expect(ran).toEqual(["device.primary-da"])
-      } else {
-        await run
-        expect(pressed.length).toBeGreaterThan(1)
-        expect(ran).toContain("device.secondary-da")
-      }
+      await expect(run).rejects.toThrow('a plain "a" pressed in device.primary-da never came back')
+      expect(pressed).toEqual(["a"])
+      expect(ran).toEqual(["device.primary-da"])
     } finally {
       probes.forEach((probe, index) => (probe.term = originals[index]!))
     }
   })
 
-  it("on Windows, a missing a after a click or another key doesn't end the run", async () => {
+  it.each([
+    ["after a focus report", "\x1b[Ia"],
+    ["as a Kitty key", "\x1b[97u"],
+    ["as a capital", "A"],
+  ])("a plain a that arrives %s doesn't end the run", async (_name, arrives) => {
+    verifiedBatchFixture()
+    const { input } = slowTerminal({})
+    const probe = ALL_PROBES.find((entry) => entry.id === "device.primary-da")!
+    const original = probe.term
+    try {
+      probe.term = async (ctx) => {
+        await ctx.readInput!(/^a$/, 50, () => ctx.input!.injectKey("a"))
+        return notTestedResult("Something else came", {})
+      }
+      const batch = await runProbeBatch({
+        ids: [probe.id],
+        subject: { kind: "term", id: "windows-terminal", os: "windows" },
+        ownedTerminal: geometryOwner(noGeometry),
+        input: { ...input, injectKey: async () => void process.stdin.emit("data", Buffer.from(arrives)) },
+      })
+      expect(batch.results.find((row) => row.featureId === probe.id)?.status).toBe("probe-todo")
+    } finally {
+      probe.term = original
+    }
+  })
+
+  it("a missing a after a click or another key doesn't end the run", async () => {
     verifiedBatchFixture()
     const { input } = slowTerminal({})
     const probe = ALL_PROBES.find((entry) => entry.id === "device.primary-da")!
