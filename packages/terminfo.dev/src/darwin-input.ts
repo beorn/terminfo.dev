@@ -22,6 +22,7 @@ import type { InputFixture, ViewportScroll, ViewportStep } from "@terminfo/probe
 import { POINTER_NOT_QUALIFIED } from "@terminfo/probe-defs"
 import { command } from "./capture-core.ts"
 import type { MacLinkAppId, MacLinkClickDriver, MacLinkDialogCheck } from "./mac-links.ts"
+import type { CmuxSelectionDriver } from "./ghostty-shell-marks.ts"
 import {
   createInjectedInput,
   DEFAULT_AIM,
@@ -1154,6 +1155,33 @@ export function createDarwinLinkClickDriver(options: {
       await command("/usr/bin/open", [url])
     },
     ...(captureDialog && { captureDialog }),
+  }
+}
+
+/**
+ * Hosted macOS plain triple-click + front-and-focus-proved Cmd+C driver for cmux shell marks (#34529 Piece 18).
+ * Both helper calls target the run's own pid and window; `triple-click` is refused off a GitHub-hosted Mac, and
+ * `key cmd+c` proves frontmost app, front layer-0 window, and AXFocusedWindow in the same atomic call as the post.
+ */
+export function createDarwinCmuxShellMarksDriver(options: {
+  readonly helperPath: string
+  readonly appPid: number
+  readonly windowId: number
+  readonly log?: (line: string) => void
+}): CmuxSelectionDriver {
+  const { helperPath, appPid, windowId, log } = options
+  const run = async (...args: string[]): Promise<string> => {
+    const output = (await command(helperPath, args)).toString("utf8").trim()
+    if (output) log?.(output)
+    return output
+  }
+  return {
+    async tripleClick() {
+      await run("mouse", "triple-click", String(appPid), String(windowId), "1")
+    },
+    async copy() {
+      await run("key", String(appPid), String(windowId), "cmd+c")
+    },
   }
 }
 

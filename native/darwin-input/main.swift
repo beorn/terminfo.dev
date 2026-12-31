@@ -447,6 +447,23 @@ func postCmdClick(at point: CGPoint, clickCount: Int) {
     }
 }
 
+/// Post a plain left triple-click (no modifiers) at `point` with explicit click-state 1, 2, 3 so AppKit delivers
+/// `clickCount == 3` and Ghostty/cmux's `SelectionGesture` runs `.line` selection (#34529 Piece 18).
+func postTripleClick(at point: CGPoint) {
+    for clickState in 1...3 {
+        let down = mouseEvent(.leftMouseDown, at: point)
+        down.flags = []
+        down.setIntegerValueField(.mouseEventClickState, value: Int64(clickState))
+        let up = mouseEvent(.leftMouseUp, at: point)
+        up.flags = []
+        up.setIntegerValueField(.mouseEventClickState, value: Int64(clickState))
+        down.post(tap: .cghidEventTap)
+        Thread.sleep(forTimeInterval: 0.02)
+        up.post(tap: .cghidEventTap)
+        if clickState < 3 { Thread.sleep(forTimeInterval: 0.05) }
+    }
+}
+
 /// Read-only Accessibility inspection of minimized window Dock tiles (com.apple.dock).
 /// NEVER presses or invokes any action on the Dock (#34529 Piece 14 Condition 1).
 func readDockMinimizedTitles() -> (readable: Bool, titles: [String]) {
@@ -1498,6 +1515,25 @@ case "mouse":
         postCmdClick(at: pointer, clickCount: clickCount)
         Thread.sleep(forTimeInterval: postSettleSeconds)
         out("posted=cmd-click count=\(clickCount) \(owned.proof) \(keyProof) point=\(Int(pointer.x - owned.frame.minX))," +
+            "\(Int(pointer.y - owned.frame.minY))")
+    case "triple-click":
+        guard arguments.count == 6, arguments[5] == "1" else {
+            fail("usage: darwin-input-helper mouse triple-click <pid> <window-id> 1")
+        }
+        guard rentedMac else {
+            fail("mouse triple-click is only permitted on a GitHub-hosted Mac (#34529)")
+        }
+        let owned = requireOwnedWindow(pid, target)
+        let pointer = currentPointer()
+        guard insideWindow(pointer, owned.frame) else {
+            fail("the pointer is at \(pointer.x),\(pointer.y), outside the run's own window \(target) at " +
+                "\(describe(owned.frame)); refusing the triple-click")
+        }
+        requireTopmost(pointer, pid, target, "triple-click")
+        let keyProof = requireKeyWindow(pid, target)
+        postTripleClick(at: pointer)
+        Thread.sleep(forTimeInterval: postSettleSeconds)
+        out("posted=triple-click count=3 \(owned.proof) \(keyProof) point=\(Int(pointer.x - owned.frame.minX))," +
             "\(Int(pointer.y - owned.frame.minY))")
     case "press", "release", "click":
         guard arguments.count == 6 else {

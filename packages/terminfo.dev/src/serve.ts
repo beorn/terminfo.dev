@@ -111,6 +111,7 @@ import { muxAttachmentConfigMatches, muxAttachmentVersionMatches } from "./dispo
 import { createLinuxInput } from "./linux-input.ts"
 import {
   buildDarwinInputHelper,
+  createDarwinCmuxShellMarksDriver,
   createDarwinColorSchemeSwitcher,
   createDarwinInput,
   createDarwinLinkClickDriver,
@@ -125,6 +126,7 @@ import {
   viewportScrollRoute,
 } from "./darwin-input.ts"
 import { isMacLinkAppId } from "./mac-links.ts"
+import { CMUX_SHELL_MARK_FEATURES } from "./ghostty-shell-marks.ts"
 import { isMacTitleAppId } from "./mac-titles.ts"
 import { darwinPasteRoute } from "./darwin-clipboard.ts"
 import {
@@ -2882,6 +2884,24 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                       log: (line) => process.stderr.write(`collector.input ${line}\n`),
                     })
                   : undefined
+              const macCmuxMarks =
+                kind === "darwinHosted" &&
+                !muxSubject &&
+                measuredTerminal.name === "cmux" &&
+                darwinCaptureWindowId !== undefined &&
+                darwinInputHelperPath !== undefined &&
+                input !== undefined &&
+                ownedTerminal?.appPid !== undefined &&
+                ownedTerminal.clipboard?.pasteboard === "darwin" &&
+                ownedTerminal.clipboard.pasteboardApp === "cmux" &&
+                selectedIds.some((id) => CMUX_SHELL_MARK_FEATURES.has(id))
+                  ? createDarwinCmuxShellMarksDriver({
+                      helperPath: darwinInputHelperPath,
+                      appPid: ownedTerminal.appPid,
+                      windowId: darwinCaptureWindowId,
+                      log: (line) => process.stderr.write(`collector.input ${line}\n`),
+                    })
+                  : undefined
               const macOsc0 =
                 kind === "darwinHosted" &&
                 isMacTitleAppId(measuredTerminal.name) &&
@@ -2966,7 +2986,10 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                         },
                         sessionBus,
                         undefined,
-                        { hasOsc8ClickReader: macLinkClick !== undefined },
+                        {
+                          hasOsc8ClickReader: macLinkClick !== undefined,
+                          hasCmuxShellMarksReader: macCmuxMarks !== undefined,
+                        },
                       ),
                 ...(capture && { capture }),
                 ...(capture && !textCapture && captureSeries && { captureSeries }),
@@ -2995,6 +3018,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                 ...(!textCapture && textCellsCapture && { textCellsCapture }),
                 ...(input && { input }),
                 ...(macLinkClick && { macLinkClick }),
+                ...(macCmuxMarks && { macCmuxMarks }),
                 ...(macOsc0 && { macOsc0 }),
                 ...(macOsc1 && { macOsc1 }),
                 ...(viewportScroll && { viewportScroll }),
