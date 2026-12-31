@@ -929,15 +929,11 @@ it.each([
   { kind: "term", id: "wezterm", version: "0-unstable-2026-11-20", count: 8, feature: "extensions.osc133-d" },
   { kind: "term", id: "wezterm", version: "0-unstable-2026-11-20", count: 8, feature: "extensions.osc133-a" },
   { kind: "term", id: "wezterm", version: "0-unstable-2026-11-20", count: 8, feature: "extensions.osc133-p" },
-  { kind: "term", id: "ghostty", version: "1.4.0", count: 16, feature: "extensions.osc633-e" },
-  { kind: "term", id: "ghostty", version: "1.4.0", count: 16, feature: "extensions.osc633-a" },
-  { kind: "term", id: "ghostty", version: "1.4.0", count: 16, feature: "extensions.osc-633-vscode" },
-  { kind: "term", id: "ghostty", version: "1.4.0", count: 16, feature: "extensions.osc666-termprop" },
   { kind: "mux", id: "screen", version: "5.0.2", count: 26, feature: "extensions.osc666-termprop" },
   { kind: "term", id: "xterm", version: "412", count: 23, feature: "extensions.osc666-termprop" },
-  { kind: "term", id: "ghostty", version: "1.4.0", count: 16, feature: "extensions.osc176-app-id" },
-  { kind: "term", id: "ghostty", version: "1.4.0", count: 16, feature: "extensions.osc440-audio" },
-  { kind: "term", id: "ghostty", version: "1.4.0", count: 16, feature: "extensions.osc3008-context" },
+  // #34529 Piece 55 step 2: Ghostty 1.4.0 Linux measures its 12 unimplemented OSC rows via its own parser;
+  // only osc3008-context, osc8, and the 2 missing-bus notification declarations stay.
+  { kind: "term", id: "ghostty", version: "1.4.0", count: 4, feature: "extensions.osc3008-context" },
   { kind: "mux", id: "screen", version: "5.0.2", count: 26, feature: "extensions.osc176-app-id" },
   { kind: "mux", id: "screen", version: "5.0.2", count: 26, feature: "extensions.osc440-audio" },
   { kind: "mux", id: "screen", version: "5.0.2", count: 26, feature: "extensions.osc3008-context" },
@@ -959,7 +955,7 @@ it.each([
   { kind: "term", id: "xterm", version: "412", count: 23, feature: "extensions.osc8" },
   // #34529: Alacritty's own log answers what it doesn't know; OSC 8 and the two notification rows stay prepared.
   { kind: "term", id: "alacritty", version: "0.17.0", count: 3, feature: "extensions.osc8" },
-  { kind: "term", id: "ghostty", version: "1.4.0", count: 16, feature: "extensions.osc8" },
+  { kind: "term", id: "ghostty", version: "1.4.0", count: 4, feature: "extensions.osc8" },
   // #44173 + #34529 Piece 54 & Piece 56A: WezTerm 2026-12-10 reads OSC 133 via pane zones and xterm 414 via trace control; only the 2 missing-bus notification declarations stay.
   { kind: "term", id: "wezterm", version: "0-unstable-2026-12-10", count: 2, feature: "extensions.notifications" },
   { kind: "term", id: "xterm", version: "414", count: 2, feature: "extensions.notifications" },
@@ -1106,7 +1102,7 @@ it.each(["address present", "socket present", "socket unreadable", "both absent"
         reviewedEntries,
       )
       const absent = state === "both absent" || state === "not a directory"
-      expect(Object.keys(selected)).toHaveLength(absent ? 16 : 14)
+      expect(Object.keys(selected)).toHaveLength(absent ? 4 : 2)
       for (const featureId of ["extensions.notifications", "extensions.osc777-notify"] as const) {
         if (absent) {
           expect(selected[featureId], state).toContain(

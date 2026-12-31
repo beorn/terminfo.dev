@@ -2792,6 +2792,30 @@ if [[ "$target_id" == xterm && "$preset" == default && -z "$mux_kind" && -n "${T
   extract_xterm_trace_control_record "$TERMINFO_XTERM_TRACE_CONTROL_RUN" "$prep/receipt/xterm-trace-control.json"
   xterm_trace_control_env=(--env "TERMINFO_XTERM_TRACE_CONTROL_RECORD=/receipt/xterm-trace-control.json")
 fi
+ghostty_parser_control_env=()
+if [[ "$target_id" == ghostty && "$preset" == default && -z "$mux_kind" ]]; then
+  if [[ -n "${TERMINFO_GHOSTTY_PARSER_CONTROL_RECORD:-}" ]]; then
+    [[ -r "$TERMINFO_GHOSTTY_PARSER_CONTROL_RECORD" ]] || {
+      echo "Ghostty parser control record not readable: $TERMINFO_GHOSTTY_PARSER_CONTROL_RECORD" >&2
+      exit 2
+    }
+    cp "$TERMINFO_GHOSTTY_PARSER_CONTROL_RECORD" "$prep/receipt/ghostty-osc-parser-control.json"
+  else
+    ghostty_parser_out=$(
+      cd "$code_root"
+      nix build --no-link --print-out-paths ".#ghostty-osc-parser" --option max-jobs 2 --option cores 2
+    ) || {
+      echo "Failed to build .#ghostty-osc-parser from $code_root" >&2
+      exit 2
+    }
+    "$ghostty_parser_out/bin/ghostty-osc-parser" > "$prep/receipt/ghostty-osc-parser-control.json" || {
+      echo "Failed to run ghostty-osc-parser control program" >&2
+      exit 2
+    }
+  fi
+  install -m 0600 "$prep/receipt/ghostty-osc-parser-control.json" "$raw/ghostty-osc-parser-control.json"
+  ghostty_parser_control_env=(--env "TERMINFO_GHOSTTY_PARSER_CONTROL_RECORD=/receipt/ghostty-osc-parser-control.json")
+fi
 xterm_configure_flags_env=()
 if [[ "$target_id" == xterm ]]; then
   xterm_configure_flags=$(jq -er '.[0].Config.Env | map(select(startswith("TERMINFO_XTERM_CONFIGURE_FLAGS="))) | .[0] // "" | sub("^[^=]*="; "")' "$prep/image-inspect.json")
@@ -2868,7 +2892,7 @@ container_id=$(docker create --user "$container_user" --network none --read-only
   --env "TERMINFO_TARGET_SOURCE_NAR_SRI=$proof_nar_sri" \
   --env "TERMINFO_TARGET_SOURCE_REVISION=$proof_revision" \
   "${grace_env[@]}" "${rootless_env[@]}" "${outer_image_control_env[@]}" "${outer_kitty_anim_control_env[@]}" "${outer_kitty_bytes_control_env[@]}" \
-  "${xterm_trace_control_env[@]}" "${xterm_configure_flags_env[@]}" \
+  "${xterm_trace_control_env[@]}" "${xterm_configure_flags_env[@]}" "${ghostty_parser_control_env[@]}" \
   --env "TERMINFO_DISPOSABLE_RECEIPT=/receipt/host-measured.json" \
   "$image_id")
 echo "$container_id" > "$prep/container-id.txt"

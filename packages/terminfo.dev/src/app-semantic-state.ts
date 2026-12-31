@@ -538,15 +538,6 @@ export const declarations: readonly AppSemanticCapability[] = [
         reason: `Untestable (no way): WezTerm ${version} exposes semantic zones but no command-exit status, so it cannot observe OSC 133 D or the complete A/C/D cycle. Read e2a98e1b8af1..${rev} term/src/terminalstate/performer.rs:904-906 (empty CommandStatus arm, byte-identical through rev ${rev}), term/src/lib.rs:117-123 and public pane semantic-zone documentation.`,
       })),
   ),
-  ...["extensions.osc633-e", "extensions.osc633-p"].map((featureId) => ({
-    kind: "term",
-    id: "ghostty",
-    version: "1.4.0",
-    os: "linux",
-    featureId,
-    reason:
-      "Untestable (no way): Ghostty 1.4.0 has no OSC 633 parser or corresponding stored command-line/Cwd reader. Read tag v1.4.0 src/terminal/osc.zig:485 and src/input/Binding.zig; opening a new tab is not this probe's Cwd reader.",
-  })),
   // #33529 (@chief 2026-11-11T15:18Z): the notice that carries D's exit code needs settings that Ghostty doesn't ship
   // with, so it never grades these rows. What D does as delivered is read from a line selection (#34529,
   // ghostty-shell-marks.ts).
@@ -559,15 +550,6 @@ export const declarations: readonly AppSemanticCapability[] = [
     pending:
       "This run could not select text around Ghostty's prompt marks, so neither the end mark nor the full prompt cycle was read.",
   })),
-  {
-    kind: "term",
-    id: "ghostty",
-    version: "1.4.0",
-    os: "linux",
-    featureId: "extensions.osc666-termprop",
-    reason:
-      "Untestable (no way): Ghostty 1.4.0 has no OSC 666 terminal-property handler or public property readback. Read tag v1.4.0 src/terminal/osc.zig:978-982,752,1103; src/terminal/stream.zig:579 and src/termio/Termio.zig:346-349 keep unknown OSC capture disabled, so the command is discarded without a target-state reading.",
-  },
   {
     kind: "mux",
     id: "screen",
@@ -594,24 +576,6 @@ export const declarations: readonly AppSemanticCapability[] = [
     featureId: "extensions.osc666-termprop",
     reason: `Untestable (no way): xterm ${version} has no OSC 666 terminal-property handler or public property readback. Read misc.c:${codes},${unknown}-${unknown + 2} in xterm-${version}.tgz (SHA256 ${sha256}); the unknown-OSC arm only traces an unnamed rejection and stores no property.`,
   })),
-  {
-    kind: "term",
-    id: "ghostty",
-    version: "1.4.0",
-    os: "linux",
-    featureId: "extensions.osc176-app-id",
-    reason:
-      "Untestable (no way): Ghostty 1.4.0 has no OSC 176 application-id handler or target-state readback. Read tag v1.4.0 src/terminal/osc.zig:889-901,926-950: the 17 state rejects the next digit; default unknown_max_bytes=0 at 496 discards it through invalid at 752 and null at 1103. The app-id is neither stored nor reported.",
-  },
-  {
-    kind: "term",
-    id: "ghostty",
-    version: "1.4.0",
-    os: "linux",
-    featureId: "extensions.osc440-audio",
-    reason:
-      "Untestable (no way): Ghostty 1.4.0 has no OSC 440 audio handler or playback readback. Read tag v1.4.0 src/terminal/osc.zig:926-950: the 4 state accepts a delimiter, not another 4; default unknown_max_bytes=0 at 496 discards it through invalid at 752 and null at 1103. No audio action or command-specific rejection is reported.",
-  },
   {
     kind: "mux",
     id: "screen",
@@ -773,27 +737,9 @@ export const declarations: readonly AppSemanticCapability[] = [
     id: "ghostty",
     version: "1.4.0",
     os: "linux",
-    featureId: "extensions.osc555-flash",
-    reason:
-      "Untestable (no way): Ghostty 1.4.0 has no OSC 555 flash command or public flash readback. In ghostty-xpli4r8n1mqrzhbgxmkj4jfbpsjsqm3m-derived-source-tar (SHA256 d692bb9b), osc.zig:965-968 and 984-987 send a third 5 to unknownOrInvalid at 748-753; unknown_max_bytes defaults to 0 at 496, so it marks the sequence invalid. end() at 1092-1103 returns no command and logs nothing. That silent parser rejection is not a command-specific refusal or flash reading.",
-  },
-  {
-    kind: "term",
-    id: "ghostty",
-    version: "1.4.0",
-    os: "linux",
     featureId: "extensions.osc3008-context",
     reason:
       "Untestable (no way): Ghostty 1.4.0 parses OSC 3008 but keeps no context state and exposes no readback. In ghostty-xpli4r8n1mqrzhbgxmkj4jfbpsjsqm3m-derived-source-tar (SHA256 d692bb9b), osc.zig:1170 sends 3008 to parsers.hierarchical_context.parse, which validates the uapi start=<id>/end=<id> form and warns at hierarchical_context.zig:274; the parsed command then reaches stream.zig:2968, which lists .hierarchical_context among unimplemented OSC callbacks and only runs log.debug at :2970 (absent from the shipped binary: strings finds 0), a level main_ghostty.zig:203-211 pins off in every non-debug build. No context stack, environment, reply or public readback exists in src. A spec-valid payload leaves no observable trace, and the parser warning a malformed payload produces is payload validation, not a command-specific refusal.",
-  },
-  {
-    kind: "term",
-    id: "ghostty",
-    version: "1.4.0",
-    os: "linux",
-    featureId: "extensions.osc710-font-normal",
-    reason:
-      "Untestable (no way): Ghostty 1.4.0 has no OSC 710 font-selection command or public font readback. In ghostty-xpli4r8n1mqrzhbgxmkj4jfbpsjsqm3m-derived-source-tar (SHA256 d692bb9b), osc.zig:989-995 sends the digit 1 after 7 to unknownOrInvalid at 748-753; unknown_max_bytes defaults to 0 at 496, so it marks the sequence invalid. end() at 1092-1103 returns no command and logs nothing. That silent parser rejection is not a command-specific refusal or font reading.",
   },
   {
     kind: "mux",
@@ -876,22 +822,8 @@ export const declarations: readonly AppSemanticCapability[] = [
       reason: `Untestable (no way): tmux ${version} has no OSC ${code} handler and drops it in the unknown-OSC default of its input parser. Read from source, not measured. Read in tmux-${version}.tar.gz (SHA256 ${sha256}): input_exit_osc at input.c:2699 dispatches only 0, 2, 4, 7, 8, 9, 10, 11, 12, 52, 104, 110, 111, 112 and 133, and every other option reaches the default at input.c:2775-2777, which only logs at debug level and returns. The file's only pass-through is DCS (input_exit_dcs, the allow-passthrough option), which does not carry OSC. A debug-only drop with no state, reply or readback is not a command-specific refusal, and the run image's tmux ${version} keeps no verbose log to read it from.`,
     })),
   ),
-  // #32947 (@cto 8ca3f1d9): remaining 19 Linux App semantic-prompt rows at their exact pinned versions.
-  ...[
-    "extensions.osc633-a",
-    "extensions.osc633-b",
-    "extensions.osc633-c",
-    "extensions.osc633-d",
-    "extensions.osc-633-vscode",
-  ].map((featureId) => ({
-    kind: "term" as const,
-    id: "ghostty",
-    version: "1.4.0",
-    os: "linux",
-    featureId,
-    reason:
-      'Untestable (no way): Ghostty 1.4.0 has no OSC 633 parser and drops the sequence silently without a target-state reading or log. In ghostty-xpli4r8n1mqrzhbgxmkj4jfbpsjsqm3m-derived-source-tar (SHA256 d692bb9b), src/terminal/osc.zig:455-505 lists 133 and no 633; state .@"6" at :972-975 sends 3 to unknownOrInvalid at :748-753 (unknown_max_bytes=0 at :496), so end() at :1092-1103 returns null and logs nothing.',
-  })),
+  // #32947 (@cto 8ca3f1d9): remaining Linux App semantic-prompt rows at their exact pinned versions.
+  // #34529 Piece 55 step 2: Ghostty 1.4.0 Linux OSC 633 A/B/C/D and osc-633-vscode now measure via Ghostty's own parser.
   ...["extensions.osc133-a", "extensions.osc133-b", "extensions.osc133-c", "extensions.osc133-p"].map((featureId) => ({
     kind: "term" as const,
     id: "ghostty",
