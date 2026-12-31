@@ -1969,4 +1969,170 @@ describe("Piece 70: cards for the five new picture tests (#34529)", () => {
       expect(r.model.steps.find((s) => s.result === "fail")?.code).toBe(expectedCode)
     }
   })
+
+  it("9. Piece 73 Commit 1: bare-card record readers (cursor.hide, silent OSCs, reflow, held scrollback, basic sync, decsace, osc112, osc22, decsclm, osc104/111)", () => {
+    const say = (fid: string, status: "supported" | "unsupported", cb: unknown) => {
+      const ev = evidenceSentences(fid, evidenceFacts(storedFor(fid, status, cb)))
+      expect(ev.join(" ")).not.toContain("Checked the screen after the test")
+      expect(ev.join(" ")).not.toMatch(forbidden)
+      return ev
+    }
+
+    // 1. cursor.hide
+    const hideEv = say("cursor.hide", "supported", {
+      rows: 24,
+      cols: 80,
+      cursor: { row: 2, col: 3 },
+      digests: [{ cells: digest("shown") }, { cells: digest("hidden") }, { cells: digest("shown") }],
+    })
+    expect(hideEv[0]).toContain("row 2, column 3")
+    expect(hideEv[1]).toContain("changed while the cursor was hidden")
+    expect(() =>
+      evidenceFacts(
+        storedFor("cursor.hide", "supported", {
+          cursor: { row: 2, col: 3 },
+          digests: [{ cells: digest("same") }, { cells: digest("same") }, { cells: digest("same") }],
+        }),
+      ),
+    ).toThrow(/cursor-hide digests/)
+
+    // 2. Silent OSCs (osc88-silent, osc7501-silent, osc7577-silent)
+    const screenEntry = JSON.stringify({
+      seed: digest("s"),
+      after: digest("s"),
+      expected: digest("s"),
+      ignored: digest("diff"),
+    })
+    for (const fid of ["extensions.osc88-silent", "extensions.osc7501-silent", "extensions.osc7577-silent"]) {
+      const ev = say(fid, "supported", {
+        control: { row: 1, col: 1 },
+        readings: [{ row: 1, col: 1 }, { row: 1, col: 1 }],
+        screen: [screenEntry, screenEntry],
+      })
+      expect(ev[0]).toBe("Sent 2 reports and checked both the cursor position and the screen cells after each one.")
+    }
+    expect(() =>
+      evidenceFacts(
+        storedFor("extensions.osc88-silent", "supported", {
+          control: { row: 1, col: 1 },
+          readings: [{ row: 1, col: 2 }],
+          screen: [screenEntry],
+        }),
+      ),
+    ).toThrow(/silent-OSC/)
+
+    // 3. extensions.reflow (supported)
+    const reflowEv = say("extensions.reflow", "supported", {
+      initial: { cols: 80 },
+      targetNarrowCols: 40,
+      mainShrink: { outcome: "reflowed-history" },
+      mainGrow: { outcome: "reflowed one row lower" },
+    })
+    expect(reflowEv[0]).toContain("from 80 to 40 columns")
+    expect(reflowEv[1]).toBe("Lines rewrapped cleanly on both shrink and grow.")
+
+    // 4. Held-viewport scrollback (non-wheel)
+    const route = "hosted alacritty Shift+Page_Up/Page_Down"
+    expect(say("scrollback.accumulate", "supported", { route, shift: 10 })[1]).toContain("10 written lines")
+    expect(say("scrollback.total-lines", "supported", { route, growth: 12 })[1]).toContain("all 12 extra lines")
+    expect(
+      say("scrollback.alt-screen", "supported", { route, shift: 6, held: digest("h"), reference: digest("h") })[1],
+    ).toContain("held only its 6 lines")
+    expect(say("erase.screen.scrollback", "supported", { route })[1]).toContain("older lines were erased")
+    expect(say("erase.screen.scrollback", "unsupported", { route, shift: 8 })[1]).toContain("8 older lines")
+    expect(say("extensions.osc720-scroll-up", "supported", { route, shift: 5 })[1]).toContain("5 lines up")
+    expect(
+      say("extensions.osc720-scroll-up", "unsupported", {
+        route,
+        bottom: digest("b"),
+        held: [digest("b"), digest("b")],
+        pageUp: digest("p"),
+      })[1],
+    ).toContain("stayed at the bottom after OSC 720")
+
+    // 5. modes.synchronized-output (basic form)
+    const located = { box: { height: 17, width: 8, x: 10, y: 10 }, pixels: 136 }
+    const basicBase = [
+      { phase: "baseline", located: null },
+      { phase: "control", located },
+      { phase: "control cleared", located: null },
+    ]
+    expect(
+      say("modes.synchronized-output", "supported", {
+        form: "basic",
+        reads: [...basicBase, { phase: "held", located: null }, { phase: "released", located }],
+      })[1],
+    ).toContain("stayed hidden while the mode was on")
+    expect(
+      say("modes.synchronized-output", "unsupported", {
+        form: "basic",
+        reads: [...basicBase, { phase: "held", located }],
+      })[1],
+    ).toContain("appeared right away while the mode was still on")
+
+    // 6. editing.decsace
+    expect(
+      say("editing.decsace", "supported", {
+        kind: "cells",
+        digests: [digest("seed"), digest("rect"), digest("span")],
+      })[0],
+    ).toContain("rectangle mode (DECSACE 2)")
+
+    // 7. extensions.osc112-reset-cursor
+    const before = digest("before")
+    const set = digest("set")
+    expect(
+      say("extensions.osc112-reset-cursor", "supported", {
+        cursor: { row: 2, col: 3 },
+        frames: [
+          { label: "extensions.osc112-reset-cursor: shown second", regionDigest: before },
+          { label: "extensions.osc112-reset-cursor: hidden", regionDigest: digest("hidden") },
+          { label: "extensions.osc112-reset-cursor: shown restored", regionDigest: before },
+          { label: "extensions.osc112-reset-cursor: made-up OSC", regionDigest: before },
+          { label: "extensions.osc112-reset-cursor: colour set", regionDigest: set },
+        ],
+        reset: { digest: before },
+      })[1],
+    ).toContain("OSC 112 restored the original picture")
+
+    // 8. extensions.osc22-pointer (Linux Xvfb pixels)
+    const pBase = digest("pb")
+    const pCross = digest("pc")
+    expect(
+      say("extensions.osc22-pointer", "supported", {
+        frames: [
+          { label: "extensions.osc22-pointer: baseline second", pixelsDigest: pBase },
+          { label: "extensions.osc22-pointer: pointer outside the owned window", pixelsDigest: digest("away") },
+          { label: "extensions.osc22-pointer: motion restores pointer", pixelsDigest: pBase },
+          { label: "extensions.osc22-pointer: made-up name at baseline", pixelsDigest: pBase },
+          { label: "extensions.osc22-pointer: crosshair first", pixelsDigest: pCross },
+          { label: "extensions.osc22-pointer: crosshair second", pixelsDigest: pCross },
+        ],
+      })[1],
+    ).toContain("changed the pointer image")
+
+    // 9. modes.decsclm (samples form)
+    expect(
+      say("modes.decsclm", "unsupported", {
+        samples: [
+          { label: "marker at bottom", y: 464 },
+          { label: "paced control at 3 lines", y: 416 },
+          { label: "paced control at 9 lines", y: 320 },
+          { label: "trial 1, mode off: scroll", y: 320 },
+          { label: "trial 1, mode on: scroll", y: 320 },
+        ],
+      })[1],
+    ).toContain("jumped straight to the end")
+
+    // 10. osc104/osc111 wrapped again.response
+    const resetTriple = JSON.stringify({
+      region: { top: 3, left: 2, bottom: 3, right: 3 },
+      seed: digest("s"),
+      after: digest("e"),
+      expected: digest("e"),
+    })
+    expect(
+      say("extensions.osc104-reset-palette", "supported", { again: { pass: true, response: resetTriple } })[0],
+    ).toContain("row 3, columns 2–3")
+  })
 })

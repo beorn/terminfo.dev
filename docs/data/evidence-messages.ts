@@ -188,6 +188,28 @@ export type EvidenceFacts =
   | { kind: "app-state"; read: "osc9-progress-window" }
   /** XTGETXRES where every asked setting and a made-up control name answered "not set" (#34529). */
   | { kind: "app-state"; read: "xtgetxres-not-set"; names: readonly string[]; madeUp?: string }
+  /** Cursor cell compared shown, hidden with DECTCEM, and restored (#34529). */
+  | { kind: "app-state"; read: "cursor-hide"; row: number; col: number }
+  /** Silent OSC reports checked against both cursor position and screen cells (#34529). */
+  | { kind: "app-state"; read: "silent-osc-screen"; reports: number }
+  /** Main-screen reflow across verified window shrink and grow (#34529). */
+  | { kind: "app-state"; read: "reflow-ok"; fromCols: number; toCols: number }
+  /** Held-viewport scrollback readings (non-wheel routes: accumulate, total-lines, alt-screen, erase, osc720) (#34529). */
+  | { kind: "app-state"; read: "held-accumulate"; lines: number }
+  | { kind: "app-state"; read: "held-total-lines"; growth: number }
+  | { kind: "app-state"; read: "held-alt-screen"; lines: number; keptSeparate: boolean }
+  | { kind: "app-state"; read: "held-erase"; erased: boolean; lines?: number }
+  | { kind: "app-state"; read: "held-osc720"; scrolled: boolean; lines?: number }
+  /** Synchronized output basic cell-paint probe (with and without mode 2026) (#34529). */
+  | { kind: "app-state"; read: "basic-sync-output"; held: boolean }
+  /** DECSACE rectangle (2) vs normal (0) extent comparison on two rows (#34529). */
+  | { kind: "app-state"; read: "decsace-extents" }
+  /** OSC 112 cursor color reset compared against pre-color, made-up, and OSC 12 cells (#34529). */
+  | { kind: "app-state"; read: "osc112-cursor-reset"; restored: boolean }
+  /** OSC 22 pointer pixel capture with off-window move, made-up name, and crosshair (#34529). */
+  | { kind: "app-state"; read: "osc22-pointer-pixels" }
+  /** DECSCLM marker-position samples against a paced scroll (#34529). */
+  | { kind: "app-state"; read: "decsclm-samples" }
   /** macOS: what the Mac's own sound output did after the app's bell and after the command (#34529). */
   | { kind: "app-state"; read: "mac-sound"; played: boolean }
   /** macOS: the shape of the mouse pointer over our window, asked from the system (#34529). */
@@ -1222,7 +1244,15 @@ function regionOf(stored: StoredEvidence): Region | undefined {
 
 const isDigest = (value: unknown): value is string => typeof value === "string" && /^sha256:[0-9a-f]{64}$/.test(value)
 
-const REFLOW_OUTCOMES = new Set(["clipped", "preserved", "reflowed", "truncated", "wrapped"])
+const REFLOW_OUTCOMES = new Set([
+  "clipped",
+  "preserved",
+  "reflowed",
+  "reflowed-history",
+  "reflowed one row lower",
+  "truncated",
+  "wrapped",
+])
 
 type ScreenResult = { region?: Region; outcome: ScreenOutcome; detail?: ScreenDetail }
 
@@ -1347,9 +1377,16 @@ function screenSpecializedDetail(
   // F17 (@cpo/term, repairs-1225-3): OSC 104 and OSC 110 on a live terminal compare the picture after the reset with
   // the one taken with the colour set. The comparison is the assertion's own saved control record: `after` equals
   // `seed` when the reset left the colour in place. Word it as that outcome rather than "cell contents not recorded".
-  if (stored.featureId === "extensions.osc104-reset-palette" || stored.featureId === "extensions.osc110-reset-fg") {
+  if (
+    stored.featureId === "extensions.osc104-reset-palette" ||
+    stored.featureId === "extensions.osc110-reset-fg" ||
+    stored.featureId === "extensions.osc111-reset-bg"
+  ) {
+    const again = isRecord(stored.callback) ? stored.callback.again : undefined
     const control = isRecord(stored.callback) ? stored.callback.control : undefined
-    const read = isRecord(control) ? parseEmbeddedJson(control.response) : undefined
+    const read =
+      (isRecord(again) ? parseEmbeddedJson(again.response) : undefined) ??
+      (isRecord(control) ? parseEmbeddedJson(control.response) : undefined)
     if (isRecord(read) && isDigest(read.seed) && isDigest(read.after) && isDigest(read.expected)) {
       const region = readRegion(read.region) ?? regionOf(stored)
       const outcome: ScreenOutcome =
@@ -2213,6 +2250,249 @@ function xtgetxresAllNotSetReading(stored: StoredEvidence): EvidenceFacts | unde
   return { kind: "app-state", read: "xtgetxres-not-set", names, ...(madeUp ? { madeUp } : {}) }
 }
 
+/** Record payload from callback or the assertion's observed JSON when a probe stores its record there. */
+function storedPayload(stored: StoredEvidence): Record<string, unknown> | undefined {
+  if (isRecord(stored.callback)) return stored.callback
+  const parsed = parseEmbeddedJson(stored.assertions[0]?.observed)
+  return isRecord(parsed) ? parsed : undefined
+}
+
+/** Bare-card readers driven strictly by each probe's own stored record (#34529 Piece 73). */
+function bareRecordReading(stored: StoredEvidence): EvidenceFacts | undefined {
+  const cb = storedPayload(stored)
+  if (!cb) return undefined
+  const refuse = (what: string) => fail(stored, "app-state", what)
+
+  // 1. cursor.hide: 3 digests of the cursor cell (shown, hidden, restored).
+  if (stored.featureId === "cursor.hide" && stored.status === "supported") {
+    const row = at(cb, "cursor.row")
+    const col = at(cb, "cursor.col")
+    const digests = at(cb, "digests")
+    if (Number.isSafeInteger(row) && Number.isSafeInteger(col) && Array.isArray(digests) && digests.length === 3) {
+      const [shown, hidden, restored] = digests.map((d) => at(d, "cells"))
+      if (!isDigest(shown) || !isDigest(hidden) || !isDigest(restored) || shown === hidden || shown !== restored) {
+        refuse("cursor-hide digests that don't show a hide and restore")
+      }
+      return { kind: "app-state", read: "cursor-hide", row: row as number, col: col as number }
+    }
+  }
+
+  // 2. Silent OSC reports (osc88-silent, osc7501-silent, osc7577-silent): cursor readings + screen checks.
+  if (
+    stored.status === "supported" &&
+    /^extensions\.osc(?:88|7501|7577)-silent$/.test(stored.featureId) &&
+    Array.isArray(cb.screen) &&
+    Array.isArray(cb.readings) &&
+    isRecord(cb.control)
+  ) {
+    const cRow = at(cb.control, "row")
+    const cCol = at(cb.control, "col")
+    const cursorOk =
+      Number.isSafeInteger(cRow) &&
+      Number.isSafeInteger(cCol) &&
+      cb.readings.length > 0 &&
+      cb.readings.every((r) => at(r, "row") === cRow && at(r, "col") === cCol)
+    const screenOk =
+      cb.screen.length > 0 &&
+      cb.screen.every((entry) => {
+        const obj = typeof entry === "string" ? parseEmbeddedJson(entry) : entry
+        if (!isRecord(obj)) return false
+        const { seed, after, expected, ignored } = obj
+        return isDigest(seed) && isDigest(after) && isDigest(expected) && isDigest(ignored) && after === seed && expected === seed && ignored !== seed
+      })
+    if (!cursorOk || !screenOk) refuse("silent-OSC checks whose cursor or screen digests don't match")
+    return { kind: "app-state", read: "silent-osc-screen", reports: cb.screen.length }
+  }
+
+  // 3. extensions.reflow (supported): verified shrink & grow outcomes.
+  if (stored.featureId === "extensions.reflow" && stored.status === "supported") {
+    const fromCols = at(cb, "initial.cols")
+    const toCols = cb.targetNarrowCols
+    const shrink = at(cb, "mainShrink.outcome")
+    const grow = at(cb, "mainGrow.outcome")
+    if (Number.isSafeInteger(fromCols) && Number.isSafeInteger(toCols) && typeof shrink === "string" && typeof grow === "string") {
+      const shrinkOk = shrink === "reflowed" || shrink === "reflowed-history"
+      const growOk = grow === "reflowed" || grow === "reflowed one row lower"
+      if (!shrinkOk || !growOk) refuse("reflow outcomes that don't show rewrapping on both shrink and grow")
+      return { kind: "app-state", read: "reflow-ok", fromCols: fromCols as number, toCols: toCols as number }
+    }
+  }
+
+  // 4. Held-viewport scrollback rows (non-Warp-wheel routes).
+  if (typeof cb.route === "string" && cb.route.trim().length > 0 && !isWarpWheelRoute(cb.route)) {
+    const passed = stored.status === "supported"
+    if (stored.featureId === "scrollback.accumulate" && passed && Number.isSafeInteger(cb.shift)) {
+      if ((cb.shift as number) < 2) refuse("held accumulate shift below 2 lines")
+      return { kind: "app-state", read: "held-accumulate", lines: cb.shift as number }
+    }
+    if (stored.featureId === "scrollback.total-lines" && passed && Number.isSafeInteger(cb.growth)) {
+      if ((cb.growth as number) < 1) refuse("held total-lines growth below 1 line")
+      return { kind: "app-state", read: "held-total-lines", growth: cb.growth as number }
+    }
+    if (stored.featureId === "scrollback.alt-screen" && Number.isSafeInteger(cb.shift) && isDigest(cb.held) && isDigest(cb.reference)) {
+      if ((cb.shift as number) < 1) refuse("held alt-screen shift below 1 line")
+      return { kind: "app-state", read: "held-alt-screen", lines: cb.shift as number, keptSeparate: passed }
+    }
+    if (stored.featureId === "erase.screen.scrollback") {
+      if (passed && cb.shift === undefined) return { kind: "app-state", read: "held-erase", erased: true }
+      if (!passed && Number.isSafeInteger(cb.shift) && (cb.shift as number) > 1) {
+        return { kind: "app-state", read: "held-erase", erased: false, lines: cb.shift as number }
+      }
+    }
+    if (stored.featureId === "extensions.osc720-scroll-up") {
+      if (passed && Number.isSafeInteger(cb.shift)) {
+        if ((cb.shift as number) < 1) refuse("held OSC 720 shift below 1 line")
+        return { kind: "app-state", read: "held-osc720", scrolled: true, lines: cb.shift as number }
+      }
+      const bottom = cb.bottom
+      const held = cb.held
+      const pageUp = cb.pageUp
+      if (
+        !passed &&
+        isDigest(bottom) &&
+        Array.isArray(held) &&
+        held.length >= 2 &&
+        held.every((d) => d === bottom) &&
+        isDigest(pageUp) &&
+        pageUp !== bottom
+      ) {
+        return { kind: "app-state", read: "held-osc720", scrolled: false }
+      }
+    }
+  }
+
+  // 5. modes.synchronized-output basic cell-paint probe (reads array).
+  if (stored.featureId === "modes.synchronized-output" && cb.form === "basic" && Array.isArray(cb.reads)) {
+    const reads = cb.reads as unknown[]
+    const ofPhase = (phase: string) => reads.filter((r) => at(r, "phase") === phase)
+    const baselines = ofPhase("baseline")
+    const controls = ofPhase("control")
+    const cleared = ofPhase("control cleared")
+    const heldReads = ofPhase("held")
+    const released = ofPhase("released")
+    const passed = stored.status === "supported"
+    const setupOk =
+      baselines.length > 0 &&
+      baselines.every((r) => at(r, "located") === null) &&
+      controls.length > 0 &&
+      controls.every((r) => isRecord(at(r, "located"))) &&
+      cleared.length > 0 &&
+      cleared.every((r) => at(r, "located") === null) &&
+      heldReads.length > 0
+    const verdictOk = passed
+      ? heldReads.some((r) => at(r, "located") === null) && released.length > 0 && released.every((r) => isRecord(at(r, "located")))
+      : heldReads.every((r) => isRecord(at(r, "located")))
+    if (!setupOk || !verdictOk) refuse("basic synchronized-output reads that don't match the verdict")
+    return { kind: "app-state", read: "basic-sync-output", held: passed }
+  }
+
+  // 6. editing.decsace: 3 cell digests (seed, rectangle extent 2, normal extent 0).
+  if (stored.featureId === "editing.decsace" && stored.status === "supported" && cb.kind === "cells" && Array.isArray(cb.digests)) {
+    const [seed, rect, span] = cb.digests
+    if (cb.digests.length !== 3 || !isDigest(seed) || !isDigest(rect) || !isDigest(span) || seed === rect || seed === span || rect === span) {
+      refuse("DECSACE digests that don't distinguish rectangle and normal modes")
+    }
+    return { kind: "app-state", read: "decsace-extents" }
+  }
+
+  // 7. extensions.osc112-reset-cursor: shown, hidden, restored, made-up, set, and reset digest.
+  if (stored.featureId === "extensions.osc112-reset-cursor" && Array.isArray(cb.frames) && isRecord(cb.reset)) {
+    const findRegion = (suffix: string) =>
+      at(
+        (cb.frames as unknown[]).find((f) => typeof at(f, "label") === "string" && (at(f, "label") as string).endsWith(suffix)),
+        "regionDigest",
+      )
+    const before = findRegion("shown second")
+    const hidden = findRegion("hidden")
+    const restored = findRegion("shown restored")
+    const madeUp = findRegion("made-up OSC")
+    const set = findRegion("colour set")
+    const resetDigest = at(cb.reset, "digest")
+    const passed = stored.status === "supported"
+    const ok =
+      isDigest(before) &&
+      isDigest(hidden) &&
+      isDigest(restored) &&
+      isDigest(madeUp) &&
+      isDigest(set) &&
+      isDigest(resetDigest) &&
+      hidden !== before &&
+      restored === before &&
+      madeUp === before &&
+      set !== before &&
+      (passed ? resetDigest === before : resetDigest === set)
+    if (!ok) refuse("OSC 112 cursor-reset digests that don't match the verdict")
+    return { kind: "app-state", read: "osc112-cursor-reset", restored: passed }
+  }
+
+  // 8. extensions.osc22-pointer (supported): Linux Xvfb pointer pixel captures.
+  if (stored.featureId === "extensions.osc22-pointer" && stored.status === "supported" && Array.isArray(cb.frames)) {
+    const findWhole = (suffix: string) =>
+      at(
+        (cb.frames as unknown[]).find((f) => typeof at(f, "label") === "string" && (at(f, "label") as string).endsWith(suffix)),
+        "pixelsDigest",
+      )
+    const baseline = findWhole("baseline second")
+    const away = findWhole("pointer outside the owned window")
+    const shown = findWhole("motion restores pointer")
+    const madeUp = findWhole("made-up name at baseline")
+    const cross1 = findWhole("crosshair first")
+    const cross2 = findWhole("crosshair second")
+    if (baseline !== undefined && cross1 !== undefined) {
+      const ok =
+        isDigest(baseline) &&
+        isDigest(away) &&
+        isDigest(shown) &&
+        isDigest(madeUp) &&
+        isDigest(cross1) &&
+        isDigest(cross2) &&
+        away !== baseline &&
+        shown === baseline &&
+        madeUp === baseline &&
+        cross1 === cross2 &&
+        cross1 !== baseline
+      if (!ok) refuse("OSC 22 pointer pixel captures that don't show a crosshair change")
+      return { kind: "app-state", read: "osc22-pointer-pixels" }
+    }
+  }
+
+  // 9. modes.decsclm: marker-position samples against a paced scroll (win-decsclm shape).
+  if (stored.featureId === "modes.decsclm" && stored.status === "unsupported" && Array.isArray(cb.samples)) {
+    const samples = cb.samples as unknown[]
+    const yOf = (label: string) => at(samples.find((s) => at(s, "label") === label), "y")
+    const bottomY = yOf("marker at bottom")
+    const paced3Y = yOf("paced control at 3 lines")
+    const paced9Y = yOf("paced control at 9 lines")
+    const offScrolls = samples.filter((s) => typeof at(s, "label") === "string" && /mode off: scroll$/.test(at(s, "label") as string))
+    const onScrolls = samples.filter((s) => typeof at(s, "label") === "string" && /mode on: scroll$/.test(at(s, "label") as string))
+    if (typeof bottomY === "number" && typeof paced3Y === "number" && typeof paced9Y === "number" && offScrolls.length > 0 && onScrolls.length > 0) {
+      const pacedMid = (paced3Y > Math.min(bottomY, paced9Y)) && (paced3Y < Math.max(bottomY, paced9Y))
+      const allJumped = offScrolls.every((s) => at(s, "y") === paced9Y) && onScrolls.every((s) => at(s, "y") === paced9Y)
+      if (!pacedMid || !allJumped) refuse("DECSCLM marker-position samples that don't show an immediate jump")
+      return { kind: "app-state", read: "decsclm-samples" }
+    }
+  }
+
+  // 10. Color reset triple wrapped under callback.again.response / callback.control.response (osc104/110/111 supported).
+  if (
+    stored.status === "supported" &&
+    (stored.featureId === "extensions.osc104-reset-palette" ||
+      stored.featureId === "extensions.osc110-reset-fg" ||
+      stored.featureId === "extensions.osc111-reset-bg")
+  ) {
+    const again = isRecord(cb.again) ? parseEmbeddedJson(cb.again.response) : undefined
+    const control = isRecord(cb.control) ? parseEmbeddedJson(cb.control.response) : undefined
+    const read = isRecord(again) ? again : isRecord(control) ? control : undefined
+    if (isRecord(read) && isDigest(read.seed) && isDigest(read.after) && isDigest(read.expected)) {
+      const region = readRegion(read.region) ?? regionOf(stored)
+      if (read.after !== read.expected) refuse("color-reset supported picture that did not match expected")
+      return { kind: "screen", region, outcome: "expected" }
+    }
+  }
+
+  return undefined
+}
+
 /** The Mac's own readers for titles, links and folders. Each says only what its controls in the same run allow (#34529). */
 function macReading(stored: StoredEvidence): EvidenceFacts | undefined {
   const read = (path: string) => at(stored.callback, path)
@@ -2768,6 +3048,8 @@ export function evidenceFacts(stored: StoredEvidence): EvidenceFacts {
   if (progressWindow) return progressWindow
   const xresNotSet = xtgetxresAllNotSetReading(stored)
   if (xresNotSet) return xresNotSet
+  const bareRead = bareRecordReading(stored)
+  if (bareRead) return bareRead
   if (heldView(stored)) return { kind: "app-state", read: "held-view" }
   // A No from the app's own command log, also when the test had taken pictures before it asked the log.
   const log = stored.status === "unsupported" ? (consoleTrace(stored) ?? ownTrace(stored)) : undefined
@@ -3304,6 +3586,104 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
         ? `Asked for ${countWord} xterm settings (${list}) and one made-up name (${facts.madeUp}).`
         : `Asked for ${countWord} xterm settings (${list}).`
       return [asked, "The terminal answered “not set” to every one."]
+    }
+    if (facts.read === "cursor-hide") {
+      return [
+        `Compared the cell under the cursor (row ${facts.row}, column ${facts.col}) with the cursor shown, hidden with ESC [ ? 25 l, and shown again.`,
+        "The cell changed while the cursor was hidden and matched the shown picture again once restored.",
+      ]
+    }
+    if (facts.read === "silent-osc-screen") {
+      const unit = facts.reports === 1 ? "report" : "reports"
+      return [
+        `Sent ${facts.reports} ${unit} and checked both the cursor position and the screen cells after each one.`,
+        "Every report left the screen and cursor unchanged, while a plain character drawn to compare did change the screen.",
+      ]
+    }
+    if (facts.read === "reflow-ok") {
+      return [
+        `Resized the window from ${facts.fromCols} to ${facts.toCols} columns and back, comparing the screen with the expected wrapped and rewrapped layouts.`,
+        "Lines rewrapped cleanly on both shrink and grow.",
+      ]
+    }
+    if (facts.read === "held-accumulate") {
+      return [
+        "Wrote lines past the bottom of the screen and scrolled up, matching the picture against the same lines drawn fresh.",
+        `Scrolling up showed ${facts.lines} written lines above the bottom.`,
+      ]
+    }
+    if (facts.read === "held-total-lines") {
+      const unit = facts.growth === 1 ? "line" : "lines"
+      return [
+        `Cleared the history, wrote ${facts.growth} ${unit} past the bottom of the screen, and scrolled to the top.`,
+        `Scrolling to the top showed all ${facts.growth} extra ${unit} retained in the history.`,
+      ]
+    }
+    if (facts.read === "held-alt-screen") {
+      const unit = facts.lines === 1 ? "line" : "lines"
+      return [
+        "Wrote lines into the first screen's history, switched to the alternate screen and filled it past one screen, then switched back and scrolled up.",
+        facts.keptSeparate
+          ? `The first screen came back unchanged and the history held only its ${facts.lines} ${unit}, with none from the alternate screen.`
+          : `Scrolling up showed ${facts.lines} ${unit} including lines written on the alternate screen, so it wasn't kept separate.`,
+      ]
+    }
+    if (facts.read === "held-erase") {
+      return [
+        facts.erased
+          ? "Scrolled up to read history before ESC [ 3 J, sent ESC [ 3 J, wrote one more line, and checked the top of the history again."
+          : "Scrolled up to read history before ESC [ 3 J, sent ESC [ 3 J, and scrolled up again.",
+        facts.erased
+          ? "Only the single line written after ESC [ 3 J was in the history, so the older lines were erased."
+          : `Scrolling up still showed ${facts.lines} older lines from before ESC [ 3 J, so the history wasn't erased.`,
+      ]
+    }
+    if (facts.read === "held-osc720") {
+      if (!facts.scrolled) {
+        return [
+          "Wrote lines past the bottom of the screen, sent OSC 720, and compared the view with scrolling up using the app's own scroll key.",
+          "The view stayed at the bottom after OSC 720, while scrolling up with the key did show older lines.",
+        ]
+      }
+      const unit = facts.lines === 1 ? "line" : "lines"
+      return [
+        "Wrote lines past the bottom of the screen, sent OSC 720, and matched the screen against the same lines drawn fresh.",
+        `OSC 720 scrolled the view ${facts.lines} ${unit} up into the history.`,
+      ]
+    }
+    if (facts.read === "basic-sync-output") {
+      return [
+        "Drew a colored cell without synchronized output and again with synchronized output turned on.",
+        facts.held
+          ? "The cell stayed hidden while the mode was on and appeared once it was turned off."
+          : "The cell appeared right away while the mode was still on, just as without it.",
+      ]
+    }
+    if (facts.read === "decsace-extents") {
+      return [
+        "Applied the same color change twice to two rows of text, once in rectangle mode (DECSACE 2) and once in normal mode (DECSACE 0).",
+        "The two modes produced different pictures, and both changed the text from the plain starting screen.",
+      ]
+    }
+    if (facts.read === "osc112-cursor-reset") {
+      return [
+        "Compared the cursor cell before changing its color, after a made-up command, after setting it with OSC 12, and after resetting it with OSC 112.",
+        facts.restored
+          ? "OSC 12 changed the cursor cell, OSC 112 restored the original picture, and the made-up command changed nothing."
+          : "OSC 12 changed the cursor cell, but OSC 112 left the new color in place.",
+      ]
+    }
+    if (facts.read === "osc22-pointer-pixels") {
+      return [
+        "Captured the mouse pointer over the window before OSC 22, after moving it off the window and back, after a made-up shape name, and after setting “crosshair”.",
+        "Setting “crosshair” changed the pointer image, moving off the window proved the pointer was visible, and the made-up name changed nothing.",
+      ]
+    }
+    if (facts.read === "decsclm-samples") {
+      return [
+        "Scrolled nine lines with mode 4 off and with mode 4 on, comparing where the marker landed against a paced scroll.",
+        "With mode 4 on, the marker jumped straight to the end just as with it off.",
+      ]
     }
     if (facts.read === "mac-progress") {
       return [
