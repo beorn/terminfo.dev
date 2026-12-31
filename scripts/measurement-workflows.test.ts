@@ -2782,6 +2782,11 @@ test("the direct-binary arms launch under the TERM_FEATURES marker helper, which
     readonly runId?: string
     readonly alreadyRunning?: boolean
     readonly openFails?: boolean
+    readonly afterOpen?: ReadonlyArray<{
+      readonly status: number | null
+      readonly signal?: string
+      readonly error?: Error
+    }>
   }) => {
     const calls: Array<{ file: string; args: string[] }> = []
     let censusCalled = false
@@ -2812,8 +2817,9 @@ test("the direct-binary arms launch under the TERM_FEATURES marker helper, which
               calls.push({ file, args })
               if (file === "/usr/bin/pgrep") {
                 pgrepCount++
-                if (pgrepCount === 1) return { status: opts.alreadyRunning ? 0 : 1, stdout: "", stderr: "", signal: null }
-                return { status: 0, stdout: "4242\n", stderr: "", signal: null }
+                if (pgrepCount === 1)
+                  return { status: opts.alreadyRunning ? 0 : 1, stdout: "", stderr: "", signal: null }
+                return { stdout: "", stderr: "", signal: null, ...(opts.afterOpen?.[pgrepCount - 2] ?? { status: 0 }) }
               }
               if (file === "/usr/bin/open") {
                 return opts.openFails
@@ -2861,6 +2867,16 @@ test("the direct-binary arms launch under the TERM_FEATURES marker helper, which
   expect(() => runHostedTerm({ hosted: true, alreadyRunning: true })).toThrow(/already running/u)
   expect(() => runHostedTerm({ hosted: true, openFails: true })).toThrow(/open --env failed.*no plain-open fallback/u)
   expect(() => runHostedTerm({ hosted: true, runId: "" })).toThrow(/no receipt run id/u)
+  // A failing pgrep after open is named, although the next one would succeed; only "not there yet" is asked again.
+  for (const [bad, words] of [
+    [{ status: 2 }, /pgrep after open failed \(2\)/u],
+    [{ status: null, signal: "SIGTERM" }, /pgrep after open failed \(SIGTERM\)/u],
+    [{ status: null, error: new Error("ETIMEDOUT") }, /pgrep after open failed \(ETIMEDOUT\)/u],
+  ] as const)
+    expect(() => runHostedTerm({ hosted: true, afterOpen: [bad] })).toThrow(words)
+  const later = runHostedTerm({ hosted: true, afterOpen: [{ status: 1 }, { status: 1 }] })
+  expect(later.censusCalled).toBe(true)
+  expect(later.calls.filter(({ file }) => file === "/usr/bin/pgrep")).toHaveLength(4)
   const keptMac = runHostedTerm({ hosted: false, runId: "" })
   expect(keptMac.censusCalled).toBe(true)
   expect(keptMac.calls).toEqual([])

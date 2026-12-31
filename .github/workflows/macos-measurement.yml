@@ -690,6 +690,10 @@ jobs:
                 started = true;
                 break;
               }
+              // Only "no such process" (1) means not started yet; any other end is pgrep's own fault.
+              if (probe.error || probe.signal || probe.status !== 1) {
+                throw new Error(`Terminal.app pgrep after open failed (${probe.error?.message || probe.signal || probe.status})`);
+              }
               Bun.sleepSync(250);
             }
             if (!started) throw new Error("Terminal.app did not appear after open --env within 15000 ms; launch refused");
