@@ -5400,7 +5400,9 @@ function buildCardModelInner(input: BuildCardInput, partWords: ReturnType<typeof
   })
 
   // Collapse calibration/control/negative/restore writes on window-title/icon/cwd probes (Rule 6)
-  if (isTitleOrCwdCalibrationProbe && activeSteps.length > 1) {
+  // The folder test on macOS sends the made-up command first; what comes after it is the test itself (#34529).
+  const madeUpComesFirst = /^\x1b\]7654;file:/.test(activeSteps[0]?.sequence ?? "")
+  if (isTitleOrCwdCalibrationProbe && activeSteps.length > 1 && !madeUpComesFirst) {
     const negIdx = activeSteps.findIndex((s) => /\x1b\]7654;/.test(s.sequence))
     const preNeg = negIdx >= 0 ? activeSteps.slice(0, negIdx) : activeSteps
     const targetWrites = preNeg.filter(

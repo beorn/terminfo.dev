@@ -17,7 +17,7 @@ import {
 import { evidenceFacts, evidenceSentences, type StoredEvidence } from "../docs/data/evidence-messages.ts"
 import { proveRedCard } from "../docs/.vitepress/theme/card-proof.ts"
 import { appSuppliesNote } from "../docs/data/app-supplies.ts"
-import { currentTrace } from "../docs/data/run-trace.ts"
+import { currentTrace, macFolderCommands } from "../docs/data/run-trace.ts"
 import { runTraceFacts } from "@terminfo/run-parser"
 
 interface Stored {
@@ -741,6 +741,28 @@ describe("titles, links and folders read on macOS (#34529)", () => {
     expect(() => say("osc7-cwd", no, folder("/", "/", false))).toThrow(/folder reading/)
     expect(() => say("osc7-cwd", ok, folder("/a", "/a"))).toThrow(/folder reading/)
     expect(say("osc7-cwd", ok, folder("/a", "/b")).join(" ")).not.toMatch(/\/a|\/b/)
+  })
+
+  // Terminal.app 2.15, run 52934852917: the mark stood on the first window title, sent only to find the window.
+  it("marks the folder command, taken from the reading that leaves out the machine's name", () => {
+    const sent = ["OSC 7654;", "OSC 7;", "OSC 7;"].map((code, index) => `${code}file://<host>/run-owned/osc7-${index}`)
+    const reading = (list: readonly string[]) => ({
+      reader: "mac-osc7",
+      detail: { phases: [{}, ...list.map((command) => ({ sent: command }))] },
+    })
+    const writes = macFolderCommands(reading(sent))
+    expect(writes).toEqual(sent.map((command) => `\x1b]${command.slice(4)}\x07`))
+    expect(macFolderCommands(reading(["OSC 7;file://my-mac/Users/me"]))).toEqual([])
+    expect(macFolderCommands({ reader: "mac-osc1" })).toBeUndefined()
+    const { steps } = buildCardModel({
+      ...{ status: ok, featureId: "extensions.osc7-cwd", featureName: "OSC 7", shortSubjectName: "Terminal" },
+      ...{ subjectKind: "term", assertionType: "buffer_state", exchange: { writes, assertions: [] } },
+      declaredSequence: "ESC ] 7 ; file://host/path ST",
+    } as never)
+    const marked = steps.filter((step) => step.result)
+    expect(marked.map((step) => [step.fullCode ?? step.code, step.result])).toEqual([
+      [expect.stringContaining("ESC ]7;file://<host>/run-owned/osc7-"), "pass"],
+    ])
   })
 })
 

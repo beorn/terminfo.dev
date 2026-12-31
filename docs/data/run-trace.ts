@@ -1177,6 +1177,7 @@ function traceRecord(
   const untestableCause =
     result.status === "untestable" ? classifyUntestableCause(featureId, version.subject.kind, result.reason) : undefined
   const callback = storedRecord(raw.rawReplies, `${featureId}.callbackResponse`, where)
+  const folderCommands = macFolderCommands(callback)
   const reportValue =
     callback !== null && typeof callback === "object" && "report" in callback
       ? (callback as { report?: unknown }).report
@@ -1206,6 +1207,7 @@ function traceRecord(
       })()),
     ...(parserState !== undefined && { parserState }),
     ...(fedWrites !== undefined && fedWrites.length > 0 && { writes: fedWrites }),
+    ...(folderCommands !== undefined && folderCommands.length > 0 && { writes: folderCommands, events: undefined }),
     ...(logLine !== undefined && { logLine }),
     ...(clipboardRead !== undefined && { clipboardRead }),
     ...(untestableCause !== undefined && { untestableCause }),
@@ -1214,6 +1216,20 @@ function traceRecord(
     ...(withheldReply !== undefined && { withheldReply }),
     assertions: traced,
   }
+}
+
+/**
+ * The folder test on macOS keeps its commands out of the recorded writes, because each names the machine (#34529). Its
+ * reading holds them with "<host>" in that place, so the card shows those, not the titles that only find the window.
+ */
+export function macFolderCommands(callback: unknown): string[] | undefined {
+  const { reader, detail } = (callback ?? {}) as { reader?: unknown; detail?: { phases?: { sent?: unknown }[] } }
+  if (reader !== "mac-osc7") return undefined
+  return detail?.phases?.flatMap(({ sent }) => {
+    const command =
+      typeof sent === "string" ? /^OSC (\d+;file:\/\/<host>\/run-owned\/[\w-]+)$/.exec(sent)?.[1] : undefined
+    return command === undefined ? [] : [`\x1b]${command}\x07`]
+  })
 }
 
 type TraceVersion = Pick<SelectedVersion, "runId" | "sha256" | "measuredAt" | "identity"> & {
