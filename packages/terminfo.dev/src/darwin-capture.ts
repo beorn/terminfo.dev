@@ -730,7 +730,11 @@ export async function createDarwinCapture(
    * returns a shorter series.
    */
   const captureSeries = async (
-    requests: readonly { offsetMs: number; checkpoint: Parameters<ProbeCapture>[0] }[],
+    requests: readonly {
+      offsetMs: number
+      checkpoint: Parameters<ProbeCapture>[0]
+      beforeShot?: () => void
+    }[],
     origin: NamedTextOrigin,
     verifyEndOrigin?: () => Promise<void>,
   ) => {
@@ -752,9 +756,10 @@ export async function createDarwinCapture(
       captureCommand: string[]
     }> = []
     const seriesStart = performance.now()
-    for (const { offsetMs, checkpoint } of requests) {
+    for (const { offsetMs, checkpoint, beforeShot } of requests) {
       const waitMs = Math.round(seriesStart + offsetMs - performance.now())
       if (waitMs > 0) await Bun.sleep(waitMs)
+      beforeShot?.()
       const captureStartedAt = Date.now()
       const imageStart = performance.now()
       const producing = await runWindowCapture(windowArgs)
@@ -782,6 +787,9 @@ export async function createDarwinCapture(
     // screencapture -l reads our own window's picture, so a window that flashes up in between can't change it.
     const restoreStart = performance.now()
     const postCapture = await assertOwned("restore confirmation", window.id, { checkFront: true })
+    if (JSON.stringify(postCapture.window) !== JSON.stringify(preCapture.window)) {
+      throw new Error(`Darwin owned window ${window.id} changed between start and end of series`)
+    }
     const restoreMs = Math.round(performance.now() - restoreStart)
     if (verifyEndOrigin) await verifyEndOrigin()
     const results: Awaited<ReturnType<ProbeCapture>>[] = []

@@ -206,7 +206,11 @@ export interface ProbeBatch {
 }
 
 export type ProbeCaptureSeries = (
-  requests: readonly { offsetMs: number; checkpoint: Parameters<ProbeCapture>[0] }[],
+  requests: readonly {
+    offsetMs: number
+    checkpoint: Parameters<ProbeCapture>[0]
+    beforeShot?: () => void
+  }[],
 ) => Promise<Awaited<ReturnType<ProbeCapture>>[]>
 
 export type ProbeCapture = (checkpoint: {
@@ -783,7 +787,7 @@ async function runProbeBatchInRun(
   options: {
     ids?: string[]
     capture?: ProbeCapture
-    /** Timed series capture on the same window (used ONLY by `sgr.blink` on macOS, #34529). */
+    /** Timed series capture on the same window (used ONLY by `sgr.blink` and `modes.synchronized-output` on macOS, #34529). */
     captureSeries?: ProbeCaptureSeries
     /** The pixel adapter's fixed wait before it reads the screen, when it declares one (#33032). */
     captureSettleMs?: number
@@ -2128,7 +2132,7 @@ async function runProbeBatchInRun(
         probeSource.cells = servedCapture
       } else {
         probeSource.capture = servedCapture
-        if (options.captureSeries && probe.id === "sgr.blink") {
+        if (options.captureSeries && (probe.id === "sgr.blink" || probe.id === "modes.synchronized-output")) {
           const series = options.captureSeries
           probeSource.captureSeries = async (requests) => {
             captureAttempted = true
@@ -2136,9 +2140,10 @@ async function runProbeBatchInRun(
             const results = await withTTYOperation(
               () =>
                 series(
-                  requests.map(({ offsetMs, request }) => ({
+                  requests.map(({ offsetMs, write, request }) => ({
                     offsetMs,
                     checkpoint: { featureId: probe.id, ...request },
+                    ...(write !== undefined ? { beforeShot: () => probeSource.write(write) } : {}),
                   })),
                 ),
               out,
