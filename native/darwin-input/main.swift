@@ -443,7 +443,7 @@ func readControlLine(timeoutMs: Int32) -> String? {
 }
 
 /// Post a Cmd+click (clickCount=1) or Cmd+double-click (clickCount=2, Apple Terminal User Guide) at `point`,
-/// holding Left Command across a human-paced hover (Cmd down, 80 ms, ~20 px move onto the word, 200 ms)
+/// holding Left Command across a human-paced hover (Cmd down, 80 ms, a move onto the word from two rows away, 200 ms)
 /// and optional pre-press hover capture handshake, always releasing Command on exit or failure (#34529 Piece 28).
 func postCmdClick(
     at point: CGPoint,
@@ -463,7 +463,7 @@ func postCmdClick(
         ev.flags = flags
         ev.post(tap: .cghidEventTap)
     }
-    // Position the pointer ~20 px beside the target before pressing Command so the hover move crosses onto the word.
+    // The pointer waits two rows away before Command goes down, so the hover move comes onto the word from another row.
     postMouse(.mouseMoved, at: hoverFrom)
     Thread.sleep(forTimeInterval: 0.02)
 
@@ -480,7 +480,7 @@ func postCmdClick(
     onFailCleanup = releaseCmd
     defer { releaseCmd() }
 
-    // Cmd down -> 80 ms -> smooth move from ~20 px beside onto the word -> 200 ms hover settle (#34529 Piece 28).
+    // Cmd down -> 80 ms -> smooth move from two rows away onto the word -> 200 ms hover settle (#34529 Piece 28).
     Thread.sleep(forTimeInterval: 0.08)
     let hoverSteps = 4
     for step in 1...hoverSteps {
@@ -1587,12 +1587,14 @@ case "mouse":
             fail("the pointer is at \(pointer.x),\(pointer.y), outside the run's own window \(target) at " +
                 "\(describe(owned.frame)); refusing the cmd-click")
         }
-        let hoverOffset: CGFloat = 20
-        let hoverX: CGFloat =
-            pointer.x - hoverOffset >= owned.frame.minX + 2
-                ? pointer.x - hoverOffset
-                : min(owned.frame.maxX - 2, pointer.x + hoverOffset)
-        let hoverFrom = CGPoint(x: hoverX, y: pointer.y)
+        // xterm.js (VS Code, Cursor) looks for links again only when the pointer comes from another row, and this row was
+        // still empty when the pointer last stood on it (run 52950009961). The rows below hold no text yet.
+        let hoverOffset: CGFloat = 40
+        let hoverY: CGFloat =
+            pointer.y + hoverOffset <= owned.frame.maxY - 2
+                ? pointer.y + hoverOffset
+                : max(owned.frame.minY + 2, pointer.y - hoverOffset)
+        let hoverFrom = CGPoint(x: pointer.x, y: hoverY)
         requireTopmost(hoverFrom, pid, target, "cmd-click")
         requireTopmost(pointer, pid, target, "cmd-click")
         var keyProof = requireKeyWindow(pid, target)
