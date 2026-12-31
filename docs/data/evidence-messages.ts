@@ -162,6 +162,8 @@ export type EvidenceFacts =
   | { kind: "app-state"; read: "mac-folder"; followed: boolean }
   /** macOS, cmux: the window and the app's own progress after each command, beside its own way to show one (#34529). */
   | { kind: "app-state"; read: "mac-progress" }
+  /** The view scrolled up, with new lines printed below it, once plainly and once inside a synchronized update (#34529). */
+  | { kind: "app-state"; read: "held-view" }
   /** macOS: what the Mac's own sound output did after the app's bell and after the command (#34529). */
   | { kind: "app-state"; read: "mac-sound"; played: boolean }
   /** macOS: the shape of the mouse pointer over our window, asked from the system (#34529). */
@@ -1922,6 +1924,18 @@ function titleSetting(stored: StoredEvidence): string {
   return TITLE_SETTINGS[stored.subjectId ?? ""] ?? fail(stored, "app-state", "a title setting without a known name")
 }
 
+/** Both rounds of a held view: another picture than the bottom's, and the bottom shows again exactly afterwards. */
+function heldView(stored: StoredEvidence): boolean {
+  if (stored.featureId !== "scrollback.viewport-hold-output" || stored.status !== "supported") return false
+  const phases = at(stored.callback, "phases")
+  if (!Array.isArray(phases) || phases.map((phase) => at(phase, "phase")).join() !== "ordinary,synchronized")
+    return false
+  return phases.every((phase) => {
+    const [held, bottom] = [at(phase, "held"), at(phase, "bottom")]
+    return isDigest(held) && isDigest(bottom) && held !== bottom && at(phase, "restored") === bottom
+  })
+}
+
 /** The Mac's own readers for titles, links and folders. Each says only what its controls in the same run allow (#34529). */
 function macReading(stored: StoredEvidence): EvidenceFacts | undefined {
   const read = (path: string) => at(stored.callback, path)
@@ -2338,6 +2352,7 @@ export function evidenceFacts(stored: StoredEvidence): EvidenceFacts {
   // Pictures taken beside a macOS reading, such as cmux's own page beside a link, don't decide it.
   const mac = macReading(stored)
   if (mac) return mac
+  if (heldView(stored)) return { kind: "app-state", read: "held-view" }
   // A No from the app's own command log, also when the test had taken pictures before it asked the log.
   const log = stored.status === "unsupported" ? (consoleTrace(stored) ?? ownTrace(stored)) : undefined
   if (log) return log
@@ -2802,6 +2817,12 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
       return [
         `Set a title with OSC 2, sent this command with another text, and read ${listed(facts.places)}.`,
         MAC_ICON_SEEN[facts.shown],
+      ]
+    }
+    if (facts.read === "held-view") {
+      return [
+        "Scrolled up to older lines, printed new ones, and compared pictures of the view.",
+        "The older lines stayed in place, also when the new ones came inside a synchronized update; back at the bottom, the new ones were there.",
       ]
     }
     if (facts.read === "mac-progress") {

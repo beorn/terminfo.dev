@@ -1082,6 +1082,36 @@ describe("rows decided from the outer terminal's command record (#33630)", () =>
     }
   })
 
+  test("a held view says what was compared, and only when both rounds fit (run 53033811686)", () => {
+    const [held, bottom] = ["a", "b"].map((digit) => `sha256:${digit.repeat(64)}`)
+    const round = (phase: string, over: object = {}) => ({ phase, held, bottom, restored: bottom, ...over })
+    const said = (phases: readonly object[]) =>
+      evidenceSentences(
+        "scrollback.viewport-hold-output",
+        evidenceFacts({
+          ...record("scrollback.viewport-hold-output"),
+          subjectKind: "term",
+          subjectId: "terminal-app",
+          status: "supported",
+          assertionType: "screenshot",
+          callback: { route: "keys", phases },
+        }),
+      )[0]
+    const words = "Scrolled up to older lines, printed new ones, and compared pictures of the view."
+    expect(said([round("ordinary"), round("synchronized")])).toBe(words)
+    for (const phases of [
+      [round("ordinary")],
+      [round("ordinary"), round("synchronized", { held: bottom })],
+      [round("ordinary"), round("synchronized", { restored: held })],
+    ]) {
+      let other: string | undefined
+      try {
+        other = said(phases)
+      } catch {}
+      expect(other).not.toBe(words)
+    }
+  })
+
   // #34529: such a row without its reading stopped a site build once and gave "Checked the screen after the test." twice.
   test("every test that asks the outer log has a reading for its card", () => {
     const othersDecide = new Set([
