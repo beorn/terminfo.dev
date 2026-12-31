@@ -295,14 +295,22 @@ async function primaryRestoreCapture(
   const parts = [result, retention]
   if (mode === 47) {
     // Retention is a note on the row, never one of its tests: a test still to do leaves the row without a result.
+    const baseObservation = result.observation
+    const note = altScreenRetentionNote(retention)
     return {
       ...result,
       response: JSON.stringify(parts.map((part) => ({ response: part.response, tests: part.tests }))),
-      observation: {
-        ...result.observation,
-        note: altScreenRetentionNote(retention),
-        frames: parts.flatMap((part) => part.observation?.frames ?? []),
-      },
+      observation:
+        baseObservation.assertionType === "screenshot" || baseObservation.assertionType === "buffer_state"
+          ? {
+              ...baseObservation,
+              note,
+              frames: parts.flatMap((part) => part.observation?.frames ?? []),
+            }
+          : {
+              ...baseObservation,
+              note,
+            },
     }
   }
   let last = retention
@@ -354,14 +362,28 @@ async function primaryRestoreCapture(
     assertionOffset += part.assertions?.length ?? 0
     return adjusted
   })
-  const response = JSON.stringify(parts.map((part) => ({ response: part.response, tests: part.tests })))
-  if (!last.observation) return { ...last, response }
+  const lastObservation = last.observation
+  const keepsFramesOnObservation =
+    lastObservation !== undefined &&
+    (lastObservation.assertionType === "screenshot" || lastObservation.assertionType === "buffer_state")
+  const response = JSON.stringify(
+    parts.map((part) => ({
+      response: part.response,
+      tests: part.tests,
+      ...(!keepsFramesOnObservation && part.observation?.frames
+        ? { frameRefs: part.observation.frames.map((frame) => frame.ref) }
+        : {}),
+    })),
+  )
+  if (!lastObservation) return { ...last, response }
   return {
     ...last,
     tests,
     assertions: parts.flatMap((part) => part.assertions ?? []),
     response,
-    observation: { ...last.observation, frames: parts.flatMap((part) => part.observation?.frames ?? []) },
+    observation: keepsFramesOnObservation
+      ? { ...lastObservation, frames: parts.flatMap((part) => part.observation?.frames ?? []) }
+      : lastObservation,
   }
 }
 

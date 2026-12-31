@@ -9355,14 +9355,23 @@ const extensionDefinitions: ProbeDefinition[] = [
           return {
             pass: captureDecision.outcome === "supported",
             response: observed,
-            observation: {
-              outcome: captureDecision.outcome,
-              ...(captureDecision.outcome === "inconclusive" ? { reason: "insufficient-evidence" as const } : {}),
-              assertionType,
-              screenshotRef: playbackLast.ref,
-              ...(assertionType === "screenshot" ? { frames } : {}),
-              note,
-            },
+            observation:
+              assertionType === "screenshot"
+                ? {
+                    outcome: captureDecision.outcome,
+                    ...(captureDecision.outcome === "inconclusive" ? { reason: "insufficient-evidence" as const } : {}),
+                    assertionType,
+                    screenshotRef: playbackLast.ref,
+                    frames,
+                    note,
+                  }
+                : {
+                    outcome: captureDecision.outcome,
+                    ...(captureDecision.outcome === "inconclusive" ? { reason: "insufficient-evidence" as const } : {}),
+                    assertionType,
+                    screenshotRef: playbackLast.ref,
+                    note,
+                  },
             // The publication gate keys on this branch (docs/data/held-negatives.ts, @cto edab7573).
             ...(captureDecision.decidedBy === KITTY_FRAME_TWO_ONLY
               ? { criterionBranch: KITTY_FRAME_TWO_ONLY_BRANCH }
@@ -9601,14 +9610,23 @@ const extensionDefinitions: ProbeDefinition[] = [
           return {
             pass: captureDecision.outcome === "supported",
             response: observed,
-            observation: {
-              outcome: captureDecision.outcome,
-              ...(captureDecision.outcome === "inconclusive" ? { reason: "insufficient-evidence" as const } : {}),
-              assertionType,
-              screenshotRef: withImageSecond.ref,
-              ...(assertionType === "screenshot" ? { frames } : {}),
-              note,
-            },
+            observation:
+              assertionType === "screenshot"
+                ? {
+                    outcome: captureDecision.outcome,
+                    ...(captureDecision.outcome === "inconclusive" ? { reason: "insufficient-evidence" as const } : {}),
+                    assertionType,
+                    screenshotRef: withImageSecond.ref,
+                    frames,
+                    note,
+                  }
+                : {
+                    outcome: captureDecision.outcome,
+                    ...(captureDecision.outcome === "inconclusive" ? { reason: "insufficient-evidence" as const } : {}),
+                    assertionType,
+                    screenshotRef: withImageSecond.ref,
+                    note,
+                  },
             ...(captureDecision.decidedBy === "a missing region digest"
               ? {
                   criterionBranch: HEADLESS_OBSERVABLE_REVIEW,

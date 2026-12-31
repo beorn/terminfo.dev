@@ -7,11 +7,12 @@
  */
 import { createHash } from "node:crypto"
 import { expect, test } from "vitest"
+import { parseObservation } from "../../run-parser/src/observations.ts"
 import { recordExecutedProbe } from "./helpers.ts"
 import { modesProbes } from "./modes.ts"
 import { libProbeSource } from "./testing/group-harness.ts"
 import { createSemanticSurface } from "./testing/semantic-surface.ts"
-import type { CaptureRequest, ObservationFrame, TermProbeSource } from "./types.ts"
+import type { CaptureRequest, ObservationFrame, TermProbeSource, TerminalQueryOutcome } from "./types.ts"
 
 test.each([
   [24, 0, true, 0],
@@ -133,4 +134,71 @@ test.each([
 test("mode 1047 still needs a terminal that keeps the alternate text", async () => {
   const result = await measure("modes.altscreen-1047", terminal(["?47", "?1047"], clears))
   expect(result.tests).toEqual([expect.objectContaining({ id: "declared-untestable", status: "untestable" })])
+})
+
+test("mode 1047 keeps step 1 picture refs in the response without attaching frames to a step 2 query_reply refusal", async () => {
+  const featureId = "modes.altscreen-1047"
+  const base = terminal(["?47", "?1047"], keeps)
+  const capturedRefs: string[] = []
+  let geometryRound = 0
+  const source: TermProbeSource = {
+    ...base,
+    captureGeometry: undefined,
+    capture: async (request) => {
+      const frame = await base.capture!(request)
+      capturedRefs.push(frame.ref)
+      return frame
+    },
+    queryWithSentinelOutcome: async (sequence: string, pattern: RegExp): Promise<TerminalQueryOutcome> => {
+      if (sequence === "\x1b[16t") {
+        geometryRound += 1
+        const raw = geometryRound === 1 ? `\x1b[6;${HEIGHT};${WIDTH}t` : "\x1b[6;0;0t"
+        return { reason: "reply", raw, rawBase64: Buffer.from(raw).toString("base64"), match: raw.match(pattern) }
+      }
+      if (sequence === "\x1b[14t") {
+        const raw = `\x1b[4;${ROWS * HEIGHT};${COLS * WIDTH}t`
+        return { reason: "reply", raw, rawBase64: Buffer.from(raw).toString("base64"), match: raw.match(pattern) }
+      }
+      return { reason: "sentinel", raw: "", rawBase64: "", match: null }
+    },
+  }
+
+  const result = await measure(featureId, source)
+  expect(capturedRefs.length).toBeGreaterThanOrEqual(2)
+  expect(result.observation).toMatchObject({
+    outcome: "inconclusive",
+    reason: "insufficient-evidence",
+    assertionType: "query_reply",
+  })
+  expect(result.observation?.frames).toBeUndefined()
+  for (const ref of capturedRefs) {
+    expect(result.response).toContain(ref)
+  }
+
+  const own = { featureId, rawReplyRef: featureId }
+  const assertions = (result.assertions ?? []).map((entry) => ({ ...entry, ...own }))
+  const parsed = parseObservation(
+    { ...result.observation!, ...own },
+    "run",
+    new Set([featureId]),
+    { [featureId]: result.response! },
+    assertions,
+    capturedRefs,
+    [],
+  )
+  expect(parsed).toMatchObject({
+    outcome: "inconclusive",
+    reason: "insufficient-evidence",
+    assertionType: "query_reply",
+  })
+
+  const row = recordExecutedProbe({
+    ...own,
+    attempt: { scope: "probe", startedAt: "2026-12-31T00:52:00.000Z" },
+    observation: { ...result.observation!, ...own },
+    assertions,
+    tests: result.tests,
+  })
+  expect(row.status).toBe("probe-invalid")
+  expect(row.reason).toContain("did not parse as positive numbers")
 })
