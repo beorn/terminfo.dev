@@ -145,6 +145,8 @@ interface SyntheticSmoothOptions {
   staleOldFirstInAfter?: boolean
   /** Make the last two complete pictures in `"after"` differ (unsettled after phase). */
   unsettledAfter?: boolean
+  /** One picture of the new place, then the stream's own "idle", or nothing at all. */
+  oneAfterThen?: "idle" | "nothing"
   /** Inject a complete blank picture (no marker yet) at the start of `"before"` and each trial's `preFrames` (Repair 2). */
   blankBeforeMarkerInPre?: boolean
   /** Inject a non-complete/non-idle frame status during trial 2. */
@@ -260,6 +262,10 @@ function makeSyntheticSmoothHelper(
           let count = 0
           for (let dt = 10; dt < span; dt += 16) {
             count += 1
+            if (opts.oneAfterThen && count > 1) {
+              if (opts.oneAfterThen === "idle") pushFrame(cur.tMs + dt, "idle", null, null, null)
+              continue
+            }
             if (opts.staleOldFirstInAfter && count <= 2) {
               pushFrame(cur.tMs + dt, "complete", BEFORE_SHA, BEFORE_Y, 120)
               saveCandidate("after", BEFORE_PNG, BEFORE_SHA, frames.length - 1, cur.tMs + dt)
@@ -594,6 +600,21 @@ describe("macOS fast SCStream for modes.decsclm smooth scrolling (#34529 Piece 6
     expect(unsettledRow.reason).toMatch(/last two complete after pictures did not match/)
   })
 
+  test("one picture of the new place with the stream's own idle behind it is settled; one alone is not", async () => {
+    const run = (oneAfterThen: "idle" | "nothing") =>
+      runMacSmoothBatch({
+        streamOpts: { onIntermediates: [0, 0, 0], offIntermediates: [0, 0, 0], oneAfterThen },
+        decrpmSnapshot: 0,
+        decrpmAfterSet: 0,
+      })
+    const idle = await run("idle")
+    expect(idle.batch.results.find((e) => e.featureId === "modes.decsclm")?.status).toBe("unsupported")
+    await verifyThroughParseRun(idle.batch, "unsupported")
+    const row = (await run("nothing")).batch.results.find((e) => e.featureId === "modes.decsclm")!
+    expect(row.status).toBe("probe-todo")
+    expect(row.reason).toMatch(/no settled picture during the after phase/)
+  })
+
   test("one blank complete picture before the marker paints in preFrames = fine (Repair 2)", async () => {
     const noRun = await runMacSmoothBatch({
       streamOpts: { onIntermediates: [0, 0, 0], offIntermediates: [0, 0, 0], blankBeforeMarkerInPre: true },
@@ -616,44 +637,45 @@ describe("macOS fast SCStream for modes.decsclm smooth scrolling (#34529 Piece 6
     "OPEN when DECRPM gets neither a reply nor the end marker (Repair 4) or temp dir cleanup fails (Repair 5)",
     { timeout: 15_000 },
     async () => {
-    const missingEnd = await runMacSmoothBatch({
-      streamOpts: { onIntermediates: [0, 0, 0], offIntermediates: [0, 0, 0] },
-      decrpmSnapshot: null,
-      decrpmAfterSet: null,
-      dropDecrpmEndMarkerOnCall: 2,
-    })
-    const missingEndRow = missingEnd.batch.results.find((e) => e.featureId === "modes.decsclm")!
-    expect(missingEndRow.status).toBe("probe-todo")
-    expect(missingEndRow.reason).toMatch(/neither a mode-4 reply nor the end marker/)
-    expect(missingEnd.storedPngs).toEqual([])
+      const missingEnd = await runMacSmoothBatch({
+        streamOpts: { onIntermediates: [0, 0, 0], offIntermediates: [0, 0, 0] },
+        decrpmSnapshot: null,
+        decrpmAfterSet: null,
+        dropDecrpmEndMarkerOnCall: 2,
+      })
+      const missingEndRow = missingEnd.batch.results.find((e) => e.featureId === "modes.decsclm")!
+      expect(missingEndRow.status).toBe("probe-todo")
+      expect(missingEndRow.reason).toMatch(/neither a mode-4 reply nor the end marker/)
+      expect(missingEnd.storedPngs).toEqual([])
 
-    const missingSnapEnd = await runMacSmoothBatch({
-      streamOpts: { onIntermediates: [0, 0, 0], offIntermediates: [0, 0, 0] },
-      decrpmSnapshot: null,
-      decrpmAfterSet: null,
-      dropDecrpmEndMarkerOnCall: 1,
-    })
-    expect(missingSnapEnd.batch.results.find((e) => e.featureId === "modes.decsclm")?.status).toBe("probe-todo")
+      const missingSnapEnd = await runMacSmoothBatch({
+        streamOpts: { onIntermediates: [0, 0, 0], offIntermediates: [0, 0, 0] },
+        decrpmSnapshot: null,
+        decrpmAfterSet: null,
+        dropDecrpmEndMarkerOnCall: 1,
+      })
+      expect(missingSnapEnd.batch.results.find((e) => e.featureId === "modes.decsclm")?.status).toBe("probe-todo")
 
-    let failedTempDir = ""
-    const cleanupFailed = await runMacSmoothBatch({
-      streamOpts: { onIntermediates: [0, 0, 0], offIntermediates: [0, 0, 0] },
-      decrpmSnapshot: 0,
-      decrpmAfterSet: 0,
-      onHelperOutDir: (outDir) => {
-        failedTempDir = outDir
-      },
-      removeTempDir: (dir) => {
-        rmSync(dir, { recursive: true, force: true })
-        throw Object.assign(new Error(`EPERM: operation not permitted, rmdir '${dir}'`), { code: "EPERM" })
-      },
-    })
-    const cleanupRow = cleanupFailed.batch.results.find((e) => e.featureId === "modes.decsclm")!
-    expect(cleanupRow.status).toBe("probe-todo")
-    expect(cleanupRow.reason).toContain("code EPERM")
-    expect(cleanupRow.reason).not.toContain(failedTempDir)
-    expect(cleanupFailed.storedPngs).toEqual([])
-  })
+      let failedTempDir = ""
+      const cleanupFailed = await runMacSmoothBatch({
+        streamOpts: { onIntermediates: [0, 0, 0], offIntermediates: [0, 0, 0] },
+        decrpmSnapshot: 0,
+        decrpmAfterSet: 0,
+        onHelperOutDir: (outDir) => {
+          failedTempDir = outDir
+        },
+        removeTempDir: (dir) => {
+          rmSync(dir, { recursive: true, force: true })
+          throw Object.assign(new Error(`EPERM: operation not permitted, rmdir '${dir}'`), { code: "EPERM" })
+        },
+      })
+      const cleanupRow = cleanupFailed.batch.results.find((e) => e.featureId === "modes.decsclm")!
+      expect(cleanupRow.status).toBe("probe-todo")
+      expect(cleanupRow.reason).toContain("code EPERM")
+      expect(cleanupRow.reason).not.toContain(failedTempDir)
+      expect(cleanupFailed.storedPngs).toEqual([])
+    },
+  )
 
   test("OPEN on a 41 ms gap around the jump", async () => {
     const { batch, storedPngs } = await runMacSmoothBatch({

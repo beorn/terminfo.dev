@@ -3802,9 +3802,6 @@ async function scrollCadence(ctx: TermProbeSource, snapshot: DecrpmPs | null): P
       ctx.write(off)
     }
   }
-  if (ctx.macSmoothScrollStream && !ctx.mux && !ctx.insideMultiplexer) {
-    return macSmoothScrollStreamResult(ctx, snapshot, true)
-  }
   if (!capture || ctx.captureKind === "text-cells" || !sentinel || !raster || ctx.mux || ctx.insideMultiplexer) {
     return unresolved("Measuring scroll cadence needs calibrated pictures of the app's own window")
   }

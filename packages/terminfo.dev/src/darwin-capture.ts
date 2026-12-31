@@ -1612,6 +1612,11 @@ function errorCodeOf(error: unknown): string {
   return "unknown"
 }
 
+/** A run that stops early also says that its private folder could not be removed. */
+function withCleanupError(reason: string, cleanupError: string | null): string {
+  return cleanupError === null ? reason : `${reason}; ${cleanupError}`
+}
+
 /** Parse the final JSON line from `darwin-input-helper capture-stream` (#34529 Piece 64). */
 export function parseDarwinCaptureStreamOutput(stdout: string): DarwinCaptureStreamHelperOutput {
   const lines = stdout
@@ -1941,15 +1946,18 @@ export function createDarwinOsc555StreamDriver(
 
         if (readyOutcome.kind === "timeout") {
           const closed = await cancelAndConfirmClose(handle, closeTimeoutMs)
-          cleanupTempDir()
+          const cleanupError = cleanupTempDir()
           return {
             permission: false,
             promptDetected: null,
             streamStopped: true,
             errorCode: null,
-            refusal: closed
-              ? `capture-stream emitted no ready line within ${readyTimeoutMs}ms; helper cancelled and closed`
-              : `capture-stream emitted no ready line within ${readyTimeoutMs}ms; helper close unconfirmed`,
+            refusal: withCleanupError(
+              closed
+                ? `capture-stream emitted no ready line within ${readyTimeoutMs}ms; helper cancelled and closed`
+                : `capture-stream emitted no ready line within ${readyTimeoutMs}ms; helper close unconfirmed`,
+              cleanupError,
+            ),
             stillSha256: null,
             stillStartMs: 0,
             stillEndMs: 0,
@@ -1987,15 +1995,18 @@ export function createDarwinOsc555StreamDriver(
         try {
           parsed = parseDarwinCaptureStreamOutput(helperResult.stdout)
         } catch (error) {
-          cleanupTempDir()
+          const cleanupError = cleanupTempDir()
           return {
             permission: false,
             promptDetected: null,
             streamStopped: true,
             errorCode: null,
-            refusal: `capture-stream helper failed (status=${String(helperResult.status)}): ${
-              error instanceof Error ? error.message : "invalid output"
-            }`,
+            refusal: withCleanupError(
+              `capture-stream helper failed (status=${String(helperResult.status)}): ${
+                error instanceof Error ? error.message : "invalid output"
+              }`,
+              cleanupError,
+            ),
             stillSha256: null,
             stillStartMs: timing.stillStartMs,
             stillEndMs: timing.stillEndMs,
@@ -2240,15 +2251,18 @@ export function createDarwinSmoothScrollStreamDriver(
 
         if (readyOutcome.kind === "timeout") {
           const closed = await cancelAndConfirmClose(handle, closeTimeoutMs)
-          cleanupTempDir()
+          const cleanupError = cleanupTempDir()
           return {
             permission: false,
             promptDetected: null,
             streamStopped: true,
             errorCode: null,
-            refusal: closed
-              ? `capture-stream emitted no ready line within ${readyTimeoutMs}ms; helper cancelled and closed`
-              : `capture-stream emitted no ready line within ${readyTimeoutMs}ms; helper close unconfirmed`,
+            refusal: withCleanupError(
+              closed
+                ? `capture-stream emitted no ready line within ${readyTimeoutMs}ms; helper cancelled and closed`
+                : `capture-stream emitted no ready line within ${readyTimeoutMs}ms; helper close unconfirmed`,
+              cleanupError,
+            ),
             afterSet: null,
             afterSetEndAnswered: false,
             blankStartMs: 0,
@@ -2304,15 +2318,18 @@ export function createDarwinSmoothScrollStreamDriver(
         try {
           parsed = parseDarwinCaptureStreamOutput(helperResult.stdout)
         } catch (error) {
-          cleanupTempDir()
+          const cleanupError = cleanupTempDir()
           return {
             permission: false,
             promptDetected: null,
             streamStopped: true,
             errorCode: null,
-            refusal: `capture-stream helper failed (status=${String(helperResult.status)}): ${
-              error instanceof Error ? error.message : "invalid output"
-            }`,
+            refusal: withCleanupError(
+              `capture-stream helper failed (status=${String(helperResult.status)}): ${
+                error instanceof Error ? error.message : "invalid output"
+              }`,
+              cleanupError,
+            ),
             afterSet: timing.afterSet,
             afterSetEndAnswered: timing.afterSetEndAnswered,
             blankStartMs: timing.blankStartMs,

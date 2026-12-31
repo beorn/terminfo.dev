@@ -128,6 +128,8 @@ interface SyntheticStreamOptions {
   injectFrameStatusInRound2?: MacStreamFrameStatus
   /** Make the last complete frame in `"still"` differ from the previous one (unsettled still phase). */
   unsettledStill?: boolean
+  /** One picture of the still window, then the stream's own "idle", or nothing at all. */
+  oneStillThen?: "idle" | "nothing"
   /** Point retained.still at a nonexistent file to verify path-free error message + code. */
   missingRetainedStill?: boolean
   /** Simulate stream stopping mid-run with error code or refusal. */
@@ -231,6 +233,10 @@ function makeSyntheticStreamHelper(
         if (cur.phase === "still") {
           const stillStartIdx = frames.length
           for (let dt = 10; dt < span; dt += 16) {
+            if (opts.oneStillThen && frames.length > stillStartIdx) {
+              if (opts.oneStillThen === "idle") pushFrame(cur.tMs + dt, "idle", null)
+              continue
+            }
             pushFrame(cur.tMs + dt, "complete", STILL_SHA)
             saveCandidate("still", STILL_PNG, STILL_SHA, frames.length - 1, cur.tMs + dt)
           }
@@ -551,6 +557,16 @@ describe("macOS fast SCStream for extensions.osc555-flash (#34529 Piece 64 Commi
     expect(obs.frames![2]!.capturedAt - obs.frames![1]!.capturedAt).toBeGreaterThan(1000)
 
     await verifyThroughParseRun(batch, "unsupported")
+  })
+
+  test("one still picture with the stream's own idle behind it is settled; one picture alone is not", async () => {
+    const idle = await runMacOsc555Batch({ streamOpts: { oneStillThen: "idle" } })
+    expect(idle.batch.results.find((e) => e.featureId === "extensions.osc555-flash")?.status).toBe("unsupported")
+    await verifyThroughParseRun(idle.batch, "unsupported")
+    const alone = await runMacOsc555Batch({ streamOpts: { oneStillThen: "nothing" } })
+    const row = alone.batch.results.find((e) => e.featureId === "extensions.osc555-flash")
+    expect(row?.status).toBe("probe-todo")
+    expect(row?.reason).toMatch(/no settled picture during the still phase/)
   })
 
   test("OPEN when still phase does not settle, temp dir cleanup fails, or retained PNG cannot be read (path-free error + code)", async () => {

@@ -292,15 +292,15 @@ export function gradeMacOsc555Stream(input: MacOsc555StreamInput): MacOsc555Stre
     return open("OSC 555 stream received an unknown or undecodable frame during the still picture")
   }
   const stillComplete = stillFrames.filter((f) => f.frame.status === "complete")
-  if (stillComplete.length < 2) {
-    return open("OSC 555 stream recorded fewer than two complete pictures during the still phase")
+  const stillLast = stillComplete[stillComplete.length - 1]
+  // The stream's own "idle" behind the last picture says that nothing has changed since it.
+  const idleBehind = stillLast !== undefined && stillFrames[stillFrames.length - 1] !== stillLast
+  if (stillLast === undefined || (stillComplete.length < 2 && !idleBehind)) {
+    return open("OSC 555 stream recorded no settled picture during the still phase")
   }
-  const stillPrev = stillComplete[stillComplete.length - 2]!
-  const stillLast = stillComplete[stillComplete.length - 1]!
   if (
-    stillPrev.frame.sha256 === null ||
     stillLast.frame.sha256 === null ||
-    stillPrev.frame.sha256 !== stillLast.frame.sha256 ||
+    (!idleBehind && stillComplete[stillComplete.length - 2]!.frame.sha256 !== stillLast.frame.sha256) ||
     stillLast.frame.sha256 !== input.stillSha256 ||
     input.stillPicture.pixelsSha256 !== input.stillSha256
   ) {

@@ -365,12 +365,13 @@ export function gradeMacSmoothScrollStream(input: MacSmoothScrollStreamInput): M
       return `Smooth scrolling stream received an unknown or undecodable frame during the ${label} phase`
     }
     const complete = phaseFrames.filter((f) => f.status === "complete")
-    if (complete.length < 2) {
-      return `Smooth scrolling stream recorded fewer than two complete pictures during the ${label} phase`
+    const last = complete[complete.length - 1]
+    // The stream's own "idle" behind the last picture says that nothing has changed since it.
+    const idleBehind = last !== undefined && phaseFrames[phaseFrames.length - 1] !== last
+    if (last === undefined || (complete.length < 2 && !idleBehind)) {
+      return `Smooth scrolling stream recorded no settled picture during the ${label} phase`
     }
-    const prev = complete[complete.length - 2]!
-    const last = complete[complete.length - 1]!
-    if (prev.sha256 !== last.sha256) {
+    if (!idleBehind && complete[complete.length - 2]!.sha256 !== last.sha256) {
       return `Smooth scrolling stream last two complete ${label} pictures did not match`
     }
     if (last.markerY === null || !Number.isFinite(last.markerY)) {
@@ -403,7 +404,9 @@ export function gradeMacSmoothScrollStream(input: MacSmoothScrollStreamInput): M
     !(input.beforePicture.tMs < input.afterPicture.tMs) ||
     !(input.beforePicture.capturedAt < input.afterPicture.capturedAt)
   ) {
-    return open("Smooth scrolling before and after picture timestamps are not strictly increasing or missing from frames")
+    return open(
+      "Smooth scrolling before and after picture timestamps are not strictly increasing or missing from frames",
+    )
   }
 
   // Verify 3 pairs, each having one off and one on, and order changed at least once across pairs.
@@ -785,7 +788,10 @@ export async function macSmoothScrollStreamResult(
             pixelsDigest: `sha256:${streamResult.afterPicture.pixelsSha256}`,
           },
         ]
-        if (streamResult.midOffPicture && streamResult.afterPicture.capturedAt < streamResult.midOffPicture.capturedAt) {
+        if (
+          streamResult.midOffPicture &&
+          streamResult.afterPicture.capturedAt < streamResult.midOffPicture.capturedAt
+        ) {
           glideFrames.push({
             role: "target",
             ref: streamResult.midOffPicture.ref,
