@@ -863,6 +863,14 @@ EOF
       # to Herdr's own. It is a means of seeing in the log and decides nothing, so it is set under Kitty only.
       if [[ "${TERMINFO_TARGET_ID:-}" == kitty ]]; then
         sed -i '/^\[ui\]$/a window_title = "{hostname}: {workspace} | {terminal_title}"' "$mux_config"
+        # Herdr's client opens a Ctrl-clicked link with xdg-open. This recorder writes the address down and opens
+        # nothing; only the client below finds it on its PATH.
+        export TERMINFO_LINK_RECORD="$mux_output/opened-links.txt"
+        : > "$TERMINFO_LINK_RECORD"
+        mkdir -m 700 "$HOME/link-recorder"
+        printf '#!%s\nprintf "%%s\\n" "$1" >> %q\n' "$(command -v bash)" "$TERMINFO_LINK_RECORD" \
+          > "$HOME/link-recorder/xdg-open"
+        chmod 700 "$HOME/link-recorder/xdg-open"
       fi
       unset TERM_PROGRAM TERM_PROGRAM_VERSION
       export XDG_CONFIG_HOME="$HOME/.config" HERDR_CONFIG_PATH="$mux_config"
@@ -941,7 +949,7 @@ EOF
         herdr --session "$mux_session" server stop >>"$mux_output/mux-server.log" 2>&1
       ) 2>>"$mux_output/mux-server.log" &
       mux_watcher=$!
-      herdr --session "$mux_session"
+      PATH="${TERMINFO_LINK_RECORD:+$HOME/link-recorder:}$PATH" herdr --session "$mux_session"
       wait "$mux_watcher" || { echo "Owned herdr collector watcher failed" >&2; exit 2; }
       wait "$mux_server"
       ;;

@@ -79,6 +79,7 @@ import {
 } from "../tty.ts"
 import type { ClipboardTraceEvent, ClipboardAdapter } from "../linux-clipboard.ts"
 import { readGhosttyMarks } from "../ghostty-shell-marks.ts"
+import { readHerdrLinks } from "../herdr-links.ts"
 import { createNotificationObserver, sendTerminalSideControl } from "../linux-notification.ts"
 import { qualifyNotificationDefaults, qualifyOuterTerminalRecord } from "../notification-defaults.ts"
 import { createCallLog, readCallLog, withCallLog } from "viprobe"
@@ -1968,6 +1969,22 @@ async function runProbeBatchInRun(
         }, (event) => clipboardEvents.push(event), verify)
         if (!reading) throw new Error("No Ghostty PRIMARY selection reading")
         return reading
+      }
+    }
+    const linkRecord = process.env.TERMINFO_LINK_RECORD
+    const linkProof = options.ownedTerminal?.muxAttachmentProof
+    if (
+      probe.id === "extensions.osc8" &&
+      linkRecord &&
+      verify &&
+      options.subject?.kind === "mux" && options.subject.id === "herdr" && options.subject.version === "0.9.5" &&
+      linkProof?.platform === "linux" && linkProof.mux === "herdr" &&
+      options.captureRunId
+    ) {
+      const { captureRunId } = options
+      probeSource.readAppSemanticState = async (featureId, write) => {
+        appSemanticRead = true
+        return readHerdrLinks(featureId, captureRunId, linkRecord, probeSource, write, verify)
       }
     }
     probeSource.refuseLaterCaptures = (reason) => {
