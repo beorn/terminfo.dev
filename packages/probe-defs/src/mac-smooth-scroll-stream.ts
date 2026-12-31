@@ -47,6 +47,9 @@ export interface MacSmoothScrollFrameSummary {
   readonly index: number
   readonly status: MacStreamFrameStatus
   readonly tMs: number
+  /** Harder-bound capture start/end times on pull readers (PrintWindow: before=blank, after=marker, #34529 Piece 74). */
+  readonly tBeforeMs?: number
+  readonly tAfterMs?: number
   readonly displayMs: number | null
   readonly receivedMs: number
   readonly sha256: string | null

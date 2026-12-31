@@ -3253,6 +3253,23 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                   : undefined
               // #34529 Piece 67 Rule 7: runs that stand as Yes today (cmux, iTerm2, VS Code, Cursor) aren't touched;
               // use the fast SCStream for mode 2026 only in Terminal.app and Warp for now.
+              // #34529 Piece 74 Part C: fast PrintWindow reader for mode 2026 in classic Windows console (conhost).
+              const windowsSyncOutputStream =
+                kind === "windowsHosted" &&
+                !muxSubject &&
+                measuredTerminal.name === "conhost" &&
+                captureDirectory !== undefined &&
+                consoleCapture?.createSyncOutputStream !== undefined &&
+                selectedIds.includes("modes.synchronized-output")
+                  ? consoleCapture.createSyncOutputStream({
+                      captureDirectory,
+                      appLabel: "Windows Console",
+                      readGrid: async () => {
+                        const measured = await ownedTerminal?.readGeometry()
+                        return measured?.status === "measured" ? { rows: measured.rows, cols: measured.cols } : null
+                      },
+                    })
+                  : undefined
               const macSyncOutputStream =
                 kind === "darwinHosted" &&
                 !muxSubject &&
@@ -3432,6 +3449,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                 ...(macOsc555Stream && { macOsc555Stream }),
                 ...(macSmoothScrollStream && { macSmoothScrollStream }),
                 ...(macSyncOutputStream && { macSyncOutputStream }),
+                ...(windowsSyncOutputStream && { windowsSyncOutputStream }),
                 ...(macOsc0 && { macOsc0 }),
                 ...(macOsc1 && { macOsc1 }),
                 ...(warpNewTabOsc7 && { warpNewTabOsc7 }),

@@ -5,16 +5,31 @@
  * @testonly none
  * @reach none
  */
-import { mkdtempSync, rmSync } from "node:fs"
+import { mkdtempSync, readdirSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { expect, test, vi } from "vitest"
+import { fileURLToPath } from "node:url"
+import { afterEach, expect, test, vi } from "vitest"
+import { type ProbeSubject } from "@terminfo/probe-defs"
+import { parseObservation, parseRun } from "@terminfo/run-parser"
+import { derivedSuiteManifest, probeSuiteSnapshot } from "../../admin/versions.ts"
+import * as terminalOwnership from "./owned-terminal.ts"
+import { runProbeBatch, type ProbeCapture } from "./probes/unified.ts"
 import {
   createWindowsCapture,
+  createWindowsSyncOutputStreamDriver,
+  scanBgraMarker,
   selectWindowsCaptureWindow,
+  windowsCaptureGdi32Declaration,
   type Win32CaptureOs,
   type Win32CaptureWindow,
 } from "./windows-capture.ts"
+
+const ROOT = fileURLToPath(new URL("../../../", import.meta.url))
+
+afterEach(() => {
+  vi.restoreAllMocks()
+})
 
 const APP_PID = 6112
 const CONSOLE_PID = 660
@@ -298,4 +313,404 @@ test("shows the screen of now when the picture comes one late", async () => {
   } finally {
     rmSync(directory, { recursive: true, force: true })
   }
+})
+
+// Stored classic conhost 10.0.26100.34029 values copied verbatim from:
+// content/probes-apps/conhost-10.0.26100.34029-windows-713f41901c50bccf6d87fd715fc80545.json
+const STORED_CONHOST_SUBJECT: ProbeSubject = {
+  kind: "term",
+  id: "conhost",
+  os: "windows",
+  version: "10.0.26100.34029",
+}
+const STORED_CONHOST_APP_PID = 7576
+const STORED_CONHOST_OWNER_PID = 2772
+const STORED_CONHOST_HWND = 0x60030n
+const STORED_CONHOST_DECRPM_0 = "\u001b[?2026;0$y\u001b[?61;1;6;7;21;22;23;24;28;32;42c"
+const STORED_CONHOST_WINDOWS: readonly Win32CaptureWindow[] = [
+  {
+    hwnd: 0x2008en,
+    ownerPid: STORED_CONHOST_APP_PID,
+    visible: false,
+    iconic: false,
+    className: "MSCTFIME UI",
+    dpi: 96,
+    client: { width: 0, height: 0 },
+    window: { x: 0, y: 0, width: 0, height: 0 },
+  },
+  {
+    hwnd: 0x400a2n,
+    ownerPid: STORED_CONHOST_APP_PID,
+    visible: false,
+    iconic: false,
+    className: "IME",
+    dpi: 96,
+    client: { width: 0, height: 0 },
+    window: { x: 0, y: 0, width: 0, height: 0 },
+  },
+  {
+    hwnd: STORED_CONHOST_HWND,
+    ownerPid: STORED_CONHOST_OWNER_PID,
+    visible: true,
+    iconic: false,
+    className: "ConsoleWindowClass",
+    dpi: 96,
+    client: { width: 960, height: 480 },
+    window: { x: 31, y: 78, width: 993, height: 519 },
+  },
+]
+
+test("Piece 74 Part C: GDI fast-capture ABI pins CreateDIBSection & GdiFlush and scanBgraMarker detects [255,0,255] on 960x480", () => {
+  const gdi = windowsCaptureGdi32Declaration({ u32: "DWORD", u64: "HANDLE", i32: "int", ptr: "ptr" })
+  expect(gdi.CreateDIBSection).toEqual({
+    args: ["HANDLE", "ptr", "DWORD", "ptr", "HANDLE", "DWORD"],
+    returns: "HANDLE",
+  })
+  expect(gdi.GdiFlush).toEqual({ args: [], returns: "int" })
+
+  const blank = new Uint8Array(960 * 480 * 4)
+  expect(scanBgraMarker(blank, 960, 480)).toEqual({ markerPixels: 0, markerY: null })
+
+  // Paint one 96x16 magenta block at row 2 (y=16..31, x=8..103) in BGRA ([255, 0, 255, 0]).
+  const marked = new Uint8Array(960 * 480 * 4)
+  for (let y = 16; y < 32; y++) {
+    for (let x = 8; x < 104; x++) {
+      const o = (y * 960 + x) * 4
+      marked[o] = 255
+      marked[o + 1] = 0
+      marked[o + 2] = 255
+      marked[o + 3] = 0
+    }
+  }
+  expect(scanBgraMarker(marked, 960, 480)).toEqual({ markerPixels: 96 * 16, markerY: 23.5 })
+})
+
+/** Small 64x32 BGRA test frame (same 32bpp BGRA layout & [255,0,255] marker, fast to encode in L1 tests). */
+function makeBgraFrame(marker: boolean, width = 64, height = 32): Uint8Array {
+  const buf = new Uint8Array(width * height * 4)
+  if (marker) {
+    for (let y = 4; y < 12; y++) {
+      for (let x = 4; x < 16; x++) {
+        const o = (y * width + x) * 4
+        buf[o] = 255
+        buf[o + 1] = 0
+        buf[o + 2] = 255
+        buf[o + 3] = 0
+      }
+    }
+  }
+  return buf
+}
+
+/** Deterministic virtual monotonic clock so 1,000 ms holds and 50 ms flashes run in milliseconds with exact ms precision. */
+function createVirtualClock(epochBase = 1798132469000) {
+  let now = 0
+  let seq = 0
+  const queue: { wakeAt: number; seq: number; resolve: () => void }[] = []
+  let pumpScheduled = false
+  const pump = () => {
+    pumpScheduled = false
+    if (queue.length === 0) return
+    queue.sort((a, b) => (a.wakeAt !== b.wakeAt ? a.wakeAt - b.wakeAt : a.seq - b.seq))
+    const next = queue.shift()!
+    if (next.wakeAt > now) now = next.wakeAt
+    next.resolve()
+    schedulePump()
+  }
+  const schedulePump = () => {
+    if (pumpScheduled || queue.length === 0) return
+    pumpScheduled = true
+    setTimeout(pump, 0)
+  }
+  return {
+    monotonicNow: () => now,
+    epochNow: () => epochBase + Math.round(now),
+    advance: (ms: number) => {
+      now += ms
+    },
+    waitMs: (ms: number) =>
+      new Promise<void>((resolve) => {
+        queue.push({ wakeAt: now + Math.max(0, ms), seq: seq++, resolve })
+        schedulePump()
+      }),
+  }
+}
+
+async function runWindowsSyncScenario(opts: {
+  readonly holdsOutput: boolean
+  readonly missFlash?: "before" | "after"
+  readonly printWindowDurationMs?: number
+  readonly paceMs?: number
+  readonly failOwnershipAtStep?: string
+}) {
+  const dir = mkdtempSync(join(tmpdir(), "win-sync-piece74-"))
+  const retained: { path: string; sha256: string }[] = []
+  const allocatedBuffers: { slot: string; buf: Uint8Array }[] = []
+  const clock = createVirtualClock()
+  const singleCapture = vi.fn<ProbeCapture>(async () => {
+    throw new Error("single-picture capture must never run as fallback")
+  })
+  const origWrite = process.stdout.write
+  let mode2026On = false
+  let pendingMarker = false
+  let visibleMarker = false
+  let flashCount = 0
+  let cprInsideHold = 0
+  const blankBgra = makeBgraFrame(false)
+  const markerBgra = makeBgraFrame(true)
+
+  vi.spyOn(terminalOwnership, "ownedTerminalVerifiedFor").mockReturnValue(true)
+  vi.spyOn(terminalOwnership, "ownedTerminalProcessBasisFor").mockReturnValue({
+    basis: "disposable",
+    scope: "process",
+  })
+  process.stdout.write = ((chunk: string | Uint8Array) => {
+    const text = typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8")
+    if (text.includes("\x1b[?2026$p")) {
+      queueMicrotask(() => process.stdin.emit("data", Buffer.from(STORED_CONHOST_DECRPM_0)))
+    }
+    if (text.includes("\x1b[?2026h")) {
+      mode2026On = true
+    }
+    if (text.includes("\x1b[48;2;255;0;255m")) {
+      if (!mode2026On) {
+        visibleMarker = true
+        flashCount++
+      } else if (opts.holdsOutput) {
+        pendingMarker = true
+      } else {
+        visibleMarker = true
+      }
+    }
+    if (text.includes("\x1b[?2026l")) {
+      mode2026On = false
+      if (pendingMarker) {
+        visibleMarker = true
+        pendingMarker = false
+      }
+    }
+    if (text.includes("\x1b[2J")) {
+      visibleMarker = false
+      pendingMarker = false
+    }
+    if (text.includes("\x1b[6n")) {
+      if (mode2026On) cprInsideHold++
+      queueMicrotask(() => process.stdin.emit("data", Buffer.from("\x1b[1;1R\x1b[?61;1;6;7;21;22;23;24;28;32;42c")))
+    }
+    return true
+  }) as typeof process.stdout.write
+
+  let ownershipStepHit = ""
+  const windowsSyncOutputStream = createWindowsSyncOutputStreamDriver({
+    captureDirectory: dir,
+    onRetained: (entry) => retained.push(entry),
+    readGrid: async () => ({ rows: 30, cols: 120 }),
+    width: () => 64,
+    height: () => 32,
+    appLabel: "Windows Console",
+    paceMs: opts.paceMs ?? 10,
+    monotonicNow: clock.monotonicNow,
+    waitMs: clock.waitMs,
+    epochNow: clock.epochNow,
+    onSlotBufferAllocated: (slot, buf) => allocatedBuffers.push({ slot, buf }),
+    assertWindowOwned: (step) => {
+      if (opts.failOwnershipAtStep && step === opts.failOwnershipAtStep) {
+        ownershipStepHit = step
+        throw new Error(`window ${STORED_CONHOST_HWND.toString(16)} lost ownership at ${step}`)
+      }
+      selectWindowsCaptureWindow(
+        STORED_CONHOST_WINDOWS,
+        STORED_CONHOST_APP_PID,
+        STORED_CONHOST_HWND,
+        STORED_CONHOST_HWND,
+      )
+    },
+    openFastReader: () => ({
+      captureBgra: () => {
+        clock.advance(opts.printWindowDurationMs ?? 4)
+        // Simulate a stale PrintWindow frame missing the first (before) or last (after) 50 ms flash.
+        if (opts.missFlash === "before" && flashCount === 1) return blankBgra
+        if (opts.missFlash === "after" && flashCount >= 5) return blankBgra
+        return visibleMarker ? markerBgra : blankBgra
+      },
+      dispose: () => {},
+    }),
+  })
+
+  try {
+    const batch = await runProbeBatch({
+      ids: ["modes.synchronized-output"],
+      subject: STORED_CONHOST_SUBJECT,
+      ownedTerminal: {
+        kind: "disposable",
+        appPid: STORED_CONHOST_APP_PID,
+        hostedAppId: "conhost",
+        geometryAtGrant: { status: "measured", rows: 30, cols: 120 },
+        geometrySource: "fixture",
+        summary: "conhost stored fixture",
+        readGeometry: async () => ({ status: "measured", rows: 30, cols: 120 }),
+        dispose: async () => {},
+      } as unknown as Parameters<typeof runProbeBatch>[0]["ownedTerminal"],
+      capture: singleCapture,
+      windowsSyncOutputStream,
+    })
+    const snapshot = probeSuiteSnapshot(ROOT)
+    const suite = await derivedSuiteManifest(snapshot, ROOT)
+    const row = batch.results.find((r) => r.featureId === "modes.synchronized-output")
+    const obs = batch.observations.find((o) => o.featureId === "modes.synchronized-output")
+    if (obs) {
+      parseObservation(
+        JSON.parse(JSON.stringify(obs)),
+        "piece74-conhost-sync.json",
+        new Set(["modes.synchronized-output"]),
+        batch.rawReplies,
+        JSON.parse(JSON.stringify(batch.assertions.filter((a) => a.featureId === "modes.synchronized-output"))),
+        batch.screenshotRefs,
+        batch.textSnapshotRefs,
+      )
+    }
+    const storedRunSubject = {
+      kind: "term" as const,
+      id: "conhost",
+      os: "windows",
+      osVersion: "10.0.26100",
+      outerTerminal: null,
+      mux: null,
+      config: null,
+      permissions: null,
+      version: "10.0.26100.34029",
+    }
+    const resultsById = new Map(batch.results.map((entry) => [entry.featureId, entry]))
+    const runDoc = {
+      schemaVersion: 4 as const,
+      source: { kind: "live" as const },
+      runId: "74000000000000000000000000007400",
+      suiteId: suite.probeHash,
+      probeHash: suite.probeHash,
+      sourceRevision: "f024396f51c67674f9e96d36ccfe1368ea09da64",
+      intendedSubject: storedRunSubject,
+      subject: storedRunSubject,
+      identity: "verified" as const,
+      measuredAt: "2026-12-31T22:25:00.000Z",
+      origin: { kind: "collector" as const },
+      rawReplies: batch.rawReplies,
+      assertions: batch.assertions,
+      screenshotRefs: batch.screenshotRefs,
+      results: suite.catalogIds.map(
+        (featureId) =>
+          resultsById.get(featureId) ?? {
+            featureId,
+            status: "probe-todo" as const,
+            attempt: { scope: "none" as const },
+            tests: [],
+            reason: "Not selected",
+          },
+      ),
+    }
+    const parsedRun = parseRun(
+      "piece74-conhost-sync.json",
+      JSON.stringify(runDoc),
+      suite.catalogIds,
+      new Map([[suite.probeHash, suite]]),
+    )
+    const filesOnDisk = readdirSync(dir)
+    return {
+      batch,
+      row,
+      parsedRow: parsedRun.results?.find((r) => r.featureId === "modes.synchronized-output"),
+      obs,
+      retained,
+      filesOnDisk,
+      allocatedBuffers,
+      singleCapture,
+      cprInsideHold,
+      ownershipStepHit,
+    }
+  } finally {
+    process.stdout.write = origWrite
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+test("Piece 74 Part C: conhost No (paints immediately under mode 2026) passes parseRun with 3 PNGs, both 50ms flashes, per-round ownership, and 0 CPR inside hold", async () => {
+  const res = await runWindowsSyncScenario({ holdsOutput: false, printWindowDurationMs: 4, paceMs: 10 })
+  expect(res.row?.status).toBe("unsupported")
+  expect(res.parsedRow?.status).toBe("unsupported")
+  expect(res.cprInsideHold).toBe(0)
+  expect(res.singleCapture).not.toHaveBeenCalled()
+  expect(res.retained).toHaveLength(3)
+  expect(res.filesOnDisk).toHaveLength(new Set(res.retained.map((r) => r.sha256)).size)
+  const evidence = JSON.parse(res.batch.rawReplies["modes.synchronized-output.callbackResponse"] ?? "{}")
+  expect(evidence.reader).toBe("win32-printwindow-sync-output")
+  expect(evidence.requireFlashChecks).toBe(true)
+  expect(evidence.maxFrameGapMs).toBeLessThanOrEqual(40)
+  expect(evidence.ownershipChecks.map((c: { step: string }) => c.step)).toEqual(
+    expect.arrayContaining([
+      "before round 1",
+      "after round 1",
+      "before round 2",
+      "after round 2",
+      "before round 3",
+      "after round 3",
+    ]),
+  )
+  // Condition 2: blank frames use tBeforeMs, marker frames use tAfterMs.
+  const blankFrames = evidence.frames.filter((f: { markerPixels: number }) => f.markerPixels === 0)
+  const markerFrames = evidence.frames.filter((f: { markerPixels: number }) => f.markerPixels >= 16)
+  expect(blankFrames.length).toBeGreaterThan(0)
+  expect(markerFrames.length).toBeGreaterThan(0)
+  for (const f of blankFrames) expect(f.tMs).toBe(f.tBeforeMs)
+  for (const f of markerFrames) expect(f.tMs).toBe(f.tAfterMs)
+})
+
+test("Piece 74 Part C: terminal that holds output under mode 2026 grades Yes with 4 PNGs and 0 CPR inside hold", async () => {
+  const res = await runWindowsSyncScenario({ holdsOutput: true, printWindowDurationMs: 4, paceMs: 10 })
+  expect(res.row?.status).toBe("supported")
+  expect(res.parsedRow?.status).toBe("supported")
+  expect(res.cprInsideHold).toBe(0)
+  expect(res.singleCapture).not.toHaveBeenCalled()
+  expect(res.retained).toHaveLength(4)
+  expect(res.filesOnDisk).toHaveLength(new Set(res.retained.map((r) => r.sha256)).size)
+})
+
+test.each(["before", "after"] as const)(
+  "Piece 74 Part C Condition 1: missing the %s 50ms flash invalidates the whole series (stays open, 0 PNGs)",
+  async (which) => {
+    const res = await runWindowsSyncScenario({ holdsOutput: false, missFlash: which })
+    expect(res.row?.status).toBe("probe-todo")
+    expect(res.row?.reason).toContain(`50 ms self-check flash (${which})`)
+    expect(res.retained).toHaveLength(0)
+    expect(res.filesOnDisk).toHaveLength(0)
+    expect(res.singleCapture).not.toHaveBeenCalled()
+  },
+)
+
+test("Piece 74 Part C Conditions 2 & 3: harder-bound gap > 40 ms stays open, names measured gap, never falls back to single pictures", async () => {
+  // With printWindowDurationMs=22 and paceMs=25, gap = marker.tAfterMs - prevBlank.tBeforeMs = 25 + 22 = 47 ms > 40 ms
+  // (even though marker.tBeforeMs - prevBlank.tAfterMs = 3 ms!).
+  const res = await runWindowsSyncScenario({ holdsOutput: false, printWindowDurationMs: 22, paceMs: 25 })
+  expect(res.row?.status).toBe("probe-todo")
+  expect(res.row?.reason).toMatch(/gap.*limit 40 ms/i)
+  const evidence = JSON.parse(res.batch.rawReplies["modes.synchronized-output.callbackResponse"] ?? "{}")
+  expect(evidence.maxFrameGapMs).toBeGreaterThan(40)
+  expect(res.retained).toHaveLength(0)
+  expect(res.filesOnDisk).toHaveLength(0)
+  expect(res.singleCapture).not.toHaveBeenCalled()
+})
+
+test("Piece 74 Part C Condition 4: per-round ownership failure immediately purges & zero-fills every in-memory buffer and keeps 0 PNGs", async () => {
+  const res = await runWindowsSyncScenario({ holdsOutput: false, failOwnershipAtStep: "after round 1" })
+  expect(res.ownershipStepHit).toBe("after round 1")
+  expect(res.row?.status).toBe("probe-todo")
+  expect(res.row?.reason).toContain("window ownership failed (after round 1)")
+  expect(res.retained).toHaveLength(0)
+  expect(res.filesOnDisk).toHaveLength(0)
+  expect(res.singleCapture).not.toHaveBeenCalled()
+  // Round 1 had already allocated retained buffers for blank/control/held; every single one MUST be zero-filled in memory!
+  expect(res.allocatedBuffers.length).toBeGreaterThanOrEqual(2)
+  for (const { slot, buf } of res.allocatedBuffers) {
+    expect(buf.every((byte) => byte === 0), `slot ${slot} must be zero-filled on ownership loss`).toBe(true)
+  }
+  const evidence = JSON.parse(res.batch.rawReplies["modes.synchronized-output.callbackResponse"] ?? "{}")
+  expect(evidence.frames).toEqual([])
 })

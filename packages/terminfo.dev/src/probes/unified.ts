@@ -1260,6 +1260,8 @@ async function runProbeBatchInRun(
     macSmoothScrollStream?: TermProbeSource["macSmoothScrollStream"]
     /** Hosted macOS fast `SCStream` driver for `modes.synchronized-output` (#34529 Piece 67, Terminal & Warp). */
     macSyncOutputStream?: TermProbeSource["macSyncOutputStream"]
+    /** Hosted Windows fast `PrintWindow` driver for `modes.synchronized-output` (#34529 Piece 74 Part C, classic conhost). */
+    windowsSyncOutputStream?: TermProbeSource["windowsSyncOutputStream"]
     /**
      * 34753: the response that asked for this run is gone. Checked between rows and never allowed to
      * become a row's own collector-error, so a cancelled collection stops instead of finishing a batch
@@ -2169,6 +2171,31 @@ async function runProbeBatchInRun(
                 frame,
                 trace: {
                   adapter: "darwin-scstream",
+                  label: frame.label,
+                  role: frame.role,
+                },
+              })
+            }
+          },
+        }
+      }
+      if (
+        options.windowsSyncOutputStream &&
+        options.subject?.kind === "term" &&
+        options.subject.os === "windows" &&
+        probe.id === "modes.synchronized-output"
+      ) {
+        const rawDriver = options.windowsSyncOutputStream
+        probeSource.windowsSyncOutputStream = {
+          ...rawDriver,
+          commitFrames: async (committedFrames) => {
+            await rawDriver.commitFrames?.(committedFrames)
+            captureAttempted = true
+            for (const frame of committedFrames) {
+              recordCapture(probe.id, captures, {
+                frame,
+                trace: {
+                  adapter: "win32-printwindow",
                   label: frame.label,
                   role: frame.role,
                 },

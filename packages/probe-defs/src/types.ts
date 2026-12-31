@@ -2663,6 +2663,8 @@ export interface TermProbeSource {
           | "decode-failed"
           | "unknown"
         readonly tMs: number
+        readonly tBeforeMs?: number
+        readonly tAfterMs?: number
         readonly displayMs: number | null
         readonly receivedMs: number
         readonly sha256: string | null
@@ -2771,6 +2773,8 @@ export interface TermProbeSource {
           | "decode-failed"
           | "unknown"
         readonly tMs: number
+        readonly tBeforeMs?: number
+        readonly tAfterMs?: number
         readonly displayMs: number | null
         readonly receivedMs: number
         readonly sha256: string | null
@@ -2824,9 +2828,16 @@ export interface TermProbeSource {
    * #34529 Piece 67: fast macOS ScreenCaptureKit stream driver for `modes.synchronized-output` (mode 2026, Terminal & Warp).
    */
   macSyncOutputStream?: {
-    /** Display label for T record wording (e.g. "Warp", "Terminal"). */
+    /** Display label for T record wording (e.g. "Warp", "Terminal", "Windows Console"). */
     readonly appLabel?: string
-    /** Read the hosted Mac terminal grid rows/cols without adding `termNeedsGeometry` to Linux/Windows runs. */
+    /** Reader tag recorded in evidence (defaults to "scstream-sync-output"). */
+    readonly reader?: "scstream-sync-output" | "win32-printwindow-sync-output"
+    /** Require a 50 ms self-check flash before and after the series (#34529 Piece 74 Condition 1). */
+    readonly requireFlashChecks?: boolean
+    /** Skip cursor-position queries inside the hold; ask only after CSI ? 2026 l (#34529 Piece 74 Warp lesson). */
+    readonly noQueryInsideHold?: boolean
+    readonly flashDurationMs?: number
+    /** Read the hosted terminal grid rows/cols without adding `termNeedsGeometry` to Linux/Windows runs. */
     readonly readGrid: () => Promise<{ readonly rows: number; readonly cols: number } | null>
     readonly run: (
       execute: (session: {
@@ -2836,9 +2847,25 @@ export interface TermProbeSource {
         ) => void
         /** Query the live helper for the first marker frame timestamp during `sync-probe` (null if none). */
         readonly queryMarkerTMs: () => Promise<number | null>
+        /** Verify owned window before/after each round; purges all in-memory frames on failure (#34529 Piece 74 Condition 4). */
+        readonly checkOwnership?: (step: string) => Promise<void>
       }) => Promise<{
         readonly blankStartMs: number
         readonly blankEndMs: number
+        readonly flashBefore?: {
+          readonly sentMs: number
+          readonly flashEndMs: number
+          readonly clearSentMs: number
+          readonly clearPosAnswered: boolean
+          readonly clearEndMs: number
+        }
+        readonly flashAfter?: {
+          readonly sentMs: number
+          readonly flashEndMs: number
+          readonly clearSentMs: number
+          readonly clearPosAnswered: boolean
+          readonly clearEndMs: number
+        }
         readonly probeSentMs: number
         readonly probePosAnswered: boolean
         readonly probeEndMs: number
@@ -2870,6 +2897,23 @@ export interface TermProbeSource {
       readonly errorCode: number | null
       readonly refusal: string | null
       readonly startedAtEpochMs?: number
+      readonly reader?: "scstream-sync-output" | "win32-printwindow-sync-output"
+      readonly requireFlashChecks?: boolean
+      readonly flashBefore?: {
+        readonly sentMs: number
+        readonly flashEndMs: number
+        readonly clearSentMs: number
+        readonly clearPosAnswered: boolean
+        readonly clearEndMs: number
+      }
+      readonly flashAfter?: {
+        readonly sentMs: number
+        readonly flashEndMs: number
+        readonly clearSentMs: number
+        readonly clearPosAnswered: boolean
+        readonly clearEndMs: number
+      }
+      readonly ownershipChecks?: readonly { readonly step: string; readonly ok: boolean }[]
       readonly blankStartMs: number
       readonly blankEndMs: number
       readonly probeSentMs: number
@@ -2890,6 +2934,8 @@ export interface TermProbeSource {
           | "decode-failed"
           | "unknown"
         readonly tMs: number
+        readonly tBeforeMs?: number
+        readonly tAfterMs?: number
         readonly displayMs: number | null
         readonly receivedMs: number
         readonly sha256: string | null
@@ -2949,6 +2995,10 @@ export interface TermProbeSource {
     readonly clearSettleMs?: number
     readonly blankSettleMs?: number
   }
+  /**
+   * #34529 Piece 74 Part C: fast Windows PrintWindow reader for `modes.synchronized-output` (mode 2026, classic conhost).
+   */
+  windowsSyncOutputStream?: TermProbeSource["macSyncOutputStream"]
   /**
    * #34529 Piece 45 point 6: four-surface OSC 9;4 progress reader (window, tab bar, title bar, Dock icon)
    * for Terminal.app and Warp on macOS (read-only on the Dock).
