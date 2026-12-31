@@ -6,7 +6,13 @@ import { ALL_PROBES } from "@terminfo/probe-defs"
 import { describe, expect, it } from "vitest"
 import { buildCardModel } from "../docs/.vitepress/theme/card-explain.ts"
 import { HISTORY_LINES_FROM_APP } from "../packages/probes/headless-terminal.ts"
-import { appSuppliesNote, handsUnhandledToApp, libraryRunNote, noteFromSource } from "../docs/data/app-supplies.ts"
+import {
+  appSuppliesNote,
+  handsUnhandledToApp,
+  libraryRunNote,
+  noteFromSource,
+  takesHandlersFromApp,
+} from "../docs/data/app-supplies.ts"
 import { supportNote } from "../docs/data/row-note.ts"
 
 const read = (path: string) => readFileSync(join(import.meta.dirname, "..", path), "utf8")
@@ -99,6 +105,23 @@ describe("what a library leaves to its app, in the words of its cards (page revi
     for (const id of ["kitty", "xtermjs", "wezterm", "vt100"])
       expect(handsUnhandledToApp({ kind: "lib", id })).toBe(false)
     expect(handsUnhandledToApp({ kind: "term", id: "libvterm" })).toBe(false)
+  })
+
+  it("says that an app can add its own handler to xterm.js, and to no other library", () => {
+    for (const id of ["kitty", "libvterm", "vt100-rust", "wezterm", "ghostty", "vterm", "vt100", "vt220", "alacritty"])
+      expect(takesHandlersFromApp({ kind: "lib", id }), id).toBe(false)
+    expect(takesHandlersFromApp({ kind: "app", id: "xtermjs" })).toBe(false)
+    const xtermjs = { kind: "lib", id: "xtermjs" }
+    const words = buildCardModel({
+      ...{ status: "unsupported", featureId: "extensions.osc7-cwd", featureName: "Current directory (OSC 7)" },
+      ...{ subjectKind: "lib", assertionType: "buffer_state", reason: "library reported this sequence as unhandled" },
+      declaredSequence: "ESC ] 7 ; URI ST",
+      parserState: { unhandled: { target: { kind: "osc", code: "7" }, added: [{ kind: "osc", code: "7" }] } },
+      takesHandlersFromApp: takesHandlersFromApp(xtermjs),
+    } as never).received?.words
+    expect(words).toBe("The library doesn’t handle OSC 7. An app can add its own handler for it")
+    expect(noteFromSource(xtermjs, "extensions.osc9-progress", "unsupported")).toMatch(/@xterm\/addon-progress/)
+    expect(noteFromSource(xtermjs, "extensions.osc9-progress", "supported")).toBeUndefined()
   })
 
   it("says what libvterm does do with margins, on its red row only", () => {

@@ -1816,6 +1816,14 @@ export const FACT_ROWS: readonly FactRow[] = [
     note: "Reported by the library itself",
   },
   {
+    id: "library-takes-handlers",
+    facts: [{ path: "unknown", equals: "library-with-handlers" }],
+    sentence: "The library doesn’t handle {command}. An app can add its own handler for it",
+    expected: "The library handles {command}",
+    expectedWins: true,
+    note: "Reported by the library itself",
+  },
+  {
     id: "multiplexer-no-pass",
     facts: [{ path: "unknown", equals: "multiplexer" }],
     sentence: "The multiplexer doesn’t pass the command on",

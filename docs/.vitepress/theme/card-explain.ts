@@ -324,7 +324,13 @@ export interface CardModel {
   /** The sentence the card prints at the top: the test's own words where it has them, otherwise the verdict. */
   readonly topLine?: string
   /** The run's own report that the command was unknown: a library's unhandled state, a mux's no-pass, or its log. */
-  readonly unknownCommand?: "library" | "library-to-app" | "multiplexer" | "terminal-unknown" | "terminal-ignored"
+  readonly unknownCommand?:
+    | "library"
+    | "library-to-app"
+    | "library-with-handlers"
+    | "multiplexer"
+    | "terminal-unknown"
+    | "terminal-ignored"
   /** True for reply-family cards (query_reply & input_bytes) where Received must use bytes | words columns. */
   readonly replyFamily?: boolean
   readonly steps: readonly CardStepRow[]
@@ -4739,6 +4745,8 @@ function derivedPartStepWords(feature: string, name: string): string {
 interface BuildCardInput {
   /** The library gives every command it doesn't handle to the app that uses it (app-supplies.ts). */
   readonly handsUnhandledToApp?: boolean
+  /** An app can add a handler of its own for a command the library doesn't handle (app-supplies.ts). */
+  readonly takesHandlersFromApp?: boolean
   readonly status: AppCellStatus | undefined
   readonly featureId: string
   readonly featureName: string
@@ -4829,6 +4837,7 @@ function buildCardModelInner(input: BuildCardInput, partWords: ReturnType<typeof
     captures,
     joinedFrom,
     handsUnhandledToApp,
+    takesHandlersFromApp,
   } = input
 
   const recordText = [traceEvidence?.[0], traceEvidence?.[1], reason].filter(Boolean).join(" ")
@@ -4838,7 +4847,9 @@ function buildCardModelInner(input: BuildCardInput, partWords: ReturnType<typeof
       /reported this sequence as unhandled/i.test(reason ?? ""))
       ? handsUnhandledToApp
         ? "library-to-app"
-        : "library"
+        : takesHandlersFromApp
+          ? "library-with-handlers"
+          : "library"
       : /multiplexer[^.]{0,100}(?:did not|does not|didn[’']t|doesn[’']t)[^.]{0,60}(?:forward|pass)/i.test(recordText)
         ? "multiplexer"
         : logLine && /unknown|unhandled|not (?:recognized|supported|handled|implemented)/i.test(logLine)

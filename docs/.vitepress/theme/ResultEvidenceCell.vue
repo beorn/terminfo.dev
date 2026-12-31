@@ -28,7 +28,7 @@ import {
 import { APP_ONLY, DIFFERS_BY_CONTEXT, type AppCellStatus } from "../../data/app-cells"
 import { evidenceStatus, HOST_GAP_WORDS, NO_RESULT_STATUS, plainExpectedSentence } from "./evidence-status"
 import { blankResultSentence } from "../../data/result-categories.ts"
-import { handsUnhandledToApp, noteFromSource } from "../../data/app-supplies.ts"
+import { handsUnhandledToApp, noteFromSource, takesHandlersFromApp } from "../../data/app-supplies.ts"
 import { offByDefaultOf, profileNoteOf } from "../../data/off-by-default.ts"
 import { supportNote } from "../../data/row-note.ts"
 import { carriesNoResultStopgap, NO_RESULT_STOPGAP, stopgap } from "../../data/stopgaps.ts"
@@ -428,6 +428,7 @@ const builtCardModel = computed(() => {
     hasPicture: showShots.value,
     joinedFrom: joined.value?.from,
     handsUnhandledToApp: handsUnhandledToApp(sourceRun.value?.subject),
+    takesHandlersFromApp: takesHandlersFromApp(sourceRun.value?.subject),
   })
 })
 
