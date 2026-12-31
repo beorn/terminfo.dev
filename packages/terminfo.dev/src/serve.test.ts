@@ -5713,4 +5713,319 @@ describe("private finite daemon startup", () => {
     expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0)
     expect(result.stdout).toContain("SMOOTH_SERVE_OK")
   })
+
+  it.each([
+    {
+      label: "Terminal.app finished No (T=40 ms, 3 PNGs) through serve.ts -> runProbeBatch -> parseRun",
+      mode: "terminal-no",
+      app: "terminal-app",
+      version: "2.15",
+    },
+    {
+      label: "Warp finished Yes (self-release T=160 ms, end 80 ms, 4 PNGs) through serve.ts -> runProbeBatch -> parseRun",
+      mode: "warp-yes",
+      app: "warp",
+      version: "0.2026",
+    },
+    {
+      label: "Warp stopped stream stays open without falling back to single-picture capture",
+      mode: "warp-stopped",
+      app: "warp",
+      version: "0.2026",
+    },
+  ])("Piece 67 synchronized-output fast stream through serve.ts: $label", ({ mode, app, version }) => {
+    home = mkdtempSync(join(tmpdir(), "terminfo-serve-sync2026-"))
+    const outDir = join(home, "out")
+    const captureDir = join(outDir, "artifacts")
+    mkdirSync(captureDir, { recursive: true })
+    const result = spawnSync(
+      process.execPath,
+      [
+        "-e",
+        String.raw`
+          import { mock } from "bun:test"
+          import assert from "node:assert/strict"
+          import { readdirSync, writeFileSync } from "node:fs"
+          import { join } from "node:path"
+          const mode = process.env.SYNC2026_MODE
+          const appName = process.env.SYNC2026_APP
+          const appVersion = process.env.TERMINFO_TARGET_VERSION
+          Object.defineProperty(process, "platform", { value: "darwin" })
+          const captureDir = process.env.TERMINFO_CAPTURE_DIRECTORY
+          const { ALL_PROBES } = await import("@terminfo/probe-defs")
+          const { parseRun } = await import("@terminfo/run-parser")
+          const suiteManifest = {
+            schemaVersion: 4,
+            catalogIds: Object.keys((await import("@terminfo/catalog")).loadFeatures(process.cwd() + "/content")).sort(),
+            probeHash: "a".repeat(12),
+            probes: { term: ALL_PROBES.map((p) => p.id).sort(), mux: [], lib: [] },
+          }
+          globalThis.__TERMINFO_BUNDLED_SUITE__ = {
+            manifest: suiteManifest,
+            collectorRevision: "b".repeat(40),
+          }
+          const tty = await import("./packages/terminfo.dev/src/tty.ts")
+          const owned = await import("./packages/terminfo.dev/src/owned-terminal.ts")
+          const receipt = await import("./packages/terminfo.dev/src/disposable-receipt.ts")
+          const darwinCapture = await import("./packages/terminfo.dev/src/darwin-capture.ts")
+          const realCreateDriver = darwinCapture.createDarwinSyncOutputStreamDriver
+          const darwinInput = await import("./packages/terminfo.dev/src/darwin-input.ts")
+          const BLANK_SHA = "0".repeat(64)
+          const MARKER_SHA = "1".repeat(64)
+          let singlePictureCalls = 0
+
+          mock.module("./packages/terminfo.dev/src/tty.ts", () => ({
+            ...tty,
+            withTerminalSession: async (cb) => cb(),
+            withRawMode: async (cb) => cb(),
+            drainStdin: async () => {},
+            queryWithSentinel: async () => ({ raw: "", reason: "sentinel" }),
+            queryWithSentinelOutcome: async (sequence, pattern) => {
+              const raw = sequence.includes("?2026$p")
+                ? (mode === "terminal-no" ? "\x1b[?62;22c" : "\x1b[?2026;2$y\x1b[?62;22c")
+                : sequence.includes("6n")
+                  ? "\x1b[1;1R\x1b[?62;22c"
+                  : "\x1b[?62;22c"
+              const m = pattern.exec(raw)
+              return {
+                raw,
+                rawBase64: Buffer.from(raw).toString("base64"),
+                reason: m ? "reply" : "sentinel",
+                match: m ? [...m] : null,
+              }
+            },
+            queryCursorPosition: async () => ({ row: 1, col: 1 }),
+          }))
+          mock.module("./packages/terminfo.dev/src/detect.ts", () => ({
+            detectTerminal: () => ({ name: appName, version: appVersion, os: "macos", osVersion: "fixture" }),
+          }))
+          mock.module("./packages/terminfo.dev/src/disposable-receipt.ts", () => ({
+            ...receipt,
+            ownedTerminalKind: () => "darwinHosted",
+            readDisposableReceipt: () => undefined,
+          }))
+          mock.module("./packages/terminfo.dev/src/owned-terminal.ts", () => ({
+            ...owned,
+            ownedTerminalVerifiedFor: () => true,
+            ownedTerminalProcessBasisFor: () => ({ basis: "disposable", scope: "process" }),
+            createOwnedTerminal: async () => ({
+              hostedAppId: appName,
+              appPid: 4242,
+              summary: "{}",
+              geometrySource: "fixture",
+              geometryAtGrant: { status: "measured", at: "2026-12-31T00:00:00Z", rows: 24, cols: 80, stdout: "24 80\n", stderr: "", source: "fixture" },
+              readGeometry: async () => ({ status: "measured", at: "2026-12-31T00:00:00Z", rows: 24, cols: 80, stdout: "24 80\n", stderr: "", source: "fixture" }),
+              dispose: async () => {},
+            }),
+            assertHostedIdentity: () => {},
+          }))
+          mock.module("./packages/terminfo.dev/src/darwin-capture.ts", () => ({
+            ...darwinCapture,
+            runDarwinCaptureProbe: async () => ({
+              permission: true, promptDetected: false, errorCode: null, refusal: null, hostedOnly: true,
+              targetWindowId: 791, durationMs: 0, requestedFps: 60, elapsedMs: 0, preCensusMs: 1, postCensusMs: 1,
+              frameCount: 0, achievedFps: 0, gapsMs: null, sentinelWriteMs: [], firstSeenMs: [],
+              displayDeltaMs: [], receivedDeltaMs: [], helperStatus: 0,
+            }),
+            createDarwinCapture: async () => ({
+              installCensus: {
+                window: { id: 791, ownerPid: 4242, layer: 0, bounds: { x: 0, y: 25, width: 800, height: 600 } },
+                observations: { sharingState: 1, memoryUsage: 100, alpha: 1, onscreen: true },
+                ownedWindows: [],
+                takenAt: "2026-12-31T00:00:00Z",
+              },
+              capture: async () => {
+                singlePictureCalls += 1
+                throw new Error("Single-picture capture must not be called for sync-output stream")
+              },
+              captureRaw: async () => {
+                singlePictureCalls += 1
+                throw new Error("Single-picture captureRaw must not be called for sync-output stream")
+              },
+              captureSeries: async () => [],
+              readTitle: async () => appName,
+              ownResize: () => {},
+              writesDuringSettle: false,
+            }),
+            createDarwinSyncOutputStreamDriver: (opts) => {
+              let clock = 600_000
+              return realCreateDriver({
+                ...opts,
+                epochNow: () => clock,
+                waitMs: async (ms) => { clock += ms },
+                runHelper: (_p, args, _t, onReady, onProbeMarker) => {
+                  const outDir = args[args.indexOf("--out-dir") + 1]
+                  const marks = []
+                  let probeStart = 0
+                  let resolveStop
+                  const stopped = new Promise((r) => { resolveStop = r })
+                  const zero = clock
+                  const probeT = mode === "terminal-no" ? 40 : 160
+                  queueMicrotask(() => onReady({ ready: true, startedAtEpochMs: zero }))
+                  return {
+                    cancel: resolveStop,
+                    writeLine: (line) => {
+                      if (line === "stop") resolveStop()
+                      else if (line === "probe-query") queueMicrotask(() => onProbeMarker?.(probeStart + probeT))
+                      else if (line.startsWith("mark ")) {
+                        const phase = line.slice(5).trim()
+                        const tMs = clock - zero
+                        if (phase === "sync-probe") probeStart = tMs
+                        marks.push({ phase, tMs })
+                      }
+                    },
+                    result: stopped.then(() => {
+                      if (mode === "warp-stopped") {
+                        return {
+                          status: 2,
+                          stdout: JSON.stringify({
+                            permission: true, promptDetected: false, streamStopped: true, errorCode: -3801,
+                            refusal: "SCStream stopped with error", hostedOnly: true, targetWindowId: opts.windowId,
+                            requestedFps: 60, elapsedMs: 50, preCensusMs: 1.0, postCensusMs: null,
+                            stillSha256: null, beforeY: null, afterY: null, frameCount: 0, frames: [], retained: {},
+                          }),
+                          stderr: "",
+                        }
+                      }
+                      const frames = []
+                      const retained = {}
+                      const push = (tMs, sha, markerY, markerPixels) =>
+                        frames.push({ index: frames.length, status: "complete", tMs, displayMs: tMs, receivedMs: tMs + 1, sha256: sha, markerY, markerPixels })
+                      const save = (slot, tag, sha, idx, tMs) => {
+                        const p = join(outDir, slot + ".png")
+                        writeFileSync(p, Buffer.from("png-sync-" + tag))
+                        retained[slot] = { path: p, pixelsSha256: sha, frameIndex: idx, tMs }
+                      }
+                      const endMs = clock - zero
+                      const spanOf = (i) => {
+                        const start = marks[i].tMs
+                        const end = i + 1 < marks.length ? marks[i + 1].tMs : endMs
+                        return { start, span: Math.max(0, end - start) }
+                      }
+                      // 0: blank
+                      {
+                        const { start, span } = spanOf(0)
+                        for (let dt = 10; dt < span; dt += 16) {
+                          push(start + dt, BLANK_SHA, null, 0)
+                          save("sync-blank", "blank", BLANK_SHA, frames.length - 1, start + dt)
+                        }
+                      }
+                      // 2: probe
+                      {
+                        const { start, span } = spanOf(2)
+                        for (let dt = 16; dt < probeT && dt < span; dt += 16) push(start + dt, BLANK_SHA, null, 0)
+                        push(start + probeT, MARKER_SHA, 48, 120)
+                        for (let dt = probeT + 16; dt < span; dt += 16) push(start + dt, MARKER_SHA, 48, 120)
+                      }
+                      // 3: probe clear
+                      {
+                        const { start, span } = spanOf(3)
+                        for (let dt = 16; dt < span; dt += 16) push(start + dt, BLANK_SHA, null, 0)
+                      }
+                      const emitCtrl = (idx, keep) => {
+                        const { start, span } = spanOf(idx)
+                        push(start + 10, BLANK_SHA, null, 0)
+                        for (let dt = 30; dt < span; dt += 16) {
+                          push(start + dt, MARKER_SHA, 48, 120)
+                          if (keep) save("sync-control", "control", MARKER_SHA, frames.length - 1, start + dt)
+                        }
+                      }
+                      const emitClr = (idx) => {
+                        const { start, span } = spanOf(idx)
+                        for (let dt = 16; dt < span; dt += 16) push(start + dt, BLANK_SHA, null, 0)
+                      }
+                      const emitHeldRel = (hIdx, rIdx, keep) => {
+                        const h = spanOf(hIdx)
+                        const r = spanOf(rIdx)
+                        if (mode === "terminal-no") {
+                          for (let dt = 16; dt < 40; dt += 16) push(h.start + dt, BLANK_SHA, null, 0)
+                          for (let dt = 40; dt < h.span; dt += 16) {
+                            push(h.start + dt, MARKER_SHA, 48, 120)
+                            if (keep) save("sync-held", "held-shown", MARKER_SHA, frames.length - 1, h.start + dt)
+                          }
+                          for (let dt = 16; dt < r.span; dt += 16) push(r.start + dt, MARKER_SHA, 48, 120)
+                        } else {
+                          for (let dt = 12; dt < h.span; dt += 16) {
+                            push(h.start + dt, BLANK_SHA, null, 0)
+                            if (keep) save("sync-held", "held-blank", BLANK_SHA, frames.length - 1, h.start + dt)
+                          }
+                          push(r.start + 12, BLANK_SHA, null, 0)
+                          for (let dt = 30; dt < r.span; dt += 16) {
+                            push(r.start + dt, MARKER_SHA, 48, 120)
+                            if (keep) save("sync-released", "released", MARKER_SHA, frames.length - 1, r.start + dt)
+                          }
+                        }
+                      }
+                      emitCtrl(4, true); emitClr(5); emitHeldRel(6, 7, true); emitClr(8)
+                      emitHeldRel(9, 10, false); emitClr(11); emitCtrl(12, false); emitClr(13)
+                      emitCtrl(14, false); emitClr(15); emitHeldRel(16, 17, false); emitClr(18)
+                      return {
+                        status: 0,
+                        stdout: JSON.stringify({
+                          permission: true, promptDetected: false, streamStopped: false, errorCode: null, refusal: null,
+                          hostedOnly: true, targetWindowId: opts.windowId, requestedFps: 60, elapsedMs: endMs,
+                          preCensusMs: 1.0, postCensusMs: 1.0, stillSha256: null, beforeY: null, afterY: null,
+                          frameCount: frames.length, frames, retained,
+                        }),
+                        stderr: "",
+                      }
+                    }),
+                  }
+                },
+              })
+            },
+          }))
+          mock.module("./packages/terminfo.dev/src/darwin-input.ts", () => ({
+            ...darwinInput,
+            ownedHostHelperPath: () => "/fixture/darwin-input-helper",
+            createDarwinInput: async () => ({
+              input: { injectKey: async () => {}, injectClick: async () => {}, injectMouse: async () => {} },
+              selfTestFact: "self-test ok",
+            }),
+          }))
+          const { collectProbeRun } = await import("./packages/terminfo.dev/src/serve.ts")
+          const run = await collectProbeRun({ ids: ["modes.synchronized-output"], terminal: { name: appName, os: "macos", version: appVersion } })
+          assert.equal(singlePictureCalls, 0, "must never fall back to single-picture capture")
+          const row = run.results.find((r) => r.featureId === "modes.synchronized-output")
+          const pngs = readdirSync(captureDir).filter((f) => f.endsWith(".png"))
+          if (mode === "warp-stopped") {
+            assert.equal(row?.status, "probe-todo")
+            assert.equal(pngs.length, 0)
+          } else {
+            const expected = mode === "warp-yes" ? "supported" : "unsupported"
+            assert.equal(row?.status, expected)
+            assert.equal(pngs.length, mode === "warp-yes" ? 4 : 3)
+            assert.equal(run.screenshotRefs.length, mode === "warp-yes" ? 4 : 3)
+            const loaded = parseRun(
+              "serve-sync2026.json",
+              JSON.stringify(run),
+              suiteManifest.catalogIds,
+              new Map([[suiteManifest.probeHash, suiteManifest]]),
+            )
+            assert.equal(loaded.results?.find((r) => r.featureId === "modes.synchronized-output")?.status, expected)
+          }
+          console.log("SYNC2026_SERVE_OK")
+        `,
+      ],
+      {
+        cwd: packageRoot,
+        env: {
+          ...process.env,
+          HOME: home,
+          GITHUB_ACTIONS: "true",
+          RUNNER_ENVIRONMENT: "github-hosted",
+          TERMINFO_CAPTURE_DIRECTORY: captureDir,
+          TERMINFO_DISPOSABLE_RECEIPT: join(outDir, "terminal-launch.json"),
+          TERMINFO_RUN_ID: "c".repeat(32),
+          TERMINFO_TARGET_VERSION: version,
+          SYNC2026_MODE: mode,
+          SYNC2026_APP: app,
+        },
+        encoding: "utf8",
+        timeout: 15_000,
+      },
+    )
+    expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0)
+    expect(result.stdout).toContain("SYNC2026_SERVE_OK")
+  })
 })

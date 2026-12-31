@@ -2795,6 +2795,134 @@ export interface TermProbeSource {
     readonly trialWindowMs?: number
   }
   /**
+   * #34529 Piece 67: fast macOS ScreenCaptureKit stream driver for `modes.synchronized-output` (mode 2026, Terminal & Warp).
+   */
+  macSyncOutputStream?: {
+    /** Display label for T record wording (e.g. "Warp", "Terminal"). */
+    readonly appLabel?: string
+    /** Read the hosted Mac terminal grid rows/cols without adding `termNeedsGeometry` to Linux/Windows runs. */
+    readonly readGrid: () => Promise<{ readonly rows: number; readonly cols: number } | null>
+    readonly run: (
+      execute: (session: {
+        readonly startedAtEpochMs: number
+        readonly mark: (phase: "sync-blank" | "sync-probe" | "sync-control" | "sync-held" | "sync-released" | "idle") => void
+        /** Query the live helper for the first marker frame timestamp during `sync-probe` (null if none). */
+        readonly queryMarkerTMs: () => Promise<number | null>
+      }) => Promise<{
+        readonly blankStartMs: number
+        readonly blankEndMs: number
+        readonly probeSentMs: number
+        readonly probePosAnswered: boolean
+        readonly probeEndMs: number
+        readonly probeClearSentMs: number
+        readonly probeClearPosAnswered: boolean
+        readonly probeClearEndMs: number
+        readonly rounds: readonly {
+          readonly round: number
+          readonly heldFirst: boolean
+          readonly controlSentMs: number
+          readonly controlPosAnswered: boolean
+          readonly controlEndMs: number
+          readonly controlClearSentMs: number
+          readonly controlClearPosAnswered: boolean
+          readonly controlClearEndMs: number
+          readonly heldSentMs: number
+          readonly heldPosAnswered: boolean
+          readonly releaseSentMs: number
+          readonly releasePosAnswered: boolean
+          readonly releaseEndMs: number
+          readonly heldClearSentMs: number
+          readonly heldClearPosAnswered: boolean
+          readonly heldClearEndMs: number
+        }[]
+      }>,
+    ) => Promise<{
+      readonly permission: boolean
+      readonly promptDetected: boolean | null
+      readonly streamStopped: boolean
+      readonly errorCode: number | null
+      readonly refusal: string | null
+      readonly startedAtEpochMs?: number
+      readonly blankStartMs: number
+      readonly blankEndMs: number
+      readonly probeSentMs: number
+      readonly probePosAnswered: boolean
+      readonly probeEndMs: number
+      readonly probeClearSentMs: number
+      readonly probeClearPosAnswered: boolean
+      readonly probeClearEndMs: number
+      readonly frames: readonly {
+        readonly index: number
+        readonly status:
+          | "complete"
+          | "idle"
+          | "blank"
+          | "suspended"
+          | "started"
+          | "stopped"
+          | "decode-failed"
+          | "unknown"
+        readonly tMs: number
+        readonly displayMs: number | null
+        readonly receivedMs: number
+        readonly sha256: string | null
+        readonly markerY: number | null
+        readonly markerPixels: number | null
+      }[]
+      readonly rounds: readonly {
+        readonly round: number
+        readonly heldFirst: boolean
+        readonly controlSentMs: number
+        readonly controlPosAnswered: boolean
+        readonly controlEndMs: number
+        readonly controlClearSentMs: number
+        readonly controlClearPosAnswered: boolean
+        readonly controlClearEndMs: number
+        readonly heldSentMs: number
+        readonly heldPosAnswered: boolean
+        readonly releaseSentMs: number
+        readonly releasePosAnswered: boolean
+        readonly releaseEndMs: number
+        readonly heldClearSentMs: number
+        readonly heldClearPosAnswered: boolean
+        readonly heldClearEndMs: number
+      }[]
+      readonly blankPicture: {
+        readonly ref: string
+        readonly pixelsSha256: string
+        readonly tMs: number
+        readonly capturedAt: number
+      } | null
+      readonly controlPicture: {
+        readonly ref: string
+        readonly pixelsSha256: string
+        readonly tMs: number
+        readonly capturedAt: number
+      } | null
+      readonly heldPicture: {
+        readonly ref: string
+        readonly pixelsSha256: string
+        readonly tMs: number
+        readonly capturedAt: number
+      } | null
+      readonly releasedPicture: {
+        readonly ref: string
+        readonly pixelsSha256: string
+        readonly tMs: number
+        readonly capturedAt: number
+      } | null
+    }>
+    /** Register the final observation frames (3 on No, 4 on Yes) into the run's screenshotRefs and captures. */
+    readonly commitFrames?: (frames: readonly ObservationFrame[]) => void | Promise<void>
+    readonly waitMs?: (ms: number) => Promise<void>
+    readonly epochNow?: () => number
+    readonly longHoldMs?: number
+    readonly controlWindowMs?: number
+    readonly releaseWindowMs?: number
+    readonly clearSettleMs?: number
+    readonly blankSettleMs?: number
+  }
+  /**
    * #34529 Piece 45 point 6: four-surface OSC 9;4 progress reader (window, tab bar, title bar, Dock icon)
    * for Terminal.app and Warp on macOS (read-only on the Dock).
    */
