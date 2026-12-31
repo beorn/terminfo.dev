@@ -2488,6 +2488,44 @@ export interface TermProbeSource {
     }>
     readonly otherProgressControlShown?: boolean
   }
+  /**
+   * #34529 Piece 45 point 5: read-only macOS CoreAudio output-running probe for OSC 440
+   * (`kAudioDevicePropertyDeviceIsRunningSomewhere` + `kAudioHardwarePropertyProcessObjectList`, zero TCC).
+   */
+  macOsc440Audio?: {
+    readonly readOutputDevices: () => Promise<{
+      readonly outputDeviceCount: number
+      readonly outputDevices: readonly {
+        readonly id: number
+        readonly name: string
+        readonly channels: number
+        readonly isDefault: boolean
+        readonly runningSomewhere: boolean
+      }[]
+      readonly defaultOutputId: number | null
+      readonly defaultRunningSomewhere: boolean
+      readonly anyRunningSomewhere: boolean
+      readonly runningOutputBundles: readonly string[]
+    }>
+    readonly pollOutputRunning: (
+      intervalMs: number,
+      durationMs: number,
+    ) => Promise<{
+      readonly outputDeviceCount: number
+      readonly outputDevices: readonly {
+        readonly id: number
+        readonly name: string
+        readonly channels: number
+        readonly isDefault: boolean
+        readonly runningSomewhere: boolean
+      }[]
+      readonly sampleCount: number
+      readonly anyRunningSomewhere: boolean
+      readonly runningSampleCount: number
+      readonly runningOutputBundles: readonly string[]
+      readonly firstRunningOffsetMs: number | null
+    }>
+  }
   /** The owned synchronized-output route can attempt the hold-and-release comparison with captured pixels. */
   syncOutputRenderedHold?: true
   /**

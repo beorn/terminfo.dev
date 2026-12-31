@@ -14,6 +14,7 @@ import { OSC720_SCROLL_UP, heldOsc720, heldViewportReader } from "./held-viewpor
 import { warpPromptMarkAppResult, type WarpMarkKind } from "./warp-prompt-marks.ts"
 import { TERMINAL_APP_PROMPT_MARK_FEATURES, terminalAppPromptMarkResult } from "./terminal-app-prompt-marks.ts"
 import { macOsc9ProgressResult } from "./mac-osc9-progress.ts"
+import { macOsc440AudioResult } from "./mac-osc440-audio.ts"
 import { createHash } from "node:crypto"
 import { frameDigests, OTHER_WINDOW_OPENED } from "./types.ts"
 import { withAppSemanticObservation } from "./app-semantic-state.ts"
@@ -12442,6 +12443,14 @@ const extensionDefinitions: ProbeDefinition[] = [
     "extensions.osc440-audio",
     noSamePathControl("\x1b]440;bell.wav\x07"),
     async (ctx) => {
+      if (ctx.macOsc440Audio) {
+        return macOsc440AudioResult(ctx, async () => {
+          ctx.write("\x1b[1;1H\x1b[2K")
+          ctx.write("\x1b]440;bell.wav\x07")
+          const pos = await ctx.queryCursorPosition()
+          return unmeasuredCellResult(pos, "OSC 440 audio playback")
+        })
+      }
       ctx.write("\x1b[1;1H\x1b[2K")
       ctx.write("\x1b]440;bell.wav\x07")
       const pos = await ctx.queryCursorPosition()

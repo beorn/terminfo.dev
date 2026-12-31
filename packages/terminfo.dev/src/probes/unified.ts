@@ -13,6 +13,7 @@ import {
   CMUX_NOTIFICATION_PROBES,
   TERMINAL_APP_PROMPT_MARK_FEATURES,
   MAC_OSC9_PROGRESS_APPS,
+  MAC_OSC440_AUDIO_APPS,
   HOSTED_PAGE_ROUTES,
   resolveProbeIds,
   recordExecutedProbe,
@@ -871,6 +872,8 @@ async function runProbeBatchInRun(
     macTerminalAppMark?: TermProbeSource["terminalAppPromptMark"]
     /** Four-surface OSC 9;4 progress reader (window, tab bar, title bar, Dock icon) for Terminal.app & Warp (#34529 Piece 45 point 6). */
     macOsc9Progress?: TermProbeSource["macOsc9Progress"]
+    /** Read-only CoreAudio output-running reader for OSC 440 (#34529 Piece 45 point 5). */
+    macOsc440Audio?: TermProbeSource["macOsc440Audio"]
     /**
      * 34753: the response that asked for this run is gone. Checked between rows and never allowed to
      * become a row's own collector-error, so a cancelled collection stops instead of finishing a batch
@@ -1548,6 +1551,15 @@ async function runProbeBatchInRun(
         probe.id === "extensions.osc9-progress"
       ) {
         probeSource.macOsc9Progress = options.macOsc9Progress
+      }
+      if (
+        options.macOsc440Audio &&
+        options.subject?.kind === "term" &&
+        MAC_OSC440_AUDIO_APPS.has(options.subject.id) &&
+        options.subject.os === "macos" &&
+        probe.id === "extensions.osc440-audio"
+      ) {
+        probeSource.macOsc440Audio = options.macOsc440Audio
       }
       const read = options.ownedTerminal?.getScrollback
       if (read) probeSource.getScrollback = () => withTTYOperation(read, out, verify)

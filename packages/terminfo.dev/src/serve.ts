@@ -44,6 +44,7 @@ import {
   CMUX_NOTIFICATION_PROBES,
   TERMINAL_APP_PROMPT_MARK_FEATURES,
   MAC_OSC9_PROGRESS_APPS,
+  MAC_OSC440_AUDIO_APPS,
   TRACED_COMMANDS,
   collectorIds,
   resolveProbeIds,
@@ -127,6 +128,7 @@ import {
   createDarwinLinkClickDriver,
   createDarwinOsc1WindowControl,
   createDarwinProgressSurfaceReader,
+  createDarwinAudioOutputReader,
   DarwinInputHelperBuildError,
   type DarwinColorSchemeSwitcher,
   type DarwinInputOptions,
@@ -3014,6 +3016,17 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                       log: (line) => process.stderr.write(`collector.input ${line}\n`),
                     })
                   : undefined
+              const macOsc440Audio =
+                kind === "darwinHosted" &&
+                !muxSubject &&
+                MAC_OSC440_AUDIO_APPS.has(measuredTerminal.name) &&
+                darwinInputHelperPath !== undefined &&
+                selectedIds.includes("extensions.osc440-audio")
+                  ? createDarwinAudioOutputReader({
+                      helperPath: darwinInputHelperPath,
+                      log: (line) => process.stderr.write(`collector.input ${line}\n`),
+                    })
+                  : undefined
               const macOsc0 =
                 kind === "darwinHosted" &&
                 isMacTitleAppId(measuredTerminal.name) &&
@@ -3133,6 +3146,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                 ...(macCmuxMarks && { macCmuxMarks }),
                 ...(macTerminalAppMark && { macTerminalAppMark }),
                 ...(macOsc9Progress && { macOsc9Progress }),
+                ...(macOsc440Audio && { macOsc440Audio }),
                 ...(macOsc0 && { macOsc0 }),
                 ...(macOsc1 && { macOsc1 }),
                 ...(viewportScroll && { viewportScroll }),

@@ -1531,3 +1531,33 @@ export function createDarwinProgressSurfaceReader(options: {
     },
   }
 }
+
+/**
+ * Read-only macOS CoreAudio output-running reader for OSC 440 (#34529 Piece 45 point 5):
+ * inspects output devices (`audio-output-devices`) and polls `kAudioDevicePropertyDeviceIsRunningSomewhere`
+ * + `kAudioHardwarePropertyProcessObjectList` (`audio-output-poll`), zero TCC, zero recording.
+ */
+export function createDarwinAudioOutputReader(options: {
+  readonly helperPath: string
+  readonly log?: (line: string) => void
+  readonly run?: (helperPath: string, args: readonly string[]) => Promise<string>
+}) {
+  const { helperPath, log } = options
+  const runHelper =
+    options.run ??
+    (async (file: string, args: readonly string[]) => {
+      const output = (await command(file, [...args])).toString("utf8").trim()
+      if (output) log?.(output)
+      return output
+    })
+  return {
+    async readOutputDevices() {
+      const raw = await runHelper(helperPath, ["audio-output-devices"])
+      return JSON.parse(raw)
+    },
+    async pollOutputRunning(intervalMs: number, durationMs: number) {
+      const raw = await runHelper(helperPath, ["audio-output-poll", String(intervalMs), String(durationMs)])
+      return JSON.parse(raw)
+    },
+  }
+}
