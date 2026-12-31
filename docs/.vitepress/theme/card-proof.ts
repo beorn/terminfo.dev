@@ -179,6 +179,15 @@ const READ_STEPS: readonly ReadStep[] = [
       "ESC [ 3;6 s and is the one the result rests on (@cpo/term 25 Dec, repairs-1225-3 E2)",
   },
   {
+    feature: "extensions.semantic-prompts",
+    subject: "wezterm",
+    step: "ESC ]133;D;0 ESC \\",
+    nth: 2,
+    why:
+      "WezTerm's own record changed at A, B and C, and stayed at input at D, tried at two places; the second D is the " +
+      "one the card names (@cpo/term 31 Dec, #34529, runs 260 and 261)",
+  },
+  {
     feature: "input.x10-mouse",
     step: "ESC [ ?9 $ p",
     nth: 2,
@@ -419,7 +428,10 @@ export function proveRedCard(
   // C1: the mark stands only where (a) a stored reply, (b) a person-read row, or (c) the test's own command proves it.
   let markFrom: RedCardReport["markFrom"] = undefined
   const failMarks = next.steps.map((step, i) => (step.result === "fail" ? i : -1)).filter((i) => i >= 0)
-  if (failMarks.length > 0) {
+  // Every step failed by the program's own word (its log or parser names each command): there is none to choose.
+  const each = failMarks.length > 1 && failMarks.length === next.steps.length
+  if (each) markFrom = "command"
+  else if (failMarks.length > 0) {
     const replyFamily = REPLY_FAMILIES.has(options.assertionType ?? "")
     // Only a run that stored its questions proves which one failed.
     const tries = replyFamily && subjectQuestions(events).length > 0 ? decidingTry(next.steps, featureId, "fail") : []

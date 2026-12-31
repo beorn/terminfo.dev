@@ -7,7 +7,7 @@
  * "doesn't answer".
  */
 import { describe, expect, test } from "vitest"
-import type { CardModel, CardStepRow } from "../docs/.vitepress/theme/card-explain.ts"
+import { cardStepCode, type CardModel, type CardStepRow } from "../docs/.vitepress/theme/card-explain.ts"
 import { cardProofViolations, proveRedCard, type RunFacts } from "../docs/.vitepress/theme/card-proof.ts"
 import type { TraceEvent } from "../docs/data/evidence-reader.ts"
 
@@ -53,6 +53,34 @@ describe("C1 a red mark stands only where the run proves it", () => {
     expect(report.applied).toContain("C1-move-mark")
     expect(report.markFrom).toBe("reply")
     expect(report.model.steps.map((one) => one.result)).toEqual([undefined, "fail", undefined])
+  })
+
+  test("keeps the mark on every command where the program's own word names each of them", () => {
+    const link = "ESC ]8;id=terminfo;https://terminfo.dev/osc8 BEL"
+    const failed = { result: "fail", underTest: true } as const
+    const both = card({ steps: [step(link, failed), step("ESC ]8;; BEL", failed)] })
+    const { model, markFrom } = proveRedCard(both, "extensions.osc8", { events: [], assertionType: "buffer_state" })
+    expect([markFrom, model.steps.map(({ result }) => result)]).toEqual(["command", ["fail", "fail"]])
+    // A marked step shows its whole command, so the long one isn't a bare "Send the command".
+    expect(cardStepCode(model.steps[0]!).code).toBe(link)
+    const one = card({ steps: [step(link, failed), step("ESC ]8;; BEL", { underTest: true })] })
+    const guess = proveRedCard(one, "extensions.osc8", { events: [], assertionType: "buffer_state" })
+    expect(guess.model.steps.map(({ result }) => result)).toEqual([undefined, undefined])
+  })
+
+  test("names WezTerm's end mark, the one of four that changed nothing", () => {
+    const end = "ESC ]133;D;0 ESC \\"
+    const model = card({
+      steps: [
+        step(end, { underTest: true }),
+        step("ESC ]133;A ESC \\", { underTest: true }),
+        step(end, { result: "fail" }),
+      ],
+    })
+    const read = (subject: string) =>
+      proveRedCard(model, "extensions.semantic-prompts", { events: [], assertionType: "buffer_state", subject })
+    expect(read("wezterm").model.steps.map(({ result }) => result)).toEqual([undefined, undefined, "fail"])
+    expect(read("kitty").applied).toContain("C1-withhold-mark")
   })
 
   test("withholds the mark when the events name no question", () => {

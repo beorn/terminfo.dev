@@ -7142,7 +7142,8 @@ export function editorLogNamesItsFailure(model: CardModel, evidence: readonly st
       words: named,
       code,
       underTest: true,
-      ...(index === 0 && { result: "fail" as const }),
+      // The program's own word names every one of them, so each step failed.
+      result: "fail" as const,
     })),
     expected: {
       ...model.expected,
