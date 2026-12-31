@@ -136,7 +136,7 @@ const GRAPHICS_ACTIONS: Readonly<Record<string, string>> = {
 /** Names of OSC commands; where one command both asks and sets, the question comes first. */
 const OSC_NAMES: Readonly<Record<string, string | readonly [string, string]>> = {
   "66": "Print text at another size",
-  "88": "Send a silent command (OSC 88)",
+  "88": "Send a resume command (OSC 88)",
   "666": "Set a terminal property (OSC 666)",
   "701": ["Ask for the language setting (OSC 701)", "Set the language (OSC 701)"],
   "702": "Ask for the version (OSC 702)",
@@ -1286,16 +1286,16 @@ export function explainSentCommand(
         const pct = parts[1] && /^\d+$/.test(parts[1]) ? parts[1] : undefined
         if (state === "0") return { words: "Clear the progress bar", fallback: false }
         if (state === "1")
-          return { words: pct !== undefined ? `Set progress bar to ${pct} %` : "Set progress bar", fallback: false }
+          return { words: pct !== undefined ? `Set progress bar to ${pct}%` : "Set progress bar", fallback: false }
         if (state === "2")
           return {
-            words: pct !== undefined ? `Set error progress bar to ${pct} %` : "Set error progress bar",
+            words: pct !== undefined ? `Set error progress bar to ${pct}%` : "Set error progress bar",
             fallback: false,
           }
-        if (state === "3") return { words: "Set busy progress bar", fallback: false }
+        if (state === "3") return { words: "Set a progress bar without a percentage", fallback: false }
         if (state === "4")
           return {
-            words: pct !== undefined ? `Set paused progress bar to ${pct} %` : "Set paused progress bar",
+            words: pct !== undefined ? `Set paused progress bar to ${pct}%` : "Set paused progress bar",
             fallback: false,
           }
         return { words: "Set progress bar", fallback: false }
@@ -1375,9 +1375,9 @@ export function explainSentCommand(
       return { words: "Print text at another size (OSC 66)", fallback: false }
     }
     if (code === "88") {
-      if (arg.startsWith("arm")) return { words: "Arm a silent command (OSC 88)", fallback: false }
-      if (arg === "clear") return { words: "Clear a silent command (OSC 88)", fallback: false }
-      return { words: "Send a silent command (OSC 88)", fallback: false }
+      if (arg.startsWith("arm")) return { words: "Set the resume command (OSC 88)", fallback: false }
+      if (arg === "clear") return { words: "Clear the resume command (OSC 88)", fallback: false }
+      return { words: "Send a resume command (OSC 88)", fallback: false }
     }
     if (code === "7501") {
       if (arg === "?") return { words: "Ask program status support (OSC 7501)", fallback: false }
@@ -1387,7 +1387,7 @@ export function explainSentCommand(
         return {
           words:
             progress !== undefined
-              ? `Send program status report: ${state}, ${progress} % (OSC 7501)`
+              ? `Send program status report: ${state}, ${progress}% (OSC 7501)`
               : `Send program status report: ${state} (OSC 7501)`,
           fallback: false,
         }
@@ -9721,7 +9721,7 @@ const LIBRARY_SAYS: Readonly<Record<string, (stored: Stored) => string | null | 
     const link = s.links.find((one: Stored) => one.uri)?.uri
     return `“${s.chars.filter((_: string, i: number) => s.links[i]?.uri === link).join("")}” links to ${link}`
   },
-  "extensions.osc9-progress": (s) => `Progress: ${s.control.value} %, then ${s.secondControl.value} %`,
+  "extensions.osc9-progress": (s) => `Progress: ${s.control.value}%, then ${s.secondControl.value}%`,
   "extensions.reflow": unsaid,
   "extensions.semantic-prompts": unsaid,
   "input.button-event-mouse": report,
@@ -9974,7 +9974,7 @@ function sgrColorLabel(code: string): string | undefined {
   }
   const idx = /^ESC \[ (38|48)[;:]5[;:](\d+) m$/.exec(code)
   if (idx) {
-    return `${idx[1] === "38" ? "Set text color" : "Set the background"} to color ${idx[2]}`
+    return `${idx[1] === "38" ? "Set text color" : "Set the background"} to palette color ${idx[2]}`
   }
   const rgb = /^ESC \[ (38|48)[;:]2[;:](?:\d*:)?(\d+)[;:](\d+)[;:](\d+) m$/.exec(code)
   if (rgb) {

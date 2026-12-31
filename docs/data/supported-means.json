@@ -1654,7 +1654,7 @@
   },
   "extensions.osc9-progress": {
     "app": [
-      "The window looks different at 37 % and 73 %, and as before once it’s cleared",
+      "The window looks different at 37% and 73%, and as before once it’s cleared",
       "The progress is stored, and no progress once it’s cleared"
     ],
     "lib": [

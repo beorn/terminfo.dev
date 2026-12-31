@@ -1878,7 +1878,7 @@ describe("Piece 70: cards for the five new picture tests (#34529)", () => {
   })
 
   it("8. Piece 72: Kitty progress bar, cmux pointer step labels, iTerm2 xtgetxres, and proveRedCard marks", () => {
-    // 8a. Kitty progress bar (linux245-kitty shape): non-bare evidence, marks 73 %, refuses contradictory digests
+    // 8a. Kitty progress bar (linux245-kitty shape): non-bare evidence, marks 73%, refuses contradictory digests
     const base = digest("base")
     const p37 = digest("p37")
     const p73 = digest("p73")
@@ -1918,7 +1918,7 @@ describe("Piece 70: cards for the five new picture tests (#34529)", () => {
     )
     expect(progressCard.evidence.join(" ")).not.toContain("Checked the screen after the test")
     expect(progressCard.evidence.join(" ")).not.toMatch(forbidden)
-    expect(progressCard.evidence[0]).toContain("37 % and 73 % progress")
+    expect(progressCard.evidence[0]).toContain("37% and 73% progress")
     expect(progressCard.model.steps.find((s) => s.result === "pass")?.code).toBe("ESC ]9;4;1;73 BEL")
     expect(() =>
       evidenceFacts(
@@ -2354,12 +2354,12 @@ describe("Piece 70: cards for the five new picture tests (#34529)", () => {
       ]),
     ).toEqual([
       "Clear the progress bar",
-      "Set progress bar to 37 %",
-      "Set progress bar to 73 %",
-      "Set progress bar to 50 %",
-      "Set error progress bar to 50 %",
-      "Set busy progress bar",
-      "Set paused progress bar to 25 %",
+      "Set progress bar to 37%",
+      "Set progress bar to 73%",
+      "Set progress bar to 50%",
+      "Set error progress bar to 50%",
+      "Set a progress bar without a percentage",
+      "Set paused progress bar to 25%",
       "Send a made-up notification, to compare (OSC 9)",
     ])
 
@@ -2369,8 +2369,8 @@ describe("Piece 70: cards for the five new picture tests (#34529)", () => {
       "Print text at scale 2× (OSC 66)",
     ])
     expect(wordsOf("extensions.osc88-silent", ["\x1b]88;arm;cmd=L2Jpbi90cnVl\x1b\\", "\x1b]88;clear\x07"])).toEqual([
-      "Arm a silent command (OSC 88)",
-      "Clear a silent command (OSC 88)",
+      "Set the resume command (OSC 88)",
+      "Clear the resume command (OSC 88)",
     ])
     expect(
       wordsOf("extensions.osc7501-silent", [
@@ -2378,7 +2378,7 @@ describe("Piece 70: cards for the five new picture tests (#34529)", () => {
         "\x1b]7501;state=blocked:kind=permission:app=terminfo\x07",
       ]),
     ).toEqual([
-      "Send program status report: working, 50 % (OSC 7501)",
+      "Send program status report: working, 50% (OSC 7501)",
       "Send program status report: blocked (OSC 7501)",
     ])
     expect(

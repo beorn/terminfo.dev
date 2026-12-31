@@ -1063,8 +1063,8 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
   {
     test: "extensions.osc9-progress",
     check: /captured-window changes/,
-    expected: "The window looks different at 37 % and 73 %, and as before once it’s cleared",
-    yes: "The window looks different at 37 % and 73 %, and as before once it’s cleared",
+    expected: "The window looks different at 37% and 73%, and as before once it’s cleared",
+    yes: "The window looks different at 37% and 73%, and as before once it’s cleared",
     step: /^ESC \]9;4;1;73 BEL$/,
   },
   {

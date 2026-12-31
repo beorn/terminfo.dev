@@ -184,7 +184,7 @@ export type EvidenceFacts =
   | { kind: "app-state"; read: "warp-wheel-erase"; erased: boolean; lines: number }
   /** Direct app whose own source refuses Kitty animation commands silently while pictures show nothing moves (#34529). */
   | { kind: "app-state"; read: "animation-source-refusal" }
-  /** Whole-window pictures across 37 %, 73 %, 37 % replay, clears, and made-up/plain controls (#34529). */
+  /** Whole-window pictures across 37%, 73%, 37% replay, clears, and made-up/plain controls (#34529). */
   | { kind: "app-state"; read: "osc9-progress-window" }
   /** XTGETXRES where every asked setting and a made-up control name answered "not set" (#34529). */
   | { kind: "app-state"; read: "xtgetxres-not-set"; names: readonly string[]; madeUp?: string }
@@ -2195,7 +2195,7 @@ function animationSourceRefusalReading(stored: StoredEvidence): EvidenceFacts | 
   return { kind: "app-state", read: "animation-source-refusal" }
 }
 
-/** Whole-window progress-bar pictures across 37 %, 73 %, 37 % replay, clears, and two controls (#34529). */
+/** Whole-window progress-bar pictures across 37%, 73%, 37% replay, clears, and two controls (#34529). */
 function osc9ProgressPixelsReading(stored: StoredEvidence): EvidenceFacts | undefined {
   if (stored.featureId !== "extensions.osc9-progress" || stored.status !== "supported") return undefined
   const frames = at(stored.callback, "frames")
@@ -2236,7 +2236,7 @@ function osc9ProgressPixelsReading(stored: StoredEvidence): EvidenceFacts | unde
     r37a === p37a &&
     cr37 === base1
   if (!ok) {
-    fail(stored, "app-state", "progress-bar pictures whose 37 %, 73 %, clear, or control digests don't match")
+    fail(stored, "app-state", "progress-bar pictures whose 37%, 73%, clear, or control digests don't match")
   }
   return { kind: "app-state", read: "osc9-progress-window" }
 }
@@ -3692,8 +3692,8 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
     }
     if (facts.read === "osc9-progress-window") {
       return [
-        "Compared pictures of the whole window at 37 % and 73 % progress, after clearing, and after a made-up command and a plain OSC 9 notice.",
-        "At 37 % and 73 % the window looked different, 37 % repeated the same way, clearing restored the window every time, and neither the made-up command nor the plain notice changed it.",
+        "Compared pictures of the whole window at 37% and 73% progress, after clearing, and after a made-up command and a plain OSC 9 notice.",
+        "At 37% and 73% the window looked different, 37% repeated the same way, clearing restored the window every time, and neither the made-up command nor the plain notice changed it.",
       ]
     }
     if (facts.read === "xtgetxres-not-set") {
