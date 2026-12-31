@@ -92,6 +92,8 @@ interface ScreenBatchOptions {
   readonly omitCpr?: boolean
   /** Answer `CSI ? 5522 $ p` with an on-time DECRPM reply. */
   readonly decrpm5522Reply?: string
+  /** Advance Date.now()/Bun.sleep() inside tests so the 5 s log quiet-window runs fast (production keeps 5000 ms). */
+  readonly fastClock?: boolean
 }
 
 async function runScreenKittyBatch(options: ScreenBatchOptions) {
@@ -109,6 +111,13 @@ async function runScreenKittyBatch(options: ScreenBatchOptions) {
   vi.stubEnv("TERMINFO_TARGET_VERSION", "0.51.1")
   vi.spyOn(terminalOwnership, "ownedTerminalVerifiedFor").mockReturnValue(true)
   vi.spyOn(terminalOwnership, "ownedTerminalProcessBasisFor").mockReturnValue("disposable")
+  if (options.fastClock !== false) {
+    let fakeNow = Date.now()
+    vi.spyOn(Date, "now").mockImplementation(() => fakeNow)
+    vi.spyOn(Bun, "sleep").mockImplementation(async (ms) => {
+      fakeNow += typeof ms === "number" ? ms : 25
+    })
+  }
 
   const cpr = "\x1b[1;1R"
   const da1 = "\x1b[?62;c"
@@ -300,7 +309,8 @@ describe("GNU Screen 5.0.3 16 rows via Kitty 0.51.1 log (#34529 Piece 51 Step 2)
   })
 
   test("stays open when the CPR end marker behind the command is unanswered", { timeout: MED }, async () => {
-    const batch = await runScreenKittyBatch({ ids: ["extensions.osc133-a"], omitCpr: true })
+    // Runs one real 5000 ms quiet-window wait (fastClock: false) to prove production's real timer holds.
+    const batch = await runScreenKittyBatch({ ids: ["extensions.osc133-a"], omitCpr: true, fastClock: false })
     const row = batch.results.find((entry) => entry.featureId === "extensions.osc133-a")!
     expect(row.status).toBe("probe-todo")
     expect(row.reason).toMatch(/cursor-position answer/)

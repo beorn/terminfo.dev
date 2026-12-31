@@ -491,6 +491,107 @@ extract_xterm_trace_control_record() {
     '. + {traceSha256: $traceSha, controls: $parsed.controls, commands: $parsed.commands}' <<<"$meta" > "$output"
 }
 
+# #34529 Piece 56A: write WezTerm's return {} start file with only a file-triggered reader for our pane's
+# semantic zones. Changes no key, no colour, no other option; counts as delivered, with this file and its
+# SHA-256 recorded on the run.
+write_wezterm_zones_config() {
+  local target_file=$1
+  cat <<'EOF' > "$target_file"
+local wezterm = require "wezterm"
+local dir = os.getenv("TERMINFO_WEZTERM_ZONES_DIR") or "/out/wezterm-zones"
+if dir and dir ~= "" then
+  local req_path = dir .. "/request.json"
+  local res_path = dir .. "/response.json"
+  local tmp_path = dir .. "/response.json.tmp"
+  local last_nonce = nil
+  local started = false
+
+  local function handle_request()
+    local f = io.open(req_path, "r")
+    if not f then
+      return
+    end
+    local raw = f:read("*a")
+    f:close()
+    if not raw or raw == "" then
+      return
+    end
+    local ok_dec, req = pcall(wezterm.json_parse, raw)
+    if not ok_dec or type(req) ~= "table" or type(req.nonce) ~= "string" or req.nonce == "" or req.nonce == last_nonce then
+      return
+    end
+    local pane_id = tonumber(req.pane_id)
+    if not pane_id then
+      return
+    end
+    local ok_pane, pane = pcall(wezterm.mux.get_pane, pane_id)
+    if not ok_pane or not pane then
+      return
+    end
+    local ok_dims, dims = pcall(function() return pane:get_dimensions() end)
+    local ok_zones, zones = pcall(function() return pane:get_semantic_zones() end)
+    local at = {}
+    if type(req.points) == "table" and ok_dims and type(dims) == "table" and type(dims.physical_top) == "number" then
+      for i, pt in ipairs(req.points) do
+        if type(pt) == "table" and type(pt.x) == "number" and type(pt.row) == "number" then
+          local sy = dims.physical_top + pt.row
+          local ok_at, z = pcall(function() return pane:get_semantic_zone_at(pt.x, sy) end)
+          at[i] = {
+            x = pt.x,
+            row = pt.row,
+            stable_y = sy,
+            zone = (ok_at and z) or nil,
+          }
+        end
+      end
+    end
+    local payload = {
+      nonce = req.nonce,
+      pane_id = pane:pane_id(),
+      title = pane:get_title(),
+      dimensions = ok_dims and dims or nil,
+      zones = ok_zones and zones or {},
+      at = at,
+    }
+    local ok_enc, encoded = pcall(wezterm.json_encode, payload)
+    if not ok_enc then
+      return
+    end
+    local out = io.open(tmp_path, "w")
+    if not out then
+      return
+    end
+    out:write(encoded)
+    out:close()
+    os.rename(tmp_path, res_path)
+    last_nonce = req.nonce
+  end
+
+  local function poll()
+    pcall(handle_request)
+    wezterm.time.call_after(0.05, poll)
+  end
+
+  local function ensure_started()
+    if started then
+      return
+    end
+    started = true
+    wezterm.time.call_after(0.05, poll)
+  end
+
+  wezterm.on("gui-attached", function()
+    ensure_started()
+  end)
+  wezterm.on("update-status", function()
+    ensure_started()
+    pcall(handle_request)
+  end)
+end
+return {}
+EOF
+}
+
 # Write the host-measured facts once, before the container is created. Inputs below
 # are the image/build metadata measured by the host portion of this launcher.
 write_host_receipt() {
@@ -1496,9 +1597,21 @@ if [[ "${1:-}" == "--inside" ]]; then
       if [[ -n "${TERMINFO_NON_DEFAULT_SETTING_DECLARATION:-}" ]]; then
         jq -r '"return { \(.setting) = \(.value) }"' <<<"$TERMINFO_NON_DEFAULT_SETTING_DECLARATION" > "$HOME/wezterm-config.lua"
         non_default_setting_consumed=1
+      elif [[ "$target_version" == "0-unstable-2026-12-10" && -z "${TERMINFO_MUX_KIND:-}" &&
+              "${TERMINFO_PROBE_IDS:-}" =~ \"extensions\.(osc133-[abcdp]|semantic-prompts)\" ]]; then
+        mkdir -p /out/wezterm-zones
+        chmod 700 /out/wezterm-zones
+        export TERMINFO_WEZTERM_ZONES_DIR=/out/wezterm-zones
+        write_wezterm_zones_config "$HOME/wezterm-config.lua"
+        cp "$HOME/wezterm-config.lua" /out/wezterm-config.lua
+        chmod 600 /out/wezterm-config.lua
+        export TERMINFO_WEZTERM_ZONES_CONFIG=/out/wezterm-config.lua
       fi
       TERMINFO_OUTER_CONFIG_SHA256=$(sha256sum "$HOME/wezterm-config.lua" | cut -d ' ' -f 1)
       export TERMINFO_OUTER_CONFIG_SHA256
+      if [[ -n "${TERMINFO_WEZTERM_ZONES_CONFIG:-}" ]]; then
+        export TERMINFO_WEZTERM_ZONES_CONFIG_SHA256="$TERMINFO_OUTER_CONFIG_SHA256"
+      fi
       target_launch_args=(--config-file "$HOME/wezterm-config.lua" --config log_unknown_escape_sequences=true)
       target_command_lead=(start --)
       # Measured 2026-10-07: with libglvnd on LD_LIBRARY_PATH and __EGL_VENDOR_LIBRARY_DIRS pointing
@@ -2712,6 +2825,14 @@ if [[ "$target_id" == xterm && "$preset" == trace ]]; then
 fi
 non_default_setting_declaration=$(jq -c --arg id "$non_default_setting_key" '.[$id] // empty' \
   "$vendor_root/packages/admin/src/non-default-settings.json")
+# #34529 Piece 56A: a direct WezTerm run whose selected probe IDs do not include any non-default setting feature
+# (such as OSC 133 zone runs) keeps WezTerm's config at return {} and omits nonDefaultSetting.
+if [[ "$target_id" == wezterm && -z "$mux_kind" && "$probe_ids" != null && -n "$non_default_setting_declaration" ]]; then
+  if ! jq -en --argjson decl "$non_default_setting_declaration" --argjson ids "$probe_ids" \
+      '($ids | any(. as $id | ($decl.features // []) | index($id) != null))' >/dev/null; then
+    non_default_setting_declaration=""
+  fi
+fi
 theme_files_declaration=$(jq -ce '.["kitty-theme-files"]' "$vendor_root/packages/admin/src/non-default-settings.json")
 container_id=$(docker create --user "$container_user" --network none --read-only \
   --cap-drop ALL "${container_cap_args[@]}" --security-opt no-new-privileges --pids-limit 128 --memory 2g --cpus 2 \

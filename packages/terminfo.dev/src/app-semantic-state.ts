@@ -53,6 +53,14 @@ import type { ITermPromptRead, ITermPromptSession } from "./iterm2-protocol.ts"
 import { retain as retainCaptureArtifact } from "./capture-core.ts"
 import { CMUX_SHELL_MARK_FEATURES } from "./ghostty-shell-marks.ts"
 import { WEZTERM_LINUX_SEMANTIC_BUILDS } from "./wezterm-linux-reviewed.ts"
+import {
+  WEZTERM_ZONES_FEATURES,
+  WEZTERM_ZONES_VERSION,
+  createFileWezTermZonesClient,
+  readWezTermZones,
+  verifyWezTermZonesConfig,
+  type WezTermZonesFeature,
+} from "./wezterm-zones.ts"
 
 // A row matches one exact App/mux version. Its `reason` decides a place only with `reviewed`.
 // This is also the collector-side home for the owned semantic reader's App selection.
@@ -86,7 +94,7 @@ type AppSemanticCapability = {
   pending?: string
   requiresMissingSessionBus?: true
   outerCommands?: true
-  reader?: "grid" | "cycle" | "cwd" | "report" | "osc8" | "kitty-prompt" | "kitty-cwd"
+  reader?: "grid" | "cycle" | "cwd" | "report" | "osc8" | "kitty-prompt" | "kitty-cwd" | "wezterm-zones"
   command?: { code: string; body: string }
   reportControls?: {
     sentinel: { code: string; body: string; line: string }
@@ -519,15 +527,16 @@ export const declarations: readonly AppSemanticCapability[] = [
         "kitty 0.51.1 (official kitty-0.51.1-x86_64.txz, SHA-256 d309be978f017dbd); source tag v0.51.1: kitty/screen.c (SHA-256 aacde9e9a601fdb2) :3911-3944 has arms for A, C and D only, and B reaches no other code: nothing is stored that a display, key, mouse action, remote command or report could show",
     },
   },
-  ...WEZTERM_LINUX_SEMANTIC_BUILDS.flatMap(({ version, rev }) =>
-    ["extensions.osc133-d", "extensions.semantic-prompts"].map((featureId) => ({
-      kind: "term",
-      id: "wezterm",
-      version,
-      os: "linux",
-      featureId,
-      reason: `Untestable (no way): WezTerm ${version} exposes semantic zones but no command-exit status, so it cannot observe OSC 133 D or the complete A/C/D cycle. Read e2a98e1b8af1..${rev} term/src/terminalstate/performer.rs:904-906 (empty CommandStatus arm, byte-identical through rev ${rev}), term/src/lib.rs:117-123 and public pane semantic-zone documentation.`,
-    })),
+  ...WEZTERM_LINUX_SEMANTIC_BUILDS.filter(({ version }) => version !== WEZTERM_ZONES_VERSION).flatMap(
+    ({ version, rev }) =>
+      ["extensions.osc133-d", "extensions.semantic-prompts"].map((featureId) => ({
+        kind: "term",
+        id: "wezterm",
+        version,
+        os: "linux",
+        featureId,
+        reason: `Untestable (no way): WezTerm ${version} exposes semantic zones but no command-exit status, so it cannot observe OSC 133 D or the complete A/C/D cycle. Read e2a98e1b8af1..${rev} term/src/terminalstate/performer.rs:904-906 (empty CommandStatus arm, byte-identical through rev ${rev}), term/src/lib.rs:117-123 and public pane semantic-zone documentation.`,
+      })),
   ),
   ...["extensions.osc633-e", "extensions.osc633-p"].map((featureId) => ({
     kind: "term",
@@ -1254,15 +1263,8 @@ export const declarations: readonly AppSemanticCapability[] = [
     reason:
       "Untestable (no way): Kitty 0.49.2 has no OSC 133 P arm in its prompt-mark parser and logs no command-specific refusal for an unknown letter on handled OSC 133. Read tag v0.49.2 kitty/vt-parser.c:630-638, kitty/screen.c:3589-3612 (switches on A, C, D only) and docs/shell-integration.rst:438-440 (Kitty uses 133;A;k=s for secondary prompts).",
   },
-  {
-    kind: "term",
-    id: "kitty",
-    version: "0.51.1",
-    os: "linux",
-    featureId: "extensions.osc133-p",
-    reason:
-      "Untestable (no way): Kitty 0.51.1 has no OSC 133 P arm in its prompt-mark parser and logs no command-specific refusal for an unknown letter on handled OSC 133. Read tag v0.51.1 kitty/vt-parser.c (unchanged from v0.49.2) and kitty/screen.c:3911-3944 (shell_prompt_marking switches on A, C, D only).",
-  },
+  // #34529 Piece 56B: Kitty 0.51.1 OSC 133 P is measured directly through the same kitty-prompt reader as 133 A.
+  { kind: "term", id: "kitty", version: "0.51.1", os: "linux", featureId: "extensions.osc133-p", reader: "kitty-prompt" },
   ...["0.49.2", "0.51.1"].flatMap((version) =>
     ["extensions.osc133-a", "extensions.osc133-c", "extensions.osc133-d", "extensions.semantic-prompts"].map(
       (featureId) => ({
@@ -1278,15 +1280,25 @@ export const declarations: readonly AppSemanticCapability[] = [
   // 33628 (@cto 1957): Kitty's OSC 7 report, read through a background launch with --cwd=last_reported.
   { kind: "term", id: "kitty", version: "0.49.2", os: "linux", featureId: "extensions.osc7-cwd", reader: "kitty-cwd" },
   { kind: "term", id: "kitty", version: "0.51.1", os: "linux", featureId: "extensions.osc7-cwd", reader: "kitty-cwd" },
-  ...WEZTERM_LINUX_SEMANTIC_BUILDS.flatMap(({ version, rev }) =>
-    ["extensions.osc133-a", "extensions.osc133-b", "extensions.osc133-c", "extensions.osc133-p"].map((featureId) => ({
-      kind: "term" as const,
-      id: "wezterm",
-      version,
-      os: "linux",
-      featureId,
-      reason: `Untestable (no way): WezTerm ${version} parses OSC 133 A/B/C/P into Rust SemanticZone state with no wezterm cli semantic-zone readback and no unknown-OSC log line. Read e2a98e1b8af1..${rev} wezterm-escape-parser/src/osc.rs:500,750-830, term/src/terminalstate/performer.rs:867-908, term/src/terminalstate/mod.rs:2831 (get_semantic_zones) and wezterm/src/cli/ (byte-identical through rev ${rev}; get-text outputs text/escapes without zones). Injecting a custom Lua user-var-changed script into target launch configuration to dump pane:get_semantic_zones() is not a default-launch reader.`,
-    })),
+  // #34529 Piece 56A: WezTerm 0-unstable-2026-12-10 reads all six OSC 133 rows through pane:get_semantic_zones().
+  ...WEZTERM_ZONES_FEATURES.map((featureId) => ({
+    kind: "term" as const,
+    id: "wezterm",
+    version: WEZTERM_ZONES_VERSION,
+    os: "linux",
+    featureId,
+    reader: "wezterm-zones" as const,
+  })),
+  ...WEZTERM_LINUX_SEMANTIC_BUILDS.filter(({ version }) => version !== WEZTERM_ZONES_VERSION).flatMap(
+    ({ version, rev }) =>
+      ["extensions.osc133-a", "extensions.osc133-b", "extensions.osc133-c", "extensions.osc133-p"].map((featureId) => ({
+        kind: "term" as const,
+        id: "wezterm",
+        version,
+        os: "linux",
+        featureId,
+        reason: `Untestable (no way): WezTerm ${version} parses OSC 133 A/B/C/P into Rust SemanticZone state with no wezterm cli semantic-zone readback and no unknown-OSC log line. Read e2a98e1b8af1..${rev} wezterm-escape-parser/src/osc.rs:500,750-830, term/src/terminalstate/performer.rs:867-908, term/src/terminalstate/mod.rs:2831 (get_semantic_zones) and wezterm/src/cli/ (byte-identical through rev ${rev}; get-text outputs text/escapes without zones). Injecting a custom Lua user-var-changed script into target launch configuration to dump pane:get_semantic_zones() is not a default-launch reader.`,
+      })),
   ),
   ...TMUX_LINUX_BUILDS.map(({ version, sha256 }) => ({
     kind: "mux",
@@ -5192,6 +5204,34 @@ export async function readAppSemanticState(
       const remote = (...args: string[]) => run([kitten, "@", "--to", socket, ...args, "--match", `id:${windowId}`])
       return { socket, windowId, kitten, remote }
     }
+    if (row.reader === "wezterm-zones") {
+      const dir = env.TERMINFO_WEZTERM_ZONES_DIR?.trim()
+      if (!dir) {
+        return {
+          status: "unavailable",
+          reason: "WezTerm semantic-zone reader directory is not configured (TERMINFO_WEZTERM_ZONES_DIR)",
+          detail,
+        }
+      }
+      const paneRaw = env.WEZTERM_PANE?.trim()
+      if (!paneRaw || !/^\d+$/.test(paneRaw)) {
+        throw new Error("WezTerm semantic-zone reader requires numeric WEZTERM_PANE")
+      }
+      const paneId = Number(paneRaw)
+      const configProof = verifyWezTermZonesConfig({
+        configPath: env.TERMINFO_WEZTERM_ZONES_CONFIG,
+        expectedSha256: env.TERMINFO_WEZTERM_ZONES_CONFIG_SHA256 ?? env.TERMINFO_OUTER_CONFIG_SHA256,
+        nonDefaultSetting: env.TERMINFO_NON_DEFAULT_SETTING,
+      })
+      const client = createFileWezTermZonesClient({ dir, paneId })
+      return await readWezTermZones({
+        featureId: input.featureId as WezTermZonesFeature,
+        runId: input.runId,
+        write: input.write,
+        configProof,
+        client,
+      })
+    }
     if (row.reader === "kitty-prompt" || row.reader === "kitty-cwd") {
       const kittyLabel = row.reader === "kitty-cwd" ? "Kitty cwd" : "Kitty prompt"
       const { socket, windowId, kitten, remote } = kittyRemote(kittyLabel)
@@ -5339,6 +5379,71 @@ export async function readAppSemanticState(
       const commandOutput = `terminfo-output-${nonce}`
       try {
         input.write("\x1b[2J\x1b[3J\x1b[H")
+        if (input.featureId === "extensions.osc133-p") {
+          // #34529 Piece 56B: test OSC 133;P at two distinct rows with the same at_prompt reader as 133;A.
+          // A seen and P and Z not seen -> No; P seen -> Yes.
+          const rows = [2, 5] as const
+          const unknownBefore: boolean[] = []
+          const unknownAfter: boolean[] = []
+          const controlBefore: boolean[] = []
+          const controlAfter: boolean[] = []
+          const targetBefore: boolean[] = []
+          const targetAfter: boolean[] = []
+          for (const rowIndex of rows) {
+            const move = `\x1b[${rowIndex};1H`
+            const base = await phase(
+              `row-${rowIndex}-baseline`,
+              osc("133;C") + `terminfo-row-${rowIndex}-${nonce}\r\n` + osc("133;D;0") + move,
+            )
+            const unk = await phase(`row-${rowIndex}-unknown`, move + osc("133;Z"))
+            const ctrlA = await phase(`row-${rowIndex}-control-a`, move + osc("133;A"))
+            const reset = await phase(
+              `row-${rowIndex}-reset`,
+              osc("133;C") + `terminfo-reset-${rowIndex}-${nonce}\r\n` + osc("133;D;0") + move,
+            )
+            if (reset.prompt !== false) {
+              return {
+                status: "unavailable",
+                reason: `Kitty prompt reader failed to clear at_prompt before OSC 133;P on row ${rowIndex}`,
+                detail,
+              }
+            }
+            const afterP = await phase(`row-${rowIndex}-target-p`, move + osc("133;P"))
+            unknownBefore.push(base.prompt)
+            unknownAfter.push(unk.prompt)
+            controlBefore.push(base.prompt)
+            controlAfter.push(ctrlA.prompt)
+            targetBefore.push(reset.prompt)
+            targetAfter.push(afterP.prompt)
+          }
+          const sawP = targetAfter.every((value) => value)
+          const missedP = targetAfter.every((value) => !value)
+          return {
+            status: "measured",
+            reader: "state",
+            runId: input.runId,
+            unknown: {
+              before: JSON.stringify(unknownBefore),
+              after: JSON.stringify(unknownAfter),
+            },
+            handled: {
+              before: JSON.stringify(controlBefore),
+              after: JSON.stringify(controlAfter),
+              expected: JSON.stringify([true, true]),
+            },
+            target: {
+              before: JSON.stringify(targetBefore),
+              after: JSON.stringify(targetAfter),
+              expected: JSON.stringify([true, true]),
+            },
+            note: missedP
+              ? "Kitty prompt reader saw OSC 133;A at two rows while OSC 133;P and made-up OSC 133;Z left at_prompt false at both rows (kitty/screen.c:3911-3944 has arms for A, C and D only)."
+              : sawP
+                ? "Kitty prompt reader saw OSC 133;P set at_prompt true at two rows while made-up OSC 133;Z left it false."
+                : "Kitty prompt reader saw mixed OSC 133;P results across the two rows.",
+            detail,
+          }
+        }
         const initial = await phase(
           "baseline",
           osc("133;C") +
