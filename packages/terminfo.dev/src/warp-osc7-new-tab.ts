@@ -576,7 +576,7 @@ export async function readWarpNewTabOsc7(options: WarpNewTabOsc7Options): Promis
         if (psFailureAfterSignal === undefined) {
           psFailureAfterSignal = snap.reason
         }
-      } else if (matchesVerifiedNewShell(snap.list, shell) !== "same") {
+      } else if (matchesVerifiedNewShell(snap.list, shell) === "gone") {
         if (psFailureAfterSignal !== undefined) {
           return {
             closed: false,
@@ -609,10 +609,29 @@ export async function readWarpNewTabOsc7(options: WarpNewTabOsc7Options): Promis
       }
     | { readonly ok: false; readonly status: "unavailable" | "invalid"; readonly reason: string }
 
+  /** After Cmd+T a step that ends without a proved shell may leave a tab in front: no further row of this run. */
   const runNewTabStep = async (
     phase: string,
     minAppearBudgetMs: number,
     minSettleBudgetMs: number,
+  ): Promise<TabStepResult> => {
+    const posted = { newTabKey: false, shellProved: false }
+    const result = await runNewTabStepInner(phase, minAppearBudgetMs, minSettleBudgetMs, posted)
+    if (!result.ok && posted.newTabKey && !posted.shellProved) {
+      allTabsClosedBySighup = false
+      const reason = `${result.reason}; a new Warp tab may be left open, stopping the run`
+      stoppedRunReason = reason
+      onStopRun?.(reason)
+      return { ...result, reason }
+    }
+    return result
+  }
+
+  const runNewTabStepInner = async (
+    phase: string,
+    minAppearBudgetMs: number,
+    minSettleBudgetMs: number,
+    posted: { newTabKey: boolean; shellProved: boolean },
   ): Promise<TabStepResult> => {
     // Prove our tab is active before EVERY Cmd+T by sending one harmless letter through
     // the same input route and seeing it arrive in our own program. Doesn't arrive = open, no Cmd+T.
@@ -643,6 +662,7 @@ export async function readWarpNewTabOsc7(options: WarpNewTabOsc7Options): Promis
     }
     const beforePids = new Set(beforeSnap.list.map((entry) => entry.pid))
 
+    posted.newTabKey = true
     try {
       await postNewTabKey()
     } catch (error) {
@@ -757,6 +777,7 @@ export async function readWarpNewTabOsc7(options: WarpNewTabOsc7Options): Promis
           }
         }
         verifiedShell = candidate
+        posted.shellProved = true
         break
       }
       if (now() - tAppearStart >= appearBudgetMs) {

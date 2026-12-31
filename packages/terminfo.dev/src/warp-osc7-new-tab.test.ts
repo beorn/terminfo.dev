@@ -87,6 +87,10 @@ interface HarnessOptions {
   readonly loseIdentityAfterFirstReadOnTab?: { readonly tabIndex: number; readonly mode: "gone" | "reused" }
   /** Fails ps once during the post-SIGHUP exit poll, then recovers (tests @dev/43 repair 2). */
   readonly failPsOnceAfterSighupOnTab?: number
+  /** The first ps after Cmd+T fails: a tab may be open and nobody has proved its shell. */
+  readonly failPsAfterNewTab?: boolean
+  /** The shell survives SIGHUP but loses its parent and tty: changed isn't gone. */
+  readonly detachOnSighupOnTab?: number
   /** Fails realpath for the named target (tests @dev/43 repair 3). */
   readonly failRealpathFor?: "new-tab" | "own-tab" | "folder-A" | "home"
   readonly shellAppearDelayMs?: (tabIndex: number) => number
@@ -260,6 +264,9 @@ function createWarpTabHarness(opts: HarnessOptions = {}) {
       if (opts.failPsOnCall === psCalls) {
         throw Object.assign(new Error(`ps failed reading ${UNLISTED_SECRET_PATH}`), { status: 1 })
       }
+      if (opts.failPsAfterNewTab && liveTabs.length > 0) {
+        throw Object.assign(new Error(`ps failed reading ${UNLISTED_SECRET_PATH}`), { status: 1 })
+      }
       if (opts.failPsOnceAfterSighupOnTab !== undefined) {
         const target = liveTabs.find(
           (entry) =>
@@ -329,7 +336,10 @@ function createWarpTabHarness(opts: HarnessOptions = {}) {
       if (tab && opts.failKillOnTab === tab.tabIndex) {
         throw Object.assign(new Error(`kill EPERM on ${UNLISTED_SECRET_PATH}`), { code: "EPERM" })
       }
-      if (tab && opts.sighupIgnoredOnTab !== tab.tabIndex) {
+      if (tab && opts.detachOnSighupOnTab === tab.tabIndex) {
+        tab.ppid = 1
+        tab.tty = "??"
+      } else if (tab && opts.sighupIgnoredOnTab !== tab.tabIndex) {
         tab.exited = true
       }
     },
@@ -763,6 +773,25 @@ describe("Piece 60b: Warp extensions.osc7-cwd by new-tab shell cwd", () => {
     expect(resPostPs.result.reason).not.toContain("UnlistedSecretDrive")
     expect(postSighupPsFail.sighupPids).toHaveLength(1)
     expect(postSighupPsFail.liveTabs).toHaveLength(1)
+
+    // 2b. The shell lives on after SIGHUP without its parent and tty: that isn't closed. Open, and the run stops.
+    const detached = createWarpTabHarness({ detachOnSighupOnTab: 0 })
+    const resDetached = await runBatchForWarp(detached.driver)
+    expect(resDetached.result.status).not.toMatch(/^(?:supported|unsupported)$/)
+    expect(detached.stopReasons).toHaveLength(1)
+    expect(detached.liveTabs).toHaveLength(1)
+
+    // 2c. No proved shell after Cmd+T (ps fails, or nothing appears): a tab may be left, so the run stops.
+    for (const opts of [{ failPsAfterNewTab: true }, { spawnCount: () => 0 }, { spawnCount: () => 2 }]) {
+      const unproved = createWarpTabHarness(opts)
+      const { result } = await runBatchForWarp(unproved.driver)
+      expect(result.status).toBe("probe-todo")
+      expect(result.reason).toContain("a new Warp tab may be left open, stopping the run")
+      expect(result.reason).not.toContain("UnlistedSecretDrive")
+      expect(unproved.stopReasons).toHaveLength(1)
+      expect(unproved.sighupPids).toEqual([])
+      expect(unproved.cmdTCalls).toHaveLength(1)
+    }
 
     // 3a. realpath fails for the new tab's folder -> Open (never compares raw text)
     const rpNewTab = createWarpTabHarness({
