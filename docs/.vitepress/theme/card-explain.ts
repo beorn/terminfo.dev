@@ -7091,6 +7091,34 @@ export function consoleReportNamesItsFailure(model: CardModel, evidence: readonl
 }
 
 /**
+ * #34529: VS Code and Cursor list the commands they don't know in a log of their own. The command was sent once more for
+ * that log, so the card shows it as it went out, not the question the test had asked before.
+ */
+export function editorLogNamesItsFailure(model: CardModel, evidence: readonly string[] | undefined): CardModel {
+  if (model.verdict?.tone !== "no" || !model.received) return model
+  const listed = (evidence ?? []).find((line) => /^It lists ESC \].* as unknown, like a made-up command/.test(line))
+  const commands = [...(listed ?? "").matchAll(/ESC \][^]*? BEL/g)].map(([code]) => code)
+  if (commands.length === 0) return model
+  const several = commands.length > 1
+  const did = `The editor’s own log lists the ${several ? "commands" : "command"} as unknown`
+  const named = model.steps.length === 1 ? model.steps[0]!.words : "Send the command"
+  return {
+    ...model,
+    steps: commands.map((code, index) => ({
+      num: index + 1,
+      words: named,
+      code,
+      underTest: true,
+      ...(index === 0 && { result: "fail" as const }),
+    })),
+    expected: { ...model.expected, words: `The editor knows the ${several ? "commands" : "command"}` },
+    received: { ...model.received, words: did },
+    verdict: { tone: "no", text: `${did}.` },
+    closing: `${did}.`,
+  }
+}
+
+/**
  * Where a run clicked on links, the commands around each click are the test's own way to find the place on screen. The
  * card shows the click itself, after each text it was made on (#34529).
  */
@@ -9647,6 +9675,7 @@ export function buildCardModel(input: BuildCardInput): CardModel {
       ),
     (m) => muxForwardingNamesItsFailure(m, input.featureId, input.exchange?.evidence, input.subjectKind),
     (m) => consoleReportNamesItsFailure(m, input.exchange?.evidence),
+    (m) => editorLogNamesItsFailure(m, input.exchange?.evidence),
     (m) => linkClicksAreShown(m, input.featureId, input.exchange?.evidence ?? input.traceEvidence),
     (m) => notificationNamesItsDelivery(m, input.assertionType, input.exchange?.evidence),
     (m) => columnSwitchNamesItsWidth(m, input.featureId),

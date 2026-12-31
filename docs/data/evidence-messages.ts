@@ -120,7 +120,7 @@ export type EvidenceFacts =
   | { kind: "app-state"; read: "state"; target: "unchanged" | "expected" | "other"; control: "worked" | "failed" }
   | { kind: "app-state"; read: "report"; code: string; listed: boolean; controlListed: boolean }
   | { kind: "app-state"; read: "cursor"; command: string; control: string; reports: number; unchanged: number }
-  | { kind: "app-state"; read: "console-trace"; commands: number }
+  | { kind: "app-state"; read: "console-trace"; commands: number; editor?: readonly string[] }
   /** Clicks with Ctrl held on a word that carries the link, and on the same word without it (#34529). */
   | { kind: "app-state"; read: "link-clicks"; clicks: number; opened: boolean }
   /** The clipboard after a write that changed nothing: still the text the run had put there itself. */
@@ -1611,7 +1611,8 @@ function declaredFacts(stored: StoredEvidence, read: AppStateRead): EvidenceFact
 }
 
 /**
- * #34529: the Windows console's own report on each command. It proves "not handled" only when every form of the command
+ * #34529: the Windows console's own report on each command, or the log in which VS Code and Cursor list the commands
+ * they don't know (their record names its `source`). It proves "not handled" only when every form of the command
  * came back FAIL, a known command came back OK with its effect seen, and a made-up one came back FAIL.
  */
 function consoleTrace(stored: StoredEvidence): EvidenceFacts | undefined {
@@ -1627,7 +1628,20 @@ function consoleTrace(stored: StoredEvidence): EvidenceFacts | undefined {
   ) {
     fail(stored, "app-state", "a console report that doesn't prove the command unhandled")
   }
-  return { kind: "app-state", read: "console-trace", commands: commands.length }
+  const source = at(stored.callback, "source")
+  if (source !== undefined && source !== "VS Code" && source !== "Cursor") {
+    fail(stored, "app-state", "a command report from an app without words of its own")
+  }
+  // The commands as they went out for the log, from the test's own fixed list. Anything else is not for the page.
+  const bodies = commands.map((entry) => at(entry, "body"))
+  const plain = (body: unknown): body is string => typeof body === "string" && /^\d+;[\x20-\x7e]+$/.test(body)
+  if (source !== undefined && !bodies.every(plain)) fail(stored, "app-state", "a command without its plain text")
+  return {
+    kind: "app-state",
+    read: "console-trace",
+    commands: commands.length,
+    ...(source !== undefined && { editor: bodies.filter(plain) }),
+  }
 }
 
 /** What each multiplexer calls the setting that passes a program's title on; neither does it as delivered (#34529). */
@@ -2145,6 +2159,12 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
     }
     if (facts.read === "clipboard-kept") {
       return ["Read the clipboard after the command.", "It still held the text our test had put there before."]
+    }
+    if (facts.read === "console-trace" && facts.editor) {
+      return [
+        "Read the editor's own log of the commands it doesn't know.",
+        `It lists ${facts.editor.map((body) => `ESC ]${body} BEL`).join(" and ")} as unknown, like a made-up command, but not one it knows.`,
+      ]
     }
     if (facts.read === "console-trace") {
       return [

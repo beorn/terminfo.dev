@@ -89,6 +89,38 @@ describe("a row decided by the Windows console's own report (#34529)", () => {
     expect(model.received?.words).toBe("The console says it doesn’t handle the command")
   })
 
+  it("names the editor's log instead of the console, and shows the command as it was sent (#34529)", () => {
+    const observed = report([answer("22;pointer", "FAIL")], { source: "VS Code" })
+    const said = sentences(observed)
+    expect(said.join(" ")).toBe(
+      "Read the editor's own log of the commands it doesn't know. It lists ESC ]22;pointer BEL as unknown, like a made-up command, but not one it knows.",
+    )
+    const evidence = said as readonly string[]
+    const stored = {
+      status: "unsupported" as const,
+      assertionType: "buffer_state",
+      declaredSequence: "ESC ] 22 ; pointer BEL",
+      parserState: undefined,
+      writes: [],
+      observed: JSON.stringify(observed),
+    }
+    const model = card("extensions.osc22-pointer", stored, {
+      subjectKind: "app",
+      shortSubjectName: "VS Code",
+      exchange: {
+        ...stored,
+        evidence,
+        assertions: [{ kind: "negative", expected: "" }],
+        withheldReply: false,
+      },
+    })
+    expect(model.expected?.words).toBe("The editor knows the command")
+    expect(model.received?.words).toBe("The editor’s own log lists the command as unknown")
+    expect(model.steps.map(({ code, result }) => [code, result])).toEqual([["ESC ]22;pointer BEL", "fail"]])
+    expect(() => sentences({ ...observed, source: "Other" })).toThrow("without words of its own")
+    expect(() => sentences(report([answer("22;\x1b", "FAIL")], { source: "Cursor" }))).toThrow("plain text")
+  })
+
   it("refuses a report whose controls failed, or that calls the command handled", () => {
     const fail = [answer("133;A", "FAIL")]
     expect(() => sentences(report([answer("133;A", "OK")]))).toThrow("doesn't prove")
