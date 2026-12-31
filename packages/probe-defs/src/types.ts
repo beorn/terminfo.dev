@@ -2471,6 +2471,23 @@ export interface TermProbeSource {
     readonly markKey: "super+u"
     readonly postMarkKey: () => Promise<void>
   }
+  /**
+   * #34529 Piece 45 point 6: four-surface OSC 9;4 progress reader (window, tab bar, title bar, Dock icon)
+   * for Terminal.app and Warp on macOS (read-only on the Dock).
+   */
+  macOsc9Progress?: {
+    readonly readAuxSurfaces: (label: string) => Promise<{
+      readonly titleBar: string | null
+      readonly tabBar: string
+      readonly dockReadable: boolean
+      readonly dockFound: boolean
+      readonly dockDigest: string | undefined
+      readonly dockRef?: string
+      readonly dockStatusLabel: string | null
+      readonly dockProgressValues: readonly string[]
+    }>
+    readonly otherProgressControlShown?: boolean
+  }
   /** The owned synchronized-output route can attempt the hold-and-release comparison with captured pixels. */
   syncOutputRenderedHold?: true
   /**

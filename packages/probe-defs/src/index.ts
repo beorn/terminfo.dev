@@ -422,6 +422,12 @@ export {
   gradeTerminalAppPromptMark,
 } from "./terminal-app-prompt-marks.ts"
 export {
+  MAC_OSC9_PROGRESS_APPS,
+  MAC_OSC9_PROGRESS_SURFACES,
+  gradeMacOsc9Progress,
+  type MacOsc9ProgressDriver,
+} from "./mac-osc9-progress.ts"
+export {
   OSC7577_2048_BYTE_64_ARGV_REPORT,
   OSC7577_CUT_SHORT_REPORT,
   OSC7577_MUX_SENTINEL_TOKEN,

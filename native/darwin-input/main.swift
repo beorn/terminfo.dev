@@ -669,6 +669,75 @@ func inspectWindowState(_ pid: pid_t, _ target: Int) -> [String: Any] {
     ]
 }
 
+/// Read-only Accessibility inspection of this app's Dock icon (`AXApplicationDockItem`) in `com.apple.dock`.
+/// NEVER presses or invokes any action on the Dock (#34529 Piece 45 point 6, same read-only discipline as Piece 14).
+func readDockAppIcon(_ pid: pid_t) -> [String: Any] {
+    guard let dockApp = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first else {
+        return ["readable": false, "found": false, "reason": "Dock process not running"]
+    }
+    let targetApp = NSRunningApplication(processIdentifier: pid)
+    let targetUrl = targetApp?.bundleURL?.standardizedFileURL.path
+    let targetName = targetApp?.localizedName
+    let dock = AXUIElementCreateApplication(dockApp.processIdentifier)
+    var childrenRaw: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(dock, kAXChildrenAttribute as CFString, &childrenRaw) == .success,
+          let lists = childrenRaw as? [AXUIElement] else {
+        return ["readable": false, "found": false, "reason": "Dock AXChildren unreadable"]
+    }
+    for list in lists {
+        var itemsRaw: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(list, kAXChildrenAttribute as CFString, &itemsRaw) == .success,
+              let items = itemsRaw as? [AXUIElement] else { continue }
+        for item in items {
+            let role = axString(item, kAXRoleAttribute) ?? ""
+            let subrole = axString(item, kAXSubroleAttribute) ?? ""
+            guard role == "AXDockItem" && subrole == "AXApplicationDockItem" else { continue }
+            var urlRaw: CFTypeRef?
+            let itemUrl = (AXUIElementCopyAttributeValue(item, kAXURLAttribute as CFString, &urlRaw) == .success
+                ? (urlRaw as? URL)?.standardizedFileURL.path : nil)
+            let itemTitle = axString(item, kAXTitleAttribute)
+            let matchedByUrl = targetUrl != nil && itemUrl == targetUrl
+            let matchedByName = targetUrl == nil && targetName != nil && itemTitle == targetName
+            guard matchedByUrl || matchedByName else { continue }
+            let statusLabel = axString(item, "AXStatusLabel")
+            var frameObj: Any = NSNull()
+            if let rect = elementFrame(item), rect.width > 0 && rect.height > 0 {
+                frameObj = [
+                    "x": Int(rect.origin.x.rounded()),
+                    "y": Int(rect.origin.y.rounded()),
+                    "width": Int(rect.size.width.rounded()),
+                    "height": Int(rect.size.height.rounded()),
+                ]
+            }
+            var progressValues: [String] = []
+            var subRaw: CFTypeRef?
+            if AXUIElementCopyAttributeValue(item, kAXChildrenAttribute as CFString, &subRaw) == .success,
+               let subChildren = subRaw as? [AXUIElement] {
+                for child in subChildren {
+                    if axString(child, kAXRoleAttribute) == kAXProgressIndicatorRole {
+                        var valRaw: CFTypeRef?
+                        if AXUIElementCopyAttributeValue(child, kAXValueAttribute as CFString, &valRaw) == .success,
+                           let val = valRaw {
+                            progressValues.append(String(describing: val))
+                        } else {
+                            progressValues.append("present")
+                        }
+                    }
+                }
+            }
+            return [
+                "readable": true,
+                "found": true,
+                "title": itemTitle ?? NSNull(),
+                "statusLabel": statusLabel ?? NSNull(),
+                "frame": frameObj,
+                "progressValues": progressValues,
+            ]
+        }
+    }
+    return ["readable": true, "found": false, "reason": "No matching AXApplicationDockItem found in Dock"]
+}
+
 /// Minimize our own window via kAXMinimizedAttribute (rentedMac only) and read Dock AXMinimizedWindowDockItem titles.
 func minimizeOwnedWindow(_ pid: pid_t, _ target: Int) -> [String: Any] {
     guard rentedMac else { fail("window minimize is only permitted on a GitHub-hosted Mac (#34529)") }
@@ -1396,6 +1465,11 @@ case "window-state":
     let pid = processId(arguments[2])
     let target = windowId(arguments[3], "window-state")
     out(serialize(inspectWindowState(pid, target)))
+case "dock-icon":
+    guard arguments.count == 3 else { fail("usage: darwin-input-helper dock-icon <pid>") }
+    requireTrust()
+    let pid = processId(arguments[2])
+    out(serialize(readDockAppIcon(pid)))
 case "minimize":
     guard arguments.count == 4 else { fail("usage: darwin-input-helper minimize <pid> <window-id>") }
     requireTrust()

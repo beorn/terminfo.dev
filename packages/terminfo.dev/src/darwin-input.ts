@@ -13,10 +13,11 @@ import {
   readFileSync,
   realpathSync,
   renameSync,
+  rmSync,
   unlinkSync,
 } from "node:fs"
 import { basename, dirname, isAbsolute, join, resolve } from "node:path"
-import { homedir } from "node:os"
+import { homedir, tmpdir } from "node:os"
 
 import type { InputFixture, ViewportScroll, ViewportStep } from "@terminfo/probe-defs"
 import { POINTER_NOT_QUALIFIED } from "@terminfo/probe-defs"
@@ -1432,6 +1433,101 @@ export function createDarwinOsc1WindowControl(options: {
       requireHosted("unminimize")
       const raw = await runHelper(helperPath, ["unminimize", String(appPid), String(windowId)])
       return JSON.parse(raw) as DarwinUnminimizeResult
+    },
+  }
+}
+
+export interface DarwinDockIconSnapshot {
+  readonly readable: boolean
+  readonly found: boolean
+  readonly title?: string | null
+  readonly statusLabel?: string | null
+  readonly frame?: { readonly x: number; readonly y: number; readonly width: number; readonly height: number } | null
+  readonly progressValues?: readonly string[]
+  readonly reason?: string
+}
+
+/**
+ * Read-only four-surface OSC 9;4 auxiliary reader for Terminal.app and Warp (#34529 Piece 45 point 6):
+ * reads window title/tabs (`window-state`), read-only Dock icon AX state (`dock-icon`, never clicking the Dock),
+ * and captures a PNG of the Dock icon rectangle when readable.
+ */
+export function createDarwinProgressSurfaceReader(options: {
+  readonly helperPath: string
+  readonly appPid: number
+  readonly windowId: number
+  readonly captureDirectory?: string
+  readonly log?: (line: string) => void
+  readonly run?: (helperPath: string, args: readonly string[]) => Promise<string>
+  readonly captureDockRect?: (
+    rect: { readonly x: number; readonly y: number; readonly width: number; readonly height: number },
+    label: string,
+  ) => Promise<{ readonly digest: string; readonly ref?: string } | undefined>
+}) {
+  const { helperPath, appPid, windowId, captureDirectory, log } = options
+  const runHelper =
+    options.run ??
+    (async (file: string, args: readonly string[]) => {
+      const output = (await command(file, [...args])).toString("utf8").trim()
+      if (output) log?.(output)
+      return output
+    })
+  const captureDockRect =
+    options.captureDockRect ??
+    (async (
+      rect: { readonly x: number; readonly y: number; readonly width: number; readonly height: number },
+      label: string,
+    ) => {
+      const dir = captureDirectory ?? tmpdir()
+      const file = join(dir, `dock-icon-${label.replace(/[^a-zA-Z0-9_-]/g, "_")}-${Date.now()}.png`)
+      try {
+        await command("/usr/sbin/screencapture", [
+          "-x",
+          "-t",
+          "png",
+          "-R",
+          `${rect.x},${rect.y},${rect.width},${rect.height}`,
+          file,
+        ])
+        const png = readFileSync(file)
+        const digest = `sha256:${createHash("sha256").update(png).digest("hex")}`
+        return { digest, ...(captureDirectory ? { ref: file } : {}) }
+      } catch {
+        return undefined
+      } finally {
+        if (!captureDirectory) {
+          try {
+            rmSync(file, { force: true })
+          } catch {
+            // Best-effort cleanup of temp Dock screenshot.
+          }
+        }
+      }
+    })
+
+  return {
+    async readAuxSurfaces(label: string) {
+      const winRaw = await runHelper(helperPath, ["window-state", String(appPid), String(windowId)])
+      const winState = JSON.parse(winRaw) as DarwinWindowStateSnapshot
+      const dockRaw = await runHelper(helperPath, ["dock-icon", String(appPid)])
+      const dock = JSON.parse(dockRaw) as DarwinDockIconSnapshot
+      let dockDigest: string | undefined
+      let dockRef: string | undefined
+      if (dock.readable && dock.found && dock.frame && dock.frame.width > 0 && dock.frame.height > 0) {
+        const shot = await captureDockRect(dock.frame, label)
+        dockDigest = shot?.digest
+        dockRef = shot?.ref
+      }
+      return {
+        titleBar: winState.axTitle ?? null,
+        tabBar: JSON.stringify({ tabGroupCount: winState.tabGroupCount, tabs: winState.tabs }),
+        dockReadable: dock.readable,
+        dockFound: dock.found,
+        dockDigest,
+        ...(dockRef && { dockRef }),
+        dockStatusLabel: dock.statusLabel ?? null,
+        dockProgressValues: dock.progressValues ?? [],
+      }
     },
   }
 }

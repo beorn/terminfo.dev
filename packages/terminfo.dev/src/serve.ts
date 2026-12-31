@@ -43,6 +43,7 @@ import {
   ITERM2_DEBUG_LOG_PROBES,
   CMUX_NOTIFICATION_PROBES,
   TERMINAL_APP_PROMPT_MARK_FEATURES,
+  MAC_OSC9_PROGRESS_APPS,
   TRACED_COMMANDS,
   collectorIds,
   resolveProbeIds,
@@ -125,6 +126,7 @@ import {
   createDarwinInput,
   createDarwinLinkClickDriver,
   createDarwinOsc1WindowControl,
+  createDarwinProgressSurfaceReader,
   DarwinInputHelperBuildError,
   type DarwinColorSchemeSwitcher,
   type DarwinInputOptions,
@@ -2995,6 +2997,23 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                       },
                     }
                   : undefined
+              const macOsc9Progress =
+                kind === "darwinHosted" &&
+                !muxSubject &&
+                MAC_OSC9_PROGRESS_APPS.has(measuredTerminal.name) &&
+                capture !== undefined &&
+                darwinCaptureWindowId !== undefined &&
+                darwinInputHelperPath !== undefined &&
+                ownedTerminal?.appPid !== undefined &&
+                selectedIds.includes("extensions.osc9-progress")
+                  ? createDarwinProgressSurfaceReader({
+                      helperPath: darwinInputHelperPath,
+                      appPid: ownedTerminal.appPid,
+                      windowId: darwinCaptureWindowId,
+                      ...(captureDirectory && { captureDirectory }),
+                      log: (line) => process.stderr.write(`collector.input ${line}\n`),
+                    })
+                  : undefined
               const macOsc0 =
                 kind === "darwinHosted" &&
                 isMacTitleAppId(measuredTerminal.name) &&
@@ -3113,6 +3132,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                 ...(macLinkClick && { macLinkClick }),
                 ...(macCmuxMarks && { macCmuxMarks }),
                 ...(macTerminalAppMark && { macTerminalAppMark }),
+                ...(macOsc9Progress && { macOsc9Progress }),
                 ...(macOsc0 && { macOsc0 }),
                 ...(macOsc1 && { macOsc1 }),
                 ...(viewportScroll && { viewportScroll }),

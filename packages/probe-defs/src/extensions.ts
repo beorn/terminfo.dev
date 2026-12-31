@@ -13,6 +13,7 @@ import {
 import { OSC720_SCROLL_UP, heldOsc720, heldViewportReader } from "./held-viewport-rows.ts"
 import { warpPromptMarkAppResult, type WarpMarkKind } from "./warp-prompt-marks.ts"
 import { TERMINAL_APP_PROMPT_MARK_FEATURES, terminalAppPromptMarkResult } from "./terminal-app-prompt-marks.ts"
+import { macOsc9ProgressResult } from "./mac-osc9-progress.ts"
 import { createHash } from "node:crypto"
 import { frameDigests, OTHER_WINDOW_OPENED } from "./types.ts"
 import { withAppSemanticObservation } from "./app-semantic-state.ts"
@@ -3211,6 +3212,9 @@ async function wholeWindowOscAppCapture(
   kind: "progress" | "flash",
 ): Promise<ProbeCallbackResult> {
   const id = kind === "progress" ? "extensions.osc9-progress" : "extensions.osc555-flash"
+  if (kind === "progress" && ctx.macOsc9Progress) {
+    return macOsc9ProgressResult(ctx, () => wholeWindowOscAppCapture({ ...ctx, macOsc9Progress: undefined }, "progress"))
+  }
   const fallback: ProbeCallbackResult = {
     pass: false,
     tests: [

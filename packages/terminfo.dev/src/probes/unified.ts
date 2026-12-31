@@ -12,6 +12,7 @@ import {
   ONE_WINDOW_TITLE,
   CMUX_NOTIFICATION_PROBES,
   TERMINAL_APP_PROMPT_MARK_FEATURES,
+  MAC_OSC9_PROGRESS_APPS,
   HOSTED_PAGE_ROUTES,
   resolveProbeIds,
   recordExecutedProbe,
@@ -868,6 +869,8 @@ async function runProbeBatchInRun(
     readCmuxNotifications?: TermProbeSource["readCmuxNotifications"]
     /** Terminal.app 2.15 prompt-mark visual reader using `Command-U` (`super+u`) as positive control (#34529 Piece 45 point 2). */
     macTerminalAppMark?: TermProbeSource["terminalAppPromptMark"]
+    /** Four-surface OSC 9;4 progress reader (window, tab bar, title bar, Dock icon) for Terminal.app & Warp (#34529 Piece 45 point 6). */
+    macOsc9Progress?: TermProbeSource["macOsc9Progress"]
     /**
      * 34753: the response that asked for this run is gone. Checked between rows and never allowed to
      * become a row's own collector-error, so a cancelled collection stops instead of finishing a batch
@@ -1536,6 +1539,15 @@ async function runProbeBatchInRun(
         TERMINAL_APP_PROMPT_MARK_FEATURES.has(probe.id)
       ) {
         probeSource.terminalAppPromptMark = options.macTerminalAppMark
+      }
+      if (
+        options.macOsc9Progress &&
+        options.subject?.kind === "term" &&
+        MAC_OSC9_PROGRESS_APPS.has(options.subject.id) &&
+        options.subject.os === "macos" &&
+        probe.id === "extensions.osc9-progress"
+      ) {
+        probeSource.macOsc9Progress = options.macOsc9Progress
       }
       const read = options.ownedTerminal?.getScrollback
       if (read) probeSource.getScrollback = () => withTTYOperation(read, out, verify)
