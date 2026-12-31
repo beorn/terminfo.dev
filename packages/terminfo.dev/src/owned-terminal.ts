@@ -2301,6 +2301,17 @@ export async function createOwnedTerminal(options: {
     // The mux's own stored OSC 9;4 progress (#44175 B6); only the tmux adapter installs one.
     const readMuxProgress =
       clipboard && "readMuxProgress" in clipboard ? clipboard.readMuxProgress?.bind(clipboard) : undefined
+    // A mux's own reader wins; foreign terminal variables never select an App reader.
+    //
+    // The app id is resolved in ONE place (@cto 8c084f05): the hosted Darwin arm's receipt already proved it from
+    // the launched executable and the measured ancestry, so a launcher-typed variable must not be a second source
+    // for a fact the receipt carries; the Linux arm has no such receipt and keeps the launcher's value unchanged.
+    const launcherAppId = process.env.TERMINFO_TARGET_ID
+    const ownedAppId = resolveOwnedAppId({
+      platform: binding.platform,
+      hostedAppId: hostedApp?.id,
+      launcherAppId,
+    })
     // 37257 (@cto 9aad8b5e): Terminal.app's protocol title is its owned tab's AppleScript dictionary `custom title`.
     // The window title carries decorations and is checked only so a composite-only tab is refused by name. No fence
     // is written: a title reader must not change the title it reads. Built on first use because the owner object
@@ -2327,22 +2338,14 @@ export async function createOwnedTerminal(options: {
         ? readTerminalAppTabTitleOfOwner
         : undefined
     const hostedTerminalAppTitleReader =
-      binding.platform === "darwin" && ownedAppId === "terminal-app" && terminalAppTitleTty !== undefined && !muxAttachmentProof
+      binding.platform === "darwin" &&
+      ownedAppId === "terminal-app" &&
+      terminalAppTitleTty !== undefined &&
+      !muxAttachmentProof
         ? readTerminalAppTabTitleOfOwner
         : undefined
     const withIconNameFixture = clipboard?.withIconNameFixture?.bind(clipboard)
     const assertIconOwner = clipboard?.assertOwned.bind(clipboard)
-    // A mux's own reader wins; foreign terminal variables never select an App reader.
-    //
-    // The app id is resolved in ONE place (@cto 8c084f05): the hosted Darwin arm's receipt already proved it from
-    // the launched executable and the measured ancestry, so a launcher-typed variable must not be a second source
-    // for a fact the receipt carries; the Linux arm has no such receipt and keeps the launcher's value unchanged.
-    const launcherAppId = process.env.TERMINFO_TARGET_ID
-    const ownedAppId = resolveOwnedAppId({
-      platform: binding.platform,
-      hostedAppId: hostedApp?.id,
-      launcherAppId,
-    })
     const nativeEditorId =
       binding.platform === "darwin" &&
       !muxAttachmentProof &&
@@ -2924,7 +2927,8 @@ export async function createOwnedTerminal(options: {
             if (!verifiedTerminalOwners.has(owner)) throw new Error("Owned title read has no live bound capture")
             if (nativeEditorId !== undefined && readTitle) return readTitle()
             if (hostedTerminalAppTitleReader !== undefined) return hostedTerminalAppTitleReader()
-            if (options.readDarwinTitle === undefined) throw new Error("Owned Darwin title read has no installed reader")
+            if (options.readDarwinTitle === undefined)
+              throw new Error("Owned Darwin title read has no installed reader")
             assertDarwinTitleOwner()
             const title = await options.readDarwinTitle()
             assertDarwinTitleOwner()
