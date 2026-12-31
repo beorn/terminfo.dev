@@ -1,13 +1,24 @@
 /**
- * Hosted macOS cmux control-socket driver for `extensions.osc9-progress` (#34529 Piece 59).
+ * Hosted macOS cmux control-socket driver for `extensions.osc9-progress` (#34529 Piece 59 & @dev/43 repair).
  *
- * Uses cmux's own `cmuxOnly` CLI (`sidebar-state`, `set-progress`, `clear-progress`) scoped to this
- * workspace (`--workspace <id>` when published). Strictly strips every title, label, cwd, branch,
- * status, log, and other-workspace field: only `{ readable, present, value }` ever leaves this file.
+ * Uses cmux's own `cmuxOnly` CLI (`rpc surface.list`, `rpc workspace.current`, `sidebar-state`,
+ * `set-progress`, `clear-progress`).
+ * - Binds `workspaceId` (`CMUX_WORKSPACE_ID`) strictly to our owned `surface` using the same
+ *   `parseOwnedCmuxSurfaceList` + `parseOwnedCmuxWorkspaceCurrent` checks as `cmux-owned-history.ts`.
+ * - Missing or mismatched `CMUX_WORKSPACE_ID` refuses BEFORE any command; never runs `sidebar-state`,
+ *   `set-progress`, or `clear-progress` (including cleanup) without a verified bound `--workspace`.
+ * - Strictly strips every title, label, cwd, branch, status, log, and other-workspace field: only
+ *   `{ readable, present, value }` ever leaves this file, and any unknown `progress` shape is
+ *   `readable: false` (never `present: false`).
  */
 import { spawnSync } from "node:child_process"
 import type { CmuxOsc9ProgressDriver, CmuxSidebarProgressState } from "@terminfo/probe-defs"
-import { cmuxConfigGuard, type CmuxConfigObservation } from "./cmux-owned-history.ts"
+import {
+  cmuxConfigGuard,
+  parseOwnedCmuxSurfaceList,
+  parseOwnedCmuxWorkspaceCurrent,
+  type CmuxConfigObservation,
+} from "./cmux-owned-history.ts"
 import { readMacOsNotificationWindowState, type MacOsWindowCheck } from "./cmux-notifications.ts"
 
 interface CommandOutcome {
@@ -23,8 +34,9 @@ const textOf = (value: Buffer | string | null | undefined): string =>
 
 /**
  * Parse ONLY the `progress` field from `cmux sidebar-state` output (plain text `progress=none` /
- * `progress=0.50 ...` or JSON `{ progress: null | number | { value: number } }`). Never retains
- * titles, progress labels, paths, branches, or other workspaces.
+ * `progress=0.50 ...` or JSON `{ progress: null | "none" | number | { value: number } }`).
+ * Never retains titles, progress labels, paths, branches, or other workspaces.
+ * Any unknown shape of `progress` returns `readable: false`, NEVER `present: false`.
  */
 export function parseCmuxSidebarProgress(stdout: string): CmuxSidebarProgressState {
   const trimmed = stdout.trim()
@@ -32,35 +44,41 @@ export function parseCmuxSidebarProgress(stdout: string): CmuxSidebarProgressSta
     return { readable: false, present: false, value: null, error: "empty sidebar-state output" }
   }
   if (trimmed.startsWith("{")) {
+    let parsed: unknown
     try {
-      const parsed: unknown = JSON.parse(trimmed)
-      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-        const record = parsed as Record<string, unknown>
-        if ("progress" in record) {
-          const p = record.progress
-          if (p === null || p === undefined || p === "none") {
-            return { readable: true, present: false, value: null }
-          }
-          if (typeof p === "number" && Number.isFinite(p)) {
-            return { readable: true, present: true, value: p }
-          }
-          if (typeof p === "object" && !Array.isArray(p)) {
-            const obj = p as Record<string, unknown>
-            const val = typeof obj.value === "number" && Number.isFinite(obj.value) ? obj.value : null
-            return { readable: true, present: val !== null, value: val }
-          }
-        }
-      }
+      parsed = JSON.parse(trimmed)
     } catch {
       return { readable: false, present: false, value: null, error: "malformed JSON sidebar-state output" }
     }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return { readable: false, present: false, value: null, error: "JSON sidebar-state payload is not an object" }
+    }
+    const record = parsed as Record<string, unknown>
+    if (!("progress" in record)) {
+      return { readable: false, present: false, value: null, error: "JSON sidebar-state lacked progress field" }
+    }
+    const p = record.progress
+    if (p === null || p === "none") {
+      return { readable: true, present: false, value: null }
+    }
+    if (typeof p === "number" && Number.isFinite(p)) {
+      return { readable: true, present: true, value: p }
+    }
+    if (typeof p === "object" && !Array.isArray(p)) {
+      const obj = p as Record<string, unknown>
+      if (typeof obj.value === "number" && Number.isFinite(obj.value)) {
+        return { readable: true, present: true, value: obj.value }
+      }
+      return { readable: false, present: false, value: null, error: "unrecognized JSON progress object shape" }
+    }
+    return { readable: false, present: false, value: null, error: "unrecognized JSON progress value" }
   }
   for (const rawLine of trimmed.split(/\r?\n/u)) {
     const line = rawLine.trim()
     const match = /^progress=(.*)$/iu.exec(line)
     if (!match) continue
     const rhs = (match[1] ?? "").trim()
-    if (rhs === "" || /^none$/iu.test(rhs) || /^null$/iu.test(rhs)) {
+    if (/^none$/iu.test(rhs) || /^null$/iu.test(rhs)) {
       return { readable: true, present: false, value: null }
     }
     const numMatch = /^(-?\d+(?:\.\d+)?)(?:\s|$)/u.exec(rhs)
@@ -68,13 +86,14 @@ export function parseCmuxSidebarProgress(stdout: string): CmuxSidebarProgressSta
       const value = Number(numMatch[1])
       if (Number.isFinite(value)) return { readable: true, present: true, value }
     }
-    return { readable: true, present: true, value: null }
+    return { readable: false, present: false, value: null, error: "unrecognized sidebar-state progress value" }
   }
   return { readable: false, present: false, value: null, error: "sidebar-state output had no progress field" }
 }
 
 export interface CreateCmuxOsc9ProgressDriverOptions {
   readonly executable: string
+  readonly surface: string
   readonly workspaceId?: string
   readonly appPid: number
   readonly configAtLaunch: CmuxConfigObservation | undefined
@@ -87,8 +106,11 @@ export interface CreateCmuxOsc9ProgressDriverOptions {
 
 export function createCmuxOsc9ProgressDriver(options: CreateCmuxOsc9ProgressDriverOptions): CmuxOsc9ProgressDriver {
   const checkWindow = options.checkWindow ?? readMacOsNotificationWindowState
-  const workspaceArgs =
-    options.workspaceId && options.workspaceId.trim().length > 0 ? ["--workspace", options.workspaceId.trim()] : []
+  const declaredWorkspaceId = options.workspaceId?.trim() ?? ""
+  const ownedSurface = options.surface.trim()
+
+  let boundWorkspaceId: string | undefined
+  let boundInitialCommand: string | null | undefined
 
   const runCli = (args: readonly string[]): { ok: true; stdout: string } | { ok: false; error: string } => {
     const result =
@@ -100,6 +122,40 @@ export function createCmuxOsc9ProgressDriver(options: CreateCmuxOsc9ProgressDriv
       return { ok: false, error: `cmux ${args[0] ?? "cli"} failed (${reason})` }
     }
     return { ok: true, stdout: textOf(result.stdout) }
+  }
+
+  const verifyBoundWorkspace = (): { ok: true; workspaceId: string } | { ok: false; reason: string } => {
+    if (!declaredWorkspaceId) {
+      return { ok: false, reason: "CMUX_WORKSPACE_ID is missing; refusing to run without a bound workspace" }
+    }
+    if (!ownedSurface) {
+      return { ok: false, reason: "owned cmux surface ID is missing; refusing to bind workspace" }
+    }
+    const surfaceRes = runCli(["rpc", "surface.list"])
+    if (!surfaceRes.ok) return { ok: false, reason: `workspace binding failed (${surfaceRes.error})` }
+    const workspaceRes = runCli(["rpc", "workspace.current"])
+    if (!workspaceRes.ok) return { ok: false, reason: `workspace binding failed (${workspaceRes.error})` }
+    try {
+      const { listedWorkspaceId, initialCommand } = parseOwnedCmuxSurfaceList(surfaceRes.stdout, ownedSurface)
+      const { currentWorkspaceId } = parseOwnedCmuxWorkspaceCurrent(workspaceRes.stdout, listedWorkspaceId)
+      if (currentWorkspaceId !== declaredWorkspaceId) {
+        return { ok: false, reason: "cmux workspace.current workspace_id differs from CMUX_WORKSPACE_ID" }
+      }
+      if (boundWorkspaceId === undefined) {
+        boundWorkspaceId = currentWorkspaceId
+        boundInitialCommand = initialCommand
+      } else if (currentWorkspaceId !== boundWorkspaceId) {
+        return { ok: false, reason: "cmux bound workspace_id changed during progress check" }
+      } else if (initialCommand !== boundInitialCommand) {
+        return { ok: false, reason: "cmux owned surface initial_command changed during progress check" }
+      }
+      return { ok: true, workspaceId: boundWorkspaceId }
+    } catch (error) {
+      return {
+        ok: false,
+        reason: `workspace binding refused: ${error instanceof Error ? error.message : String(error)}`,
+      }
+    }
   }
 
   return {
@@ -119,24 +175,49 @@ export function createCmuxOsc9ProgressDriver(options: CreateCmuxOsc9ProgressDriv
         return { configOk: false, configReason: guard.reason, focused: false, promptOwner: null }
       }
       const win = checkWindow()
+      if (win.promptOwner !== null || win.frontmostPid !== options.appPid) {
+        return {
+          configOk: true,
+          focused: win.frontmostPid === options.appPid,
+          promptOwner: win.promptOwner,
+        }
+      }
+      const bound = verifyBoundWorkspace()
+      if (!bound.ok) {
+        return {
+          configOk: false,
+          configReason: bound.reason,
+          focused: true,
+          promptOwner: null,
+        }
+      }
       return {
         configOk: true,
-        focused: win.frontmostPid === options.appPid,
-        promptOwner: win.promptOwner,
+        focused: true,
+        promptOwner: null,
       }
     },
     async readSidebarProgress() {
-      const res = runCli(["sidebar-state", ...workspaceArgs])
+      if (!boundWorkspaceId) {
+        return { readable: false, present: false, value: null, error: "no verified bound cmux workspace" }
+      }
+      const res = runCli(["sidebar-state", "--workspace", boundWorkspaceId])
       if (!res.ok) return { readable: false, present: false, value: null, error: res.error }
       return parseCmuxSidebarProgress(res.stdout)
     },
     async setProgressControl(fraction: number) {
+      if (!boundWorkspaceId) {
+        return { ok: false, error: "no verified bound cmux workspace for set-progress" }
+      }
       const clamped = Math.max(0, Math.min(1, fraction))
-      const res = runCli(["set-progress", String(clamped), ...workspaceArgs])
+      const res = runCli(["set-progress", String(clamped), "--workspace", boundWorkspaceId])
       return res.ok ? { ok: true } : { ok: false, error: res.error }
     },
     async clearProgressControl() {
-      const res = runCli(["clear-progress", ...workspaceArgs])
+      if (!boundWorkspaceId) {
+        return { ok: false, error: "no verified bound cmux workspace for clear-progress" }
+      }
+      const res = runCli(["clear-progress", "--workspace", boundWorkspaceId])
       return res.ok ? { ok: true } : { ok: false, error: res.error }
     },
     ...(options.waitMs && { waitMs: options.waitMs }),

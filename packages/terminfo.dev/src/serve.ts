@@ -3079,6 +3079,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                 selectedIds.includes("extensions.osc9-progress")
                   ? createCmuxOsc9ProgressDriver({
                       executable: ownedTerminal.cmuxNotifications.executable,
+                      surface: ownedTerminal.cmuxNotifications.surface,
                       ...(ownedTerminal.cmuxNotifications.workspaceId !== undefined && {
                         workspaceId: ownedTerminal.cmuxNotifications.workspaceId,
                       }),
