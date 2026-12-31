@@ -385,11 +385,14 @@ Default tmux needs a printed forwarding control through its own pane for OSC 701
 702, 776 and 7770. The absence of a forwarded title leaves these rows at PROBE TODO.
 
 A multiplexer answers the DA1 sentinel itself. Inside any multiplexer, a matched reply to
-an OSC colour query, a plain OSC query, the OSC 21, OSC 52 or OSC 99 query, the Kitty
+an OSC colour query, a plain OSC query, the OSC 21 or OSC 99 query, the Kitty
 graphics query or the Sixel geometry query that arrives after that DA1 answer was passed on
 and answered by the outer terminal, so the result stays at PROBE TODO. A colour reset or a
 colour-stack operation whose earlier colour returns in such a reply stays at PROBE TODO as
 well; a colour that stays changed is still Unsupported.
+An answer to the OSC 52 query counts in either order: the clipboard belongs to nobody in between, and a write that is
+passed on counts too. Without an answer, Zellij and Herdr are a No only when the same run saw their own write reach the
+clipboard, Kitty allowed reading, and Kitty's log shows the text and title sent afterwards but no question.
 OSC 99 goes on after such a reply: the test sends a notification, and whether it reaches the run's own desktop
 through the multiplexer decides the row.
 `TermProbeSource.insideMultiplexer` carries the fact for all four multiplexers; `mux`

@@ -2,8 +2,7 @@
  * @failure xterm answers the DA1 sentinel while it is still fetching the clipboard, so its OSC 52 reply arrives with
  *   that DA1 answer inside it. The read took the reply for silence and recorded Unsupported under a profile that
  *   allows the read (#44175 row 14, xterm 414, run 5017266daaf10331b507c9ded85ed63b). The same check called any
- *   reply that started and could not be read "no reply". And a multiplexer that hands the question on read Supported
- *   for the clipboard of the terminal around it (@dev/37, 6d84153a point 4).
+ *   reply that started and could not be read "no reply".
  * @level l1
  * @consumer the app arms of extensions.osc52-read and extensions.osc52-clipboard, with and without a multiplexer
  * @testonly none
@@ -220,14 +219,20 @@ test.each(ROWS)(
 )
 
 // Zellij and herdr have no name of their own here (`mux` is undefined), and take the path every app takes.
-test.each(ROWS)("%s: a reply after the multiplexer's own marker answer decides nothing", async (row) => {
+// Here the run has no log of the terminal around the multiplexer: nothing shows where the question went.
+test.each(ROWS)("%s: silence in Zellij or Herdr decides nothing without that log", async (row) => {
+  const { recorded, reason } = await run(row, () => DA1, undefined, true)
+  expect(recorded).toBe("probe-todo")
+  expect(reason).toContain("this run can't show whether the question left the multiplexer")
+})
+
+// The clipboard belongs to nobody in between, so an answer handed on counts like a write handed on (@cpo/term ce0e07ec).
+test.each(ROWS)("%s: a reply after the multiplexer's own marker answer counts", async (row) => {
   const late: Answer = (encoded) => `${DA1}\x1b]52;c;${encoded}\x07`
   for (const mux of [undefined, "screen", "tmux"] as const) {
-    const { result } = await run(row, late, mux, true)
-    expect(result.observation, String(mux)).toBeUndefined()
-    expect(result.notTested?.noObservable, String(mux)).toContain(
-      "after the multiplexer's own answer to the end marker",
-    )
+    expect((await run(row, late, mux, true)).recorded, String(mux)).toBe("supported")
+    const foreign = await run(row, () => late(btoa("somebody else's clipboard")), mux, true)
+    expect(foreign.recorded, String(mux)).toBe("probe-todo")
     const own = await run(row, (encoded) => `\x1b]52;c;${encoded}\x07${DA1}`, mux, true)
     expect(own.recorded, String(mux)).toBe("supported")
   }

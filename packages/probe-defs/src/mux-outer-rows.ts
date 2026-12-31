@@ -50,14 +50,19 @@ export function muxPrintedControlWrite(nonce: string): string {
   return `\u001b[1;1H\u001b[2K\u001b[38;5;${color}m${name}\u001b[0m`
 }
 
-/** The row's target, then the printed text, then the title. Returns the title write. */
-export function writeMuxOuterRow(ctx: Pick<TermProbeSource, "randomUUID" | "write">, target: string): string {
+/** The printed text, then the title. Returns the title write. */
+export function writeMuxOuterControls(ctx: Pick<TermProbeSource, "randomUUID" | "write">): string {
   const nonce = muxTitleControlNonce(ctx)
   const title = muxTitleControlWrite(nonce)
-  ctx.write(target)
   ctx.write(muxPrintedControlWrite(nonce))
   ctx.write(title)
   return title
+}
+
+/** The row's target, then the two controls. Returns the title write. */
+export function writeMuxOuterRow(ctx: Pick<TermProbeSource, "randomUUID" | "write">, target: string): string {
+  ctx.write(target)
+  return writeMuxOuterControls(ctx)
 }
 
 export type MuxOuterRow = {
@@ -328,7 +333,7 @@ function outerTrace(
  * target line is the criterion's Unsupported. A log without the controls is not tested. Other unmeasured reads are
  * probe-invalid with the reader's own reason.
  */
-export function muxOuterRowGrade(row: MuxOuterRow) {
+export function muxOuterRowGrade(row: MuxOuterRow, words?: { passedOn: string; dropped: string }) {
   return (read: OuterCommandRead): ProbeCallbackResult => {
     const state = { outerCommands: read }
     const open = (status: "probe-todo" | "probe-invalid", reason: string): ProbeCallbackResult => ({
@@ -346,7 +351,8 @@ export function muxOuterRowGrade(row: MuxOuterRow) {
     if (read.targetSent) {
       return open(
         "probe-todo",
-        `${row.label} reached the outer terminal (${outer}); whether the outer terminal applied it was not read.`,
+        words?.passedOn ??
+          `${row.label} reached the outer terminal (${outer}); whether the outer terminal applied it was not read.`,
       )
     }
     const trace = outerTrace(read)
@@ -358,12 +364,28 @@ export function muxOuterRowGrade(row: MuxOuterRow) {
         false,
         `the outer terminal's command record shows ${muxOuterProof(read)}, and no ${row.label} line`,
         state,
-        `Unsupported: the multiplexer did not forward ${row.label}: the outer terminal's command record shows ${muxOuterProof(read)}, and no ${row.label} line in that invocation's window (${trace.lines} lines; trace sha256 ${trace.sha256}).`,
+        `${words?.dropped ?? `Unsupported: the multiplexer did not forward ${row.label}`}: the outer terminal's command record shows ${muxOuterProof(read)}, and no ${row.label} line in that invocation's window (${trace.lines} lines; trace sha256 ${trace.sha256}).`,
       ),
       criterionBranch: row.branch,
     }
   }
 }
+
+/**
+ * Reading the clipboard through Zellij or Herdr (@cpo/term ce0e07ec, #34529). An answer decides alone, also one the
+ * terminal around the multiplexer gave: a clipboard belongs to nobody in between. Without an answer the outer log
+ * decides, and only in a run whose Kitty allows reading and whose multiplexer has just written to the clipboard.
+ */
+export const MUX_CLIPBOARD_READ_ROW: MuxOuterRow = {
+  branch: "osc52-read-mux-outer-command",
+  label: "the question for the clipboard (OSC 52)",
+  write: "\u001b]52;c;?\u0007",
+}
+export const muxClipboardReadGrade = muxOuterRowGrade(MUX_CLIPBOARD_READ_ROW, {
+  passedOn:
+    "Open: the multiplexer passed the question for the clipboard on, but no answer came back to the program in this run.",
+  dropped: "The multiplexer lets a program write to the clipboard, but doesn't answer when it asks to read it",
+})
 
 /** A mux arm for one row: send the target, then the two shared controls, and let the collector read the outer record. */
 export function withMuxOuterRows(

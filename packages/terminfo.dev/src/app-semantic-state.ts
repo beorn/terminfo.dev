@@ -17,6 +17,7 @@ import { createHash, randomUUID } from "node:crypto"
 import { readCallLog } from "viprobe"
 import { ANSI_REGEX } from "@silvery/ansi"
 import {
+  MUX_CLIPBOARD_READ_ROW,
   MUX_OUTER_LOG_ROWS,
   MUX_OUTER_UNDERLINE_COLOUR_ROWS,
   MUX_PRINTED_CONTROL_WRITE,
@@ -233,6 +234,7 @@ export const declarations: readonly AppSemanticCapability[] = [
   ].flatMap(({ id, version, more }) =>
     [
       ...Object.keys(MUX_OUTER_LOG_ROWS).filter((featureId) => featureId !== "extensions.osc9-progress"),
+      "extensions.osc52-read",
       "extensions.osc0-icon-title",
       "extensions.osc1-icon",
       ...more,
@@ -1877,6 +1879,12 @@ const outerCommandMatchers: Readonly<Record<string, OuterCommandMatcher>> = {
       ]
     }),
   ),
+  // Kitty 0.51.1 asked directly, run 6db37959: "clipboard_control 52 c;?". A write names its text instead of "?".
+  "extensions.osc52-read": controlTargetMatcher({
+    label: MUX_CLIPBOARD_READ_ROW.label,
+    target: { write: MUX_CLIPBOARD_READ_ROW.write, match: /^clipboard_control 52 [^;]*;\?$/ },
+    artifact: "mux-outer-row",
+  }),
   "extensions.osc22-pointer": controlTargetMatcher({
     label: "OSC 22",
     target: { write: "\x1b]22;pointer\x1b\\", line: "set_dynamic_color 22 pointer" },
@@ -2030,7 +2038,9 @@ export function beginMuxSgrCommandRead(input: {
           const writes: string[] = []
           readCallLog(JSON.parse(callLog), {
             onOperation(operation) {
-              if (operation.path !== "context.write") return
+              // The question for the clipboard is asked, not only written: it belongs to the row's writes as well.
+              const asked = operation.path === "context.queryWithSentinelOutcome"
+              if (operation.path !== "context.write" && !(asked && input.featureId === "extensions.osc52-read")) return
               const text = operation.args[0]
               if (typeof text !== "string") {
                 throw new Error(`Outer ${matcher.label} trace contains a non-text context.write`)

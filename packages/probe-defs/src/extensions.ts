@@ -20,11 +20,14 @@ import { settledTitle, TITLE_SETTLE_REREADS } from "./title-settle.ts"
 import { programResumeProbes } from "./program-resume.ts"
 import { programStatusProbes } from "./program-status.ts"
 import {
+  MUX_CLIPBOARD_READ_ROW,
   MUX_OUTER_LOG_ROWS,
   MUX_OUTER_NO_READER,
   MUX_OUTER_ROWS,
+  muxClipboardReadGrade,
   muxOuterProof,
   withMuxOuterRows,
+  writeMuxOuterControls,
   writeMuxOuterRow,
 } from "./mux-outer-rows.ts"
 import { withMuxTitleRows } from "./mux-title-rows.ts"
@@ -7012,6 +7015,24 @@ async function liveClipboardProbe(
         }
       }
     }
+    // Zellij and Herdr: without an answer their log decides, and a No also needs a write that worked in this run.
+    const readsThroughMux =
+      kind === "read" && !mux && ctx.outerCommandLog === true && fixture.readProfile?.profile === "allow"
+    if (readsThroughMux) {
+      if (fixture.realKeyEvent) {
+        const refused = await realKeyEventBeforeWrite(ctx, fixture.realKeyEvent)
+        if (refused) return refused
+      }
+      const written = `terminfo-osc52-${sourceRandomUUID(ctx)}`
+      ctx.write(`\x1b]52;c;${btoa(written)}\x07`)
+      const startedAt = sourceNow(ctx)
+      while ((await fixture.readText()) !== written && sourceNow(ctx) - startedAt < deadlineMs) {
+        await new Promise<void>((resolve) => {
+          setTimeout(resolve, pollMs)
+        })
+      }
+      if ((await fixture.readText()) === written) ownWriteNonce = written
+    }
     const nonce = `terminfo-osc52-${sourceRandomUUID(ctx)}`
     await fixture.writeText(nonce)
     const settleOptions = { ownEarlierNonce: ownWriteNonce, deadlineMs, pollMs, now: () => sourceNow(ctx) }
@@ -7042,8 +7063,6 @@ async function liveClipboardProbe(
       const outcome = settled.outcome
       answer = outcome
       if (osc52Frame(outcome)) {
-        const passedOn = passedOnReply(ctx, outcome)
-        if (passedOn) return passedOn
         const result = clipboardQueryResult(outcome, nonce, settled)
         if (result.observation && muxContextNote) {
           result.observation = {
@@ -7120,9 +7139,8 @@ async function liveClipboardProbe(
     }
     const outcome = settled.outcome
     answer = outcome
-    // Zellij and herdr have no path of their own above, so the rule for a reply they hand on stands here as well.
-    const passedOn = passedOnReply(ctx, outcome)
-    if (passedOn) return passedOn
+    // An answer the terminal around a multiplexer gave counts here (@cpo/term ce0e07ec): the clipboard is the same one,
+    // and a write that is passed on counts too. Only questions about the program itself stay open.
     // @cto 2026-11-13 & #33200 (@cto 87076838): the control answered, and a DA1-fenced silence proves the terminal
     // processed the OSC 52 query without replying. A raw timeout without a DA1 fence cannot establish silence and
     // stays probe-todo. What a fenced silence MEANS depends on the configuration the run measured (@dev/16 peer 18:43:
@@ -7177,6 +7195,39 @@ async function liveClipboardProbe(
       if (fixture.readProfile?.profile === "deny-read") {
         const reason = `${writeLead}deny-read profile: refusal configured by this run; grades nothing about the default`
         return { pass: false, note: reason, tests: [{ id: "criterion", status: "probe-todo", reason }] }
+      }
+      if (readsThroughMux) {
+        if (ownWriteNonce === undefined) {
+          const reason = "Open: writing to the clipboard didn't work in this run either, so a missing answer says nothing."
+          return {
+            pass: false,
+            response: outcome.raw,
+            note: reason,
+            tests: [{ id: "criterion", status: "probe-todo", reason }],
+          }
+        }
+        writeMuxOuterControls(ctx)
+        return {
+          pass: false,
+          response: outcome.raw,
+          criterionBranch: MUX_CLIPBOARD_READ_ROW.branch,
+          tests: [
+            {
+              id: "outer-command-record",
+              status: "probe-todo",
+              reason: `Waiting for the outer terminal's command record for ${MUX_CLIPBOARD_READ_ROW.label}.`,
+            },
+          ],
+        }
+      }
+      if (!mux && ctx.insideMultiplexer) {
+        const reason = `${writeLead}Open: no answer came back, and this run can't show whether the question left the multiplexer.`
+        return {
+          pass: false,
+          response: outcome.raw,
+          note: reason,
+          tests: [{ id: "criterion", status: "probe-todo", reason }],
+        }
       }
       const granting = fixture.readProfile !== undefined
       const posture = fixture.readDefault?.posture
@@ -10595,6 +10646,7 @@ const extensionDefinitions: ProbeDefinition[] = [
   {
     ...probe("extensions.osc52-read", headlessClipboardRead, (ctx) => liveClipboardProbe(ctx, "read"), "query_reply"),
     termNeedsGeometry: true,
+    outerCommands: { branch: MUX_CLIPBOARD_READ_ROW.branch, grade: muxClipboardReadGrade },
     libAssertionType: "query_reply",
     libHostRecipes: [{ recipe: "clipboard-load", query: "\x1b]52;c;?\x07", missing: ["clipboard-read-permission"] }],
   },

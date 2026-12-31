@@ -513,8 +513,22 @@ mux_profile_config() {
       fi
       printf '%s\n' 'tmux: focus-events on; set-titles on; set-titles-string "#T"'
       ;;
+    clipboard-read)
+      if [[ "$mux" != zellij ]]; then
+        echo "mux profile $profile has no declared option on mux ${mux:-(none)}" >&2
+        return 2
+      fi
+      printf '%s\n' 'zellij: dangerously_enable_paste_buffer_read true'
+      ;;
     *) echo "Unknown mux profile $profile on mux ${mux:-(none)}" >&2; return 2 ;;
   esac
+}
+
+# The exact bytes Zellij starts with for PROFILE. clipboard-read (#34529): Zellij 0.46.1 answers a program that asks for
+# the clipboard only with this option, which its own sample config lists with "Default: false".
+zellij_config_content() {
+  printf 'show_startup_tips false\nshow_release_notes false\n'
+  if [[ "$1" == clipboard-read ]]; then printf 'dangerously_enable_paste_buffer_read true\n'; fi
 }
 
 # The exact bytes Screen starts with for PROFILE: the unchanged default line, then the profile's documented options
@@ -970,7 +984,7 @@ EOF
       unset TERM_PROGRAM TERM_PROGRAM_VERSION
       export XDG_CONFIG_HOME="$HOME/.config" ZELLIJ_SOCKET_DIR="$HOME/$mux_session-sockets" SHELL="$(command -v bash)"
       mkdir -m 700 "$ZELLIJ_SOCKET_DIR"
-      printf 'show_startup_tips false\nshow_release_notes false\n' > "$mux_config"
+      zellij_config_content "${TERMINFO_MUX_PROFILE:-default}" > "$mux_config"
       mkdir "$mux_output/zellij-config"
       ln -s "$mux_config" "$mux_output/zellij-config/config.kdl"
       mux_layout="$mux_output/mux-layout.kdl"
