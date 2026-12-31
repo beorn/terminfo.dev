@@ -21,6 +21,7 @@ import {
   installWindowsInput,
   type Win32InputOs,
   type Win32InputEvent,
+  WINDOWS_TERMINAL_KEYS,
   type WindowsInputInstallOptions,
 } from "./windows-input.ts"
 
@@ -890,4 +891,59 @@ test("Windows Terminal still uses keyboard focus on its UI Automation control an
   focused = false
   await expect(input.injectKey("a")).rejects.toThrow(/TermControl/)
   expect(posted.map((event) => event.kind)).toEqual(["key", "key", "key", "key"])
+})
+
+test.each([
+  ["a measured version", "1.25.261109001"],
+  ["a version without a list", undefined],
+])("Windows Terminal's own keys are refused before anything is sent: %s", async (_name, appVersion) => {
+  // The shell opened by Ctrl+Shift+D in run 52871415766 got every key after it.
+  const { options, posted } = consoleFixture()
+  const { pid, os, consoleWindow } = options
+  const facts: string[] = []
+  const frame = os.clientFrame(consoleWindow.hwnd)!
+  const selfTest = async (inject: () => Promise<void>) => {
+    await inject()
+    return "z"
+  }
+  const input = await installWindowsInput({
+    pid,
+    os,
+    readControl: () => ({
+      status: "read",
+      topLevel: consoleWindow.hwnd,
+      control: 0n,
+      frame,
+      window: frame,
+      focused: true,
+    }),
+    selfTest,
+    appVersion,
+    report: (fact) => facts.push(fact),
+  })
+  expect(facts.join()).toContain(
+    appVersion ? `refusing the keys of Windows Terminal ${appVersion}` : "for lack of a list",
+  )
+  posted.length = 0
+  const kept = WINDOWS_TERMINAL_KEYS["1.25.261109001"]!
+  for (const key of [...kept, "shift+ctrl+d", "ctrl+shift+Page_Up"]) {
+    if (!appVersion && !/alt|ctrl\+shift|shift\+ctrl/.test(key)) continue
+    expect(input.keepsForItself!(key), key).toBe(true)
+    await expect(input.injectKey(key)).rejects.toThrow("Windows Terminal keeps it for itself")
+  }
+  if (!appVersion) await expect(input.injectKey("ctrl+shift+g")).rejects.toThrow("Windows Terminal keeps it for itself")
+  expect(posted).toEqual([])
+  // Every key the tests press in an App, apart from the one that opened the shell.
+  for (const key of ["a", "i", "q", "ctrl+b", "ctrl+e", "ctrl+i", "ctrl+shift+g", "Escape", "KP_Add", "Return", "Up"]) {
+    if (!appVersion && key === "ctrl+shift+g") continue
+    posted.length = 0
+    await input.injectKey(key)
+    expect(posted.length, key).toBeGreaterThan(0)
+  }
+  posted.length = 0
+  const console = await installWindowsInput({ ...options, selfTest })
+  expect(console.keepsForItself).toBeUndefined()
+  posted.length = 0
+  await console.injectKey("ctrl+shift+d")
+  expect(posted).toHaveLength(6)
 })

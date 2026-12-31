@@ -1170,6 +1170,12 @@ async function runProbeBatchInRun(
   // Any answered position question clears the streak: that answer is what "the view came back" looks like in the trace.
   let unansweredWheelDownPresses = 0
   let wheelDownStall: string | undefined
+  // Windows only (#34529): a plain "a" that no test read went somewhere else, once into a shell that had opened in the
+  // same window. Nothing more is sent, and the whole run ends: what came just before may have measured the wrong place.
+  let keyLost: string | undefined
+  const stopOnLostKey = () => {
+    if (keyLost !== undefined) throw new Error(keyLost)
+  }
   // Cursor must prove its own binding with the accumulation row's single
   // Page Up, numbered reference and return before any other viewport test.
   const cursorKeys =
@@ -1178,6 +1184,7 @@ async function runProbeBatchInRun(
     // 34753: a closed client stops the batch here, before another row touches the terminal. The
     // AbortError travels to collectProbeRun's cancelled path, which records the draft loudly.
     options.signal?.throwIfAborted()
+    stopOnLostKey()
     // #44175 12, cto's condition 2 (@cto 1c73b610, review @dev/25): this row's own wheel-downs that went out with no
     // answer. A row that ends Yes or No after one of them has no answer of its own to report — nothing shows the
     // page was read after the press that brought the view back — so the finalizer below turns that grade into "No
@@ -1628,6 +1635,7 @@ async function runProbeBatchInRun(
       const unreportedMoves = input.unreportedMoves?.bind(input)
       const focusRoundTrip = input.focusRoundTrip?.bind(input)
       const resizeWindow = input.resizeWindow?.bind(input)
+      const keepsForItself = input.keepsForItself?.bind(input)
       const toggleSideBar = input.toggleSideBar?.bind(input)
       // #44175 A (@cto de6e7fa1): a key or click goes through the window system and can overtake what the test wrote
       // just before it. The terminal answers a position question only after it has read everything written before
@@ -1635,14 +1643,17 @@ async function runProbeBatchInRun(
       // out before a press-and-read is armed, or before a press that no read waits for. It never goes out while a
       // read is open, where its answer would land in what the test reads.
       let openReads = 0
+      let pressedInRead: string[] = []
       const terminalHasRead = async () => {
         if (openReads !== 0) return
         if ((await queryCursorPosition()) === null) throw new Error(POSITION_UNANSWERED)
         unansweredWheelDownPresses = 0
       }
-      const press = async (act: () => Promise<void>) => {
+      const press = async (act: () => Promise<void>, key = "") => {
+        stopOnLostKey()
         await terminalHasRead()
         await withTTYOperation(act, out, verify)
+        pressedInRead.push(key)
       }
       // #44175 12 (@cpo/term, @cto 1c73b610): a wheel-down only brings a scrolled-back view back. Zellij 0.46.1
       // holds a pane's output while the view is scrolled back, so it never answers the position question and the
@@ -1650,6 +1661,8 @@ async function runProbeBatchInRun(
       // press still sends the question first, and presses when no answer comes; every other key and click keeps the
       // rule above. An unanswered press is named in this run's log rather than counted as an answered one.
       const pressWheelDown = async (act: () => Promise<void>) => {
+        stopOnLostKey()
+        pressedInRead.push("")
         if (openReads === 0) {
           if ((await queryCursorPosition()) === null) {
             unansweredWheelDownPresses += 1
@@ -1676,11 +1689,16 @@ async function runProbeBatchInRun(
         }
         await withTTYOperation(act, out, verify)
       }
-      const inputRead = async <T>(presses: boolean, read: () => Promise<T>): Promise<T> => {
+      const inputRead = async <T>(presses: boolean, read: () => Promise<T>, silent: (value: T) => boolean): Promise<T> => {
         if (presses) await terminalHasRead()
         openReads += 1
+        pressedInRead = []
         try {
-          return await read()
+          const value = await read()
+          if (options.subject?.os === "windows" && pressedInRead.join() === "a" && silent(value)) {
+            keyLost = `The run ended here: a plain "a" pressed in ${probe.id} never came back, so it went somewhere else`
+          }
+          return value
         } finally {
           openReads -= 1
         }
@@ -1688,14 +1706,15 @@ async function runProbeBatchInRun(
       const { readInput, readInjected } = probeSource
       if (readInput) {
         probeSource.readInput = (pattern, timeoutMs, inject) =>
-          inputRead(inject !== undefined, () => readInput(pattern, timeoutMs, inject))
+          inputRead(inject !== undefined, () => readInput(pattern, timeoutMs, inject), (match) => match === null)
       }
       if (readInjected) {
         probeSource.readInjected = (pattern, timeoutMs, inject) =>
-          inputRead(true, () => readInjected(pattern, timeoutMs, inject))
+          inputRead(true, () => readInjected(pattern, timeoutMs, inject), ({ raw }) => raw === "")
       }
       probeSource.input = {
-        injectKey: (keys) => press(() => input.injectKey(keys)),
+        injectKey: (keys) => press(() => input.injectKey(keys), keys),
+        ...(keepsForItself && { keepsForItself }),
         injectClick: (button, position) =>
           button === 5 ? pressWheelDown(() => input.injectClick(button, position)) : press(() => input.injectClick(button, position)),
         ...(injectMove && { injectMove: (x: number, y: number) => press(() => injectMove(x, y)) }),
@@ -2863,6 +2882,7 @@ async function runProbeBatchInRun(
       options.onCheckpoint?.(batch)
     }
   }
+  stopOnLostKey()
   if (options.finishCapture) {
     await verify?.()
     const probe = selected[0]

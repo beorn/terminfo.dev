@@ -1830,6 +1830,8 @@ export interface InputFixture {
    */
   readonly mechanism?: string
   injectKey(keys: string): Promise<void>
+  /** The app acts on this key itself, so it never reaches the program. Such a key is refused before it is sent. */
+  keepsForItself?(keys: string): boolean
   /**
    * Move focus to the owned helper window and back, verifying every X focus read. The middle read
    * must be the helper: GTK reports no focus change to the display root (#33305). Await optional

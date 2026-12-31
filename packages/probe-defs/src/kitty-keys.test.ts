@@ -22,6 +22,8 @@ type Terminal = {
   stores?: number
   /** The flag bits whose effect shows in the keys it sends. Default: all five. */
   acts?: number
+  /** The key the app acts on itself. */
+  keeps?: string
   /** This run has no key route. */
   noKeys?: true
   /** A key pressed while flags are pushed never arrives. */
@@ -72,6 +74,7 @@ function terminal(kind: Terminal) {
       const release = on & 2 ? `\x1b[105;${kind.ctrlHeldAtRelease ? 5 : 1}:3u` : ""
       return on & 1 ? `\x1b[105;5u${release}` : "\x09"
     }
+    if (key === "ctrl+shift+g") return on & 1 ? (on & 4 ? "\x1b[103:71;6u" : "\x1b[103;6u") : "\x07"
     if (key === "ctrl+shift+d") return on & 1 ? (on & 4 ? "\x1b[100:68;6u" : "\x1b[100;6u") : "\x04"
     throw new Error(`fixture: no bytes for the key ${key}`)
   }
@@ -89,6 +92,7 @@ function terminal(kind: Terminal) {
     },
     ...(!kind.noKeys && {
       input: {
+        ...(kind.keeps && { keepsForItself: (key: string) => key === kind.keeps }),
         injectKey: async (key: string) => {
           pressed.push(key)
           const bytes = bytesFor(key)
@@ -142,6 +146,21 @@ const ROWS = [
   { id: "extensions.kitty-keyboard.report-all-keys", flags: 9, bit: 8, key: "a" },
   { id: "extensions.kitty-keyboard.report-text", flags: 25, bit: 16, key: "a" },
 ]
+
+test.each([
+  [ALL, "supported"],
+  [ALL & ~4, "unsupported"],
+  [0, "unsupported"],
+])(
+  "an app that keeps Ctrl+Shift+D gets Ctrl+Shift+G, and the record names it (acts on %s: %s)",
+  async (acts, outcome) => {
+    const { result, pressed } = await run("extensions.kitty-keyboard.report-alternate", { acts, keeps: "ctrl+shift+d" })
+    expect(result.observation?.outcome).toBe(outcome)
+    expect(pressed).toEqual(["a", "ctrl+shift+g", "ctrl+shift+g"])
+    expect(JSON.parse(result.response!)).toMatchObject({ key: "ctrl+shift+g", before: "\x07" })
+    expect(result.assertions?.[0]?.expected).toContain("ctrl+shift+g arrives as CSI 103:71;6u")
+  },
+)
 
 test.each(ROWS)("$id: a stored setting whose key still arrives in its old form is Unsupported", async ({ id, bit }) => {
   // Acting on no flag at all, and acting on every flag but this row's own.

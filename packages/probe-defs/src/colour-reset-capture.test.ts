@@ -653,16 +653,34 @@ test.each([
 ] as const)("OSC 111 without an answer to OSC 11 %s", async (_name, reset, shown, status) => {
   const model = silentTextConsole(reset)
   const { write } = model
+  const sent: string[] = []
+  // A sample in the color of the window's background shows no difference from one without a color.
+  const region = () => {
+    let background = "default"
+    let sample: string | undefined
+    let shows = "nothing"
+    for (const [piece, color] of sent
+      .join("")
+      .matchAll(/\x1b\]111\x07|\x1b\]11;rgb|\x1b\[48;2;([\d;]+)m|\x1b\[0m|XX/g)) {
+      if (piece === "\x1b]11;rgb") background = "18;52;86"
+      else if (piece === "\x1b]111\x07") background = reset ? "default" : background
+      else if (piece === "XX") shows = sample ?? background
+      else sample = color
+    }
+    return digest(`region:${shows}`)
+  }
   // The empty cells have the window's background too.
   const later = () => digest(`${shown ? laterCells(model.writes) : "nothing"} on ${model.text()}`)
-  model.write = (text) =>
+  model.write = (text) => {
+    sent.push(text)
     write(
       text
         .replaceAll("\x1b]11;", "\x1b]10;")
         .replaceAll("\x1b]111\x07", "\x1b]110\x07")
         .replaceAll(/48;2;(?:18;52;86|192;64;32)m/g, "38;5;12m"),
     )
-  const { result, refused } = await runTextRow("extensions.osc111-reset-bg", { ...model, later })
+  }
+  const { result, refused } = await runTextRow("extensions.osc111-reset-bg", { ...model, later, region })
   expect(result.tests).toEqual(status && [{ id: "reset", status, assertionRefs: [0] }])
   if (!status) expect(result.notTested?.noObservable).toMatch(/^Open: OSC 11/)
   // Every picture may show the color this test sets, and no other test's picture may.
