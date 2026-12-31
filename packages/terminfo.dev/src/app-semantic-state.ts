@@ -1229,6 +1229,26 @@ export const declarations: readonly AppSemanticCapability[] = [
         "Warp v0.2026.12.09.08.19.stable_01, executable SHA-256 db9dd4b5349d8befcde377de0141c800b1b786b5fb0d18a59e5b05d083276941, Warp.dmg SHA-256 727a732973121f3d23c1c766b73418e5290ac00672eb95201cfbf087799d0c94",
     },
   },
+  // #34529 Piece 45 point 9 (@cpo/term Dec 31): draft notification-permission declarations for iTerm2 3.7.10,
+  // Terminal.app 2.15, and Warp v0.2026.12.09.08.19.stable_01 (OSC 9 and OSC 777). Intentionally UNREVIEWED until
+  // @cpo/term approves the wording ("I read it before it counts"). VS Code and Cursor OSC 9 stay open per Piece 38 C.
+  ...(
+    [
+      ["iterm2", "3.7.10"],
+      ["terminal-app", "2.15"],
+      ["warp", "v0.2026.12.09.08.19.stable_01"],
+    ] as const
+  ).flatMap(([id, version]) =>
+    (["extensions.notifications", "extensions.osc777-notify"] as const).map((featureId) => ({
+      kind: "term" as const,
+      id,
+      version,
+      os: "macos",
+      featureId,
+      reason:
+        "Untestable (no setup): macOS requires the user to grant Notifications permission in System Settings or at the system prompt before this app can post desktop notifications. Our test never clicks Allow or writes macOS notification permissions, so we cannot observe whether this command sends a notification.",
+    })),
+  ),
   // 34596 (REVISION 3): a no-setup reason, not a no-way one.
   ...["extensions.osc133-d", "extensions.semantic-prompts"].map((featureId) => ({
     kind: "term" as const,

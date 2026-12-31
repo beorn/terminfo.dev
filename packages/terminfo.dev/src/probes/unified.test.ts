@@ -502,6 +502,32 @@ describe("cmux 0.65.2 on macOS drops OSC 176, 666 and 633 E silently (Piece 45 p
   )
 })
 
+// @failure Draft macOS notification-permission declarations activate before @cpo/term reviews them, or touch VS Code/Cursor OSC 9.
+// @consumer appSemanticDeclarations (Piece 45 point 9).
+describe("Draft macOS Notifications-permission declarations stay unreviewed until @cpo/term reads them (Piece 45 point 9)", () => {
+  it("keeps all six draft rows inactive and leaves VS Code and Cursor OSC 9 open", () => {
+    for (const subject of [
+      { kind: "term" as const, id: "iterm2", version: "3.7.10", os: "macos" as const },
+      { kind: "term" as const, id: "terminal-app", version: "2.15", os: "macos" as const },
+      { kind: "term" as const, id: "warp", version: "v0.2026.12.09.08.19.stable_01", os: "macos" as const },
+    ]) {
+      const selected = appSemanticDeclarations(subject)
+      expect(selected["extensions.notifications"]).toBeUndefined()
+      expect(selected["extensions.osc777-notify"]).toBeUndefined()
+    }
+    expect(
+      appSemanticDeclarations({ kind: "term", id: "com.microsoft.VSCode", version: "1.151.0", os: "macos" })[
+        "extensions.notifications"
+      ],
+    ).toBeUndefined()
+    expect(
+      appSemanticDeclarations({ kind: "term", id: "cursor", version: "3.35.4", os: "macos" })[
+        "extensions.notifications"
+      ],
+    ).toBeUndefined()
+  })
+})
+
 // @failure An owned pointer route missing from this run reads as a decided App property.
 it.each([
   ["wezterm", "20240203-110809-5046fc22"],
