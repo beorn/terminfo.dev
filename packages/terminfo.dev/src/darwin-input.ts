@@ -1205,3 +1205,91 @@ export function createDarwinColorSchemeSwitcher(options: {
     },
   }
 }
+
+export interface DarwinWindowTabEntry {
+  readonly role: string
+  readonly subrole: string
+  readonly title?: string
+  readonly value?: string
+  readonly description?: string
+}
+
+export interface DarwinWindowStateSnapshot {
+  readonly windowCount: number
+  readonly axTitle: string | null
+  readonly minimized: boolean | null
+  readonly tabGroupCount: number
+  readonly tabs: readonly DarwinWindowTabEntry[]
+  readonly dockReadable: boolean
+  readonly dockMinimized: readonly string[]
+}
+
+export interface DarwinMinimizeResult {
+  readonly minimized: boolean
+  readonly dockReadable: boolean
+  readonly dockBefore: readonly string[]
+  readonly dockAfter: readonly string[]
+  readonly newDockItems: readonly string[]
+  readonly cgNameWhileMinimized: string | null
+  readonly axTitleWhileMinimized: string | null
+}
+
+export interface DarwinUnminimizeResult {
+  readonly restored: boolean
+  readonly keyProof: string
+}
+
+export interface DarwinOsc1WindowControl {
+  readonly inspectWindowState: () => Promise<DarwinWindowStateSnapshot>
+  readonly minimize: () => Promise<DarwinMinimizeResult>
+  readonly unminimize: () => Promise<DarwinUnminimizeResult>
+}
+
+/**
+ * Create the hosted macOS window-state / minimize / unminimize controller backed by `darwin-input-helper`
+ * (#34529 Piece 14). Minimizing and restoring go strictly through our own window's kAXMinimizedAttribute
+ * (never pressing anything in the Dock), and are refused outside a disposable GitHub-hosted macOS runner.
+ */
+export function createDarwinOsc1WindowControl(options: {
+  readonly helperPath: string
+  readonly appPid: number
+  readonly windowId: number
+  readonly env?: NodeJS.ProcessEnv
+  readonly platform?: NodeJS.Platform
+  readonly log?: (line: string) => void
+  readonly run?: (helperPath: string, args: readonly string[]) => Promise<string>
+}): DarwinOsc1WindowControl {
+  const { helperPath, appPid, windowId, log } = options
+  const env = options.env ?? process.env
+  const platform = options.platform ?? process.platform
+  const runHelper =
+    options.run ??
+    (async (file: string, args: readonly string[]) => {
+      const output = (await command(file, [...args])).toString("utf8").trim()
+      if (output) log?.(output)
+      return output
+    })
+  const requireHosted = (verb: string) => {
+    if (!isHostedGitHubDarwin(env, platform)) {
+      throw new Error(
+        `macOS window ${verb} runs only on a disposable GitHub-hosted macOS runner, never on a kept machine`,
+      )
+    }
+  }
+  return {
+    async inspectWindowState(): Promise<DarwinWindowStateSnapshot> {
+      const raw = await runHelper(helperPath, ["window-state", String(appPid), String(windowId)])
+      return JSON.parse(raw) as DarwinWindowStateSnapshot
+    },
+    async minimize(): Promise<DarwinMinimizeResult> {
+      requireHosted("minimize")
+      const raw = await runHelper(helperPath, ["minimize", String(appPid), String(windowId)])
+      return JSON.parse(raw) as DarwinMinimizeResult
+    },
+    async unminimize(): Promise<DarwinUnminimizeResult> {
+      requireHosted("unminimize")
+      const raw = await runHelper(helperPath, ["unminimize", String(appPid), String(windowId)])
+      return JSON.parse(raw) as DarwinUnminimizeResult
+    },
+  }
+}

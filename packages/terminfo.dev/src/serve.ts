@@ -113,6 +113,7 @@ import {
   createDarwinColorSchemeSwitcher,
   createDarwinInput,
   createDarwinLinkClickDriver,
+  createDarwinOsc1WindowControl,
   type DarwinColorSchemeSwitcher,
   type DarwinInputOptions,
   DARWIN_INPUT_HELPER_ENV,
@@ -121,6 +122,7 @@ import {
   viewportScrollRoute,
 } from "./darwin-input.ts"
 import { isMacLinkAppId } from "./mac-links.ts"
+import { isMacTitleAppId } from "./mac-titles.ts"
 import { darwinPasteRoute } from "./darwin-clipboard.ts"
 import {
   createOwnedTerminal,
@@ -1196,6 +1198,12 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
     let darwinCaptureResize: Awaited<ReturnType<typeof createDarwinCapture>>["ownResize"] | undefined
     /** The subject owner's viewport route, never the public input fixture: only the history rows read it (34313). */
     let viewportScroll: ViewportScroll | undefined
+    let captureChromeFrame:
+      | ((
+          featureId: string,
+          phase: "before-A" | "after-A" | "after-7999" | "after-B",
+        ) => Promise<import("./mac-titles.ts").MacOsc1ChromeShot>)
+      | undefined
     const installPixelCapture = (
       adapter: Pick<
         Awaited<ReturnType<typeof createDarwinCapture>>,
@@ -1259,6 +1267,30 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
       }
       const captureRawFrame = async (featureId: string, label: string, deadline: number, noOtherWindow?: true) =>
         (await captureRawRecorded(featureId, label, deadline, "control", noOtherWindow)).decoded
+      captureChromeFrame = async (featureId, phase) => {
+        if (calibrationError) throw calibrationError
+        if (!textOrigin) {
+          throw new Error("calibrated text-area bounds unavailable for outside-text-area capture")
+        }
+        const raw = await adapter.captureRaw({
+          featureId,
+          role: phase === "after-B" ? "target" : "control",
+          label: `OSC 1 chrome ${phase}`,
+        })
+        return {
+          frame: raw.result.frame,
+          ref: raw.result.frame.ref,
+          width: raw.decoded.width,
+          height: raw.decoded.height,
+          rgba: raw.decoded.rgba,
+          textArea: {
+            x: textOrigin.origin.x,
+            y: textOrigin.origin.y,
+            width: textOrigin.pixelGeometry.textWidth,
+            height: textOrigin.pixelGeometry.textHeight,
+          },
+        }
+      }
       // A Windows Terminal row read as text keeps the window's picture beside it, for a person to compare. The text
       // decides; a row whose picture can't be taken stays open (#45872, @cpo/term b5827cc5).
       const readText = terminal.name === "windows-terminal" ? textCellsCapture : undefined
@@ -2814,6 +2846,45 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                       log: (line) => process.stderr.write(`collector.input ${line}\n`),
                     })
                   : undefined
+              const macOsc0 =
+                kind === "darwinHosted" &&
+                isMacTitleAppId(measuredTerminal.name) &&
+                ownedTerminal?.readMacWindowTitle !== undefined &&
+                selectedIds.includes("extensions.osc0-icon-title")
+                  ? {
+                      appId: measuredTerminal.name,
+                      readTitle: ownedTerminal.readMacWindowTitle.bind(ownedTerminal),
+                    }
+                  : undefined
+              const macOsc1 =
+                kind === "darwinHosted" &&
+                isMacTitleAppId(measuredTerminal.name) &&
+                ownedTerminal?.readMacWindowTitle !== undefined &&
+                darwinCaptureWindowId !== undefined &&
+                darwinInputHelperPath !== undefined &&
+                ownedTerminal?.appPid !== undefined &&
+                selectedIds.includes("extensions.osc1-icon")
+                  ? {
+                      appId: measuredTerminal.name,
+                      readTitle: ownedTerminal.readMacWindowTitle.bind(ownedTerminal),
+                      ...(ownedTerminal.readMacOuterWindowTitle && {
+                        readOuterWindowTitle: ownedTerminal.readMacOuterWindowTitle.bind(ownedTerminal),
+                      }),
+                      ...(ownedTerminal.readITermTabTitleState && {
+                        readITermTabState: ownedTerminal.readITermTabTitleState.bind(ownedTerminal),
+                      }),
+                      ...(captureChromeFrame && {
+                        captureChrome: (phase: "before-A" | "after-A" | "after-7999" | "after-B") =>
+                          captureChromeFrame!("extensions.osc1-icon", phase),
+                      }),
+                      windowControl: createDarwinOsc1WindowControl({
+                        helperPath: darwinInputHelperPath,
+                        appPid: ownedTerminal.appPid,
+                        windowId: darwinCaptureWindowId,
+                        log: (line) => process.stderr.write(`collector.input ${line}\n`),
+                      }),
+                    }
+                  : undefined
               const result = await runProbeBatch({
                 ids: options.ids === undefined ? undefined : selectedIds,
                 out,
@@ -2871,6 +2942,8 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                 ...(!textCapture && textCellsCapture && { textCellsCapture }),
                 ...(input && { input }),
                 ...(macLinkClick && { macLinkClick }),
+                ...(macOsc0 && { macOsc0 }),
+                ...(macOsc1 && { macOsc1 }),
                 ...(viewportScroll && { viewportScroll }),
                 ...(darwinColorScheme && { darwinColorScheme }),
                 ...(ownedTerminal && { ownedTerminal }),

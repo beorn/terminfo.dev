@@ -445,6 +445,229 @@ func postCmdClick(at point: CGPoint, clickCount: Int) {
     }
 }
 
+/// Read-only Accessibility inspection of minimized window Dock tiles (com.apple.dock).
+/// NEVER presses or invokes any action on the Dock (#34529 Piece 14 Condition 1).
+func readDockMinimizedTitles() -> (readable: Bool, titles: [String]) {
+    guard let dockApp = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first else {
+        return (false, [])
+    }
+    let dock = AXUIElementCreateApplication(dockApp.processIdentifier)
+    var childrenRaw: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(dock, kAXChildrenAttribute as CFString, &childrenRaw) == .success,
+          let lists = childrenRaw as? [AXUIElement] else {
+        return (false, [])
+    }
+    var titles: [String] = []
+    for list in lists {
+        var itemsRaw: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(list, kAXChildrenAttribute as CFString, &itemsRaw) == .success,
+              let items = itemsRaw as? [AXUIElement] else { continue }
+        for item in items {
+            var roleRaw: CFTypeRef?
+            var subroleRaw: CFTypeRef?
+            let role = AXUIElementCopyAttributeValue(item, kAXRoleAttribute as CFString, &roleRaw) == .success
+                ? (roleRaw as? String ?? "") : ""
+            let subrole = AXUIElementCopyAttributeValue(item, kAXSubroleAttribute as CFString, &subroleRaw) == .success
+                ? (subroleRaw as? String ?? "") : ""
+            if role == "AXDockItem" && subrole == "AXMinimizedWindowDockItem" {
+                var titleRaw: CFTypeRef?
+                if AXUIElementCopyAttributeValue(item, kAXTitleAttribute as CFString, &titleRaw) == .success,
+                   let title = titleRaw as? String {
+                    titles.append(title)
+                }
+            }
+        }
+    }
+    return (true, titles)
+}
+
+func axBool(_ element: AXUIElement, _ attribute: String) -> Bool? {
+    var raw: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(element, attribute as CFString, &raw) == .success else { return nil }
+    if let number = raw as? NSNumber { return number.boolValue }
+    return nil
+}
+
+func axString(_ element: AXUIElement, _ attribute: String) -> String? {
+    var raw: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(element, attribute as CFString, &raw) == .success else { return nil }
+    return raw as? String
+}
+
+/// Look up a window across ALL windows (including minimized/offscreen) by pid and CG window id.
+func windowInfoAll(_ pid: pid_t, _ target: Int) -> (frame: CGRect, name: String?)? {
+    let options: CGWindowListOption = [.optionAll]
+    guard let list = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] else { return nil }
+    for row in list {
+        guard let owner = row[kCGWindowOwnerPID as String] as? Int, owner == Int(pid),
+              let number = row[kCGWindowNumber as String] as? Int, number == target,
+              let bounds = row[kCGWindowBounds as String] as? [String: Any],
+              let x = bounds["X"] as? Double, let y = bounds["Y"] as? Double,
+              let width = bounds["Width"] as? Double, let height = bounds["Height"] as? Double else { continue }
+        let name = row[kCGWindowName as String] as? String
+        return (CGRect(x: x, y: y, width: width, height: height), name)
+    }
+    return nil
+}
+
+func multisetDifference(_ after: [String], minus before: [String]) -> [String] {
+    var remaining: [String: Int] = [:]
+    for item in before { remaining[item, default: 0] += 1 }
+    var added: [String] = []
+    for item in after {
+        if let count = remaining[item], count > 0 {
+            remaining[item] = count - 1
+        } else {
+            added.append(item)
+        }
+    }
+    return added
+}
+
+/// Read-only Accessibility + WindowServer snapshot of window count, tab group/tabs, minimized flag, and Dock tiles.
+func inspectWindowState(_ pid: pid_t, _ target: Int) -> [String: Any] {
+    let rows = windowRows(pid)
+    let dock = readDockMinimizedTitles()
+    let app = AXUIElementCreateApplication(pid)
+    var axTitle: Any = NSNull()
+    var minimized: Any = NSNull()
+    var tabGroupCount = 0
+    var tabs: [[String: Any]] = []
+    var windowsRaw: CFTypeRef?
+    if AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &windowsRaw) == .success,
+       let axWindows = windowsRaw as? [AXUIElement] {
+        let ownedFrame = ownedWindowFrame(pid, target) ?? windowInfoAll(pid, target)?.frame
+        var matched: AXUIElement?
+        if let ownedFrame {
+            matched = axWindows.first { elementFrame($0).map { sameWindow($0, ownedFrame) } ?? false }
+        }
+        if let win = matched {
+            if let t = axString(win, kAXTitleAttribute) { axTitle = t }
+            if let m = axBool(win, kAXMinimizedAttribute) { minimized = m }
+            var budget = 128
+            func walkTabs(_ node: AXUIElement, insideTabGroup: Bool) {
+                if budget <= 0 { return }
+                budget -= 1
+                let role = axString(node, kAXRoleAttribute) ?? ""
+                let subrole = axString(node, kAXSubroleAttribute) ?? ""
+                let isGroup = role == "AXTabGroup"
+                if isGroup { tabGroupCount += 1 }
+                if insideTabGroup && (role == "AXTab" || role == "AXRadioButton" || subrole == "AXTabButton") {
+                    var entry: [String: Any] = ["role": role, "subrole": subrole]
+                    if let t = axString(node, kAXTitleAttribute) { entry["title"] = t }
+                    if let v = axString(node, kAXValueAttribute) { entry["value"] = v }
+                    if let d = axString(node, kAXDescriptionAttribute) { entry["description"] = d }
+                    tabs.append(entry)
+                }
+                var childrenRaw: CFTypeRef?
+                if AXUIElementCopyAttributeValue(node, kAXChildrenAttribute as CFString, &childrenRaw) == .success,
+                   let children = childrenRaw as? [AXUIElement] {
+                    for child in children {
+                        if budget <= 0 { break }
+                        walkTabs(child, insideTabGroup: insideTabGroup || isGroup)
+                    }
+                }
+            }
+            walkTabs(win, insideTabGroup: false)
+        }
+    }
+    return [
+        "windowCount": rows.count,
+        "axTitle": axTitle,
+        "minimized": minimized,
+        "tabGroupCount": tabGroupCount,
+        "tabs": tabs,
+        "dockReadable": dock.readable,
+        "dockMinimized": dock.titles,
+    ]
+}
+
+/// Minimize our own window via kAXMinimizedAttribute (rentedMac only) and read Dock AXMinimizedWindowDockItem titles.
+func minimizeOwnedWindow(_ pid: pid_t, _ target: Int) -> [String: Any] {
+    guard rentedMac else { fail("window minimize is only permitted on a GitHub-hosted Mac (#34529)") }
+    let dockBefore = readDockMinimizedTitles()
+    let window = ownedElement(pid, target)
+    let setRes = AXUIElementSetAttributeValue(window, kAXMinimizedAttribute as CFString, kCFBooleanTrue)
+    if setRes != .success {
+        fail("the run's own window \(target) refused kAXMinimizedAttribute=true (AXError \(setRes.rawValue))")
+    }
+    var settledMinimized = false
+    var dockAfter = readDockMinimizedTitles()
+    var newDockItems = multisetDifference(dockAfter.titles, minus: dockBefore.titles)
+    for _ in 0..<40 {
+        Thread.sleep(forTimeInterval: 0.05)
+        settledMinimized = axBool(window, kAXMinimizedAttribute) == true
+        dockAfter = readDockMinimizedTitles()
+        newDockItems = multisetDifference(dockAfter.titles, minus: dockBefore.titles)
+        if settledMinimized && (!dockAfter.readable || !newDockItems.isEmpty) {
+            Thread.sleep(forTimeInterval: 0.25)
+            dockAfter = readDockMinimizedTitles()
+            newDockItems = multisetDifference(dockAfter.titles, minus: dockBefore.titles)
+            break
+        }
+    }
+    if !settledMinimized {
+        fail("the run's own window \(target) did not report kAXMinimizedAttribute=true within 2 s")
+    }
+    let cgName: Any = windowInfoAll(pid, target)?.name ?? NSNull()
+    let axTitle: Any = axString(window, kAXTitleAttribute) ?? NSNull()
+    return [
+        "minimized": true,
+        "dockReadable": dockBefore.readable && dockAfter.readable,
+        "dockBefore": dockBefore.titles,
+        "dockAfter": dockAfter.titles,
+        "newDockItems": newDockItems,
+        "cgNameWhileMinimized": cgName,
+        "axTitleWhileMinimized": axTitle,
+    ]
+}
+
+/// Restore our own minimized window via kAXMinimizedAttribute=false (never clicking the Dock) and prove it returned.
+func unminimizeOwnedWindow(_ pid: pid_t, _ target: Int) -> [String: Any] {
+    guard rentedMac else { fail("window unminimize is only permitted on a GitHub-hosted Mac (#34529)") }
+    let app = AXUIElementCreateApplication(pid)
+    var windowsRaw: CFTypeRef?
+    guard AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &windowsRaw) == .success,
+          let axWindows = windowsRaw as? [AXUIElement] else {
+        fail("the accessibility layer named no windows for pid \(pid) while restoring minimized window \(target)")
+    }
+    let allInfo = windowInfoAll(pid, target)
+    let minimizedWindows = axWindows.filter { axBool($0, kAXMinimizedAttribute) == true }
+    let candidate: AXUIElement? =
+        (allInfo.flatMap { info in minimizedWindows.first { elementFrame($0).map { sameWindow($0, info.frame) } ?? false } })
+        ?? (minimizedWindows.count == 1 ? minimizedWindows.first : nil)
+        ?? (allInfo.flatMap { info in axWindows.first { elementFrame($0).map { sameWindow($0, info.frame) } ?? false } })
+    guard let window = candidate else {
+        fail("could not find minimized accessibility window \(target) of pid \(pid) to restore")
+    }
+    let setRes = AXUIElementSetAttributeValue(window, kAXMinimizedAttribute as CFString, kCFBooleanFalse)
+    if setRes != .success {
+        fail("the run's own window \(target) refused kAXMinimizedAttribute=false (AXError \(setRes.rawValue))")
+    }
+    activate(pid)
+    AXUIElementSetAttributeValue(window, kAXMainAttribute as CFString, kCFBooleanTrue)
+    AXUIElementPerformAction(window, kAXRaiseAction as CFString)
+    var cameBack = false
+    for _ in 0..<30 {
+        Thread.sleep(forTimeInterval: 0.1)
+        let isMin = axBool(window, kAXMinimizedAttribute) ?? true
+        if !isMin, ownedWindowFrame(pid, target) != nil {
+            cameBack = true
+            break
+        }
+        activate(pid)
+        AXUIElementSetAttributeValue(window, kAXMainAttribute as CFString, kCFBooleanTrue)
+        AXUIElementPerformAction(window, kAXRaiseAction as CFString)
+    }
+    if !cameBack {
+        fail("the run's own window \(target) did not come back onscreen after kAXMinimizedAttribute=false")
+    }
+    raiseOwnedWindow(pid, target)
+    RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+    let keyProof = requireKeyWindow(pid, target)
+    return ["restored": true, "keyProof": keyProof]
+}
+
 /// Read-only Accessibility + WindowServer inspection for sheets or confirmation dialogs belonging to `pid`
 /// without pressing anything (#34529).
 func inspectAppDialogs(_ pid: pid_t, _ target: Int) -> [String: Any] {
@@ -1080,6 +1303,26 @@ case "dialogs":
     let pid = processId(arguments[2])
     let target = windowId(arguments[3], "dialogs")
     out(serialize(inspectAppDialogs(pid, target)))
+case "window-state":
+    guard arguments.count == 4 else { fail("usage: darwin-input-helper window-state <pid> <window-id>") }
+    requireTrust()
+    let pid = processId(arguments[2])
+    let target = windowId(arguments[3], "window-state")
+    out(serialize(inspectWindowState(pid, target)))
+case "minimize":
+    guard arguments.count == 4 else { fail("usage: darwin-input-helper minimize <pid> <window-id>") }
+    requireTrust()
+    let pid = processId(arguments[2])
+    let target = windowId(arguments[3], "minimize")
+    holdInputLock()
+    out(serialize(minimizeOwnedWindow(pid, target)))
+case "unminimize":
+    guard arguments.count == 4 else { fail("usage: darwin-input-helper unminimize <pid> <window-id>") }
+    requireTrust()
+    let pid = processId(arguments[2])
+    let target = windowId(arguments[3], "unminimize")
+    holdInputLock()
+    out(serialize(unminimizeOwnedWindow(pid, target)))
 case "key":
     let observe = arguments.last == "--observe"
     let keyArguments = observe ? Array(arguments.dropLast()) : arguments

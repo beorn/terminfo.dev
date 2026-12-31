@@ -1968,7 +1968,64 @@ export type AppSemanticReading =
       visible: { opened: string; expected: string }
       detail: object
     }
-  | { status: "unavailable" | "invalid"; reason: string; detail?: object; reader?: "link-click" }
+  | {
+      status: "measured"
+      reader: "mac-osc0"
+      runId: string
+      editorOnly: boolean
+      controls: {
+        before: string
+        first: string
+        second: string
+        expectedFirst: string
+        expectedSecond: string
+      }
+      unknown: { after: string }
+      target: { after: string; expected: string }
+      detail: object
+    }
+  | {
+      status: "measured"
+      reader: "mac-osc1"
+      runId: string
+      editorOnly: boolean
+      titleA: string
+      payloadB: string
+      unknown: { code: string; after: string }
+      windowTitle: { afterA: string; afterB: string }
+      tabTitle: {
+        hasPlace: boolean
+        source: string
+        afterA: string | null
+        afterB: string | null
+        matchedA: boolean
+        matchedB: boolean
+        /** True for picture-checked custom tab bars (Warp, cmux) when outside-text-area pixels changed after B. */
+        chromeChangedAfterB?: boolean
+        unreadableReason?: string
+      }
+      minimizedTitle: {
+        afterA: string | null
+        afterB: string | null
+        matchedA: boolean
+        matchedB: boolean
+        matchMode: "exact" | "substring" | "none"
+        unreadableReason?: string
+      }
+      outerWindowTitle?: {
+        afterA: string | null
+        afterB: string | null
+        matchedB: boolean
+        unreadableReason?: string
+      }
+      detail: object
+    }
+  | {
+      status: "unavailable" | "invalid"
+      reason: string
+      detail?: object
+      reader?: "link-click" | "mac-osc0" | "mac-osc1"
+    }
 
 /** One OSC command in the console parser's trace: its verdict when it ended with BEL and with ESC \. Absent: not there. */
 export type TracedCommand = {

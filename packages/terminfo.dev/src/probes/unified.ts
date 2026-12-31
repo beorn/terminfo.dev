@@ -82,6 +82,7 @@ import type { ClipboardTraceEvent, ClipboardAdapter } from "../linux-clipboard.t
 import { readGhosttyMarks } from "../ghostty-shell-marks.ts"
 import { readHerdrLinks } from "../herdr-links.ts"
 import { readMacLinks, type MacLinkClickDriver } from "../mac-links.ts"
+import { readMacOsc0, readMacOsc1, type MacOsc0Driver, type MacOsc1Driver } from "../mac-titles.ts"
 import { createNotificationObserver, sendTerminalSideControl } from "../linux-notification.ts"
 import { qualifyNotificationDefaults, qualifyOuterTerminalRecord } from "../notification-defaults.ts"
 import { createCallLog, readCallLog, withCallLog } from "viprobe"
@@ -285,6 +286,7 @@ export function selectAppProbes(
   ids?: string[],
   app?: string,
   opensBrowser = false,
+  minimizesWindow = false,
 ): { expected: ProbeDefinition[]; selected: ProbeDefinition[] } {
   const expected = PROBE_DEFS.filter((probe) => probe.term !== null)
   const resolved = resolveProbeIds(ids ?? expected.map((probe) => probe.id))
@@ -298,7 +300,7 @@ export function selectAppProbes(
   const requested = ids ? resolved.probes.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id)) : resolved.probes
   return {
     expected,
-    selected: scheduleAppProbes(requested, app, opensBrowser),
+    selected: scheduleAppProbes(requested, app, opensBrowser, minimizesWindow),
   }
 }
 
@@ -322,6 +324,7 @@ export function scheduleAppProbes<T extends { readonly id: string }>(
   requested: readonly T[],
   app?: string,
   opensBrowser = false,
+  minimizesWindow = false,
 ): T[] {
   if (opensBrowser) {
     // A link opened on a Mac leaves the browser in front, so that row runs after every other one (#34529).
@@ -329,8 +332,21 @@ export function scheduleAppProbes<T extends { readonly id: string }>(
     const others = scheduleAppProbes(
       requested.filter((probe) => !links(probe)),
       app,
+      false,
+      minimizesWindow,
     )
     return [...others, ...requested.filter(links)]
+  }
+  if (minimizesWindow) {
+    // Hosted Mac OSC 1 minimizes and unminimizes our window, so it runs after every other row and right before links (#34529).
+    const osc1 = (probe: T) => probe.id === "extensions.osc1-icon"
+    const others = scheduleAppProbes(
+      requested.filter((probe) => !osc1(probe)),
+      app,
+      false,
+      false,
+    )
+    return [...others, ...requested.filter(osc1)]
   }
   const asksForClipboard = app === "iterm2" ? ["extensions.osc52-read", "extensions.osc52-clipboard"] : []
   const consentOrder = ["modes.deccolm", "editing.decrqcra", "extensions.iterm2-images"] as const
@@ -795,6 +811,10 @@ async function runProbeBatchInRun(
     }
     /** Hosted macOS OSC 8 Cmd-click driver (GitHub-hosted Mac only, #34529 Piece 13). */
     macLinkClick?: MacLinkClickDriver
+    /** Hosted macOS OSC 0 title driver (#34529 Piece 14 Commit 1). */
+    macOsc0?: MacOsc0Driver
+    /** Hosted macOS OSC 1 icon-name driver (minimizes window on GitHub-hosted Mac only, #34529 Piece 14 Commit 2). */
+    macOsc1?: MacOsc1Driver
     /** The subject owner's viewport route (34313); only the history rows read it, never the public input fixture. */
     viewportScroll?: ViewportScroll
     /** Hosted disposable macOS Light/Dark appearance switcher (#34529); only `modes.color-scheme-reporting`. */
@@ -836,7 +856,12 @@ async function runProbeBatchInRun(
   } = {},
 ): Promise<ProbeBatch> {
   const out = options.out ?? process.stdout
-  const { expected, selected } = selectAppProbes(options.ids, options.subject?.id, options.macLinkClick !== undefined)
+  const { expected, selected } = selectAppProbes(
+    options.ids,
+    options.subject?.id,
+    options.macLinkClick !== undefined,
+    options.macOsc1 !== undefined,
+  )
   // #39690: wall-stopped rows' timing, re-serialized into collector.rowTiming whenever a row hits its wall.
   const rowTiming = new Map<string, RowTiming>()
   // #39689: host capture timing measured earlier in this batch, separated by capture kind so fast
@@ -2125,6 +2150,30 @@ async function runProbeBatchInRun(
         return readMacLinks(featureId, captureRunId, probeSource, write, macLinkClick)
       }
     }
+    if (probe.id === "extensions.osc0-icon-title" && options.macOsc0 && options.captureRunId) {
+      const { captureRunId, macOsc0 } = options
+      probeSource.readAppSemanticState = async (featureId, write) => {
+        appSemanticRead = true
+        return readMacOsc0(featureId, captureRunId, write, macOsc0)
+      }
+    }
+    if (probe.id === "extensions.osc1-icon" && options.macOsc1 && options.captureRunId) {
+      const { captureRunId, macOsc1 } = options
+      probeSource.readAppSemanticState = async (featureId, write) => {
+        appSemanticRead = true
+        const driver: MacOsc1Driver = macOsc1.captureChrome
+          ? {
+              ...macOsc1,
+              captureChrome: async (phase) => {
+                const shot = await macOsc1.captureChrome!(phase)
+                if (shot.frame) recordReaderCapture(featureId, { frame: shot.frame })
+                return shot
+              },
+            }
+          : macOsc1
+        return readMacOsc1(featureId, captureRunId, write, driver)
+      }
+    }
     probeSource.refuseLaterCaptures = (reason) => {
       captureGeometryRefusal = reason
       textColourLeftBehind = true
@@ -2748,7 +2797,7 @@ async function runProbeBatchInRun(
       // against it would launder that state into that cell's result, so it stops the RUN here rather
       // than becoming this cell's collector-error (@cto 34148 REVISE blocking 1).
       // 34645: a held viewport the wall could not prove back at the bottom leaves state behind the same way.
-      if (name === "MutationRestoreRefused" || name === "ViewportReturnRefused") {
+      if (name === "MutationRestoreRefused" || name === "ViewportReturnRefused" || name === "MacWindowRestoreFailed") {
         throw error
       }
       const rawMessage = error instanceof Error ? error.message : String(error)

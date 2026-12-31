@@ -492,3 +492,55 @@ export async function withITermPromptSession<T>(
     return result
   })
 }
+
+export interface ITermTabTitleState {
+  readonly windowCount: number
+  readonly tabCount: number
+  readonly tabTitle: string | null
+  readonly presentationName: string | null
+  readonly autoName: string | null
+  readonly terminalIconName: string | null
+  readonly terminalWindowName: string | null
+}
+
+/** Read iTerm2's tab and session title variables on the TTY-matched session via its authenticated protobuf API (#34529). */
+export async function readITermTabTitleState(options: ITermApiSessionOptions): Promise<ITermTabTitleState> {
+  return withITermApiSession(options, async ({ rpc, session, variable }) => {
+    const list = await rpc("list_sessions_request", {}, "list_sessions_response")
+    const windows = array(list.windows, "windows")
+    let tabCount = 0
+    for (const win of windows) {
+      tabCount += array(object(win, "window").tabs, "tabs").length
+    }
+    const readStr = async (name: string): Promise<string | null> => {
+      try {
+        const value = await variable(session, name)
+        return typeof value === "string" ? value : null
+      } catch {
+        return null
+      }
+    }
+    const [tabTitle, presentationName, autoName, terminalIconName, terminalWindowName] = await Promise.all([
+      readStr("tab.title"),
+      readStr("presentationName"),
+      readStr("autoName"),
+      readStr("terminalIconName"),
+      readStr("terminalWindowName"),
+    ])
+    const reread = await variable(session, "tty")
+    if (reread !== options.tty) {
+      throw new Error(
+        `API session TTY changed during the tab-title read: expected ${options.tty}, now ${String(reread)}`,
+      )
+    }
+    return {
+      windowCount: windows.length,
+      tabCount,
+      tabTitle,
+      presentationName,
+      autoName,
+      terminalIconName,
+      terminalWindowName,
+    }
+  })
+}

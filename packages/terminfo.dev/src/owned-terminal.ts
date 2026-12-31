@@ -125,7 +125,14 @@ import {
 } from "./darwin-terminal-text.ts"
 import { windowsClipboard, type OwnedConsole } from "./windows-clipboard.ts"
 import { readConsoleGeometry } from "./windows-console-geometry.ts"
-import { readITermCells, readITermLinks, withITermPromptSession, type ITermLinkRead } from "./iterm2-protocol.ts"
+import {
+  readITermCells,
+  readITermLinks,
+  readITermTabTitleState,
+  withITermPromptSession,
+  type ITermLinkRead,
+  type ITermTabTitleState,
+} from "./iterm2-protocol.ts"
 import { GHOSTTY_1_4_VIEWPORT_ACTIONS, ghosttyOwnedCwd, ghosttyViewportInput } from "./ghostty-applescript.ts"
 import {
   HOSTED_WINDOWS_EXECUTABLE,
@@ -409,6 +416,12 @@ export interface OwnedTerminal {
   readonly historyControl?: () => TerminalHistoryControl | undefined
   readonly resetScrollback?: TermProbeSource["resetScrollback"]
   readonly readTitle?: TermProbeSource["readTitle"]
+  /** Hosted macOS OSC 0/1 title reader using each app's exact osc2-title route without System Events (#34529 Piece 14). */
+  readonly readMacWindowTitle?: TermProbeSource["readTitle"]
+  /** Hosted macOS outer window title (kCGWindowName) for editor apps whose readMacWindowTitle reads terminal.name (#34529). */
+  readonly readMacOuterWindowTitle?: TermProbeSource["readTitle"]
+  /** Hosted macOS iTerm2 protobuf tab/session title reader (#34529 Piece 14). */
+  readonly readITermTabTitleState?: () => Promise<ITermTabTitleState>
   readonly titleRereads?: TermProbeSource["titleRereads"]
   readonly readMuxProgress?: TermProbeSource["readMuxProgress"]
   readonly readTermFeatures?: TermProbeSource["readTermFeatures"]
@@ -2294,12 +2307,15 @@ export async function createOwnedTerminal(options: {
     // carrying the live-capture check is created below this point.
     const terminalAppAssertion = terminalApp === undefined ? undefined : parseTerminalAppOwner(terminalApp)
     let terminalAppTitle: (() => Promise<string>) | undefined
+    const terminalAppTitleTty =
+      terminalAppAssertion?.tabTty ??
+      (binding.platform === "darwin" && ownedAppId === "terminal-app" ? binding.tabTty : undefined)
     const readTerminalAppTabTitleOfOwner = async (): Promise<string> => {
       terminalAppTitle ??=
         options.terminalAppTabTitle ??
         createTerminalAppTabTitleReader({
-          tty: (terminalAppAssertion as TerminalAppOwnerAssertion).tabTty,
-          windowId: (terminalAppAssertion as TerminalAppOwnerAssertion).windowId,
+          tty: terminalAppTitleTty as string,
+          ...(terminalAppAssertion?.windowId !== undefined ? { windowId: terminalAppAssertion.windowId } : {}),
           check: () => {
             if (!verifiedTerminalOwners.has(owner)) throw new Error("Owned title read has no live bound capture")
           },
@@ -2308,6 +2324,10 @@ export async function createOwnedTerminal(options: {
     }
     const terminalAppTitleReader =
       binding.platform === "darwin" && terminalAppAssertion !== undefined && !muxAttachmentProof
+        ? readTerminalAppTabTitleOfOwner
+        : undefined
+    const hostedTerminalAppTitleReader =
+      binding.platform === "darwin" && ownedAppId === "terminal-app" && terminalAppTitleTty !== undefined && !muxAttachmentProof
         ? readTerminalAppTabTitleOfOwner
         : undefined
     const withIconNameFixture = clipboard?.withIconNameFixture?.bind(clipboard)
@@ -2895,6 +2915,42 @@ export async function createOwnedTerminal(options: {
           return title
         },
       }),
+      ...(binding.platform === "darwin" &&
+        !muxAttachmentProof &&
+        (nativeEditorId !== undefined ||
+          hostedTerminalAppTitleReader !== undefined ||
+          (darwinWindowTitle && options.readDarwinTitle !== undefined)) && {
+          async readMacWindowTitle() {
+            if (!verifiedTerminalOwners.has(owner)) throw new Error("Owned title read has no live bound capture")
+            if (nativeEditorId !== undefined && readTitle) return readTitle()
+            if (hostedTerminalAppTitleReader !== undefined) return hostedTerminalAppTitleReader()
+            if (options.readDarwinTitle === undefined) throw new Error("Owned Darwin title read has no installed reader")
+            assertDarwinTitleOwner()
+            const title = await options.readDarwinTitle()
+            assertDarwinTitleOwner()
+            return title
+          },
+        }),
+      ...(binding.platform === "darwin" &&
+        !muxAttachmentProof &&
+        nativeEditorId !== undefined &&
+        options.readDarwinTitle !== undefined && {
+          async readMacOuterWindowTitle() {
+            if (!verifiedTerminalOwners.has(owner)) throw new Error("Owned outer title read has no live bound capture")
+            assertDarwinTitleOwner()
+            const title = await options.readDarwinTitle!()
+            assertDarwinTitleOwner()
+            return title
+          },
+        }),
+      ...(darwinTextApp === "iterm2" &&
+        darwinTextTty !== undefined &&
+        muxAttachmentProof === undefined && {
+          async readITermTabTitleState() {
+            if (!verifiedTerminalOwners.has(owner)) throw new Error("iTerm2 tab title read has no live owned terminal")
+            return readITermTabTitleState({ tty: darwinTextTty, deadlineMs: 15_000 })
+          },
+        }),
       ...(readMuxProgress && {
         async readMuxProgress() {
           if (!verifiedTerminalOwners.has(owner)) throw new Error("Owned mux progress read has no live bound capture")
