@@ -294,6 +294,40 @@
         xtermTrace = xtermCurrent.overrideAttrs (old: {
           configureFlags = (old.configureFlags or [ ]) ++ [ "--enable-trace" ];
         });
+        # #34529 Piece 55 step 2: exact Ghostty source archive hash shared between ghostty-visual-default-image
+        # and the offline ghostty-osc-parser control program (opens no window, never becomes a run).
+        ghosttyDerivedSourceHash = "sha256-1pK7m5/Z8FabgPSlqi266DNmf2PWH97eiLlVWplESG8=";
+        ghosttyDerivedSource = pkgs.runCommand "ghostty-${builtins.substring 0 32 (baseNameOf (toString pkgs.ghostty.src))}-derived-source-tar" {
+          outputHash = ghosttyDerivedSourceHash;
+          outputHashMode = "flat";
+          nativeBuildInputs = [ pkgs.gnutar ];
+        } ''
+          LC_ALL=C tar --sort=name --format=gnu --mtime=@0 --owner=0 --group=0 --numeric-owner -cf $out -C ${pkgs.ghostty.src} .
+        '';
+        ghosttyOscParser = pkgs.stdenvNoCC.mkDerivation {
+          pname = "ghostty-osc-parser";
+          version = pkgs.ghostty.version;
+          src = ./native/ghostty-osc-parser;
+          nativeBuildInputs = [ pkgs.zig pkgs.coreutils ];
+          dontConfigure = true;
+          buildPhase = ''
+            export ZIG_GLOBAL_CACHE_DIR="$TMPDIR/zig-cache"
+            export HOME="$TMPDIR"
+            source_sha=$(sha256sum "${ghosttyDerivedSource}" | cut -d ' ' -f 1)
+            zig build \
+              -Dghostty-src="${pkgs.ghostty.src}" \
+              -Dghostty-version="${pkgs.ghostty.version}" \
+              -Dsource-archive-sha256="$source_sha" \
+              -Doptimize=ReleaseSafe \
+              --prefix "$out"
+          '';
+          dontInstall = true;
+          meta = {
+            description = "Offline Ghostty OSC parser control built from the exact measured pkgs.ghostty.src (#34529 Piece 55)";
+            mainProgram = "ghostty-osc-parser";
+            platforms = [ "x86_64-linux" ];
+          };
+        };
         # #38759: herdr as a measured mux context. Upstream publishes a static-pie Linux binary per release and
         # nixpkgs has no herdr, so the release asset is pinned by hash. Independent of the fleet's own herdr (0.9.1).
         herdrCurrent = pkgs.stdenvNoCC.mkDerivation {
@@ -613,6 +647,7 @@
             "TERMINFO_XTERM_TRACE_BUILD=1"
           ];
         };
+        packages."ghostty-osc-parser" = ghosttyOscParser;
         packages."ghostty-visual-default-image" = mkVisualImage {
           targetId = "ghostty";
           preset = "default";
@@ -623,7 +658,7 @@
           #   LC_ALL=C tar --sort=name --format=gnu --mtime=@0 --owner=0 --group=0 --numeric-owner \
           #     -cf $out -C ${pkgs.ghostty.src} .
           # A tar bump that changes the bytes fails the fixed-output build loud and names this line.
-          derivedSourceHash = "sha256-1pK7m5/Z8FabgPSlqi266DNmf2PWH97eiLlVWplESG8=";
+          derivedSourceHash = ghosttyDerivedSourceHash;
           extraEnv = [ "GHOSTTY_RESOURCES_DIR=${pkgs.ghostty}/share/ghostty" ] ++ colorSchemePortalEnv;
         };
         packages."wezterm-visual-default-image" = mkVisualImage {

@@ -94,6 +94,7 @@ import { createHeldViewportReader } from "./held-viewport.ts"
 import {
   ALL_PROBES,
   resolveEnvXtermDeliveredBuild,
+  resolveEnvGhosttyDeliveredBuild,
   runProbeBatch,
   type GeometryCorroboration,
   type HeldViewportReaderFor,
@@ -2980,6 +2981,14 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                 !xtermTraceCapture && !muxSubject && terminal.os === "linux" && measuredTerminal.name === "xterm"
                   ? process.env.TERMINFO_XTERM_TRACE_CONTROL_RECORD?.trim() || undefined
                   : undefined
+              const ghosttyDeliveredBuild =
+                !muxSubject && terminal.os === "linux" && measuredTerminal.name === "ghostty"
+                  ? resolveEnvGhosttyDeliveredBuild(declarationVersion)
+                  : undefined
+              const ghosttyParserControlRecordPath =
+                !muxSubject && terminal.os === "linux" && measuredTerminal.name === "ghostty"
+                  ? process.env.TERMINFO_GHOSTTY_PARSER_CONTROL_RECORD?.trim() || undefined
+                  : undefined
               const signal = consoleStop
                 ? options.signal
                   ? AbortSignal.any([options.signal, consoleStop.signal])
@@ -3239,6 +3248,8 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                 ...(xtermTraceCapture && { xtermTraceCapture: true }),
                 ...(xtermTraceControlRecordPath && { xtermTraceControlRecordPath }),
                 ...(xtermDeliveredBuild && { xtermDeliveredBuild }),
+                ...(ghosttyParserControlRecordPath && { ghosttyParserControlRecordPath }),
+                ...(ghosttyDeliveredBuild && { ghosttyDeliveredBuild }),
                 ...(readParserTrace && { readParserTrace }),
                 ...(readCmuxNotifications && { readCmuxNotifications }),
                 ...(ownedTerminal?.observeWrite && { onWrite: ownedTerminal.observeWrite.bind(ownedTerminal) }),

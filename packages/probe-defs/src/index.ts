@@ -568,3 +568,17 @@ export {
   type TextQualificationAssessment,
 } from "./text-qualification.ts"
 export { HOST_PATH, isRetainedPath, relativizeHostPath, relativizeHostPathsInPlace } from "./host-paths.ts"
+export {
+  GHOSTTY_PARSER_RECORD_NOTE,
+  GHOSTTY_PARSER_UNKNOWN_MAX_BYTES,
+  GHOSTTY_PARSER_KNOWN_OSC2,
+  GHOSTTY_PARSER_KNOWN_OSC8,
+  GHOSTTY_PARSER_UNKNOWN_7999,
+  GHOSTTY_PARSER_ROW_COMMANDS,
+  validateGhosttyParserControlBuild,
+  checkGhosttyParserControlVerdict,
+  type GhosttyOscEndingResult,
+  type GhosttyOscCommandResult,
+  type GhosttyOscParserControlRecord,
+  type GhosttyDeliveredBuild,
+} from "./ghostty-osc-parser.ts"

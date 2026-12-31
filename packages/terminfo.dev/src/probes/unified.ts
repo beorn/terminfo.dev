@@ -41,6 +41,14 @@ import {
   validateXtermTraceControlBuild,
   checkXtermTraceControlVerdict,
   exactCprOnly,
+  GHOSTTY_PARSER_RECORD_NOTE,
+  GHOSTTY_PARSER_ROW_COMMANDS,
+  validateGhosttyParserControlBuild,
+  checkGhosttyParserControlVerdict,
+  type GhosttyOscEndingResult,
+  type GhosttyOscCommandResult,
+  type GhosttyOscParserControlRecord,
+  type GhosttyDeliveredBuild,
   type XtermTraceCommandVerdict,
   type XtermTraceControlRecord,
   type XtermDeliveredBuild,
@@ -967,6 +975,119 @@ export function resolveEnvXtermDeliveredBuild(version: string | undefined): Xter
   return { version, sourceArchiveSha256, configureFlags: [...parsed] }
 }
 
+function parseGhosttyOscEndingResult(raw: unknown): GhosttyOscEndingResult | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined
+  const value = raw as Record<string, unknown>
+  if (typeof value.tag !== "string" || value.tag.length === 0) return undefined
+  if (typeof value.truncated !== "boolean") return undefined
+  if (value.content !== undefined && typeof value.content !== "string") return undefined
+  return {
+    tag: value.tag,
+    truncated: value.truncated,
+    ...(value.content !== undefined && { content: value.content }),
+  }
+}
+
+function parseGhosttyOscCommandResult(raw: unknown): GhosttyOscCommandResult | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined
+  const value = raw as Record<string, unknown>
+  if (typeof value.payload !== "string" || value.payload.length === 0) return undefined
+  const st = value.st === undefined ? undefined : parseGhosttyOscEndingResult(value.st)
+  const bel = value.bel === undefined ? undefined : parseGhosttyOscEndingResult(value.bel)
+  if ((value.st !== undefined && !st) || (value.bel !== undefined && !bel)) return undefined
+  return {
+    payload: value.payload,
+    ...(st !== undefined && { st }),
+    ...(bel !== undefined && { bel }),
+  }
+}
+
+/**
+ * Read the Ghostty offline OSC parser control record written by `native/ghostty-osc-parser` (#34529 Piece 55 step 2).
+ * Never falls back or guesses.
+ */
+export function readGhosttyParserControlRecord(recordPath: string): GhosttyOscParserControlRecord | undefined {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(readFileSync(recordPath, "utf8"))
+  } catch {
+    return undefined
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return undefined
+  const record = parsed as Record<string, unknown>
+  if ("missing" in record) return undefined
+  if (record.terminalId !== "ghostty") return undefined
+  if (typeof record.version !== "string" || record.version.trim().length === 0) return undefined
+  if (typeof record.sourceArchiveSha256 !== "string" || !SHA256_HEX_PATTERN.test(record.sourceArchiveSha256)) {
+    return undefined
+  }
+  if (typeof record.unknownMaxBytes !== "number" || !Number.isSafeInteger(record.unknownMaxBytes)) return undefined
+  if (!record.controls || typeof record.controls !== "object" || Array.isArray(record.controls)) return undefined
+  const controlsRaw = record.controls as Record<string, unknown>
+  const osc2 = parseGhosttyOscCommandResult(controlsRaw.osc2)
+  const osc8 = parseGhosttyOscCommandResult(controlsRaw.osc8)
+  const madeUp7999 = parseGhosttyOscCommandResult(controlsRaw.madeUp7999)
+  if (!osc2 || !osc8 || !madeUp7999) return undefined
+  if (!record.commands || typeof record.commands !== "object" || Array.isArray(record.commands)) return undefined
+  const commands: Record<string, GhosttyOscCommandResult> = {}
+  for (const [key, entry] of Object.entries(record.commands as Record<string, unknown>)) {
+    const verdict = parseGhosttyOscCommandResult(entry)
+    if (!verdict || verdict.payload !== key) return undefined
+    commands[key] = verdict
+  }
+  return {
+    terminalId: "ghostty",
+    version: record.version.trim(),
+    sourceArchiveSha256: record.sourceArchiveSha256,
+    unknownMaxBytes: record.unknownMaxBytes,
+    controls: { osc2, osc8, madeUp7999 },
+    commands,
+  }
+}
+
+/** Parse the delivered Ghostty build metadata from the container environment when not explicitly supplied. */
+export function resolveEnvGhosttyDeliveredBuild(version: string | undefined): GhosttyDeliveredBuild | undefined {
+  if (!version) return undefined
+  const sourceArchiveSha256 = sha256HexFromSri(process.env.TERMINFO_TARGET_SOURCE_SRI)
+  if (!sourceArchiveSha256) return undefined
+  return { version, sourceArchiveSha256 }
+}
+
+interface DeliveredOscSendEntry {
+  readonly payload: string
+  readonly ending: "st" | "bel"
+  readonly ok: boolean
+  readonly cpr?: string
+  readonly reason?: string
+  readonly raw: string
+}
+
+/**
+ * Send every command payload of a parser-control row with both ST and BEL endings followed by CPR, checking that only
+ * CPR + DA1 arrive back. Shared by xterm trace control (#34529 Piece 54) and Ghostty parser control (Piece 55 step 2).
+ */
+async function sendDeliveredOscCommandsWithCpr(
+  ctx: TermProbeSource,
+  commands: readonly string[],
+): Promise<DeliveredOscSendEntry[]> {
+  const sent: DeliveredOscSendEntry[] = []
+  for (const payload of commands) {
+    for (const [ending, suffix] of [
+      ["st", "\x1b\\"],
+      ["bel", "\x07"],
+    ] as const) {
+      const reply = await ctx.queryWithSentinelOutcome(`\x1b]${payload}${suffix}\x1b[6n`, /\x1b\[\d+;\d+R/, 2000)
+      const check = exactCprOnly(reply.raw)
+      sent.push(
+        check.ok
+          ? { payload, ending, ok: true, cpr: check.cpr, raw: reply.raw }
+          : { payload, ending, ok: false, reason: check.reason, raw: reply.raw },
+      )
+    }
+  }
+  return sent
+}
+
 async function runProbeBatchInRun(
   options: {
     ids?: string[]
@@ -1084,6 +1205,12 @@ async function runProbeBatchInRun(
     xtermTraceControlRecordPath?: string
     /** Delivered xterm build's source archive SHA-256 and configure flags for control comparison (#34529 Piece 54). */
     xtermDeliveredBuild?: XtermDeliveredBuild
+    /** Offline Ghostty OSC parser control record for delivered Linux Ghostty runs (#34529 Piece 55 step 2). */
+    ghosttyParserControl?: GhosttyOscParserControlRecord
+    /** Path to the Ghostty OSC parser control record written by `scripts/linux-container-run.sh` (#34529 Piece 55 step 2). */
+    ghosttyParserControlRecordPath?: string
+    /** Delivered Ghostty build's version and source archive SHA-256 for parser control comparison (#34529 Piece 55 step 2). */
+    ghosttyDeliveredBuild?: GhosttyDeliveredBuild
     /** The target this run is measuring, from the measured side (the launched app), never read out
      * of the receipt. A receipt naming another target is refused before the first write (27874). */
     subject?: {
@@ -1522,6 +1649,21 @@ async function runProbeBatchInRun(
     : undefined
   const xtermDeliveredBuild = xtermTraceDeliveredActive
     ? (options.xtermDeliveredBuild ?? resolveEnvXtermDeliveredBuild(options.subject?.version))
+    : undefined
+  const ghosttyParserRecordPath =
+    options.ghosttyParserControlRecordPath?.trim() || process.env.TERMINFO_GHOSTTY_PARSER_CONTROL_RECORD?.trim()
+  const ghosttyParserDeliveredActive =
+    options.subject?.kind === "term" &&
+    options.subject.id === "ghostty" &&
+    options.subject.os === "linux" &&
+    !options.ownedTerminal?.muxAttachmentProof &&
+    (options.ghosttyParserControl !== undefined || Boolean(ghosttyParserRecordPath))
+  const ghosttyParserControlRecord = ghosttyParserDeliveredActive
+    ? (options.ghosttyParserControl ??
+      (ghosttyParserRecordPath ? readGhosttyParserControlRecord(ghosttyParserRecordPath) : undefined))
+    : undefined
+  const ghosttyDeliveredBuild = ghosttyParserDeliveredActive
+    ? (options.ghosttyDeliveredBuild ?? resolveEnvGhosttyDeliveredBuild(options.subject?.version))
     : undefined
   if (xtermTraceCapture && ownsTerminal) {
     // Control-only xterm --enable-trace run (#34529 Piece 54): send OSC 2 (known) and OSC 7999 (made-up) with both
@@ -2428,13 +2570,16 @@ async function runProbeBatchInRun(
     let onCaptureAttempted: ((captureKind: "pixels" | "text-cells") => void) | undefined
     const xtermTraceRowCommands =
       xtermTraceCapture || xtermTraceDeliveredActive ? XTERM_TRACE_ROW_COMMANDS[probe.id] : undefined
-    const xtermTraceNoCaptureRow = xtermTraceRowCommands !== undefined
+    const ghosttyParserRowCommands = ghosttyParserDeliveredActive
+      ? GHOSTTY_PARSER_ROW_COMMANDS[probe.id]
+      : undefined
+    const parserControlNoCaptureRow = xtermTraceRowCommands !== undefined || ghosttyParserRowCommands !== undefined
     const captureWouldBeEligible =
-      !xtermTraceNoCaptureRow &&
+      !parserControlNoCaptureRow &&
       pointerImageEligible &&
       captureAdapterEligible(probe, attemptCaptureKind, captureGeometryRefusal)
     const captureEligible =
-      !xtermTraceNoCaptureRow &&
+      !parserControlNoCaptureRow &&
       pointerImageEligible &&
       captureAdapterEligible(probe, attemptCaptureKind, rowCaptureGeometryRefusal)
     if (capture && captureEligible) {
@@ -2804,32 +2949,7 @@ async function runProbeBatchInRun(
             )
           }
           if (reportsDecidedOutcome(own)) return own
-          const sent: Array<{
-            payload: string
-            ending: "st" | "bel"
-            ok: boolean
-            cpr?: string
-            reason?: string
-            raw: string
-          }> = []
-          for (const payload of commands) {
-            for (const [ending, suffix] of [
-              ["st", "\x1b\\"],
-              ["bel", "\x07"],
-            ] as const) {
-              const reply = await ctx.queryWithSentinelOutcome(
-                `\x1b]${payload}${suffix}\x1b[6n`,
-                /\x1b\[\d+;\d+R/,
-                2000,
-              )
-              const check = exactCprOnly(reply.raw)
-              sent.push(
-                check.ok
-                  ? { payload, ending, ok: true, cpr: check.cpr, raw: reply.raw }
-                  : { payload, ending, ok: false, reason: check.reason, raw: reply.raw },
-              )
-            }
-          }
+          const sent = await sendDeliveredOscCommandsWithCpr(ctx, commands)
           const failedSend = sent.find((entry) => !entry.ok)
           if (failedSend) {
             return notTestedResult(`Open: ${failedSend.reason} (${failedSend.payload}, ${failedSend.ending})`, {
@@ -2880,6 +3000,73 @@ async function runProbeBatchInRun(
               XTERM_TRACE_RECORD_NOTE,
             ),
             criterionBranch: "xterm-trace-control",
+          }
+        }
+      } else if (ghosttyParserDeliveredActive && ghosttyParserRowCommands !== undefined) {
+        const ownCallback = probe.term
+        const commands = ghosttyParserRowCommands
+        const control = ghosttyParserControlRecord
+        const delivered = ghosttyDeliveredBuild
+        callback = async (ctx: TermProbeSource): Promise<ProbeCallbackResult> => {
+          const own = await ownCallback(ctx)
+          const ownSupported = own.pass === true || own.observation?.outcome === "supported"
+          if (ownSupported) {
+            return notTestedResult(
+              "Open: delivered Ghostty run showed an effect for this row; delivered run wins over parser control",
+              { own: own.response, deliveredWins: true },
+            )
+          }
+          if (reportsDecidedOutcome(own)) return own
+          const sent = await sendDeliveredOscCommandsWithCpr(ctx, commands)
+          const failedSend = sent.find((entry) => !entry.ok)
+          if (failedSend) {
+            return notTestedResult(`Open: ${failedSend.reason} (${failedSend.payload}, ${failedSend.ending})`, {
+              sent,
+              deliveredWins: true,
+            })
+          }
+          if (!control) {
+            return notTestedResult("Open: Ghostty OSC parser control record is missing or unreadable", { sent })
+          }
+          if (!delivered) {
+            return notTestedResult(
+              "Open: delivered Ghostty build metadata (version and source archive SHA-256) is missing",
+              { sent },
+            )
+          }
+          const buildError = validateGhosttyParserControlBuild(control, delivered)
+          if (buildError) {
+            return notTestedResult(`Open: ${buildError}`, {
+              sent,
+              controlVersion: control.version,
+              deliveredVersion: delivered.version,
+              controlArchiveSha256: control.sourceArchiveSha256,
+              deliveredArchiveSha256: delivered.sourceArchiveSha256,
+            })
+          }
+          const verdictError = checkGhosttyParserControlVerdict(control, commands)
+          if (verdictError) {
+            return notTestedResult(`Open: ${verdictError}`, {
+              sent,
+              controls: control.controls,
+            })
+          }
+          const evidence = {
+            version: control.version,
+            sourceArchiveSha256: control.sourceArchiveSha256,
+            unknownMaxBytes: control.unknownMaxBytes,
+            controls: control.controls,
+            commands: Object.fromEntries(commands.map((payload) => [payload, control.commands[payload]])),
+            deliveredSends: sent,
+          }
+          return {
+            ...parserStateResult(
+              false,
+              "Ghostty's own parser recognizes this command",
+              evidence,
+              GHOSTTY_PARSER_RECORD_NOTE,
+            ),
+            criterionBranch: "ghostty-osc-parser",
           }
         }
       }
@@ -3945,7 +4132,9 @@ export function applyWholeSetPromptRule(
       row === undefined ||
       row.status !== "unsupported" ||
       row.attempt.scope === "none" ||
-      (row.criterionBranch !== "xterm-trace-control" && row.criterionBranch !== "screen-kitty-log")
+      (row.criterionBranch !== "xterm-trace-control" &&
+        row.criterionBranch !== "ghostty-osc-parser" &&
+        row.criterionBranch !== "screen-kitty-log")
     ) {
       continue
     }
