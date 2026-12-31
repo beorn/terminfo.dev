@@ -1,8 +1,9 @@
 /**
- * @failure cursor.reverse-wrap must run both a soft-wrapped line and a hard line break (CR LF) through the real
- *   app collector (`runProbeBatch`), deciding Yes when either is switched by mode 45 (including an iTerm2-like
- *   app that goes back in both on the wrapped line and only with mode 45 on over a line break), No only when both
- *   are unchanged, and leaving wrong-way-round, unexpected positions, and missing answers open (#34529).
+ * @failure cursor.reverse-wrap must run both a soft-wrapped line and a hard line break (CR LF, on rows 5-6 when
+ *   the screen fits) through the real app collector (`runProbeBatch`), deciding Yes when either is switched by
+ *   mode 45 (including an iTerm2-like app that keeps the soft-wrap mark after ED 2, goes back in both on wrapped
+ *   lines, and only goes back over a hard line break with mode 45 on), No only when both are unchanged, and
+ *   leaving wrong-way-round, unexpected positions, and missing answers open (#34529).
  * @level l1
  * @consumer The real app batch collector (`runProbeBatch`) for `cursor.reverse-wrap`.
  * @testonly none
@@ -39,7 +40,7 @@ function ownedGeometry(rows = 24, cols = COLS) {
   }
 }
 
-async function runReverseWrapApp(replies: ReadonlyArray<string | null>) {
+async function runReverseWrapApp(replies: ReadonlyArray<string | null>, rows = 24) {
   vi.spyOn(terminalOwnership, "ownedTerminalVerifiedFor").mockReturnValue(true)
   const queue = [...replies]
   const writes: string[] = []
@@ -56,10 +57,77 @@ async function runReverseWrapApp(replies: ReadonlyArray<string | null>) {
   }) as typeof process.stdout.write
   const batch = await runProbeBatch({
     ids: ["cursor.reverse-wrap"],
-    ownedTerminal: ownedGeometry(),
+    ownedTerminal: ownedGeometry(rows),
   })
   return { batch, writes }
 }
+
+it("through runProbeBatch: an app that keeps the wrap mark after ED 2, always wraps back on wrapped lines, and switches over a line break reads Yes", async () => {
+  vi.spyOn(terminalOwnership, "ownedTerminalVerifiedFor").mockReturnValue(true)
+  let [row, col, pendingWrap, autoWrap, reverseWrap] = [0, 0, false, true, false]
+  const rowWrapped = new Map<number, boolean>()
+  const writes: string[] = []
+  process.stdout.write = ((chunk: string | Uint8Array) => {
+    const text = Buffer.from(chunk).toString("utf8")
+    writes.push(text)
+    for (const match of text.matchAll(/\x1b\[\?(?:7|45)[hl]|\x1b\[2J|\x1b\[(\d+);(\d+)H|\x1b\[H|\x1b\[[56]n|[\s\S]/g)) {
+      const token = match[0]
+      if (token === "\x1b[?7h" || token === "\x1b[?7l") autoWrap = token.endsWith("h")
+      else if (token === "\x1b[?45h" || token === "\x1b[?45l") reverseWrap = token.endsWith("h")
+      else if (token === "\x1b[2J") {
+        // Deliberately keep rowWrapped: ED 2 clears text without stripping the soft-wrap mark on row 2.
+      } else if (token === "\x1b[H") [row, col, pendingWrap] = [0, 0, false]
+      else if (match[1] !== undefined && match[2] !== undefined) {
+        ;[row, col, pendingWrap] = [Number(match[1]) - 1, Number(match[2]) - 1, false]
+      } else if (token === "\x1b[6n") {
+        process.stdin.emit("data", Buffer.from(`\x1b[${row + 1};${col + 1}R`))
+      } else if (token === "\x1b[5n") {
+        process.stdin.emit("data", Buffer.from("\x1b[0n"))
+      } else if (token === "\r") {
+        ;[col, pendingWrap] = [0, false]
+      } else if (token === "\n") {
+        pendingWrap = false
+        row += 1
+        // Keeps an existing wrapped mark on row 2; rows 5-6 were never wrapped.
+        if (!rowWrapped.has(row)) rowWrapped.set(row, false)
+      } else if (token === "\x08") {
+        pendingWrap = false
+        if (col > 0) col -= 1
+        else if (autoWrap && row > 0) {
+          if (rowWrapped.get(row) === true || reverseWrap) [row, col] = [row - 1, COLS - 1]
+        }
+      } else {
+        if (pendingWrap && autoWrap) {
+          ;[row, col, pendingWrap] = [row + 1, 0, false]
+          rowWrapped.set(row, true)
+        }
+        if (col === COLS - 1) pendingWrap = true
+        else col += 1
+      }
+    }
+    return true
+  }) as typeof process.stdout.write
+
+  const batch = await runProbeBatch({
+    ids: ["cursor.reverse-wrap"],
+    ownedTerminal: ownedGeometry(24, COLS),
+  })
+  expect(rowWrapped.get(1)).toBe(true)
+  expect(rowWrapped.get(5)).toBe(false)
+  expect(batch.ungradedDiagnostics).toEqual({})
+  expect(batch.observations).toMatchObject([{ featureId: "cursor.reverse-wrap", outcome: "supported" }])
+  expect(batch.results.find((rowEntry) => rowEntry.featureId === "cursor.reverse-wrap")).toMatchObject({
+    featureId: "cursor.reverse-wrap",
+    status: "supported",
+  })
+  expect(JSON.parse(batch.assertions[0]!.observed!)).toMatchObject({
+    decidedBy: "line break",
+    hardPlace: "last column",
+    hardRows: [5, 6],
+  })
+  expect(writes.some((entry) => entry.includes("\x1b[2J\x1b[5;1H"))).toBe(true)
+  expect(writes.at(-1)).toBe("\x1b[?45l")
+})
 
 it.each([
   [
@@ -70,10 +138,10 @@ it.each([
       "\x1b[1;61R",
       "\x1b[2;2R",
       "\x1b[1;61R",
-      "\x1b[2;1R",
-      "\x1b[1;61R",
-      "\x1b[2;1R",
-      "\x1b[2;1R",
+      "\x1b[6;1R",
+      "\x1b[5;61R",
+      "\x1b[6;1R",
+      "\x1b[6;1R",
     ],
     "line break",
     "last column",
@@ -86,10 +154,10 @@ it.each([
       "\x1b[1;61R",
       "\x1b[2;2R",
       "\x1b[1;61R",
-      "\x1b[2;1R",
-      "\x1b[1;4R",
-      "\x1b[2;1R",
-      "\x1b[2;1R",
+      "\x1b[6;1R",
+      "\x1b[5;4R",
+      "\x1b[6;1R",
+      "\x1b[6;1R",
     ],
     "line break",
     "after text",
@@ -102,10 +170,10 @@ it.each([
       "\x1b[1;61R",
       "\x1b[2;2R",
       "\x1b[2;1R",
-      "\x1b[2;1R",
-      "\x1b[2;1R",
-      "\x1b[2;1R",
-      "\x1b[2;1R",
+      "\x1b[6;1R",
+      "\x1b[6;1R",
+      "\x1b[6;1R",
+      "\x1b[6;1R",
     ],
     "wrapped line",
     undefined,
@@ -118,10 +186,10 @@ it.each([
       "\x1b[1;61R",
       "\x1b[2;2R",
       "\x1b[2;1R",
-      "\x1b[2;1R",
-      "\x1b[1;61R",
-      "\x1b[2;1R",
-      "\x1b[2;1R",
+      "\x1b[6;1R",
+      "\x1b[5;61R",
+      "\x1b[6;1R",
+      "\x1b[6;1R",
     ],
     "both",
     "last column",
@@ -137,6 +205,7 @@ it.each([
   const observed = JSON.parse(batch.assertions[0]!.observed!)
   expect(observed.decidedBy).toBe(decidedBy)
   expect(observed.hardPlace).toBe(hardPlace)
+  expect(observed.hardRows).toEqual([5, 6])
   expect(writes.at(-1)).toBe("\x1b[?45l")
 })
 
@@ -149,10 +218,10 @@ it.each([
       "\x1b[1;61R",
       "\x1b[2;2R",
       "\x1b[1;61R",
-      "\x1b[2;1R",
-      "\x1b[1;61R",
-      "\x1b[2;1R",
-      "\x1b[1;61R",
+      "\x1b[6;1R",
+      "\x1b[5;61R",
+      "\x1b[6;1R",
+      "\x1b[5;61R",
     ],
   ],
   [
@@ -163,10 +232,10 @@ it.each([
       "\x1b[2;1R",
       "\x1b[2;2R",
       "\x1b[2;1R",
-      "\x1b[2;1R",
-      "\x1b[2;1R",
-      "\x1b[2;1R",
-      "\x1b[2;1R",
+      "\x1b[6;1R",
+      "\x1b[6;1R",
+      "\x1b[6;1R",
+      "\x1b[6;1R",
     ],
   ],
 ] as const)("through runProbeBatch: %s grades Unsupported", async (_label, replies) => {
@@ -176,6 +245,7 @@ it.each([
     featureId: "cursor.reverse-wrap",
     status: "unsupported",
   })
+  expect(JSON.parse(batch.assertions[0]!.observed!).hardRows).toEqual([5, 6])
 })
 
 it.each([
@@ -187,10 +257,10 @@ it.each([
       "\x1b[2;1R",
       "\x1b[2;2R",
       "\x1b[2;1R",
-      "\x1b[2;1R",
-      "\x1b[2;1R",
-      "\x1b[2;1R",
-      "\x1b[1;4R",
+      "\x1b[6;1R",
+      "\x1b[6;1R",
+      "\x1b[6;1R",
+      "\x1b[5;4R",
     ],
     /reset the cursor went back and with it set it stayed/i,
     true,
@@ -203,17 +273,17 @@ it.each([
       "\x1b[1;61R",
       "\x1b[2;2R",
       "\x1b[2;1R",
-      "\x1b[2;1R",
+      "\x1b[6;1R",
       "\x1b[3;7R",
-      "\x1b[2;1R",
-      "\x1b[2;1R",
+      "\x1b[6;1R",
+      "\x1b[6;1R",
     ],
     /unexpected position/i,
     true,
   ],
   [
     "missing cursor answer",
-    ["\x1b[1;1R", "\x1b[2;2R", "\x1b[1;61R", "\x1b[2;2R", "\x1b[2;1R", "\x1b[2;1R", null],
+    ["\x1b[1;1R", "\x1b[2;2R", "\x1b[1;61R", "\x1b[2;2R", "\x1b[2;1R", "\x1b[6;1R", null],
     /no parsable cursor position reply/i,
     false,
   ],

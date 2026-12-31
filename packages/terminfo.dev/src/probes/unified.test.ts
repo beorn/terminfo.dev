@@ -4798,10 +4798,10 @@ it("grades cursor.shape and cursor.reverse-wrap when each declares its measured-
     "\x1b[1;61R",
     "\x1b[2;2R",
     "\x1b[2;1R",
-    "\x1b[2;1R",
-    "\x1b[2;1R",
-    "\x1b[2;1R",
-    "\x1b[2;1R",
+    "\x1b[6;1R",
+    "\x1b[6;1R",
+    "\x1b[6;1R",
+    "\x1b[6;1R",
   ]
   process.stdout.write = ((text: string) => {
     if (text === "\x1b[6n") {

@@ -230,6 +230,7 @@ type ReverseWrapPos = { row: number; col: number }
 function classifyReverseWrap(
   cols: number,
   hardTextLength: number,
+  hardRows: readonly [top: number, bottom: number],
   readings: {
     wrappedSet: ReverseWrapPos
     wrappedReset: ReverseWrapPos
@@ -243,18 +244,18 @@ function classifyReverseWrap(
   note?: string
   decidedReading?: "wrappedSet" | "wrappedReset" | "hardReset"
 } {
-  const isStayed = (pos: ReverseWrapPos) => pos.row === 2 && pos.col === 1
+  const [hardTopRow, hardBottomRow] = hardRows
   const classifyWrapped = (pos: ReverseWrapPos): "back" | "stayed" | "other" => {
     if (pos.row === 1 && pos.col === cols) return "back"
-    if (isStayed(pos)) return "stayed"
+    if (pos.row === 2 && pos.col === 1) return "stayed"
     return "other"
   }
   const classifyHard = (
     pos: ReverseWrapPos,
   ): { kind: "back"; place: ReverseWrapHardPlace } | { kind: "stayed" } | { kind: "other" } => {
-    if (pos.row === 1 && pos.col === cols) return { kind: "back", place: "last column" }
-    if (pos.row === 1 && pos.col === hardTextLength + 1) return { kind: "back", place: "after text" }
-    if (isStayed(pos)) return { kind: "stayed" }
+    if (pos.row === hardTopRow && pos.col === cols) return { kind: "back", place: "last column" }
+    if (pos.row === hardTopRow && pos.col === hardTextLength + 1) return { kind: "back", place: "after text" }
+    if (pos.row === hardBottomRow && pos.col === 1) return { kind: "stayed" }
     return { kind: "other" }
   }
 
@@ -353,7 +354,7 @@ function classifyReverseWrap(
   }
   return {
     outcome: "unsupported",
-    note: "Backspace stayed at column 1 of row 2 with mode 45 set and reset on both a wrapped line and a line break",
+    note: "Backspace stayed at column 1 with mode 45 set and reset on both a wrapped line and a line break",
     decidedReading: "wrappedSet",
   }
 }
@@ -1114,6 +1115,9 @@ export const cursorProbes: ProbeDefinition[] = [
           )
         }
         const hardText = cols >= 5 ? "ABC" : "A"
+        const hardRows: readonly [number, number] = rows >= 6 ? [5, 6] : [1, 2]
+        const [hardTopRow, hardBottomRow] = hardRows
+        const hardCup = hardTopRow === 1 ? "\x1b[H" : `\x1b[${hardTopRow};1H`
         const originallyAutoWrap = ctx.getMode("autoWrap")
         try {
           // 1. Wrapped line with mode 45 set.
@@ -1153,17 +1157,17 @@ export const cursorProbes: ProbeDefinition[] = [
           ctx.feed("\x08\x08")
           const held = ctx.getCursor()
 
-          // 3. Hard line break (CR LF) with mode 45 set.
+          // 3. Hard line break (CR LF) with mode 45 set, on rows of its own when the screen fits.
           ctx.feed("\x1b[?45h")
-          ctx.feed("\x1b[2J\x1b[H")
+          ctx.feed(`\x1b[2J${hardCup}`)
           ctx.feed(`${hardText}\r\n`)
           const hardBreakSet = ctx.getCursor()
-          if (hardBreakSet.y !== 1 || hardBreakSet.x !== 0) {
+          if (hardBreakSet.y !== hardBottomRow - 1 || hardBreakSet.x !== 0) {
             return parserStateResult(
               null,
               expected,
-              { cols, start, wrapped, cursor, rewrapped, held, hardText, hardBreakSet },
-              "Hard line break did not reach row 2 column 1 with mode 45 set",
+              { cols, start, wrapped, cursor, rewrapped, held, hardText, hardRows, hardBreakSet },
+              `Hard line break did not reach row ${hardBottomRow} column 1 with mode 45 set`,
             )
           }
           ctx.feed("\x08")
@@ -1171,21 +1175,33 @@ export const cursorProbes: ProbeDefinition[] = [
 
           // 4. Hard line break (CR LF) with mode 45 reset.
           ctx.feed("\x1b[?45l")
-          ctx.feed("\x1b[2J\x1b[H")
+          ctx.feed(`\x1b[2J${hardCup}`)
           ctx.feed(`${hardText}\r\n`)
           const hardBreakReset = ctx.getCursor()
-          if (hardBreakReset.y !== 1 || hardBreakReset.x !== 0) {
+          if (hardBreakReset.y !== hardBottomRow - 1 || hardBreakReset.x !== 0) {
             return parserStateResult(
               null,
               expected,
-              { cols, start, wrapped, cursor, rewrapped, held, hardText, hardBreakSet, hardSet, hardBreakReset },
-              "Hard line break did not reach row 2 column 1 with mode 45 reset",
+              {
+                cols,
+                start,
+                wrapped,
+                cursor,
+                rewrapped,
+                held,
+                hardText,
+                hardRows,
+                hardBreakSet,
+                hardSet,
+                hardBreakReset,
+              },
+              `Hard line break did not reach row ${hardBottomRow} column 1 with mode 45 reset`,
             )
           }
           ctx.feed("\x08")
           const hardReset = ctx.getCursor()
 
-          const verdict = classifyReverseWrap(cols, hardText.length, {
+          const verdict = classifyReverseWrap(cols, hardText.length, hardRows, {
             wrappedSet: { row: cursor.y + 1, col: cursor.x + 1 },
             wrappedReset: { row: held.y + 1, col: held.x + 1 },
             hardSet: { row: hardSet.y + 1, col: hardSet.x + 1 },
@@ -1199,6 +1215,7 @@ export const cursorProbes: ProbeDefinition[] = [
             rewrapped,
             held,
             hardText,
+            hardRows,
             hardBreakSet,
             hardSet,
             hardBreakReset,
@@ -1239,6 +1256,9 @@ export const cursorProbes: ProbeDefinition[] = [
         }
         const cols = ctx.cols
         const hardText = cols >= 5 ? "ABC" : "A"
+        const hardRows: readonly [number, number] = ctx.rows >= 6 ? [5, 6] : [1, 2]
+        const [hardTopRow, hardBottomRow] = hardRows
+        const hardCup = hardTopRow === 1 ? "\x1b[H" : `\x1b[${hardTopRow};1H`
         const measured: Array<{ step: string; report: { row: number; col: number } | null }> = []
         const ask = async (step: string) => {
           const pos = await ctx.queryCursorPosition()
@@ -1248,6 +1268,7 @@ export const cursorProbes: ProbeDefinition[] = [
         const serialize = (extra?: { hardPlace?: ReverseWrapHardPlace; decidedBy?: ReverseWrapDecidedBy }) =>
           JSON.stringify({
             measured,
+            hardRows,
             ...(extra?.hardPlace && { hardPlace: extra.hardPlace }),
             ...(extra?.decidedBy && { decidedBy: extra.decidedBy }),
           })
@@ -1303,14 +1324,14 @@ export const cursorProbes: ProbeDefinition[] = [
           const held = await ask("held")
           if (!held) return inconclusive()
 
-          // 3. Hard line break (CR LF) with mode 45 set.
+          // 3. Hard line break (CR LF) with mode 45 set, on rows of its own when the screen fits.
           ctx.write("\x1b[?45h")
-          ctx.write("\x1b[2J\x1b[H")
+          ctx.write(`\x1b[2J${hardCup}`)
           ctx.write(`${hardText}\r\n`)
           const hardBreakSet = await ask("hard-break-set")
           if (!hardBreakSet) return inconclusive()
-          if (hardBreakSet.row !== 2 || hardBreakSet.col !== 1) {
-            return inconclusive("Hard line break was not reported at 2;1 with mode 45 set")
+          if (hardBreakSet.row !== hardBottomRow || hardBreakSet.col !== 1) {
+            return inconclusive(`Hard line break was not reported at ${hardBottomRow};1 with mode 45 set`)
           }
           ctx.write("\x08")
           const hardReverted = await ask("hard-reverted")
@@ -1318,18 +1339,18 @@ export const cursorProbes: ProbeDefinition[] = [
 
           // 4. Hard line break (CR LF) with mode 45 reset.
           ctx.write("\x1b[?45l")
-          ctx.write("\x1b[2J\x1b[H")
+          ctx.write(`\x1b[2J${hardCup}`)
           ctx.write(`${hardText}\r\n`)
           const hardBreakReset = await ask("hard-break-reset")
           if (!hardBreakReset) return inconclusive()
-          if (hardBreakReset.row !== 2 || hardBreakReset.col !== 1) {
-            return inconclusive("Hard line break was not reported at 2;1 with mode 45 reset")
+          if (hardBreakReset.row !== hardBottomRow || hardBreakReset.col !== 1) {
+            return inconclusive(`Hard line break was not reported at ${hardBottomRow};1 with mode 45 reset`)
           }
           ctx.write("\x08")
           const hardHeld = await ask("hard-held")
           if (!hardHeld) return inconclusive()
 
-          const verdict = classifyReverseWrap(cols, hardText.length, {
+          const verdict = classifyReverseWrap(cols, hardText.length, hardRows, {
             wrappedSet: reverted,
             wrappedReset: held,
             hardSet: hardReverted,
