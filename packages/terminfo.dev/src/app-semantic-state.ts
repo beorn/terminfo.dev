@@ -211,7 +211,11 @@ export const declarations: readonly AppSemanticCapability[] = [
   // #34529: what each multiplexer passes on, read from Kitty's log. Herdr has no 9;4 here: it keeps the text of OSC 9
   // to recognize an agent's state (src/pane/osc.rs), so a missing line wouldn't say that it ignores the command.
   ...[
-    ...TMUX_LINUX_BUILDS.map(({ version }) => ({ id: "tmux", version, more: ["editing.decrqcra", "modes.decsclm"] })),
+    ...TMUX_LINUX_BUILDS.map(({ version }) => ({
+      id: "tmux",
+      version,
+      more: ["editing.decrqcra", "extensions.osc633-e", "modes.decsclm"],
+    })),
     {
       id: "screen",
       version: "5.0.3",

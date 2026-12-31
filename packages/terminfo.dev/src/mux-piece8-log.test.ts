@@ -11,8 +11,12 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createCallLog, snapshotCallLog, withCallLog } from "viprobe"
 import { afterEach, expect, test, vi } from "vitest"
-import { ALL_PROBES } from "@terminfo/probe-defs"
+import { ALL_PROBES, type LinuxMuxAttachmentProof, type ProbeAssertion } from "@terminfo/probe-defs"
+import { parseObservation, validateCurrentAssertions } from "../../run-parser/src/observations.ts"
 import { beginMuxSgrCommandRead } from "./app-semantic-state.ts"
+import { TMUX_SET_TITLES_CONFIG } from "./disposable-receipt.ts"
+import * as terminalOwnership from "./owned-terminal.ts"
+import { runProbeBatch } from "./probes/unified.ts"
 
 afterEach(() => vi.unstubAllEnvs())
 
@@ -317,5 +321,142 @@ test(
     expect(results[4]).toMatch(/^probe-todo: Open: the multiplexer passed OSC 633;E on/)
     expect(results[5]).toMatch(/^unavailable:/)
     expect(results[6]).toMatch(/^unavailable:/)
+  },
+)
+
+test(
+  "PIECE 50 step 1: OSC 633;E in tmux 3.8a through runProbeBatch (real caller) -> No passes parseObservation; missing control/fence or forwarded line stays Open",
+  LONG,
+  async () => {
+    const runTmux633eThroughBatch = async (opts: {
+      readonly cpr?: boolean
+      readonly titleControl?: boolean
+      readonly forwardedLine?: string
+    }) => {
+      const directory = mkdtempSync(join(tmpdir(), "mux-piece50-tmux-633e-"))
+      const origWrite = process.stdout.write
+      const origRead = process.stdin.read
+      try {
+        const daemon = join(directory, "daemon.log")
+        const artifacts = join(directory, "artifacts")
+        mkdirSync(artifacts)
+        writeFileSync(daemon, "")
+        vi.stubEnv("TERMINFO_CAPTURE_DIRECTORY", artifacts)
+        vi.stubEnv("TERMINFO_RUN_ID", RUN)
+        vi.stubEnv("TERMINFO_MUX_KIND", "tmux")
+        vi.stubEnv("TERMINFO_TARGET_ID", "kitty")
+        vi.stubEnv("TERMINFO_TARGET_VERSION", "0.51.1")
+        vi.spyOn(terminalOwnership, "ownedTerminalVerifiedFor").mockReturnValue(true)
+
+        let written = ""
+        process.stdout.write = ((chunk: string | Uint8Array) => {
+          const text = typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8")
+          written += text
+          if (text.includes("\x1b[6n") && (opts.cpr ?? true)) {
+            queueMicrotask(() => process.stdin.emit("data", Buffer.from("\x1b[1;1R")))
+          }
+          const match = /tdv-title-[0-9a-f]{24}/.exec(written)
+          if (match) {
+            const name = match[0]
+            const lines = [
+              ...(opts.forwardedLine ? [opts.forwardedLine] : []),
+              `draw ${name}`,
+              ...((opts.titleControl ?? true) ? [`set_title ${name}`] : []),
+              "",
+            ]
+            writeFileSync(daemon, lines.join("\n"))
+          }
+          return true
+        }) as typeof process.stdout.write
+
+        const batch = await runProbeBatch({
+          ids: ["extensions.osc633-e"],
+          subject: {
+            kind: "mux",
+            id: "tmux",
+            version: "3.8a",
+            os: "linux",
+            outerTerminal: "kitty",
+            config: TMUX_SET_TITLES_CONFIG,
+          },
+          ownedTerminal: {
+            geometrySource: "stty size on test PTY",
+            geometryAtGrant: { status: "measured" as const, rows: 24, cols: 80, source: "stty size on test PTY" },
+            summary: "{}",
+            readGeometry: async () => ({
+              status: "measured" as const,
+              rows: 24,
+              cols: 80,
+              source: "stty size on test PTY",
+            }),
+            dispose: async () => {},
+            muxAttachmentProof: {
+              platform: "linux",
+              mux: "tmux",
+              bootId: "fixture-boot",
+              receiptSha256: `sha256:${"a".repeat(64)}`,
+              launchRunId: RUN,
+              captureRunId: RUN,
+              preflightCollector: { pid: process.pid, startTicks: "1" },
+              outerShell: { pid: process.pid, startTicks: "1", ttyRdev: 0 },
+              outerTerminal: { pid: process.pid, startTicks: "1" },
+              collector: { pid: process.pid, startTicks: "1", ttyRdev: 0 },
+              attachedClient: { pid: process.pid, startTicks: "1", ttyRdev: 0 },
+              chain: [],
+            } satisfies LinuxMuxAttachmentProof,
+          },
+        })
+        return batch
+      } finally {
+        process.stdout.write = origWrite
+        process.stdin.read = origRead
+        vi.restoreAllMocks()
+        vi.unstubAllEnvs()
+        rmSync(directory, { recursive: true })
+      }
+    }
+
+    const noBatch = await runTmux633eThroughBatch({})
+    const featureId = "extensions.osc633-e"
+    const row = noBatch.results.find((r) => r.featureId === featureId)
+    const obs = noBatch.observations.find((o) => o.featureId === featureId)
+    expect(row?.status).toBe("unsupported")
+    expect(obs?.note ?? row?.reason).toMatch(/The multiplexer does not pass OSC 633;E on.*a setting asks for it/)
+    const assertions: ProbeAssertion[] = noBatch.assertions.filter((a) => a.featureId === featureId)
+    expect(assertions).toHaveLength(1)
+    const parsed = parseObservation(
+      {
+        featureId,
+        outcome: "unsupported",
+        assertionType: row!.assertionType,
+        rawReplyRef: row!.rawReplyRef,
+        ...(obs?.note !== undefined && { note: obs.note }),
+      },
+      "mux-piece8-log.test",
+      new Set([featureId]),
+      noBatch.rawReplies,
+      assertions,
+      noBatch.screenshotRefs,
+      noBatch.textSnapshotRefs,
+      4,
+    )
+    expect(parsed.outcome).toBe("unsupported")
+    expect(() =>
+      validateCurrentAssertions(assertions, noBatch.rawReplies, noBatch.results, "mux", "mux-piece8-log.test"),
+    ).not.toThrow()
+
+    // Safeguard 1: missing title control -> Open
+    const noTitle = await runTmux633eThroughBatch({ titleControl: false })
+    expect(noTitle.results.find((r) => r.featureId === featureId)?.status).toBe("probe-todo")
+
+    // Safeguard 2: OSC 633;E reached Kitty -> Open
+    const forwarded = await runTmux633eThroughBatch({
+      forwardedLine: "[1.234] [PARSE ERROR] Unknown OSC escape code: 633;E;ls -la;nonce123",
+    })
+    expect(forwarded.results.find((r) => r.featureId === featureId)?.status).toBe("probe-todo")
+
+    // Safeguard 3: missing CPR fence -> Open
+    const noCpr = await runTmux633eThroughBatch({ cpr: false })
+    expect(noCpr.results.find((r) => r.featureId === featureId)?.status).toBe("probe-todo")
   },
 )
