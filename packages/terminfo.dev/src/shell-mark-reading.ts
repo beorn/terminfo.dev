@@ -25,20 +25,29 @@ const effects = {
  */
 export function shellMarkReading(input: {
   featureId: string
-  effect: (typeof effects)[keyof typeof effects]
+  effect: (typeof effects)[keyof typeof effects] | "command-phase"
   control: "mark" | "display"
   settings: "default" | { required: string }
   history: { before: string; after: string }
   samples: readonly [AppSemanticReading, AppSemanticReading]
+  note?: string
 }): AppSemanticReading {
-  const { featureId, effect, control, settings, history, samples } = input
+  const { featureId, effect, control, settings, history, samples, note } = input
   const open = (reason: string): AppSemanticReading => ({ status: "unavailable", reason, detail: input })
   if (settings !== "default") return open(`This effect needs a setting changed: ${settings.required}`)
   // D can also show by what the text after it counts as. That proves D, and its absence says nothing about D's exit code.
   const endsInput = /^extensions\.osc[16]33-d$/.test(featureId) && effect === "phase"
   // B can show the same way: the text after it counts as input. Its column needs a reading of its own.
   const startsInput = /^extensions\.osc[16]33-b$/.test(featureId) && effect === "phase"
-  if (effects[featureId as keyof typeof effects] !== effect && !endsInput && !startsInput)
+  // #34529 Piece 43 Step 4 (@cpo/term): Zellij tracks command_state.phase (Running -> AtPrompt for A/P, AtPrompt -> Typing for B).
+  const commandPhase =
+    (featureId === "extensions.osc133-a" ||
+      featureId === "extensions.osc133-b" ||
+      featureId === "extensions.osc133-p" ||
+      featureId === "extensions.osc633-a" ||
+      featureId === "extensions.osc633-b") &&
+    effect === "command-phase"
+  if (effects[featureId as keyof typeof effects] !== effect && !endsInput && !startsInput && !commandPhase)
     return open("The reader did not measure this mark's effect")
   if (!history.before || history.before !== history.after) return open("Earlier history was not preserved")
   if (control !== "mark" && control !== "display") return open("No working control on the same display")
@@ -60,7 +69,15 @@ export function shellMarkReading(input: {
       return open("The text after B did not count as input, which says nothing about its column")
   }
   if (!a.runId || a.runId !== b.runId) return open("The two readings did not come from one run")
-  if (a.target.expected === b.target.expected) return open("The two positions or values were the same")
+  if (commandPhase) {
+    const cmdA = (a.detail as { command?: unknown } | undefined)?.command
+    const cmdB = (b.detail as { command?: unknown } | undefined)?.command
+    if (typeof cmdA !== "string" || typeof cmdB !== "string" || !cmdA || cmdA === cmdB) {
+      return open("The two command-phase trials did not use distinct commands")
+    }
+  } else if (a.target.expected === b.target.expected) {
+    return open("The two positions or values were the same")
+  }
   // The existing grader compares the pairs as a whole. Mixed results match neither pair.
   const pair = (first: string, second: string) => JSON.stringify([first, second])
   const both = (key: "unknown" | "handled" | "target") => ({
@@ -74,6 +91,7 @@ export function shellMarkReading(input: {
     unknown: both("unknown"),
     handled: { ...both("handled"), expected: pair(a.handled.expected, b.handled.expected) },
     target: { ...both("target"), expected: pair(a.target.expected, b.target.expected) },
+    ...(note !== undefined && { note }),
     detail: input,
   }
 }

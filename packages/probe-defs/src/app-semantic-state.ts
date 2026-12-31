@@ -402,13 +402,19 @@ export function gradeAppSemanticState(reading: AppSemanticReading): ProbeCallbac
     return pending("App target state was already present before this row's command")
   }
   if (reading.target.after === reading.target.expected) {
-    return parserStateResult(true, "App stores this row's semantic state; unknown command leaves it unchanged", reading)
+    return parserStateResult(
+      true,
+      "App stores this row's semantic state; unknown command leaves it unchanged",
+      reading,
+      reading.note,
+    )
   }
   if (reading.target.after === reading.target.before) {
     return parserStateResult(
       false,
       "App semantic control changes its own state; this command leaves it unchanged",
       reading,
+      reading.note,
     )
   }
   // Published rows call a third value "no result" (osc633-p, osc133-a, osc633-a, semantic-prompts),

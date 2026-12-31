@@ -259,13 +259,47 @@ function attachExactImageColorRecord(decided: ProbeCallbackResult, id: string): 
   return decided
 }
 
+async function runBlueWithPaletteRetry(
+  ctx: TermProbeSource,
+  id: string,
+  blueSpec: (background?: string) => RegionReadback,
+  read: RegionRead,
+): Promise<ProbeCallbackResult | null> {
+  let blue = await captureRegionReadbackDecision(ctx, id, { ...blueSpec(), labelPrefix: BLUE_LABEL_PREFIX }, read)
+  const blueSeedInitial = readbackPlaneDigest(blue, id, "pre-edit seed", BLUE_LABEL_PREFIX)
+  if (
+    blue?.observation?.outcome === "inconclusive" &&
+    !blue.tests?.some((test) => test.status === "probe-invalid") &&
+    blueSeedInitial !== undefined &&
+    blueSeedInitial === readbackPlaneDigest(blue, id, "expected frame", BLUE_LABEL_PREFIX)
+  ) {
+    blue = await captureRegionReadbackDecision(
+      ctx,
+      id,
+      { ...blueSpec(PALETTE_BLUE), labelPrefix: BLUE_LABEL_PREFIX },
+      read,
+    )
+  }
+  return blue
+}
+
+function parseResponseObject(response: string | undefined): Record<string, unknown> {
+  try {
+    return response ? (JSON.parse(response) as Record<string, unknown>) : {}
+  } catch {
+    return {}
+  }
+}
+
 /**
- * Shared two-colour image decision for `extensions.sixel` and `extensions.iterm2-images` (#34529 Piece 33):
- * 1. Exact comparison on red (with palette-red retry) runs first. Exact Yes, exact No (unchanged), and
- *    bytes-as-text No return immediately with zero extra captures.
- * 2. ONLY when red ends as "a third distinct frame" (after != seed, after != expected, after != ignored),
- *    runs a second image in pure blue and applies the nearest-solid-colour rule to BOTH images.
- *    Both must pass; only one or any non-solid/bytes-as-text frame stays open (never produces a No).
+ * Shared two-colour image decision for `extensions.sixel` and `extensions.iterm2-images` (#34529 Piece 33 & Piece 43 Step 1):
+ * 1. Exact comparison on red (with palette-red retry) runs first.
+ * 2. On direct WezTerm control runs, an exact-red Supported also verifies the blue image so stored WezTerm control runs
+ *    prove both red and blue images directly.
+ * 3. On multiplexer runs, a red Unsupported (unchanged or bytes-as-text) also runs blue and checks both:
+ *    (b) ordinary SGR colour references differed from seed in the same place for red and blue, and
+ *    (c) both red and blue alike ended unchanged or bytes-as-text. Any disagreement or missing colour control stays Open.
+ * 4. When red ends as "a third distinct frame", runs blue and applies the nearest-solid-colour rule to both images.
  */
 export async function decideImageWithTwoColorNearest(
   ctx: TermProbeSource,
@@ -276,9 +310,127 @@ export async function decideImageWithTwoColorNearest(
 ): Promise<ProbeCallbackResult | null> {
   const red = await decideWithPaletteRedRetry(ctx, id, redSpec, read)
   if (!red) return null
+  const isMux = Boolean(ctx.mux || ctx.insideMultiplexer)
   if (red.observation?.outcome === "supported") {
-    return attachExactImageColorRecord(red, id)
+    const exactRed = attachExactImageColorRecord(red, id)
+    // Direct WezTerm control runs verify both red and blue images so a stored control run proves both colours.
+    if (!isMux && ctx.backendName === "wezterm") {
+      const blue = await runBlueWithPaletteRetry(ctx, id, blueSpec, read)
+      const combinedFrames = [...(exactRed.observation?.frames ?? []), ...(blue?.observation?.frames ?? [])]
+      const blueAfterAxes = planeRendering(blue, id, "post-sequence target", BLUE_LABEL_PREFIX)
+      const blueRefAxes = planeRendering(blue, id, "expected frame", BLUE_LABEL_PREFIX)
+      const redParsed = parseResponseObject(exactRed.response)
+      if (blue?.observation?.outcome !== "supported") {
+        const openNote = `${id}: direct WezTerm control matched red, but blue image did not confirm supported (${blue?.observation?.note ?? blue?.note ?? "no blue result"})`
+        return {
+          pass: false,
+          response: JSON.stringify({
+            ...redParsed,
+            bothColorsVerified: false,
+            blueOutcome: blue?.observation?.outcome ?? null,
+          }),
+          observation: {
+            outcome: "inconclusive",
+            reason: "insufficient-evidence",
+            assertionType: "screenshot",
+            ...(exactRed.observation?.screenshotRef ? { screenshotRef: exactRed.observation.screenshotRef } : {}),
+            frames: combinedFrames,
+            note: openNote,
+          },
+        }
+      }
+      const existingColor = (redParsed.colorDecision as Record<string, unknown> | undefined) ?? {}
+      const existingFound = (existingColor.found as Record<string, unknown> | undefined) ?? {}
+      const existingRefs = (existingColor.references as Record<string, unknown> | undefined) ?? {}
+      exactRed.response = JSON.stringify({
+        ...redParsed,
+        bothColorsVerified: true,
+        colorDecision: {
+          ...existingColor,
+          found: { ...existingFound, blue: solidFrameColor(blueAfterAxes) ?? blueAfterAxes?.background },
+          references: { ...existingRefs, second: solidFrameColor(blueRefAxes) ?? blueRefAxes?.background },
+        },
+      })
+      if (exactRed.observation) exactRed.observation.frames = combinedFrames
+    }
+    return exactRed
   }
+
+  // Piece 43 Step 1: on a multiplexer negative, require ordinary SGR colour areas to differ from seed AND
+  // both red and blue alike to stay unchanged or print bytes as text.
+  if (
+    isMux &&
+    red.observation?.outcome === "unsupported" &&
+    !red.tests?.some((test) => test.status === "probe-invalid")
+  ) {
+    const redSeed = readbackPlaneDigest(red, id, "pre-edit seed")
+    const redAfter = readbackPlaneDigest(red, id, "post-sequence target")
+    const redExpected = readbackPlaneDigest(red, id, "expected frame")
+    const redIgnored = readbackPlaneDigest(red, id, "ignored-attribute frame")
+    const redColorControlSeen = redSeed !== undefined && redExpected !== undefined && redExpected !== redSeed
+    const redKind =
+      redAfter !== undefined && redAfter === redSeed
+        ? ("unchanged" as const)
+        : redAfter !== undefined && redIgnored !== undefined && redAfter === redIgnored
+          ? ("bytes-as-text" as const)
+          : null
+
+    const blue = await runBlueWithPaletteRetry(ctx, id, blueSpec, read)
+    const combinedFrames = [...(red.observation.frames ?? []), ...(blue?.observation?.frames ?? [])]
+    const blueSeed = readbackPlaneDigest(blue, id, "pre-edit seed", BLUE_LABEL_PREFIX)
+    const blueAfter = readbackPlaneDigest(blue, id, "post-sequence target", BLUE_LABEL_PREFIX)
+    const blueExpected = readbackPlaneDigest(blue, id, "expected frame", BLUE_LABEL_PREFIX)
+    const blueIgnored = readbackPlaneDigest(blue, id, "ignored-attribute frame", BLUE_LABEL_PREFIX)
+    const blueColorControlSeen = blueSeed !== undefined && blueExpected !== undefined && blueExpected !== blueSeed
+    const blueInvalid = !blue || blue.tests?.some((test) => test.status === "probe-invalid")
+    const blueKind =
+      !blueInvalid && blue.observation?.outcome === "unsupported"
+        ? blueAfter !== undefined && blueAfter === blueSeed
+          ? ("unchanged" as const)
+          : blueAfter !== undefined && blueIgnored !== undefined && blueAfter === blueIgnored
+            ? ("bytes-as-text" as const)
+            : null
+        : null
+
+    const redParsed = parseResponseObject(red.response)
+    const ordinaryColorControlSeen = redColorControlSeen && blueColorControlSeen
+    const bothAgreed = ordinaryColorControlSeen && redKind !== null && blueKind !== null && redKind === blueKind
+    const muxImageNegative = {
+      ordinaryColorControlSeen,
+      red: redKind,
+      blue: blueKind,
+      blueOutcome: blue?.observation?.outcome ?? null,
+    }
+    const response = JSON.stringify({
+      ...redParsed,
+      blue: { seed: blueSeed, after: blueAfter, expected: blueExpected, ignored: blueIgnored },
+      muxImageNegative,
+    })
+    if (!bothAgreed) {
+      const openNote = `${id}: multiplexer negative requires ordinary SGR colour area change and matching red/blue negative (red=${String(redKind)}, blue=${String(blueKind)}, colorControl=${String(ordinaryColorControlSeen)})`
+      return {
+        pass: false,
+        response,
+        observation: {
+          outcome: "inconclusive",
+          reason: "insufficient-evidence",
+          assertionType: "screenshot",
+          ...(red.observation.screenshotRef ? { screenshotRef: red.observation.screenshotRef } : {}),
+          frames: combinedFrames,
+          note: openNote,
+        },
+      }
+    }
+    return {
+      ...red,
+      response,
+      observation: {
+        ...red.observation,
+        frames: combinedFrames,
+      },
+    }
+  }
+
   const isThirdDistinct =
     red.observation?.outcome === "inconclusive" &&
     red.observation.assertionType === "screenshot" &&
@@ -300,21 +452,7 @@ export async function decideImageWithTwoColorNearest(
     return red
   }
 
-  let blue = await captureRegionReadbackDecision(ctx, id, { ...blueSpec(), labelPrefix: BLUE_LABEL_PREFIX }, read)
-  const blueSeedInitial = readbackPlaneDigest(blue, id, "pre-edit seed", BLUE_LABEL_PREFIX)
-  if (
-    blue?.observation?.outcome === "inconclusive" &&
-    !blue.tests?.some((test) => test.status === "probe-invalid") &&
-    blueSeedInitial !== undefined &&
-    blueSeedInitial === readbackPlaneDigest(blue, id, "expected frame", BLUE_LABEL_PREFIX)
-  ) {
-    blue = await captureRegionReadbackDecision(
-      ctx,
-      id,
-      { ...blueSpec(PALETTE_BLUE), labelPrefix: BLUE_LABEL_PREFIX },
-      read,
-    )
-  }
+  const blue = await runBlueWithPaletteRetry(ctx, id, blueSpec, read)
 
   const redFrames = red.observation?.frames ?? []
   const blueFrames = blue?.observation?.frames ?? []

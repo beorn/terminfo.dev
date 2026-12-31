@@ -13,6 +13,7 @@ import {
   type CmuxNotificationFieldMatch,
   type CmuxNotificationMatch,
   type CmuxNotificationReading,
+  type CmuxNotificationStepKey,
   type CmuxNotificationStepReading,
   type CmuxNotificationTextField,
   type CmuxUnexpectedWindow,
@@ -226,9 +227,10 @@ function locateFieldMatch(
 
 function toMatch(
   entry: CmuxNotificationEntry,
-  selector: "7999" | "99" | "777" | "9",
+  selector: CmuxNotificationStepKey,
   nonce: string,
   titleNonce?: string,
+  subtitleNonce?: string,
 ): CmuxNotificationMatch {
   if (selector === "777") {
     const titleNeedle = titleNonce ?? nonce
@@ -240,8 +242,18 @@ function toMatch(
       titleMatch: locateFieldMatch(entry, titleNeedle, "title"),
     }
   }
+  if (selector === "99-doc-3part") {
+    return {
+      id: entry.id,
+      surfaceId: entry.surfaceId,
+      isRead: entry.isRead,
+      textMatch: locateFieldMatch(entry, nonce, "body"),
+      titleMatch: titleNonce !== undefined ? locateFieldMatch(entry, titleNonce, "title") : null,
+      subtitleMatch: subtitleNonce !== undefined ? locateFieldMatch(entry, subtitleNonce, "subtitle") : null,
+    }
+  }
   const preferred: CmuxNotificationTextField | undefined =
-    selector === "9" ? "body" : selector === "99" ? "title" : undefined
+    selector === "9" ? "body" : selector === "99" || selector === "99-doc-simple" ? "title" : undefined
   return {
     id: entry.id,
     surfaceId: entry.surfaceId,
@@ -252,9 +264,10 @@ function toMatch(
 
 function findMatchingEntry(
   entries: readonly CmuxNotificationEntry[],
-  selector: "7999" | "99" | "777" | "9",
+  selector: CmuxNotificationStepKey,
   nonce: string,
   titleNonce?: string,
+  subtitleNonce?: string,
   excludeIds?: ReadonlySet<string>,
 ): CmuxNotificationEntry | undefined {
   const candidates = entries.filter((entry) => !excludeIds?.has(entry.id))
@@ -270,6 +283,31 @@ function findMatchingEntry(
         (entry) =>
           locateFieldMatch(entry, titleNeedle, "title") !== null || locateFieldMatch(entry, nonce, "body") !== null,
       )
+    )
+  }
+  if (selector === "99-doc-3part") {
+    const titleNeedle = titleNonce ?? ""
+    const subNeedle = subtitleNonce ?? ""
+    return (
+      candidates.find((entry) => entry.title === titleNeedle && entry.subtitle === subNeedle && entry.body === nonce) ??
+      candidates.find(
+        (entry) =>
+          locateFieldMatch(entry, titleNeedle, "title") !== null &&
+          locateFieldMatch(entry, subNeedle, "subtitle") !== null &&
+          locateFieldMatch(entry, nonce, "body") !== null,
+      ) ??
+      candidates.find(
+        (entry) =>
+          locateFieldMatch(entry, titleNeedle, "title") !== null ||
+          locateFieldMatch(entry, subNeedle, "subtitle") !== null ||
+          locateFieldMatch(entry, nonce, "body") !== null,
+      )
+    )
+  }
+  if (selector === "99-doc-simple") {
+    return (
+      candidates.find((entry) => entry.title === nonce || entry.body === nonce) ??
+      candidates.find((entry) => locateFieldMatch(entry, nonce, "title") !== null)
     )
   }
   const preferred: CmuxNotificationTextField | undefined =
@@ -394,15 +432,22 @@ export async function lookAtCmuxNotifications(
   const nonce7999 = `terminfo-cmux-7999-${randomId()}`
   const id99 = `ti99-${randomId().slice(0, 12)}`
   const nonce99 = `terminfo-cmux-99-${randomId()}`
+  const id99Doc3 = `ti99d3-${randomId().slice(0, 12)}`
+  const nonce99Doc3Title = `terminfo-cmux-99d3t-${randomId()}`
+  const nonce99Doc3Subtitle = `terminfo-cmux-99d3s-${randomId()}`
+  const nonce99Doc3Body = `terminfo-cmux-99d3b-${randomId()}`
+  const id99DocSimple = `ti99ds-${randomId().slice(0, 12)}`
+  const nonce99DocSimple = `terminfo-cmux-99ds-${randomId()}`
   const nonce777Title = `terminfo-cmux-777t-${randomId()}`
   const nonce777Body = `terminfo-cmux-777b-${randomId()}`
   const nonce9 = `terminfo-cmux-9-${randomId()}`
 
   const plan: ReadonlyArray<{
-    readonly selector: "7999" | "99" | "777" | "9"
+    readonly selector: CmuxNotificationStepKey
     readonly sequence: string
     readonly nonce: string
     readonly titleNonce?: string
+    readonly subtitleNonce?: string
     readonly nonces: readonly string[]
   }> = [
     { selector: "7999", sequence: `\x1b]7999;${nonce7999}\x07`, nonce: nonce7999, nonces: [nonce7999] },
@@ -412,6 +457,25 @@ export async function lookAtCmuxNotifications(
       sequence: `\x1b]99;i=${id99}:d=1:p=title;${nonce99}\x1b\\`,
       nonce: nonce99,
       nonces: [nonce99],
+    },
+    // Three-part OSC 99 form exactly as documented at https://cmux.com/docs/notifications.
+    {
+      selector: "99-doc-3part",
+      sequence:
+        `\x1b]99;i=${id99Doc3};e=1;d=0;p=title:${nonce99Doc3Title}\x1b\\` +
+        `\x1b]99;i=${id99Doc3};e=1;d=0;p=subtitle:${nonce99Doc3Subtitle}\x1b\\` +
+        `\x1b]99;i=${id99Doc3};e=1;d=1;p=body:${nonce99Doc3Body}\x1b\\`,
+      nonce: nonce99Doc3Body,
+      titleNonce: nonce99Doc3Title,
+      subtitleNonce: nonce99Doc3Subtitle,
+      nonces: [nonce99Doc3Title, nonce99Doc3Subtitle, nonce99Doc3Body],
+    },
+    // Simple OSC 99 form exactly as documented at https://cmux.com/docs/notifications.
+    {
+      selector: "99-doc-simple",
+      sequence: `\x1b]99;i=${id99DocSimple};e=1;d=0:${nonce99DocSimple}\x1b\\`,
+      nonce: nonce99DocSimple,
+      nonces: [nonce99DocSimple],
     },
     {
       selector: "777",
@@ -429,16 +493,16 @@ export async function lookAtCmuxNotifications(
   let macOsPromptDetected = false
   let promptOwner: string | undefined
   let unexpectedWindow: CmuxUnexpectedWindow | undefined
-  const executedOrder: Array<"7999" | "99" | "777" | "9"> = []
+  const executedOrder: CmuxNotificationStepKey[] = []
   const sentSteps: Array<{
-    readonly selector: "7999" | "99" | "777" | "9"
+    readonly selector: CmuxNotificationStepKey
     readonly nonces: readonly string[]
     readonly beforeIds: ReadonlySet<string>
   }> = []
-  const sentAtBySelector = new Map<"7999" | "99" | "777" | "9", number>()
-  const beforeIdsBySelector = new Map<"7999" | "99" | "777" | "9", ReadonlySet<string>>()
-  const otherNewBySelector = new Map<"7999" | "99" | "777" | "9", Set<string>>()
-  const stepMap: Partial<Record<"7999" | "99" | "777" | "9", CmuxNotificationStepReading>> = {}
+  const sentAtBySelector = new Map<CmuxNotificationStepKey, number>()
+  const beforeIdsBySelector = new Map<CmuxNotificationStepKey, ReadonlySet<string>>()
+  const otherNewBySelector = new Map<CmuxNotificationStepKey, Set<string>>()
+  const stepMap: Partial<Record<CmuxNotificationStepKey, CmuxNotificationStepReading>> = {}
   const dismissedIds: string[] = []
   const cleanupErrors: string[] = []
   const seenBeforeCatchUp = new Set<string>()
@@ -447,6 +511,37 @@ export async function lookAtCmuxNotifications(
 
   const isCreatedBySentStep = (entry: CmuxNotificationEntry): boolean =>
     sentSteps.some((step) => !step.beforeIds.has(entry.id) && entryCarriesAnyNonce(entry, step.nonces))
+
+  /**
+   * cmux keeps one entry per surface, so a later notification replaces an earlier one. Check every
+   * poll for late arrivals of earlier still-unmatched steps so a later command can never overwrite
+   * a late match before the end-of-run catch-up poll sees it.
+   */
+  const catchLateMatchesForEarlierSteps = (entries: readonly CmuxNotificationEntry[], observedAt: number) => {
+    for (const key of executedOrder) {
+      const existing = stepMap[key]
+      if (!existing || existing.matchedEntry !== null) continue
+      const sentAt = sentAtBySelector.get(key)
+      if (sentAt === undefined) continue
+      const late = findMatchingEntry(
+        entries,
+        key,
+        existing.nonce,
+        existing.titleNonce,
+        existing.subtitleNonce,
+        beforeIdsBySelector.get(key),
+      )
+      if (!late) continue
+      const lateArrivalMs = Math.max(0, observedAt - sentAt)
+      if (lateArrivalMs > longestArrivalMs) longestArrivalMs = lateArrivalMs
+      stepMap[key] = {
+        ...existing,
+        matchedEntry: toMatch(late, key, existing.nonce, existing.titleNonce, existing.subtitleNonce),
+        arrivalMs: lateArrivalMs,
+        totalWaitedMs: Math.max(existing.totalWaitedMs, lateArrivalMs),
+      }
+    }
+  }
 
   const recordOtherNew = (
     entries: readonly CmuxNotificationEntry[],
@@ -476,6 +571,7 @@ export async function lookAtCmuxNotifications(
       }
 
       const before = listNotifications()
+      catchLateMatchesForEarlierSteps(before, now())
       for (const entry of before) seenBeforeCatchUp.add(entry.id)
       if (before.some((entry) => entryCarriesAnyNonce(entry, item.nonces))) {
         preExistingNonceError = `OSC ${item.selector} nonce was already present in notification.list before sending`
@@ -496,6 +592,7 @@ export async function lookAtCmuxNotifications(
           sequence: item.sequence,
           nonce: item.nonce,
           ...(item.titleNonce !== undefined && { titleNonce: item.titleNonce }),
+          ...(item.subtitleNonce !== undefined && { subtitleNonce: item.subtitleNonce }),
           positionAnswered: false,
           beforeCount: before.length,
           afterCount: before.length,
@@ -508,9 +605,13 @@ export async function lookAtCmuxNotifications(
         break
       }
 
+      // Start the pre-next wait clock after cursor-position confirmation so the full wait elapses
+      // before the next command can be sent and potentially replace this surface's single entry.
+      const confirmedAt = now()
       let after = listNotifications()
+      catchLateMatchesForEarlierSteps(after, now())
       recordOtherNew(after, beforeIds, stepOtherNew)
-      let matched = findMatchingEntry(after, item.selector, item.nonce, item.titleNonce, beforeIds)
+      let matched = findMatchingEntry(after, item.selector, item.nonce, item.titleNonce, item.subtitleNonce, beforeIds)
       let arrivalMs: number | null = matched ? Math.max(0, now() - sentAt) : null
       while (!matched) {
         const winCheck = checkFocusAndPrompt(baselineWindowKeys)
@@ -521,13 +622,14 @@ export async function lookAtCmuxNotifications(
           if (winCheck.unexpectedWindow) unexpectedWindow = winCheck.unexpectedWindow
           break
         }
-        const elapsed = now() - sentAt
+        const elapsedSinceConfirm = now() - confirmedAt
         const stepWaitBound = Math.max(minWaitMs, 3 * longestArrivalMs)
-        if (elapsed >= stepWaitBound) break
-        await sleep(Math.min(pollMs, stepWaitBound - elapsed))
+        if (elapsedSinceConfirm >= stepWaitBound) break
+        await sleep(Math.min(pollMs, stepWaitBound - elapsedSinceConfirm))
         after = listNotifications()
+        catchLateMatchesForEarlierSteps(after, now())
         recordOtherNew(after, beforeIds, stepOtherNew)
-        matched = findMatchingEntry(after, item.selector, item.nonce, item.titleNonce, beforeIds)
+        matched = findMatchingEntry(after, item.selector, item.nonce, item.titleNonce, item.subtitleNonce, beforeIds)
         if (matched) arrivalMs = Math.max(0, now() - sentAt)
       }
       // Also check window state right after an immediate arrival so a new non-cmux banner is never missed.
@@ -543,16 +645,17 @@ export async function lookAtCmuxNotifications(
       if (arrivalMs !== null && arrivalMs > longestArrivalMs) {
         longestArrivalMs = arrivalMs
       }
-      const waitedMs = Math.max(0, now() - sentAt)
+      const waitedMs = Math.max(0, now() - confirmedAt)
       stepMap[item.selector] = {
         selector: item.selector,
         sequence: item.sequence,
         nonce: item.nonce,
         ...(item.titleNonce !== undefined && { titleNonce: item.titleNonce }),
+        ...(item.subtitleNonce !== undefined && { subtitleNonce: item.subtitleNonce }),
         positionAnswered: true,
         beforeCount: before.length,
         afterCount: after.length,
-        matchedEntry: matched ? toMatch(matched, item.selector, item.nonce, item.titleNonce) : null,
+        matchedEntry: matched ? toMatch(matched, item.selector, item.nonce, item.titleNonce, item.subtitleNonce) : null,
         arrivalMs,
         waitedMs,
         totalWaitedMs: waitedMs,
@@ -563,8 +666,8 @@ export async function lookAtCmuxNotifications(
 
     const requiredWaitMs = Math.max(minWaitMs, 3 * longestArrivalMs)
 
-    // Ensure any earlier silent step (7999 or 99) also has at least `max(2000, 3 * longestArrivalMs)`
-    // elapsed since it was sent, then re-read notification.list once to catch any late arrival.
+    // Ensure any earlier silent step also has at least `max(2000, 3 * longestArrivalMs)` total elapsed
+    // time since it was sent, then re-read notification.list once to catch any late arrival.
     if (
       focused &&
       !macOsPromptDetected &&
@@ -595,6 +698,7 @@ export async function lookAtCmuxNotifications(
       if (focused && !macOsPromptDetected && unexpectedWindow === undefined) {
         const finalList = listNotifications()
         const finalAt = now()
+        catchLateMatchesForEarlierSteps(finalList, finalAt)
         const lateOtherNew = finalList.filter(
           (entry) => !seenBeforeCatchUp.has(entry.id) && !isCreatedBySentStep(entry),
         )
@@ -603,12 +707,8 @@ export async function lookAtCmuxNotifications(
           const sentAt = sentAtBySelector.get(key)
           if (!step || sentAt === undefined) continue
           const totalWaitedMs = Math.max(step.waitedMs, finalAt - sentAt)
-          const lateMatch =
-            step.matchedEntry === null
-              ? findMatchingEntry(finalList, key, step.nonce, step.titleNonce, beforeIdsBySelector.get(key))
-              : undefined
           const stepOther = otherNewBySelector.get(key) ?? new Set<string>()
-          if (step.matchedEntry === null && !lateMatch) {
+          if (step.matchedEntry === null) {
             for (const entry of lateOtherNew) {
               stepOther.add(entry.id)
             }
@@ -618,10 +718,6 @@ export async function lookAtCmuxNotifications(
             afterCount: finalList.length,
             totalWaitedMs,
             otherNewEntries: stepOther.size,
-            ...(lateMatch && {
-              matchedEntry: toMatch(lateMatch, key, step.nonce, step.titleNonce),
-              arrivalMs: Math.max(0, finalAt - sentAt),
-            }),
           }
         }
       }
@@ -712,6 +808,8 @@ export async function lookAtCmuxNotifications(
     steps: {
       "7999": stepMap["7999"]!,
       "99": stepMap["99"]!,
+      "99-doc-3part": stepMap["99-doc-3part"]!,
+      "99-doc-simple": stepMap["99-doc-simple"]!,
       "777": stepMap["777"]!,
       "9": stepMap["9"]!,
     },
