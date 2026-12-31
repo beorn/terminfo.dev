@@ -3272,35 +3272,39 @@ describe("private finite daemon startup", () => {
           },
         }))
       }
+      let editorLogBase
       if (editorTraced) {
         process.env.TERMINFO_EDITOR_LOG_LEVEL = "debug"
         const editorLog = await import("./packages/terminfo.dev/src/editor-parser-log.ts")
+        editorLogBase = editorLog.editorLogMarkerBase("n")
         mock.module("./packages/terminfo.dev/src/editor-parser-log.ts", () => ({ ...editorLog,
           lookAtEditorParserLog: async ({ send, queryColor200, ...look }) => {
             editorLooks.push(look)
             await send("traced-output")
             const seenColor = await queryColor200("\x07")
             assert.equal(seenColor, "rgb:1111/2222/3333")
+            const base = editorLogBase
             return {
               app: editorLog.editorDisplayName(look.appId),
               logSwitch: ["--log", "debug"],
               logLevel: "debug",
               logFile: "terminal.log",
-              known: { nonce: "n", index: 200, original: "rgb:0000/0000/0000", sentBel: "rgb:11/22/33", afterBel: "rgb:1111/2222/3333", sentSt: "rgb:44/55/66", afterSt: "rgb:4444/5555/6666", restored: "rgb:0000/0000/0000", effect: true },
+              payloadMatch: "text",
+              known: { nonce: "n", markerBase: base, index: 200, original: "rgb:0000/0000/0000", sentBel: "rgb:11/22/33", afterBel: "rgb:1111/2222/3333", sentSt: "rgb:44/55/66", afterSt: "rgb:4444/5555/6666", restored: "rgb:0000/0000/0000", effect: true },
               entries: [
-                { identifier: 7779, data: "n-m0", completed: true },
-                { identifier: 7779, data: "n-m1", completed: true },
-                { identifier: 7779, data: "n-m2", completed: true },
-                { identifier: 7779, data: "n", completed: true },
-                { identifier: 7779, data: "n-m3", completed: true },
-                { identifier: 7779, data: "n", completed: true },
-                { identifier: 7779, data: "n-m4", completed: true },
-                { identifier: 22, data: "pointer", completed: true },
-                { identifier: 7779, data: "n-m5", completed: true },
-                { identifier: 22, data: "pointer", completed: true },
-                { identifier: 7779, data: "n-m6", completed: true },
+                { identifier: base + 1, match: "text", data: "n-m0", completed: true },
+                { identifier: base + 2, match: "text", data: "n-m1", completed: true },
+                { identifier: base + 3, match: "text", data: "n-m2", completed: true },
+                { identifier: base, match: "text", data: "n", completed: true },
+                { identifier: base + 4, match: "text", data: "n-m3", completed: true },
+                { identifier: base, match: "text", data: "n", completed: true },
+                { identifier: base + 5, match: "text", data: "n-m4", completed: true },
+                { identifier: 22, match: "text", data: "pointer", completed: true },
+                { identifier: base + 6, match: "text", data: "n-m5", completed: true },
+                { identifier: 22, match: "text", data: "pointer", completed: true },
+                { identifier: base + 7, match: "text", data: "n-m6", completed: true },
               ],
-              slots: [{ body: "22;pointer", belStart: "n-m4", belEnd: "n-m5", stStart: "n-m5", stEnd: "n-m6" }],
+              slots: [{ body: "22;pointer", belStart: base + 5, belEnd: base + 6, stStart: base + 6, stEnd: base + 7 }],
             }
           },
         }))
@@ -3603,7 +3607,7 @@ describe("private finite daemon startup", () => {
               source: expectedSource,
               cardNote: "The editor's own log lists the command as unknown.",
               known: { body: "4;200;rgb:11/22/33", bel: "OK", st: "OK", effect: true },
-              unknown: { body: "7779;n", bel: "FAIL", st: "FAIL" },
+              unknown: { body: editorLogBase + ";n", bel: "FAIL", st: "FAIL" },
               commands: [{ body: "22;pointer", bel: "FAIL", st: "FAIL" }],
             })
           } else if (app !== "conhost") {
