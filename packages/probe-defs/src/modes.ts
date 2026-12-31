@@ -2220,6 +2220,18 @@ export async function controlledWrapEffect(
         response,
       }
     }
+    const samePosition = (left: typeof reset, right: typeof reset) =>
+      left?.row === right?.row && left?.col === right?.col
+    const disagreedStates = [
+      ...(!samePosition(reset, resetAgain) ? ["DECAWM reset"] : []),
+      ...(!samePosition(set, setAgain) ? ["DECAWM set"] : []),
+    ]
+    if (disagreedStates.length > 0) {
+      return {
+        ...replyFailure(`Auto-wrap effect readings disagreed within the same state (${disagreedStates.join(" and ")})`),
+        response,
+      }
+    }
     const reportsNextLine = [reset, resetAgain].some(nextLineReport)
     const reportsPastMargin = [reset, resetAgain].some((position) => position?.row === 1 && position.col === cols + 1)
     const pass = bothWrapped && [reset, resetAgain].every((position) => atMargin(position) || nextLineReport(position))

@@ -26,24 +26,47 @@ const graded = async (cols: number, reset: Reading, set: Reading, resetAgain: Re
   const result = await controlledWrapEffect(ctx, 1)
   return {
     outcome: "observation" in result ? result.observation?.outcome : result.tests?.[0]?.status,
+    reason: result.tests?.[0]?.reason,
     note: result.note,
   }
 }
 
 test.each([
-  ["Kitty 0.51.1 raw replies", [2, 1], [2, 2], [2, 1], [2, 2], "supported", true],
-  ["the reference reading", [1, 61], [2, 2], [1, 61], [2, 2], "supported", false],
-  ["one column past the edge (VS Code / Cursor xterm.js)", [1, 62], [2, 2], [1, 62], [2, 2], "supported", false],
-  ["two columns past the edge stays invalid", [1, 63], [2, 2], [1, 63], [2, 2], "probe-invalid", false],
-  ["short of the right margin stays invalid", [1, 60], [2, 2], [1, 60], [2, 2], "probe-invalid", false],
-  ["row 2, col 1 without a wrapping set", [2, 1], [1, 61], [2, 1], [1, 61], "probe-invalid", false],
-  ["a set that wraps only once does not pass", [1, 62], [2, 2], [1, 62], [1, 62], "unsupported", false],
-  ["a reset that wraps on the repeat does not pass", [1, 62], [2, 2], [2, 2], [2, 2], "unsupported", false],
-  ["a set that never wraps (at margin)", [1, 61], [1, 61], [1, 61], [1, 61], "unsupported", false],
-  ["a set that never wraps (one past edge)", [1, 62], [1, 62], [1, 62], [1, 62], "unsupported", false],
-  ["a reset that still wraps", [2, 2], [2, 2], [2, 2], [2, 2], "unsupported", false],
-] as const)("%s on a 61-column grid", async (_name, reset, set, resetAgain, setAgain, outcome, reportsNextLine) => {
-  const result = await graded(61, reset, set, resetAgain, setAgain)
-  expect(result.outcome).toBe(outcome)
-  expect(result.note?.includes("cursor report says row 2, col 1 after a no-wrap write")).toBe(reportsNextLine)
-})
+  ["Kitty 0.51.1 raw replies", [2, 1], [2, 2], [2, 1], [2, 2], "supported", true, undefined],
+  ["the reference reading", [1, 61], [2, 2], [1, 61], [2, 2], "supported", false, undefined],
+  [
+    "one column past the edge (VS Code / Cursor xterm.js)",
+    [1, 62],
+    [2, 2],
+    [1, 62],
+    [2, 2],
+    "supported",
+    false,
+    undefined,
+  ],
+  ["two columns past the edge stays invalid", [1, 63], [2, 2], [1, 63], [2, 2], "probe-invalid", false, undefined],
+  ["short of the right margin stays invalid", [1, 60], [2, 2], [1, 60], [2, 2], "probe-invalid", false, undefined],
+  ["row 2, col 1 without a wrapping set", [2, 1], [1, 61], [2, 1], [1, 61], "probe-invalid", false, undefined],
+  ["a set that wraps only once stays open", [1, 62], [2, 2], [1, 62], [1, 62], "probe-invalid", false, "DECAWM set"],
+  [
+    "a reset that wraps on the repeat stays open",
+    [1, 62],
+    [2, 2],
+    [2, 2],
+    [2, 2],
+    "probe-invalid",
+    false,
+    "DECAWM reset",
+  ],
+  ["a set that never wraps (at margin)", [1, 61], [1, 61], [1, 61], [1, 61], "unsupported", false, undefined],
+  ["a set that never wraps (one past edge)", [1, 62], [1, 62], [1, 62], [1, 62], "unsupported", false, undefined],
+  ["a reset that still wraps", [2, 2], [2, 2], [2, 2], [2, 2], "unsupported", false, undefined],
+] as const)(
+  "%s on a 61-column grid",
+  async (_name, reset, set, resetAgain, setAgain, outcome, reportsNextLine, expectedReason) => {
+    const result = await graded(61, reset, set, resetAgain, setAgain)
+    expect(result.outcome).toBe(outcome)
+    expect(result.note?.includes("cursor report says row 2, col 1 after a no-wrap write")).toBe(reportsNextLine)
+    if (expectedReason) expect(result.reason).toContain(expectedReason)
+  },
+)
