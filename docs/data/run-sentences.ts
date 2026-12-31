@@ -648,7 +648,7 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
       on: "both" as const,
       when: new RegExp(`(?:^|[^-])${verb} \\d+ places with Cmd held`),
       expected: `The link opens when it’s ${click}`,
-      yes: `The link opened when it was ${click}`,
+      yes: `The link opens when it’s ${click}`,
       no: `The link doesn’t open when it’s ${click}`,
       value: false as const,
     }
@@ -1249,7 +1249,7 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     on,
     when: /Clicked \d+ places with Ctrl held/,
     expected: "The link opens when it’s clicked with Ctrl held",
-    yes: "The link opened when it was clicked with Ctrl held",
+    yes: "The link opens when it’s clicked with Ctrl held",
     no: "The link doesn’t open when it’s clicked with Ctrl held",
     value: false as const,
   })),
