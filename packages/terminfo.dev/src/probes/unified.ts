@@ -302,6 +302,9 @@ export function selectAppProbes(
 
 /**
  * OSC633 P can pin the pane cwd until it closes, so it follows cwd and prompt observations.
+ * `modes.color-scheme-reporting` runs at the end of `mainBody`, before the text-colour probes and any modal
+ * prompts, so `refuseLaterCaptures` and consent sheets do not disable its text-area picture proof while its
+ * `finally` restores the initial macOS appearance before later rows run (#34529).
  * The text-colour probes run after every other probe of the body: a terminal that ignores OSC 110 keeps their
  * colour, and then no later picture counts (`refuseLaterCaptures`, #44175).
  * OSC 52 stays after the other probes so a clipboard write does not disturb them. Consent
@@ -341,9 +344,9 @@ export function scheduleAppProbes<T extends { readonly id: string }>(requested: 
   const coloured = body.filter((probe) => textColour.includes(probe.id))
   const asks = clipboard.filter((probe) => asksForClipboard.includes(probe.id))
   const silent = clipboard.filter((probe) => !asks.includes(probe))
-  const schemeLast = body.filter((probe) => probe.id === "modes.color-scheme-reporting")
+  const schemeSwitch = body.filter((probe) => probe.id === "modes.color-scheme-reporting")
   const mainBody = body.filter((probe) => !textColour.includes(probe.id) && probe.id !== "modes.color-scheme-reporting")
-  return [...mainBody, ...coloured, ...silent, ...orderedConsent, ...asks, ...schemeLast]
+  return [...mainBody, ...schemeSwitch, ...coloured, ...silent, ...orderedConsent, ...asks]
 }
 
 /**
@@ -1787,10 +1790,18 @@ async function runProbeBatchInRun(
         ? options.darwinColorScheme
         : undefined
     let initialDarwinColorScheme: "light" | "dark" | undefined
+    let darwinColorSchemeSwitched = false
+    let firstDarwinSwitchError: unknown
     if (darwinColorScheme) {
       probeSource.switchColorScheme = async (scheme) => {
         await verify?.()
-        await darwinColorScheme.switchTo(scheme)
+        try {
+          await darwinColorScheme.switchTo(scheme)
+          darwinColorSchemeSwitched = true
+        } catch (error) {
+          if (!darwinColorSchemeSwitched) firstDarwinSwitchError = error
+          throw error
+        }
       }
       probeSource.switchColorSchemeAlways = true
     }
@@ -2196,7 +2207,12 @@ async function runProbeBatchInRun(
       let viewportNotSettled: ViewportReturnRefused | undefined
       try {
         if (darwinColorScheme) {
-          initialDarwinColorScheme = await darwinColorScheme.read()
+          try {
+            initialDarwinColorScheme = await darwinColorScheme.read()
+          } catch (error) {
+            firstDarwinSwitchError = error
+            throw error
+          }
         }
         // A probe may declare its own wall (default 30s). It starts at its declared wall so non-capturing
         // probes and pre-capture hangs never loosen; on its first capture attempt it upgrades once using
@@ -2349,20 +2365,48 @@ async function runProbeBatchInRun(
               noObservable: `Screen: screen -Q title is unavailable: ${error instanceof Error ? error.message : String(error)}`,
             },
           }
+        } else if (darwinColorScheme && !darwinColorSchemeSwitched && error === firstDarwinSwitchError) {
+          result = {
+            pass: false,
+            notTested: {
+              reason: "no-semantic-observable",
+              noObservable: `macOS appearance switch unavailable: ${error instanceof Error ? error.message : String(error)}`,
+            },
+          }
         } else throw error
       } finally {
+        let darwinRestoreRefused: Error | undefined
         if (darwinColorScheme && initialDarwinColorScheme !== undefined) {
-          const restored = await darwinColorScheme.switchTo(initialDarwinColorScheme)
-          const readBack = await darwinColorScheme.read()
-          batch.rawReplies["collector.darwinColorSchemeRestore"] = JSON.stringify({
-            initial: initialDarwinColorScheme,
-            restored,
-            readBack,
-          })
-          if (restored !== initialDarwinColorScheme || readBack !== initialDarwinColorScheme) {
-            throw new Error(
-              `macOS appearance failed to restore to ${initialDarwinColorScheme} (restored=${restored}, readBack=${readBack})`,
-            )
+          try {
+            const beforeRestore = await darwinColorScheme.read()
+            if (beforeRestore === initialDarwinColorScheme) {
+              batch.rawReplies["collector.darwinColorSchemeRestore"] = JSON.stringify({
+                initial: initialDarwinColorScheme,
+                beforeRestore,
+                restored: beforeRestore,
+                readBack: beforeRestore,
+                switched: false,
+              })
+            } else {
+              const restored = await darwinColorScheme.switchTo(initialDarwinColorScheme)
+              const readBack = await darwinColorScheme.read()
+              batch.rawReplies["collector.darwinColorSchemeRestore"] = JSON.stringify({
+                initial: initialDarwinColorScheme,
+                beforeRestore,
+                restored,
+                readBack,
+                switched: true,
+              })
+              if (restored !== initialDarwinColorScheme || readBack !== initialDarwinColorScheme) {
+                throw new Error(
+                  `macOS appearance failed to restore to ${initialDarwinColorScheme} (restored=${restored}, readBack=${readBack})`,
+                )
+              }
+            }
+          } catch (restoreError) {
+            const refused = restoreError instanceof Error ? restoreError : new Error(String(restoreError))
+            refused.name = "MutationRestoreRefused"
+            darwinRestoreRefused = refused
           }
         }
         sourceSession.finish()
@@ -2375,6 +2419,7 @@ async function runProbeBatchInRun(
         // The wall ends the callback's hold on the terminal, not the measurement: the geometry
         // after it is what the timed-out row is judged against (#33431).
         if (geometryCheck) geometryCheck.post = await readGeometry()
+        if (darwinRestoreRefused) throw darwinRestoreRefused
       }
       // Outside the per-probe catch: the run stops here, with this row's evidence retained, and nothing
       // after it is graded on a window that may still be held.

@@ -29,6 +29,7 @@ afterEach(() => {
 
 interface RealBatchScenario {
   readonly appId: string
+  readonly ids?: string[]
   readonly initialScheme?: DarwinColorScheme
   readonly decrpm: "normal" | 0 | null
   readonly reportsWhenOn?: boolean
@@ -36,6 +37,7 @@ interface RealBatchScenario {
   readonly textBackgrounds?: readonly [string, string, string, string]
   readonly wholeDigests?: readonly [string, string, string, string]
   readonly failOnSwitchNumber?: number
+  readonly failFromSwitchNumber?: number
 }
 
 function hostedMacReceipt(runId: string) {
@@ -103,7 +105,10 @@ async function runThroughBatch(scenario: RealBatchScenario) {
       if (args[0] === "color-scheme" && args[1] === "set") {
         const next = args[2] as DarwinColorScheme
         switchCalls += 1
-        if (scenario.failOnSwitchNumber === switchCalls) {
+        if (
+          scenario.failOnSwitchNumber === switchCalls ||
+          (scenario.failFromSwitchNumber !== undefined && switchCalls >= scenario.failFromSwitchNumber)
+        ) {
           throw new Error("simulated SkyLight switch error")
         }
         currentScheme = next
@@ -177,7 +182,7 @@ async function runThroughBatch(scenario: RealBatchScenario) {
 
   try {
     const batch = await runProbeBatch({
-      ids: ["modes.color-scheme-reporting"],
+      ids: scenario.ids ?? ["modes.color-scheme-reporting"],
       captureRunId,
       out,
       subject: { kind: "term", id: scenario.appId, os: "macos", version: "fixture" },
@@ -230,17 +235,24 @@ describe("createDarwinColorSchemeSwitcher guard and scheduling (#34529)", () => 
     ).toBe("refused")
   })
 
-  test("scheduleAppProbes puts modes.color-scheme-reporting last so no later row runs on changed colors", () => {
+  test("scheduleAppProbes puts modes.color-scheme-reporting at the end of mainBody, before textColour and asks", () => {
     const ordered = scheduleAppProbes(
       [
+        { id: "extensions.osc52-read" },
+        { id: "extensions.osc110-reset-fg" },
         { id: "modes.color-scheme-reporting" },
         { id: "modes.auto-wrap" },
         { id: "extensions.iterm2-images" },
-        { id: "extensions.osc110-reset-fg" },
       ],
       "iterm2",
     )
-    expect(ordered.at(-1)?.id).toBe("modes.color-scheme-reporting")
+    expect(ordered.map((probe) => probe.id)).toEqual([
+      "modes.auto-wrap",
+      "modes.color-scheme-reporting",
+      "extensions.osc110-reset-fg",
+      "extensions.iterm2-images",
+      "extensions.osc52-read",
+    ])
   })
 })
 
@@ -258,8 +270,10 @@ describe("modes.color-scheme-reporting through real runProbeBatch on hosted macO
     expect(getCurrentScheme()).toBe("light")
     expect(JSON.parse(batch.rawReplies["collector.darwinColorSchemeRestore"] ?? "{}")).toEqual({
       initial: "light",
+      beforeRestore: "light",
       restored: "light",
       readBack: "light",
+      switched: false,
     })
   }, 25_000)
 
@@ -276,8 +290,10 @@ describe("modes.color-scheme-reporting through real runProbeBatch on hosted macO
     expect(getCurrentScheme()).toBe("dark")
     expect(JSON.parse(batch.rawReplies["collector.darwinColorSchemeRestore"] ?? "{}")).toEqual({
       initial: "dark",
+      beforeRestore: "light",
       restored: "dark",
       readBack: "dark",
+      switched: true,
     })
   }, 25_000)
 
@@ -331,6 +347,33 @@ describe("modes.color-scheme-reporting through real runProbeBatch on hosted macO
     expect(getCurrentScheme()).toBe("light")
   }, 25_000)
 
+  test("Error on first switch (nothing changed): keeps row open, skips restore switch, and runs the next probe", async () => {
+    const { batch, helperLog, getCurrentScheme } = await runThroughBatch({
+      appId: "iterm2",
+      ids: ["modes.color-scheme-reporting", "extensions.osc110-reset-fg"],
+      initialScheme: "light",
+      decrpm: "normal",
+      reportsWhenOn: false,
+      answers996: false,
+      failOnSwitchNumber: 1,
+    })
+    const schemeRow = batch.results.find((r) => r.featureId === "modes.color-scheme-reporting")
+    const nextRow = batch.results.find((r) => r.featureId === "extensions.osc110-reset-fg")
+    expect(schemeRow?.status).toBe("probe-todo")
+    expect(schemeRow?.reason).toContain("macOS appearance switch unavailable")
+    expect(batch.ungradedDiagnostics["modes.color-scheme-reporting"]).toBeUndefined()
+    expect(nextRow?.attempt.scope).toBe("probe")
+    expect(getCurrentScheme()).toBe("light")
+    expect(helperLog).toEqual(["color-scheme get", "color-scheme set dark", "color-scheme get"])
+    expect(JSON.parse(batch.rawReplies["collector.darwinColorSchemeRestore"] ?? "{}")).toEqual({
+      initial: "light",
+      beforeRestore: "light",
+      restored: "light",
+      readBack: "light",
+      switched: false,
+    })
+  }, 25_000)
+
   test("Error mid-switch: restores the initial OS appearance and reads it back in finally", async () => {
     const { batch, helperLog, getCurrentScheme } = await runThroughBatch({
       appId: "iterm2",
@@ -340,13 +383,29 @@ describe("modes.color-scheme-reporting through real runProbeBatch on hosted macO
       answers996: false,
       failOnSwitchNumber: 2,
     })
-    // Switch 1 moved the machine to dark, switch 2 threw; finally must switch back to light and read it back.
+    // Switch 1 moved the machine to dark, switch 2 threw; finally reads dark, switches back to light and reads it back.
     expect(getCurrentScheme()).toBe("light")
-    expect(helperLog.slice(-2)).toEqual(["color-scheme set light", "color-scheme get"])
+    expect(helperLog.slice(-3)).toEqual(["color-scheme get", "color-scheme set light", "color-scheme get"])
     expect(JSON.parse(batch.rawReplies["collector.darwinColorSchemeRestore"] ?? "{}")).toEqual({
       initial: "light",
+      beforeRestore: "dark",
       restored: "light",
       readBack: "light",
+      switched: true,
     })
+  }, 25_000)
+
+  test("Error when restoring a real change stops the run with MutationRestoreRefused", async () => {
+    await expect(
+      runThroughBatch({
+        appId: "iterm2",
+        ids: ["modes.color-scheme-reporting", "extensions.osc110-reset-fg"],
+        initialScheme: "light",
+        decrpm: "normal",
+        reportsWhenOn: false,
+        answers996: false,
+        failFromSwitchNumber: 2,
+      }),
+    ).rejects.toMatchObject({ name: "MutationRestoreRefused" })
   }, 25_000)
 })

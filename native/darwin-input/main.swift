@@ -1189,16 +1189,6 @@ case "color-scheme":
         let setAppearanceNotifying = unsafeBitCast(setSym, to: SLSSetThemeNotifying.self)
         let targetDark = arguments[3] == "dark"
         setAppearanceNotifying(targetDark, true)
-        if let transitionClass = NSClassFromString("NSGlobalPreferenceTransition") as? NSObject.Type {
-            let transitionSel = NSSelectorFromString("transition")
-            let postSel = NSSelectorFromString("postChangeNotification:completionHandler:")
-            if transitionClass.responds(to: transitionSel),
-               let transition = transitionClass.perform(transitionSel)?.takeUnretainedValue() as? NSObject,
-               transition.responds(to: postSel) {
-                let done: @convention(block) () -> Void = {}
-                _ = transition.perform(postSel, with: nil, with: done)
-            }
-        }
         Thread.sleep(forTimeInterval: 0.15)
         let actualDark = getAppearance()
         guard actualDark == targetDark else {
