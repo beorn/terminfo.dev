@@ -127,7 +127,7 @@ export type EvidenceFacts =
   | { kind: "app-state"; read: "clipboard-kept" }
   | { kind: "notification"; text: CardValue; delivered: boolean; deadlineMs: number }
   | { kind: "untestable"; sent: number; answered: number; reasonCode?: string }
-  | { kind: "library-state"; state: CardValue | { block: true } }
+  | { kind: "library-state"; state: CardValue | { block: true }; clipboardHeld?: true }
   | {
       kind: "reply-failure"
       producer: "TTY" | "headless"
@@ -1779,6 +1779,12 @@ export function evidenceFacts(stored: StoredEvidence): EvidenceFacts {
         kind: "library-state",
         state:
           typeof stored.parserState === "string" ? { shown: formatControlBytes(stored.parserState) } : { block: true },
+        ...(stored.featureId === "extensions.osc5522-clipboard" &&
+          stored.status === "supported" &&
+          stored.assertions.length === 2 &&
+          stored.assertions.every(({ observed }) => /^terminfo-osc5522-[0-9a-f-]{36}$/.test(observed)) && {
+            clipboardHeld: true,
+          }),
       }
     }
     const observed = stored.assertions.map((assertion) => assertion.observed).filter((value) => value !== "")
@@ -2213,8 +2219,11 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
       "That can't show whether the feature works here.",
     ]
   },
-  "library-state": ({ state }) => [
+  "library-state": ({ state, clipboardHeld }) => [
     "block" in state ? "The library's state after the test is shown below." : `The library sent back ${words(state)}.`,
+    ...(clipboardHeld
+      ? ["Its clipboard then held the text we wrote with OSC 5522, and after a second write the new text."]
+      : []),
   ],
   "reply-failure": ({ producer, attempts }) => {
     if (attempts.length === 0) {

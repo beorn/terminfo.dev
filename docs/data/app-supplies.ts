@@ -169,6 +169,7 @@ const FROM_SOURCE: Readonly<Record<string, Readonly<Record<string, string>>>> = 
   "lib ghostty-native": {
     "extensions.sixel-da1":
       "The app supplies the values of this answer. The library’s defaults, which ours gave, don’t name Sixel.",
+    "extensions.osc5-special-color": "A program with its own handler gets the command.",
   },
   "lib wezterm": {
     "extensions.osc52-read": WEZTERM_DROPS_THE_READ,

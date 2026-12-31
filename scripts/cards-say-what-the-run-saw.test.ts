@@ -195,6 +195,35 @@ describe("the reply a card shows, from an app's stored calls (#34529)", () => {
   })
 })
 
+describe("a library that keeps the text of OSC 5522 in its own clipboard (#34529)", () => {
+  const texts = ["11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"].map(
+    (id) => `terminfo-osc5522-${id}`,
+  )
+  const write = (text: string) =>
+    `\x1b]5522;type=write\x1b\\\x1b]5522;type=wdata:mime=dGV4dC9wbGFpbg==;${btoa(text)}\x1b\\\x1b]5522;type=wdata\x1b\\`
+  const card = (observed: readonly string[]) =>
+    buildCardModel({
+      ...{ status: "supported", featureId: "extensions.osc5522-clipboard", featureName: "OSC 5522 clipboard" },
+      ...{ subjectKind: "lib", assertionType: "query_reply", parserState: "\x1b[?5522;2$y" },
+      exchange: {
+        writes: ["\x1b[?5522$p", ...texts.map(write)],
+        assertions: observed.map((text) => ({ kind: "positive", expected: "", observed: text })),
+      },
+    } as never)
+
+  it("says what the clipboard held, with the mark on the last write", () => {
+    const model = card(texts)
+    expect(model.received?.words).toBe("The library’s clipboard holds the test text")
+    expect(model.received?.value).toContain("terminfo-osc5522-222222")
+    expect(model.steps.map((step) => step.result).filter(Boolean)).toEqual(["pass"])
+    expect(model.steps.at(-1)?.result).toBe("pass")
+  })
+
+  it("claims only the mode when the clipboard was never read", () => {
+    expect(card([]).received?.words).not.toContain("holds the test text")
+  })
+})
+
 describe("a card says what its run saw", () => {
   const three = [
     { kind: "csi", code: ">1u" },

@@ -2137,7 +2137,7 @@ function decodeOsc5522NonceFromWrites(writes: readonly string[]): string | undef
     for (const m of raw.matchAll(/\x1b\]5522;type=wdata:mime=[A-Za-z0-9+/=]+;([A-Za-z0-9+/=]+)\x1b\\/g)) {
       try {
         const decoded = typeof Buffer !== "undefined" ? Buffer.from(m[1]!, "base64").toString("utf8") : atob(m[1]!)
-        if (/^terminfo-osc52-[0-9a-f-]{36}$/.test(decoded)) return decoded
+        if (/^terminfo-osc(?:52|5522)-[0-9a-f-]{36}$/.test(decoded)) return decoded
       } catch {
         continue
       }
@@ -7926,7 +7926,9 @@ function osc5522EnosysReply(exchange: ExchangeInput | undefined): "read" | "writ
  * repeats the read steps, so this card says what the clipboard held. Recognition cards are left untouched.
  */
 function osc5522ClipboardSaysWhatItHeld(model: CardModel, input: BuildCardInput): CardModel {
-  if (input.featureId !== "extensions.osc5522-clipboard" || input.assertionType !== "clipboard") return model
+  if (input.featureId !== "extensions.osc5522-clipboard") return model
+  if (input.subjectKind === "lib") return osc5522LibrarySaysWhatItHeld(model, input)
+  if (input.assertionType !== "clipboard") return model
   if (!model.measured || !model.verdict) return model
   const ok = model.verdict.tone === "ok"
   const enosys = ok ? undefined : osc5522EnosysReply(input.exchange)
@@ -7977,6 +7979,27 @@ function osc5522ClipboardSaysWhatItHeld(model: CardModel, input: BuildCardInput)
       : enosys !== undefined
         ? "The terminal can’t be asked for it through OSC 5522"
         : "The clipboard doesn’t hold the test text",
+  }
+}
+
+/** A library's own clipboard, read after two writes with different texts (#34529); not the answer about mode 5522. */
+function osc5522LibrarySaysWhatItHeld(model: CardModel, input: BuildCardInput): CardModel {
+  const text = decodeOsc5522NonceFromWrites([...(input.exchange?.writes ?? [])].reverse())
+  const held = input.exchange?.assertions?.some((entry) => entry.kind === "positive" && entry.observed === text)
+  if (model.verdict?.tone !== "ok" || !model.received || text === undefined || !held) return model
+  const words = "The library’s clipboard holds the test text"
+  const last = model.steps.findLastIndex((step) => step.code !== undefined)
+  return {
+    ...model,
+    steps: model.steps.map(({ result: _result, ...step }, index) => ({
+      ...step,
+      ...(index === last && { result: "pass" as const }),
+    })),
+    expected: { words },
+    received: { words, value: `Clipboard: ${formatShortNonce(text)}`, ownSentence: true },
+    verdict: { tone: "ok", text: `${words}.` },
+    closing: `${words}.`,
+    topLine: words,
   }
 }
 

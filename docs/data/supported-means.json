@@ -2034,5 +2034,10 @@
     "lib": [
       "The library answers with the color scheme"
     ]
+  },
+  "extensions.osc5522-clipboard": {
+    "lib": [
+      "The library’s clipboard holds the test text"
+    ]
   }
 }

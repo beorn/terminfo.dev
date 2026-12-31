@@ -122,6 +122,8 @@ describe("what a library leaves to its app, in the words of its cards (page revi
     expect(words).toBe("The library doesn’t handle OSC 7. An app can add its own handler for it")
     expect(noteFromSource(xtermjs, "extensions.osc9-progress", "unsupported")).toMatch(/@xterm\/addon-progress/)
     expect(noteFromSource(xtermjs, "extensions.osc9-progress", "supported")).toBeUndefined()
+    const ghostty = { kind: "lib", id: "ghostty-native" }
+    expect(noteFromSource(ghostty, "extensions.osc5-special-color", "unsupported")).toContain("own handler")
   })
 
   it("says what libvterm does do with margins, on its red row only", () => {
