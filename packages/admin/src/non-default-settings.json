@@ -31,5 +31,17 @@
     "value": "allow",
     "default": "asks-first",
     "features": ["extensions.osc52-read", "extensions.osc52-clipboard"]
+  },
+  "com.microsoft.VSCode-text-blinking": {
+    "setting": "terminal.integrated.textBlinking",
+    "value": "true",
+    "default": "off",
+    "features": ["sgr.blink"]
+  },
+  "cursor-text-blinking": {
+    "setting": "terminal.integrated.textBlinking",
+    "value": "true",
+    "default": "off",
+    "features": ["sgr.blink"]
   }
 }

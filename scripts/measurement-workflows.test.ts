@@ -289,6 +289,40 @@ test("a setting is turned on only for its own app and tests, and the collector g
       expect(() => parseNonDefaultSetting(JSON.parse(stdout), "run")).toThrow(/launchEvidence/)
     }
     expect(run("iterm2-clear-history", "iterm2", erase).stdout).toContain("defaults read com.googlecode.iterm2")
+    const blink = ["sgr.blink"]
+    for (const [settingName, appId, prefix] of [
+      ["com.microsoft.VSCode-text-blinking", "com.microsoft.VSCode", "vscode"],
+      ["cursor-text-blinking", "cursor", "cursor"],
+    ] as const) {
+      const runDir = join(home, `${prefix}-run`)
+      const runId = "c".repeat(32)
+      const userDir = join(runDir, `${prefix}-${runId}`, "User")
+      mkdirSync(userDir, { recursive: true })
+      const settingsFile = join(userDir, "settings.json")
+      writeFileSync(join(home, "editor-launch.json"), JSON.stringify({ appId, run: { id: runId, directory: runDir } }))
+      writeFileSync(settingsFile, JSON.stringify({ "update.mode": "none", "terminal.integrated.textBlinking": true }))
+      const editor = run(settingName, appId, blink)
+      expect(editor.status, editor.stderr).toBe(0)
+      expect(parseNonDefaultSetting(JSON.parse(bash(editor.stdout).stdout), "run")).toMatchObject({
+        setting: "terminal.integrated.textBlinking",
+        value: "true",
+        default: "off",
+        features: ["sgr.blink"],
+        launchEvidence: JSON.stringify({ "update.mode": "none", "terminal.integrated.textBlinking": true }),
+      })
+      for (const held of [
+        JSON.stringify({ "update.mode": "none" }),
+        JSON.stringify({ "update.mode": "none", "terminal.integrated.textBlinking": false }),
+      ]) {
+        writeFileSync(settingsFile, held)
+        const { stdout } = bash(editor.stdout, {}, "-u")
+        expect(() => parseNonDefaultSetting(JSON.parse(stdout), "run")).toThrow(/launchEvidence/)
+      }
+      const otherApp = appId === "cursor" ? "com.microsoft.VSCode" : "cursor"
+      expect(run(settingName, otherApp, blink).stderr).toContain("launch refused")
+      expect(run(settingName, appId, [...blink, "sgr.bold"]).stderr).toContain("launch refused")
+      expect(run(settingName, appId, null).stderr).toContain("launch refused")
+    }
     for (const args of [
       ["", "warp", null],
       ["iterm2-clear-asks", "iterm2", erase],

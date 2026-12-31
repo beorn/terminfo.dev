@@ -23,7 +23,7 @@ import {
 import { homedir, tmpdir } from "node:os"
 import { join } from "node:path"
 import { runInNewContext } from "node:vm"
-import { EDITOR_LOG_TRACED_PROBES, type AppLaunchReceipt } from "@terminfo/probe-defs"
+import { EDITOR_LOG_TRACED_PROBES, launchEvidenceApplies, type AppLaunchReceipt } from "@terminfo/probe-defs"
 import {
   assertOwnedWindowAssertion,
   expectedAppVersion,
@@ -2895,4 +2895,71 @@ describe("editor debug log switch (#34529)", () => {
       else process.env.PROBE_IDS = previous
     }
   })
+})
+
+describe("editor text-blinking non-default setting (#34529)", () => {
+  const run = { id: "b".repeat(32), directory: "/private/run", scriptPath: "/private/run/serve.sh" }
+
+  test.each([
+    ["com.microsoft.VSCode", "com.microsoft.VSCode-text-blinking", "vscode"],
+    ["cursor", "cursor-text-blinking", "cursor"],
+  ] as const)(
+    "writes terminal.integrated.textBlinking into %s's run-scoped User/settings.json only when named for sgr.blink",
+    (appId, settingName, prefix) => {
+      const settingsPath = `/private/run/${prefix}-${run.id}/User/settings.json`
+      const prevSetting = process.env.RUN_SETTING
+      const prevProbes = process.env.PROBE_IDS
+      const written = new Map<string, string>()
+      const origWrite = vi.mocked(writeFileSync).getMockImplementation()
+      const origRead = vi.mocked(readFileSync).getMockImplementation()
+      vi.mocked(writeFileSync).mockImplementation(((path: string, data: string) => {
+        written.set(String(path), String(data))
+      }) as never)
+      vi.mocked(readFileSync).mockImplementation(((path: string, ...rest: unknown[]) =>
+        written.has(String(path))
+          ? written.get(String(path))!
+          : origRead
+            ? (origRead as (...args: unknown[]) => unknown)(path, ...rest)
+            : "/dev/ttys009\n") as never)
+      try {
+        delete process.env.RUN_SETTING
+        delete process.env.PROBE_IDS
+        const plain = prepareCliLaunch(appId, run)
+        expect(plain.env.TERMINFO_NON_DEFAULT_SETTING).toBeUndefined()
+        expect(JSON.parse(written.get(settingsPath)!)).not.toHaveProperty("terminal.integrated.textBlinking")
+
+        written.clear()
+        process.env.RUN_SETTING = settingName
+        process.env.PROBE_IDS = JSON.stringify(["sgr.blink"])
+        const enabled = prepareCliLaunch(appId, run)
+        const parsedSettings = JSON.parse(written.get(settingsPath)!)
+        expect(parsedSettings["terminal.integrated.textBlinking"]).toBe(true)
+        // Written strictly inside run.directory, never into the operator's home folder.
+        expect([...written.keys()].every((path) => path.startsWith(run.directory + "/"))).toBe(true)
+        const handedOver = JSON.parse(enabled.env.TERMINFO_NON_DEFAULT_SETTING!)
+        expect(handedOver).toEqual({
+          ...APP_NON_DEFAULT_SETTINGS[settingName],
+          launchEvidence: written.get(settingsPath),
+        })
+        expect(launchEvidenceApplies(handedOver, handedOver.launchEvidence)).toBe(true)
+        expect(launchEvidenceApplies(handedOver, JSON.stringify({ "terminal.integrated.textBlinking": false }))).toBe(
+          false,
+        )
+
+        // Refuses wrong app, extra probes, or full suite.
+        const otherApp = appId === "cursor" ? "com.microsoft.VSCode" : "cursor"
+        expect(() => prepareCliLaunch(otherApp, run, ["sgr.blink"], settingName)).toThrow(/launch refused/)
+        expect(() => prepareCliLaunch(appId, run, ["sgr.blink", "sgr.bold"], settingName)).toThrow(/launch refused/)
+        delete process.env.PROBE_IDS
+        expect(() => prepareCliLaunch(appId, run, undefined, settingName)).toThrow(/launch refused/)
+      } finally {
+        if (origWrite) vi.mocked(writeFileSync).mockImplementation(origWrite)
+        if (origRead) vi.mocked(readFileSync).mockImplementation(origRead)
+        if (prevSetting === undefined) delete process.env.RUN_SETTING
+        else process.env.RUN_SETTING = prevSetting
+        if (prevProbes === undefined) delete process.env.PROBE_IDS
+        else process.env.PROBE_IDS = prevProbes
+      }
+    },
+  )
 })

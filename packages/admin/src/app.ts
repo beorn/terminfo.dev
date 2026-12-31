@@ -131,7 +131,7 @@ interface AppDef {
     env?: Record<string, string>
     /** Run-scoped files the marker refers to, written once the marker is validated and before the
      * launch. A marker that names a config file needs that file to exist; no other app needs this. */
-    prepare?: (run: Run, markerValue: string) => void
+    prepare?: (run: Run, markerValue: string, nonDefaultSetting?: NonDefaultSettingDeclaration) => void
     /** #44175 (@cto bad6bc50): the setting prepare turns on that the app ships off; the run records it with the
      * config text prepare wrote, read back from the marker file, so a row cannot claim a setting the launch skipped. */
     nonDefaultSetting?: NonDefaultSettingDeclaration
@@ -542,7 +542,7 @@ const APPS: AppDef[] = [
       markerFlag: "--user-data-dir",
       markerValue: (run) => join(run.directory, `cursor-${run.id}`),
       env: { CURSOR_CLI_BLOCK_CURSOR_AGENT: "true" },
-      prepare: (run, markerValue) => {
+      prepare: (run, markerValue, nonDefaultSetting) => {
         assertCursorBundlePinsShipped(cursorBundle)
         prepareEditorFixture(run, markerValue, "cursor")
         const user = join(markerValue, "User")
@@ -554,6 +554,7 @@ const APPS: AppDef[] = [
             "update.mode": "none",
             "workbench.panel.opensMaximized": "always",
             "terminal.integrated.tabs.title": "${sequence}${separator}${progress}",
+            ...(nonDefaultSetting ? { [nonDefaultSetting.setting]: jsonSettingValue(nonDefaultSetting.value) } : {}),
           }),
           { flag: "wx", mode: 0o600 },
         )
@@ -589,7 +590,7 @@ const APPS: AppDef[] = [
       executablePath: "/Applications/Visual Studio Code.app/Contents/MacOS/Code",
       markerFlag: "--user-data-dir",
       markerValue: (run) => join(run.directory, `vscode-${run.id}`),
-      prepare: (run, markerValue) => {
+      prepare: (run, markerValue, nonDefaultSetting) => {
         prepareEditorFixture(run, markerValue, "vscode")
         const user = join(markerValue, "User")
         mkdirSync(user, { mode: 0o700 })
@@ -603,6 +604,7 @@ const APPS: AppDef[] = [
             "workbench.welcomePage.experimentalOnboarding": false,
             "workbench.panel.opensMaximized": "always",
             "terminal.integrated.tabs.title": "${sequence}${separator}${progress}",
+            ...(nonDefaultSetting ? { [nonDefaultSetting.setting]: jsonSettingValue(nonDefaultSetting.value) } : {}),
           }),
           { flag: "wx", mode: 0o600 },
         )
@@ -778,8 +780,45 @@ function needsEditorDebugLog(appId: string, probeIds?: readonly string[]): boole
   return ids !== undefined && ids.some((id) => EDITOR_LOG_PROBES.has(id))
 }
 
+function jsonSettingValue(value: string): boolean | string {
+  if (value === "true") return true
+  if (value === "false") return false
+  return value
+}
+
+/**
+ * Only turn on a declared non-default setting for VS Code or Cursor when the run names it AND requests
+ * only the feature ids that setting declares (#34529). Refuses any other app, setting, or probe list.
+ */
+function resolveEditorRunSetting(
+  appId: string,
+  probeIds?: readonly string[],
+  settingName?: string,
+): NonDefaultSettingDeclaration | undefined {
+  if (appId !== "cursor" && appId !== "com.microsoft.VSCode") return undefined
+  const name = settingName ?? (process.env.RUN_SETTING || undefined)
+  if (!name) return undefined
+  const declared = APP_NON_DEFAULT_SETTINGS[name]
+  const ids = probeIds ?? parseWorkflowProbeIds(process.env.PROBE_IDS)
+  if (
+    !declared ||
+    !name.startsWith(`${appId}-`) ||
+    ids === undefined ||
+    ids.length === 0 ||
+    !ids.every((id) => declared.features.includes(id))
+  ) {
+    throw new Error(`Setting ${name} is not one for these tests in ${appId}; launch refused`)
+  }
+  return declared
+}
+
 /** Prepare the existing CLI recipe without writing the caller's command or starting a daemon. */
-export function prepareCliLaunch(appId: string, run: Run, probeIds?: readonly string[]): PreparedCliLaunch {
+export function prepareCliLaunch(
+  appId: string,
+  run: Run,
+  probeIds?: readonly string[],
+  settingName?: string,
+): PreparedCliLaunch {
   const app = APPS.find((candidate) => candidate.id === appId)
   if (!app?.cliLaunch) {
     throw new Error(
@@ -790,13 +829,14 @@ export function prepareCliLaunch(appId: string, run: Run, probeIds?: readonly st
   }
   const recipe = app.cliLaunch
   const editorDebugLog = needsEditorDebugLog(app.id, probeIds)
+  const editorSetting = resolveEditorRunSetting(app.id, probeIds, settingName)
   const marker = runScopedMarker({
     appName: app.name,
     runId: run.id,
     flag: recipe.markerFlag,
     value: recipe.markerValue(run),
   })
-  recipe.prepare?.(run, marker.value)
+  recipe.prepare?.(run, marker.value, editorSetting)
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     ...recipe.env,
@@ -809,6 +849,11 @@ export function prepareCliLaunch(appId: string, run: Run, probeIds?: readonly st
     env.TERMINFO_NON_DEFAULT_SETTING = JSON.stringify({
       ...recipe.nonDefaultSetting,
       launchEvidence: readFileSync(marker.value, "utf8"),
+    })
+  } else if (editorSetting) {
+    env.TERMINFO_NON_DEFAULT_SETTING = JSON.stringify({
+      ...editorSetting,
+      launchEvidence: readFileSync(join(marker.value, "User", "settings.json"), "utf8"),
     })
   }
   if (app.id === "wezterm") {
