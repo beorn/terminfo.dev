@@ -1057,3 +1057,325 @@ describe("macOS fast SCStream for modes.synchronized-output (#34529 Piece 67)", 
     expect(storedPngs).toEqual([])
   })
 })
+
+describe("Piece 77: pulled-picture limits (tBeforeMs/tAfterMs) for mode 2026 without changing Mac streams", () => {
+  type PulledInput = Parameters<typeof gradeMacSyncOutputStream>[0]
+
+  function buildCleanPulledSeries(
+    opts: {
+      /** Override the marker call interval inside flashBefore (offsets from flashBefore.sentMs). */
+      flashBeforeMarker?: readonly [number, number]
+      /** Override flashBefore.clearSentMs offset from flashBefore.sentMs (default 50). */
+      flashBeforeClearOffsetMs?: number
+      /** Long-hold blank offsets (start of 4 ms calls from probeSentMs). */
+      probeBlankOffsets?: readonly number[]
+      /** Long-hold first marker call [startOffset, endOffset] from probeSentMs, or null if never shows. */
+      probeMarkerWindow?: readonly [number, number] | null
+      /** Round held wait duration (default 150 for T<=600, 300 for T=null). */
+      roundHeldWaitMs?: number
+      /** Offset of the first release marker's END (tAfterMs) from heldSentMs (call is [end-4, end]). */
+      releaseMarkerEndFromPaintMs?: number
+      /** Inject an overlapping marker call [startOff, endOff] relative to round 1 releaseSentMs. */
+      round1OverlapReleaseMarker?: readonly [number, number]
+      /** Replace round 1 held blank calls with [startOff, endOff] relative to round 1 releaseSentMs. */
+      round1HeldBlankRelativeToRelease?: ReadonlyArray<readonly [number, number]>
+    } = {},
+  ): PulledInput {
+    const baseEpoch = 1_798_700_000_000
+    const frames: MacSmoothScrollFrameSummary[] = []
+    const pushPulled = (kind: "blank" | "marker", tBeforeMs: number, tAfterMs: number) => {
+      const tMs = kind === "blank" ? tBeforeMs : tAfterMs
+      frames.push({
+        index: frames.length,
+        status: "complete",
+        tMs,
+        tBeforeMs,
+        tAfterMs,
+        displayMs: tBeforeMs,
+        receivedMs: tAfterMs,
+        sha256: kind === "blank" ? BLANK_SHA : MARKER_SHA,
+        markerY: kind === "blank" ? null : MARKER_Y,
+        markerPixels: kind === "blank" ? 0 : 120,
+      })
+    }
+
+    // 1. Blank baseline: 0..100 ms.
+    for (let t = 10; t <= 90; t += 10) pushPulled("blank", t, t + 4)
+    const blankPic = { ref: shaRef(BLANK_PNG), pixelsSha256: BLANK_SHA, tMs: 90, capturedAt: baseEpoch + 94 }
+
+    // 2. Flash before: sentMs = 100, clearSentMs = 150 (or override), clearEndMs = 300.
+    const fbSent = 100
+    const fbClearSent = fbSent + (opts.flashBeforeClearOffsetMs ?? 50)
+    const fbClearEnd = fbSent + 200
+    if (opts.flashBeforeMarker) {
+      pushPulled("marker", fbSent + opts.flashBeforeMarker[0], fbSent + opts.flashBeforeMarker[1])
+    } else {
+      pushPulled("marker", fbSent + 10, fbSent + 14)
+      pushPulled("marker", fbSent + 25, fbSent + 29)
+    }
+    pushPulled("blank", fbClearEnd - 40, fbClearEnd - 36)
+    pushPulled("blank", fbClearEnd - 20, fbClearEnd - 16)
+
+    // 3. Long hold: probeSentMs = 300, probeEndMs = 1300, probeClearSentMs = 1300, probeClearEndMs = 1450.
+    const probeSent = 300
+    const probeEnd = 1300
+    const probeClearSent = 1300
+    const probeClearEnd = 1450
+    const markerWin = opts.probeMarkerWindow === undefined ? null : opts.probeMarkerWindow
+    const blankOffsets =
+      opts.probeBlankOffsets ??
+      (markerWin === null
+        ? [10, 100, 300, 600, 990]
+        : [10, 100, Math.max(20, markerWin[0] - 20)])
+    for (const off of blankOffsets) pushPulled("blank", probeSent + off, probeSent + off + 4)
+    if (markerWin !== null) {
+      pushPulled("marker", probeSent + markerWin[0], probeSent + markerWin[1])
+      pushPulled("marker", probeSent + markerWin[1] + 10, probeSent + markerWin[1] + 14)
+    }
+    pushPulled("blank", probeClearSent + 40, probeClearSent + 44)
+    pushPulled("blank", probeClearSent + 80, probeClearSent + 84)
+
+    const heldWait = opts.roundHeldWaitMs ?? (markerWin === null ? 300 : Math.round(markerWin[1] / 2))
+    const releaseEndFromPaint = opts.releaseMarkerEndFromPaintMs ?? heldWait + 20
+
+    // 4. Three rounds (round 1 control-first, round 2 held-first, round 3 control-first).
+    let cursor = 1500
+    let controlPic: PulledInput["controlPicture"] = null
+    let heldPic: PulledInput["heldPicture"] = null
+    let releasedPic: PulledInput["releasedPicture"] = null
+    const rounds: PulledInput["rounds"][number][] = []
+
+    for (let r = 1; r <= 3; r += 1) {
+      const heldFirst = r === 2
+      const addControl = () => {
+        const controlSentMs = cursor
+        pushPulled("marker", controlSentMs + 10, controlSentMs + 14)
+        pushPulled("marker", controlSentMs + 20, controlSentMs + 24)
+        const controlEndMs = controlSentMs + 100
+        if (r === 1) {
+          controlPic = {
+            ref: shaRef(CONTROL_PNG),
+            pixelsSha256: MARKER_SHA,
+            tMs: controlSentMs + 24,
+            capturedAt: baseEpoch + controlSentMs + 24,
+          }
+        }
+        const controlClearSentMs = controlEndMs
+        pushPulled("blank", controlClearSentMs + 20, controlClearSentMs + 24)
+        pushPulled("blank", controlClearSentMs + 40, controlClearSentMs + 44)
+        const controlClearEndMs = controlClearSentMs + 100
+        cursor = controlClearEndMs + 20
+        return {
+          controlSentMs,
+          controlPosAnswered: true,
+          controlEndMs,
+          controlClearSentMs,
+          controlClearPosAnswered: true,
+          controlClearEndMs,
+        }
+      }
+      const addHeld = () => {
+        const heldSentMs = cursor
+        const releaseSentMs = heldSentMs + heldWait
+        if (r === 1 && opts.round1HeldBlankRelativeToRelease) {
+          for (const [s, e] of opts.round1HeldBlankRelativeToRelease) {
+            pushPulled("blank", releaseSentMs + s, releaseSentMs + e)
+          }
+        } else {
+          pushPulled("blank", heldSentMs + 10, heldSentMs + 14)
+          pushPulled("blank", heldSentMs + 40, heldSentMs + 44)
+          pushPulled("blank", releaseSentMs - 14, releaseSentMs - 10)
+        }
+        if (r === 1) {
+          const lastHeldT = opts.round1HeldBlankRelativeToRelease
+            ? releaseSentMs + opts.round1HeldBlankRelativeToRelease[0]![0]
+            : releaseSentMs - 14
+          heldPic = {
+            ref: shaRef(HELD_BLANK_PNG),
+            pixelsSha256: BLANK_SHA,
+            tMs: lastHeldT,
+            capturedAt: baseEpoch + lastHeldT + 4,
+          }
+        }
+        if (r === 1 && opts.round1OverlapReleaseMarker) {
+          pushPulled(
+            "marker",
+            releaseSentMs + opts.round1OverlapReleaseMarker[0],
+            releaseSentMs + opts.round1OverlapReleaseMarker[1],
+          )
+        }
+        const firstRelEnd = heldSentMs + releaseEndFromPaint
+        const firstRelStart = Math.max(releaseSentMs, firstRelEnd - 4)
+        pushPulled("marker", firstRelStart, firstRelEnd)
+        pushPulled("marker", firstRelEnd + 10, firstRelEnd + 14)
+        const releaseEndMs = Math.max(releaseSentMs + 250, firstRelEnd + 40)
+        if (r === 1) {
+          releasedPic = {
+            ref: shaRef(RELEASED_PNG),
+            pixelsSha256: MARKER_SHA,
+            tMs: firstRelEnd + 14,
+            capturedAt: baseEpoch + firstRelEnd + 14,
+          }
+        }
+        const heldClearSentMs = releaseEndMs
+        pushPulled("blank", heldClearSentMs + 20, heldClearSentMs + 24)
+        pushPulled("blank", heldClearSentMs + 40, heldClearSentMs + 44)
+        const heldClearEndMs = heldClearSentMs + 100
+        cursor = heldClearEndMs + 20
+        return {
+          heldSentMs,
+          releaseSentMs,
+          releasePosAnswered: true,
+          releaseEndMs,
+          heldClearSentMs,
+          heldClearPosAnswered: true,
+          heldClearEndMs,
+        }
+      }
+      if (heldFirst) {
+        const held = addHeld()
+        const ctrl = addControl()
+        rounds.push({ round: r, heldFirst, ...ctrl, ...held })
+      } else {
+        const ctrl = addControl()
+        const held = addHeld()
+        rounds.push({ round: r, heldFirst, ...ctrl, ...held })
+      }
+    }
+
+    // 5. Flash after.
+    const faSent = cursor
+    const faClearSent = faSent + 50
+    const faClearEnd = faSent + 200
+    pushPulled("marker", faSent + 10, faSent + 14)
+    pushPulled("blank", faClearSent + 20, faClearSent + 24)
+    pushPulled("blank", faClearSent + 40, faClearSent + 44)
+
+    return {
+      permission: true,
+      promptDetected: false,
+      streamStopped: false,
+      errorCode: null,
+      refusal: null,
+      startedAtEpochMs: baseEpoch,
+      appLabel: "Windows Console",
+      reader: "win32-printwindow-sync-output",
+      requireFlashChecks: true,
+      flashBefore: { sentMs: fbSent, flashEndMs: fbClearSent, clearSentMs: fbClearSent, clearPosAnswered: true, clearEndMs: fbClearEnd },
+      flashAfter: { sentMs: faSent, flashEndMs: faClearSent, clearSentMs: faClearSent, clearPosAnswered: true, clearEndMs: faClearEnd },
+      snapshot: 0,
+      snapshotEndAnswered: true,
+      blankStartMs: 0,
+      blankEndMs: 100,
+      probeSentMs: probeSent,
+      probePosAnswered: true,
+      probeEndMs: probeEnd,
+      probeClearSentMs: probeClearSent,
+      probeClearPosAnswered: true,
+      probeClearEndMs: probeClearEnd,
+      frames,
+      rounds,
+      blankPicture: blankPic,
+      controlPicture: controlPic,
+      heldPicture: heldPic,
+      releasedPicture: releasedPic,
+    }
+  }
+
+  test("clean pulled series stays Supported (both T = over 1,000 and finite T = 300)", () => {
+    const infiniteT = gradeMacSyncOutputStream(buildCleanPulledSeries())
+    expect(infiniteT.outcome).toBe("supported")
+    expect(infiniteT.selfReleaseProbeMs).toBeNull()
+
+    const finiteT = gradeMacSyncOutputStream(
+      buildCleanPulledSeries({
+        probeBlankOffsets: [10, 100, 260],
+        probeMarkerWindow: [296, 300],
+        roundHeldWaitMs: 150,
+        releaseMarkerEndFromPaintMs: 170, // <= 260 - 40 = 220 ms
+      }),
+    )
+    expect(finiteT.outcome).toBe("supported")
+    expect(finiteT.selfReleaseProbeMs).toBe(300)
+  })
+
+  test("Rule 1 (@dev/43 case 1): flash marker call +49..+120 is now Open (missed flash), naming the deciding numbers", () => {
+    const verdict = gradeMacSyncOutputStream(
+      buildCleanPulledSeries({
+        flashBeforeMarker: [49, 120],
+      }),
+    )
+    expect(verdict.outcome).toBe("open")
+    expect(verdict.reason).toContain("50 ms self-check flash (before)")
+    expect(verdict.reason).toContain("+49..+120 ms")
+    expect(verdict.reason).toContain("+50 ms")
+
+    // Also rejected if marker began before flash was sent (-5..+20) or ended after early clear (+10..+48 with clear at +45).
+    const earlyStart = gradeMacSyncOutputStream(buildCleanPulledSeries({ flashBeforeMarker: [-5, 20] }))
+    expect(earlyStart.outcome).toBe("open")
+    expect(earlyStart.reason).toContain("-5..+20 ms")
+
+    const pastClear = gradeMacSyncOutputStream(
+      buildCleanPulledSeries({ flashBeforeMarker: [10, 48], flashBeforeClearOffsetMs: 45 }),
+    )
+    expect(pastClear.outcome).toBe("open")
+    expect(pastClear.reason).toContain("+10..+48 ms")
+    expect(pastClear.reason).toContain("+45 ms")
+  })
+
+  test("Rule 2 (@dev/43 case 2): last blank +220, marker +225..+300 with return at +250 is now Open while T stays 300; same when long hold never shows marker", () => {
+    const verdict = gradeMacSyncOutputStream(
+      buildCleanPulledSeries({
+        probeBlankOffsets: [10, 100, 220],
+        probeMarkerWindow: [225, 300],
+        roundHeldWaitMs: 150,
+        releaseMarkerEndFromPaintMs: 250, // Old code compared 250 <= 300-40=260 (Supported); new compares 250 <= 220-40=180 (Open).
+      }),
+    )
+    expect(verdict.outcome).toBe("open")
+    expect(verdict.selfReleaseProbeMs).toBe(300)
+    expect(verdict.reason).toContain("250 ms")
+    expect(verdict.reason).toContain("220 ms")
+    expect(verdict.reason).toContain("180 ms")
+
+    // Long hold never shows marker, last blank at +340 ms, release marker at +310 ms (> 340 - 40 = 300 ms -> Open, not 1,000 - 40 = 960 ms).
+    const neverShows = gradeMacSyncOutputStream(
+      buildCleanPulledSeries({
+        probeBlankOffsets: [10, 150, 340],
+        probeMarkerWindow: null,
+        roundHeldWaitMs: 300,
+        releaseMarkerEndFromPaintMs: 310,
+      }),
+    )
+    expect(neverShows.outcome).toBe("open")
+    expect(neverShows.selfReleaseProbeMs).toBeNull()
+    expect(neverShows.reason).toContain("310 ms")
+    expect(neverShows.reason).toContain("340 ms")
+    expect(neverShows.reason).toContain("300 ms")
+  })
+
+  test("Rule 3 (@dev/43 case 3): marker overlapping CSI ? 2026 l (release-5..+7) makes the round Open; overlapping blank counts for neither side", () => {
+    const overlapMarker = gradeMacSyncOutputStream(
+      buildCleanPulledSeries({
+        round1OverlapReleaseMarker: [-5, 7],
+      }),
+    )
+    expect(overlapMarker.outcome).toBe("open")
+    expect(overlapMarker.reason).toContain("round 1")
+    expect(overlapMarker.reason).toContain("-5 ms to +7 ms")
+
+    // Only 2 blank calls strictly ending <= releaseSentMs + 1 overlapping blank call (-2..+2):
+    // overlapping blank counts for neither side -> heldFrameCount = 2 < 3 -> Open.
+    const overlapBlank = gradeMacSyncOutputStream(
+      buildCleanPulledSeries({
+        round1HeldBlankRelativeToRelease: [
+          [-280, -276],
+          [-150, -146],
+          [-2, 2],
+        ],
+      }),
+    )
+    expect(overlapBlank.outcome).toBe("open")
+    expect(overlapBlank.reason).toContain("only 2 picture(s) during the held window in round 1")
+  })
+})
