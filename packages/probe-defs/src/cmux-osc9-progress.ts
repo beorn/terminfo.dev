@@ -1,22 +1,19 @@
 /**
  * cmux 0.65.2 OSC 9;4 progress probe reading the whole window (including the left sidebar as delivered)
- * plus cmux's own control socket (`sidebar-state` + `set-progress`/`clear-progress` control) (#34529 Piece 59).
+ * plus cmux's own control socket (`sidebar-state` + `set-progress`/`clear-progress` control)
+ * (#34529 Piece 59 & @dev/43 repair).
  *
  * Privacy & ownership invariants:
  * - Never records other workspaces, window titles, paths, or status/progress labels.
  * - Uses top-level made-up OSC 99999 (`@cto 34624-cmux-ruling-1024`), because in cmux's Ghostty parser
  *   (`osc9.zig`) any non-ConEmu `OSC 9;<text>` such as `9;7999` parses as `show_desktop_notification`.
- * - Stops immediately and stays open if the sidebar is hidden as delivered (calibrated text area starts at
- *   `originX < CMUX_OSC9_SIDEBAR_MIN_ORIGIN_X`), if focus leaves cmux, if a macOS prompt appears, or if
- *   `cmuxOnly` config changed.
- *
- * Grading (@cpo/term Piece 59):
- * - Yes (`supported`): `9;4;1;50` (or `9;4;2;50` / `9;4;3`) visibly changes the window/sidebar and `9;4;0`
- *   restores the exact start picture, while made-up OSC 99999 changes nothing and every `CSI 6 n` answers.
- * - No (`unsupported`): `9;4;1;50`, `9;4;2;50`, `9;4;3`, and `9;4;0` change nothing in the window or socket
- *   AND in the same run `cmux set-progress 0.5` visibly changes the same window/sidebar (and socket when
- *   readable) and `cmux clear-progress` restores the exact start picture.
- * - Open (`probe-todo`): anything else, including when the `cmux set-progress` control did not work.
+ * - Stops immediately and stays open if the sidebar is hidden as delivered, if workspace binding fails,
+ *   if focus leaves cmux, if a macOS prompt appears, or if `cmuxOnly` config changed.
+ * - Checks ownership, workspace binding, focus, and prompts at start, right BEFORE `set-progress`, and at end.
+ * - Retains EVERY look of every step (including controls) in the record: a failed sidebar read on any look
+ *   when another look was readable -> Open; progress observed at ANY look -> never a No; replay of
+ *   `gradeCmuxOsc9Progress` decides strictly from the retained looks.
+ * - Cleanup failure (`clear-progress` returning `ok: false` or throwing) is always recorded and keeps the row Open.
  */
 import { notTestedResult } from "./helpers.ts"
 import type { ObservationFrame, ProbeCallbackResult, TermProbeSource } from "./types.ts"
@@ -27,6 +24,7 @@ export const CMUX_OSC9_SIDEBAR_MIN_ORIGIN_X = 50
 export const CMUX_OSC9_SETTLE_MS = 500
 export const CMUX_OSC9_BASELINE_READINGS = 6
 export const CMUX_OSC9_POLL_ATTEMPTS = 5
+export const CMUX_OSC9_EFFECT_LOOKS = 3
 
 /** Progress-only slice parsed from `cmux sidebar-state`. Never carries titles, labels, paths, or other workspaces. */
 export interface CmuxSidebarProgressState {
@@ -43,13 +41,20 @@ export interface CmuxProgressSnapshot {
   readonly positionAnswered?: boolean
 }
 
+export interface CmuxOwnershipGuardState {
+  readonly configOk: boolean
+  readonly configReason?: string
+  readonly focused: boolean
+  readonly promptOwner: string | null
+}
+
 export interface CmuxProgressControlReading {
   readonly setOk: boolean
   readonly setError?: string
-  readonly afterSet: CmuxProgressSnapshot
+  readonly afterSetLooks: readonly CmuxProgressSnapshot[]
   readonly clearOk: boolean
   readonly clearError?: string
-  readonly afterClear: CmuxProgressSnapshot
+  readonly afterClearLooks: readonly CmuxProgressSnapshot[]
 }
 
 export interface CmuxOsc9ProgressReading {
@@ -60,25 +65,21 @@ export interface CmuxOsc9ProgressReading {
   readonly configReason?: string
   readonly focused: boolean
   readonly promptOwner: string | null
-  readonly baseline?: CmuxProgressSnapshot
-  readonly baselineRepeat?: CmuxProgressSnapshot
+  readonly preControlGuard?: CmuxOwnershipGuardState
+  readonly cleanupError?: string
+  readonly baselineLooks?: readonly CmuxProgressSnapshot[]
   readonly paintedChanged?: boolean
   readonly paintRestored?: boolean
-  readonly madeUpControl?: CmuxProgressSnapshot
-  readonly normal50?: CmuxProgressSnapshot
-  readonly error50?: CmuxProgressSnapshot
-  readonly indeterminate?: CmuxProgressSnapshot
-  readonly cleared?: CmuxProgressSnapshot
+  readonly madeUpLooks?: readonly CmuxProgressSnapshot[]
+  readonly normal50Looks?: readonly CmuxProgressSnapshot[]
+  readonly error50Looks?: readonly CmuxProgressSnapshot[]
+  readonly indeterminateLooks?: readonly CmuxProgressSnapshot[]
+  readonly clearedLooks?: readonly CmuxProgressSnapshot[]
   readonly socketControl?: CmuxProgressControlReading
 }
 
 export interface CmuxOsc9ProgressDriver {
-  readonly checkOwnershipAndFocus: () => Promise<{
-    readonly configOk: boolean
-    readonly configReason?: string
-    readonly focused: boolean
-    readonly promptOwner: string | null
-  }>
+  readonly checkOwnershipAndFocus: () => Promise<CmuxOwnershipGuardState>
   readonly readSidebarProgress: () => Promise<CmuxSidebarProgressState>
   readonly setProgressControl: (fraction: number) => Promise<{ readonly ok: boolean; readonly error?: string }>
   readonly clearProgressControl: () => Promise<{ readonly ok: boolean; readonly error?: string }>
@@ -103,6 +104,15 @@ function normalizeSnapshot(snap: CmuxProgressSnapshot): CmuxProgressSnapshot {
   }
 }
 
+function normalizeGuard(guard: CmuxOwnershipGuardState): CmuxOwnershipGuardState {
+  return {
+    configOk: guard.configOk,
+    ...(guard.configReason !== undefined && { configReason: guard.configReason }),
+    focused: guard.focused,
+    promptOwner: guard.promptOwner,
+  }
+}
+
 function sameSocketProgress(a: CmuxSidebarProgressState, b: CmuxSidebarProgressState): boolean {
   if (!a.readable && !b.readable) return true
   return a.readable === b.readable && a.present === b.present && a.value === b.value
@@ -120,31 +130,39 @@ function digestOf(frame: ObservationFrame): string | undefined {
   return frame.pixelsDigest ?? frame.regionDigest
 }
 
+function checkGuardFailure(guard: CmuxOwnershipGuardState, when: string): string | undefined {
+  if (!guard.configOk) return guard.configReason ?? `cmux ownership/config guard failed ${when}`
+  if (guard.promptOwner !== null) return `macOS prompt (${guard.promptOwner}) appeared ${when}`
+  if (!guard.focused) return `cmux window lost focus ${when}`
+  return undefined
+}
+
 export function gradeCmuxOsc9Progress(
   rawReading: CmuxOsc9ProgressReading,
   frames: readonly ObservationFrame[] = [],
 ): ProbeCallbackResult {
   const reading: CmuxOsc9ProgressReading = {
-    ...(rawReading.baseline && { baseline: normalizeSnapshot(rawReading.baseline) }),
-    ...(rawReading.baselineRepeat && { baselineRepeat: normalizeSnapshot(rawReading.baselineRepeat) }),
-    ...(rawReading.cleared && { cleared: normalizeSnapshot(rawReading.cleared) }),
+    ...(rawReading.baselineLooks && { baselineLooks: rawReading.baselineLooks.map(normalizeSnapshot) }),
+    ...(rawReading.cleanupError !== undefined && { cleanupError: rawReading.cleanupError }),
+    ...(rawReading.clearedLooks && { clearedLooks: rawReading.clearedLooks.map(normalizeSnapshot) }),
     configOk: rawReading.configOk,
     ...(rawReading.configReason !== undefined && { configReason: rawReading.configReason }),
-    ...(rawReading.error50 && { error50: normalizeSnapshot(rawReading.error50) }),
+    ...(rawReading.error50Looks && { error50Looks: rawReading.error50Looks.map(normalizeSnapshot) }),
     focused: rawReading.focused,
-    ...(rawReading.indeterminate && { indeterminate: normalizeSnapshot(rawReading.indeterminate) }),
-    ...(rawReading.madeUpControl && { madeUpControl: normalizeSnapshot(rawReading.madeUpControl) }),
+    ...(rawReading.indeterminateLooks && { indeterminateLooks: rawReading.indeterminateLooks.map(normalizeSnapshot) }),
+    ...(rawReading.madeUpLooks && { madeUpLooks: rawReading.madeUpLooks.map(normalizeSnapshot) }),
     madeUpOsc: rawReading.madeUpOsc,
-    ...(rawReading.normal50 && { normal50: normalizeSnapshot(rawReading.normal50) }),
+    ...(rawReading.normal50Looks && { normal50Looks: rawReading.normal50Looks.map(normalizeSnapshot) }),
     ...(rawReading.originX !== undefined && { originX: rawReading.originX }),
     ...(rawReading.paintRestored !== undefined && { paintRestored: rawReading.paintRestored }),
     ...(rawReading.paintedChanged !== undefined && { paintedChanged: rawReading.paintedChanged }),
+    ...(rawReading.preControlGuard && { preControlGuard: normalizeGuard(rawReading.preControlGuard) }),
     promptOwner: rawReading.promptOwner,
     sidebarShownAsDelivered: rawReading.sidebarShownAsDelivered,
     ...(rawReading.socketControl && {
       socketControl: {
-        afterClear: normalizeSnapshot(rawReading.socketControl.afterClear),
-        afterSet: normalizeSnapshot(rawReading.socketControl.afterSet),
+        afterClearLooks: rawReading.socketControl.afterClearLooks.map(normalizeSnapshot),
+        afterSetLooks: rawReading.socketControl.afterSetLooks.map(normalizeSnapshot),
         ...(rawReading.socketControl.clearError !== undefined && { clearError: rawReading.socketControl.clearError }),
         clearOk: rawReading.socketControl.clearOk,
         ...(rawReading.socketControl.setError !== undefined && { setError: rawReading.socketControl.setError }),
@@ -153,76 +171,109 @@ export function gradeCmuxOsc9Progress(
     }),
   }
 
+  if (reading.cleanupError !== undefined) {
+    return notTestedResult(`Open: cmux clear-progress cleanup failed (${reading.cleanupError})`, reading)
+  }
   if (!reading.sidebarShownAsDelivered) {
     return notTestedResult(
       `Open: cmux sidebar is hidden as delivered (calibrated text area originX=${String(reading.originX)} < ${CMUX_OSC9_SIDEBAR_MIN_ORIGIN_X}px); stopped without grading`,
       reading,
     )
   }
-  if (!reading.configOk) {
-    return notTestedResult(`Open: ${reading.configReason ?? "cmuxOnly config guard failed"}`, reading)
+  if (reading.preControlGuard) {
+    const preErr = checkGuardFailure(reading.preControlGuard, "right before cmux set-progress")
+    if (preErr) return notTestedResult(`Open: ${preErr}`, reading)
   }
-  if (reading.promptOwner !== null) {
-    return notTestedResult(`Open: macOS prompt (${reading.promptOwner}) appeared during cmux progress check`, reading)
-  }
-  if (!reading.focused) {
-    return notTestedResult("Open: cmux window lost focus during progress check", reading)
-  }
+  const mainGuardErr = checkGuardFailure(reading, "during cmux progress check")
+  if (mainGuardErr) return notTestedResult(`Open: ${mainGuardErr}`, reading)
 
-  const { baseline, baselineRepeat, madeUpControl, normal50, error50, indeterminate, cleared } = reading
-  if (!baseline || !baselineRepeat || !madeUpControl || !normal50 || !error50 || !indeterminate || !cleared) {
+  const { baselineLooks, madeUpLooks, normal50Looks, error50Looks, indeterminateLooks, clearedLooks } = reading
+  if (
+    !baselineLooks ||
+    baselineLooks.length < 2 ||
+    !madeUpLooks ||
+    madeUpLooks.length === 0 ||
+    !normal50Looks ||
+    normal50Looks.length === 0 ||
+    !error50Looks ||
+    error50Looks.length === 0 ||
+    !indeterminateLooks ||
+    indeterminateLooks.length === 0 ||
+    !clearedLooks ||
+    clearedLooks.length === 0
+  ) {
     return notTestedResult("Open: cmux progress check is missing required capture snapshots", reading)
   }
 
-  const requiredSnaps: readonly [string, CmuxProgressSnapshot, boolean][] = [
-    ["baseline", baseline, false],
-    ["baseline-repeat", baselineRepeat, false],
-    ["made-up OSC 99999", madeUpControl, true],
-    ["9;4;1;50", normal50, true],
-    ["9;4;2;50", error50, true],
-    ["9;4;3", indeterminate, true],
-    ["9;4;0 clear", cleared, true],
-  ]
-  for (const [label, snap, requirePos] of requiredSnaps) {
-    if (!snap.windowDigest) {
-      return notTestedResult(`Open: ${label}: whole-window capture returned no pixel digest`, reading)
-    }
-    if (requirePos && snap.positionAnswered !== true) {
-      return notTestedResult(`Open: ${label}: cmux did not answer CSI 6 n`, reading)
-    }
-  }
-  // A read of sidebar-state that failed is unknown, never "no progress": it is readable everywhere or used nowhere.
+  const baseline = baselineLooks[baselineLooks.length - 2]!
+  const baselineRepeat = baselineLooks[baselineLooks.length - 1]!
   const control = reading.socketControl
-  const socketReads = [...requiredSnaps.map(([, snap]) => snap), ...(control ? [control.afterSet, control.afterClear] : [])]
-  const socketReadable = baseline.socketProgress.readable
-  if (socketReads.some((snap) => snap.socketProgress.readable !== socketReadable)) {
-    return notTestedResult("Open: cmux sidebar-state could be read at some steps and not at others", reading)
+
+  const stepGroups: readonly (readonly [string, readonly CmuxProgressSnapshot[], boolean])[] = [
+    ["baseline", baselineLooks, false],
+    ["made-up OSC 99999", madeUpLooks, true],
+    ["9;4;1;50", normal50Looks, true],
+    ["9;4;2;50", error50Looks, true],
+    ["9;4;3", indeterminateLooks, true],
+    ["9;4;0 clear", clearedLooks, true],
+    ...(control
+      ? ([
+          ["cmux set-progress", control.afterSetLooks, false],
+          ["cmux clear-progress", control.afterClearLooks, false],
+        ] as const)
+      : []),
+  ]
+
+  const allLooks: CmuxProgressSnapshot[] = []
+  for (const [label, looks, requirePos] of stepGroups) {
+    if (looks.length === 0) {
+      return notTestedResult(`Open: ${label}: missing capture looks`, reading)
+    }
+    for (const snap of looks) {
+      allLooks.push(snap)
+      if (!snap.windowDigest) {
+        return notTestedResult(`Open: ${label}: whole-window capture returned no pixel digest`, reading)
+      }
+      if (requirePos && snap.positionAnswered !== true) {
+        return notTestedResult(`Open: ${label}: cmux did not answer CSI 6 n`, reading)
+      }
+    }
   }
+
+  // Every look counts: a failed sidebar-state read on ANY look when any other look succeeded is unknown -> Open.
+  const anySocketReadable = allLooks.some((snap) => snap.socketProgress.readable)
+  const anySocketUnreadable = allLooks.some((snap) => !snap.socketProgress.readable)
+  if (anySocketReadable && anySocketUnreadable) {
+    return notTestedResult("Open: cmux sidebar-state failed on at least one look while readable on others", reading)
+  }
+  const socketReadable = anySocketReadable
+
   if (!sameSnapshot(baseline, baselineRepeat)) {
     return notTestedResult("Open: cmux baseline across whole window and sidebar-state was not stable", reading)
   }
-  if (baseline.socketProgress.readable && baseline.socketProgress.present) {
+  if (baselineLooks.some((snap) => snap.socketProgress.readable && snap.socketProgress.present)) {
     return notTestedResult("Open: cmux sidebar already had an active progress bar before OSC 9;4 started", reading)
   }
   if (reading.paintedChanged !== true || reading.paintRestored !== true) {
     return notTestedResult("Open: plain paint/restore sensitivity check failed on cmux whole-window capture", reading)
   }
-  if (!sameSnapshot(baseline, madeUpControl)) {
+  if (madeUpLooks.some((snap) => !sameSnapshot(baseline, snap))) {
     return notTestedResult("Open: made-up OSC 99999 changed cmux window or sidebar progress state", reading)
   }
 
-  const normalWindowChanged = normal50.windowDigest !== baseline.windowDigest
-  const errorWindowChanged = error50.windowDigest !== baseline.windowDigest
-  const indetWindowChanged = indeterminate.windowDigest !== baseline.windowDigest
-  const anyWindowChanged = normalWindowChanged || errorWindowChanged || indetWindowChanged
+  // Progress seen at ANY look (1, 2, or 3) counts — never dropped when polling continues.
+  const normalChangedLook = normal50Looks.find((snap) => snap.windowDigest !== baseline.windowDigest)
+  const errorChangedLook = error50Looks.find((snap) => snap.windowDigest !== baseline.windowDigest)
+  const indetChangedLook = indeterminateLooks.find((snap) => snap.windowDigest !== baseline.windowDigest)
+  const anyWindowChanged =
+    normalChangedLook !== undefined || errorChangedLook !== undefined || indetChangedLook !== undefined
 
-  const anySocketChanged =
-    (normal50.socketProgress.readable && normal50.socketProgress.present) ||
-    (error50.socketProgress.readable && error50.socketProgress.present) ||
-    (indeterminate.socketProgress.readable && indeterminate.socketProgress.present)
+  const oscLooks = [...normal50Looks, ...error50Looks, ...indeterminateLooks]
+  const anySocketChanged = oscLooks.some((snap) => snap.socketProgress.readable && snap.socketProgress.present)
 
-  const windowRestored = cleared.windowDigest === baseline.windowDigest
-  const socketRestored = !cleared.socketProgress.readable || !cleared.socketProgress.present
+  const clearedFinal = clearedLooks[clearedLooks.length - 1]!
+  const windowRestored = clearedFinal.windowDigest === baseline.windowDigest
+  const socketRestored = !clearedFinal.socketProgress.readable || !clearedFinal.socketProgress.present
 
   if (anyWindowChanged) {
     if (!windowRestored || !socketRestored) {
@@ -232,9 +283,9 @@ export function gradeCmuxOsc9Progress(
       )
     }
     const shown = [
-      ...(normalWindowChanged ? [{ state: "9;4;1;50", snap: normal50 }] : []),
-      ...(errorWindowChanged ? [{ state: "9;4;2;50", snap: error50 }] : []),
-      ...(indetWindowChanged ? [{ state: "9;4;3", snap: indeterminate }] : []),
+      ...(normalChangedLook ? [{ state: "9;4;1;50", snap: normalChangedLook }] : []),
+      ...(errorChangedLook ? [{ state: "9;4;2;50", snap: errorChangedLook }] : []),
+      ...(indetChangedLook ? [{ state: "9;4;3", snap: indetChangedLook }] : []),
     ]
     const picture = shown[0]!
     const note = `OSC 9;4 (${shown.map((one) => one.state).join(", ")}) changed the picture of cmux's whole window and cleared back on 9;4;0 while made-up OSC 99999 left it unchanged`
@@ -263,7 +314,7 @@ export function gradeCmuxOsc9Progress(
 
   if (anySocketChanged) {
     return notTestedResult(
-      "Open: cmux sidebar-state socket reported progress after OSC 9;4, but the whole-window picture did not change",
+      "Open: cmux sidebar-state socket reported progress at one or more looks after OSC 9;4, but the whole-window picture did not change",
       reading,
     )
   }
@@ -272,7 +323,7 @@ export function gradeCmuxOsc9Progress(
     return notTestedResult("Open: cmux window or sidebar state drifted after OSC 9;4;0 clear", reading)
   }
 
-  // Nothing changed on OSC 9;4 anywhere: a No requires the in-run `cmux set-progress` control to have worked.
+  // Nothing changed on OSC 9;4 at any look: a No requires the in-run `cmux set-progress` control to have worked.
   if (!control) {
     return notTestedResult("Open: OSC 9;4 changed nothing, and no cmux set-progress control ran", reading)
   }
@@ -282,13 +333,17 @@ export function gradeCmuxOsc9Progress(
       reading,
     )
   }
-  if (!control.afterSet.windowDigest || control.afterSet.windowDigest === baseline.windowDigest) {
+  const controlChangedLook = control.afterSetLooks.find((snap) => snap.windowDigest !== baseline.windowDigest)
+  if (!controlChangedLook) {
     return notTestedResult(
       "Open: OSC 9;4 changed nothing, and cmux set-progress control did not visibly change the captured window/sidebar",
       reading,
     )
   }
-  if (control.afterSet.socketProgress.readable && !control.afterSet.socketProgress.present) {
+  const controlSocketSaw = control.afterSetLooks.some(
+    (snap) => snap.socketProgress.readable && snap.socketProgress.present,
+  )
+  if (socketReadable && !controlSocketSaw) {
     return notTestedResult(
       "Open: cmux set-progress changed pixels, but cmux sidebar-state still reported no progress",
       reading,
@@ -300,19 +355,21 @@ export function gradeCmuxOsc9Progress(
       reading,
     )
   }
-  if (!control.afterClear.windowDigest || control.afterClear.windowDigest !== baseline.windowDigest) {
+  const controlClearedFinal = control.afterClearLooks[control.afterClearLooks.length - 1]!
+  if (!controlClearedFinal.windowDigest || controlClearedFinal.windowDigest !== baseline.windowDigest) {
     return notTestedResult(
       "Open: cmux set-progress changed the sidebar, but cmux clear-progress did not restore the start picture",
       reading,
     )
   }
-  if (control.afterClear.socketProgress.readable && control.afterClear.socketProgress.present) {
+  if (controlClearedFinal.socketProgress.readable && controlClearedFinal.socketProgress.present) {
     return notTestedResult(
       "Open: cmux clear-progress restored pixels, but cmux sidebar-state still reported active progress",
       reading,
     )
   }
 
+  const normal50Final = normal50Looks[normal50Looks.length - 1]!
   const note =
     `OSC 9;4 (1;50, 2;50, 3) changed ${socketReadable ? "neither the picture of cmux's whole window nor sidebar-state" : "nothing in the picture of cmux's whole window"}, ` +
     "while cmux set-progress visibly drew progress in the same sidebar and cmux clear-progress restored the start picture"
@@ -325,7 +382,7 @@ export function gradeCmuxOsc9Progress(
       outcome: "unsupported",
       assertionType: "screenshot",
       ...(frames.length > 0 && { frames: [...frames] }),
-      ...(normal50.windowRef && { screenshotRef: normal50.windowRef }),
+      ...(normal50Final.windowRef && { screenshotRef: normal50Final.windowRef }),
       note,
     },
     assertions: [
@@ -334,7 +391,7 @@ export function gradeCmuxOsc9Progress(
         kind: "negative",
         expected:
           "OSC 9;4 draws progress in cmux's sidebar like cmux set-progress does in the same window and clears on 9;4;0",
-        observed: `${note}. OSC 9;4;1;50 picture: ${normal50.windowRef}; cmux set-progress control picture: ${control.afterSet.windowRef}`,
+        observed: `${note}. OSC 9;4;1;50 picture: ${normal50Final.windowRef}; cmux set-progress control picture: ${controlChangedLook.windowRef}`,
       },
     ],
   }
@@ -345,7 +402,7 @@ const defaultWaitMs = (ms: number) =>
     setTimeout(resolve, ms)
   })
 
-/** Run the cmux whole-window sidebar + control-socket OSC 9;4 progress check (#34529 Piece 59). */
+/** Run the cmux whole-window sidebar + control-socket OSC 9;4 progress check (#34529 Piece 59 & @dev/43 repair). */
 export async function cmuxOsc9ProgressResult(
   ctx: TermProbeSource,
   fallback: () => Promise<ProbeCallbackResult>,
@@ -409,18 +466,42 @@ export async function cmuxOsc9ProgressResult(
     return true
   }
 
+  const collectEffectLooks = async (
+    role: ObservationFrame["role"],
+    baseLabel: string,
+    baselineDigest: string | undefined,
+    positionAnswered?: boolean,
+  ): Promise<CmuxProgressSnapshot[]> => {
+    const looks: CmuxProgressSnapshot[] = []
+    const first = await snap(role, baseLabel, positionAnswered)
+    looks.push(first)
+    for (let attempt = 2; attempt <= CMUX_OSC9_EFFECT_LOOKS; attempt += 1) {
+      const prev = looks[looks.length - 1]!
+      if (baselineDigest !== undefined && prev.windowDigest !== baselineDigest) break
+      await waitMs(CMUX_OSC9_SETTLE_MS)
+      looks.push(await snap(role, `${baseLabel}-${attempt}`, positionAnswered))
+    }
+    return looks
+  }
+
   ctx.write("\x1b]9;4;0\x07\x1b[2J\x1b[H\x1b[?25l")
   let controlSetAttempted = false
+  let cleanupError: string | undefined
+  let caughtError: unknown
   try {
     await ctx.queryCursorPosition()
-    let baseline = await snap("control", "cmux-osc9-baseline-1")
-    let baselineRepeat = await snap("control", "cmux-osc9-baseline-2")
+    const baselineLooks: CmuxProgressSnapshot[] = [
+      await snap("control", "cmux-osc9-baseline-1"),
+      await snap("control", "cmux-osc9-baseline-2"),
+    ]
     for (let reading = 3; reading <= CMUX_OSC9_BASELINE_READINGS; reading += 1) {
-      if (sameSnapshot(normalizeSnapshot(baseline), normalizeSnapshot(baselineRepeat))) break
+      const a = baselineLooks[baselineLooks.length - 2]!
+      const b = baselineLooks[baselineLooks.length - 1]!
+      if (sameSnapshot(normalizeSnapshot(a), normalizeSnapshot(b))) break
       await waitMs(CMUX_OSC9_SETTLE_MS)
-      baseline = baselineRepeat
-      baselineRepeat = await snap("control", `cmux-osc9-baseline-${reading}`)
+      baselineLooks.push(await snap("control", `cmux-osc9-baseline-${reading}`))
     }
+    const baseline = baselineLooks[baselineLooks.length - 2]!
 
     ctx.write("\x1b[2;2HX")
     await ctx.queryCursorPosition()
@@ -436,82 +517,75 @@ export async function cmuxOsc9ProgressResult(
       baseline.windowDigest !== undefined && restoredDigest !== undefined && restoredDigest === baseline.windowDigest
 
     const madeUpPos = await sendAndSettle("\x1b]99999\x07")
-    const madeUpControl = await snap("control", "cmux-osc9-made-up-99999", madeUpPos)
+    const madeUpLooks = await collectEffectLooks("control", "cmux-osc9-made-up-99999", baseline.windowDigest, madeUpPos)
 
     const normalPos = await sendAndSettle("\x1b]9;4;1;50\x07")
-    let normal50 = await snap("target", "cmux-osc9-normal-50", normalPos)
-    for (let attempt = 2; normal50.windowDigest === baseline.windowDigest && attempt <= 3; attempt += 1) {
-      await waitMs(CMUX_OSC9_SETTLE_MS)
-      normal50 = await snap("target", `cmux-osc9-normal-50-${attempt}`, normalPos)
-    }
+    const normal50Looks = await collectEffectLooks("target", "cmux-osc9-normal-50", baseline.windowDigest, normalPos)
 
-    // Each form gets as many looks as the set-progress control below: a silent one must have had the same time.
     const errorPos = await sendAndSettle("\x1b]9;4;2;50\x07")
-    let error50 = await snap("target", "cmux-osc9-error-50", errorPos)
-    for (let attempt = 2; error50.windowDigest === baseline.windowDigest && attempt <= 3; attempt += 1) {
-      await waitMs(CMUX_OSC9_SETTLE_MS)
-      error50 = await snap("target", `cmux-osc9-error-50-${attempt}`, errorPos)
-    }
+    const error50Looks = await collectEffectLooks("target", "cmux-osc9-error-50", baseline.windowDigest, errorPos)
 
     const indetPos = await sendAndSettle("\x1b]9;4;3\x07")
-    let indeterminate = await snap("target", "cmux-osc9-indeterminate", indetPos)
-    for (let attempt = 2; indeterminate.windowDigest === baseline.windowDigest && attempt <= 3; attempt += 1) {
-      await waitMs(CMUX_OSC9_SETTLE_MS)
-      indeterminate = await snap("target", `cmux-osc9-indeterminate-${attempt}`, indetPos)
-    }
+    const indeterminateLooks = await collectEffectLooks(
+      "target",
+      "cmux-osc9-indeterminate",
+      baseline.windowDigest,
+      indetPos,
+    )
 
     const clearPos = await sendAndSettle("\x1b]9;4;0\x07")
-    let cleared = await snap("control", "cmux-osc9-cleared", clearPos)
-    for (
-      let attempt = 2;
-      cleared.windowDigest !== baseline.windowDigest && attempt <= CMUX_OSC9_POLL_ATTEMPTS;
-      attempt += 1
-    ) {
+    const clearedLooks: CmuxProgressSnapshot[] = [await snap("control", "cmux-osc9-cleared", clearPos)]
+    for (let attempt = 2; attempt <= CMUX_OSC9_POLL_ATTEMPTS; attempt += 1) {
+      const prev = clearedLooks[clearedLooks.length - 1]!
+      if (prev.windowDigest === baseline.windowDigest) break
       await waitMs(CMUX_OSC9_SETTLE_MS)
-      cleared = await snap("control", `cmux-osc9-cleared-${attempt}`, clearPos)
+      clearedLooks.push(await snap("control", `cmux-osc9-cleared-${attempt}`, clearPos))
     }
 
-    const oscChangedAnything =
-      normal50.windowDigest !== baseline.windowDigest ||
-      error50.windowDigest !== baseline.windowDigest ||
-      indeterminate.windowDigest !== baseline.windowDigest ||
-      (normal50.socketProgress.readable && normal50.socketProgress.present) ||
-      (error50.socketProgress.readable && error50.socketProgress.present) ||
-      (indeterminate.socketProgress.readable && indeterminate.socketProgress.present)
+    const oscLooks = [...normal50Looks, ...error50Looks, ...indeterminateLooks]
+    const oscChangedAnything = oscLooks.some(
+      (s) =>
+        s.windowDigest !== baseline.windowDigest || (s.socketProgress.readable && s.socketProgress.present),
+    )
+    const madeUpClean = madeUpLooks.every((s) => sameSnapshot(normalizeSnapshot(baseline), normalizeSnapshot(s)))
 
+    let preControlGuard: CmuxOwnershipGuardState | undefined
     let socketControl: CmuxProgressControlReading | undefined
-    if (!oscChangedAnything && sameSnapshot(normalizeSnapshot(baseline), normalizeSnapshot(madeUpControl))) {
-      controlSetAttempted = true
-      const setRes = await driver.setProgressControl(0.5)
-      await waitMs(CMUX_OSC9_SETTLE_MS)
-      let afterSet = await snap("control", "cmux-osc9-control-set-progress")
-      if (setRes.ok) {
-        for (let attempt = 2; afterSet.windowDigest === baseline.windowDigest && attempt <= 3; attempt += 1) {
-          await waitMs(CMUX_OSC9_SETTLE_MS)
-          afterSet = await snap("control", `cmux-osc9-control-set-progress-${attempt}`)
+    if (!oscChangedAnything && madeUpClean) {
+      // Re-verify ownership, bound workspace, focus, and prompts right BEFORE mutating with set-progress.
+      preControlGuard = await driver.checkOwnershipAndFocus()
+      if (preControlGuard.configOk && preControlGuard.focused && preControlGuard.promptOwner === null) {
+        controlSetAttempted = true
+        const setRes = await driver.setProgressControl(0.5)
+        await waitMs(CMUX_OSC9_SETTLE_MS)
+        const afterSetLooks = setRes.ok
+          ? await collectEffectLooks("control", "cmux-osc9-control-set-progress", baseline.windowDigest)
+          : [await snap("control", "cmux-osc9-control-set-progress")]
+        const clearRes = await driver.clearProgressControl()
+        controlSetAttempted = false
+        if (!clearRes.ok) {
+          cleanupError = clearRes.error ?? "cmux clear-progress returned ok:false"
         }
-      }
-      const clearRes = await driver.clearProgressControl()
-      controlSetAttempted = false
-      await waitMs(CMUX_OSC9_SETTLE_MS)
-      let afterClear = await snap("control", "cmux-osc9-control-clear-progress")
-      if (clearRes.ok) {
-        for (
-          let attempt = 2;
-          afterClear.windowDigest !== baseline.windowDigest && attempt <= CMUX_OSC9_POLL_ATTEMPTS;
-          attempt += 1
-        ) {
-          await waitMs(CMUX_OSC9_SETTLE_MS)
-          afterClear = await snap("control", `cmux-osc9-control-clear-progress-${attempt}`)
+        await waitMs(CMUX_OSC9_SETTLE_MS)
+        const afterClearLooks: CmuxProgressSnapshot[] = [
+          await snap("control", "cmux-osc9-control-clear-progress"),
+        ]
+        if (clearRes.ok) {
+          for (let attempt = 2; attempt <= CMUX_OSC9_POLL_ATTEMPTS; attempt += 1) {
+            const prev = afterClearLooks[afterClearLooks.length - 1]!
+            if (prev.windowDigest === baseline.windowDigest) break
+            await waitMs(CMUX_OSC9_SETTLE_MS)
+            afterClearLooks.push(await snap("control", `cmux-osc9-control-clear-progress-${attempt}`))
+          }
         }
-      }
-      socketControl = {
-        setOk: setRes.ok,
-        ...(setRes.error !== undefined && { setError: setRes.error }),
-        afterSet,
-        clearOk: clearRes.ok,
-        ...(clearRes.error !== undefined && { clearError: clearRes.error }),
-        afterClear,
+        socketControl = {
+          setOk: setRes.ok,
+          ...(setRes.error !== undefined && { setError: setRes.error }),
+          afterSetLooks,
+          clearOk: clearRes.ok,
+          ...(clearRes.error !== undefined && { clearError: clearRes.error }),
+          afterClearLooks,
+        }
       }
     }
 
@@ -525,25 +599,39 @@ export async function cmuxOsc9ProgressResult(
         ...(finalGuard.configReason !== undefined && { configReason: finalGuard.configReason }),
         focused: finalGuard.focused,
         promptOwner: finalGuard.promptOwner,
-        baseline,
-        baselineRepeat,
+        ...(preControlGuard && { preControlGuard }),
+        ...(cleanupError !== undefined && { cleanupError }),
+        baselineLooks,
         paintedChanged,
         paintRestored,
-        madeUpControl,
-        normal50,
-        error50,
-        indeterminate,
-        cleared,
+        madeUpLooks,
+        normal50Looks,
+        error50Looks,
+        indeterminateLooks,
+        clearedLooks,
         ...(socketControl && { socketControl }),
       },
       frames,
     )
+  } catch (error) {
+    caughtError = error
+    throw error
   } finally {
     if (controlSetAttempted) {
+      let finallyCleanupErr: string | undefined
       try {
-        await driver.clearProgressControl()
-      } catch {
-        // Best-effort cleanup of the positive control bar before restoring terminal state.
+        const res = await driver.clearProgressControl()
+        if (!res.ok) finallyCleanupErr = res.error ?? "cmux clear-progress returned ok:false during cleanup"
+      } catch (error) {
+        finallyCleanupErr = error instanceof Error ? error.message : String(error)
+      }
+      if (finallyCleanupErr !== undefined) {
+        ctx.write("\x1b]9;4;0\x07\x1b[?25h\x1b[2J\x1b[H")
+        if (caughtError instanceof Error) {
+          caughtError.message = `${caughtError.message}; cleanup also failed: ${finallyCleanupErr}`
+        } else {
+          throw new Error(`cmux clear-progress cleanup failed: ${finallyCleanupErr}`)
+        }
       }
     }
     ctx.write("\x1b]9;4;0\x07\x1b[?25h\x1b[2J\x1b[H")

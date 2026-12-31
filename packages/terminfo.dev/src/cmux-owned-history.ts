@@ -571,7 +571,7 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value)
 }
 
-function parseOwnedCmuxSurfaceList(
+export function parseOwnedCmuxSurfaceList(
   stdout: string,
   ownedSurface: string,
 ): { listedWorkspaceId: string; initialCommand: string | null } {
@@ -629,7 +629,7 @@ function parseOwnedCmuxSurfaceList(
   return { listedWorkspaceId, initialCommand }
 }
 
-function parseOwnedCmuxWorkspaceCurrent(
+export function parseOwnedCmuxWorkspaceCurrent(
   stdout: string,
   listedWorkspaceId: string,
 ): { currentWorkspaceId: string; currentDirectory: string } {
