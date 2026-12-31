@@ -1178,6 +1178,22 @@
   "builtOn": "VS Code 1.150.0"
  },
  {
+  "page": "cursor",
+  "program": "Grok Build (formerly Cursor)",
+  "feature": "sgr.blink",
+  "setting": "terminal.integrated.textBlinking = true",
+  "url": "https://raw.githubusercontent.com/microsoft/vscode/1.150.0/src/vs/workbench/contrib/terminal/common/terminalConfiguration.ts",
+  "versions": [
+   {
+    "version": "3.35.4",
+    "os": "macos"
+   }
+  ],
+  "readOn": "2026-12-30",
+  "quote": "Controls whether text blinking is enabled in the terminal.",
+  "builtOn": "VS Code 1.150.0"
+ },
+ {
   "page": "cmux",
   "program": "cmux",
   "feature": "device.xtwinops-21",
