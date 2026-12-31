@@ -1062,3 +1062,47 @@ describe("reverse wrap marks the question that decided (#34529)", () => {
     expect(reverseWrapMarksWhatDecided(short, "cursor.reverse-wrap", full)).toBe(short)
   })
 })
+
+// Zellij 0.46.1, run 34529-watching-134: the general words named the wrong step or left out what was drawn (#34529).
+describe("a multiplexer's card marks the step that decided and says what came instead", () => {
+  const card = (feature: string, tone: string, codes: readonly string[], stored: string, checks: string) =>
+    runSentence(
+      {
+        steps: codes.map((code, index) => ({
+          num: index + 1,
+          code,
+          words: "",
+          ...(index === 0 && { result: "pass" }),
+        })),
+        ...{ expected: { words: "" }, received: { words: "general words" }, verdict: { tone } },
+      } as never,
+      ...([feature, "mux", stored, checks] as const),
+    )
+  const marked = (model: ReturnType<typeof card>) => model.steps.filter((step) => step.result).map((step) => step.code)
+
+  it("names the one capability that was answered", () => {
+    const codes = ["ESC P+q544e ESC \\", "ESC [ c", "ESC P+q436f ESC \\", "ESC P+q4d73 ESC \\"]
+    const model = card(
+      "device.xtgettcap",
+      "ok",
+      codes,
+      "",
+      "complete XTGETTCAP status 1 for Ms with even-length hex value and ST",
+    )
+    expect(marked(model)).toEqual(["ESC P+q4d73 ESC \\"])
+    expect(model.received?.words).toBe("The multiplexer answers with the value for Ms (clipboard)")
+    expect(marked(card("device.xtgettcap", "ok", codes, "", "complete XTGETTCAP status 1 for TN"))).toEqual([codes[0]])
+  })
+
+  it("marks auto-wrap where it is turned on, not at the question before it", () => {
+    const codes = ["ESC [ c", "ESC [ ?7 l", "WWW", "ESC [ ?7 h", "WWW", "ESC [ ?7 h"]
+    const checks = "the overflow character wraps only with DECAWM set and stops wrapping after reset"
+    expect(card("modes.auto-wrap", "ok", codes, "", checks).steps.findIndex((step) => step.result)).toBe(3)
+  })
+
+  it("says that characters were inserted only when the run saw that", () => {
+    const seen = 'equal to the alternative paint "characters were inserted instead of moving the text to the left"'
+    expect(card("editing.sl", "no", [], seen, "").received?.words).toContain("inserts characters instead")
+    expect(card("editing.sl", "no", [], "Those cells changed", "").received?.words).toBe("general words")
+  })
+})

@@ -137,6 +137,8 @@ export type EvidenceFacts =
   | { kind: "app-state"; read: "mac-icon-title"; editor: boolean; places: readonly string[]; shown: MacIconPlace }
   /** macOS: the folder the app keeps after each of two folders was sent (#34529). */
   | { kind: "app-state"; read: "mac-folder"; followed: boolean }
+  /** macOS: what the Mac's own sound output did after the app's bell and after the command (#34529). */
+  | { kind: "app-state"; read: "mac-sound"; played: boolean }
   /** Shell marks read by a triple click, which selects only text of the same kind (Ghostty, cmux; #34529). */
   | { kind: "app-state"; read: "selected-text"; protocol: string; marks: number; cut: boolean }
   /** The clipboard after a write that changed nothing: still the text the run had put there itself. */
@@ -799,6 +801,11 @@ const REVERSE_WRAP_READS: readonly string[] = [
 
 export const OBSERVED_SHAPES: Readonly<Record<string, (observed: string) => boolean>> = {
   "extensions.kitty-keyboard": kittyKeyDeliveryShape,
+  // What was drawn in place of the shift, compared pixel by pixel (#34529).
+  "editing.sl": (observed) =>
+    /^sha256:[0-9a-f]{64}, equal to the alternative paint "characters were inserted instead of moving the text to the left"$/.test(
+      observed,
+    ),
   "extensions.osc7577-token": (observed) => /^present, \d+ characters, equal to planted outer sentinel$/.test(observed),
   "extensions.kitty-keyboard.disambiguate": kittyKeyDeliveryShape,
   "extensions.kitty-keyboard.report-all-keys": kittyKeyDeliveryShape,
@@ -1957,15 +1964,22 @@ const CMUX_NOTIFICATION_STEPS: Readonly<Record<string, string>> = {
   "extensions.osc99-kitty-notify": "99",
 }
 
-type CmuxStep = { readonly sequence?: unknown; readonly nonce?: unknown; readonly matchedEntry?: unknown }
+type CmuxStep = {
+  readonly sequence?: unknown
+  readonly nonce?: unknown
+  readonly matchedEntry?: unknown
+  readonly retry?: CmuxStep
+}
 
-/** The steps of this run that sent the feature's command, in each form it has; undefined for any other record. */
+/** The steps of this run that sent the feature's command, in each form it has and each try; undefined for any other record. */
 export function cmuxNotificationSteps(featureId: string, callback: unknown): readonly CmuxStep[] | undefined {
   const command = CMUX_NOTIFICATION_STEPS[featureId]
   const record = (callback ?? {}) as { channel?: unknown; order?: readonly string[]; steps?: Record<string, CmuxStep> }
   if (command === undefined || record.channel !== "terminal-only") return undefined
   return (record.order ?? []).flatMap((key) =>
-    key === command || key.startsWith(`${command}-`) ? [record.steps?.[key] ?? {}] : [],
+    key === command || key.startsWith(`${command}-`)
+      ? [record.steps?.[key] ?? {}, ...(record.steps?.[key]?.retry ? [record.steps[key].retry] : [])]
+      : [],
   )
 }
 
@@ -1987,8 +2001,22 @@ function cmuxNotification(stored: StoredEvidence): EvidenceFacts | undefined {
   }
 }
 
+/** The Mac says whether anything plays; the app's own bell before and after shows that a sound would have been seen. */
+function macSound(stored: StoredEvidence): EvidenceFacts | undefined {
+  if (stored.featureId !== "extensions.osc440-audio") return undefined
+  const plays = (step: string) => at(stored.callback, `${step}.anyRunningSomewhere`)
+  if (plays("bellStart") !== true || plays("bellEnd") !== true || plays("unknown7999") !== false) {
+    fail(stored, "app-state", "a sound test without both bells and the silent made-up command")
+  }
+  return {
+    kind: "app-state",
+    read: "mac-sound",
+    played: plays("target440Bell") === true || plays("target440System") === true,
+  }
+}
+
 function notification(stored: StoredEvidence): EvidenceFacts {
-  const listed = cmuxNotification(stored)
+  const listed = cmuxNotification(stored) ?? macSound(stored)
   if (listed) return listed
   const nonce = at(stored.callback, "nonce")
   const deadlineMs = at(stored.callback, "deadlineMs")
@@ -2532,6 +2560,14 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
         facts.followed
           ? "It was the folder we had just sent, both times; a made-up command changed nothing."
           : "It changed for neither, though the same reading showed another change in this run.",
+      ]
+    }
+    if (facts.read === "mac-sound") {
+      return [
+        "Asked macOS whether anything was playing after the app's bell, a made-up command, OSC 440 with two sound files, and the bell again.",
+        facts.played
+          ? "A sound played after OSC 440, as after both bells; the made-up command stayed silent."
+          : "Both bells played, but OSC 440 stayed silent both times.",
       ]
     }
     if (facts.read === "selected-text") {

@@ -1368,6 +1368,30 @@ test("the CSI u card gets the command that brought the answer, and only that rec
   expect(shape("not json")).toBe(false)
 })
 
+// @failure a sound result stops the build or claims a notification; one without its bells passes as measured (#34529).
+describe("what macOS says is playing", () => {
+  const said = (heard: Readonly<Record<string, boolean>>) => {
+    const steps = ["bellStart", "unknown7999", "target440Bell", "target440System", "bellEnd"]
+    const callback = Object.fromEntries(steps.map((step) => [step, { anyRunningSomewhere: heard[step] === true }]))
+    const featureId = "extensions.osc440-audio"
+    const stored = { featureId, assertionType: "notification", callback, assertions: [] } as unknown as StoredEvidence
+    return evidenceSentences(featureId, evidenceFacts(stored)).at(-1)
+  }
+  const bells = { bellStart: true, bellEnd: true }
+
+  test("either sound file counts; silence after both is a No beside two heard bells", () => {
+    expect(said({ ...bells, target440System: true })).toBe(
+      "A sound played after OSC 440, as after both bells; the made-up command stayed silent.",
+    )
+    expect(said(bells)).toBe("Both bells played, but OSC 440 stayed silent both times.")
+  })
+
+  test("refuses a record without both bells or with a sound after the made-up command", () => {
+    expect(() => said({ bellStart: true })).toThrow("without both bells")
+    expect(() => said({ ...bells, unknown7999: true })).toThrow("the silent made-up command")
+  })
+})
+
 // @failure cmux's notification results stop the build, or a card says "the desktop" where the app's own list was read (#34529).
 describe("cmux's own list of notifications", () => {
   const step = (nonce: string, arrived: boolean) => ({
@@ -1398,6 +1422,13 @@ describe("cmux's own list of notifications", () => {
     expect(said("extensions.osc99-kitty-notify", record({ "99-doc-3part": true }))).toBe(
       'Sent a desktop notification with the text "text-99-doc-3part". The app added it to its own list of notifications within 2000 ms.',
     )
+  })
+
+  test("the second try of a form counts like the first", () => {
+    const once = record({})
+    const retry = { sequence: "\x1b]again\x07", nonce: "text-again", matchedEntry: { id: "2" } }
+    const callback = { ...once, steps: { ...once.steps, "99": { ...once.steps["99"], retry } } }
+    expect(said("extensions.osc99-kitty-notify", callback)).toContain('the text "text-again". The app added it')
   })
 
   test("a text that never arrived reads as such, and another command's arrival changes nothing", () => {

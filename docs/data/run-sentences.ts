@@ -634,6 +634,15 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     value: false as const,
   })),
   {
+    test: "extensions.osc440-audio",
+    when: /Asked macOS whether anything was playing/,
+    on: "both",
+    expected: "The app plays the sound",
+    yes: "The app plays the sound",
+    no: "The app stays silent",
+    value: false,
+  },
+  {
     test: "extensions.osc7-cwd",
     when: /Sent two folders, one after the other/,
     on: "both",
@@ -1021,13 +1030,13 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     on: "no",
     step: /^ESC \]133;/,
   },
-  {
+  ...(["lib", "mux"] as const).map((kind) => ({
     test: "modes.alt-scroll-1007",
-    kind: "lib",
+    kind,
     check: /./,
-    on: "no",
+    on: "no" as const,
     step: /^ESC \[ \?1007 h/,
-  },
+  })),
   // Apps read by pictures: the comparison that decides is made after leaving, with the first screen's text back.
   {
     test: "modes.alt-screen.enter",
@@ -1149,6 +1158,31 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     on: "no" as const,
     no,
   })),
+  // Zellij answers for one capability of the three we ask for (#34529).
+  {
+    test: "device.xtgettcap",
+    kind: "mux",
+    check: /status 1 for Ms\b/,
+    expected: "The multiplexer answers with the value for Ms (clipboard)",
+    yes: "The multiplexer answers with the value for Ms (clipboard)",
+    step: /4d73/i,
+  },
+  {
+    test: "editing.sl",
+    kind: "mux",
+    when: /characters were inserted instead/,
+    on: "no",
+    no: "The multiplexer inserts characters instead of moving the text to the left",
+  },
+  {
+    test: "modes.auto-wrap",
+    kind: "mux",
+    check: /wraps only with DECAWM set/,
+    on: "ok",
+    yes: "The extra character starts the next row while auto-wrap is on",
+    step: /^ESC \[ \?7 h/,
+    stepAfter: /^W/,
+  },
   {
     test: "modes.auto-wrap",
     kind: "term",
@@ -1291,6 +1325,9 @@ export const STEP_WORDS: readonly {
   { test: /./, code: /^ESC \[ (?:99|77[:;][\d:;]+) m/, words: "Set a made-up style, to compare" },
   { test: /./, code: /^ESC \[ \?9999 h/, words: "Turn on a made-up mode, to compare" },
   { test: /osc777/, code: /^ESC \]777;preexec/, words: "Send OSC 777 preexec, which must not notify" },
+  { test: /osc440/, code: /^BEL$/, words: "Ring the app’s bell, to compare" },
+  { test: /osc440/, code: /^ESC \]440;bell\.wav ESC \\/, words: "Play the sound file “bell.wav” (OSC 440)" },
+  { test: /osc440/, code: /^ESC \]440;\/System\//, words: "Play a sound file of macOS (OSC 440)" },
   { test: /osc776/, code: /^ESC \]776 (?:BEL|ESC)/, words: "Send OSC 776 without a question" },
   { test: /osc7577/, code: /^ESC \]7577;\?/, words: "Send the reserved “?”, which must stay silent (OSC 7577)" },
   { test: /osc7577/, code: /^ESC \]7577;/, words: "Send program resume report (OSC 7577)" },
