@@ -9777,6 +9777,9 @@ const extensionDefinitions: ProbeDefinition[] = [
       null,
     ),
     termNeedsGeometry: true,
+    // #34529 13 b): hosted macOS OSC 8 runs a cold-start Safari warm-up (up to 60 s), then the 10 s self-test
+    // on running Safari, then 5 Cmd-click steps with re-front proofs and 3x-selfTest waits.
+    wallMs: 180_000,
 
     libAssertionType: "buffer_state",
   },
