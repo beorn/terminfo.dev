@@ -1,0 +1,230 @@
+/**
+ * @failure cursor.reverse-wrap must run both a soft-wrapped line and a hard line break (CR LF) through the real
+ *   app collector (`runProbeBatch`), deciding Yes when either is switched by mode 45 (including an iTerm2-like
+ *   app that goes back in both on the wrapped line and only with mode 45 on over a line break), No only when both
+ *   are unchanged, and leaving wrong-way-round, unexpected positions, and missing answers open (#34529).
+ * @level l1
+ * @consumer The real app batch collector (`runProbeBatch`) for `cursor.reverse-wrap`.
+ * @testonly none
+ */
+import { afterEach, expect, it, vi } from "vitest"
+import * as terminalOwnership from "../owned-terminal.ts"
+import { runProbeBatch } from "./unified.ts"
+
+const COLS = 61
+const originalWrite = process.stdout.write
+
+afterEach(() => {
+  process.stdout.write = originalWrite
+  process.stdin.removeAllListeners("data")
+  vi.restoreAllMocks()
+})
+
+function ownedGeometry(rows = 24, cols = COLS) {
+  const measured = {
+    status: "measured" as const,
+    at: "2026-09-28T00:00:00.000Z",
+    rows,
+    cols,
+    stdout: `${rows} ${cols}\n`,
+    stderr: "",
+    source: "stty size on a /proc/self/fd reopen of the verified output device" as const,
+  }
+  return {
+    geometrySource: measured.source,
+    geometryAtGrant: measured,
+    summary: "{}",
+    readGeometry: async () => measured,
+    dispose: async () => {},
+  }
+}
+
+async function runReverseWrapApp(replies: ReadonlyArray<string | null>) {
+  vi.spyOn(terminalOwnership, "ownedTerminalVerifiedFor").mockReturnValue(true)
+  const queue = [...replies]
+  const writes: string[] = []
+  process.stdout.write = ((chunk: string | Uint8Array) => {
+    const text = Buffer.from(chunk).toString("utf8")
+    writes.push(text)
+    if (text === "\x1b[6n") {
+      const reply = queue.shift()
+      if (reply) process.stdin.emit("data", Buffer.from(reply))
+    } else if (text === "\x1b[5n") {
+      process.stdin.emit("data", Buffer.from("\x1b[0n"))
+    }
+    return true
+  }) as typeof process.stdout.write
+  const batch = await runProbeBatch({
+    ids: ["cursor.reverse-wrap"],
+    ownedTerminal: ownedGeometry(),
+  })
+  return { batch, writes }
+}
+
+it.each([
+  [
+    "iTerm2-like app (back in both on wrapped line, switched to last column over line break)",
+    [
+      "\x1b[1;1R",
+      "\x1b[2;2R",
+      "\x1b[1;61R",
+      "\x1b[2;2R",
+      "\x1b[1;61R",
+      "\x1b[2;1R",
+      "\x1b[1;61R",
+      "\x1b[2;1R",
+      "\x1b[2;1R",
+    ],
+    "line break",
+    "last column",
+  ],
+  [
+    "iTerm2-like app (back in both on wrapped line, switched to column after text over line break)",
+    [
+      "\x1b[1;1R",
+      "\x1b[2;2R",
+      "\x1b[1;61R",
+      "\x1b[2;2R",
+      "\x1b[1;61R",
+      "\x1b[2;1R",
+      "\x1b[1;4R",
+      "\x1b[2;1R",
+      "\x1b[2;1R",
+    ],
+    "line break",
+    "after text",
+  ],
+  [
+    "xterm-like app (switched on wrapped line, stays over line break)",
+    [
+      "\x1b[1;1R",
+      "\x1b[2;2R",
+      "\x1b[1;61R",
+      "\x1b[2;2R",
+      "\x1b[2;1R",
+      "\x1b[2;1R",
+      "\x1b[2;1R",
+      "\x1b[2;1R",
+      "\x1b[2;1R",
+    ],
+    "wrapped line",
+    undefined,
+  ],
+  [
+    "both cases switched",
+    [
+      "\x1b[1;1R",
+      "\x1b[2;2R",
+      "\x1b[1;61R",
+      "\x1b[2;2R",
+      "\x1b[2;1R",
+      "\x1b[2;1R",
+      "\x1b[1;61R",
+      "\x1b[2;1R",
+      "\x1b[2;1R",
+    ],
+    "both",
+    "last column",
+  ],
+] as const)("through runProbeBatch: %s grades Supported", async (_label, replies, decidedBy, hardPlace) => {
+  const { batch, writes } = await runReverseWrapApp(replies)
+  expect(batch.ungradedDiagnostics).toEqual({})
+  expect(batch.observations).toMatchObject([{ featureId: "cursor.reverse-wrap", outcome: "supported" }])
+  expect(batch.results.find((row) => row.featureId === "cursor.reverse-wrap")).toMatchObject({
+    featureId: "cursor.reverse-wrap",
+    status: "supported",
+  })
+  const observed = JSON.parse(batch.assertions[0]!.observed!)
+  expect(observed.decidedBy).toBe(decidedBy)
+  expect(observed.hardPlace).toBe(hardPlace)
+  expect(writes.at(-1)).toBe("\x1b[?45l")
+})
+
+it.each([
+  [
+    "always goes back in both cases",
+    [
+      "\x1b[1;1R",
+      "\x1b[2;2R",
+      "\x1b[1;61R",
+      "\x1b[2;2R",
+      "\x1b[1;61R",
+      "\x1b[2;1R",
+      "\x1b[1;61R",
+      "\x1b[2;1R",
+      "\x1b[1;61R",
+    ],
+  ],
+  [
+    "always stays in both cases",
+    [
+      "\x1b[1;1R",
+      "\x1b[2;2R",
+      "\x1b[2;1R",
+      "\x1b[2;2R",
+      "\x1b[2;1R",
+      "\x1b[2;1R",
+      "\x1b[2;1R",
+      "\x1b[2;1R",
+      "\x1b[2;1R",
+    ],
+  ],
+] as const)("through runProbeBatch: %s grades Unsupported", async (_label, replies) => {
+  const { batch } = await runReverseWrapApp(replies)
+  expect(batch.observations).toMatchObject([{ featureId: "cursor.reverse-wrap", outcome: "unsupported" }])
+  expect(batch.results.find((row) => row.featureId === "cursor.reverse-wrap")).toMatchObject({
+    featureId: "cursor.reverse-wrap",
+    status: "unsupported",
+  })
+})
+
+it.each([
+  [
+    "reset goes back and set stays (wrong way round)",
+    [
+      "\x1b[1;1R",
+      "\x1b[2;2R",
+      "\x1b[2;1R",
+      "\x1b[2;2R",
+      "\x1b[2;1R",
+      "\x1b[2;1R",
+      "\x1b[2;1R",
+      "\x1b[2;1R",
+      "\x1b[1;4R",
+    ],
+    /reset the cursor went back and with it set it stayed/i,
+    true,
+  ],
+  [
+    "cursor lands somewhere else",
+    [
+      "\x1b[1;1R",
+      "\x1b[2;2R",
+      "\x1b[1;61R",
+      "\x1b[2;2R",
+      "\x1b[2;1R",
+      "\x1b[2;1R",
+      "\x1b[3;7R",
+      "\x1b[2;1R",
+      "\x1b[2;1R",
+    ],
+    /unexpected position/i,
+    true,
+  ],
+  [
+    "missing cursor answer",
+    ["\x1b[1;1R", "\x1b[2;2R", "\x1b[1;61R", "\x1b[2;2R", "\x1b[2;1R", "\x1b[2;1R", null],
+    /no parsable cursor position reply/i,
+    false,
+  ],
+] as const)("through runProbeBatch: %s stays open", async (_label, replies, note, hasObservation) => {
+  const { batch } = await runReverseWrapApp(replies)
+  if (hasObservation) {
+    expect(batch.observations).toMatchObject([{ featureId: "cursor.reverse-wrap", outcome: "inconclusive" }])
+  } else {
+    expect(batch.observations).toEqual([])
+  }
+  const row = batch.results.find((entry) => entry.featureId === "cursor.reverse-wrap")
+  expect(row).toMatchObject({ featureId: "cursor.reverse-wrap", status: "probe-invalid", reason: note })
+  expect(batch.assertions).toEqual([])
+})

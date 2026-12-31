@@ -4790,8 +4790,19 @@ it("grades cursor.shape and cursor.reverse-wrap when each declares its measured-
   const originalWrite = process.stdout.write
   // cursor.shape asks for its own cell first (row 2, column 3) and needs no key: a run without the keyboard is
   // exactly the run that used to end before its first picture. Then mode 45 set: home, wrapped, reversed to the
-  // last column. Mode 45 reset: wrapped again, held at column 1.
-  const replies = ["\x1b[2;3R", "\x1b[1;1R", "\x1b[2;2R", "\x1b[1;61R", "\x1b[2;2R", "\x1b[2;1R"]
+  // last column; mode 45 reset: wrapped again, held at column 1; then hard line break with mode 45 set and reset.
+  const replies = [
+    "\x1b[2;3R",
+    "\x1b[1;1R",
+    "\x1b[2;2R",
+    "\x1b[1;61R",
+    "\x1b[2;2R",
+    "\x1b[2;1R",
+    "\x1b[2;1R",
+    "\x1b[2;1R",
+    "\x1b[2;1R",
+    "\x1b[2;1R",
+  ]
   process.stdout.write = ((text: string) => {
     if (text === "\x1b[6n") {
       const reply = replies.shift()
