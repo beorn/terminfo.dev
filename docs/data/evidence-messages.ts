@@ -1872,8 +1872,8 @@ function selectedText(stored: StoredEvidence): EvidenceFacts | undefined {
 }
 
 function appState(stored: StoredEvidence): EvidenceFacts {
-  const mac = macReading(stored) ?? selectedText(stored)
-  if (mac) return mac
+  const selected = selectedText(stored)
+  if (selected) return selected
   const declared = declaredRead(stored)
   if (declared) return declaredFacts(stored, declared)
   const trace = consoleTrace(stored)
@@ -2018,6 +2018,9 @@ export function evidenceFacts(stored: StoredEvidence): EvidenceFacts {
   // Judged by the reports, with pictures (macOS) or without (Linux).
   const themeSwitch = themeSwitchScreen(stored)
   if (themeSwitch) return { kind: "screen", ...themeSwitch }
+  // Pictures taken beside a macOS reading, such as cmux's own page beside a link, don't decide it.
+  const mac = macReading(stored)
+  if (mac) return mac
   // App-state report/state logs (e.g. OSC 555 unhandled-command logs) stay app-state even if capture metadata sits alongside.
   const readerKind = at(stored.callback, "reader")
   if (readerKind === "report" || readerKind === "state") return appState(stored)

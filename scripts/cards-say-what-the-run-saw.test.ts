@@ -627,10 +627,10 @@ describe("a multiplexer's row decided by what happened, not by a reply (#34529)"
 // #34529: the Mac's own readers. Each record has the shape packages/terminfo.dev writes; the controls decide what may be said.
 describe("titles, links and folders read on macOS (#34529)", () => {
   const [ok, no] = ["supported", "unsupported"]
-  const say = (feature: string, status: string, callback: object) => {
+  const say = (feature: string, status: string, callback: object, exchangeExtra: object = {}) => {
     const stored = {
       ...{ runId: "r", featureId: `extensions.${feature}`, subjectKind: "app", os: "macos", status, frameKinds: [] },
-      ...{ writes: [], queries: [], exchangeExtra: {}, assertionType: "buffer_state", callback },
+      ...{ writes: [], queries: [], exchangeExtra, assertionType: "buffer_state", callback },
       assertions: [{ kind: "positive", expected: "", observed: "{}" }],
     } as unknown as StoredEvidence
     return evidenceSentences(stored.featureId, evidenceFacts(stored))
@@ -705,6 +705,9 @@ describe("titles, links and folders read on macOS (#34529)", () => {
       "The link opened when it was double-clicked with Cmd held",
     )
     expect(card("osc8", no, clicks("Cmd+click", ""))).toBe("The link doesn’t open when it’s clicked with Cmd held")
+    // cmux shows the address beside the text, and its run stores pictures too.
+    const opens = clicks("Cmd+click", "u/target")
+    expect(say("osc8", ok, opens, { captures: [] })).toEqual(say("osc8", ok, opens))
     const deaf = clicks("Cmd+click", "", { visible: { opened: "", expected: "u/visible" } })
     expect(() => say("osc8", no, deaf)).toThrow(/controls/)
     expect(() => say("osc8", ok, clicks("Cmd+click", "u/target", { beside: "u/beside" }))).toThrow(/controls/)
