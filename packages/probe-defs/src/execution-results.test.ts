@@ -881,6 +881,10 @@ it.each([
   ["jump at limit", 0, "unsupported"],
   // An app that claims mode 4 needs a key that arrives after the pictures (@failure it stayed open forever, #34529).
   ["jump, key arrives", 2, "unsupported"],
+  // xterm draws each line by itself with the mode on, without a pause a picture could catch (@failure it read No).
+  ["jump, each line drawn", 2, "supported"],
+  ["jump, times unclear", 2, "probe-todo"],
+  ["jump, no answer after the lines", 2, "probe-todo"],
   ["jump, key is lost", 2, "probe-todo"],
   ["jump", 2, "probe-todo"],
   ["mixed", 0, "probe-todo"],
@@ -898,6 +902,7 @@ it.each([
   let remaining = 0
   let row = -1
   let trials = 0
+  let longScrolls = 0
   const source: Partial<TermProbeSource> = {
     now: () => clock,
     captureKind: "pixels",
@@ -917,8 +922,14 @@ it.each([
       if (text.includes("\x1b[45m ") && behavior !== "missing marker") row = 23
       const lines = text.split("\n").length - 1
       if (lines === 9 && smooth) trials++
-      if (behavior !== "no movement") remaining += lines
+      if (lines > 100) {
+        longScrolls++
+        const drawn = behavior === "jump, each line drawn" || (behavior === "jump, times unclear" && longScrolls === 2)
+        clock += smooth && drawn ? 120 : 15
+      } else if (behavior !== "no movement") remaining += lines
     },
+    queryCursorPosition: async () =>
+      behavior === "jump, no answer after the lines" && longScrolls > 0 ? null : { row: 24, col: 1 },
     capture: async ({ role, label }) => {
       clock += behavior === "late third" && trials === 3 ? 251 : behavior === "jump at limit" ? 250 : 100
       const step =
@@ -951,6 +962,8 @@ it.each([
   const callback = await modesProbes.find((item) => item.id === "modes.decsclm")!.term!(source as TermProbeSource)
   expect(callback.observation?.outcome ?? callback.tests?.[0]?.status).toBe(expected)
   if (behavior === "jump, key arrives") expect(callback.note).toContain("the status answer names this command")
+  if (behavior === "jump, each line drawn")
+    expect(callback.observation?.note).toBe("With the mode on, the text moves one line at a time.")
   // The record names the focus whether or not the app claims the mode.
   if (behavior === "jump at limit") expect(callback.response).toContain(`"focus":"a key reached the window"`)
   if (behavior === "jump" && ps === 0) expect(callback.response).toContain(`"focus":"this run cannot press a key`)

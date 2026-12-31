@@ -3419,6 +3419,35 @@ async function syncOutputHeldWindow(ctx: TermProbeSource, flushMs: number): Prom
   }
 }
 
+/** Lines in one write for the time measurement, and how much longer they must take with the mode on. */
+const PACE_LINES = 400
+const PACE = { slower: 2, same: 1.5, leastMs: 20 }
+
+/**
+ * Smooth scrolling without a pause between the lines (#34529, xterm 414): with mode 4 on it draws every line of a scroll
+ * by itself, too fast for a picture in between, and without it many lines in one jump. So the same long scroll takes
+ * longer with the mode on. Three pairs, each timed until the cursor question written after the lines is answered.
+ */
+async function scrollPace(ctx: TermProbeSource, off: string, on: string) {
+  const pairs: { off: number; on: number }[] = []
+  const time = async (mode: string) => {
+    ctx.write(mode)
+    if (!(await ctx.queryCursorPosition())) return undefined
+    const sent = sourceNow(ctx)
+    ctx.write("line\r\n".repeat(PACE_LINES))
+    return (await ctx.queryCursorPosition()) ? sourceNow(ctx) - sent : undefined
+  }
+  for (let pair = 0; pair < 3; pair++) {
+    const jump = await time(off)
+    const paced = await time(on)
+    if (jump === undefined || paced === undefined) return { pairs, verdict: "unclear" as const }
+    pairs.push({ off: jump, on: paced })
+  }
+  const slower = pairs.every((pair) => pair.on >= PACE.slower * pair.off && pair.on - pair.off >= PACE.leastMs)
+  const same = pairs.every((pair) => pair.on < PACE.same * pair.off || pair.on - pair.off < PACE.leastMs)
+  return { pairs, verdict: slower ? ("slower" as const) : same ? ("same" as const) : ("unclear" as const) }
+}
+
 /** Follow the same painted cell through a paced control and three pairs of nine-line scrolls. */
 async function scrollCadence(ctx: TermProbeSource, snapshot: DecrpmPs | null): Promise<ProbeCallbackResult> {
   const capture = ctx.capture
@@ -3429,7 +3458,8 @@ async function scrollCadence(ctx: TermProbeSource, snapshot: DecrpmPs | null): P
   let afterSet: DecrpmPs | null | undefined
   let sawMotion = false
   let focus: string | undefined
-  const evidence = () => JSON.stringify({ snapshot, afterSet, focus, samples })
+  let pace: Awaited<ReturnType<typeof scrollPace>> | undefined
+  const evidence = () => JSON.stringify({ snapshot, afterSet, focus, ...(pace && { pace }), samples })
   // Late or missing pictures cannot invalidate a permanent refusal. Even a single
   // intermediate position during a nine-line scroll, or a changed reply, contradicts it.
   const unresolved = (reason: string): ProbeCallbackResult => {
@@ -3542,6 +3572,33 @@ async function scrollCadence(ctx: TermProbeSource, snapshot: DecrpmPs | null): P
     const unreached = smooth ? undefined : await keyMissesWindow(ctx)
     if (!smooth) focus = unreached ?? "a key reached the window"
     if (claimed && unreached) return unresolved(`The text jumped, but the status answer names mode 4; ${unreached}`)
+    if (claimed) {
+      pace = await scrollPace(ctx, off, on)
+      const { pairs, verdict } = pace
+      const times = pairs.map((pair) => `${pair.on} ms on, ${pair.off} ms off`).join("; ")
+      if (verdict === "unclear")
+        return unresolved(
+          `The text jumped, but the time for ${PACE_LINES} lines didn't settle whether the mode works (${times})`,
+        )
+      if (verdict === "slower") {
+        const note = "With the mode on, the text moves one line at a time."
+        const observed = evidence()
+        return {
+          pass: true,
+          note: `${note} ${PACE_LINES} lines took ${times}`,
+          response: observed,
+          observation: { outcome: "supported", assertionType: "query_reply", note },
+          assertions: [
+            {
+              assertionType: "query_reply",
+              kind: "positive",
+              expected: `${PACE_LINES} lines take at least twice as long with mode 4 on, in all three pairs`,
+              observed,
+            },
+          ],
+        }
+      }
+    }
     const note = smooth
       ? "Only with mode 4 on did all three scrolls show intermediate positions."
       : "The text jumped, with the mode on just as without it. All nine lines moved within 250 ms in all three pairs." +
