@@ -108,6 +108,7 @@ import { createLinuxCapture, type LiveExecutable } from "./linux-capture.ts"
 import {
   createDarwinCapture,
   DarwinCaptureProbeRefusalError,
+  createDarwinOsc555StreamDriver,
   runDarwinCaptureProbe,
   type DarwinInstallCensus,
 } from "./darwin-capture.ts"
@@ -3176,6 +3177,24 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                     })
                   : undefined
               const macOsc22Pointer = macOsc22PointerSetup?.status === "ready" ? macOsc22PointerSetup.driver : undefined
+              const macOsc555Stream =
+                kind === "darwinHosted" &&
+                !muxSubject &&
+                process.env.GITHUB_ACTIONS === "true" &&
+                process.env.RUNNER_ENVIRONMENT === "github-hosted" &&
+                captureDirectory !== undefined &&
+                darwinCaptureWindowId !== undefined &&
+                darwinInputHelperPath !== undefined &&
+                ownedTerminal?.appPid !== undefined &&
+                selectedIds.includes("extensions.osc555-flash")
+                  ? createDarwinOsc555StreamDriver({
+                      helperPath: darwinInputHelperPath,
+                      appPid: ownedTerminal.appPid,
+                      windowId: darwinCaptureWindowId,
+                      captureDirectory,
+                      onRetained,
+                    })
+                  : undefined
               const macOsc0 =
                 kind === "darwinHosted" &&
                 isMacTitleAppId(measuredTerminal.name) &&
@@ -3300,6 +3319,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                 ...(macOsc440Audio && { macOsc440Audio }),
                 ...(macOsc5522Write && { macOsc5522Write }),
                 ...(macOsc22Pointer && { macOsc22Pointer }),
+                ...(macOsc555Stream && { macOsc555Stream }),
                 ...(macOsc0 && { macOsc0 }),
                 ...(macOsc1 && { macOsc1 }),
                 ...(viewportScroll && { viewportScroll }),

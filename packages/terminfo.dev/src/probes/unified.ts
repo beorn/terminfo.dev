@@ -1177,6 +1177,8 @@ async function runProbeBatchInRun(
     macOsc5522Write?: TermProbeSource["macOsc5522Write"]
     /** Hosted macOS `NSCursor.currentSystem` pointer-shape driver for `extensions.osc22-pointer` (#34529 Piece 46 Step 4). */
     macOsc22Pointer?: TermProbeSource["macOsc22Pointer"]
+    /** Hosted macOS fast `SCStream` driver for `extensions.osc555-flash` (#34529 Piece 64 Commit 1). */
+    macOsc555Stream?: TermProbeSource["macOsc555Stream"]
     /**
      * 34753: the response that asked for this run is gone. Checked between rows and never allowed to
      * become a row's own collector-error, so a cancelled collection stops instead of finishing a batch
@@ -1647,7 +1649,8 @@ async function runProbeBatchInRun(
     options.subject.id === "xterm" &&
     (options.xtermTraceControl !== undefined || Boolean(xtermTraceRecordPath))
   const xtermTraceControlRecord = xtermTraceDeliveredActive
-    ? (options.xtermTraceControl ?? (xtermTraceRecordPath ? readXtermTraceControlRecord(xtermTraceRecordPath) : undefined))
+    ? (options.xtermTraceControl ??
+      (xtermTraceRecordPath ? readXtermTraceControlRecord(xtermTraceRecordPath) : undefined))
     : undefined
   const xtermDeliveredBuild = xtermTraceDeliveredActive
     ? (options.xtermDeliveredBuild ?? resolveEnvXtermDeliveredBuild(options.subject?.version))
@@ -2005,6 +2008,31 @@ async function runProbeBatchInRun(
         probe.id === "extensions.osc22-pointer"
       ) {
         probeSource.macOsc22Pointer = options.macOsc22Pointer
+      }
+      if (
+        options.macOsc555Stream &&
+        options.subject?.kind === "term" &&
+        options.subject.os === "macos" &&
+        probe.id === "extensions.osc555-flash"
+      ) {
+        const rawDriver = options.macOsc555Stream
+        probeSource.macOsc555Stream = {
+          ...rawDriver,
+          commitFrames: async (committedFrames) => {
+            await rawDriver.commitFrames?.(committedFrames)
+            captureAttempted = true
+            for (const frame of committedFrames) {
+              recordCapture(probe.id, captures, {
+                frame,
+                trace: {
+                  adapter: "darwin-scstream",
+                  label: frame.label,
+                  role: frame.role,
+                },
+              })
+            }
+          },
+        }
       }
       const read = options.ownedTerminal?.getScrollback
       if (read) probeSource.getScrollback = () => withTTYOperation(read, out, verify)
@@ -2581,9 +2609,7 @@ async function runProbeBatchInRun(
     let onCaptureAttempted: ((captureKind: "pixels" | "text-cells") => void) | undefined
     const xtermTraceRowCommands =
       xtermTraceCapture || xtermTraceDeliveredActive ? XTERM_TRACE_ROW_COMMANDS[probe.id] : undefined
-    const ghosttyParserRowCommands = ghosttyParserDeliveredActive
-      ? GHOSTTY_PARSER_ROW_COMMANDS[probe.id]
-      : undefined
+    const ghosttyParserRowCommands = ghosttyParserDeliveredActive ? GHOSTTY_PARSER_ROW_COMMANDS[probe.id] : undefined
     const parserControlNoCaptureRow = xtermTraceRowCommands !== undefined || ghosttyParserRowCommands !== undefined
     const captureWouldBeEligible =
       !parserControlNoCaptureRow &&
@@ -2686,7 +2712,7 @@ async function runProbeBatchInRun(
         }
       }
     }
-    if (options.prepareCapture && !capturePrepared && !answerOnlyWidthDriftDiagnostic) {
+    if (options.prepareCapture && !capturePrepared && !answerOnlyWidthDriftDiagnostic && !probeSource.macOsc555Stream) {
       const calibrationId =
         capturePreparations === 0
           ? "collector.captureCalibration"
