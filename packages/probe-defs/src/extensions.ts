@@ -38,6 +38,7 @@ import {
   muxCursorColorGrade,
   muxOsc633eGrade,
   muxOsc720Grade,
+  muxOsc9ProgressGrade,
   muxOuterProof,
   waitingForOuterLog,
   withMuxOuterRows,
@@ -3517,6 +3518,32 @@ async function wholeWindowOscAppCapture(
         `${id}: the whole-window effect changed or did not restore its baseline; this no-change branch does not decide that effect`,
         state(),
       )
+    }
+    if (kind === "progress" && ctx.herdrProgressOuterCheck === true) {
+      if (ctx.outerCommandLog !== true) {
+        return notTestedResult(OSC9_PROGRESS_APP_NO_OBSERVER, state())
+      }
+      if (!ctx.withClipboardFixture) {
+        return notTestedResult(
+          `${id}: Herdr outer progress check requires an owned clipboard fixture for the OSC 52 control`,
+          state(),
+        )
+      }
+      const clipRun = await ctx.withClipboardFixture(async () => {
+        const nonce = `tdv-prog-${sourceRandomUUID(ctx).replaceAll("-", "").slice(0, 24)}`
+        const clipboardBase64 = btoa(nonce)
+        ctx.write(`\x1b]52;c;${clipboardBase64}\x07`)
+        ctx.write(`\r\n${nonce}\r\n`)
+        const fence = await ctx.queryCursorPosition()
+        return { pass: fence !== null, response: nonce }
+      })
+      return waitingForOuterLog(MUX_OUTER_LOG_ROWS["extensions.osc9-progress"]!, {
+        ...state(),
+        herdrProgressCheck: true,
+        wholeWindowUnchanged: true,
+        fenceAnswered: clipRun.pass,
+        clipboardNonce: clipRun.response ?? "",
+      })
     }
     if (ctx.mux === undefined) return notTestedResult(OSC9_PROGRESS_APP_NO_OBSERVER, state())
     return declaredUntestableResult(
@@ -11992,14 +12019,24 @@ const extensionDefinitions: ProbeDefinition[] = [
           controlsPassed,
         )
       },
-      // #44175 B6: a tmux pane reads its own stored 9;4 state instead of the outer window's picture; other
-      // terminal apps keep the pixel capture.
-      (ctx) =>
-        ctx.readMuxProgress
-          ? measureMuxOsc94Progress(ctx, ctx.readMuxProgress)
-          : wholeWindowOscAppCapture(ctx, "progress"),
+      // #44175 B6: a tmux pane reads its own stored 9;4 state instead of the outer window's picture;
+      // Screen/Zellij read Kitty's outer log directly; Herdr runs whole-window capture + OSC 52 outer log
+      // (#34529 Piece 43 Step 6); other terminal apps keep the pixel capture.
+      (ctx) => {
+        if (ctx.readMuxProgress) return measureMuxOsc94Progress(ctx, ctx.readMuxProgress)
+        if (ctx.outerCommandLog === true && ctx.herdrProgressOuterCheck !== true) {
+          const row = MUX_OUTER_LOG_ROWS["extensions.osc9-progress"]!
+          writeMuxOuterRow(ctx, row.write)
+          return Promise.resolve(waitingForOuterLog(row, {}))
+        }
+        return wholeWindowOscAppCapture(ctx, "progress")
+      },
       null,
     ),
+    outerCommands: {
+      branch: MUX_OUTER_LOG_ROWS["extensions.osc9-progress"]!.branch,
+      grade: muxOsc9ProgressGrade,
+    },
     termNeedsGeometry: true,
     libAssertionType: "buffer_state",
   },
@@ -12757,11 +12794,15 @@ const extensionDefinitions: ProbeDefinition[] = [
   ...programStatusProbes,
 ]
 
+const MUX_OUTER_LOG_ROWS_WITHOUT_PROGRESS = Object.fromEntries(
+  Object.entries(MUX_OUTER_LOG_ROWS).filter(([id]) => id !== "extensions.osc9-progress"),
+)
+
 export const extensionsProbes: ProbeDefinition[] = extensionDefinitions
   .map(withAppSemanticObservation)
   .map(withConsoleFacts)
   .map(withMuxOuterRows(MUX_OUTER_ROWS, (ctx) => ctx.mux === "tmux" || ctx.mux === "screen"))
-  .map(withMuxOuterRows(MUX_OUTER_LOG_ROWS, (ctx) => ctx.outerCommandLog === true))
+  .map(withMuxOuterRows(MUX_OUTER_LOG_ROWS_WITHOUT_PROGRESS, (ctx) => ctx.outerCommandLog === true))
   .map(withMuxTitleRows)
 
 // Operator D2 / CTO Nov 5 11:16: these exact feeds and normalized codes were

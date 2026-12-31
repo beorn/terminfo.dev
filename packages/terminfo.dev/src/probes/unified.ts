@@ -750,8 +750,11 @@ function titleAbsenceDecides(subject: { kind: "term" | "lib" | "mux"; id: string
 const SYNC_OUTPUT_RENDERED_WEZTERM_LINUX = WEZTERM_LINUX_SYNC_OUTPUT_VERSIONS
 const SYNC_OUTPUT_RENDERED_WEZTERM_MACOS: ReadonlySet<string> = new Set(["20240203-110809-5046fc22"])
 const SYNC_OUTPUT_RENDERED_SCREEN_LINUX: ReadonlySet<string> = new Set(["5.0.2", "5.0.3"])
+const SYNC_OUTPUT_RENDERED_TMUX_LINUX: ReadonlySet<string> = new Set(["3.8a"])
+const SYNC_OUTPUT_RENDERED_ZELLIJ_LINUX: ReadonlySet<string> = new Set(["0.46.1"])
+const SYNC_OUTPUT_RENDERED_HERDR_LINUX: ReadonlySet<string> = new Set(["0.9.5"])
 
-/** 33628 (@cto 1957), 34961, 34568: subjects whose synchronized-output App/mux row is graded by its rendered hold. */
+/** 33628 (@cto 1957), 34961, 34568, #34529 Piece 43 Step 2: subjects whose synchronized-output App/mux row is graded by its rendered hold. */
 export function syncOutputRenderedSubject(
   subject: { kind: "term" | "lib" | "mux"; id: string; os: string; version?: string } | undefined,
 ): boolean {
@@ -760,8 +763,11 @@ export function syncOutputRenderedSubject(
     if (subject.os === "linux") return SYNC_OUTPUT_RENDERED_WEZTERM_LINUX.has(subject.version)
     if (subject.os === "macos") return SYNC_OUTPUT_RENDERED_WEZTERM_MACOS.has(subject.version)
   }
-  if (subject.kind === "mux" && subject.id === "screen" && subject.os === "linux") {
-    return SYNC_OUTPUT_RENDERED_SCREEN_LINUX.has(subject.version)
+  if (subject.kind === "mux" && subject.os === "linux") {
+    if (subject.id === "screen") return SYNC_OUTPUT_RENDERED_SCREEN_LINUX.has(subject.version)
+    if (subject.id === "tmux") return SYNC_OUTPUT_RENDERED_TMUX_LINUX.has(subject.version)
+    if (subject.id === "zellij") return SYNC_OUTPUT_RENDERED_ZELLIJ_LINUX.has(subject.version)
+    if (subject.id === "herdr") return SYNC_OUTPUT_RENDERED_HERDR_LINUX.has(subject.version)
   }
   return false
 }
@@ -1628,6 +1634,13 @@ async function runProbeBatchInRun(
           probeSource.outerKittyAnimationControl = candidate
         }
       }
+      if (
+        options.subject?.kind === "mux" &&
+        options.subject.id === "herdr" &&
+        probe.id === "extensions.osc9-progress"
+      ) {
+        probeSource.herdrProgressOuterCheck = true
+      }
       const readMuxViewportHold = options.ownedTerminal?.readMuxViewportHold
       if (readMuxViewportHold && probe.id === "scrollback.viewport-hold-output") {
         // Capture un-proxied write/queryCursorPosition before withDecidingCalls wraps probeSource so the single
@@ -1900,7 +1913,8 @@ async function runProbeBatchInRun(
             probe.id === "modes.bracketed-paste" ||
             probe.id === "extensions.osc52-write" ||
             probe.id === "extensions.osc52-read" ||
-            probe.id === "extensions.osc52-clipboard")))
+            probe.id === "extensions.osc52-clipboard" ||
+            (options.subject?.id === "herdr" && probe.id === "extensions.osc9-progress"))))
     ) {
       // #33058: Screen answers no 2004 mode report, so bracketed paste is decided by the same disposable
       // paste read as clipboard-paste (@cto d0e1a960).
@@ -2325,7 +2339,10 @@ async function runProbeBatchInRun(
         probeSource.cells = servedCapture
       } else {
         probeSource.capture = servedCapture
-        if (options.captureSeries && (probe.id === "sgr.blink" || probe.id === "modes.synchronized-output")) {
+        if (
+          options.captureSeries &&
+          (probe.id === "modes.synchronized-output" || (probe.id === "sgr.blink" && options.subject?.os !== "linux"))
+        ) {
           const series = options.captureSeries
           probeSource.captureSeries = async (requests) => {
             captureAttempted = true
