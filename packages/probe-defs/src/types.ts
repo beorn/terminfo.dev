@@ -2605,6 +2605,26 @@ export interface TermProbeSource {
     readonly waitMs?: (ms: number) => Promise<void>
   }
   /**
+   * #34529 Piece 59: cmux 0.65.2 whole-window sidebar + `cmuxOnly` control-socket OSC 9;4 progress driver.
+   */
+  cmuxOsc9Progress?: {
+    readonly checkOwnershipAndFocus: () => Promise<{
+      readonly configOk: boolean
+      readonly configReason?: string
+      readonly focused: boolean
+      readonly promptOwner: string | null
+    }>
+    readonly readSidebarProgress: () => Promise<{
+      readonly readable: boolean
+      readonly present: boolean
+      readonly value: number | null
+      readonly error?: string
+    }>
+    readonly setProgressControl: (fraction: number) => Promise<{ readonly ok: boolean; readonly error?: string }>
+    readonly clearProgressControl: () => Promise<{ readonly ok: boolean; readonly error?: string }>
+    readonly waitMs?: (ms: number) => Promise<void>
+  }
+  /**
    * #34529 Piece 45 point 5: read-only macOS CoreAudio output-running probe for OSC 440
    * (`kAudioDevicePropertyDeviceIsRunningSomewhere` + `kAudioHardwarePropertyProcessObjectList`, zero TCC).
    */

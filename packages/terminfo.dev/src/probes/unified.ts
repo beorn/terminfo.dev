@@ -1169,6 +1169,8 @@ async function runProbeBatchInRun(
     macTerminalAppMark?: TermProbeSource["terminalAppPromptMark"]
     /** Four-surface OSC 9;4 progress reader (window, tab bar, title bar, Dock icon) for Terminal.app & Warp (#34529 Piece 45 point 6). */
     macOsc9Progress?: TermProbeSource["macOsc9Progress"]
+    /** cmux whole-window sidebar + `cmuxOnly` control-socket OSC 9;4 progress driver (#34529 Piece 59). */
+    cmuxOsc9Progress?: TermProbeSource["cmuxOsc9Progress"]
     /** Read-only CoreAudio output-running reader for OSC 440 (#34529 Piece 45 point 5). */
     macOsc440Audio?: TermProbeSource["macOsc440Audio"]
     /** Hosted macOS OSC 5522 write probe driver for Terminal.app & iTerm2 (#34529 Piece 45 point 7). */
@@ -1968,6 +1970,15 @@ async function runProbeBatchInRun(
         probe.id === "extensions.osc9-progress"
       ) {
         probeSource.macOsc9Progress = options.macOsc9Progress
+      }
+      if (
+        options.cmuxOsc9Progress &&
+        options.subject?.kind === "term" &&
+        options.subject.id === "cmux" &&
+        options.subject.os === "macos" &&
+        probe.id === "extensions.osc9-progress"
+      ) {
+        probeSource.cmuxOsc9Progress = options.cmuxOsc9Progress
       }
       if (
         options.macOsc440Audio &&

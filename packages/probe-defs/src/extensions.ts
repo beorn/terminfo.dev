@@ -14,6 +14,7 @@ import { OSC720_SCROLL_UP, heldOsc720, heldViewportReader } from "./held-viewpor
 import { warpPromptMarkAppResult, type WarpMarkKind } from "./warp-prompt-marks.ts"
 import { TERMINAL_APP_PROMPT_MARK_FEATURES, terminalAppPromptMarkResult } from "./terminal-app-prompt-marks.ts"
 import { macOsc9ProgressResult } from "./mac-osc9-progress.ts"
+import { cmuxOsc9ProgressResult } from "./cmux-osc9-progress.ts"
 import { macOsc440AudioResult } from "./mac-osc440-audio.ts"
 import { macOsc5522WriteResult } from "./mac-osc5522-write.ts"
 import { macOsc22PointerResult } from "./mac-osc22-pointer.ts"
@@ -3222,6 +3223,11 @@ async function wholeWindowOscAppCapture(
   const id = kind === "progress" ? "extensions.osc9-progress" : "extensions.osc555-flash"
   if (kind === "progress" && ctx.macOsc9Progress) {
     return macOsc9ProgressResult(ctx, () => wholeWindowOscAppCapture({ ...ctx, macOsc9Progress: undefined }, "progress"))
+  }
+  if (kind === "progress" && ctx.cmuxOsc9Progress) {
+    return cmuxOsc9ProgressResult(ctx, () =>
+      wholeWindowOscAppCapture({ ...ctx, cmuxOsc9Progress: undefined }, "progress"),
+    )
   }
   const fallback: ProbeCallbackResult = {
     pass: false,
