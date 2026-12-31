@@ -21,6 +21,7 @@ import { homedir } from "node:os"
 import type { InputFixture, ViewportScroll, ViewportStep } from "@terminfo/probe-defs"
 import { POINTER_NOT_QUALIFIED } from "@terminfo/probe-defs"
 import { command } from "./capture-core.ts"
+import type { MacLinkAppId, MacLinkClickDriver, MacLinkDialogCheck } from "./mac-links.ts"
 import {
   createInjectedInput,
   DEFAULT_AIM,
@@ -1080,5 +1081,42 @@ export function viewportScrollRoute(
         return run
       },
     }),
+  }
+}
+
+/**
+ * Hosted macOS Cmd-click / Cmd-double-click driver backed by the run's compiled `darwin-input-helper`
+ * and `/usr/bin/open` against a collector-owned loopback HTTP server (#34529 Piece 13).
+ */
+export function createDarwinLinkClickDriver(options: {
+  readonly appId: MacLinkAppId
+  readonly helperPath: string
+  readonly appPid: number
+  readonly windowId: number
+  readonly captureDialog?: (label: string) => Promise<string | undefined>
+  readonly log?: (line: string) => void
+}): MacLinkClickDriver {
+  const { appId, helperPath, appPid, windowId, captureDialog, log } = options
+  const run = async (...args: string[]): Promise<string> => {
+    const output = (await command(helperPath, args)).toString("utf8").trim()
+    if (output) log?.(output)
+    return output
+  }
+  return {
+    appId,
+    async refront() {
+      await run("front", String(appPid), String(windowId))
+    },
+    async cmdClick(clickCount) {
+      await run("mouse", "cmd-click", String(appPid), String(windowId), clickCount === 2 ? "double" : "single")
+    },
+    async inspectDialogs() {
+      const raw = await run("dialogs", String(appPid), String(windowId))
+      return JSON.parse(raw) as MacLinkDialogCheck
+    },
+    async openUrl(url) {
+      await command("/usr/bin/open", [url])
+    },
+    ...(captureDialog && { captureDialog }),
   }
 }

@@ -402,6 +402,111 @@ func postMouse(_ type: CGEventType, at point: CGPoint) {
     mouseEvent(type, at: point).post(tap: .cghidEventTap)
 }
 
+/// Device-independent Command mask plus the left-Command side bit (NX_DEVICELCMDKEYMASK = 0x0008).
+let cmdClickFlags: CGEventFlags = [.maskCommand, CGEventFlags(rawValue: 0x0008)]
+
+/// Post a Cmd+click (clickCount=1) or Cmd+double-click (clickCount=2, Apple Terminal User Guide) at `point`,
+/// holding Left Command across hover movement and clicks and always releasing Command in `defer` (#34529).
+func postCmdClick(at point: CGPoint, clickCount: Int) {
+    guard let source = CGEventSource(stateID: .hidSystemState) else {
+        fail("the WindowServer returned no HID event source")
+    }
+    let leftCommandKeyCode: CGKeyCode = 55
+    let postFlags = { (flags: CGEventFlags) in
+        guard let ev = CGEvent(keyboardEventSource: source, virtualKey: leftCommandKeyCode, keyDown: !flags.isEmpty) else {
+            fail("CGEventCreateKeyboardEvent returned nil for Command modifier")
+        }
+        ev.type = .flagsChanged
+        ev.flags = flags
+        ev.post(tap: .cghidEventTap)
+    }
+    postFlags(cmdClickFlags)
+    defer { postFlags([]) }
+    // Brief hover motion with Cmd held so apps that arm link-click on Cmd-hover (VS Code, Cursor, cmux) highlight it.
+    let nudge = mouseEvent(.mouseMoved, at: CGPoint(x: point.x + 1, y: point.y))
+    nudge.flags = cmdClickFlags
+    nudge.post(tap: .cghidEventTap)
+    Thread.sleep(forTimeInterval: 0.04)
+    let settle = mouseEvent(.mouseMoved, at: point)
+    settle.flags = cmdClickFlags
+    settle.post(tap: .cghidEventTap)
+    Thread.sleep(forTimeInterval: 0.08)
+    for clickState in 1...clickCount {
+        let down = mouseEvent(.leftMouseDown, at: point)
+        down.flags = cmdClickFlags
+        down.setIntegerValueField(.mouseEventClickState, value: Int64(clickState))
+        let up = mouseEvent(.leftMouseUp, at: point)
+        up.flags = cmdClickFlags
+        up.setIntegerValueField(.mouseEventClickState, value: Int64(clickState))
+        down.post(tap: .cghidEventTap)
+        Thread.sleep(forTimeInterval: 0.02)
+        up.post(tap: .cghidEventTap)
+        if clickState < clickCount { Thread.sleep(forTimeInterval: 0.05) }
+    }
+}
+
+/// Read-only Accessibility + WindowServer inspection for sheets or confirmation dialogs belonging to `pid`
+/// without pressing anything (#34529).
+func inspectAppDialogs(_ pid: pid_t, _ target: Int) -> [String: Any] {
+    let otherWindows = windowRows(pid).filter { $0["id"] != target }
+    var sheetCount = 0
+    var texts: [String] = []
+    var seen = Set<String>()
+    func collectText(from root: AXUIElement, budget: inout Int) {
+        if budget <= 0 { return }
+        budget -= 1
+        var roleRaw: CFTypeRef?
+        let role = AXUIElementCopyAttributeValue(root, kAXRoleAttribute as CFString, &roleRaw) == .success
+            ? (roleRaw as? String ?? "") : ""
+        if ["AXStaticText", "AXHeading", "AXWindow", "AXSheet"].contains(role) {
+            for attr in [kAXTitleAttribute, kAXValueAttribute, kAXDescriptionAttribute] {
+                var raw: CFTypeRef?
+                if AXUIElementCopyAttributeValue(root, attr as CFString, &raw) == .success,
+                   let str = raw as? String {
+                    let trimmed = str.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !trimmed.isEmpty && seen.insert(trimmed).inserted {
+                        texts.append(trimmed)
+                    }
+                }
+            }
+        }
+        var childrenRaw: CFTypeRef?
+        if AXUIElementCopyAttributeValue(root, kAXChildrenAttribute as CFString, &childrenRaw) == .success,
+           let children = childrenRaw as? [AXUIElement] {
+            for child in children {
+                if budget <= 0 { break }
+                collectText(from: child, budget: &budget)
+            }
+        }
+    }
+    let app = AXUIElementCreateApplication(pid)
+    var budget = 64
+    var windowsRaw: CFTypeRef?
+    if AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &windowsRaw) == .success,
+       let axWindows = windowsRaw as? [AXUIElement] {
+        let ownedFrame = ownedWindowFrame(pid, target)
+        for win in axWindows {
+            var sheetsRaw: CFTypeRef?
+            if AXUIElementCopyAttributeValue(win, kAXSheetsAttribute as CFString, &sheetsRaw) == .success,
+               let sheets = sheetsRaw as? [AXUIElement], !sheets.isEmpty {
+                sheetCount += sheets.count
+                for sheet in sheets { collectText(from: sheet, budget: &budget) }
+            }
+            if let ownedFrame, let frame = elementFrame(win), !sameWindow(frame, ownedFrame) {
+                collectText(from: win, budget: &budget)
+            }
+        }
+    }
+    let joined = texts.joined(separator: " | ")
+    let question: Any = joined.isEmpty ? NSNull() : String(joined.prefix(400))
+    return [
+        "frontmostPid": Int(frontmostPid()),
+        "otherWindows": otherWindows,
+        "sheets": sheetCount,
+        "question": question,
+    ]
+}
+
 /// A whole drag in one call: press, five steps, release. Every event exists before the press, and nothing between the
 /// press and the release can refuse, so no press is left without its release (@cto 1fefd874).
 func postDrag(along path: [CGPoint]) {
@@ -846,6 +951,7 @@ func selftest() {
         ("shift-side-bit", hex(keysym("shift+Tab").flags), "0x20002"),
         ("alt-side-bit", hex(keysym("alt+x").flags), "0x80020"),
         ("cmd-side-bit", hex(keysym("super+x").flags), "0x100008"),
+        ("cmd-click-flags", hex(cmdClickFlags), "0x100008"),
         ("ctrl-shift-side-bits", hex(keysym("ctrl+shift+Tab").flags), "0x60003"),
     ]
     for (name, got, want) in modifiers {
@@ -968,6 +1074,12 @@ case "windows":
     guard arguments.count == 3 else { fail("usage: darwin-input-helper windows <pid>") }
     let pid = processId(arguments[2])
     out(serialize(windowRows(pid)))
+case "dialogs":
+    guard arguments.count == 4 else { fail("usage: darwin-input-helper dialogs <pid> <window-id>") }
+    requireTrust()
+    let pid = processId(arguments[2])
+    let target = windowId(arguments[3], "dialogs")
+    out(serialize(inspectAppDialogs(pid, target)))
 case "key":
     let observe = arguments.last == "--observe"
     let keyArguments = observe ? Array(arguments.dropLast()) : arguments
@@ -1117,6 +1229,31 @@ case "mouse":
         Thread.sleep(forTimeInterval: postSettleSeconds)
         // Read after the release: a window that lost the front on the way makes this drag no evidence.
         out("posted=drag \(owned.proof) \(requireKeyWindow(pid, target))")
+    case "cmd-click":
+        guard arguments.count == 6 else {
+            fail("usage: darwin-input-helper mouse cmd-click <pid> <window-id> <single|double>")
+        }
+        guard rentedMac else {
+            fail("mouse cmd-click is only permitted on a GitHub-hosted Mac (#34529)")
+        }
+        let clickCount: Int
+        switch arguments[5] {
+        case "single": clickCount = 1
+        case "double": clickCount = 2
+        default: fail("mouse cmd-click requires single or double; got \(arguments[5])")
+        }
+        let owned = requireOwnedWindow(pid, target)
+        let pointer = currentPointer()
+        guard insideWindow(pointer, owned.frame) else {
+            fail("the pointer is at \(pointer.x),\(pointer.y), outside the run's own window \(target) at " +
+                "\(describe(owned.frame)); refusing the cmd-click")
+        }
+        requireTopmost(pointer, pid, target, "cmd-click")
+        let keyProof = requireKeyWindow(pid, target)
+        postCmdClick(at: pointer, clickCount: clickCount)
+        Thread.sleep(forTimeInterval: postSettleSeconds)
+        out("posted=cmd-click count=\(clickCount) \(owned.proof) \(keyProof) point=\(Int(pointer.x - owned.frame.minX))," +
+            "\(Int(pointer.y - owned.frame.minY))")
     case "press", "release", "click":
         guard arguments.count == 6 else {
             fail("usage: darwin-input-helper mouse \(operation) <pid> <window-id> <button>")

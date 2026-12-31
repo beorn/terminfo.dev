@@ -81,6 +81,7 @@ import {
 import type { ClipboardTraceEvent, ClipboardAdapter } from "../linux-clipboard.ts"
 import { readGhosttyMarks } from "../ghostty-shell-marks.ts"
 import { readHerdrLinks } from "../herdr-links.ts"
+import { readMacLinks, type MacLinkClickDriver } from "../mac-links.ts"
 import { createNotificationObserver, sendTerminalSideControl } from "../linux-notification.ts"
 import { qualifyNotificationDefaults, qualifyOuterTerminalRecord } from "../notification-defaults.ts"
 import { createCallLog, readCallLog, withCallLog } from "viprobe"
@@ -773,6 +774,8 @@ async function runProbeBatchInRun(
       resizeWindow?(width: number, height: number, featureId?: string): Promise<{ width: number; height: number }>
       toggleSideBar?(): Promise<void>
     }
+    /** Hosted macOS OSC 8 Cmd-click driver (GitHub-hosted Mac only, #34529 Piece 13). */
+    macLinkClick?: MacLinkClickDriver
     /** The subject owner's viewport route (34313); only the history rows read it, never the public input fixture. */
     viewportScroll?: ViewportScroll
     ownedTerminal?: OwnedTerminal
@@ -2066,6 +2069,13 @@ async function runProbeBatchInRun(
       probeSource.readAppSemanticState = async (featureId, write) => {
         appSemanticRead = true
         return readHerdrLinks(featureId, captureRunId, linkRecord, probeSource, write, verify)
+      }
+    }
+    if (probe.id === "extensions.osc8" && options.macLinkClick && options.captureRunId) {
+      const { captureRunId, macLinkClick } = options
+      probeSource.readAppSemanticState = async (featureId, write) => {
+        appSemanticRead = true
+        return readMacLinks(featureId, captureRunId, probeSource, write, macLinkClick)
       }
     }
     probeSource.refuseLaterCaptures = (reason) => {

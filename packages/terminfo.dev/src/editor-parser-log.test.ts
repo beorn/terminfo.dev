@@ -50,7 +50,7 @@ function xtermLogOsc(
     }
     return `2026-12-31 04:33:54.682 [debug] Unknown OSC code:  ${JSON.stringify([payload])}`
   }
-  const chunks = splitAt === undefined ? [data] : [data.slice(0, splitAt), data.slice(splitAt)]
+  const chunks = data === "" ? [] : splitAt === undefined ? [data] : [data.slice(0, splitAt), data.slice(splitAt)]
   return [
     fmt({ identifier, action: "START" }),
     ...chunks.map((chunk) => fmt({ identifier, action: "PUT", data: chunk })),
@@ -65,6 +65,7 @@ interface FakeEditorOptions {
   readonly unknownIds?: ReadonlySet<number>
   readonly belOnlyIds?: ReadonlySet<number>
   readonly dropUnknownControl?: "both" | "st" | "abort"
+  readonly dropEmptyUnknownControl?: "both" | "st" | "abort"
   readonly logOsc4AsUnknown?: "bel" | "st"
   readonly color200Stuck?: boolean
   readonly restoreFails?: boolean
@@ -83,9 +84,10 @@ async function runFakeEditor(options: FakeEditorOptions = {}) {
     appId = "com.microsoft.VSCode",
     format = appId === "cursor" ? "cursor" : "vscode",
     commands = ["22;pointer", "176;terminfo-test"],
-    unknownIds = new Set([22, 176, 440, 666, 777, 3008]),
+    unknownIds = new Set([22, 176, 440, 555, 666, 777, 3008]),
     belOnlyIds = new Set<number>(),
     dropUnknownControl,
+    dropEmptyUnknownControl,
     logOsc4AsUnknown,
     color200Stuck = false,
     restoreFails = false,
@@ -176,6 +178,19 @@ async function runFakeEditor(options: FakeEditorOptions = {}) {
             return
           }
           logLines.push(xtermLogOsc(id, data, { format, endData: dropUnknownControl !== "abort" }))
+          flushLog()
+          return
+        }
+        if (id === markerBase - 1 && data === "") {
+          if (dropEmptyUnknownControl === "both") {
+            flushLog()
+            return
+          }
+          if (dropEmptyUnknownControl === "st" && isSt) {
+            flushLog()
+            return
+          }
+          logLines.push(xtermLogOsc(id, "", { format, endData: dropEmptyUnknownControl !== "abort" }))
           flushLog()
           return
         }
@@ -313,6 +328,52 @@ describe("lookAtEditorParserLog and editorParserTraceReading", () => {
         const graded = gradeParserTrace(editorParserTraceReading(look, [cmd]))
         expect(outcome(graded)).toBe("unsupported")
         expect(graded.note).toBe(EDITOR_LOG_NOT_HANDLED)
+      }
+    },
+  )
+
+  test.each<[EditorLogAppId, LogWireFormat, "text" | "length"]>([
+    ["com.microsoft.VSCode", "vscode", "text"],
+    ["cursor", "cursor", "length"],
+  ])(
+    "decides empty-body OSC 555 Unsupported for %s (%s -> payloadMatch=%s) using a matching empty-body made-up control",
+    async (appId, format, expectedMatch) => {
+      const { look, sent, markerBase } = await runFakeEditor({
+        appId,
+        format,
+        commands: ["555"],
+      })
+      const emptyUnknownId = markerBase - 1
+      expect(sent).toContain(`\x1b]${emptyUnknownId}\x07`)
+      expect(sent).toContain(`\x1b]${emptyUnknownId}\x1b\\`)
+      expect(sent).toContain("\x1b]555\x07")
+      expect(sent).toContain("\x1b]555\x1b\\")
+      expect(look.payloadMatch).toBe(expectedMatch)
+      expect(look.emptyUnknownSlot?.id).toBe(emptyUnknownId)
+      const graded = gradeParserTrace(editorParserTraceReading(look, ["555"]))
+      expect(outcome(graded)).toBe("unsupported")
+      expect(graded.note).toBe(EDITOR_LOG_NOT_HANDLED)
+    },
+  )
+
+  test.each<"both" | "st" | "abort">(["both", "st", "abort"])(
+    "keeps OSC 555 open when the empty-body made-up control fails (%s), even if the content-bearing control passed",
+    async (mode) => {
+      for (const [appId, format] of [
+        ["com.microsoft.VSCode", "vscode"],
+        ["cursor", "cursor"],
+      ] as const) {
+        const { look } = await runFakeEditor({
+          appId,
+          format,
+          commands: ["22;pointer", "555"],
+          dropEmptyUnknownControl: mode,
+        })
+        // Content-bearing control passed so OSC 22 still decides Unsupported, while empty OSC 555 MUST stay open.
+        expect(outcome(gradeParserTrace(editorParserTraceReading(look, ["22;pointer"])))).toBe("unsupported")
+        const osc555 = gradeParserTrace(editorParserTraceReading(look, ["555"]))
+        expect(outcome(osc555)).toBe("open")
+        expect(osc555.note).toMatch(/made-up command/)
       }
     },
   )

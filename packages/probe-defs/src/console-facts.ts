@@ -38,6 +38,7 @@ export const TRACED_COMMANDS: Readonly<Record<string, readonly string[]>> = {
   "extensions.osc111-reset-bg": ["111"],
   "extensions.osc176-app-id": ["176;terminfo-test"],
   "extensions.osc440-audio": ["440;bell.wav"],
+  "extensions.osc555-flash": ["555"],
   "extensions.osc666-termprop": ["666;test-prop=value"],
   "extensions.osc777-notify": ["777;notify;terminfo-title;terminfo-body"],
   "extensions.osc3008-context": ["3008;start=terminfo-probe;type=command"],
@@ -45,11 +46,12 @@ export const TRACED_COMMANDS: Readonly<Record<string, readonly string[]>> = {
   "extensions.osc9-progress": ["9;4;0"],
 }
 
-/** The six macOS editor rows decided from VS Code's and Cursor's own parser log (#34529). */
+/** The macOS editor rows decided from VS Code's and Cursor's own parser log (#34529). */
 export const EDITOR_LOG_TRACED_PROBES: readonly string[] = [
   "extensions.osc22-pointer",
   "extensions.osc176-app-id",
   "extensions.osc440-audio",
+  "extensions.osc555-flash",
   "extensions.osc666-termprop",
   "extensions.osc777-notify",
   "extensions.osc3008-context",

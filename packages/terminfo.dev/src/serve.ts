@@ -111,12 +111,14 @@ import { createLinuxInput } from "./linux-input.ts"
 import {
   buildDarwinInputHelper,
   createDarwinInput,
+  createDarwinLinkClickDriver,
   type DarwinInputOptions,
   DARWIN_INPUT_HELPER_ENV,
   DARWIN_INPUT_SIGNING_IDENTITY_ENV,
   ownedHostHelperPath,
   viewportScrollRoute,
 } from "./darwin-input.ts"
+import { isMacLinkAppId } from "./mac-links.ts"
 import { darwinPasteRoute } from "./darwin-clipboard.ts"
 import {
   createOwnedTerminal,
@@ -1188,6 +1190,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
     const sentinelFallbackRows = new Set<string>()
     /** The window the Darwin capture install selected; keys-only viewport input targets exactly it (34313). */
     let darwinCaptureWindowId: number | undefined
+    let darwinInputHelperPath: string | undefined
     let darwinCaptureResize: Awaited<ReturnType<typeof createDarwinCapture>>["ownResize"] | undefined
     /** The subject owner's viewport route, never the public input fixture: only the history rows read it (34313). */
     let viewportScroll: ViewportScroll | undefined
@@ -2023,6 +2026,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
           },
         })
         disposeDarwinInputHelper = helper?.dispose
+        darwinInputHelperPath = helperPath
         return { input: installed }
       } catch (error) {
         helper?.dispose()
@@ -2763,8 +2767,42 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                   ? AbortSignal.any([options.signal, consoleStop.signal])
                   : consoleStop.signal
                 : options.signal
+              const macLinkClick =
+                kind === "darwinHosted" &&
+                isMacLinkAppId(measuredTerminal.name) &&
+                darwinCaptureWindowId !== undefined &&
+                darwinInputHelperPath !== undefined &&
+                input !== undefined &&
+                ownedTerminal?.appPid !== undefined &&
+                selectedIds.includes("extensions.osc8")
+                  ? createDarwinLinkClickDriver({
+                      appId: measuredTerminal.name,
+                      helperPath: darwinInputHelperPath,
+                      appPid: ownedTerminal.appPid,
+                      windowId: darwinCaptureWindowId,
+                      ...(capture && {
+                        captureDialog: async (label) => {
+                          const shot = await capture!({
+                            featureId: "extensions.osc8",
+                            role: "control",
+                            label,
+                            noOtherWindow: true,
+                          }).catch(() => undefined)
+                          return shot?.frame.ref
+                        },
+                      }),
+                      log: (line) => process.stderr.write(`collector.input ${line}\n`),
+                    })
+                  : undefined
+              // Run extensions.osc8 last when hosted Mac link clicking is active so Safari never disturbs earlier rows (#34529).
+              const runIds =
+                options.ids === undefined
+                  ? undefined
+                  : macLinkClick !== undefined
+                    ? [...selectedIds.filter((id) => id !== "extensions.osc8"), "extensions.osc8"]
+                    : selectedIds
               const result = await runProbeBatch({
-                ids: options.ids === undefined ? undefined : selectedIds,
+                ids: runIds,
                 out,
                 ...(signal && { signal }),
                 captureRunId,
@@ -2807,6 +2845,8 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                           os: terminal.os,
                         },
                         sessionBus,
+                        undefined,
+                        { hasOsc8ClickReader: macLinkClick !== undefined },
                       ),
                 ...(capture && { capture }),
                 ...(capture && !textCapture && captureSeries && { captureSeries }),
@@ -2817,6 +2857,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                 ...(textCapture && { captureKind: "text-cells" as const }),
                 ...(!textCapture && textCellsCapture && { textCellsCapture }),
                 ...(input && { input }),
+                ...(macLinkClick && { macLinkClick }),
                 ...(viewportScroll && { viewportScroll }),
                 ...(ownedTerminal && { ownedTerminal }),
                 ...(readParserTrace && { readParserTrace }),
