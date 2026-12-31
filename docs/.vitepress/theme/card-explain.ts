@@ -7205,6 +7205,42 @@ export function themeSwitchesAreShown(model: CardModel, evidence: readonly strin
   }
 }
 
+/**
+ * The rewrap test prints a long line, widens the window and looks, then prints another and narrows it. All its other
+ * output draws pictures to compare with: tmux's card listed 3,941 steps before the one that changed the width (#34529).
+ */
+export function reflowTellsItsTwoTries(
+  model: CardModel,
+  featureId: string | undefined,
+  evidence: readonly string[] | undefined,
+  events: readonly TraceEvent[] = [],
+): CardModel {
+  if (featureId !== "extensions.reflow") return model
+  const texts = model.steps.filter((step) => step.words === "Print text")
+  const starting = (start: string) => texts.filter((step) => (step.fullCode ?? step.code).startsWith(start))
+  const library = starting("ABCDEFGHIJKLMNOPQR")
+  const [grow, shrink] = library.length > 1 ? library : [starting("G1-alpha")[0], starting("S1-alpha")[0]]
+  const mark = model.steps.find((step) => step.result)?.result
+  if (!grow || !shrink || !mark) return model
+  // A library's test first fills one row with W and lets a Z wrap: that is the width it has just set.
+  const rows = texts.flatMap((step) => /^(W+)Z$/.exec(step.fullCode ?? step.code)?.[1]?.length ?? [])
+  const widths =
+    twoWidths(events) ?? (library.length > 1 && rows.length > 1 ? [Math.min(...rows), Math.max(...rows)] : undefined)
+  const [narrow, wide] = widths ?? []
+  const change = (verb: string, from?: number, to?: number) =>
+    `${verb} the window${from && to ? ` from ${from} to ${to} columns` : ""}`
+  const plain = ({ result: _result, underTest: _underTest, setup: _setup, note: _note, ...step }: CardStepRow) => step
+  const onlyNarrowingFailed = mark === "fail" && evidence?.some((line) => line.includes("reflowed on grow"))
+  const judged = { underTest: true, result: mark } as const
+  const steps: Omit<CardStepRow, "num">[] = [
+    { ...plain(grow), words: "Print a line longer than the window" },
+    { words: change("Widen", narrow, wide), code: "", ...(!onlyNarrowingFailed && judged) },
+    { ...plain(shrink), words: "Print a line that fits in one row" },
+    { words: change("Narrow", wide, narrow), code: "", ...(onlyNarrowingFailed && judged) },
+  ]
+  return { ...model, steps: steps.map((step, index) => ({ ...step, num: index + 1 })) }
+}
+
 /** The run on macOS names the address it judges "…-target": the mark belongs on the click after that link (#34529). */
 export function linkClickCarriesTheMark(model: CardModel, featureId: string | undefined): CardModel {
   if (featureId !== "extensions.osc8") return model
@@ -9891,7 +9927,11 @@ export function buildCardModel(input: BuildCardInput): CardModel {
     input.featureId,
   )
   const clicked = linkClickCarriesTheMark(withoutUnmadeClick(named, storedChecks(input)), input.featureId)
-  return shortListSaysSo(clicked, input.exchange)
+  const evidence = input.exchange?.evidence ?? input.traceEvidence
+  return shortListSaysSo(
+    reflowTellsItsTwoTries(clicked, input.featureId, evidence, input.exchange?.events),
+    input.exchange,
+  )
 }
 
 /** The width tests judge the answer right after the character; the "A" and the question after it only prove that the terminal went on. */
