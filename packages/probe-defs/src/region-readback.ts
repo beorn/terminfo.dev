@@ -353,19 +353,42 @@ function inconclusive(
   id: string,
   note: string,
   reason: "timeout" | "insufficient-evidence",
+  assertionType?: "screenshot" | "buffer_state",
+  citation?: { screenshotRef?: string; frames?: ObservationFrame[] },
+): MeasuredProbeCallbackResult
+function inconclusive(
+  id: string,
+  note: string,
+  reason: "timeout" | "insufficient-evidence",
+  assertionType: Exclude<AssertionType, "screenshot" | "buffer_state">,
+): MeasuredProbeCallbackResult
+function inconclusive(
+  id: string,
+  note: string,
+  reason: "timeout" | "insufficient-evidence",
   assertionType: AssertionType = "screenshot",
   citation?: { screenshotRef?: string; frames?: ObservationFrame[] },
 ): MeasuredProbeCallbackResult {
+  const screenshot = citation?.screenshotRef === undefined ? {} : { screenshotRef: citation.screenshotRef }
   return {
     pass: false,
-    observation: {
-      outcome: "inconclusive",
-      reason,
-      assertionType,
-      note,
-      ...(citation?.screenshotRef === undefined ? {} : { screenshotRef: citation.screenshotRef }),
-      ...(citation?.frames === undefined ? {} : { frames: citation.frames }),
-    },
+    observation:
+      assertionType === "screenshot" || assertionType === "buffer_state"
+        ? {
+            outcome: "inconclusive",
+            reason,
+            assertionType,
+            note,
+            ...screenshot,
+            ...(citation?.frames === undefined ? {} : { frames: citation.frames }),
+          }
+        : {
+            outcome: "inconclusive",
+            reason,
+            assertionType,
+            note,
+            ...screenshot,
+          },
   }
 }
 

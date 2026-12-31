@@ -38,17 +38,43 @@ import { createDraft } from "./submit.ts"
 import { probeOutputStream } from "./probe-output.ts"
 import { getCliSuiteProbeHash } from "./serve.ts"
 
+function decodeCollectorDraftOrSaveRefused(
+  label: string,
+  raw: string,
+  manifest: Parameters<typeof decodeCollectorDraft>[2],
+  collectorRevision: string,
+  output?: string,
+) {
+  try {
+    return decodeCollectorDraft(label, raw, manifest, collectorRevision)
+  } catch (error) {
+    if (!output) throw error
+    const refusedPath = `${output}.refused.json`
+    const original = error instanceof Error ? error.message : String(error)
+    try {
+      writeFileSync(refusedPath, raw, { flag: "wx", mode: 0o600 })
+    } catch (writeError) {
+      const writeMessage = writeError instanceof Error ? writeError.message : String(writeError)
+      throw new Error(`${original} (failed to save refused raw run to ${refusedPath}: ${writeMessage})`, {
+        cause: error,
+      })
+    }
+    throw new Error(`${original} (raw run saved to ${refusedPath})`, { cause: error })
+  }
+}
+
 /** Collect the same current draft as the daemon endpoint; finalization follows all enrichment. */
-async function runProbes(out?: NodeJS.WriteStream, ids?: string[]) {
+async function runProbes(out?: NodeJS.WriteStream, ids?: string[], output?: string) {
   const { collectProbeRun, getTrustedSuiteReceipt } = await import("./serve.ts")
   const run = await collectProbeRun({ ...(out && { out }), ...(ids !== undefined && { ids }) })
   const receipt = await getTrustedSuiteReceipt()
   return {
-    ...decodeCollectorDraft(
+    ...decodeCollectorDraftOrSaveRefused(
       "inline collector",
       `${JSON.stringify(run)}\n`,
       receipt.manifest,
       receipt.collectorRevision,
+      output,
     ),
     receipt,
   }
@@ -151,7 +177,13 @@ program
         const receipt = await getTrustedSuiteReceipt()
         const captured = finalizeCollectedDraft(retained.run)
         const raw = `${JSON.stringify(captured)}\n`
-        const decoded = decodeCollectorDraft("daemon final writer", raw, receipt.manifest, receipt.collectorRevision)
+        const decoded = decodeCollectorDraftOrSaveRefused(
+          "daemon final writer",
+          raw,
+          receipt.manifest,
+          receipt.collectorRevision,
+          opts.output,
+        )
         if ("kind" in decoded && decoded.kind === "empty-selection") {
           throw new Error("Empty selection where a capture was required")
         }
@@ -171,7 +203,7 @@ program
       const out = probeIds?.length === 0 ? undefined : probeOutputStream(opts)
       let collected: Awaited<ReturnType<typeof runProbes>>
       try {
-        collected = await runProbes(out, probeIds)
+        collected = await runProbes(out, probeIds, opts.output)
       } finally {
         // Only close a stream we opened: when --output probes this process's own stdout, ending it
         // would close the terminal we were launched in.
@@ -191,11 +223,12 @@ program
       }
       const captured = finalizeCollectedDraft(collected.run)
       const raw = `${JSON.stringify(captured)}\n`
-      const decoded = decodeCollectorDraft(
+      const decoded = decodeCollectorDraftOrSaveRefused(
         "inline collector",
         raw,
         collected.receipt.manifest,
         collected.receipt.collectorRevision,
+        opts.output,
       )
       if ("kind" in decoded && decoded.kind === "empty-selection") {
         throw new Error("Empty selection where a capture was required")

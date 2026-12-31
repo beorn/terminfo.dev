@@ -33,6 +33,8 @@ export type {
   ProbeDefinition,
   ProbeCallbackResult,
   PixelCellCrop,
+  FrameBearingAssertionType,
+  MeasuredObservation,
   MeasuredProbeCallbackResult,
   ExecutionOnlyProbeCallbackResult,
   ProbeSourceKind,

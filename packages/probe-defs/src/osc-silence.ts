@@ -184,17 +184,26 @@ async function appSilence(
   const response = JSON.stringify({ control, readings, screen: screen.map(({ response }) => response) })
   const note = `${name}: every report left the compared screen cells and cursor unchanged`
   const { assertionType, screenshotRef } = first.observation
+  const frames = screen.flatMap(({ observation }) => observation.frames ?? [])
   return {
     pass: true,
     note,
     response,
-    observation: {
-      outcome: "supported",
-      assertionType,
-      note,
-      ...(screenshotRef !== undefined && { screenshotRef }),
-      frames: screen.flatMap(({ observation }) => observation.frames ?? []),
-    },
+    observation:
+      assertionType === "screenshot" || assertionType === "buffer_state"
+        ? {
+            outcome: "supported",
+            assertionType,
+            note,
+            ...(screenshotRef !== undefined && { screenshotRef }),
+            frames,
+          }
+        : {
+            outcome: "supported",
+            assertionType,
+            note,
+            ...(screenshotRef !== undefined && { screenshotRef }),
+          },
     assertions: [
       {
         assertionType,

@@ -68,6 +68,23 @@ export type RetainedHostRecipeCause =
       }
     }
 
+/** Assertion types that parseObservationFrames allows to carry `frames`. */
+export type FrameBearingAssertionType = "screenshot" | "buffer_state"
+
+/**
+ * Callback-returned observation. `parseObservationFrames` accepts `frames` only for `"screenshot"` and
+ * `"buffer_state"`; every other assertionType forbids `frames` at compile time.
+ */
+export type MeasuredObservation =
+  | (Omit<Observation, "featureId" | "rawReplyRef" | "assertionType" | "frames"> & {
+      assertionType: FrameBearingAssertionType
+      frames?: ObservationFrame[]
+    })
+  | (Omit<Observation, "featureId" | "rawReplyRef" | "assertionType" | "frames"> & {
+      assertionType: Exclude<AssertionType, FrameBearingAssertionType>
+      frames?: never
+    })
+
 export interface MeasuredProbeCallbackResult extends ProbeExecutionTests {
   /** Callback-only intent; producers append actual request evidence to these failure reasons. */
   readonly replyFailureTestIds?: readonly string[]
@@ -77,7 +94,7 @@ export interface MeasuredProbeCallbackResult extends ProbeExecutionTests {
   note?: string
   response?: string
   /** The explicit measured result. Never promoted from pass. */
-  observation: Omit<Observation, "featureId" | "rawReplyRef">
+  observation: MeasuredObservation
   assertions?: CallbackAssertion[]
   notTested?: never
 }
