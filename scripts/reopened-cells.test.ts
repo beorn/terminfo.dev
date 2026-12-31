@@ -391,7 +391,7 @@ describe("loadReopenedCells", () => {
   // Five more: smooth scrolling was a Yes only because the mode can be switched on and off.
   // libvterm's two clipboard reads were answered by our own code.
   // tmux's 132 columns and iTerm2's OSC 5522 rested on "always off" alone.
-  // Warp’s drag row: our test dragged to the same cell twice.
+  // Warp’s drag row: only the first drag of a run ever reports its movement, so silence proves nothing.
   // 97 = 3 multiplexer + 94 remeasured.
   it("the committed file holds the 3 remaining multiplexer rows and 94 remeasured rows, all current (#34674 retired six tmux rows whose exit was met)", async () => {
     const content = join(import.meta.dirname, "..", "content")
