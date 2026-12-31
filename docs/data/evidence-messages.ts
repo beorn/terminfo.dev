@@ -149,7 +149,7 @@ export type EvidenceFacts =
       iterm2?: true
       warp?: true
     }
-  | { kind: "app-state"; read: "own-trace"; bodies: readonly string[]; parser?: true }
+  | { kind: "app-state"; read: "own-trace"; bodies: readonly string[]; parser?: true; noText?: true }
   /** Clicks with Ctrl held on a word that carries the link, and on the same word without it (#34529). */
   | { kind: "app-state"; read: "link-clicks"; clicks: number; opened: boolean }
   /** macOS: clicks with Cmd held; a page of our own test noted each address that was opened (#34529). */
@@ -1896,16 +1896,23 @@ function ownTrace(stored: StoredEvidence): EvidenceFacts | undefined {
   if (at(stored.callback, "traceSha256") === undefined || !isRecord(commands)) return undefined
   const both = (entry: unknown, verdict: string) => at(entry, "st") === verdict && at(entry, "bel") === verdict
   const bodies = Object.keys(commands)
+  // OSC 555 has no text, and xterm drops every bare number before it looks it up: the number is asked with a text too.
+  const noText =
+    bodies.join() === "555" &&
+    both(commands["555"], "found-no-data") &&
+    both(at(stored.callback, "controls.bareMadeUp7999"), "found-no-data") &&
+    both(at(stored.callback, "controls.bareKnown4"), "found-no-data") &&
+    both(at(stored.callback, "controls.osc555WithText"), "unrecognized")
   if (
     stored.subjectId !== "xterm" ||
     bodies.length === 0 ||
-    !bodies.every((body) => /^\d+(?:;[\x20-\x7e]*)?$/.test(body) && both(commands[body], "unrecognized")) ||
+    !bodies.every((body) => /^\d+(?:;[\x20-\x7e]*)?$/.test(body) && (noText || both(commands[body], "unrecognized"))) ||
     !both(at(stored.callback, "controls.osc2"), "known") ||
     !both(at(stored.callback, "controls.madeUp7999"), "unrecognized")
   ) {
     fail(stored, "app-state", "xterm's own trace that doesn't prove the command unknown")
   }
-  return { kind: "app-state", read: "own-trace", bodies }
+  return { kind: "app-state", read: "own-trace", bodies, ...(noText && { noText: true as const }) }
 }
 
 /** What each multiplexer calls the setting that passes a program's title on; neither does it as delivered (#34529). */
@@ -2861,7 +2868,9 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
     if (facts.read === "own-trace") {
       return [
         "Built xterm from the same source with its trace option on, and read the log it writes then.",
-        `It calls ${oscList(facts.bodies)} an unrecognized code, just like a made-up command; it does recognize the title command.`,
+        facts.noText
+          ? `It drops ${oscList(facts.bodies)} for having no text, and calls its number an unrecognized code when it has some, just like a made-up command; it does recognize the title command.`
+          : `It calls ${oscList(facts.bodies)} an unrecognized code, just like a made-up command; it does recognize the title command.`,
       ]
     }
     if (facts.read === "console-trace") {

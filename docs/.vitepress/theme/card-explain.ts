@@ -7127,7 +7127,7 @@ const OWN_WORD: readonly { says: RegExp; app: string; no: (several: boolean) => 
     no: (several) => `Ghostty’s own parser doesn’t know the ${several ? "commands" : "command"}`,
   },
   {
-    says: /^It calls ESC \].* an unrecognized code, just like a made-up command/,
+    says: /^It (?:calls ESC \].* an unrecognized code|drops ESC \].* calls its number an unrecognized code when it has some), just like a made-up command/,
     app: "xterm",
     no: (several) => `xterm’s own trace doesn’t recognize the ${several ? "commands" : "command"}`,
   },

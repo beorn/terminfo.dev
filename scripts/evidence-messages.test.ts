@@ -1283,8 +1283,25 @@ describe("xterm's own trace (#34529)", () => {
     ])
   })
 
+  const bare = {
+    commands: { "555": both("found-no-data") },
+    controls: {
+      ...{ osc2: both("known"), madeUp7999: both("unrecognized"), bareMadeUp7999: both("found-no-data") },
+      ...{ bareKnown4: both("found-no-data"), osc555WithText: both("unrecognized") },
+    },
+  }
+
+  test("a command without text is asked with one too (OSC 555, runs 34529-watching-262 to 264)", () => {
+    expect(evidenceSentences("extensions.osc555-flash", evidenceFacts(stored(bare)))[1]).toBe(
+      "It drops ESC ]555 BEL for having no text, and calls its number an unrecognized code when it has some, just like a made-up command; it does recognize the title command.",
+    )
+  })
+
   test("stops where the trace doesn't prove it", () => {
     for (const over of [
+      { ...bare, controls: { ...bare.controls, osc555WithText: both("known") } },
+      { ...bare, controls: { ...bare.controls, bareMadeUp7999: both("unrecognized") } },
+      { ...bare, commands: { "9;4;1;50": both("found-no-data") } },
       { commands: {} },
       { commands: { "8;;": { st: "unrecognized" } } },
       { controls: { osc2: both("unrecognized"), madeUp7999: both("unrecognized") } },
