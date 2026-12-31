@@ -14,6 +14,8 @@
  * - Every step's reading is stored in `response` and `assertion.observed` under `assertionType: "buffer_state"` (no PNGs/frames);
  * - Every unreadable/unknown read or safeguard failure stays Open (`probe-todo`), never Yes or No.
  */
+import { readFileSync } from "node:fs"
+import { resolve } from "node:path"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { MacOsc22PointerReading, ProbeAssertion } from "@terminfo/probe-defs"
 import { parseObservation, validateCurrentAssertions } from "../../run-parser/src/observations.ts"
@@ -495,4 +497,115 @@ describe("Hosted macOS NSCursor.currentSystem probe for extensions.osc22-pointer
       expect(run.row?.status, label).toBe("probe-todo")
     }
   }, 20_000)
+
+  it("PIECE 53: checks bounds and topmost receiver before every move step, and keeps lost focus/ownership Open everywhere (initialWindow and title-bar control)", async () => {
+    // 1) Verify native/darwin-input/main.swift checks insideWindow + requireTopmost on EVERY actual stepPoint BEFORE postMouse.
+    const swiftPath = resolve(import.meta.dirname, "../../../native/darwin-input/main.swift")
+    const swiftSrc = readFileSync(swiftPath, "utf8")
+    const moveIdx = swiftSrc.indexOf('case "move":')
+    const dragIdx = swiftSrc.indexOf('case "drag":', moveIdx)
+    const moveBlock = swiftSrc.slice(moveIdx, dragIdx)
+    const loopIdx = moveBlock.indexOf("for step in steps")
+    expect(loopIdx).toBeGreaterThan(-1)
+    const loopBody = moveBlock.slice(loopIdx, moveBlock.indexOf("var arrived", loopIdx))
+    const insideIdx = loopBody.indexOf("insideWindow(stepPoint, stepOwned.frame)")
+    const topmostIdx = loopBody.indexOf('requireTopmost(stepPoint, pid, target, "move")')
+    const postIdx = loopBody.indexOf("postMouse(")
+    expect(insideIdx).toBeGreaterThan(-1)
+    expect(topmostIdx).toBeGreaterThan(insideIdx)
+    expect(postIdx).toBeGreaterThan(topmostIdx)
+
+    // 2) Covered second intermediate step (step = 8): helper refuses BEFORE posting to the covered spot -> nothing posted there and row stays Open.
+    const postedSpots: { x: number; y: number }[] = []
+    const coveredSpot = { x: 400 + 8, y: 375 }
+    vi.stubEnv("TERMINFO_DISPOSABLE_RECEIPT", "/fixture/disposable-receipt.json")
+    vi.spyOn(disposableReceipt, "readDisposableReceipt").mockReturnValue(DISPOSABLE_RECEIPT)
+    vi.spyOn(disposableReceipt, "bindReceiptToRun").mockImplementation(() => {})
+    vi.spyOn(terminalOwnership, "ownedTerminalVerifiedFor").mockReturnValue(true)
+    const origWrite = process.stdout.write
+    process.stdout.write = ((chunk: string | Uint8Array) => {
+      const text = typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8")
+      const decrqmMatch = /\x1b\[\?(\d+)\$p/.exec(text)
+      if (decrqmMatch) {
+        const mode = Number(decrqmMatch[1])
+        const pm = mode === 25 ? 1 : 2
+        queueMicrotask(() => process.stdin.emit("data", Buffer.from(`\x1b[?${mode};${pm}$y\x1b[?1;2c`)))
+      }
+      return true
+    }) as typeof process.stdout.write
+    try {
+      const setup = createDarwinPointerShapeDriver({
+        helperPath: "/fixture/darwin-input-helper",
+        appPid: 4321,
+        windowId: 8765,
+        env: HOSTED_DARWIN_ENV,
+        platform: "darwin",
+        waitMs: async () => {},
+        run: async (_file, args) => {
+          if (args[0] === "pointer-shape") {
+            return JSON.stringify({
+              readable: true,
+              frontmostOwnedApp: true,
+              ownedWindowInFront: true,
+              pointerInsideOwnedWindow: true,
+              width: 32,
+              height: 32,
+              hotSpot: { x: 16, y: 16 },
+              imageDigest: DIGEST_IBEAM,
+              matchedStandard: "iBeam",
+              windowFrame: { x: 250, y: 143, width: 800, height: 500 },
+              pointer: { x: 400, y: 375 },
+            })
+          }
+          // Model main.swift's per-step loop: [12, 8, 4, 0], checking requireTopmost before each post.
+          const x = Number(args[5])
+          const y = Number(args[6])
+          const aside = x > 400 ? -1 : 1
+          for (const offset of [12, 8, 4, 0]) {
+            const sx = x + aside * offset
+            if (sx === coveredSpot.x && y === coveredSpot.y) {
+              throw new Error(`point ${sx},${y} hit-tests to foreign window 99; refusing the move`)
+            }
+            postedSpots.push({ x: sx, y })
+          }
+          return "posted=move owned=true"
+        },
+      })
+      expect(setup.status).toBe("ready")
+      if (setup.status !== "ready") return
+      const coveredBatch = await runProbeBatch({
+        ids: ["extensions.osc22-pointer"],
+        subject: { kind: "term", id: "iterm2", version: "3.7.10", os: "macos" },
+        ownedTerminal: OWNED_TERMINAL,
+        macOsc22Pointer: setup.driver,
+      })
+      expect(coveredBatch.results.find((r) => r.featureId === "extensions.osc22-pointer")?.status).toBe("probe-todo")
+      expect(postedSpots.some((p) => p.x === coveredSpot.x && p.y === coveredSpot.y)).toBe(false)
+    } finally {
+      process.stdout.write = origWrite
+      vi.restoreAllMocks()
+      vi.unstubAllEnvs()
+    }
+
+    // 3) Lost focus or ownership at initialWindow (read 1): ZERO moves posted and row stays Open.
+    const initLostFocus = await runMacPointer({ loseFrontmostAtRead: 1 })
+    expect(initLostFocus.row?.status).toBe("probe-todo")
+    expect(initLostFocus.movedPoints).toEqual([])
+
+    const initLostFront = await runMacPointer({ loseWindowInFrontAtRead: 1 })
+    expect(initLostFront.row?.status).toBe("probe-todo")
+    expect(initLostFront.movedPoints).toEqual([])
+
+    // 4) Lost focus, lost ownership, or unreadable at title-bar control (read 4): NEVER falls back to window edge, stays Open!
+    for (const [label, opts] of [
+      ["title bar lost frontmost", { loseFrontmostAtRead: 4 }],
+      ["title bar lost window-in-front", { loseWindowInFrontAtRead: 4 }],
+      ["title bar unreadable (unknown)", { unreadableAtRead: 4 }],
+    ] as const) {
+      const run = await runMacPointer({ ...opts, supportsCrosshair: true, supportsPointer: true })
+      expect(run.row?.status, label).toBe("probe-todo")
+      // Never fell back to the window edge (x === 799)
+      expect(run.movedPoints.some((pt) => pt.x === 799), label).toBe(false)
+    }
+  })
 })
