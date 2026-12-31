@@ -12,7 +12,7 @@ import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { expect, test } from "vitest"
 import type { GeometryMeasurement } from "./owned-terminal.ts"
-import { settleITerm2Osc10Startup } from "./iterm2-startup.ts"
+import { pickDifferentOsc10Color, settleITerm2Osc10Startup } from "./iterm2-startup.ts"
 
 const measured = (rows: number, cols: number): GeometryMeasurement => ({
   status: "measured",
@@ -24,15 +24,20 @@ const measured = (rows: number, cols: number): GeometryMeasurement => ({
   stderr: "",
 })
 
-test("writes back the exact OSC 10 color, waits for stable 25x81 stty reads, and records before/after cleanly", async () => {
+test("writes a clearly different OSC 10 color, waits for stable 25x81, writes old color back, waits again, and records both sizes", async () => {
   const writes: string[] = []
   const queries: string[] = []
-  // Before write: 25x80; first two post-write polls still see 25x80 before iTerm2's main thread
-  // finishes divorcing the profile and resizes to 25x81; then 5 consecutive 25x81 reads settle it.
+  // Before write: 25x80; after different color: two 25x80 polls then five 25x81 polls;
+  // after restoring old color: five 25x81 polls (stays 25x81).
   const sizes = [
     measured(25, 80),
     measured(25, 80),
     measured(25, 80),
+    measured(25, 81),
+    measured(25, 81),
+    measured(25, 81),
+    measured(25, 81),
+    measured(25, 81),
     measured(25, 81),
     measured(25, 81),
     measured(25, 81),
@@ -55,24 +60,84 @@ test("writes back the exact OSC 10 color, waits for stable 25x81 stty reads, and
     sleep: async () => {},
   })
 
-  expect(writes).toEqual(["\x1b]10;rgb:1010/1010/1010\x07"])
-  expect(queries).toEqual(["\x1b]10;?\x07", ""])
+  expect(writes).toEqual(["\x1b]10;rgb:eeee/eeee/eeee\x07", "\x1b]10;rgb:1010/1010/1010\x07"])
+  expect(queries).toEqual(["\x1b]10;?\x07", "", ""])
+  expect(result.stopReason).toBeUndefined()
   expect(result.settledGeometry).toMatchObject({ status: "measured", rows: 25, cols: 81 })
   expect(result.record).toEqual({
     status: "settled",
     wrote: true,
     sizeBefore: { rows: 25, cols: 80 },
+    sizeAfterDifferent: { rows: 25, cols: 81 },
+    sizeAfterRestore: { rows: 25, cols: 81 },
     sizeAfter: { rows: 25, cols: 81 },
     changed: true,
+    changedBack: false,
     stableReads: 5,
-    polls: 7,
+    stableReadsAfterDifferent: 5,
+    stableReadsAfterRestore: 5,
+    polls: 12,
+    pollsAfterDifferent: 7,
+    pollsAfterRestore: 5,
     osc110ResetTarget: "profile-baseline-same-as-written",
   })
   // Record contains no raw terminal strings, paths, or secrets.
   expect(JSON.stringify(result.record)).not.toContain("1010")
+  expect(JSON.stringify(result.record)).not.toContain("eeee")
 })
 
-test("records settled with changed=false when iTerm2 stays 25x80 after writing back OSC 10", async () => {
+test("stops and says so if the size changes back when restoring the original OSC 10 color", async () => {
+  const writes: string[] = []
+  const sizes = [
+    measured(25, 80),
+    // Phase 1 (different color): grows 80 -> 81
+    measured(25, 81),
+    measured(25, 81),
+    measured(25, 81),
+    measured(25, 81),
+    measured(25, 81),
+    // Phase 2 (restore old color): shrinks back 81 -> 80
+    measured(25, 80),
+    measured(25, 80),
+    measured(25, 80),
+    measured(25, 80),
+    measured(25, 80),
+  ]
+  let idx = 0
+  const result = await settleITerm2Osc10Startup({
+    readGeometry: async () => sizes[Math.min(idx++, sizes.length - 1)]!,
+    queryWithSentinelOutcome: async (sequence, pattern) =>
+      sequence === "\x1b]10;?\x07"
+        ? { reason: "reply", match: pattern.exec("\x1b]10;rgb:1010/1010/1010\x07") }
+        : { reason: "reply", match: pattern.exec("\x1b[?64c") },
+    write: (text) => void writes.push(text),
+    sleep: async () => {},
+  })
+
+  expect(writes).toEqual(["\x1b]10;rgb:eeee/eeee/eeee\x07", "\x1b]10;rgb:1010/1010/1010\x07"])
+  expect(result.settledGeometry).toBeUndefined()
+  expect(result.stopReason).toMatch(/25x80 -> 25x81.*25x81 -> 25x80/)
+  expect(result.record).toMatchObject({
+    status: "reverted",
+    wrote: true,
+    sizeBefore: { rows: 25, cols: 80 },
+    sizeAfterDifferent: { rows: 25, cols: 81 },
+    sizeAfterRestore: { rows: 25, cols: 80 },
+    sizeAfter: { rows: 25, cols: 80 },
+    changed: true,
+    changedBack: true,
+  })
+})
+
+test("pickDifferentOsc10Color shifts every channel clearly away for rgb: and # formats", () => {
+  expect(pickDifferentOsc10Color("rgb:1010/1010/1010")).toBe("rgb:eeee/eeee/eeee")
+  expect(pickDifferentOsc10Color("rgb:ffff/ffff/ffff")).toBe("rgb:1111/1111/1111")
+  expect(pickDifferentOsc10Color("rgb:0000/8080/f0f0")).toBe("rgb:eeee/1111/1111")
+  expect(pickDifferentOsc10Color("#123456")).toBe("rgb:eeee/eeee/eeee")
+  expect(pickDifferentOsc10Color("#fedcba")).toBe("rgb:1111/1111/1111")
+})
+
+test("records settled with changed=false when iTerm2 stays 25x80 after different color and restore", async () => {
   const writes: string[] = []
   const result = await settleITerm2Osc10Startup({
     readGeometry: async () => measured(25, 80),
@@ -87,16 +152,19 @@ test("records settled with changed=false when iTerm2 stays 25x80 after writing b
     sleep: async () => {},
   })
 
-  expect(writes).toEqual(["\x1b]10;rgb:0000/0000/0000\x07"])
+  expect(writes).toEqual(["\x1b]10;rgb:eeee/eeee/eeee\x07", "\x1b]10;rgb:0000/0000/0000\x07"])
   expect(result.settledGeometry).toMatchObject({ status: "measured", rows: 25, cols: 80 })
   expect(result.record).toMatchObject({
     status: "settled",
     wrote: true,
     sizeBefore: { rows: 25, cols: 80 },
+    sizeAfterDifferent: { rows: 25, cols: 80 },
+    sizeAfterRestore: { rows: 25, cols: 80 },
     sizeAfter: { rows: 25, cols: 80 },
     changed: false,
+    changedBack: false,
     stableReads: 5,
-    polls: 5,
+    polls: 10,
   })
 })
 
@@ -115,10 +183,17 @@ test("writes nothing and continues as today when OSC 10 gets no answer", async (
     status: "silent",
     wrote: false,
     sizeBefore: { rows: 25, cols: 80 },
+    sizeAfterDifferent: { rows: 25, cols: 80 },
+    sizeAfterRestore: { rows: 25, cols: 80 },
     sizeAfter: { rows: 25, cols: 80 },
     changed: false,
+    changedBack: false,
     stableReads: 0,
+    stableReadsAfterDifferent: 0,
+    stableReadsAfterRestore: 0,
     polls: 0,
+    pollsAfterDifferent: 0,
+    pollsAfterRestore: 0,
   })
   expect("osc110ResetTarget" in result.record).toBe(false)
 })
@@ -141,31 +216,42 @@ test("refuses to write back a malformed OSC 10 payload", async () => {
     status: "malformed",
     wrote: false,
     sizeBefore: { rows: 25, cols: 80 },
+    sizeAfterDifferent: { rows: 25, cols: 80 },
+    sizeAfterRestore: { rows: 25, cols: 80 },
     sizeAfter: { rows: 25, cols: 80 },
     changed: false,
+    changedBack: false,
     stableReads: 0,
+    stableReadsAfterDifferent: 0,
+    stableReadsAfterRestore: 0,
     polls: 0,
+    pollsAfterDifferent: 0,
+    pollsAfterRestore: 0,
   })
   expect("osc110ResetTarget" in result.record).toBe(false)
 })
 
-test("reports unstable if stty never stabilizes within maxPolls", async () => {
+test("reports unstable if stty never stabilizes within maxPolls and still writes original color back", async () => {
   let toggle = 0
+  const writes: string[] = []
   const result = await settleITerm2Osc10Startup({
     readGeometry: async () => measured(25, toggle++ % 2 === 0 ? 80 : 81),
     queryWithSentinelOutcome: async (sequence, pattern) =>
       sequence === "\x1b]10;?\x07"
         ? { reason: "reply", match: pattern.exec("\x1b]10;rgb:1010/1010/1010\x07") }
         : { reason: "reply", match: pattern.exec("\x1b[?64c") },
-    write: () => {},
+    write: (text) => void writes.push(text),
     sleep: async () => {},
     maxPolls: 6,
   })
 
+  expect(writes).toEqual(["\x1b]10;rgb:eeee/eeee/eeee\x07", "\x1b]10;rgb:1010/1010/1010\x07"])
   expect(result.record).toMatchObject({
     status: "unstable",
     wrote: true,
-    polls: 6,
+    polls: 12,
+    pollsAfterDifferent: 6,
+    pollsAfterRestore: 6,
     osc110ResetTarget: "profile-baseline-same-as-written",
   })
 })
@@ -229,12 +315,12 @@ let verifiedDuringRun = false
 let copyRefusal = ""
 let nonMeasuredRefusal = ""
 
-// Intercept stdout.write so writing OSC 10 resizes this real PTY from 25x80 -> 25x81 like iTerm2.
+// Intercept stdout.write so writing a DIFFERENT OSC 10 resizes this real PTY from 25x80 -> 25x81 like iTerm2.
 const origWrite = process.stdout.write.bind(process.stdout)
 let resizedByOsc10 = false
 process.stdout.write = ((chunk: unknown, ...rest: unknown[]) => {
   const text = typeof chunk === "string" ? chunk : Buffer.isBuffer(chunk) ? chunk.toString("utf8") : ""
-  if (text.includes("\\x1b]10;rgb:1010/1010/1010\\x07")) {
+  if (text.includes("\\x1b]10;rgb:eeee/eeee/eeee\\x07")) {
     resizedByOsc10 = true
     assert.equal(spawnSync("stty", ["rows", "25", "cols", "81"], { stdio: ["inherit", "inherit", "pipe"] }).status, 0)
   }
@@ -441,8 +527,11 @@ try {
       status: "settled",
       wrote: true,
       sizeBefore: { rows: 25, cols: 80 },
+      sizeAfterDifferent: { rows: 25, cols: 81 },
+      sizeAfterRestore: { rows: 25, cols: 81 },
       sizeAfter: { rows: 25, cols: 81 },
       changed: true,
+      changedBack: false,
       osc110ResetTarget: "profile-baseline-same-as-written",
     })
 

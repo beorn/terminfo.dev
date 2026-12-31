@@ -21,6 +21,7 @@ import { constants as zlibConstants, gunzipSync, zstdCompressSync, zstdDecompres
 import type {
   CaptureLayoutGuard,
   CaptureLocated,
+  CapturePixelGeometry,
   CaptureRectangle,
   CaptureRenderingAxes,
   PixelCellCrop,
@@ -436,6 +437,8 @@ export interface CaptureSource {
 export interface NamedTextOrigin {
   origin: { x: number; y: number }
   basis: string
+  /** Calibrated text-area pixel geometry when known; enables read-only inside/outside text-area windowComparison. */
+  pixelGeometry?: Pick<CapturePixelGeometry, "textWidth" | "textHeight">
   /**
    * The settled name of the measurement behind `origin` (33982): `basis` is prose that names this
    * frame's own noise, so two frames of one read can never compare equal on it. Equality of THIS name
@@ -815,7 +818,17 @@ export async function finishCapture(input: {
   let regionTrace: Record<string, unknown> = {}
   let cellCrop: PixelCellCrop | undefined
   let layoutGuard: CaptureLayoutGuard | undefined
-  let windowComparison: { against: string; changedPixels: number; totalPixels: number } | undefined
+  let windowComparison:
+    | {
+        against: string
+        changedPixels: number
+        totalPixels: number
+        textArea?: CaptureRectangle
+        changedInsideTextArea?: number
+        changedOutsideTextArea?: number
+        outsideChangedBounds?: CaptureRectangle
+      }
+    | undefined
   if (checkpoint.windowComparison !== undefined) {
     const windowKey = (frameRef: string) => JSON.stringify([directory, featureId, frameRef])
     const { against } = checkpoint.windowComparison
@@ -829,8 +842,82 @@ export async function finishCapture(input: {
           `Capture ${featureId} cannot compare ${width}x${height} with baseline ${against} at ${earlier.width}x${earlier.height}`,
         )
       }
-      const { changedPixels } = compareLayoutGuard(earlier, decoded, undefined)
-      windowComparison = { against, changedPixels, totalPixels: width * height }
+      const calibratedGeometry = typeof origin === "object" && origin !== null ? origin.pixelGeometry : undefined
+      const calibratedOrigin = typeof origin === "object" && origin !== null ? origin.origin : undefined
+      const textArea: CaptureRectangle | undefined =
+        calibratedOrigin !== undefined &&
+        calibratedGeometry !== undefined &&
+        Number.isSafeInteger(calibratedOrigin.x) &&
+        Number.isSafeInteger(calibratedOrigin.y) &&
+        Number.isSafeInteger(calibratedGeometry.textWidth) &&
+        Number.isSafeInteger(calibratedGeometry.textHeight) &&
+        calibratedOrigin.x >= 0 &&
+        calibratedOrigin.y >= 0 &&
+        calibratedGeometry.textWidth >= 1 &&
+        calibratedGeometry.textHeight >= 1 &&
+        calibratedOrigin.x + calibratedGeometry.textWidth <= width &&
+        calibratedOrigin.y + calibratedGeometry.textHeight <= height
+          ? {
+              x: calibratedOrigin.x,
+              y: calibratedOrigin.y,
+              width: calibratedGeometry.textWidth,
+              height: calibratedGeometry.textHeight,
+            }
+          : undefined
+      if (textArea === undefined) {
+        const { changedPixels } = compareLayoutGuard(earlier, decoded, undefined)
+        windowComparison = { against, changedPixels, totalPixels: width * height }
+      } else {
+        const x0 = textArea.x
+        const x1 = textArea.x + textArea.width
+        const y0 = textArea.y
+        const y1 = textArea.y + textArea.height
+        let changedInsideTextArea = 0
+        let changedOutsideTextArea = 0
+        let outMinX = Number.POSITIVE_INFINITY
+        let outMinY = Number.POSITIVE_INFINITY
+        let outMaxX = -1
+        let outMaxY = -1
+        const a = earlier.rgba
+        const b = decoded.rgba
+        for (let py = 0; py < height; py++) {
+          const inY = py >= y0 && py < y1
+          const rowOffset = py * width * 4
+          for (let px = 0; px < width; px++) {
+            const i = rowOffset + px * 4
+            if (a[i] === b[i] && a[i + 1] === b[i + 1] && a[i + 2] === b[i + 2] && a[i + 3] === b[i + 3]) {
+              continue
+            }
+            if (inY && px >= x0 && px < x1) {
+              changedInsideTextArea++
+            } else {
+              changedOutsideTextArea++
+              if (px < outMinX) outMinX = px
+              if (py < outMinY) outMinY = py
+              if (px > outMaxX) outMaxX = px
+              if (py > outMaxY) outMaxY = py
+            }
+          }
+        }
+        windowComparison = {
+          against,
+          changedPixels: changedInsideTextArea + changedOutsideTextArea,
+          totalPixels: width * height,
+          textArea,
+          changedInsideTextArea,
+          changedOutsideTextArea,
+          ...(changedOutsideTextArea > 0
+            ? {
+                outsideChangedBounds: {
+                  x: outMinX,
+                  y: outMinY,
+                  width: outMaxX - outMinX + 1,
+                  height: outMaxY - outMinY + 1,
+                },
+              }
+            : {}),
+        }
+      }
     }
   }
   const located = locate === undefined ? undefined : locateColour(decoded, locate.rgb)

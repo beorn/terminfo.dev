@@ -178,6 +178,37 @@ function helperPublicationLease(directory: string): () => void {
 }
 
 /**
+ * Extract the compiler's first diagnostic error line from build output so fatal hosted-Mac helper
+ * build failures report the exact failure reason (#34529 Piece 17c).
+ */
+export function firstCompilerErrorLine(detail: string): string {
+  const lines = detail
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0)
+  return (
+    lines.find((line) => /(?:^|:\s*)error:\s/i.test(line)) ??
+    lines.find((line) => /\berror:/i.test(line)) ??
+    lines[0] ??
+    "unknown error"
+  )
+}
+
+/**
+ * Thrown when `buildDarwinInputHelper` fails to compile, sign, or stage the macOS input helper.
+ * On a GitHub-hosted Mac (`isHostedGitHubDarwin`), this ends the run immediately with non-zero
+ * exit status and `firstErrorLine`; on a kept Mac it remains a per-row input refusal (#34529 Piece 17c).
+ */
+export class DarwinInputHelperBuildError extends Error {
+  readonly firstErrorLine: string
+  constructor(message: string, firstErrorLine: string, options?: { cause?: unknown }) {
+    super(message, options)
+    this.name = "DarwinInputHelperBuildError"
+    this.firstErrorLine = firstErrorLine
+  }
+}
+
+/**
  * Compile the helper with the host's own swiftc, for an owned Mac that has no job step to build it
  * (33587), retaining a fresh run artifact. The owned route publishes a verified signed copy at its
  * fixed path under a collector-lifetime lease (35130); hosted input keeps the run path.
@@ -290,7 +321,12 @@ export function buildDarwinInputHelper(
       /(?<![\w.~-])\/(?:hh(?=[/"'\s\\]|$)|(?:Users|home)\/(?!runner(?=[/"'\s\\]|$))[^/"'\s\\]+(?=[/"'\s\\]|$))/g,
       "~",
     )
-    throw new Error(`macOS input helper build failed during ${step} for ${portableSource}: ${portableDetail}`)
+    const firstError = firstCompilerErrorLine(portableDetail)
+    throw new DarwinInputHelperBuildError(
+      `macOS input helper build failed during ${step} for ${portableSource}: ${portableDetail}`,
+      firstError,
+      { cause: error },
+    )
   } finally {
     if (replacement !== undefined && existsSync(replacement)) unlinkSync(replacement)
   }

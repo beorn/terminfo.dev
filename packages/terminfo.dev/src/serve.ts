@@ -115,10 +115,12 @@ import {
   createDarwinInput,
   createDarwinLinkClickDriver,
   createDarwinOsc1WindowControl,
+  DarwinInputHelperBuildError,
   type DarwinColorSchemeSwitcher,
   type DarwinInputOptions,
   DARWIN_INPUT_HELPER_ENV,
   DARWIN_INPUT_SIGNING_IDENTITY_ENV,
+  isHostedGitHubDarwin,
   ownedHostHelperPath,
   viewportScrollRoute,
 } from "./darwin-input.ts"
@@ -2076,6 +2078,14 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
         return { input: installed }
       } catch (error) {
         helper?.dispose()
+        // #34529 Piece 17(c): on a GitHub-hosted Mac, a helper that fails to build ends the run immediately
+        // with non-zero status and the compiler's first error line; on a kept Mac, nothing changes.
+        if (error instanceof DarwinInputHelperBuildError && isHostedGitHubDarwin(process.env, process.platform)) {
+          const summary = `macOS input helper build failed: ${error.firstErrorLine}`
+          inputInstallFact = `refused: ${summary}`
+          process.stderr.write(`collector.inputInstall fatal: ${summary}\n`)
+          throw new DarwinInputHelperBuildError(summary, error.firstErrorLine, { cause: error })
+        }
         return refuse(error instanceof Error ? error.message : String(error))
       }
     }
@@ -2188,6 +2198,11 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
         out,
       )
       iterm2Osc10StartupEvidence = JSON.stringify(settled.record)
+      if (settled.stopReason) {
+        draft.rawReplies[ITERM2_OSC10_STARTUP_KEY] = iterm2Osc10StartupEvidence
+        checkpoint()
+        throw new Error(settled.stopReason)
+      }
       if (settled.settledGeometry) {
         recordSettledStartupGeometry(owner, settled.settledGeometry)
       }

@@ -493,7 +493,21 @@ export interface PixelObservationFrame extends ObservationFrameBase {
   /** The answer to a request's `layoutGuard` with `against` (#34932): present only on such a frame. */
   layoutGuardComparison?: CaptureLayoutGuard
   /** Exact pixel changes against a retained whole-window baseline. */
-  windowComparison?: { against: string; changedPixels: number; totalPixels: number }
+  /**
+   * Whole-window comparison against an earlier retained frame of this row (#33204, #34529 Piece 17b).
+   * When calibrated text-area bounds are known, `changedInsideTextArea` and `changedOutsideTextArea`
+   * split the diff cleanly so window chrome outside the text area stays recorded with its rectangle
+   * instead of being hidden or poisoning an in-grid hold check.
+   */
+  windowComparison?: {
+    against: string
+    changedPixels: number
+    totalPixels: number
+    textArea?: CaptureRectangle
+    changedInsideTextArea?: number
+    changedOutsideTextArea?: number
+    outsideChangedBounds?: CaptureRectangle
+  }
   /**
    * Raw-pixel digest of the whole captured window, over raw pixel bytes at a fixed depth and
    * colorspace — never the encoded container, whose text chunks differ between identical frames.
