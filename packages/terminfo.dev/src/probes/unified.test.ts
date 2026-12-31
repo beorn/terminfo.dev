@@ -410,9 +410,10 @@ describe("Terminal.app 2.15 on macOS reviewed no-way declarations (Piece 45 poin
     "extensions.osc633-e",
     "extensions.osc176-app-id",
     "extensions.osc3008-context",
+    "extensions.osc666-termprop",
   ] as const
 
-  it("selects the seven reviewed no-way rows plus the two reviewed notification rows (excluding osc133-p and osc440-audio)", () => {
+  it("selects the eight reviewed no-way rows plus the two reviewed notification rows (excluding osc133-p and osc440-audio)", () => {
     const selected = appSemanticDeclarations(terminalApp)
     expect(Object.keys(selected).sort()).toEqual(
       [...reviewedIds, "extensions.notifications", "extensions.osc777-notify"].sort(),
@@ -454,24 +455,35 @@ describe("Terminal.app 2.15 on macOS reviewed no-way declarations (Piece 45 poin
   })
 })
 
-// @failure cmux 0.65.2 OSC 176/666/633-e reviewed declarations stay open, close osc440-audio prematurely, or leak to other versions.
+// @failure cmux 0.65.2 OSC 176/666/633-e/3008 reviewed declarations stay open, close osc440-audio prematurely, or leak to other versions.
 // @consumer appSemanticDeclarations -> runProbeBatch canonical recorder.
-describe("cmux 0.65.2 on macOS drops OSC 176, 666 and 633 E silently (Piece 45 point 4)", () => {
+describe("cmux 0.65.2 on macOS drops OSC 176, 666, 633 E and 3008 silently (Piece 45 point 4, Piece 66 point 1)", () => {
   const cmux = {
     kind: "term" as const,
     id: "cmux",
     version: "0.65.2",
     os: "macos" as const,
   }
-  const reviewedIds = ["extensions.osc176-app-id", "extensions.osc666-termprop", "extensions.osc633-e"] as const
+  const reviewedIds = [
+    "extensions.osc176-app-id",
+    "extensions.osc666-termprop",
+    "extensions.osc633-e",
+    "extensions.osc3008-context",
+  ] as const
 
-  it("selects only 176, 666 and 633-e for cmux 0.65.2 on macOS and leaves 440 live-tested", () => {
+  it("selects only 176, 666, 633-e and 3008 for cmux 0.65.2 on macOS and leaves 440 live-tested", () => {
     const selected = appSemanticDeclarations(cmux)
     expect(Object.keys(selected).sort()).toEqual([...reviewedIds].sort())
     expect(selected["extensions.osc440-audio"]).toBeUndefined()
     for (const id of reviewedIds) {
       expect(selected[id]).toContain("cmux 0.65.2")
-      expect(selected[id]).toContain("Unlike OSC 3008")
+      if (id === "extensions.osc3008-context") {
+        expect(selected[id]).toContain("src/terminal/stream.zig:2408-2410")
+        expect(selected[id]).toContain("src/main_c.zig:32")
+        expect(selected[id]).toContain("src/main_ghostty.zig:179-182")
+      } else {
+        expect(selected[id]).toContain("Unlike OSC 3008")
+      }
     }
     expect(appSemanticDeclarations({ ...cmux, version: "0.66.0" })).toEqual({})
     expect(appSemanticDeclarations({ ...cmux, os: "linux" })).toEqual({})

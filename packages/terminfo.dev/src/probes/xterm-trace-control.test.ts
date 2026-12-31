@@ -800,7 +800,18 @@ describe("real-caller runProbeBatch for xterm 414 trace control (#34529 Piece 54
     expect(alone.results.find((entry) => entry.featureId === "extensions.semantic-prompts")?.status).toBe("probe-todo")
     expect(alone.results.find((entry) => entry.featureId === "extensions.osc-633-vscode")?.status).toBe("probe-todo")
 
-    // A and C No, D known (open) -> whole set stays open.
+    // A known (not No), C and D No -> old rule stays, whole set stays open.
+    const missingA = await runXtermBatch({
+      ids: ["extensions.osc633-a", "extensions.osc633-c", "extensions.osc633-d", "extensions.osc-633-vscode"],
+      xtermTraceControl: makeControlRecord({ traceOverrides: { "633;A": { st: "known", bel: "known" } } }),
+      xtermDeliveredBuild: DELIVERED_BUILD,
+    })
+    expect(missingA.results.find((entry) => entry.featureId === "extensions.osc633-a")?.status).toBe("probe-todo")
+    expect(missingA.results.find((entry) => entry.featureId === "extensions.osc633-c")?.status).toBe("unsupported")
+    expect(missingA.results.find((entry) => entry.featureId === "extensions.osc633-d")?.status).toBe("unsupported")
+    expect(missingA.results.find((entry) => entry.featureId === "extensions.osc-633-vscode")?.status).toBe("probe-todo")
+
+    // A No, D known (open) -> Piece 66 mark-A rule grades the whole set No because the set needs A.
     const missingD = await runXtermBatch({
       ids: ["extensions.osc633-a", "extensions.osc633-c", "extensions.osc633-d", "extensions.osc-633-vscode"],
       xtermTraceControl: makeControlRecord({ traceOverrides: { "633;D;0": { st: "known", bel: "known" } } }),
@@ -809,7 +820,7 @@ describe("real-caller runProbeBatch for xterm 414 trace control (#34529 Piece 54
     expect(missingD.results.find((entry) => entry.featureId === "extensions.osc633-a")?.status).toBe("unsupported")
     expect(missingD.results.find((entry) => entry.featureId === "extensions.osc633-c")?.status).toBe("unsupported")
     expect(missingD.results.find((entry) => entry.featureId === "extensions.osc633-d")?.status).toBe("probe-todo")
-    expect(missingD.results.find((entry) => entry.featureId === "extensions.osc-633-vscode")?.status).toBe("probe-todo")
+    expect(missingD.results.find((entry) => entry.featureId === "extensions.osc-633-vscode")?.status).toBe("unsupported")
 
     // A, C, D all No in the same run -> whole set is No.
     const complete633 = await runXtermBatch({

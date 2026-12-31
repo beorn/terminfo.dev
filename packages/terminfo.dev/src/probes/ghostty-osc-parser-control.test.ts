@@ -596,6 +596,26 @@ describe("runProbeBatch + parseObservation + validateCurrentAssertions + parseRu
     expect(alone.results.find((entry) => entry.featureId === "extensions.osc-633-vscode")?.status).toBe("probe-todo")
     expect(alone.observations.find((entry) => entry.featureId === "extensions.osc-633-vscode")).toBeUndefined()
 
+    // A known (not No), C and D No -> old rule stays, whole set stays open.
+    const missingA = await runGhosttyBatch({
+      ids: ["extensions.osc633-a", "extensions.osc633-c", "extensions.osc633-d", "extensions.osc-633-vscode"],
+      ghosttyParserControl: makeControlRecord({
+        commandOverrides: {
+          "633;A": {
+            payload: "633;A",
+            st: knownEnding("semantic_prompt"),
+            bel: knownEnding("semantic_prompt"),
+          },
+        },
+      }),
+      ghosttyDeliveredBuild: DELIVERED_BUILD,
+    })
+    expect(missingA.results.find((entry) => entry.featureId === "extensions.osc633-a")?.status).toBe("probe-todo")
+    expect(missingA.results.find((entry) => entry.featureId === "extensions.osc633-c")?.status).toBe("unsupported")
+    expect(missingA.results.find((entry) => entry.featureId === "extensions.osc633-d")?.status).toBe("unsupported")
+    expect(missingA.results.find((entry) => entry.featureId === "extensions.osc-633-vscode")?.status).toBe("probe-todo")
+
+    // A No, D known (open) -> Piece 66 mark-A rule grades the whole set No because the set needs A.
     const missingD = await runGhosttyBatch({
       ids: ["extensions.osc633-a", "extensions.osc633-c", "extensions.osc633-d", "extensions.osc-633-vscode"],
       ghosttyParserControl: makeControlRecord({
@@ -612,7 +632,7 @@ describe("runProbeBatch + parseObservation + validateCurrentAssertions + parseRu
     expect(missingD.results.find((entry) => entry.featureId === "extensions.osc633-a")?.status).toBe("unsupported")
     expect(missingD.results.find((entry) => entry.featureId === "extensions.osc633-c")?.status).toBe("unsupported")
     expect(missingD.results.find((entry) => entry.featureId === "extensions.osc633-d")?.status).toBe("probe-todo")
-    expect(missingD.results.find((entry) => entry.featureId === "extensions.osc-633-vscode")?.status).toBe("probe-todo")
+    expect(missingD.results.find((entry) => entry.featureId === "extensions.osc-633-vscode")?.status).toBe("unsupported")
 
     const complete = await runGhosttyBatch({
       ids: ["extensions.osc633-a", "extensions.osc633-c", "extensions.osc633-d", "extensions.osc-633-vscode"],
