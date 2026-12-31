@@ -18,7 +18,9 @@ import {
   parseDarwinCaptureProbeOutput,
   runDarwinCaptureProbe,
   type DarwinCaptureProbeFrameTiming,
+  type DarwinCaptureProbeHandle,
   type DarwinCaptureProbeHelperOutput,
+  type DarwinCaptureProbeHelperResult,
   type DarwinCaptureProbeOptions,
   type DarwinCaptureProbeRunner,
   type DarwinCaptureProbeSummary,
@@ -109,10 +111,13 @@ describe("Piece 48 Cut 0: runDarwinCaptureProbe", () => {
   test("refuses immediately outside GitHub-hosted macOS without invoking the helper or writing files", async () => {
     const outDir = makeOutDir()
     let called = false
-    const runner = (async () => {
-      called = true
-      return { status: 0, stdout: JSON.stringify(makeHelperOutput()), stderr: "" }
-    }) satisfies DarwinCaptureProbeRunner
+    const runner = (() => ({
+      cancel: () => {},
+      result: (async () => {
+        called = true
+        return { status: 0, stdout: JSON.stringify(makeHelperOutput()), stderr: "" }
+      })(),
+    })) satisfies DarwinCaptureProbeRunner
 
     const baseOpts = {
       helperPath: "/nonexistent/darwin-input-helper",
@@ -141,26 +146,29 @@ describe("Piece 48 Cut 0: runDarwinCaptureProbe", () => {
     let receivedArgs: readonly string[] = []
     let readySentBeforeFirstWrite = false
 
-    const runner = (async (_path, args, _timeoutMs, onReady) => {
-      receivedArgs = args
-      // Advance wall clock by 420 ms before helper emits {"ready":true,"startedAtEpochMs":10400}.
-      wallEpochMs = readyWallMs
-      readySentBeforeFirstWrite = writeWallTimes.length === 0
-      onReady({ ready: true, startedAtEpochMs: helperEpochZero })
-      // Wait for caller's 10 sentinel cycles to finish writing before emitting final JSON.
-      await Promise.resolve()
-      // Each cycle i wrote at helper clock (readyWallMs - helperEpochZero) + (i+1)*100 = 20 + (i+1)*100 = 120 + i*100.
-      const frames = makeCleanCycleFrames({
-        cycles: 10,
-        intervalMs: 100,
-        firstWriteHelperMs: 120,
-        displayLatencyMs: 24,
-        receiveLatencyMs: 30,
-      })
-      const readyLine = JSON.stringify({ ready: true, startedAtEpochMs: helperEpochZero })
-      const finalLine = JSON.stringify(makeHelperOutput({ frameTimings: frames }))
-      return { status: 0, stdout: `${readyLine}\n${finalLine}\n`, stderr: "" }
-    }) satisfies DarwinCaptureProbeRunner
+    const runner = ((_path, args, _timeoutMs, onReady) => ({
+      cancel: () => {},
+      result: (async () => {
+        receivedArgs = args
+        // Advance wall clock by 420 ms before helper emits {"ready":true,"startedAtEpochMs":10400}.
+        wallEpochMs = readyWallMs
+        readySentBeforeFirstWrite = writeWallTimes.length === 0
+        onReady({ ready: true, startedAtEpochMs: helperEpochZero })
+        // Wait for caller's 10 sentinel cycles to finish writing before emitting final JSON.
+        await Promise.resolve()
+        // Each cycle i wrote at helper clock (readyWallMs - helperEpochZero) + (i+1)*100 = 20 + (i+1)*100 = 120 + i*100.
+        const frames = makeCleanCycleFrames({
+          cycles: 10,
+          intervalMs: 100,
+          firstWriteHelperMs: 120,
+          displayLatencyMs: 24,
+          receiveLatencyMs: 30,
+        })
+        const readyLine = JSON.stringify({ ready: true, startedAtEpochMs: helperEpochZero })
+        const finalLine = JSON.stringify(makeHelperOutput({ frameTimings: frames }))
+        return { status: 0, stdout: `${readyLine}\n${finalLine}\n`, stderr: "" }
+      })(),
+    })) satisfies DarwinCaptureProbeRunner
 
     const opts = {
       helperPath: "/runner/work/darwin-input-helper",
@@ -215,13 +223,28 @@ describe("Piece 48 Cut 0: runDarwinCaptureProbe", () => {
     expect(written).toEqual(summary)
   })
 
-  test("repair 1: no ready line within timeout hard-stops without writing any sentinel and records refusal", async () => {
+  test("repair 1 (@dev/43): stand-in that stays alive until cancelled is cancelled on timeout and awaited for confirmed close", async () => {
     const outDir = makeOutDir()
     let wroteAnySentinel = false
-    const runner = (async () => {
-      // Never calls onReady and hangs longer than readyTimeoutMs
-      await new Promise((resolve) => setTimeout(resolve, 250))
-      return { status: null, stdout: "", stderr: "" }
+    let cancelCalled = false
+    let helperClosed = false
+    let resolveClose!: (res: DarwinCaptureProbeHelperResult) => void
+
+    const runner = (() => {
+      const result = new Promise<DarwinCaptureProbeHelperResult>((resolve) => {
+        resolveClose = resolve
+      })
+      return {
+        result,
+        cancel: () => {
+          cancelCalled = true
+          // Simulate helper taking 20 ms to tear down after SIGKILL before closing.
+          setTimeout(() => {
+            helperClosed = true
+            resolveClose({ status: null, stdout: "", stderr: "" })
+          }, 20)
+        },
+      } satisfies DarwinCaptureProbeHandle
     }) satisfies DarwinCaptureProbeRunner
 
     let caught: unknown
@@ -232,6 +255,7 @@ describe("Piece 48 Cut 0: runDarwinCaptureProbe", () => {
         windowId: 791,
         outDir,
         readyTimeoutMs: 25,
+        closeTimeoutMs: 500,
         sentinelCycles: 10,
         env: HOSTED_ENV,
         writeSentinel: () => {
@@ -242,13 +266,68 @@ describe("Piece 48 Cut 0: runDarwinCaptureProbe", () => {
     } catch (error) {
       caught = error
     }
+    expect(cancelCalled).toBe(true)
+    expect(helperClosed).toBe(true)
     expect(caught).toBeInstanceOf(DarwinCaptureProbeRefusalError)
-    expect((caught as DarwinCaptureProbeRefusalError).message).toContain("no ready line")
+    const err = caught as DarwinCaptureProbeRefusalError
+    expect(err.message).toContain("no ready line")
+    expect(err.summary.helperState).toBe("stopped")
+    expect(err.summary.promptDetected).toBeNull()
     expect(wroteAnySentinel).toBe(false)
     expect(readdirSync(outDir)).toEqual(["scstream-cut0.json"])
     const written = JSON.parse(readFileSync(join(outDir, "scstream-cut0.json"), "utf8")) as DarwinCaptureProbeSummary
+    expect(written.helperState).toBe("stopped")
+    expect(written.promptDetected).toBeNull()
     expect(written.statement).toBe("no-statement")
     expect(written.probeResultsEmitted).toBe(0)
+  })
+
+  test("repair 1 (@dev/43): helper that stays alive even after cancel records helperState='unknown', NEVER 'stopped'", async () => {
+    const outDir = makeOutDir()
+    let cancelCalled = false
+    let releaseLater!: (res: DarwinCaptureProbeHelperResult) => void
+
+    const runner = (() => {
+      const result = new Promise<DarwinCaptureProbeHelperResult>((resolve) => {
+        releaseLater = resolve
+      })
+      return {
+        result,
+        cancel: () => {
+          cancelCalled = true
+          // Deliberately does NOT close within closeTimeoutMs.
+        },
+      } satisfies DarwinCaptureProbeHandle
+    }) satisfies DarwinCaptureProbeRunner
+
+    let caught: unknown
+    try {
+      await runDarwinCaptureProbe({
+        helperPath: "/runner/work/darwin-input-helper",
+        appPid: 4242,
+        windowId: 791,
+        outDir,
+        readyTimeoutMs: 20,
+        closeTimeoutMs: 35,
+        sentinelCycles: 2,
+        env: HOSTED_ENV,
+        runHelper: runner,
+      })
+    } catch (error) {
+      caught = error
+    } finally {
+      releaseLater({ status: null, stdout: "", stderr: "" })
+    }
+
+    expect(cancelCalled).toBe(true)
+    expect(caught).toBeInstanceOf(DarwinCaptureProbeRefusalError)
+    const err = caught as DarwinCaptureProbeRefusalError
+    expect(err.summary.helperState).toBe("unknown")
+    expect(err.summary.promptDetected).toBeNull()
+    expect(err.summary.refusal).toContain("state unknown")
+    const written = JSON.parse(readFileSync(join(outDir, "scstream-cut0.json"), "utf8")) as DarwinCaptureProbeSummary
+    expect(written.helperState).toBe("unknown")
+    expect(written.promptDetected).toBeNull()
   })
 
   test("repair 3: stale colored frame with no intervening clear frame is dropped (never counted), and < 8 of 10 yields no-statement", async () => {
@@ -274,11 +353,14 @@ describe("Piece 48 Cut 0: runDarwinCaptureProbe", () => {
         }
       }
 
-      const runner = (async (_p, _a, _t, onReady) => {
-        wallEpochMs = 20_120
-        onReady({ ready: true, startedAtEpochMs: helperZero })
-        return { status: 0, stdout: JSON.stringify(makeHelperOutput({ frameTimings: frames })), stderr: "" }
-      }) satisfies DarwinCaptureProbeRunner
+      const runner = ((_p, _a, _t, onReady) => ({
+        cancel: () => {},
+        result: (async () => {
+          wallEpochMs = 20_120
+          onReady({ ready: true, startedAtEpochMs: helperZero })
+          return { status: 0, stdout: JSON.stringify(makeHelperOutput({ frameTimings: frames })), stderr: "" }
+        })(),
+      })) satisfies DarwinCaptureProbeRunner
 
       return runDarwinCaptureProbe({
         helperPath: "/runner/work/darwin-input-helper",
@@ -328,11 +410,14 @@ describe("Piece 48 Cut 0: runDarwinCaptureProbe", () => {
       receiveLatencyMs: 30,
       omitDisplayMs: true,
     })
-    const runner = (async (_p, _a, _t, onReady) => {
-      wallEpochMs = 30_120
-      onReady({ ready: true, startedAtEpochMs: helperZero })
-      return { status: 0, stdout: JSON.stringify(makeHelperOutput({ frameTimings: frames })), stderr: "" }
-    }) satisfies DarwinCaptureProbeRunner
+    const runner = ((_p, _a, _t, onReady) => ({
+      cancel: () => {},
+      result: (async () => {
+        wallEpochMs = 30_120
+        onReady({ ready: true, startedAtEpochMs: helperZero })
+        return { status: 0, stdout: JSON.stringify(makeHelperOutput({ frameTimings: frames })), stderr: "" }
+      })(),
+    })) satisfies DarwinCaptureProbeRunner
 
     const summary = await runDarwinCaptureProbe({
       helperPath: "/runner/work/darwin-input-helper",
@@ -438,6 +523,25 @@ describe("Piece 48 Cut 0: runDarwinCaptureProbe", () => {
         expectText: "permission absent",
       },
       {
+        label: "mid-run overlap + stopCapture failure",
+        status: 2,
+        emitReady: true,
+        payload: makeHelperOutput({
+          errorCode: -3808,
+          refusal: "non-owned window overlapped target window; SCStream stopCapture failed (code -3808)",
+        }),
+        expectText: "stopCapture failed",
+      },
+      {
+        label: "SCStream stopCapture timed out",
+        status: 2,
+        emitReady: true,
+        payload: makeHelperOutput({
+          refusal: "SCStream stopCapture timed out",
+        }),
+        expectText: "stopCapture timed out",
+      },
+      {
         label: "clean exit without emitting ready line",
         status: 0,
         emitReady: false,
@@ -448,14 +552,17 @@ describe("Piece 48 Cut 0: runDarwinCaptureProbe", () => {
 
     for (const item of cases) {
       const outDir = makeOutDir()
-      const runner = (async (_p, _a, _t, onReady) => {
-        if (item.emitReady) onReady({ ready: true, startedAtEpochMs: 10_000 })
-        return {
-          status: item.status,
-          stdout: JSON.stringify(item.payload),
-          stderr: "foreign-stderr-secret-should-never-leak",
-        }
-      }) satisfies DarwinCaptureProbeRunner
+      const runner = ((_p, _a, _t, onReady) => ({
+        cancel: () => {},
+        result: (async () => {
+          if (item.emitReady) onReady({ ready: true, startedAtEpochMs: 10_000 })
+          return {
+            status: item.status,
+            stdout: JSON.stringify(item.payload),
+            stderr: "foreign-stderr-secret-should-never-leak",
+          }
+        })(),
+      })) satisfies DarwinCaptureProbeRunner
 
       let caught: unknown
       try {
@@ -486,14 +593,17 @@ describe("Piece 48 Cut 0: runDarwinCaptureProbe", () => {
   test("non-JSON helper output hard-stops without leaking raw stdout or stderr and cleans up sentinel on error", async () => {
     const outDir = makeOutDir()
     const sentinelStates: boolean[] = []
-    const runner = (async (_p, _a, _t, onReady) => {
-      onReady({ ready: true, startedAtEpochMs: 10_000 })
-      return {
-        status: 2,
-        stdout: "foreign-stdout-secret-111",
-        stderr: "foreign-stderr-secret-222",
-      }
-    }) satisfies DarwinCaptureProbeRunner
+    const runner = ((_p, _a, _t, onReady) => ({
+      cancel: () => {},
+      result: (async () => {
+        onReady({ ready: true, startedAtEpochMs: 10_000 })
+        return {
+          status: 2,
+          stdout: "foreign-stdout-secret-111",
+          stderr: "foreign-stderr-secret-222",
+        }
+      })(),
+    })) satisfies DarwinCaptureProbeRunner
 
     let caught: unknown
     try {
@@ -526,12 +636,20 @@ describe("Piece 48 Cut 0: runDarwinCaptureProbe", () => {
     expect(raw).not.toContain("foreign-stderr-secret-222")
   })
 
-  test("clears sentinel in finally even when writeSentinel throws mid-run", async () => {
+  test("clears sentinel and cancels helper in finally even when writeSentinel throws mid-run", async () => {
     const sentinelStates: Array<{ readonly cycle: number; readonly on: boolean }> = []
-    const runner = (async (_p, _a, _t, onReady) => {
-      onReady({ ready: true, startedAtEpochMs: 10_000 })
-      return { status: 0, stdout: JSON.stringify(makeHelperOutput()), stderr: "" }
-    }) satisfies DarwinCaptureProbeRunner
+    let cancelCalled = false
+    let resolveHelper!: (res: DarwinCaptureProbeHelperResult) => void
+    const runner = ((_p, _a, _t, onReady) => ({
+      cancel: () => {
+        cancelCalled = true
+        resolveHelper({ status: null, stdout: "", stderr: "" })
+      },
+      result: new Promise<DarwinCaptureProbeHelperResult>((resolve) => {
+        resolveHelper = resolve
+        queueMicrotask(() => onReady({ ready: true, startedAtEpochMs: 10_000 }))
+      }),
+    })) satisfies DarwinCaptureProbeRunner
 
     await expect(
       runDarwinCaptureProbe({
@@ -540,6 +658,7 @@ describe("Piece 48 Cut 0: runDarwinCaptureProbe", () => {
         windowId: 791,
         sentinelCycles: 2,
         sentinelIntervalMs: 10,
+        closeTimeoutMs: 500,
         env: HOSTED_ENV,
         epochNow: () => 10_050,
         sleep: async () => {},
@@ -551,6 +670,7 @@ describe("Piece 48 Cut 0: runDarwinCaptureProbe", () => {
       }),
     ).rejects.toThrow("simulated tty write error")
 
+    expect(cancelCalled).toBe(true)
     expect(sentinelStates.at(-1)?.on).toBe(false)
   })
 
