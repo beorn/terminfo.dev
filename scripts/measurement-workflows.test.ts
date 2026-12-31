@@ -188,9 +188,10 @@ test("the Windows qualification recipient is one age1 recipient or one ssh-ed255
 })
 
 // #33321: macOS Bash 3.2 failed on unmatched apostrophes in command-substitution JS comments.
-// Paired quotes in ITERM_STARTUP already worked; this checks comment-local imbalance, not all quotes.
+// #34529: it reads the whole text there, code included, as if it were shell: a quote without its partner or a closing
+// parenthesis too many ("a)") ends the substitution early, and no app starts.
 // Local Bash 5 accepts the broken comments, so syntax-only checks here missed the hosted failure.
-test("hosted Mac scripts parse and keep command-substitution comments compatible with Bash 3.2", () => {
+test("hosted Mac scripts parse and keep command-substitution text compatible with Bash 3.2", () => {
   const workflow = parse(readFileSync(join(root, ".github/workflows/macos-measurement.yml"), "utf8"))
   const steps = workflow.jobs["measure-macos"].steps as { name: string; run?: string }[]
   let checkedBodies = 0
@@ -200,9 +201,17 @@ test("hosted Mac scripts parse and keep command-substitution comments compatible
     expect(result.status, `${step.name}: ${result.stderr}`).toBe(0)
     for (const body of step.run.matchAll(/\$\(cat <<'([^']+)'\n([\s\S]*?)\n\1\n\s*\)/gu)) {
       checkedBodies++
-      const comments = body[2]!.split("\n").filter((line) => /^\s*\/\//u.test(line))
-      const unmatchedComments = comments.filter((line) => (line.match(/'/gu)?.length ?? 0) % 2 !== 0)
-      expect(unmatchedComments, `${step.name}: Bash 3.2 unmatched comment quotes`).toEqual([])
+      let open = 0
+      const refused = body[2]!.split("\n").filter((line) => {
+        let early = false
+        for (const mark of line.match(/[()]/gu) ?? []) {
+          open += mark === "(" ? 1 : -1
+          if (open < 0) [early, open] = [true, 0]
+        }
+        return early || (line.match(/'/gu)?.length ?? 0) % 2 !== 0
+      })
+      expect(refused, `${step.name}, ${body[1]}: quote or parenthesis without its partner, for Bash 3.2`).toEqual([])
+      expect(open, `${step.name}, ${body[1]}: parenthesis left open, for Bash 3.2`).toBe(0)
     }
   }
   expect(checkedBodies).toBeGreaterThan(0)

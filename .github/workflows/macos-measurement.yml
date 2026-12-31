@@ -656,7 +656,7 @@ jobs:
           const { writeFileSync } = require("node:fs");
           const { join } = require("node:path");
           const { launchTerminalWindowCensus } = require(process.cwd() + "/packages/admin/src/terminal-app-receipt.ts");
-          // #34529 Piece 21 a): on a GitHub-hosted throwaway runner only, cold-start Terminal.app with open --env
+          // #34529 Piece 21, part a: on a GitHub-hosted throwaway runner only, cold-start Terminal.app with open --env
           // so its child inherits TERMINFO_TERM_FEATURES_LAUNCH and TERMINFO_RUN_ID without touching any app
           // setting. Refuse an already-running Terminal or an open --env failure by name (no fallback); on a
           // kept machine, the start stays as it is.
@@ -668,7 +668,7 @@ jobs:
               throw new Error(`Terminal.app pgrep before open failed: ${existing.error?.message || existing.signal}`);
             }
             if (existing.status === 0) {
-              throw new Error("Terminal.app is already running immediately before open; a reused process cannot carry this run's marker");
+              throw new Error("Terminal.app is already running immediately before open; a reused process cannot carry the marker of this run");
             }
             if (existing.status !== 1) throw new Error(`Terminal.app pgrep before open failed (${existing.status})`);
             const bundle = process.env.APP_BUNDLE || "/System/Applications/Utilities/Terminal.app";
