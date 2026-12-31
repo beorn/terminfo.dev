@@ -569,6 +569,19 @@ export {
 } from "./text-qualification.ts"
 export { HOST_PATH, isRetainedPath, relativizeHostPath, relativizeHostPathsInPlace } from "./host-paths.ts"
 export {
+  CMUX_OSC9_SIDEBAR_MIN_ORIGIN_X,
+  CMUX_OSC9_SETTLE_MS,
+  CMUX_OSC9_BASELINE_READINGS,
+  CMUX_OSC9_POLL_ATTEMPTS,
+  gradeCmuxOsc9Progress,
+  cmuxOsc9ProgressResult,
+  type CmuxSidebarProgressState,
+  type CmuxProgressSnapshot,
+  type CmuxProgressControlReading,
+  type CmuxOsc9ProgressReading,
+  type CmuxOsc9ProgressDriver,
+} from "./cmux-osc9-progress.ts"
+export {
   GHOSTTY_PARSER_RECORD_NOTE,
   GHOSTTY_PARSER_UNKNOWN_MAX_BYTES,
   GHOSTTY_PARSER_KNOWN_OSC2,

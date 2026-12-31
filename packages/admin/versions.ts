@@ -61,6 +61,7 @@ const ADAPTER_SOURCE_PATHS = [
   "packages/terminfo.dev/src/cmux-owned-history.ts",
   "packages/terminfo.dev/src/cmux-history-record.ts",
   "packages/terminfo.dev/src/cmux-notifications.ts",
+  "packages/terminfo.dev/src/cmux-osc9-progress.ts",
   "packages/terminfo.dev/src/terminal-child-environment.ts",
   "packages/terminfo.dev/src/app-semantic-state.ts",
   "packages/terminfo.dev/src/ghostty-shell-marks.ts",

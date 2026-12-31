@@ -65,6 +65,7 @@ import {
 import type { ConsoleTraceLook } from "./windows-console-trace.ts"
 import type { EditorLogAppId, EditorParserLogLook } from "./editor-parser-log.ts"
 import type { ITerm2ParserLogLook } from "./iterm2-parser-log.ts"
+import { createCmuxOsc9ProgressDriver } from "./cmux-osc9-progress.ts"
 import { CLIPBOARD_READ_ALLOWED_KEY, clipboardConfigAgrees, parseXtermReadAllowedReply } from "./clipboard-config.ts"
 import { readThroughSentinel, SentinelPaintWiderThanCell } from "./sentinel-read.ts"
 import { createPrePaintMeter, withPrePaintReading } from "./pre-paint-meter.ts"
@@ -3069,6 +3070,24 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                       log: (line) => process.stderr.write(`collector.input ${line}\n`),
                     })
                   : undefined
+              const cmuxOsc9Progress =
+                kind === "darwinHosted" &&
+                !muxSubject &&
+                measuredTerminal.name === "cmux" &&
+                capture !== undefined &&
+                ownedTerminal?.cmuxNotifications !== undefined &&
+                selectedIds.includes("extensions.osc9-progress")
+                  ? createCmuxOsc9ProgressDriver({
+                      executable: ownedTerminal.cmuxNotifications.executable,
+                      ...(ownedTerminal.cmuxNotifications.workspaceId !== undefined && {
+                        workspaceId: ownedTerminal.cmuxNotifications.workspaceId,
+                      }),
+                      appPid: ownedTerminal.cmuxNotifications.appPid,
+                      configAtLaunch: ownedTerminal.cmuxNotifications.configAtLaunch,
+                      observeConfig: ownedTerminal.cmuxNotifications.observeConfig,
+                      verifyOwner: ownedTerminal.cmuxNotifications.verifyOwner,
+                    })
+                  : undefined
               const macOsc440Audio =
                 kind === "darwinHosted" &&
                 !muxSubject &&
@@ -3237,6 +3256,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                 ...(macCmuxMarks && { macCmuxMarks }),
                 ...(macTerminalAppMark && { macTerminalAppMark }),
                 ...(macOsc9Progress && { macOsc9Progress }),
+                ...(cmuxOsc9Progress && { cmuxOsc9Progress }),
                 ...(macOsc440Audio && { macOsc440Audio }),
                 ...(macOsc5522Write && { macOsc5522Write }),
                 ...(macOsc22Pointer && { macOsc22Pointer }),

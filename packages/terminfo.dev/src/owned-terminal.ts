@@ -517,6 +517,7 @@ export interface OwnedTerminal {
   readonly cmuxNotifications?: {
     readonly executable: string
     readonly surface: string
+    readonly workspaceId?: string
     readonly appPid: number
     readonly configAtLaunch: CmuxConfigObservation | undefined
     readonly observeConfig: () => CmuxConfigObservation
@@ -3843,6 +3844,9 @@ export async function createOwnedTerminal(options: {
           cmuxNotifications: {
             executable: ownedCmuxCli,
             surface: cmuxSurface,
+            ...((process.env.CMUX_WORKSPACE_ID ?? "").trim() !== "" && {
+              workspaceId: (process.env.CMUX_WORKSPACE_ID ?? "").trim(),
+            }),
             appPid: hostedAncestor.pid,
             configAtLaunch: cmuxConfigAtLaunch,
             observeConfig: () => observeCmuxConfig(cmuxConfigPath(homedir())),
