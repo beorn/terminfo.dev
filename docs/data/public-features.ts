@@ -111,11 +111,22 @@ const COMMANDS_CORRECTED: Readonly<Record<string, string>> = {
 export const publicCommand = (id: string, sequence: string | undefined): string =>
   COMMANDS_CORRECTED[id] ?? sequence ?? ""
 
-/** A catalogue entry under the name a reader sees. */
+/**
+ * How a test works, where the catalogue still tells how it worked before (#34529). The catalogue's text is part of the
+ * test's fingerprint: changing it there would drop every result measured before. The next test version takes these over.
+ */
+const METHODS_CORRECTED: Readonly<Record<string, string>> = {
+  "modes.decsclm":
+    "In an app we turn smooth scrolling (mode 4) on and off and take pictures while nine lines move. Supported means we see the text on its way only with the mode on. Unsupported means the text jumps with the mode on just as without it, or the app says the mode is permanently off. If the text jumps although the app knows the mode, we also time a long scroll; the same time alone gives no result. In a library we turn the mode on and off and read its replies, and check that insert mode does not change. Supported means it reports on after we turn it on and off after we turn it off. 'Permanently off', the library listing the command as unhandled, or a change to insert mode, is Unsupported. Anything else gives no result.",
+}
+
+/** A catalogue entry with the name, the standards and the method a reader sees. */
 export function withPublicName<T>(id: string, entry: T): T {
   const name = NAMES_OF_QUERY_TESTS[id]
   const tags = TAGS_CORRECTED[id]
-  return name === undefined && tags === undefined ? entry : { ...entry, ...(name && { name }), ...(tags && { tags }) }
+  const probe = METHODS_CORRECTED[id]
+  if (name === undefined && tags === undefined && probe === undefined) return entry
+  return { ...entry, ...(name && { name }), ...(tags && { tags }), ...(probe && { probe }) }
 }
 
 /** Every entry of the catalogue, hidden ones too, with its public name and standards. */
