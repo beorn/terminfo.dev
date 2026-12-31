@@ -1126,11 +1126,17 @@
     ]
   },
   "extensions.osc633-a": {
+    "app": [
+      "The start of the prompt is marked"
+    ],
     "lib": [
       "Each of the two marks is stored where the cursor is"
     ]
   },
   "extensions.osc633-b": {
+    "app": [
+      "The end of the prompt is marked"
+    ],
     "lib": [
       "Each of the two marks is stored where the cursor is"
     ]
@@ -1509,7 +1515,7 @@
   "device.xtgettcap": {
     "app": [
       "The terminal answers with the capability’s value",
-      "The multiplexer answers with the value for Ms (clipboard)"
+      "The terminal answers with the value for Ms (clipboard)"
     ],
     "lib": [
       "The library answers with the capability’s value"
@@ -1775,7 +1781,8 @@
   },
   "extensions.kitty-graphics.transmit": {
     "app": [
-      "The terminal answers OK and gives the image an ID"
+      "The terminal answers OK and gives the image an ID",
+      "The terminal answers that the image arrived"
     ],
     "lib": [
       "The library answers OK and gives the image an ID"
