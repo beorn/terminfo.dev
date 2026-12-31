@@ -67,5 +67,17 @@
     "value": "true",
     "default": "off",
     "features": ["extensions.font-ligatures"]
+  },
+  "com.microsoft.VSCode-follow-system": {
+    "setting": "window.autoDetectColorScheme",
+    "value": "true",
+    "default": "off",
+    "features": ["modes.color-scheme-reporting"]
+  },
+  "warp-follow-system": {
+    "setting": "system_theme",
+    "value": "true",
+    "default": "off",
+    "features": ["modes.color-scheme-reporting"]
   }
 }

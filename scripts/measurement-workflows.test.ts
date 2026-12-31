@@ -441,8 +441,70 @@ test("a setting is turned on only for its own app and tests, and the collector g
     )
     expect(run("warp-font-ligatures", "iterm2", ligatures).stderr).toContain("launch refused")
     expect(run("warp-font-ligatures", "warp", [...ligatures, "sgr.bold"]).stderr).toContain("launch refused")
+    // VS Code and Warp follow-system switches (#34529 piece 29)
+    const colorScheme = ["modes.color-scheme-reporting"]
+    const vscodeRunDir = join(home, "vscode-follow-run")
+    const vscodeRunId = "a".repeat(32)
+    const vscodeUserDir = join(vscodeRunDir, `vscode-${vscodeRunId}`, "User")
+    mkdirSync(vscodeUserDir, { recursive: true })
+    const vscodeSettingsFile = join(vscodeUserDir, "settings.json")
+    writeFileSync(
+      join(home, "editor-launch.json"),
+      JSON.stringify({ appId: "com.microsoft.VSCode", run: { id: vscodeRunId, directory: vscodeRunDir } }),
+    )
+    writeFileSync(vscodeSettingsFile, JSON.stringify({ "update.mode": "none", "window.autoDetectColorScheme": true }))
+    const vscodeFollow = run("com.microsoft.VSCode-follow-system", "com.microsoft.VSCode", colorScheme)
+    expect(vscodeFollow.status, vscodeFollow.stderr).toBe(0)
+    expect(parseNonDefaultSetting(JSON.parse(bash(vscodeFollow.stdout).stdout), "run")).toMatchObject({
+      setting: "window.autoDetectColorScheme",
+      value: "true",
+      default: "off",
+      features: ["modes.color-scheme-reporting"],
+      launchEvidence: JSON.stringify({ "update.mode": "none", "window.autoDetectColorScheme": true }),
+    })
+    for (const held of [
+      JSON.stringify({ "update.mode": "none" }),
+      JSON.stringify({ "update.mode": "none", "window.autoDetectColorScheme": false }),
+    ]) {
+      writeFileSync(vscodeSettingsFile, held)
+      expect(() => parseNonDefaultSetting(JSON.parse(bash(vscodeFollow.stdout, {}, "-u").stdout), "run")).toThrow(
+        /launchEvidence/,
+      )
+    }
+    expect(run("com.microsoft.VSCode-follow-system", "cursor", colorScheme).stderr).toContain("launch refused")
+    expect(
+      run("com.microsoft.VSCode-follow-system", "com.microsoft.VSCode", [...colorScheme, "sgr.bold"]).stderr,
+    ).toContain("launch refused")
+    expect(run("com.microsoft.VSCode-follow-system", "com.microsoft.VSCode", null).stderr).toContain("launch refused")
+    expect(run("com.microsoft.VSCode-follow-unknown", "com.microsoft.VSCode", colorScheme).stderr).toContain(
+      "launch refused",
+    )
+
+    writeFileSync(
+      warpToml,
+      "[general]\nrestore_session = false\nsnackbar_enabled = false\n\n[appearance.themes]\nsystem_theme = true\n",
+    )
+    const warpFollow = run("warp-follow-system", "warp", colorScheme)
+    expect(warpFollow.status, warpFollow.stderr).toBe(0)
+    expect(parseNonDefaultSetting(JSON.parse(bash(warpFollow.stdout).stdout), "run")).toMatchObject({
+      setting: "system_theme",
+      value: "true",
+      default: "off",
+      features: ["modes.color-scheme-reporting"],
+      launchEvidence: "system_theme = true",
+    })
+    writeFileSync(warpToml, "[general]\nrestore_session = false\n\n[appearance.themes]\nsystem_theme = false\n")
+    expect(() => parseNonDefaultSetting(JSON.parse(bash(warpFollow.stdout, {}, "-u").stdout), "run")).toThrow(
+      /launchEvidence/,
+    )
+    expect(run("warp-follow-system", "iterm2", colorScheme).stderr).toContain("launch refused")
+    expect(run("warp-follow-system", "warp", [...colorScheme, "sgr.bold"]).stderr).toContain("launch refused")
+    expect(run("warp-follow-system", "warp", null).stderr).toContain("launch refused")
+    expect(run("warp-follow-unknown", "warp", colorScheme).stderr).toContain("launch refused")
     for (const args of [
       ["", "warp", null],
+      ["", "warp", colorScheme],
+      ["", "com.microsoft.VSCode", colorScheme],
       ["iterm2-clear-asks", "iterm2", erase],
     ] as const) {
       const plain = run(args[0], args[1], args[2] && [...args[2]])
@@ -1734,6 +1796,10 @@ test.each([
   "ligature-switch-on",
   "ligature-stock-chrome",
   "ligature-existing-settings-refused",
+  // #34529 piece 29: Warp follow-system writes [general] + [appearance.themes] system_theme = true and refuses existing settings.toml.
+  "follow-system",
+  "follow-system-stock-chrome",
+  "follow-system-existing-settings-refused",
 ] as const)("Warp hosted caller prepares only the fresh Stable domain: %s", (scenario) => {
   const workflow = readFileSync(join(root, ".github/workflows/macos-measurement.yml"), "utf8")
   const source = workflow.split("<<'HOSTED_WARP_START'\n")[1]?.split("\n          HOSTED_WARP_START")[0]
@@ -1747,13 +1813,18 @@ test.each([
   for (const path of [out, home, bin, dirname(command)]) mkdirSync(path, { recursive: true })
   writeFileSync(command, "the actual generated command bytes")
   const settingsPath = join(home, ".warp", "settings.toml")
-  if (scenario === "existing-settings" || scenario === "ligature-existing-settings-refused") {
+  if (
+    scenario === "existing-settings" ||
+    scenario === "ligature-existing-settings-refused" ||
+    scenario === "follow-system-existing-settings-refused"
+  ) {
     mkdirSync(dirname(settingsPath), { recursive: true })
     writeFileSync(settingsPath, "retained existing settings")
   }
-  if (scenario === "ligature-switch-on") {
+  if (scenario === "ligature-switch-on" || scenario === "follow-system" || scenario === "follow-system-stock-chrome") {
     const declared = JSON.parse(readFileSync(join(root, "packages/admin/src/non-default-settings.json"), "utf8"))
-    writeFileSync(join(out, "setting.json"), JSON.stringify(declared["warp-font-ligatures"]))
+    const key = scenario === "ligature-switch-on" ? "warp-font-ligatures" : "warp-follow-system"
+    writeFileSync(join(out, "setting.json"), JSON.stringify(declared[key]))
   }
   // Fixed absolute production commands are redirected to PATH shims only in this
   // subprocess's platform boundary. The journal retains the original absolute argv.
@@ -1806,9 +1877,19 @@ childBoundary.spawn = (file, args, options) => {
         APP_BUNDLE: "/Applications/Warp.app",
         RUNNER_TEMP: directory,
         WARP_SETUP_SCENARIO: scenario,
-        WARP_BLOCK_CHROME: scenario === "stock-chrome" || scenario === "ligature-stock-chrome" ? "true" : "",
+        WARP_BLOCK_CHROME:
+          scenario === "stock-chrome" ||
+          scenario === "ligature-stock-chrome" ||
+          scenario === "follow-system-stock-chrome"
+            ? "true"
+            : "",
         TERMINFO_LIGATURE_FONT_FAMILY: scenario.startsWith("ligature-") ? "JetBrains Mono" : "",
-        RUN_SETTING: scenario === "ligature-switch-on" ? "warp-font-ligatures" : "",
+        RUN_SETTING:
+          scenario === "ligature-switch-on"
+            ? "warp-font-ligatures"
+            : scenario.startsWith("follow-system")
+              ? "warp-follow-system"
+              : "",
         WARP_SETUP_HOME: home,
         WARP_SETUP_JOURNAL: journal,
         WARP_SETUP_BUN: BUN,
@@ -1844,9 +1925,13 @@ childBoundary.spawn = (file, args, options) => {
           ),
       ),
     ).toBe(true)
-    if (scenario === "ligature-existing-settings-refused") {
+    if (scenario === "ligature-existing-settings-refused" || scenario === "follow-system-existing-settings-refused") {
       expect(result.status, result.stderr).not.toBe(0)
-      expect(result.stderr).toContain("Warp ligature font setup refuses to overwrite existing")
+      expect(result.stderr).toContain(
+        scenario === "follow-system-existing-settings-refused"
+          ? "Warp follow-system setup refuses to overwrite existing"
+          : "Warp ligature font setup refuses to overwrite existing",
+      )
       expect(readFileSync(settingsPath, "utf8")).toBe("retained existing settings")
       expect(launches).toHaveLength(0)
       return
@@ -1858,7 +1943,9 @@ childBoundary.spawn = (file, args, options) => {
       scenario !== "snackbar-absent" &&
       scenario !== "ligature-font-only" &&
       scenario !== "ligature-switch-on" &&
-      scenario !== "ligature-stock-chrome"
+      scenario !== "ligature-stock-chrome" &&
+      scenario !== "follow-system" &&
+      scenario !== "follow-system-stock-chrome"
     ) {
       expect(result.status, result.stderr).not.toBe(0)
       expect(result.stderr).toContain("Warp unattended setup failed")
@@ -1906,20 +1993,37 @@ childBoundary.spawn = (file, args, options) => {
       expect(readFileSync(settingsPath, "utf8")).toBe(expectedToml)
       expect(readFileSync(join(out, "warp-settings.toml"), "utf8")).toBe(expectedToml)
     }
+    if (scenario === "follow-system") {
+      const expectedToml =
+        "[general]\nrestore_session = false\nsnackbar_enabled = false\n\n[appearance.themes]\nsystem_theme = true\n"
+      expect(readFileSync(settingsPath, "utf8")).toBe(expectedToml)
+      expect(readFileSync(join(out, "warp-settings.toml"), "utf8")).toBe(expectedToml)
+    }
+    if (scenario === "follow-system-stock-chrome") {
+      const expectedToml = "[general]\nrestore_session = false\n\n[appearance.themes]\nsystem_theme = true\n"
+      expect(readFileSync(settingsPath, "utf8")).toBe(expectedToml)
+      expect(readFileSync(join(out, "warp-settings.toml"), "utf8")).toBe(expectedToml)
+    }
     if (
       scenario === "ligature-font-only" ||
       scenario === "ligature-switch-on" ||
-      scenario === "ligature-stock-chrome"
+      scenario === "ligature-stock-chrome" ||
+      scenario === "follow-system" ||
+      scenario === "follow-system-stock-chrome"
     ) {
       const writtenToml = readFileSync(settingsPath, "utf8")
-      const generalBlock = writtenToml.split("[appearance.text]")[0] ?? ""
+      const generalBlock = writtenToml.split(/\[appearance\.(?:text|themes)\]/)[0] ?? ""
       const restoreWrite = preferenceCalls.find((row) => row.args[0] === "write" && row.args[2] === "RestoreSession")
       expect(generalBlock).toContain(`restore_session = ${restoreWrite?.args[4]}`)
       const snackbarWrite = preferenceCalls.find((row) => row.args[0] === "write" && row.args[2] === "SnackbarEnabled")
       if (snackbarWrite) expect(generalBlock).toContain(`snackbar_enabled = ${snackbarWrite.args[4]}`)
       else expect(generalBlock).not.toContain("snackbar_enabled")
     }
-    if (scenario === "stock-chrome" || scenario === "ligature-stock-chrome") {
+    if (
+      scenario === "stock-chrome" ||
+      scenario === "ligature-stock-chrome" ||
+      scenario === "follow-system-stock-chrome"
+    ) {
       expect(setup.snackbar).toMatchObject({ mode: "stock", written: false })
       expect(
         preferenceCalls.filter((row) => row.args[0] === "write" && row.args[2] === "SnackbarEnabled"),

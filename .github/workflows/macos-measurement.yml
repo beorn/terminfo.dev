@@ -48,7 +48,7 @@ on:
         required: false
         default: false
       setting:
-        description: "Turn on one setting for the tests it names, and only for those (#34529): iterm2-clear-history, cmux-clipboard-read, com.microsoft.VSCode-text-blinking, cursor-text-blinking, com.microsoft.VSCode-font-ligatures, cursor-font-ligatures, iterm2-font-ligatures or warp-font-ligatures from packages/admin/src/non-default-settings.json. iterm2-clear-asks turns nothing on; it leaves out our own refusal, so iTerm2 asks as delivered"
+        description: "Turn on one setting for the tests it names, and only for those (#34529): iterm2-clear-history, cmux-clipboard-read, com.microsoft.VSCode-text-blinking, cursor-text-blinking, com.microsoft.VSCode-font-ligatures, cursor-font-ligatures, iterm2-font-ligatures, warp-font-ligatures, com.microsoft.VSCode-follow-system or warp-follow-system from packages/admin/src/non-default-settings.json. iterm2-clear-asks turns nothing on; it leaves out our own refusal, so iTerm2 asks as delivered"
         type: string
         required: false
         default: ""
@@ -554,8 +554,8 @@ jobs:
               iterm2-clear-history) SETTING_STORE="/usr/bin/defaults read com.googlecode.iterm2 | tr -d ';'" ;;
               iterm2-font-ligatures) SETTING_STORE="cat \"$OUT/iterm2-dynamic-profile.json\"" ;;
               cmux-*) SETTING_STORE='cat "$HOME/.config/ghostty/config"' ;;
-              warp-font-ligatures) SETTING_STORE='cat "$HOME/.warp/settings.toml"' ;;
-              com.microsoft.VSCode-text-blinking|com.microsoft.VSCode-font-ligatures) SETTING_STORE="cat \"\$(jq -er '.run | \"\\(.directory)/vscode-\\(.id)/User/settings.json\"' \"$OUT/editor-launch.json\")\"" ;;
+              warp-font-ligatures|warp-follow-system) SETTING_STORE='cat "$HOME/.warp/settings.toml"' ;;
+              com.microsoft.VSCode-text-blinking|com.microsoft.VSCode-font-ligatures|com.microsoft.VSCode-follow-system) SETTING_STORE="cat \"\$(jq -er '.run | \"\\(.directory)/vscode-\\(.id)/User/settings.json\"' \"$OUT/editor-launch.json\")\"" ;;
               cursor-text-blinking|cursor-font-ligatures) SETTING_STORE="cat \"\$(jq -er '.run | \"\\(.directory)/cursor-\\(.id)/User/settings.json\"' \"$OUT/editor-launch.json\")\"" ;;
               iterm2-clear-asks) ;; # the app as delivered: nothing is written, so nothing is read back
               *)
@@ -959,22 +959,35 @@ jobs:
           } finally {
             writeFileSync(setupPath, JSON.stringify(setup, null, 2), { flag: "wx", mode: 0o600 });
           }
-          if (process.env.TERMINFO_LIGATURE_FONT_FAMILY) {
+          const warpFollowSystem = process.env.RUN_SETTING === "warp-follow-system";
+          if (process.env.TERMINFO_LIGATURE_FONT_FAMILY || warpFollowSystem) {
             if (setup.settingsFile.exists) {
-              throw new Error("Warp ligature font setup refuses to overwrite existing " + setup.settingsFile.path);
+              throw new Error(
+                (warpFollowSystem ? "Warp follow-system setup" : "Warp ligature font setup") +
+                  " refuses to overwrite existing " +
+                  setup.settingsFile.path,
+              );
             }
-            // #34529 piece 25: pre-creating settings.toml skips native NSUserDefaults migration, so mirror the
+            // #34529 piece 25 & 29: pre-creating settings.toml skips native NSUserDefaults migration, so mirror the
             // same public [general] values from generalSettings above.
             const lines = [
               "[general]",
               ...generalSettings.map((entry) => entry.tomlKey + " = " + String(entry.value)),
-              "",
-              "[appearance.text]",
-              "font_name = " + JSON.stringify(process.env.TERMINFO_LIGATURE_FONT_FAMILY),
             ];
-            if (process.env.RUN_SETTING === "warp-font-ligatures") {
+            if (process.env.TERMINFO_LIGATURE_FONT_FAMILY) {
+              lines.push(
+                "",
+                "[appearance.text]",
+                "font_name = " + JSON.stringify(process.env.TERMINFO_LIGATURE_FONT_FAMILY),
+              );
+              if (process.env.RUN_SETTING === "warp-font-ligatures") {
+                const declared = JSON.parse(readFileSync(join(out, "setting.json"), "utf8"));
+                lines.push(declared.setting + " = " + declared.value);
+              }
+            }
+            if (warpFollowSystem) {
               const declared = JSON.parse(readFileSync(join(out, "setting.json"), "utf8"));
-              lines.push(declared.setting + " = " + declared.value);
+              lines.push("", "[appearance.themes]", declared.setting + " = " + declared.value);
             }
             const toml = lines.join("\n") + "\n";
             mkdirSync(dirname(setup.settingsFile.path), { recursive: true, mode: 0o700 });

@@ -3031,3 +3031,70 @@ describe("editor font-ligatures setup and non-default setting (#34529)", () => {
     },
   )
 })
+
+describe("VS Code follow-system non-default setting (#34529)", () => {
+  const run = { id: "f".repeat(32), directory: "/private/run", scriptPath: "/private/run/serve.sh" }
+
+  test("writes window.autoDetectColorScheme into VS Code's run-scoped User/settings.json only when named for modes.color-scheme-reporting", () => {
+    const appId = "com.microsoft.VSCode"
+    const settingName = "com.microsoft.VSCode-follow-system"
+    const settingsPath = `/private/run/vscode-${run.id}/User/settings.json`
+    const prevSetting = process.env.RUN_SETTING
+    const prevProbes = process.env.PROBE_IDS
+    const written = new Map<string, string>()
+    const origWrite = vi.mocked(writeFileSync).getMockImplementation()
+    const origRead = vi.mocked(readFileSync).getMockImplementation()
+    vi.mocked(writeFileSync).mockImplementation(((path: string, data: string) => {
+      written.set(String(path), String(data))
+    }) as never)
+    vi.mocked(readFileSync).mockImplementation(((path: string, ...rest: unknown[]) =>
+      written.has(String(path))
+        ? written.get(String(path))!
+        : origRead
+          ? (origRead as (...args: unknown[]) => unknown)(path, ...rest)
+          : "/dev/ttys009\n") as never)
+    try {
+      // Plain run without the setting stays unchanged.
+      delete process.env.RUN_SETTING
+      process.env.PROBE_IDS = JSON.stringify(["modes.color-scheme-reporting"])
+      const plain = prepareCliLaunch(appId, run)
+      expect(plain.env.TERMINFO_NON_DEFAULT_SETTING).toBeUndefined()
+      expect(JSON.parse(written.get(settingsPath)!)).not.toHaveProperty("window.autoDetectColorScheme")
+
+      // Named run writes window.autoDetectColorScheme = true and hands over store readback.
+      written.clear()
+      process.env.RUN_SETTING = settingName
+      const enabled = prepareCliLaunch(appId, run)
+      const parsedSettings = JSON.parse(written.get(settingsPath)!)
+      expect(parsedSettings["window.autoDetectColorScheme"]).toBe(true)
+      expect([...written.keys()].every((path) => path.startsWith(run.directory + "/"))).toBe(true)
+      const handedOver = JSON.parse(enabled.env.TERMINFO_NON_DEFAULT_SETTING!)
+      expect(handedOver).toEqual({
+        ...APP_NON_DEFAULT_SETTINGS[settingName],
+        launchEvidence: written.get(settingsPath),
+      })
+      expect(launchEvidenceApplies(handedOver, handedOver.launchEvidence)).toBe(true)
+      expect(launchEvidenceApplies(handedOver, JSON.stringify({ "window.autoDetectColorScheme": false }))).toBe(false)
+
+      // Refuses unknown name, wrong app, extra probe, or full suite.
+      expect(() =>
+        prepareCliLaunch(appId, run, ["modes.color-scheme-reporting"], "com.microsoft.VSCode-follow-unknown"),
+      ).toThrow(/launch refused/)
+      expect(() => prepareCliLaunch("cursor", run, ["modes.color-scheme-reporting"], settingName)).toThrow(
+        /launch refused/,
+      )
+      expect(() => prepareCliLaunch(appId, run, ["modes.color-scheme-reporting", "sgr.bold"], settingName)).toThrow(
+        /launch refused/,
+      )
+      delete process.env.PROBE_IDS
+      expect(() => prepareCliLaunch(appId, run, undefined, settingName)).toThrow(/launch refused/)
+    } finally {
+      if (origWrite) vi.mocked(writeFileSync).mockImplementation(origWrite)
+      if (origRead) vi.mocked(readFileSync).mockImplementation(origRead)
+      if (prevSetting === undefined) delete process.env.RUN_SETTING
+      else process.env.RUN_SETTING = prevSetting
+      if (prevProbes === undefined) delete process.env.PROBE_IDS
+      else process.env.PROBE_IDS = prevProbes
+    }
+  })
+})
