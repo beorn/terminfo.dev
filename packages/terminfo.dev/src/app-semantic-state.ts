@@ -22,7 +22,10 @@ import {
   MUX_CHECKSUM_ROW,
   MUX_CLIPBOARD_READ_ROW,
   MUX_COLOR_STACK_ROWS,
+  MUX_CURSOR_COLOR_ROW,
   MUX_FOCUS_ROW,
+  MUX_OSC633E_ROW,
+  MUX_OSC720_ROW,
   MUX_OUTER_LOG_ROWS,
   MUX_OUTER_UNDERLINE_COLOUR_ROWS,
   MUX_PRINTED_CONTROL_WRITE,
@@ -218,6 +221,8 @@ export const declarations: readonly AppSemanticCapability[] = [
         "device.xtwinops-23",
         "editing.decrqcra",
         "extensions.osc11-bg-color",
+        "extensions.osc12-cursor-color",
+        "extensions.osc720-scroll-up",
         "modes.alt-scroll-1007",
         "modes.focus-tracking",
         "modes.xtpushcolors",
@@ -230,7 +235,10 @@ export const declarations: readonly AppSemanticCapability[] = [
       more: [
         "extensions.osc22-pointer",
         "extensions.osc9-progress",
+        "extensions.osc12-cursor-color",
+        "extensions.osc720-scroll-up",
         "modes.alt-scroll-1007",
+        "modes.reverse-video",
         "sgr.hidden",
         "sgr.overline",
         "sgr.underline.double",
@@ -241,6 +249,7 @@ export const declarations: readonly AppSemanticCapability[] = [
       version: "0.9.5",
       more: [
         "extensions.osc22-pointer",
+        "extensions.osc633-e",
         "sgr.hidden",
         "sgr.overline",
         "sgr.underline.color",
@@ -1729,9 +1738,11 @@ const reverseVideoMatcher: OuterCommandMatcher = {
     if (!writes.slice(0, at).some((value) => value.includes("\x1b[?5h"))) {
       throw new Error("Outer reverse-video trace has no ESC[?5h write before its control A")
     }
-    // kitty logs the whole title, as the other outer rows' control lines are matched (`set_title tdv-title-<hex>`).
-    const controlA = `set_title tdv-title-${a}`
-    const controlB = `set_title tdv-title-${b}`
+    // kitty logs the whole title; Zellij puts its session name in front, just like controlTargetMatcher.
+    const controlA = new RegExp(`^set_title (?:(\\S+: )?\\S+ \\| )?tdv-title-${a}$`)
+    const controlB = new RegExp(`^set_title (?:(\\S+: )?\\S+ \\| )?tdv-title-${b}$`)
+    const controlALabel = `set_title tdv-title-${a}`
+    const controlBLabel = `set_title tdv-title-${b}`
     return {
       nonce: `tdv-title-${a}`,
       window: "deadline",
@@ -1750,12 +1761,12 @@ const reverseVideoMatcher: OuterCommandMatcher = {
         let reverse = false
         for (const match of text.matchAll(/([^\n]*)\n/g)) {
           const line = match[1] ?? ""
-          if (line === controlA && seen.a === undefined) {
+          if (controlA.test(line) && seen.a === undefined) {
             seen.a = match.index
             seen.heldAtA = held
             continue
           }
-          if (line === controlB && seen.a !== undefined && seen.b === undefined) {
+          if (controlB.test(line) && seen.a !== undefined && seen.b === undefined) {
             seen.b = match.index
             continue
           }
@@ -1799,10 +1810,10 @@ const reverseVideoMatcher: OuterCommandMatcher = {
           lateSet: boolean
         }
         if (seen.a === undefined) {
-          throw new Error(`Outer command record has no forwarding control line: ${controlA}`)
+          throw new Error(`Outer command record has no forwarding control line: ${controlALabel}`)
         }
         if (seen.b === undefined) {
-          throw new Error(`Outer command record has control A but not the restore control B: ${controlB}`)
+          throw new Error(`Outer command record has control A but not the restore control B: ${controlBLabel}`)
         }
         return {
           target: "screen_set_mode 5",
@@ -1992,6 +2003,21 @@ const outerCommandMatchers: Readonly<Record<string, OuterCommandMatcher>> = {
   "extensions.osc11-bg-color": controlTargetMatcher({
     label: MUX_BACKGROUND_ROW.label,
     target: { write: MUX_BACKGROUND_ROW.write, line: "set_dynamic_color 11 ?" },
+    artifact: "mux-outer-row",
+  }),
+  "extensions.osc12-cursor-color": controlTargetMatcher({
+    label: MUX_CURSOR_COLOR_ROW.label,
+    target: { write: MUX_CURSOR_COLOR_ROW.write, match: /^set_dynamic_color 12 / },
+    artifact: "mux-outer-row",
+  }),
+  "extensions.osc720-scroll-up": controlTargetMatcher({
+    label: MUX_OSC720_ROW.label,
+    target: { write: MUX_OSC720_ROW.write, match: kittyNames("720") },
+    artifact: "mux-outer-row",
+  }),
+  "extensions.osc633-e": controlTargetMatcher({
+    label: MUX_OSC633E_ROW.label,
+    target: { write: MUX_OSC633E_ROW.write, match: kittyNames("633") },
     artifact: "mux-outer-row",
   }),
   "extensions.osc22-pointer": controlTargetMatcher({

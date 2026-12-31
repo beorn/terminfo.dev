@@ -248,7 +248,7 @@ export function muxReverseVideoGrade(read: OuterCommandRead, callback?: ProbeCal
   }
   const routes = [
     ...(found.held ? ["passed to the outer terminal"] : []),
-    ...(found.blankReversed ? ["Screen redraws the screen reversed"] : []),
+    ...(found.blankReversed ? ["the multiplexer redraws the screen reversed"] : []),
   ]
   const route = routes.join(" and ")
   const pixels = callback?.observation?.outcome
@@ -280,10 +280,10 @@ export function muxReverseVideoGrade(read: OuterCommandRead, callback?: ProbeCal
     return decided(
       false,
       found.drawnOnly
-        ? "Unsupported: Screen reverses drawn cells only; the blank cells stayed unreversed in the outer record and the pixels."
+        ? "Unsupported: the multiplexer reverses drawn cells only; the blank cells stayed unreversed in the outer record and the pixels."
         : found.lateSet
-          ? "Unsupported: Screen passed ESC[?5h to the outer terminal only after the next control, with the restore, so the screen was not reversed while it was read; the blank cells did not change."
-          : "Unsupported: Screen neither passed ESC[?5h to the outer terminal nor redrew the screen reversed; the blank cells did not change.",
+          ? "Unsupported: the multiplexer passed ESC[?5h to the outer terminal only after the next control, with the restore, so the screen was not reversed while it was read; the blank cells did not change."
+          : "Unsupported: the multiplexer neither passed ESC[?5h to the outer terminal nor redrew the screen reversed; the blank cells did not change.",
     )
   }
   if (!found.restored) {
@@ -527,6 +527,61 @@ export function muxBackgroundGrade(read: OuterCommandRead, callback?: ProbeCallb
     criterionBranch: row.branch,
   }
 }
+
+/**
+ * Cursor color (OSC 12) in a multiplexer that neither answers OSC 12 nor passes it on (#34529). Both queries got a
+ * fenced silence (DA1 answered behind them), and Kitty's log shows neither a query nor a set for OSC 12 while the
+ * controls arrived. Pinned to audited versions (Screen 5.0.3 ansi.c:1272; Zellij 0.46.1 grid.rs:5697-5699).
+ */
+export const MUX_CURSOR_COLOR_ROW: MuxOuterRow = {
+  branch: "osc12-cursor-color-mux-outer-command",
+  label: "OSC 12 (cursor color)",
+  write: "\u001b]12;rgb:12/34/56\u0007",
+}
+export const muxCursorColorGrade = muxOuterRowGrade(MUX_CURSOR_COLOR_ROW, {
+  passedOn:
+    "Open: the multiplexer passed OSC 12 on to the outer terminal; whether the cursor color changed was not read here.",
+  dropped: "The multiplexer neither answers OSC 12 nor passes it on",
+})
+
+/**
+ * Scrollback scroll-up (OSC 720) in a multiplexer whose source handles no OSC 720 and whose outer log shows it was not
+ * passed on (#34529). Requires a CPR answer behind OSC 720 to prove the multiplexer read everything before the controls.
+ * Pinned to audited versions (Screen 5.0.3 ansi.c:1272; Zellij 0.46.1 grid.rs:5499-5904).
+ */
+export const MUX_OSC720_ROW: MuxOuterRow = {
+  branch: "osc720-scroll-up-mux-outer-command",
+  label: "OSC 720",
+  write: "\u001b]720;3\u0007",
+}
+export const muxOsc720Grade = muxOuterRowGrade(MUX_OSC720_ROW, {
+  passedOn:
+    "Open: the multiplexer passed OSC 720 on to the outer terminal; whether the viewport scrolled was not read here.",
+  dropped: "The multiplexer neither scrolls the viewport on OSC 720 nor passes it on",
+  unsettled: (_read, seen) =>
+    (seen as { fence?: unknown } | undefined)?.fence
+      ? undefined
+      : "No cursor-position answer came back after OSC 720, so the multiplexer may not have read the command yet",
+})
+
+/**
+ * Commandline mark (OSC 633;E) in Herdr 0.9.5 (#34529): src/pane/osc.rs:284-643 has no 633 and vendored
+ * libghostty-vt/src/terminal/osc.zig:795-799 rejects every OSC 633 at byte '3'. Requires a CPR answer behind OSC 633;E.
+ */
+export const MUX_OSC633E_ROW: MuxOuterRow = {
+  branch: "osc633-e-mux-outer-command",
+  label: "OSC 633;E",
+  write: "\u001b]633;E;ls -la;nonce123\u0007",
+}
+export const muxOsc633eGrade = muxOuterRowGrade(MUX_OSC633E_ROW, {
+  passedOn:
+    "Open: the multiplexer passed OSC 633;E on to the outer terminal; whether it was applied was not read here.",
+  dropped: "The multiplexer does not pass OSC 633;E on",
+  unsettled: (_read, seen) =>
+    (seen as { fence?: unknown } | undefined)?.fence
+      ? undefined
+      : "No cursor-position answer came back after OSC 633;E, so the multiplexer may not have read the command yet",
+})
 
 /** A mux arm for one row: send the target, then the two shared controls, and let the collector read the outer record. */
 export function withMuxOuterRows(

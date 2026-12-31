@@ -2442,10 +2442,11 @@ async function reverseVideoApp(ctx: TermProbeSource): Promise<ProbeCallbackResul
   if (refusal) return refusal
   const blankSample = " ".repeat(8)
   const plain = `\x1b[?5l\x1b[0m\x1b[2J\x1b[H${blankSample}`
-  // #33630 (@cto 7cacdfb5): on Screen the expected frame opens with title control A, ESC[?5l and control B, so the outer
-  // record ties Screen's handling of the target's ESC[?5h (before A) and of the restore (A to B) to this row's windows.
+  // #33630 (@cto 7cacdfb5) / #34529: on Screen and Zellij (when the outer command log is ready), the expected frame
+  // opens with title control A, ESC[?5l and control B, so the outer record ties handling of ESC[?5h (before A) and of
+  // the restore (A to B) to this row's windows.
   const outerControls =
-    ctx.mux === "screen"
+    ctx.mux === "screen" || ctx.outerCommandLog === true
       ? `${muxTitleControlWrite(muxTitleControlNonce(ctx))}\x1b[?5l${muxTitleControlWrite(muxTitleControlNonce(ctx))}`
       : ""
   const result = await captureRegionCallbackResult(ctx, "modes.reverse-video", {

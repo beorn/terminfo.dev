@@ -22,11 +22,17 @@ import { programStatusProbes } from "./program-status.ts"
 import {
   MUX_BACKGROUND_ROW,
   MUX_CLIPBOARD_READ_ROW,
+  MUX_CURSOR_COLOR_ROW,
+  MUX_OSC633E_ROW,
+  MUX_OSC720_ROW,
   MUX_OUTER_LOG_ROWS,
   MUX_OUTER_NO_READER,
   MUX_OUTER_ROWS,
   muxBackgroundGrade,
   muxClipboardReadGrade,
+  muxCursorColorGrade,
+  muxOsc633eGrade,
+  muxOsc720Grade,
   muxOuterProof,
   waitingForOuterLog,
   withMuxOuterRows,
@@ -1341,6 +1347,7 @@ function oscColorQueryProbe(id: string, oscCode: number, index?: number): ProbeD
       ),
     ),
     ...(oscCode === 11 && { outerCommands: { branch: MUX_BACKGROUND_ROW.branch, grade: muxBackgroundGrade } }),
+    ...(oscCode === 12 && { outerCommands: { branch: MUX_CURSOR_COLOR_ROW.branch, grade: muxCursorColorGrade } }),
     libAssertionType: "query_reply",
     // #44175 B2: this probe sets a colour after a silent first read, so the terminal must be disposable.
     ...(oscCode === 12
@@ -2230,8 +2237,12 @@ async function cursorColorQueryApp(
         "OSC 12 did not report the seeded colour, and this run did not observe the painted cursor",
         { initial: first.raw, set: after.raw },
       )
-      // Put back before the pictures, which ask for another colour: a kept seed can then not pass for an ignored set.
+      // Put back before the controls or pictures: a kept seed can then not pass for an ignored set.
       ctx.write("\x1b]112\x07")
+      if (after.reason === "sentinel" && ctx.outerCommandLog === true) {
+        writeMuxOuterControls(ctx)
+        return waitingForOuterLog(MUX_CURSOR_COLOR_ROW, { initial: first.raw, set: after.raw })
+      }
       return after.reason === "sentinel" ? cursorColorSetupAppCapture(ctx, open, "extensions.osc12-cursor-color") : open
     }
     return {
@@ -4932,6 +4943,17 @@ async function osc720ScrollUpTmux(ctx: TermProbeSource): Promise<ProbeCallbackRe
  *    ignores the wheel.
  */
 async function osc720ScrollUpApp(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
+  if (ctx.outerCommandLog === true) {
+    const rows = Number.isSafeInteger(ctx.rows) && ctx.rows >= 5 ? ctx.rows : 24
+    const mark = Math.min(Number.isSafeInteger(ctx.cols) && ctx.cols >= 5 ? ctx.cols : 40, 40)
+    ctx.write("\x1b[2J\x1b[H")
+    ctx.write(`${"H".repeat(mark)}\r\n`.repeat(rows + 2))
+    ctx.write("B".repeat(mark))
+    ctx.write(OSC720_SCROLL_UP)
+    const fence = await ctx.queryCursorPosition()
+    writeMuxOuterControls(ctx)
+    return waitingForOuterLog(MUX_OSC720_ROW, { command: OSC720_SCROLL_UP, fence })
+  }
   if (ctx.mux === "screen") {
     const reading = ctx.getScrollback ? await ctx.getScrollback() : null
     return notTestedResult(OSC720_SCREEN_OPEN, { reading })
@@ -11112,14 +11134,22 @@ const extensionDefinitions: ProbeDefinition[] = [
           probeId: "extensions.osc633-e",
           selector: 633,
         }),
-      (ctx) =>
-        promptMarkAppResult(
+      async (ctx) => {
+        if (ctx.outerCommandLog === true) {
+          ctx.write(MUX_OSC633E_ROW.write)
+          const fence = await ctx.queryCursorPosition()
+          writeMuxOuterControls(ctx)
+          return waitingForOuterLog(MUX_OSC633E_ROW, { command: MUX_OSC633E_ROW.write, fence })
+        }
+        return promptMarkAppResult(
           ctx,
           "\x1b]633;E;ls -la;nonce123\x07",
           "OSC 633;E commandline-with-nonce mark registration",
           { id: "extensions.osc633-e", kind: "text" },
-        ),
+        )
+      },
     ),
+    outerCommands: { branch: MUX_OSC633E_ROW.branch, grade: muxOsc633eGrade },
     libAssertionType: "buffer_state",
   },
 
@@ -12065,6 +12095,7 @@ const extensionDefinitions: ProbeDefinition[] = [
         return unavailableScrollbackReading(error)
       }
     }),
+    outerCommands: { branch: MUX_OSC720_ROW.branch, grade: muxOsc720Grade },
     libAssertionType: "buffer_state",
     termNeedsGeometry: true,
   },
