@@ -316,20 +316,22 @@ export function gradeMacOsc22Pointer(rawReading: MacOsc22PointerReading): ProbeC
     }
   }
 
+  // The crosshair decides, as in the picture test on Linux: both name lists in use have it (X11's and CSS's), while
+  // "pointer" is only in CSS's. iTerm2 3.7.10 documents X11's names and answers "pointer" with its default shape.
+  const isNewShape = (digest: string) => digest !== preControlDigest && digest !== postControlDigest
   if (
     crosshairChanged &&
-    pointerChanged &&
-    crosshairDigest !== pointerDigest &&
-    crosshairDigest !== preControlDigest &&
-    pointerDigest !== preControlDigest &&
-    crosshairDigest !== postControlDigest &&
-    pointerDigest !== postControlDigest
+    isNewShape(crosshairDigest) &&
+    (!pointerChanged || (crosshairDigest !== pointerDigest && isNewShape(pointerDigest)))
   ) {
-    const note =
-      `OSC 22 crosshair (${reading.crosshair1!.matchedStandard ?? "custom"}) and pointer ` +
-      `(${reading.pointer1!.matchedStandard ?? "custom"}) produced two distinct pointer shapes different from ` +
+    const crosshairShape = `OSC 22 crosshair (${reading.crosshair1!.matchedStandard ?? "custom"})`
+    const against =
       `baseline (${reading.baseline1!.matchedStandard ?? "custom"}) and the owned-window ${reading.controlKind} ` +
       `control, made-up terminfo-unknown-shape kept baseline, and OSC 22 reset restored baseline.`
+    const note = pointerChanged
+      ? `${crosshairShape} and pointer (${reading.pointer1!.matchedStandard ?? "custom"}) produced two distinct ` +
+        `pointer shapes different from ${against}`
+      : `${crosshairShape} produced a pointer shape different from ${against} The name "pointer" gave the baseline shape.`
     return {
       pass: true,
       note,
@@ -345,7 +347,7 @@ export function gradeMacOsc22Pointer(rawReading: MacOsc22PointerReading): ProbeC
           assertionType: "buffer_state",
           kind: "positive",
           expected:
-            "OSC 22 crosshair and pointer produce two distinct non-baseline, non-control NSCursor.currentSystem shapes and OSC 22 reset restores baseline",
+            "OSC 22 crosshair produces a non-baseline, non-control NSCursor.currentSystem shape and OSC 22 reset restores baseline",
           observed: serialized,
         },
       ],

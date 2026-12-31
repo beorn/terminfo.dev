@@ -431,6 +431,16 @@ describe("Hosted macOS NSCursor.currentSystem probe for extensions.osc22-pointer
     expect(noReading.postControl?.imageDigest).toBe(DIGEST_ARROW)
   })
 
+  // iTerm2 3.7.10 in GitHub run 53020962285: its documentation lists X11's names, "crosshair" among them, not "pointer".
+  it("says Yes when the crosshair works and the app doesn't know the name 'pointer'", async () => {
+    const run = await runMacPointer({ appId: "iterm2", appVersion: "3.7.10", supportsCrosshair: true, supportsPointer: false })
+    parseFinishedResultThroughRunParser(run.batch, "supported")
+    const reading = JSON.parse(run.assertions[0]!.observed) as MacOsc22PointerReading
+    expect(reading.crosshair2?.imageDigest).toBe(DIGEST_CROSSHAIR)
+    expect(reading.pointer2?.imageDigest).toBe(DIGEST_IBEAM)
+    expect(JSON.stringify(run.row)).toContain("gave the baseline shape")
+  })
+
   it("works with zero app-name allowlist across Warp, cmux, and Cursor, and uses owned window-edge control when baseline is arrow or title bar matches baseline", async () => {
     const warpArrow = await runMacPointer({
       appId: "warp",
@@ -482,7 +492,7 @@ describe("Hosted macOS NSCursor.currentSystem probe for extensions.osc22-pointer
       ["made-up OSC 22 name changed cursor", { unknownNameChangesCursor: true }],
       ["missing CSI 6 n answer on crosshair", { dropPositionAt: "crosshair" }],
       ["missing CSI 6 n answer on pointer", { dropPositionAt: "pointer" }],
-      ["only crosshair changed (partial/mixed)", { supportsCrosshair: true, supportsPointer: false }],
+      ["only crosshair changed, to the control's shape", { supportsCrosshair: true, supportsPointer: false, targetMatchesControl: true }],
       ["only pointer changed (partial/mixed)", { supportsCrosshair: false, supportsPointer: true }],
       ["crosshair and pointer collapsed to identical digest", { supportsCrosshair: true, supportsPointer: true, sameDigestForBothTargets: true }],
       ["target matched control cursor digest", { supportsCrosshair: true, supportsPointer: true, targetMatchesControl: true }],
