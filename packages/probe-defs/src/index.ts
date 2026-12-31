@@ -60,7 +60,6 @@ export type {
   MuxViewportHoldReading,
   OuterImageControlRun,
   OuterKittyAnimationControl,
-  OuterProgressControl,
   ParserTraceReading,
   TracedCommand,
   AppSemanticReading,

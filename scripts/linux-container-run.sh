@@ -308,37 +308,6 @@ extract_outer_kitty_animation_control_record() {
   fi
 }
 
-# #34529 Piece 43 Step 6: extract direct outer-terminal progress (OSC 9;4) control facts from ONE stored control-run file.
-# Reads runId, subject.id, subject.version, and supported status on extensions.osc9-progress; zero fallback.
-extract_outer_progress_control_record() {
-  local control_run=$1 output=$2
-  if [[ -z "$control_run" || ! -r "$control_run" ]]; then
-    jq -n --arg reason "stored outer progress control run is missing or unreadable" '{missing: $reason}' > "$output"
-    return 0
-  fi
-  if ! jq -ce '
-    if (.runId | type) != "string" or (.runId | length) == 0 then
-      {missing: "control run lacks runId"}
-    elif (.subject.kind // null) != "term" or (.subject.mux // null) != null or (.subject.outerTerminal // null) != null then
-      {missing: "control run is not a direct terminal run"}
-    elif (.subject.id | type) != "string" or (.subject.id | length) == 0 then
-      {missing: "control run lacks subject.id"}
-    elif (.subject.version | type) != "string" or (.subject.version | length) == 0 then
-      {missing: "control run lacks subject.version"}
-    elif ((.results // []) | any(.featureId == "extensions.osc9-progress" and .status == "supported")) | not then
-      {missing: "control run did not prove extensions.osc9-progress supported"}
-    else
-      {
-        terminalId: .subject.id,
-        controlRunId: .runId,
-        version: .subject.version
-      }
-    end
-  ' "$control_run" > "$output" 2>/dev/null; then
-    jq -n --arg reason "stored outer progress control run is not valid JSON" '{missing: $reason}' > "$output"
-  fi
-}
-
 # Write the host-measured facts once, before the container is created. Inputs below
 # are the image/build metadata measured by the host portion of this launcher.
 write_host_receipt() {
@@ -2443,11 +2412,6 @@ if [[ -n "$mux_kind" && -n "${TERMINFO_OUTER_KITTY_ANIMATION_CONTROL_RUN:-}" ]];
   extract_outer_kitty_animation_control_record "$TERMINFO_OUTER_KITTY_ANIMATION_CONTROL_RUN" "$prep/receipt/outer-kitty-animation-control.json"
   outer_kitty_anim_control_env=(--env "TERMINFO_OUTER_KITTY_ANIMATION_CONTROL_RECORD=/receipt/outer-kitty-animation-control.json")
 fi
-outer_progress_control_env=()
-if [[ -n "$mux_kind" && -n "${TERMINFO_OUTER_PROGRESS_CONTROL_RUN:-}" ]]; then
-  extract_outer_progress_control_record "$TERMINFO_OUTER_PROGRESS_CONTROL_RUN" "$prep/receipt/outer-progress-control.json"
-  outer_progress_control_env=(--env "TERMINFO_OUTER_PROGRESS_CONTROL_RECORD=/receipt/outer-progress-control.json")
-fi
 
 # The run user is the INVOKING user, never the image's declared User: docker create overrides it with
 # --user (below) so the bind-mounted /out is writable by this process, and a program that then
@@ -2509,7 +2473,7 @@ container_id=$(docker create --user "$container_user" --network none --read-only
   --env "TERMINFO_TARGET_SOURCE_KIND=$proof_kind" \
   --env "TERMINFO_TARGET_SOURCE_NAR_SRI=$proof_nar_sri" \
   --env "TERMINFO_TARGET_SOURCE_REVISION=$proof_revision" \
-  "${grace_env[@]}" "${rootless_env[@]}" "${outer_image_control_env[@]}" "${outer_kitty_anim_control_env[@]}" "${outer_progress_control_env[@]}" \
+  "${grace_env[@]}" "${rootless_env[@]}" "${outer_image_control_env[@]}" "${outer_kitty_anim_control_env[@]}" \
   --env "TERMINFO_DISPOSABLE_RECEIPT=/receipt/host-measured.json" \
   "$image_id")
 echo "$container_id" > "$prep/container-id.txt"

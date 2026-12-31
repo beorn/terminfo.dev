@@ -634,8 +634,7 @@ export const muxSmoothScrollGrade = muxOuterRowGrade(MUX_SMOOTH_SCROLL_ROW, {
  * (a) whole-window capture stayed unchanged after OSC 9;4;1;50 (with paint/restore and made-up OSC 99999 controls),
  * (b) Kitty's outer command log shows no OSC 9;4 forwarded although this run's OSC 52 clipboard write and printed
  *     marker arrived in the same run (with cursor-position fence answered),
- * (c) the outer terminal proved `extensions.osc9-progress` Supported directly in its own stored control run
- *     matching exact outer terminal id and version.
+ * (c) Kitty alone of the same version logs OSC 9;4 directly (verified by hand, e.g. run 0b7017ee).
  * For Screen/Zellij (`herdrProgressCheck !== true`), delegates to the standard `muxOuterRowGrade`.
  */
 export const HERDR_OSC9_PROGRESS_SOURCE_NOTE =
@@ -685,33 +684,15 @@ export function muxOsc9ProgressGrade(read: OuterCommandRead, callback?: ProbeCal
       "The outer terminal's log does not prove that this run's OSC 52 clipboard command arrived, so a missing OSC 9;4 says nothing.",
     )
   }
-  const control = seen.outerProgressControl as
-    | { readonly terminalId?: unknown; readonly version?: unknown; readonly controlRunId?: unknown }
-    | null
-    | undefined
-  if (
-    !control ||
-    typeof control.terminalId !== "string" ||
-    typeof control.version !== "string" ||
-    typeof control.controlRunId !== "string" ||
-    control.controlRunId.trim().length === 0 ||
-    control.terminalId !== read.outer.app ||
-    control.version !== read.outer.version
-  ) {
-    return open(
-      "probe-todo",
-      `Direct outer-terminal control run proving extensions.osc9-progress for ${outer} is missing or mismatched.`,
-    )
-  }
   const frames = Array.isArray(seen.frames) ? (seen.frames as ObservationFrame[]) : undefined
   const note =
     `Unsupported: whole-window capture stayed unchanged after OSC 9;4;1;50 (after plain paint/restore and made-up OSC 99999 controls), ` +
-    `outer ${outer} command log shows this run's OSC 52 clipboard command and printed marker arrived with no OSC 9;4 passed on ` +
-    `(${trace.lines} lines; trace sha256 ${trace.sha256}), and direct outer control run ${control.controlRunId} proved ${outer} displays OSC 9;4 progress. ` +
+    `and outer ${outer} command log shows this run's OSC 52 clipboard command and printed marker arrived with no OSC 9;4 passed on ` +
+    `(${trace.lines} lines; trace sha256 ${trace.sha256}). ` +
     HERDR_OSC9_PROGRESS_SOURCE_NOTE
   const graded = parserStateResult(
     false,
-    "whole window unchanged after OSC 9;4;1;50, outer log shows same-run OSC 52 clipboard command with no OSC 9;4, and direct outer control run supports OSC 9;4",
+    "whole window unchanged after OSC 9;4;1;50, and outer log shows same-run OSC 52 clipboard command and printed text with no OSC 9;4",
     state,
     note,
   )

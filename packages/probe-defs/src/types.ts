@@ -2243,13 +2243,6 @@ export interface OuterKittyAnimationControl {
   readonly controlRunId: string
 }
 
-/** Stored direct outer-terminal control run proving the outer terminal displays OSC 9;4 progress (#34529 Piece 43 Step 6). */
-export interface OuterProgressControl {
-  readonly terminalId: string
-  readonly version: string
-  readonly controlRunId: string
-}
-
 /** One phase (ordinary or synchronized) of a multiplexer viewport-hold reading (#34529 Piece 43 Step 5). */
 export interface MuxViewportHoldPhaseReading {
   readonly phase: "ordinary" | "synchronized"
@@ -2501,11 +2494,9 @@ export interface TermProbeSource {
   outerKittyAnimationControl?: OuterKittyAnimationControl
   /**
    * Installed only on Herdr's `extensions.osc9-progress` run (#34529 Piece 43 Step 6): requires whole-window
-   * capture unchanged + same-run OSC 52 clipboard control in Kitty's outer log + stored direct outer control run.
+   * capture unchanged + same-run OSC 52 clipboard control and printed marker in Kitty's outer log.
    */
-  herdrProgressOuterCheck?: {
-    readonly outerProgressControl?: OuterProgressControl
-  }
+  herdrProgressOuterCheck?: true
   /** Stored direct WezTerm control run proving red and blue images for mux image rows (#34529 Piece 43 Step 1). */
   outerImageControl?: OuterImageControlRun
   /** In a multiplexer: the setting that lets the terminal around it follow that switch. Recorded, never a condition. */

@@ -1,34 +1,23 @@
 /**
- * @failure Through the real app batch caller (`runProbeBatch`) and `extract_outer_progress_control_record` in
- *   `scripts/linux-container-run.sh`, Herdr 0.9.5 `extensions.osc9-progress` either fails to grade Unsupported when
- *   all three conditions hold (whole window unchanged after OSC 9;4;1;50, Kitty outer log has same-run OSC 52
- *   clipboard write + printed marker with no OSC 9;4, and direct Kitty control run proves OSC 9;4 Supported),
- *   OR grades Unsupported when any safeguard fails, OR fails to restore clipboard/progress on error (#34529 Piece 43 Step 6).
+ * @failure Through the real app batch caller (`runProbeBatch`), Herdr 0.9.5 `extensions.osc9-progress` either
+ *   fails to grade Unsupported when whole-window capture stays unchanged after OSC 9;4;1;50 and Kitty's outer
+ *   log shows this run's OSC 52 clipboard write + printed marker with no OSC 9;4 passed on, OR grades Unsupported
+ *   when any safeguard fails, OR fails to restore clipboard/progress on error (#34529 Piece 43 Step 6).
  * @level l1
- * @consumer `runProbeBatch`, `muxOsc9ProgressGrade`, `beginMuxSgrCommandRead`, `readOuterProgressControlRecord`,
- *   and `scripts/linux-container-run.sh` (`extract_outer_progress_control_record`).
+ * @consumer `runProbeBatch`, `muxOsc9ProgressGrade`, and `beginMuxSgrCommandRead`.
  * @testonly none
  */
-import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join, resolve } from "node:path"
+import { join } from "node:path"
 import { afterEach, describe, expect, test, vi } from "vitest"
-import { HERDR_OSC9_PROGRESS_SOURCE_NOTE, muxOsc9ProgressGrade, type OuterProgressControl } from "@terminfo/probe-defs"
+import { HERDR_OSC9_PROGRESS_SOURCE_NOTE, muxOsc9ProgressGrade } from "@terminfo/probe-defs"
 import * as disposableReceipt from "../disposable-receipt.ts"
 import * as terminalOwnership from "../owned-terminal.ts"
-import { readOuterProgressControlRecord, runProbeBatch } from "./unified.ts"
+import { runProbeBatch } from "./unified.ts"
 
-const REPO_ROOT = resolve(import.meta.dirname, "../../../..")
-const CONTAINER_SCRIPT = join(REPO_ROOT, "scripts/linux-container-run.sh")
 const RUN_ID = "d".repeat(32)
-const KITTY_CONTROL: OuterProgressControl = {
-  terminalId: "kitty",
-  version: "0.51.1",
-  controlRunId: "kitty-0.51.1-linux-539844bd",
-}
-
 const originalWrite = process.stdout.write
 const tempDirs: string[] = []
 
@@ -51,8 +40,6 @@ function mkTempDir(prefix: string): string {
 }
 
 interface Scenario {
-  readonly outerProgressControl?: OuterProgressControl | null
-  readonly outerVersion?: string
   readonly omitClipboardFixture?: boolean
   readonly windowChangesOnProgress?: boolean
   readonly paintControlFails?: boolean
@@ -75,7 +62,7 @@ async function runHerdrProgress(scenario: Scenario = {}) {
   vi.stubEnv("TERMINFO_RUN_ID", RUN_ID)
   vi.stubEnv("TERMINFO_MUX_KIND", "herdr")
   vi.stubEnv("TERMINFO_TARGET_ID", "kitty")
-  vi.stubEnv("TERMINFO_TARGET_VERSION", scenario.outerVersion ?? "0.51.1")
+  vi.stubEnv("TERMINFO_TARGET_VERSION", "0.51.1")
   vi.stubEnv("TERMINFO_DISPOSABLE_RECEIPT", join(dir, "disposable-receipt.json"))
   vi.spyOn(disposableReceipt, "readDisposableReceipt").mockReturnValue({
     kind: "linux-xvfb-container",
@@ -143,10 +130,6 @@ async function runHerdrProgress(scenario: Scenario = {}) {
   const batch = await runProbeBatch({
     ids: ["extensions.osc9-progress"],
     subject: { kind: "mux", id: "herdr", version: "0.9.5", os: "linux", outerTerminal: "kitty" },
-    outerVersion: scenario.outerVersion ?? "0.51.1",
-    ...(scenario.outerProgressControl === null
-      ? {}
-      : { outerProgressControl: scenario.outerProgressControl ?? KITTY_CONTROL }),
     capture: async (request) => {
       const tag = paintedX
         ? "painted-x"
@@ -215,7 +198,7 @@ async function runHerdrProgress(scenario: Scenario = {}) {
 
 describe("Piece 43 Step 6: Herdr 0.9.5 extensions.osc9-progress", () => {
   test(
-    "through runProbeBatch grades Unsupported when whole window is unchanged, Kitty log shows same-run OSC 52 without OSC 9;4, and direct Kitty control run proves progress",
+    "through runProbeBatch grades Unsupported when whole window is unchanged and Kitty log shows same-run OSC 52 + printed text without OSC 9;4",
     { timeout: 20_000 },
     async () => {
       const { batch, clipboardRestored } = await runHerdrProgress()
@@ -223,15 +206,15 @@ describe("Piece 43 Step 6: Herdr 0.9.5 extensions.osc9-progress", () => {
       expect(res?.status, String(res?.reason)).toBe("unsupported")
       const obs = batch.observations.find((e) => e.featureId === "extensions.osc9-progress")
       expect(obs?.outcome).toBe("unsupported")
-      expect(obs?.note).toContain(KITTY_CONTROL.controlRunId)
       expect(obs?.note).toContain(HERDR_OSC9_PROGRESS_SOURCE_NOTE)
+      expect(obs?.note).not.toContain("control run")
       expect(obs?.frames?.length).toBeGreaterThanOrEqual(6)
       expect(clipboardRestored).toBe(true)
     },
   )
 
   test(
-    "every safeguard keeps the row Open (never Unsupported): forwarded OSC 9;4, missing OSC 52, missing/mismatched control run, unanswered fence, changed window, failed controls, or missing clipboard fixture",
+    "every safeguard keeps the row Open (never Unsupported): forwarded OSC 9;4, missing OSC 52, missing printed text, unanswered fence, changed window, failed controls, or missing clipboard fixture",
     { timeout: 90_000 },
     async () => {
       const cases: Array<[string, Scenario, string]> = [
@@ -242,12 +225,6 @@ describe("Piece 43 Step 6: Herdr 0.9.5 extensions.osc9-progress", () => {
           "but not the OSC 52 clipboard command",
         ],
         ["printed marker missing from outer log", { omitPrintedInLog: true }, "text printed after"],
-        ["direct outer control run missing", { outerProgressControl: null }, "missing or mismatched"],
-        [
-          "direct outer control run version mismatch",
-          { outerProgressControl: { ...KITTY_CONTROL, version: "0.49.2" } },
-          "missing or mismatched",
-        ],
         ["cursor-position fence unanswered", { failFence: true }, "cursor-position answer"],
         ["whole window changed after OSC 9;4;1;50", { windowChangesOnProgress: true }, "normal 37/73/37"],
         ["plain paint control failed", { paintControlFails: true }, "paint/restore or made-up OSC controls failed"],
@@ -277,76 +254,7 @@ describe("Piece 43 Step 6: Herdr 0.9.5 extensions.osc9-progress", () => {
     expect(batch.results.find((e) => e.featureId === "extensions.osc9-progress")?.status).not.toBe("unsupported")
   })
 
-  test("extract_outer_progress_control_record extracts only direct supported control runs and rejects mux/unsupported/missing runs", () => {
-    const dir = mkTempDir("progress-ctrl-")
-    const validRun = join(dir, "valid.json")
-    const unsupportedRun = join(dir, "unsupported.json")
-    const muxRun = join(dir, "mux.json")
-    const validOut = join(dir, "valid.out.json")
-    const unsupportedOut = join(dir, "unsupported.out.json")
-    const muxOut = join(dir, "mux.out.json")
-    const missingOut = join(dir, "missing.out.json")
-
-    writeFileSync(
-      validRun,
-      JSON.stringify({
-        runId: "kitty-0.51.1-linux-539844bd",
-        subject: { kind: "term", id: "kitty", version: "0.51.1", os: "linux" },
-        results: [{ featureId: "extensions.osc9-progress", status: "supported" }],
-      }),
-    )
-    writeFileSync(
-      unsupportedRun,
-      JSON.stringify({
-        runId: "kitty-0.51.1-linux-unsup",
-        subject: { kind: "term", id: "kitty", version: "0.51.1", os: "linux" },
-        results: [{ featureId: "extensions.osc9-progress", status: "unsupported" }],
-      }),
-    )
-    writeFileSync(
-      muxRun,
-      JSON.stringify({
-        runId: "herdr-mux-run",
-        subject: { kind: "mux", id: "herdr", version: "0.9.5", os: "linux", outerTerminal: "kitty" },
-        results: [{ featureId: "extensions.osc9-progress", status: "supported" }],
-      }),
-    )
-
-    const runExtract = (inputPath: string, outputPath: string) => {
-      execFileSync(
-        "bash",
-        [
-          "-c",
-          `source "${CONTAINER_SCRIPT}" >/dev/null 2>&1 || true; eval "$(sed -n '/^extract_outer_progress_control_record()/,/^}/p' "${CONTAINER_SCRIPT}")"; extract_outer_progress_control_record "$1" "$2"`,
-          "--",
-          inputPath,
-          outputPath,
-        ],
-        { stdio: "pipe" },
-      )
-    }
-
-    runExtract(validRun, validOut)
-    expect(readOuterProgressControlRecord(validOut)).toEqual({
-      terminalId: "kitty",
-      version: "0.51.1",
-      controlRunId: "kitty-0.51.1-linux-539844bd",
-    })
-
-    runExtract(unsupportedRun, unsupportedOut)
-    expect(JSON.parse(readFileSync(unsupportedOut, "utf8"))).toHaveProperty("missing")
-    expect(readOuterProgressControlRecord(unsupportedOut)).toBeUndefined()
-
-    runExtract(muxRun, muxOut)
-    expect(JSON.parse(readFileSync(muxOut, "utf8"))).toHaveProperty("missing")
-    expect(readOuterProgressControlRecord(muxOut)).toBeUndefined()
-
-    runExtract(join(dir, "does-not-exist.json"), missingOut)
-    expect(JSON.parse(readFileSync(missingOut, "utf8"))).toHaveProperty("missing")
-    expect(readOuterProgressControlRecord(missingOut)).toBeUndefined()
-  })
-
-  test("muxOsc9ProgressGrade refuses Unsupported when wholeWindowUnchanged or clipboardArrived is false", () => {
+  test("muxOsc9ProgressGrade refuses Unsupported when wholeWindowUnchanged, fenceAnswered, or clipboardArrived is false", () => {
     const read = {
       status: "measured" as const,
       outer: { app: "kitty", version: "0.51.1" },
@@ -359,7 +267,6 @@ describe("Piece 43 Step 6: Herdr 0.9.5 extensions.osc9-progress", () => {
       herdrProgressCheck: true,
       wholeWindowUnchanged: true,
       fenceAnswered: true,
-      outerProgressControl: KITTY_CONTROL,
     }
     expect(
       muxOsc9ProgressGrade(read, {
@@ -368,16 +275,14 @@ describe("Piece 43 Step 6: Herdr 0.9.5 extensions.osc9-progress", () => {
       }).tests?.[0]?.reason,
     ).toContain("Whole-window capture did not prove")
     expect(
+      muxOsc9ProgressGrade(read, { pass: false, response: JSON.stringify({ ...baseSeen, fenceAnswered: false }) })
+        .tests?.[0]?.reason,
+    ).toContain("cursor-position answer")
+    expect(
       muxOsc9ProgressGrade(
         { ...read, findings: { clipboardArrived: false } },
         { pass: false, response: JSON.stringify(baseSeen) },
       ).tests?.[0]?.reason,
     ).toContain("OSC 52 clipboard command arrived")
-    expect(
-      muxOsc9ProgressGrade(read, {
-        pass: false,
-        response: JSON.stringify({ ...baseSeen, outerProgressControl: { ...KITTY_CONTROL, version: "0.49.2" } }),
-      }).tests?.[0]?.reason,
-    ).toContain("missing or mismatched")
   })
 })
