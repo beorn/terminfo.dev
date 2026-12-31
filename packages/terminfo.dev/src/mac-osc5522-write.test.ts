@@ -178,21 +178,26 @@ describe("Hosted macOS OSC 5522 write probe for Terminal.app and iTerm2 (Piece 4
 
   it("stays open when any safeguard fails (mutation check of every guard)", async () => {
     // Safeguard 1: app Copy control fails (even if DECRQM answered Ps=4!) -> open
-    expect((await runMacOsc5522({ appId: "iterm2", decrpmReply: "\x1b[?5522;4$y", copyWorks: false })).row?.status).toBe(
-      "probe-todo",
-    )
+    expect(
+      (await runMacOsc5522({ appId: "iterm2", decrpmReply: "\x1b[?5522;4$y", copyWorks: false })).row?.status,
+    ).toBe("probe-todo")
     // Safeguard 2: dialog/sheet opened -> open, nothing pressed
     expect((await runMacOsc5522({ dialogAfter: true })).row?.status).toBe("probe-todo")
     // Safeguard 3: status=DONE without clipboard changing -> open
-    expect((await runMacOsc5522({ writeReply: "\x1b]5522;type=write:status=DONE\x1b\\", writeUpdatesClipboard: false })).row?.status).toBe(
-      "probe-todo",
-    )
+    expect(
+      (await runMacOsc5522({ writeReply: "\x1b]5522;type=write:status=DONE\x1b\\", writeUpdatesClipboard: false })).row
+        ?.status,
+    ).toBe("probe-todo")
     // Safeguard 4: clipboard changed without status=DONE -> open
     expect((await runMacOsc5522({ writeReply: "", writeUpdatesClipboard: true })).row?.status).toBe("probe-todo")
     // Safeguard 5: status=EPERM -> open
-    expect((await runMacOsc5522({ writeReply: "\x1b]5522;type=write:status=EPERM\x1b\\" })).row?.status).toBe("probe-todo")
+    expect((await runMacOsc5522({ writeReply: "\x1b]5522;type=write:status=EPERM\x1b\\" })).row?.status).toBe(
+      "probe-todo",
+    )
     // Safeguard 6: status=EBUSY -> open
-    expect((await runMacOsc5522({ writeReply: "\x1b]5522;type=write:status=EBUSY\x1b\\" })).row?.status).toBe("probe-todo")
+    expect((await runMacOsc5522({ writeReply: "\x1b]5522;type=write:status=EBUSY\x1b\\" })).row?.status).toBe(
+      "probe-todo",
+    )
     // Safeguard 7: CSI c unanswered -> open
     expect((await runMacOsc5522({ dropDa1: true })).row?.status).toBe("probe-todo")
   })

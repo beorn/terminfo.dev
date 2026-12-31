@@ -114,7 +114,10 @@ export function gradeMacOsc5522Write(rawReading: MacOsc5522WriteReading): ProbeC
     ...(rawReading.dialogAfter !== undefined && { dialogAfter: normalizeDialog(rawReading.dialogAfter) }),
   }
   if (hasDialog(reading.dialogBefore) || hasDialog(reading.dialogAfter)) {
-    return notTestedResult("Open: macOS or the terminal opened a dialog during the OSC 5522 write check; nothing was pressed", reading)
+    return notTestedResult(
+      "Open: macOS or the terminal opened a dialog during the OSC 5522 write check; nothing was pressed",
+      reading,
+    )
   }
   if (!reading.controlCopyWorked) {
     return notTestedResult("Open: the app's own Copy control did not place its made-up token onto pbpaste", reading)
