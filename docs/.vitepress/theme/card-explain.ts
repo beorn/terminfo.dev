@@ -7099,19 +7099,41 @@ export function consoleReportNamesItsFailure(model: CardModel, evidence: readonl
 }
 
 /**
- * #34529: VS Code, Cursor and iTerm2 list the commands they don't know in a log of their own. The command was sent once more for
- * that log, so the card shows it as it went out, not the question the test had asked before.
+ * #34529: VS Code, Cursor and iTerm2 list the commands they don't know in a log of their own; Ghostty's parser and
+ * xterm's trace say so when asked. The card shows the command as it went out, not the question the test had asked
+ * before, and says who doesn't know it: nobody looked for a flash or listened for a sound.
  */
+const OWN_WORD: readonly { says: RegExp; app: string; no: (several: boolean) => string }[] = [
+  {
+    says: /^It lists ESC \].* as unknown, just like a made-up command/,
+    app: "The editor",
+    no: (several) => `The editor’s own log lists the ${several ? "commands" : "command"} as unknown`,
+  },
+  {
+    says: /^It lists ESC \].* as not supported, just like a made-up command/,
+    app: "iTerm2",
+    no: (several) => `iTerm2’s own debug log lists the ${several ? "commands" : "command"} as not supported`,
+  },
+  {
+    says: /^It doesn't recognize ESC \].*, just like a made-up command/,
+    app: "Ghostty",
+    no: (several) => `Ghostty’s own parser doesn’t know the ${several ? "commands" : "command"}`,
+  },
+  {
+    says: /^It calls ESC \].* an unrecognized code, just like a made-up command/,
+    app: "xterm",
+    no: (several) => `xterm’s own trace doesn’t recognize the ${several ? "commands" : "command"}`,
+  },
+]
+
 export function editorLogNamesItsFailure(model: CardModel, evidence: readonly string[] | undefined): CardModel {
   if (model.verdict?.tone !== "no" || !model.received) return model
-  const listed = (evidence ?? []).find((line) =>
-    /^It lists ESC \].* as (?:unknown|not supported), like a made-up command/.test(line),
-  )
+  const word = OWN_WORD.find(({ says }) => (evidence ?? []).some((line) => says.test(line)))
+  const listed = word && evidence!.find((line) => word.says.test(line))
   const commands = [...(listed ?? "").matchAll(/ESC \][^]*? BEL/g)].map(([code]) => code)
-  if (commands.length === 0) return model
+  if (!word || commands.length === 0) return model
   const several = commands.length > 1
-  const iterm2 = listed!.includes(" as not supported,")
-  const did = `${iterm2 ? "iTerm2’s own debug log" : "The editor’s own log"} lists the ${several ? "commands" : "command"} as ${iterm2 ? "not supported" : "unknown"}`
+  const did = word.no(several)
   const named = model.steps.length === 1 ? model.steps[0]!.words : "Send the command"
   return {
     ...model,
@@ -7124,7 +7146,7 @@ export function editorLogNamesItsFailure(model: CardModel, evidence: readonly st
     })),
     expected: {
       ...model.expected,
-      words: `${iterm2 ? "iTerm2" : "The editor"} knows the ${several ? "commands" : "command"}`,
+      words: `${word.app} knows the ${several ? "commands" : "command"}`,
     },
     received: { ...model.received, words: did },
     verdict: { tone: "no", text: `${did}.` },

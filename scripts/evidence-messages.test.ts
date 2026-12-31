@@ -1040,6 +1040,66 @@ describe("rows decided from the outer terminal's command record (#33630)", () =>
   })
 })
 
+// WezTerm's own record of prompt, input and output, as runs 247 and 248 stored it.
+describe("WezTerm's own record of its marks (#34529)", () => {
+  const said = (featureId: string, status: string, target: object, detail: object) => {
+    const callback = {
+      reader: "state",
+      status: "measured",
+      unknown: { before: '["Input","Input"]', after: '["Input","Input"]' },
+      handled: { before: '["Input","Input"]', after: '["Output"]', expected: '["Output"]' },
+      target,
+      detail: { reader: "wezterm-zones", ...detail },
+    }
+    const stored = {
+      ...{ runId: "r", featureId, subjectKind: "term", subjectId: "wezterm", os: "linux" },
+      ...{ status, assertionType: "buffer_state", frameKinds: [], writes: [], queries: [] },
+      ...{ exchangeExtra: {}, assertions: [{ kind: "negative", expected: "", observed: "{}" }], callback },
+    } as unknown as StoredEvidence
+    return evidenceSentences(featureId, evidenceFacts(stored))[1]
+  }
+  const same = { before: '["Input"]', after: '["Input"]', expected: '["Output"]' }
+  const read = { before: '["Output"]', after: '["Prompt"]', expected: '["Prompt"]' }
+
+  test("says what one mark did", () => {
+    expect(said("extensions.osc133-a", "supported", read, {})).toBe(
+      "It changed at the mark both times; a made-up mark changed nothing.",
+    )
+    expect(said("extensions.osc133-d", "unsupported", same, {})).toBe(
+      "The mark changed nothing either time; the mark for the output did.",
+    )
+  })
+
+  test("names which marks of the set it reads, and stops at an undecided one", () => {
+    const outcomes = { a: "yes", b: "yes", c: "yes", d: "no" }
+    expect(said("extensions.semantic-prompts", "unsupported", same, { outcomes })).toBe(
+      "It changed at the marks A, B and C, but not at D.",
+    )
+    expect(() =>
+      said("extensions.semantic-prompts", "unsupported", same, { outcomes: { ...outcomes, b: "open" } }),
+    ).toThrow("an undecided one")
+  })
+})
+
+// Terminal.app, run 53025383380: the app's own Copy worked, OSC 5522 changed nothing and brought no answer.
+test("a clipboard the command didn't change says it still held our first text (#34529)", () => {
+  const stored = (over: object = {}) =>
+    ({
+      ...{ runId: "r", featureId: "extensions.osc5522-clipboard", subjectKind: "term", subjectId: "terminal-app" },
+      ...{ os: "macos", status: "unsupported", assertionType: "clipboard", frameKinds: [], writes: [], queries: [] },
+      ...{ exchangeExtra: {}, assertions: [{ kind: "negative", expected: "", observed: "" }] },
+      callback: {
+        ...{ controlCopyWorked: true, clipboardMatchesControl: true, clipboardMatchesWrite: false, da1Answered: true },
+        ...over,
+      },
+    }) as unknown as StoredEvidence
+  expect(evidenceSentences("extensions.osc5522-clipboard", evidenceFacts(stored()))).toEqual([
+    "Read the clipboard after the command.",
+    "It still held the text our test had put there before.",
+  ])
+  expect(() => evidenceFacts(stored({ clipboardMatchesControl: false }))).toThrow("wasn't still there")
+})
+
 // The answers of Ghostty 1.4.0's own parser, as native/ghostty-osc-parser prints them.
 describe("Ghostty's own parser (#34529)", () => {
   const unknown = (payload: string) => {
@@ -1066,7 +1126,7 @@ describe("Ghostty's own parser (#34529)", () => {
   test("says what the parser calls the command", () => {
     expect(evidenceSentences("extensions.osc440-audio", evidenceFacts(stored()))).toEqual([
       "Asked Ghostty's own parser, built from the same source, because the app drops unknown commands without a word.",
-      "It calls ESC ]440;bell.wav BEL unknown, like a made-up command, but not one it knows.",
+      "It doesn't recognize ESC ]440;bell.wav BEL, just like a made-up command; it does recognize the title command.",
     ])
   })
 
@@ -1151,7 +1211,7 @@ describe("xterm's own trace (#34529)", () => {
   test("says what the trace calls the command", () => {
     expect(evidenceSentences("extensions.osc8", evidenceFacts(stored()))).toEqual([
       "Built xterm from the same source with its trace option on, and read the log it writes then.",
-      "It calls ESC ]8;; BEL an unrecognized code, like a made-up command, but not one it knows.",
+      "It calls ESC ]8;; BEL an unrecognized code, just like a made-up command; it does recognize the title command.",
     ])
   })
 

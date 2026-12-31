@@ -129,7 +129,14 @@ export type EvidenceFacts =
       restored: boolean
       reversed: boolean
     }
-  | { kind: "app-state"; read: "state"; target: "unchanged" | "expected" | "other"; control: "worked" | "failed" }
+  | {
+      kind: "app-state"
+      read: "state"
+      target: "unchanged" | "expected" | "other"
+      control: "worked" | "failed"
+      /** WezTerm's own record of prompt, input and output (#34529); for the whole set, which of A, B, C and D it reads. */
+      zones?: readonly string[]
+    }
   | { kind: "app-state"; read: "report"; code: string; listed: boolean; controlListed: boolean }
   | { kind: "app-state"; read: "cursor"; command: string; control: string; reports: number; unchanged: number }
   | { kind: "app-state"; read: "console-trace"; commands: number; editor?: readonly string[]; iterm2?: true }
@@ -508,6 +515,7 @@ export const REPLY_SHAPES: Readonly<Record<string, readonly ReplyShape[]>> = {
       "extensions.osc633-p",
       "extensions.osc66-text-sizing",
       "extensions.osc702-version",
+      "extensions.osc710-font-normal",
       "extensions.osc720-scroll-up",
       "extensions.osc776-cell-size",
       "extensions.osc777-notify",
@@ -2039,6 +2047,16 @@ function selectedText(stored: StoredEvidence): EvidenceFacts | undefined {
   return { kind: "app-state", read: "selected-text", protocol: protocol as string, marks: readings.length, cut }
 }
 
+/** The marks WezTerm reads in a run of the whole set, as "A" to "D"; none for a run of one mark. */
+function zoneMarks(stored: StoredEvidence): string[] {
+  if (stored.featureId !== "extensions.semantic-prompts") return []
+  return ["A", "B", "C", "D"].filter((mark) => {
+    const outcome = at(stored.callback, `detail.outcomes.${mark.toLowerCase()}`)
+    if (outcome !== "yes" && outcome !== "no") fail(stored, "app-state", "a set of marks with an undecided one")
+    return outcome === "yes"
+  })
+}
+
 function appState(stored: StoredEvidence): EvidenceFacts {
   const selected = selectedText(stored)
   if (selected) return selected
@@ -2058,6 +2076,7 @@ function appState(stored: StoredEvidence): EvidenceFacts {
       read: "state",
       target: after === expected ? "expected" : after === before ? "unchanged" : "other",
       control: handledAfter === handledExpected ? "worked" : "failed",
+      ...(at(stored.callback, "detail.reader") === "wezterm-zones" && { zones: zoneMarks(stored) }),
     }
   }
   if (reader === "report") {
@@ -2287,6 +2306,19 @@ export function evidenceFacts(stored: StoredEvidence): EvidenceFacts {
     stored.status === "unsupported" &&
     stored.assertions.some(({ observed }) => observed === `terminfo-owned-clipboard-${stored.runId}`)
   ) {
+    return { kind: "app-state", read: "clipboard-kept" }
+  }
+  // macOS (#34529): the app's own Copy put a text there first; OSC 5522 then changed nothing and brought no answer.
+  if (
+    stored.featureId === "extensions.osc5522-clipboard" &&
+    stored.status === "unsupported" &&
+    at(stored.callback, "controlCopyWorked") === true
+  ) {
+    const kept =
+      at(stored.callback, "clipboardMatchesControl") === true && at(stored.callback, "clipboardMatchesWrite") === false
+    if (!kept || at(stored.callback, "da1Answered") !== true) {
+      fail(stored, "app-state", "a clipboard test whose first text wasn't still there")
+    }
     return { kind: "app-state", read: "clipboard-kept" }
   }
   if (stored.queries.length > 0) {
@@ -2733,7 +2765,7 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
     if (facts.read === "console-trace" && facts.editor) {
       return [
         facts.iterm2 ? "Read iTerm2's own debug log." : "Read the editor's own log of the commands it doesn't know.",
-        `It lists ${facts.editor.map((body) => `ESC ]${body} BEL`).join(" and ")} as ${facts.iterm2 ? "not supported" : "unknown"}, like a made-up command, but not one it knows.`,
+        `It lists ${oscList(facts.editor)} as ${facts.iterm2 ? "not supported" : "unknown"}, just like a made-up command; a command the app knows isn't listed.`,
       ]
     }
     if (facts.read === "mac-pointer") {
@@ -2747,13 +2779,13 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
     if (facts.read === "own-trace" && facts.parser) {
       return [
         "Asked Ghostty's own parser, built from the same source, because the app drops unknown commands without a word.",
-        `It calls ${facts.bodies.map((body) => `ESC ]${body} BEL`).join(" and ")} unknown, like a made-up command, but not one it knows.`,
+        `It doesn't recognize ${oscList(facts.bodies)}, just like a made-up command; it does recognize the title command.`,
       ]
     }
     if (facts.read === "own-trace") {
       return [
         "Built xterm from the same source with its trace option on, and read the log it writes then.",
-        `It calls ${facts.bodies.map((body) => `ESC ]${body} BEL`).join(" and ")} an unrecognized code, like a made-up command, but not one it knows.`,
+        `It calls ${oscList(facts.bodies)} an unrecognized code, just like a made-up command; it does recognize the title command.`,
       ]
     }
     if (facts.read === "console-trace") {
@@ -2768,6 +2800,17 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
         facts.unchanged === facts.reports
           ? "Cursor-position replies showed all reports left the cursor in place."
           : `The cursor moved after ${facts.reports - facts.unchanged} of ${facts.reports} reports.`,
+      ]
+    }
+    if (facts.read === "state" && facts.zones) {
+      const missing = ["A", "B", "C", "D"].filter((mark) => !facts.zones!.includes(mark))
+      return [
+        "Read WezTerm's own record of which text is prompt, input or output, at two places on the screen.",
+        facts.zones.length > 0 && missing.length > 0
+          ? `It changed at the ${facts.zones.length === 1 ? "mark" : "marks"} ${facts.zones.length === 1 ? facts.zones[0] : listed(facts.zones)}, but not at ${missing.length === 1 ? missing[0] : listed(missing)}.`
+          : facts.target === "expected"
+            ? "It changed at the mark both times; a made-up mark changed nothing."
+            : "The mark changed nothing either time; the mark for the output did.",
       ]
     }
     if (facts.read === "state") {
@@ -2858,6 +2901,12 @@ export function replyFailureSentence(featureId: string, replyFailure: ReplyFailu
     replyFailure,
   }
   return evidenceSentences(featureId, evidenceFacts(stored)).join(" ")
+}
+
+/** "ESC ]633;A BEL, ESC ]633;C BEL and ESC ]633;D;0 BEL" */
+function oscList(bodies: readonly string[]): string {
+  const commands = bodies.map((body) => `ESC ]${body} BEL`)
+  return commands.length < 2 ? commands.join("") : listed(commands)
 }
 
 /** Word one result's evidence: one or two sentences, or a build error naming the probe and the kind. */

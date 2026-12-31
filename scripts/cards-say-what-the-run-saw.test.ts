@@ -106,7 +106,7 @@ describe("a row decided by the Windows console's own report (#34529)", () => {
     const observed = report([answer("22;pointer", "FAIL")], { source: "VS Code" })
     const said = sentences(observed)
     expect(said.join(" ")).toBe(
-      "Read the editor's own log of the commands it doesn't know. It lists ESC ]22;pointer BEL as unknown, like a made-up command, but not one it knows.",
+      "Read the editor's own log of the commands it doesn't know. It lists ESC ]22;pointer BEL as unknown, just like a made-up command; a command the app knows isn't listed.",
     )
     const evidence = said as readonly string[]
     const stored = {
@@ -130,6 +130,34 @@ describe("a row decided by the Windows console's own report (#34529)", () => {
     expect(model.expected?.words).toBe("The editor knows the command")
     expect(model.received?.words).toBe("The editor’s own log lists the command as unknown")
     expect(model.steps.map(({ code, result }) => [code, result])).toEqual([["ESC ]22;pointer BEL", "fail"]])
+    // Ghostty's parser and xterm's trace say it for the app: nobody listened for a sound.
+    for (const [app, line, actual] of [
+      ["Ghostty", "It doesn't recognize ESC ]440;x BEL, just like", "Ghostty’s own parser doesn’t know the command"],
+      [
+        "xterm",
+        "It calls ESC ]440;x BEL an unrecognized code, just like",
+        "xterm’s own trace doesn’t recognize the command",
+      ],
+    ] as const) {
+      const own = [`Asked.`, `${line} a made-up command; it does recognize the title command.`]
+      const said = card(
+        "extensions.osc440-audio",
+        { ...stored, evidence: own },
+        {
+          subjectKind: "app",
+          shortSubjectName: app,
+          exchange: {
+            ...stored,
+            evidence: own,
+            assertions: [{ kind: "negative", expected: "" }],
+            withheldReply: false,
+          },
+        },
+      )
+      expect(said.expected?.words).toBe(`${app} knows the command`)
+      expect(said.received?.words).toBe(actual)
+      expect(said.steps.map(({ code }) => code)).toEqual(["ESC ]440;x BEL"])
+    }
     // The flash test takes pictures before it asks the log, and its command is a bare number (run 52951451529).
     const flash = report([answer("555", "FAIL")], { source: "Cursor" })
     const pictures = { featureId: "extensions.osc555-flash", exchangeExtra: { captures: [] } }
@@ -138,7 +166,7 @@ describe("a row decided by the Windows console's own report (#34529)", () => {
     // iTerm2 keeps such a log too, in its own words (run 53008731074).
     const iterm2 = sentences(report([answer("176;terminfo-test", "FAIL")], { source: "iTerm2" }))
     expect(iterm2.join(" ")).toBe(
-      "Read iTerm2's own debug log. It lists ESC ]176;terminfo-test BEL as not supported, like a made-up command, but not one it knows.",
+      "Read iTerm2's own debug log. It lists ESC ]176;terminfo-test BEL as not supported, just like a made-up command; a command the app knows isn't listed.",
     )
     const shown = card(
       "extensions.osc176-app-id",

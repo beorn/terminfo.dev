@@ -39,6 +39,7 @@ export interface RunSentence {
 
 /** The evidence of a run that read shell marks by what a triple click selects. */
 const SELECTED_TEXT = /triple-clicked the text after it/
+const WEZTERM_ZONES = /Read WezTerm's own record of which text is prompt/
 
 /** Runs that only asked the terminal for its current style. Nothing was drawn, so the card speaks of the answer. */
 const STYLE_ANSWERS: Readonly<Record<string, string>> = {
@@ -809,6 +810,34 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     step: new RegExp(`^ESC \\]${mark.slice(0, 3)};D BEL$`),
     stepAfter: /./,
   })),
+  ...["133-a", "133-b", "133-c", "133-p"].map((mark) => ({
+    test: `extensions.osc${mark}`,
+    kind: "term" as const,
+    when: WEZTERM_ZONES,
+    on: "both" as const,
+    value: false as const,
+  })),
+  // WezTerm's own record (#34529): D is sent while text still counts as input, and carries exit code 0.
+  {
+    test: "extensions.osc133-d",
+    kind: "term",
+    when: WEZTERM_ZONES,
+    on: "both",
+    expected: "The text after the mark no longer counts as input",
+    yes: "The text after the mark no longer counts as input",
+    no: "The text after the mark still counts as input",
+    value: false,
+  },
+  {
+    test: "extensions.semantic-prompts",
+    kind: "term",
+    when: /It changed at the marks A, B and C, but not at D\./,
+    on: "no",
+    expected: "The prompt, the command, the output and the end are each marked",
+    no: "The prompt, the command and the output are marked, but the end of a command isn’t",
+    value: false,
+    step: /^ESC \]133;D;0 ESC \\$/,
+  },
   {
     test: "extensions.semantic-prompts",
     kind: "term",
