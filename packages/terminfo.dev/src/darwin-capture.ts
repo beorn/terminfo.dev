@@ -569,7 +569,8 @@ export async function createDarwinCapture(
     }
   }
   const runWindowCapture = async (args: string[], deadline?: number): Promise<ScreencaptureAttempt> => {
-    const outputPath = join(directory, `capture-${randomBytes(16).toString("hex")}.png`)
+    // Not in `directory`: that folder is uploaded, and an interrupted run would leave this picture behind in it.
+    const outputPath = join(tmpdir(), `terminfo-capture-${randomBytes(16).toString("hex")}.png`)
     const attempt: ScreencaptureAttempt = {
       file: SCREENCAPTURE,
       args: [...args, outputPath],
@@ -870,7 +871,16 @@ export async function createDarwinCapture(
     }
     return current.name.value
   }
-  return { capture, captureRaw, acquireRaw, captureSeries, installCensus, readTitle, ownResize, writesDuringSettle: false }
+  return {
+    capture,
+    captureRaw,
+    acquireRaw,
+    captureSeries,
+    installCensus,
+    readTitle,
+    ownResize,
+    writesDuringSettle: false,
+  }
 }
 
 /**

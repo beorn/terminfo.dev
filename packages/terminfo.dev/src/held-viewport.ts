@@ -194,6 +194,61 @@ export function createHeldViewportReader(options: HeldViewportReaderOptions): {
   const now = options.now ?? Date.now
   const references = new Map<string, Cropped>()
   let reads = 0
+  /** Set while a view that may show lines this row didn't write hasn't been seen back at the bottom. */
+  let viewUnsure = false
+  const assertViewKnown = () => {
+    if (viewUnsure) {
+      throw new Stop("capture-failed", "the view wasn't seen back at the bottom, so no further picture is taken")
+    }
+  }
+  /** One frame in memory. Only `commit` stores or records it (#34529 Piece 68). */
+  const takePending = async (
+    label: string,
+    geometry: HeldViewportGeometry,
+    role: ObservationFrame["role"],
+    deadline: number,
+  ) => {
+    if (!options.acquireRaw) {
+      throw new Stop("capture-failed", "deferred raw capture is required to keep other lines out of stored pictures")
+    }
+    let acquired: Awaited<ReturnType<typeof options.acquireRaw>>
+    try {
+      acquired = await options.acquireRaw(label, deadline, role)
+    } catch (cause) {
+      throw new Stop(
+        /identity or bounds changed/.test(messageOf(cause)) ? "geometry-changed" : "capture-failed",
+        messageOf(cause),
+      )
+    }
+    const cut = cropRows(acquired.decoded, geometry)
+    return {
+      cut,
+      commit: async (): Promise<Cropped> => {
+        const { recorded } = await acquired.commit()
+        const frame: HeldViewportFrame = {
+          ref: recorded.ref,
+          capturedAt: recorded.capturedAt,
+          regionDigest: cut.digest,
+          regionRectangle: cut.rectangle,
+          recorded,
+        }
+        return { frame, rows: cut.rows, geometry: JSON.stringify(geometry) }
+      },
+    }
+  }
+  /** Stores a picture only when its text is one of the views this row already knows. */
+  const takeKnown = async (
+    label: string,
+    geometry: HeldViewportGeometry,
+    role: ObservationFrame["role"],
+    deadline: number,
+    allowed: readonly string[],
+  ): Promise<Cropped> => {
+    const pending = await takePending(label, geometry, role, deadline)
+    if (allowed.includes(pending.cut.digest)) return pending.commit()
+    viewUnsure = true
+    throw new Stop("reference-mismatch", `${label}: the window shows other lines than before (picture not stored)`)
+  }
   /** One raw frame through the recorded route, cropped and digested from its own bytes. */
   const takeCrop = async (
     label: string,
@@ -201,6 +256,7 @@ export function createHeldViewportReader(options: HeldViewportReaderOptions): {
     role: ObservationFrame["role"],
     deadline: number,
   ): Promise<Cropped> => {
+    assertViewKnown()
     let raw: RecordedRawFrame
     let consoleTop: number | undefined
     try {
@@ -254,7 +310,7 @@ export function createHeldViewportReader(options: HeldViewportReaderOptions): {
    * the bottom before an already-held trigger (@cto e1cfff79 item 1), or an observed reference painted after the
    * row's last bracket (@cto 1154: observed post-bracket references). It claims nothing about where the view is.
    */
-  const reference: ReadViewportReference = async (label) => {
+  const reference: ReadViewportReference = async (label, readOptions) => {
     const opening = options.mark()
     if (!opening) {
       return { status: "unavailable", reason: "no-trace-scope", detail: "the read ran outside a live row's TTY trace" }
@@ -274,7 +330,9 @@ export function createHeldViewportReader(options: HeldViewportReaderOptions): {
       return { status: "unavailable", reason: "capture-failed", detail: "no calibrated origin is settled for this row" }
     }
     try {
-      const cropped = await takeCrop(`${label}: reference`, geometry, "control", now() + options.timeoutMs)
+      const allowed = readOptions?.allowedHeldDigests
+      const args = [`${label}: reference`, geometry, "control", now() + options.timeoutMs] as const
+      const cropped = allowed ? await takeKnown(...args, allowed) : await takeCrop(...args)
       references.set(cropped.frame.ref, cropped)
       return { status: "reference", frame: cropped.frame }
     } catch (error) {
@@ -305,9 +363,41 @@ export function createHeldViewportReader(options: HeldViewportReaderOptions): {
       role: ObservationFrame["role"] = "control",
     ): Promise<Cropped> => {
       inTime(step)
-      const cropped = await takeCrop(`${label}: ${step}`, geometry, role, deadline)
+      const args = [`${label}: ${step}`, geometry, role, deadline] as const
+      const cropped = allowedHeldDigests ? await takeKnown(...args, allowedHeldDigests) : await takeCrop(...args)
       frames.push(cropped.frame)
       return cropped
+    }
+    const goToBottom = async () => {
+      owesBottom = false
+      try {
+        await route!.press("bottom")
+        restored = "bottom-pressed"
+      } catch (cause) {
+        restored = "restore-failed"
+        throw new Stop("route-rejected", messageOf(cause))
+      }
+    }
+    /** Looks until the window equals the bottom from before. Of a guarded read only that equal picture is stored. */
+    const seeBottomAgain = async (geometry: HeldViewportGeometry, b0: Cropped): Promise<Cropped> => {
+      const known = b0.frame.regionDigest
+      for (let n = 1; n <= SETTLE_CROPS; n++) {
+        const step = `bottom reference after the hold${n === 1 ? "" : `, look ${n}`}`
+        let seen: Cropped
+        if (allowedHeldDigests) {
+          inTime(step)
+          const pending = await takePending(`${label}: ${step}`, geometry, "control", deadline)
+          if (pending.cut.digest !== known) continue
+          seen = await pending.commit()
+          frames.push(seen.frame)
+          viewUnsure = false
+        } else {
+          seen = await crop(step, geometry)
+        }
+        references.set(seen.frame.ref, seen)
+        if (seen.frame.regionDigest === known) return seen
+      }
+      throw new Stop("reference-mismatch", "the bottom did not come back to the reference taken before the hold")
     }
     const opening = options.mark()
     if (!opening) return unavailable("no-trace-scope", "the read ran outside a live row's TTY trace")
@@ -325,6 +415,9 @@ export function createHeldViewportReader(options: HeldViewportReaderOptions): {
     try {
       const geometry = options.geometry()
       if (!geometry) throw new Stop("capture-failed", "no calibrated origin is settled for this row")
+      if (allowedHeldDigests && !options.acquireRaw) {
+        throw new Stop("capture-failed", "deferred raw capture is required to keep other lines out of stored pictures")
+      }
       let b0: Cropped
       if (hold === "already-held") {
         const known = bottom ? references.get(bottom.ref) : undefined
@@ -353,6 +446,7 @@ export function createHeldViewportReader(options: HeldViewportReaderOptions): {
       const openedAt = now()
       if (hold !== "already-held") {
         inTime(`the ${hold} step`)
+        if (allowedHeldDigests) viewUnsure = true
         // Owed before dispatch: a post can land and its helper still reject (@cto e1cfff79 item 2).
         owesBottom = true
         try {
@@ -361,41 +455,13 @@ export function createHeldViewportReader(options: HeldViewportReaderOptions): {
           throw new Stop("route-rejected", cause instanceof Error ? cause.message : String(cause))
         }
       }
-      if (allowedHeldDigests !== undefined && !options.acquireRaw) {
-        throw new Stop(
-          "capture-failed",
-          "deferred raw capture is required to keep non-fixture blocks out of stored pictures",
-        )
-      }
       let first: Cropped
       let second: Cropped
       let shift: number | string
       if (allowedHeldDigests !== undefined) {
-        const takeDeferred = async (step: string) => {
+        const takeDeferred = (step: string) => {
           inTime(step)
-          let acquired: { readonly decoded: CapturedFrame; commit(): Promise<RecordedRawFrame> }
-          try {
-            acquired = await options.acquireRaw!(`${label}: ${step}`, deadline, "target")
-          } catch (cause) {
-            const message = cause instanceof Error ? cause.message : String(cause)
-            throw new Stop(/identity or bounds changed/.test(message) ? "geometry-changed" : "capture-failed", message)
-          }
-          const cut = cropRows(acquired.decoded, geometry)
-          return {
-            cut,
-            commit: async (): Promise<Cropped> => {
-              const raw = await acquired.commit()
-              const frame: HeldViewportFrame = {
-                ref: raw.recorded.ref,
-                capturedAt: raw.recorded.capturedAt,
-                regionDigest: cut.digest,
-                regionRectangle: cut.rectangle,
-                recorded: raw.recorded,
-              }
-              frames.push(frame)
-              return { frame, rows: cut.rows, geometry: JSON.stringify(geometry) }
-            },
-          }
+          return takePending(`${label}: ${step}`, geometry, "target", deadline)
         }
         let firstPending = await takeDeferred("held crop 1")
         let secondPending = await takeDeferred("held crop 2")
@@ -421,22 +487,8 @@ export function createHeldViewportReader(options: HeldViewportReaderOptions): {
         }
         if (!allowedHeldDigests.includes(secondPending.cut.digest)) {
           // Never commit or retain pictures that show an earlier Warp shell block or unexpected lines.
-          owesBottom = false
-          try {
-            await route.press("bottom")
-            restored = "bottom-pressed"
-          } catch (cause) {
-            restored = "restore-failed"
-            throw new Stop("route-rejected", cause instanceof Error ? cause.message : String(cause))
-          }
-          let b1 = await crop("bottom reference after the hold", geometry)
-          for (let n = 2; n <= SETTLE_CROPS && b1.frame.regionDigest !== b0.frame.regionDigest; n++) {
-            b1 = await crop(`bottom reference after the hold, look ${n}`, geometry)
-          }
-          references.set(b1.frame.ref, b1)
-          if (b1.frame.regionDigest !== b0.frame.regionDigest) {
-            throw new Stop("reference-mismatch", "the bottom did not come back to the reference taken before the hold")
-          }
+          await goToBottom()
+          await seeBottomAgain(geometry, b0)
           throw new Stop(
             "no-unique-shift",
             "after CSI 3 J, the wheel showed an earlier Warp block or unexpected lines instead of the screen or pre-ED3 history (picture not stored); open for review",
@@ -444,6 +496,9 @@ export function createHeldViewportReader(options: HeldViewportReaderOptions): {
         }
         first = await firstPending.commit()
         second = await secondPending.commit()
+        frames.push(first.frame, second.frame)
+        // The wheel moved nothing: the view still is the bottom from before.
+        if (second.frame.regionDigest === b0.frame.regionDigest) viewUnsure = false
       } else {
         first = await crop("held crop 1", geometry, "target")
         second = await crop("held crop 2", geometry, "target")
@@ -477,25 +532,11 @@ export function createHeldViewportReader(options: HeldViewportReaderOptions): {
         throw new Stop("no-unique-shift", "the two held crops differ: the view was still moving")
       }
       // Back to the bottom before judging the shift, so every path below has restored exactly once.
-      owesBottom = false
-      try {
-        await route.press("bottom")
-        restored = "bottom-pressed"
-      } catch (cause) {
-        restored = "restore-failed"
-        throw new Stop("route-rejected", cause instanceof Error ? cause.message : String(cause))
-      }
+      await goToBottom()
       // Two unchanged targets can decide a negative on OSC 720 and held output.
       // On conhost those also need a verified bottom after the hold.
       if (typeof shift === "string" && !options.readConsoleWindow) throw new Stop("no-unique-shift", shift)
-      let b1 = await crop("bottom reference after the hold", geometry)
-      for (let n = 2; n <= SETTLE_CROPS && b1.frame.regionDigest !== b0.frame.regionDigest; n++) {
-        b1 = await crop(`bottom reference after the hold, look ${n}`, geometry)
-      }
-      references.set(b1.frame.ref, b1)
-      if (b1.frame.regionDigest !== b0.frame.regionDigest) {
-        throw new Stop("reference-mismatch", "the bottom did not come back to the reference taken before the hold")
-      }
+      const b1 = await seeBottomAgain(geometry, b0)
       if (b0.consoleTop !== undefined) {
         // Every window had the same calibrated height, so the two edges move together.
         const expected = b0.consoleTop - (typeof shift === "number" ? shift : 0)

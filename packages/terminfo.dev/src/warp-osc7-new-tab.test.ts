@@ -713,7 +713,7 @@ describe("Piece 60b: Warp extensions.osc7-cwd by new-tab shell cwd", () => {
     const twoShells = createWarpTabHarness({ spawnCount: (tab) => (tab === 1 ? 2 : 1) })
     const resTwo = await runBatchForWarp(twoShells.driver)
     expect(resTwo.result.status).toBe("probe-todo")
-    expect(resTwo.result.reason).toContain("Expected exactly one new login shell")
+    expect(resTwo.result.reason).toContain("Expected exactly one new shell")
     expect(twoShells.sighupPids).toHaveLength(1)
 
     // 2. Foreign parent

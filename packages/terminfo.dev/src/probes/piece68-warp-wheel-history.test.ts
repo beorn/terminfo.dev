@@ -14,11 +14,7 @@
 import { createHash } from "node:crypto"
 import { fileURLToPath } from "node:url"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import {
-  WARP_WHEEL_VIEWPORT_ROUTE,
-  type InputFixture,
-  type ObservationFrame,
-} from "@terminfo/probe-defs"
+import { WARP_WHEEL_VIEWPORT_ROUTE, type InputFixture, type ObservationFrame } from "@terminfo/probe-defs"
 import { parseObservation, parseRun } from "@terminfo/run-parser"
 import { derivedSuiteManifest, probeSuiteSnapshot } from "../../../admin/versions.ts"
 import { viewportScrollRoute } from "../darwin-input.ts"
@@ -48,8 +44,12 @@ interface WarpSimOptions {
   readonly noHistory?: boolean
   readonly initialMode1007?: "set" | "reset"
   readonly altScreenSharesScrollback?: boolean
-  readonly ed3Mode?: "erases" | "keeps" | "earlier-shell-block"
+  readonly ed3Mode?: "erases" | "keeps" | "earlier-shell-block" | "earlier-shell-block-in-view"
   readonly leakWheelBytes?: boolean
+  /** Bytes reach the program only when the wheel turns down. */
+  readonly leakWheelDown?: boolean
+  /** After CSI 3 J: how many more pictures still show the earlier block once the wheel turned back down. */
+  readonly lateReturnLooks?: number
 }
 
 function createWarpWheelHarness(opts: WarpSimOptions = {}) {
@@ -83,6 +83,10 @@ function createWarpWheelHarness(opts: WarpSimOptions = {}) {
   const pressedKeys: string[] = []
   const committedRefs: string[] = []
   const discardedShellBlockLooks: number[] = []
+  /** Every stored picture, by any route, that shows the earlier block. */
+  const storedShellBlockLooks: string[] = []
+  let lateLooksLeft: number | undefined
+  const shellBlockInView = () => ed3ErasedIntoShellBlock && scrollShift > 0
 
   const shellBlockLines = Array.from({ length: 10 }, (_, i) => `zsh$ earlier-shell-block-${i}`)
 
@@ -102,6 +106,7 @@ function createWarpWheelHarness(opts: WarpSimOptions = {}) {
 
   /** Render deterministic RGBA pixels for the full window, including Warp's jump-to-bottom button when scrolled up. */
   const renderFrame = (): { rgba: Uint8Array; width: number; height: number } => {
+    if (lateLooksLeft !== undefined && lateLooksLeft-- <= 0) scrollShift = 0
     const rgba = new Uint8Array(frameWidth * frameHeight * 4)
     // Solid opaque background so cropRows alpha scan sees solid pixels across the grid.
     for (let i = 0; i < frameWidth * frameHeight; i++) {
@@ -193,6 +198,10 @@ function createWarpWheelHarness(opts: WarpSimOptions = {}) {
               primaryHistory = []
               scrollShift = 0
               ed3ErasedIntoShellBlock = true
+            } else if (ed3Mode === "earlier-shell-block-in-view") {
+              primaryHistory = []
+              scrollShift = 3
+              ed3ErasedIntoShellBlock = true
             }
           } else if (final === "J" && params === "2") {
             ;(onAltScreen ? altScreen : primaryScreen).fill("")
@@ -271,7 +280,10 @@ function createWarpWheelHarness(opts: WarpSimOptions = {}) {
         scrollShift = Math.min(maxShift, scrollShift + linesPerNotch)
         scrollbarFadeRemaining = opts.fadingScrollbarLooks ?? 0
       } else if (button === 5) {
-        if (holdMode !== "broken-restore") {
+        if (opts.leakWheelDown) process.stdin.emit("data", Buffer.from("\x1b[B"))
+        if (ed3ErasedIntoShellBlock && opts.lateReturnLooks !== undefined) {
+          lateLooksLeft ??= opts.lateReturnLooks
+        } else if (holdMode !== "broken-restore") {
           scrollShift = Math.max(0, scrollShift - linesPerNotch)
         }
       }
@@ -282,10 +294,15 @@ function createWarpWheelHarness(opts: WarpSimOptions = {}) {
     input: viewportWheelInput(rawInput),
   })
 
-  const makeRecorded = (label: string, role: ObservationFrame["role"], decoded: { rgba: Uint8Array; width: number; height: number }): ObservationFrame => {
+  const makeRecorded = (
+    label: string,
+    role: ObservationFrame["role"],
+    decoded: { rgba: Uint8Array; width: number; height: number },
+  ): ObservationFrame => {
     const sha256 = createHash("sha256").update(decoded.rgba).update(`\0${++serial}`).digest("hex")
     const ref = `sha256:${sha256}`
     committedRefs.push(ref)
+    if (shellBlockInView()) storedShellBlockLooks.push(label)
     return {
       ref,
       label,
@@ -316,11 +333,16 @@ function createWarpWheelHarness(opts: WarpSimOptions = {}) {
     pressedKeys,
     committedRefs,
     discardedShellBlockLooks,
+    storedShellBlockLooks,
     get mode1007() {
       return mode1007
     },
     feed,
-    makeReader(featureId: string, source: { viewportScroll?: typeof viewportScroll }, record: (r: { frame: ObservationFrame; trace: Record<string, unknown> }) => void) {
+    makeReader(
+      featureId: string,
+      source: { viewportScroll?: typeof viewportScroll },
+      record: (r: { frame: ObservationFrame; trace: Record<string, unknown> }) => void,
+    ) {
       return createHeldViewportReader({
         featureId,
         route: () => source.viewportScroll,
@@ -479,10 +501,9 @@ async function runPiece68Batch(opts: WarpSimOptions, ids: readonly string[]) {
 
 describe("Piece 68: Warp hosted mouse-wheel history route for all five rows", () => {
   it("grades scrollback.viewport-hold-output Yes (with fading scrollbar + top-row cut) and No (snapped and followed), wheel-only with no keys/clicks/RIS, passing parseObservation + parseRun", async () => {
-    const held = await runPiece68Batch(
-      { holdMode: "hold", fadingScrollbarLooks: 2, clipTopRow: true },
-      ["scrollback.viewport-hold-output"],
-    )
+    const held = await runPiece68Batch({ holdMode: "hold", fadingScrollbarLooks: 2, clipTopRow: true }, [
+      "scrollback.viewport-hold-output",
+    ])
     const heldRow = held.batch.results.find((r) => r.featureId === "scrollback.viewport-hold-output")!
     expect(heldRow.status, heldRow.reason).toBe("supported")
     expect(held.observations.get("scrollback.viewport-hold-output")?.outcome).toBe("supported")
@@ -517,6 +538,11 @@ describe("Piece 68: Warp hosted mouse-wheel history route for all five rows", ()
     expect(leakedRow.status).toBe("probe-todo")
     expect(leakedRow.reason).toContain("reached the program")
 
+    const leakedDown = await runPiece68Batch({ leakWheelDown: true }, ["scrollback.viewport-hold-output"])
+    const leakedDownRow = leakedDown.batch.results.find((r) => r.featureId === "scrollback.viewport-hold-output")!
+    expect(leakedDownRow.status).toMatch(/^probe-/)
+    expect(leakedDownRow.reason).toContain("wheel-down reached the program")
+
     const unstable = await runPiece68Batch({ fadingScrollbarLooks: 10 }, ["scrollback.viewport-hold-output"])
     expect(unstable.batch.results.find((r) => r.featureId === "scrollback.viewport-hold-output")?.status).toBe(
       "probe-todo",
@@ -544,10 +570,9 @@ describe("Piece 68: Warp hosted mouse-wheel history route for all five rows", ()
   }, 20_000)
 
   it("grades scrollback.alt-screen Yes (separate) and No (shared), turning mode 1007 off and restoring it", async () => {
-    const yes = await runPiece68Batch(
-      { initialMode1007: "set", altScreenSharesScrollback: false },
-      ["scrollback.alt-screen"],
-    )
+    const yes = await runPiece68Batch({ initialMode1007: "set", altScreenSharesScrollback: false }, [
+      "scrollback.alt-screen",
+    ])
     const yesRow = yes.batch.results.find((r) => r.featureId === "scrollback.alt-screen")!
     expect(yesRow.status, yesRow.reason).toBe("supported")
     expect(yes.observations.get("scrollback.alt-screen")?.outcome).toBe("supported")
@@ -557,10 +582,9 @@ describe("Piece 68: Warp hosted mouse-wheel history route for all five rows", ()
     expect(yes.harness.rawWrites.join("")).toContain("\x1b[?1007h")
     expect(yes.harness.mode1007).toBe(true)
 
-    const no = await runPiece68Batch(
-      { initialMode1007: "reset", altScreenSharesScrollback: true },
-      ["scrollback.alt-screen"],
-    )
+    const no = await runPiece68Batch({ initialMode1007: "reset", altScreenSharesScrollback: true }, [
+      "scrollback.alt-screen",
+    ])
     const noRow = no.batch.results.find((r) => r.featureId === "scrollback.alt-screen")!
     expect(noRow.status, noRow.reason).toBe("unsupported")
     expect(no.observations.get("scrollback.alt-screen")?.outcome).toBe("unsupported")
@@ -589,7 +613,29 @@ describe("Piece 68: Warp hosted mouse-wheel history route for all five rows", ()
     expect(blockRow.reason).toContain("picture not stored")
     // Confirm the shell-block looks were actually inspected in memory and ZERO of them were committed!
     expect(earlierBlock.harness.discardedShellBlockLooks.length).toBeGreaterThanOrEqual(2)
+    expect(earlierBlock.harness.storedShellBlockLooks).toEqual([])
     expect(earlierBlock.harness.pressedKeys).toEqual([])
     expect(earlierBlock.harness.clickedButtons.every((b) => b === 4 || b === 5)).toBe(true)
   }, 20_000)
+
+  it.each([
+    [
+      "the view comes back three pictures late",
+      { ed3Mode: "earlier-shell-block", lateReturnLooks: 3 },
+      "earlier Warp block",
+    ],
+    ["the view never comes back", { ed3Mode: "earlier-shell-block", lateReturnLooks: 99 }, "bottom did not come back"],
+    ["CSI 3 J itself brings the block into view", { ed3Mode: "earlier-shell-block-in-view" }, "picture not stored"],
+  ] as const)(
+    "no stored picture shows the earlier Warp block when %s",
+    async (_name, opts, reason) => {
+      const { batch, harness } = await runPiece68Batch(opts, ["erase.screen.scrollback"])
+      const row = batch.results.find((r) => r.featureId === "erase.screen.scrollback")!
+      expect(row.status).toBe("probe-todo")
+      expect(row.reason).toContain(reason)
+      expect(harness.discardedShellBlockLooks.length).toBeGreaterThan(0)
+      expect(harness.storedShellBlockLooks).toEqual([])
+    },
+    20_000,
+  )
 })

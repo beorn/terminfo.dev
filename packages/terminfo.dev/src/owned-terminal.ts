@@ -891,24 +891,26 @@ export function viewportKeyInput(
 
 /**
  * Wheel-only viewport adapter for Warp (#34529 Piece 68): posts ONLY button 4 (wheel up) and button 5
- * (wheel down) over the owned window (no keys, no clicks), and listens for leaked bytes during wheel-up so
- * mouse reporting or mode-1007 arrow keys never pass as viewport scrolling.
+ * (wheel down) over the owned window (no keys, no clicks), and listens for leaked bytes at every notch, up and down,
+ * so mouse reporting or mode-1007 arrow keys never pass as viewport scrolling.
  */
 export function viewportWheelInput(input: Pick<InputFixture, "injectClick">): Pick<InputFixture, "injectKey"> {
   let wheelUps = 0
+  const notch = async (step: "wheel-up" | "wheel-down") => {
+    const heard = await readInjectedOutcome(/(?!)/, 250, () => input.injectClick(step === "wheel-up" ? 4 : 5))
+    if (!heard.rawBase64) return
+    const count = Buffer.from(heard.rawBase64, "base64").length
+    throw new Error(`${step} reached the program as ${count} bytes, so the wheel did not scroll the view`)
+  }
   return {
     async injectKey(step) {
       if (step === "wheel-up") {
         wheelUps += 1
-        const heard = await readInjectedOutcome(/(?!)/, 250, () => input.injectClick(4))
-        if (heard.rawBase64) {
-          const count = Buffer.from(heard.rawBase64, "base64").length
-          throw new Error(`wheel-up reached the program as ${count} bytes, so the wheel did not scroll the view`)
-        }
+        await notch("wheel-up")
         return
       }
       if (step === "wheel-down") {
-        await input.injectClick(5)
+        await notch("wheel-down")
         wheelUps = Math.max(0, wheelUps - 1)
         return
       }
@@ -917,7 +919,7 @@ export function viewportWheelInput(input: Pick<InputFixture, "injectClick">): Pi
         const steps = Math.max(wheelUps + 2, 2)
         wheelUps = 0
         for (let i = 0; i < steps; i++) {
-          await input.injectClick(5)
+          await notch("wheel-down")
         }
         return
       }

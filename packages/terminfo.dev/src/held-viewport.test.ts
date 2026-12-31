@@ -166,7 +166,7 @@ test("allowedHeldDigests commits only allowed digests and never stores an earlie
       return {
         decoded,
         commit: async () => {
-          committedHeld += 1
+          if (scrolled) committedHeld += 1
           at += 1
           return {
             recorded: { label, role, ref: `sha256:${String(at).padStart(64, "0")}`, capturedAt: at },

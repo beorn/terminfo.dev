@@ -12,14 +12,14 @@
  *   `"ourTabActive": true`.
  * - Order: control (new tab without a command -> start folder P; home = open), made-up OSC 7654 with
  *   folder A, OSC 7 with folder A, OSC 7 with folder B.
- * - New shell verification: exactly ONE new login shell with a TTY (not our own TTY), whose parent is
+ * - New shell verification: exactly ONE new shell with a TTY (not our own TTY), whose parent is
  *   our Warp process or Warp's known shell host child, still present across two confirmation reads.
  * - Folder read: `lsof -a -p <pid> -d cwd -Fn`, resolved via `realpath` (never falling back to raw text),
  *   read until the same resolved path twice 1 s apart, at most 10 s (and every later step gets at least
  *   the control tab's own appear/settle time).
  * - A failed `ps`, `lsof`, or `realpath` is unknown -> Open, never `"start folder"`, never raw text.
  * - SIGHUP ONLY to a shell proved a moment before: right before EVERY signal (also after a failed folder
- *   read), a fresh `ps` must show the exact same pid, parent, tty, still a login shell of our Warp. Gone,
+ *   read), a fresh `ps` must show the exact same pid, parent, tty, still a shell of our Warp. Gone,
  *   changed, or unknown -> NO signal, Open, no further steps, and stop the run if a tab may be left.
  * - Any failed `ps` after the signal counts: the step stays Open even if a later poll sees the shell gone.
  * - Error texts for `ps`, `lsof`, `realpath`, `mkdir`, `rmdir`, `kill`, and `onStopRun` use fixed words
@@ -539,7 +539,7 @@ export async function readWarpNewTabOsc7(options: WarpNewTabOsc7Options): Promis
     }
 
     // @dev/43 repair 1: right before EVERY SIGHUP (including after a failed folder read), a fresh ps must
-    // still prove the exact same pid, parent, tty, still a login shell of our Warp. Gone, changed or unknown:
+    // still prove the exact same pid, parent, tty, still a shell of our Warp. Gone, changed or unknown:
     // NO signal, Open, no further steps, and stop the run if a tab may be left.
     const preSignalSnap = await safeListProcesses()
     if (!preSignalSnap.ok) {
@@ -724,7 +724,7 @@ export async function readWarpNewTabOsc7(options: WarpNewTabOsc7Options): Promis
         return {
           ok: false,
           status: "unavailable",
-          reason: "A new login shell appeared under a foreign parent (not our Warp process or its shell host)",
+          reason: "A new shell appeared under a foreign parent (not our Warp process or its shell host)",
         }
       }
       if (owned.length > 1) {
@@ -732,7 +732,7 @@ export async function readWarpNewTabOsc7(options: WarpNewTabOsc7Options): Promis
         return {
           ok: false,
           status: "unavailable",
-          reason: `Expected exactly one new login shell under Warp after Cmd+T, saw ${owned.length}`,
+          reason: `Expected exactly one new shell under Warp after Cmd+T, saw ${owned.length}`,
         }
       }
       if (owned.length === 1) {
@@ -757,7 +757,7 @@ export async function readWarpNewTabOsc7(options: WarpNewTabOsc7Options): Promis
             return {
               ok: false,
               status: "unavailable",
-              reason: "A new login shell appeared under a foreign parent while confirming the new Warp tab",
+              reason: "A new shell appeared under a foreign parent while confirming the new Warp tab",
             }
           }
           if (recheck.owned.length > 1) {
@@ -770,7 +770,7 @@ export async function readWarpNewTabOsc7(options: WarpNewTabOsc7Options): Promis
             return {
               ok: false,
               status: "unavailable",
-              reason: `More than one new login shell appeared under Warp while confirming the new tab (${recheck.owned.length})`,
+              reason: `More than one new shell appeared under Warp while confirming the new tab (${recheck.owned.length})`,
             }
           }
           const stillSame = recheck.owned.find(
@@ -789,7 +789,7 @@ export async function readWarpNewTabOsc7(options: WarpNewTabOsc7Options): Promis
           return {
             ok: false,
             status: "unavailable",
-            reason: "The new Warp login shell did not remain present across two confirmation reads",
+            reason: "The new Warp shell did not remain present across two confirmation reads",
           }
         }
         verifiedShell = candidate
@@ -801,7 +801,7 @@ export async function readWarpNewTabOsc7(options: WarpNewTabOsc7Options): Promis
         return {
           ok: false,
           status: "unavailable",
-          reason: `No verified new login shell appeared under Warp within ${appearBudgetMs} ms`,
+          reason: `No verified new shell appeared under Warp within ${appearBudgetMs} ms`,
         }
       }
       if (appearPollIntervalMs > 0) await sleepMs(appearPollIntervalMs)

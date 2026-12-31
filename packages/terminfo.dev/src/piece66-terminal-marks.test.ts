@@ -37,13 +37,18 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-function ownedTerminalWithTitle(getTitle: () => string) {
+const NO_TITLE_READER = "Hosted Darwin title read unavailable for Terminal.app"
+
+/** As on a hosted Mac: the owner offers a title reader that only refuses. */
+function hostedOwnedTerminal() {
   return {
     geometrySource: "stty size on test PTY",
     geometryAtGrant: { measured: true as const, rows: 30, cols: 100, source: "stty size on test PTY" },
     summary: "{}",
     readGeometry: async () => ({ measured: true as const, rows: 30, cols: 100, source: "stty size on test PTY" }),
-    readTitle: async () => getTitle(),
+    readTitle: async (): Promise<string> => {
+      throw new Error(NO_TITLE_READER)
+    },
     dispose: async () => {},
   }
 }
@@ -53,6 +58,8 @@ async function runTerminalPromptSetBatch(options: {
   readonly targetMarkShows?: boolean
   readonly dChangesWindow?: boolean
   readonly dChangesTitle?: boolean
+  /** The picture with this label fails. */
+  readonly failAt?: string
   readonly subjectId?: string
   readonly subjectVersion?: string
 }) {
@@ -60,7 +67,9 @@ async function runTerminalPromptSetBatch(options: {
   let cursorRow = 1
   let cursorCol = 1
   let markedRows = new Set<number>()
-  let windowTitle = "Terminal — bash"
+  const OWN_TITLE = "Terminal — bash"
+  let windowTitle = OWN_TITLE
+  let cursorShown = true
   let frameIdx = 0
   const writes: string[] = []
 
@@ -68,6 +77,8 @@ async function runTerminalPromptSetBatch(options: {
   process.stdout.write = ((chunk: string | Uint8Array) => {
     const text = typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8")
     writes.push(text)
+    if (text.includes("\x1b[?25l")) cursorShown = false
+    if (text.includes("\x1b[?25h")) cursorShown = true
     if (text.includes("\x1b[2J")) markedRows = new Set()
     const cupRe = /\x1b\[(\d+);(\d+)H/g
     let cup: RegExpExecArray | null
@@ -76,7 +87,7 @@ async function runTerminalPromptSetBatch(options: {
       cursorCol = Number.parseInt(cup[2]!, 10)
     }
     const osc2 = /\x1b\]2;([^\x07\x1b]*)\x07/.exec(text)
-    if (osc2) windowTitle = osc2[1]!
+    if (osc2) windowTitle = osc2[1]! || OWN_TITLE
     if (options.targetMarkShows && (text.includes("\x1b]133;A\x07") || text.includes("\x1b]633;A\x07"))) {
       markedRows.add(cursorRow)
     }
@@ -95,7 +106,8 @@ async function runTerminalPromptSetBatch(options: {
 
   const capture: ProbeCapture = async ({ role, label }) => {
     frameIdx += 1
-    const state = `marks:${[...markedRows].sort((a, b) => a - b).join(",")}`
+    if (options.failAt !== undefined && label === options.failAt) throw new Error("the picture failed")
+    const state = `title:${windowTitle};marks:${[...markedRows].sort((a, b) => a - b).join(",")}`
     const ts = 1_798_500_000_000 + frameIdx
     const frame: ObservationFrame = {
       kind: "pixels",
@@ -118,7 +130,7 @@ async function runTerminalPromptSetBatch(options: {
       ids: options.ids,
       subject,
       appDeclarations: appSemanticDeclarations(subject),
-      ownedTerminal: ownedTerminalWithTitle(() => windowTitle),
+      ownedTerminal: hostedOwnedTerminal(),
       capture,
       input: {
         injectKey: async (key: string) => {
@@ -134,7 +146,7 @@ async function runTerminalPromptSetBatch(options: {
         },
       },
     })
-    return { batch, writes, finalTitle: windowTitle }
+    return { batch, writes, finalTitle: windowTitle, cursorShown }
   } finally {
     process.stdout.write = origWrite
   }
@@ -170,16 +182,16 @@ describe("Piece 66: cmux osc3008-context, Terminal.app osc666-termprop, after-D 
   })
 
   test.each(["extensions.osc133-d", "extensions.osc633-d"] as const)(
-    "Point 3: %s on Terminal.app runs after-D whole-window, own-mark, and title/tab observation and stays Open",
+    "Point 3: %s on Terminal.app looks at the whole window after D beside its own mark and our own title, without a title reader, and stays Open",
     async (featureId) => {
-      const { batch, writes, finalTitle } = await runTerminalPromptSetBatch({ ids: [featureId] })
+      const { batch, cursorShown, finalTitle } = await runTerminalPromptSetBatch({ ids: [featureId] })
       const row = batch.results.find((r) => r.featureId === featureId)!
       expect(row.status).toBe("probe-todo")
-      expect(row.reason).toContain("whole-window picture unchanged")
-      expect(row.reason).toContain("own-mark control: showed")
-      expect(row.reason).toContain("title control: changed")
-      expect(finalTitle).toBe("Terminal — bash")
-      expect(writes.join("")).toContain("\x1b[?25h")
+      expect(row.reason).toBe(
+        "Open (after-D observation), whole window with its title bar: unchanged after D;0, unchanged after D;17, unchanged after the made-up mark; Terminal's own mark showed, our own title showed",
+      )
+      expect(JSON.stringify(batch)).not.toContain(NO_TITLE_READER)
+      expect({ finalTitle, cursorShown }).toEqual({ finalTitle: "Terminal — bash", cursorShown: true })
 
       // Strict offline replay without any clock passed in reproduces the recorded result deterministically.
       const stored = { source: { kind: "live" }, rawReplies: batch.rawReplies } as unknown as Parameters<
@@ -190,11 +202,25 @@ describe("Piece 66: cmux osc3008-context, Terminal.app osc666-termprop, after-D 
       expect(replayed.result.note).toBe(row.reason)
 
       // If D;17 actually changes the window picture or title, the observation reports it rather than claiming unchanged
-      const changed = await runTerminalPromptSetBatch({ ids: [featureId], dChangesWindow: true, dChangesTitle: true })
-      const changedRow = changed.batch.results.find((r) => r.featureId === featureId)!
-      expect(changedRow.status).toBe("probe-todo")
-      expect(changedRow.reason).toContain("D;17 imgUnchanged=false")
-      expect(changedRow.reason).toContain("D;17 titleUnchanged=false")
+      for (const change of [{ dChangesWindow: true }, { dChangesTitle: true }]) {
+        const changed = await runTerminalPromptSetBatch({ ids: [featureId], ...change })
+        const changedRow = changed.batch.results.find((r) => r.featureId === featureId)!
+        expect(changedRow.status).toBe("probe-todo")
+        expect(changedRow.reason).toContain("unchanged after D;0, changed or not read after D;17")
+        expect(changed).toMatchObject({ finalTitle: "Terminal — bash", cursorShown: true })
+      }
+
+      // A picture that fails at any step leaves neither our title, nor one D set, nor a hidden cursor behind.
+      for (const failAt of [
+        "terminal-after-d-own-mark-before-row-2",
+        "terminal-after-d-nonzero-after-row-8",
+        "terminal-after-d-own-title-after-row-10",
+        "terminal-after-d-title-back-1",
+      ]) {
+        const failed = await runTerminalPromptSetBatch({ ids: [featureId], dChangesTitle: true, failAt })
+        expect(failed.batch.results.find((r) => r.featureId === featureId)?.status).not.toMatch(/supported/)
+        expect(failed).toMatchObject({ finalTitle: "Terminal — bash", cursorShown: true })
+      }
     },
   )
 

@@ -219,34 +219,30 @@ export interface TerminalAppCommandEndSpec {
   readonly unknownMark: string
 }
 
-export interface TerminalAppCommandEndPair extends TerminalAppMarkPair {
-  readonly titleBefore?: string
-  readonly titleAfter?: string
-}
-
 export interface TerminalAppCommandEndReading {
   readonly featureId: string
   readonly markZero: string
   readonly markNonZero: string
   readonly unknownMark: string
   readonly ownMarkControl?: TerminalAppMarkPair
-  readonly titleControl?: {
-    readonly before: string
-    readonly afterControl: string
-    readonly restored: string
-    readonly changed: boolean
-  }
-  readonly afterZero: TerminalAppCommandEndPair
-  readonly afterNonZero: TerminalAppCommandEndPair
-  readonly afterUnknown: TerminalAppCommandEndPair
+  /** Our own title (OSC 2) beside the title from before: shows that the picture would have shown a changed title. */
+  readonly titleControl: TerminalAppMarkPair
+  /** The window looks as before once the title is empty again. */
+  readonly titleBack: boolean
+  readonly afterZero: TerminalAppMarkPair
+  readonly afterNonZero: TerminalAppMarkPair
+  readonly afterUnknown: TerminalAppMarkPair
 }
 
+/** An empty OSC 2 gives Terminal its own title back. No title is read: a hosted run has no title reader. */
+const NO_TITLE = "\x1b]2;\x07"
+/** How many looks the window gets to show its own title again. */
+const TITLE_LOOKS = 3
+
 /**
- * In-run after-D observation for Terminal.app 2.15 (#34529 Piece 66 point 3): checks whole-window picture,
- * View > Show Marks own-mark control (`super+u` when input is available), and window/tab title (`readTitle`
- * with an OSC 2 control) before and after `D;0`, `D;17`, and made-up `Z`. Always leaves the row Open
- * (`probe-todo`) with the recorded evidence so a live run proves what Terminal shows after D before any
- * reviewed Untestable declaration is considered.
+ * What Terminal shows after D (#34529 Piece 66 point 3). The picture is the whole window, its title bar included, so
+ * one picture covers marks, text and title. Two controls: Terminal's own mark key, and our own title last of all.
+ * The row stays Open (`probe-todo`) in every case; a person looks at the pictures.
  */
 export async function terminalAppCommandEndObservation(
   ctx: TermProbeSource,
@@ -261,15 +257,8 @@ export async function terminalAppCommandEndObservation(
     frames.push(frame)
     return frame
   }
-  const readTitleSafe = async (): Promise<string | undefined> => {
-    if (!ctx.readTitle) return undefined
-    return ctx.readTitle()
-  }
-
-  let savedTitle: string | undefined
-  let titleModified = false
-  ctx.write("\x1b[?25l")
   try {
+    ctx.write("\x1b[?25l")
     let ownMarkControl: TerminalAppMarkPair | undefined
     const postMarkKey = ctx.terminalAppPromptMark
       ? () => ctx.terminalAppPromptMark!.postMarkKey()
@@ -281,46 +270,20 @@ export async function terminalAppCommandEndObservation(
       ownMarkControl = await measurePair(ctx, capture, 2, "control", "terminal-after-d-own-mark", postMarkKey)
     }
 
-    let titleControl: TerminalAppCommandEndReading["titleControl"]
-    if (ctx.readTitle) {
-      const before = await readTitleSafe()
-      if (before !== undefined) {
-        savedTitle = before
-        const probeTitle = "terminfo-after-d-title-control"
-        ctx.write(`\x1b]2;${probeTitle}\x07`)
-        titleModified = true
-        await queryCursor(ctx)
-        const afterControl = (await readTitleSafe()) ?? ""
-        ctx.write(`\x1b]2;${before}\x07`)
-        titleModified = false
-        await queryCursor(ctx)
-        const restored = (await readTitleSafe()) ?? ""
-        titleControl = { before, afterControl, restored, changed: afterControl !== before }
-      }
-    }
-
-    const measureD = async (
-      row: number,
-      role: ObservationFrame["role"],
-      labelPrefix: string,
-      sequence: string,
-    ): Promise<TerminalAppCommandEndPair> => {
-      const titleBefore = await readTitleSafe()
-      const pair = await measurePair(ctx, capture, row, role, labelPrefix, async () => {
-        ctx.write(sequence)
-      })
-      const titleAfter = await readTitleSafe()
-      return {
-        ...pair,
-        ...(titleBefore !== undefined && { titleBefore }),
-        ...(titleAfter !== undefined && { titleAfter }),
-      }
-    }
-
     drawFixtureGrid(ctx)
-    const afterZero = await measureD(4, "target", "terminal-after-d-zero", spec.markZero)
-    const afterNonZero = await measureD(8, "target", "terminal-after-d-nonzero", spec.markNonZero)
-    const afterUnknown = await measureD(6, "control", "terminal-after-d-unknown", spec.unknownMark)
+    const send = (row: number, role: ObservationFrame["role"], label: string, sequence: string) =>
+      measurePair(ctx, capture, row, role, label, async () => ctx.write(sequence))
+    const afterZero = await send(4, "target", "terminal-after-d-zero", spec.markZero)
+    const afterNonZero = await send(8, "target", "terminal-after-d-nonzero", spec.markNonZero)
+    const afterUnknown = await send(6, "control", "terminal-after-d-unknown", spec.unknownMark)
+    const titleControl = await send(10, "control", "terminal-after-d-own-title", "\x1b]2;terminfo-title-control\x07")
+    ctx.write(NO_TITLE)
+    let titleBack = false
+    for (let look = 1; look <= TITLE_LOOKS && !titleBack; look++) {
+      await queryCursor(ctx)
+      const seen = await capture({ role: "control", label: `terminal-after-d-title-back-${look}` })
+      titleBack = titleControl.beforeDigest !== undefined && digestOfFrame(seen) === titleControl.beforeDigest
+    }
 
     const reading: TerminalAppCommandEndReading = {
       featureId: spec.id,
@@ -328,32 +291,23 @@ export async function terminalAppCommandEndObservation(
       markNonZero: spec.markNonZero,
       unknownMark: spec.unknownMark,
       ...(ownMarkControl && { ownMarkControl }),
-      ...(titleControl && { titleControl }),
+      titleControl,
+      titleBack,
       afterZero,
       afterNonZero,
       afterUnknown,
     }
 
-    const zeroImgUnchanged =
-      afterZero.beforeDigest !== undefined && afterZero.beforeDigest === afterZero.afterDigest && afterZero.cursorUnchanged
-    const nonZeroImgUnchanged =
-      afterNonZero.beforeDigest !== undefined &&
-      afterNonZero.beforeDigest === afterNonZero.afterDigest &&
-      afterNonZero.cursorUnchanged
-    const zeroTitleUnchanged = afterZero.titleBefore !== undefined && afterZero.titleBefore === afterZero.titleAfter
-    const nonZeroTitleUnchanged =
-      afterNonZero.titleBefore !== undefined && afterNonZero.titleBefore === afterNonZero.titleAfter
-    const ownMarkShowed =
-      ownMarkControl !== undefined &&
-      ownMarkControl.beforeDigest !== undefined &&
-      ownMarkControl.afterDigest !== undefined &&
-      ownMarkControl.beforeDigest !== ownMarkControl.afterDigest
-    const titleControlWorked = titleControl?.changed === true
-
+    const same = (pair: TerminalAppMarkPair) =>
+      pair.beforeDigest !== undefined && pair.beforeDigest === pair.afterDigest && pair.cursorUnchanged
+    const changed = (pair: TerminalAppMarkPair | undefined) =>
+      pair?.beforeDigest !== undefined && pair.afterDigest !== undefined && pair.beforeDigest !== pair.afterDigest
+    const say = (is: boolean) => (is ? "unchanged" : "changed or not read")
     const summary =
-      zeroImgUnchanged && nonZeroImgUnchanged && (!ctx.readTitle || (zeroTitleUnchanged && nonZeroTitleUnchanged))
-        ? `Open (after-D observation): whole-window picture unchanged, no mark set, title and tab ${ctx.readTitle ? "unchanged" : "not read"} after D;0 and D;17 (own-mark control: ${ownMarkShowed ? "showed" : "unavailable/unchanged"}, title control: ${titleControlWorked ? "changed" : "unavailable/unchanged"})`
-        : `Open (after-D observation): picture or title changed or read was incomplete after D (D;0 imgUnchanged=${String(zeroImgUnchanged)}, D;17 imgUnchanged=${String(nonZeroImgUnchanged)}, D;0 titleUnchanged=${String(zeroTitleUnchanged)}, D;17 titleUnchanged=${String(nonZeroTitleUnchanged)})`
+      `Open (after-D observation), whole window with its title bar: ${say(same(afterZero))} after D;0, ` +
+      `${say(same(afterNonZero))} after D;17, ${say(same(afterUnknown))} after the made-up mark; ` +
+      `Terminal's own mark ${changed(ownMarkControl) ? "showed" : "wasn't seen"}, ` +
+      `our own title ${changed(titleControl) ? "showed" : "wasn't seen"}${titleBack ? "" : ", and the window didn't look as before afterwards"}`
 
     return {
       pass: false,
@@ -370,10 +324,11 @@ export async function terminalAppCommandEndObservation(
       },
     }
   } finally {
-    if (titleModified && savedTitle !== undefined) {
-      ctx.write(`\x1b]2;${savedTitle}\x07`)
+    try {
+      ctx.write(NO_TITLE)
+    } finally {
+      ctx.write("\x1b[?25h")
     }
-    ctx.write("\x1b[?25h")
   }
 }
 

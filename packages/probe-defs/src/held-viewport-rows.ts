@@ -1094,17 +1094,18 @@ function heldEraseScrollbackWarpWheel(ctx: TermProbeSource, reader: Reader): Pro
     for (let index = 0; index < GROWTH; index++) fixture.displace("g")
     const beforeFence = await ctx.queryCursorPosition()
     if (!beforeFence) {
-      return () => Promise.resolve(todo("no cursor-position reply before pre-ED3 wheel control", { route: reader.route }))
+      return () =>
+        Promise.resolve(todo("no cursor-position reply before pre-ED3 wheel control", { route: reader.route }))
     }
     const control = await bracket("before ED3, pageUp", "pageUp")
     if (control.reading.status !== "candidate") {
       const failed = control.reading
       return () =>
         Promise.resolve(
-          todo(
-            `positive control before CSI 3 J: ${failed.reason} (${failed.detail}; restored ${failed.restored})`,
-            { route: reader.route, control: failed },
-          ),
+          todo(`positive control before CSI 3 J: ${failed.reason} (${failed.detail}; restored ${failed.restored})`, {
+            route: reader.route,
+            control: failed,
+          }),
         )
     }
     const preHeldDigest = control.reading.candidate.held[0].regionDigest
@@ -1114,7 +1115,9 @@ function heldEraseScrollbackWarpWheel(ctx: TermProbeSource, reader: Reader): Pro
     if (!afterEd3Fence) {
       return () => Promise.resolve(todo("no cursor-position reply after CSI 3 J", { route: reader.route }))
     }
-    const afterScreen = await reader.reference("erase.screen.scrollback: screen after CSI 3 J")
+    const afterScreen = await reader.reference("erase.screen.scrollback: screen after CSI 3 J", {
+      allowedHeldDigests: [beforeScreen.regionDigest],
+    })
     if (afterScreen.status !== "reference") {
       return () =>
         Promise.resolve(
@@ -1141,12 +1144,16 @@ function heldEraseScrollbackWarpWheel(ctx: TermProbeSource, reader: Reader): Pro
         afterScreen: afterScreen.frame.ref,
         after: after.reading,
       }
+      const targets = unchangedTargets(after.reading, afterScreen.frame)
+      if (after.reading.status === "unavailable" && !targets) {
+        const { reason, detail, restored } = after.reading
+        return todo(`after CSI 3 J: ${reason} (${detail}; restored ${restored})`, state)
+      }
       const positive = await qualify(control)
       if (typeof positive === "string") return todo(`positive control: ${positive}`, state)
       if (positive.candidate.shift < 1) {
         return todo("positive control: history held fewer than 1 line before CSI 3 J", state)
       }
-      const targets = unchangedTargets(after.reading, afterScreen.frame)
       if (targets) {
         return decidedFrames(
           "supported",
