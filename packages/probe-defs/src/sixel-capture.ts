@@ -307,7 +307,12 @@ export async function decideImageWithTwoColorNearest(
 
   const redFrames = red.observation?.frames ?? []
   const blueFrames = blue?.observation?.frames ?? []
-  const combinedFrames = [...redFrames, ...blueFrames]
+  const relabelBlueFrame = (frame: ObservationFrame): ObservationFrame => {
+    const prefix = `${id}: `
+    const rest = frame.label.startsWith(prefix) ? frame.label.slice(prefix.length) : frame.label
+    return { ...frame, label: `${id}: second image (blue): ${rest}` }
+  }
+  const combinedFrames = [...redFrames, ...blueFrames.map(relabelBlueFrame)]
   const blueSeedDigest = readbackPlaneDigest(blue, id, "pre-edit seed")
   const blueAfterDigest = readbackPlaneDigest(blue, id, "post-sequence target")
   const blueExpectedDigest = readbackPlaneDigest(blue, id, "expected frame")

@@ -186,6 +186,10 @@ describe("Piece 33: nearest solid-colour rule for images and erase.el-with-attrs
       found: { red: "#ff2500", blue: "#0018ff" },
       references: { first: "#ff0000", second: "#0000ff", seed: "#fafafa", defaultBackground: "#fafafa" },
     })
+    const sixelLabels = (shifted.result.observation?.frames ?? []).map((f) => f.label)
+    expect(new Set(sixelLabels).size).toBe(sixelLabels.length)
+    expect(sixelLabels).toContain("extensions.sixel: post-sequence target")
+    expect(sixelLabels).toContain("extensions.sixel: second image (blue): post-sequence target")
     verifyWithRunParser("extensions.sixel", shifted.result, shifted.writes)
 
     // 2. Exact match: red === #ff0000 -> exact Yes, never sends a blue sixel.
@@ -248,6 +252,9 @@ describe("Piece 33: nearest solid-colour rule for images and erase.el-with-attrs
       decidedBy: "nearest",
       found: { red: "#ff2500", blue: "#0014ff" },
     })
+    const iterm2Labels = (shifted.result.observation?.frames ?? []).map((f) => f.label)
+    expect(new Set(iterm2Labels).size).toBe(iterm2Labels.length)
+    expect(iterm2Labels).toContain("extensions.iterm2-images: second image (blue): post-sequence target")
     verifyWithRunParser("extensions.iterm2-images", shifted.result, shifted.writes)
 
     // Rule f: app printing OSC 1337 payload bytes as text stays unsupported.
