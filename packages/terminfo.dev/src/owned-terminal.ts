@@ -84,6 +84,7 @@ import {
   WINDOWS_CONHOST_VIEWPORT_ROUTE,
   GHOSTTY_1_4_VIEWPORT_ROUTE,
   HOSTED_PAGE_ROUTES,
+  WARP_WHEEL_VIEWPORT_ROUTE,
   monitoredViewportKey,
   LINUX_ALACRITTY_0_17_VIEWPORT_ROUTE,
   LINUX_GHOSTTY_1_4_VIEWPORT_ROUTE,
@@ -811,6 +812,17 @@ export function hostedViewportKeys(subject: {
       },
     }
   }
+  if (subject.hostedAppId === "warp" && subject.targetVersion === "v0.2026.12.09.08.19.stable_01") {
+    // #34529 Piece 68: Warp hands Page Up/Down/Home/End to the running program (Piece 58), but mouse wheel
+    // events over the owned window (button 4 up, button 5 down) scrolled Warp's history cleanly in runs
+    // 52887884103 and 52899731722 without keys or clicks.
+    return {
+      viewportKeys: {
+        route: WARP_WHEEL_VIEWPORT_ROUTE,
+        keys: { pageUp: "wheel-up", pageDown: "wheel-down", top: "wheel-top", bottom: "wheel-bottom" },
+      },
+    }
+  }
   if (
     subject.hostedAppId === "ghostty" &&
     subject.targetVersion === "1.4.0" &&
@@ -834,6 +846,15 @@ export function hostedViewportKeys(subject: {
 }
 
 export function viewportRouteApplies(route: string, id: string): boolean {
+  if (route === WARP_WHEEL_VIEWPORT_ROUTE) {
+    return [
+      "scrollback.viewport-hold-output",
+      "scrollback.accumulate",
+      "scrollback.total-lines",
+      "scrollback.alt-screen",
+      "erase.screen.scrollback",
+    ].includes(id)
+  }
   if (!monitoredViewportKey(route) || id === "scrollback.viewport-hold-output") return true
   if (route === LINUX_KITTY_HOLD_ROUTE || route === LINUX_WEZTERM_HOLD_ROUTE) return false
   // #34529 Piece 58: Terminal.app 2.15 and cmux 0.65.2 are not yet in ENDPOINT_BOUND_ROUTES,
@@ -864,6 +885,43 @@ export function viewportKeyInput(
         const count = Buffer.from(heard.rawBase64, "base64").length
         throw new Error(`${key} reached the program as ${count} bytes, so the scroll binding was not proven`)
       }
+    },
+  }
+}
+
+/**
+ * Wheel-only viewport adapter for Warp (#34529 Piece 68): posts ONLY button 4 (wheel up) and button 5
+ * (wheel down) over the owned window (no keys, no clicks), and listens for leaked bytes during wheel-up so
+ * mouse reporting or mode-1007 arrow keys never pass as viewport scrolling.
+ */
+export function viewportWheelInput(input: Pick<InputFixture, "injectClick">): Pick<InputFixture, "injectKey"> {
+  let wheelUps = 0
+  return {
+    async injectKey(step) {
+      if (step === "wheel-up") {
+        wheelUps += 1
+        const heard = await readInjectedOutcome(/(?!)/, 250, () => input.injectClick(4))
+        if (heard.rawBase64) {
+          const count = Buffer.from(heard.rawBase64, "base64").length
+          throw new Error(`wheel-up reached the program as ${count} bytes, so the wheel did not scroll the view`)
+        }
+        return
+      }
+      if (step === "wheel-down") {
+        await input.injectClick(5)
+        wheelUps = Math.max(0, wheelUps - 1)
+        return
+      }
+      if (step === "wheel-bottom") {
+        // Extra wheel-down notches bring the view back to the bottom even if new output scrolled it further up.
+        const steps = Math.max(wheelUps + 2, 2)
+        wheelUps = 0
+        for (let i = 0; i < steps; i++) {
+          await input.injectClick(5)
+        }
+        return
+      }
+      throw new Error(`Warp wheel viewport route does not support step ${JSON.stringify(step)}`)
     },
   }
 }

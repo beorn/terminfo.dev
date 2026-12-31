@@ -910,10 +910,20 @@ export type HeldViewportReferenceReading =
 
 export type ReadViewportReference = (label: string) => Promise<HeldViewportReferenceReading>
 
+export interface ReadHeldViewportOptions {
+  /**
+   * When set, held crops are checked in memory against these region digests before committing any PNG to disk
+   * or the run record. Used by Warp `erase.screen.scrollback` (#34529 Piece 68 Rule 6) so scrolling into an
+   * earlier Warp shell block never stores that block's picture.
+   */
+  readonly allowedHeldDigests?: readonly string[]
+}
+
 export type ReadHeldViewport = (
   hold: Exclude<ViewportStep, "bottom"> | "already-held",
   label: string,
   bottom?: HeldViewportFrame,
+  options?: ReadHeldViewportOptions,
 ) => Promise<HeldViewportReading>
 
 /**

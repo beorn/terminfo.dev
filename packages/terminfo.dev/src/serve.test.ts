@@ -6028,4 +6028,269 @@ describe("private finite daemon startup", () => {
     expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0)
     expect(result.stdout).toContain("SYNC2026_SERVE_OK")
   })
+
+  it("Piece 68: serve.ts wires Warp hosted wheel route (button 4/5 only, excludeRightCols, acquireRaw earlier-block guard) end-to-end through collectProbeRun + parseRun", () => {
+    const temp = mkdtempSync(join(tmpdir(), "terminfo-serve-piece68-"))
+    try {
+      const home = join(temp, "home")
+      const outDir = join(temp, "out")
+      const captureDir = join(outDir, "captures")
+      mkdirSync(home, { recursive: true })
+      mkdirSync(captureDir, { recursive: true })
+      writeFileSync(
+        join(outDir, "terminal-launch.json"),
+        JSON.stringify({ kind: "github-hosted-runner", runId: "6".repeat(32) }),
+      )
+      const result = spawnSync(
+        process.execPath,
+        [
+          "--eval",
+          `
+            import assert from "node:assert/strict"
+            import { createHash } from "node:crypto"
+            import { mock } from "bun:test"
+            Object.defineProperty(process, "platform", { value: "darwin" })
+            import { parseRun } from "@terminfo/run-parser"
+            import { loadFeatures } from "@terminfo/catalog"
+            import * as unified from "./packages/terminfo.dev/src/probes/unified.ts"
+            import * as owned from "./packages/terminfo.dev/src/owned-terminal.ts"
+            import * as receipt from "./packages/terminfo.dev/src/disposable-receipt.ts"
+            import * as darwinCapture from "./packages/terminfo.dev/src/darwin-capture.ts"
+            import * as darwinInput from "./packages/terminfo.dev/src/darwin-input.ts"
+            import * as calibration from "./packages/terminfo.dev/src/capture-calibration.ts"
+            import * as tty from "./packages/terminfo.dev/src/tty.ts"
+
+            const rows = 16, cols = 32, cw = 8, ch = 16, ox = 16, oy = 40
+            const fw = ox + cols * cw + 24, fh = oy + rows * ch + 8
+            const warpVersion = "v0.2026.12.09.08.19.stable_01"
+            const runId = "6".repeat(32)
+            const catalogIds = Object.keys(loadFeatures(process.cwd() + "/content")).sort()
+            const suiteManifest = {
+              schemaVersion: 4,
+              catalogIds,
+              probeHash: "6".repeat(12),
+              probes: { term: unified.ALL_PROBES.map((p) => p.id).sort() },
+            }
+            globalThis.__TERMINFO_BUNDLED_SUITE__ = { manifest: suiteManifest, collectorRevision: "6".repeat(40) }
+
+            let screen = Array.from({ length: rows }, () => "")
+            let history = []
+            let cursorRow = 0
+            let scrollShift = 0
+            let shellBlockAfterEd3 = false
+            let serial = 0
+            let clock = 5000
+            const clickedButtons = []
+            const pressedKeys = []
+            let shellBlockLookCount = 0
+            const shellLines = Array.from({ length: 10 }, (_, i) => "zsh-block-" + i)
+
+            const stdoutWrite = process.stdout.write.bind(process.stdout)
+            process.stdout.write = (chunk, ...rest) => {
+              const text = typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8")
+              let i = 0
+              while (i < text.length) {
+                if (text.startsWith("\\x1b[", i)) {
+                  const m = /^\\x1b\\[([?0-9;]*)([A-Za-z])/.exec(text.slice(i))
+                  if (m) {
+                    const [whole, params, fin] = m
+                    if (fin === "J" && params === "2") screen.fill("")
+                    else if (fin === "J" && params === "3") { history = []; scrollShift = 0; shellBlockAfterEd3 = true }
+                    else if (fin === "H") { const [r] = params.split(";"); cursorRow = Math.max(0, Math.min(rows - 1, (r ? Number(r) : 1) - 1)) }
+                    else if (fin === "n" && params === "6") queueMicrotask(() => process.stdin.emit("data", Buffer.from("\\x1b[" + (cursorRow + 1) + ";1R")))
+                    i += whole.length; continue
+                  }
+                }
+                if (text[i] === "\\r") { i++; continue }
+                if (text[i] === "\\n") {
+                  if (cursorRow < rows - 1) cursorRow++
+                  else { history.push(screen.shift() ?? ""); screen.push("") }
+                  i++; continue
+                }
+                screen[cursorRow] = (screen[cursorRow] ?? "") + text[i]
+                i++
+              }
+              return true
+            }
+
+            const render = () => {
+              const rgba = new Uint8Array(fw * fh * 4)
+              for (let p = 0; p < fw * fh; p++) { rgba[p*4] = 16; rgba[p*4+1] = 18; rgba[p*4+2] = 24; rgba[p*4+3] = 255 }
+              const src = shellBlockAfterEd3 && scrollShift > 0 ? [...shellLines, ...screen] : [...history, ...screen]
+              const end = src.length - scrollShift
+              const lines = src.slice(Math.max(0, end - rows), end)
+              for (let r = 0; r < rows; r++) {
+                const t = lines[r] ?? ""
+                const d = createHash("sha256").update(t).digest()
+                for (let c = 0; c < Math.min(t.length, cols - 4); c++) {
+                  const chCode = t.charCodeAt(c)
+                  for (let dy = 2; dy < ch - 2; dy++) {
+                    for (let dx = 1; dx < cw - 1; dx++) {
+                      const px = ((oy + r * ch + dy) * fw + (ox + c * cw + dx)) * 4
+                      rgba[px] = (chCode * 7 + d[c % d.length]) & 0xff
+                      rgba[px + 1] = (chCode * 13 + dy * 17) & 0xff
+                      rgba[px + 2] = (chCode * 29 + dx * 31) & 0xff
+                    }
+                  }
+                }
+                // Floating Warp jump-to-bottom button in rightmost 3 cols of bottom 2 rows when scrolled.
+                if (scrollShift > 0 && r >= rows - 2) {
+                  for (let c = cols - 3; c < cols; c++) {
+                    const px = ((oy + r * ch + 6) * fw + (ox + c * cw + 3)) * 4
+                    rgba[px] = 240; rgba[px + 1] = 240; rgba[px + 2] = 250
+                  }
+                }
+              }
+              return { rgba, width: fw, height: fh }
+            }
+
+            mock.module("./packages/terminfo.dev/src/detect.ts", () => ({
+              detectTerminal: () => ({ name: "warp", version: warpVersion, os: "macos", osVersion: "26.7.3" }),
+            }))
+            mock.module("./packages/terminfo.dev/src/disposable-receipt.ts", () => ({
+              ...receipt,
+              ownedTerminalKind: () => "darwinHosted",
+              readDisposableReceipt: () => undefined,
+            }))
+            mock.module("./packages/terminfo.dev/src/owned-terminal.ts", () => ({
+              ...owned,
+              ownedTerminalVerifiedFor: () => true,
+              ownedTerminalProcessBasisFor: () => ({ basis: "hosted macos owned window", scope: "process" }),
+              createOwnedTerminal: async () => {
+                const vk = owned.hostedViewportKeys({
+                  hostedAppId: "warp",
+                  platform: "darwin",
+                  targetVersion: warpVersion,
+                  runId,
+                  expectedLaunchRunId: runId,
+                  multiplexed: false,
+                })
+                assert.ok(vk, "Warp must resolve hostedViewportKeys")
+                return {
+                  hostedAppId: "warp",
+                  appPid: 7331,
+                  geometrySource: "stty size",
+                  geometryAtGrant: { status: "measured", rows, cols, source: "stty size", stdout: rows + " " + cols, stderr: "", at: new Date().toISOString() },
+                  readGeometry: async () => ({ status: "measured", rows, cols, source: "stty size", stdout: rows + " " + cols, stderr: "", at: new Date().toISOString() }),
+                  viewportKeys: vk.viewportKeys,
+                  summary: "{}",
+                  dispose: async () => {},
+                }
+              },
+            }))
+            mock.module("./packages/terminfo.dev/src/tty.ts", () => ({
+              ...tty,
+              withTerminalSession: async (cb) => cb(),
+              withRawMode: async (cb) => cb(),
+              drainStdin: async () => {},
+              queryCursorPosition: async () => [cursorRow + 1, 1],
+              queryWithSentinelOutcome: async (seq, pat) => {
+                if (seq === "\\x1b[18t") return { raw: "\\x1b[8;" + rows + ";" + cols + "t", rawBase64: "", match: pat.exec("\\x1b[8;" + rows + ";" + cols + "t"), reason: "reply" }
+                if (seq === "\\x1b[16t") return { raw: "\\x1b[6;" + ch + ";" + cw + "t", rawBase64: "", match: pat.exec("\\x1b[6;" + ch + ";" + cw + "t"), reason: "reply" }
+                if (seq === "\\x1b[14t") return { raw: "\\x1b[4;" + (rows * ch) + ";" + (cols * cw) + "t", rawBase64: "", match: pat.exec("\\x1b[4;" + (rows * ch) + ";" + (cols * cw) + "t"), reason: "reply" }
+                const raw = "\\x1b[" + (cursorRow + 1) + ";1R"
+                return { raw, rawBase64: "", match: pat.exec(raw), reason: pat.test(raw) ? "reply" : "sentinel" }
+              },
+            }))
+            mock.module("./packages/terminfo.dev/src/capture-calibration.ts", () => ({
+              ...calibration,
+              calibrateCaptureOrigin: async () => ({
+                pixelGeometry: { cellWidth: cw, cellHeight: ch, textWidth: cols * cw, textHeight: rows * ch, source: "fixture" },
+                origin: { x: ox, y: oy },
+                basis: "fixture",
+              }),
+            }))
+            mock.module("./packages/terminfo.dev/src/darwin-capture.ts", () => ({
+              ...darwinCapture,
+              createDarwinCapture: async () => {
+                const makeFrame = (cp, decoded) => {
+                  const sha256 = createHash("sha256").update(decoded.rgba).update("\\0" + (++serial)).digest("hex")
+                  return { frame: { ref: "sha256:" + sha256, label: cp.label, role: cp.role, sha256, capturedAt: (clock += 30), width: decoded.width, height: decoded.height }, trace: {} }
+                }
+                return {
+                  installCensus: { window: { id: 31 }, ownedWindows: [{ window: { id: 31 } }], observations: {}, takenAt: new Date().toISOString() },
+                  readTitle: async () => "warp",
+                  ownResize: () => {},
+                  writesDuringSettle: false,
+                  capture: async () => { throw new Error("unexpected capture") },
+                  captureRaw: async (cp) => { const decoded = render(); return { decoded, result: makeFrame(cp, decoded) } },
+                  acquireRaw: async (cp) => {
+                    const decoded = render()
+                    const isShell = shellBlockAfterEd3 && scrollShift > 0
+                    if (isShell) shellBlockLookCount++
+                    return {
+                      decoded,
+                      commit: async () => {
+                        if (isShell) throw new Error("earlier shell block must never be committed")
+                        return makeFrame(cp, decoded)
+                      },
+                    }
+                  },
+                }
+              },
+            }))
+            mock.module("./packages/terminfo.dev/src/darwin-input.ts", () => ({
+              ...darwinInput,
+              ownedHostHelperPath: () => "/fixture/darwin-input-helper",
+              createDarwinInput: async () => ({
+                mechanism: "CGEvent",
+                injectKey: async (k) => { pressedKeys.push(k) },
+                injectClick: async (button) => {
+                  clickedButtons.push(button)
+                  if (button === 4) {
+                    const maxShift = shellBlockAfterEd3 ? shellLines.length : history.length
+                    scrollShift = Math.min(maxShift, scrollShift + 3)
+                  } else if (button === 5) {
+                    scrollShift = Math.max(0, scrollShift - 3)
+                  }
+                },
+              }),
+            }))
+
+            const { collectProbeRun } = await import("./packages/terminfo.dev/src/serve.ts")
+            const run = await collectProbeRun({
+              ids: ["scrollback.accumulate", "erase.screen.scrollback"],
+              terminal: { name: "warp", os: "macos", version: warpVersion },
+            })
+            const acc = run.results.find((r) => r.featureId === "scrollback.accumulate")
+            const ed3 = run.results.find((r) => r.featureId === "erase.screen.scrollback")
+            assert.equal(acc?.status, "supported", acc?.reason)
+            assert.equal(ed3?.status, "probe-todo", ed3?.reason)
+            assert.ok(ed3?.reason?.includes("earlier Warp block"), ed3?.reason)
+            assert.ok(shellBlockLookCount >= 2, "must have inspected earlier shell block in RAM without committing")
+            assert.deepEqual(pressedKeys, [], "must never press keys on Warp wheel route")
+            assert.ok(clickedButtons.length > 0 && clickedButtons.every((b) => b === 4 || b === 5), "only button 4/5 wheel events")
+            const loaded = parseRun(
+              "serve-piece68.json",
+              JSON.stringify(run),
+              suiteManifest.catalogIds,
+              new Map([[suiteManifest.probeHash, suiteManifest]]),
+            )
+            assert.equal(loaded.results?.find((r) => r.featureId === "scrollback.accumulate")?.status, "supported")
+            assert.equal(loaded.results?.find((r) => r.featureId === "erase.screen.scrollback")?.status, "probe-todo")
+            stdoutWrite("PIECE68_SERVE_OK\\n")
+          `,
+        ],
+        {
+          cwd: packageRoot,
+          env: {
+            ...process.env,
+            HOME: home,
+            GITHUB_ACTIONS: "true",
+            RUNNER_ENVIRONMENT: "github-hosted",
+            TERMINFO_CAPTURE_DIRECTORY: captureDir,
+            TERMINFO_DISPOSABLE_RECEIPT: join(outDir, "terminal-launch.json"),
+            TERMINFO_RUN_ID: "6".repeat(32),
+            TERMINFO_TARGET_VERSION: "v0.2026.12.09.08.19.stable_01",
+          },
+          encoding: "utf8",
+          timeout: 20_000,
+        },
+      )
+      expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0)
+      expect(result.stdout).toContain("PIECE68_SERVE_OK")
+    } finally {
+      rmSync(temp, { recursive: true, force: true })
+    }
+  })
 })

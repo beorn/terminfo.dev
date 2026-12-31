@@ -83,3 +83,126 @@ test("the row at the window's top edge may be cut off, and no other row may", ()
   expect(uniqueRowShift(bottom, lines(5))).toBe(5)
   expect(uniqueRowShift(bottom, lines(30))).toContain("0 whole-row shifts")
 })
+
+test("excludeRightCols ignores Warp's floating jump-to-bottom button at the right edge while detecting the exact shift", async () => {
+  let scrolled = false
+  let at = 0
+  const cols = 16
+  const rows = 4
+  const reader = createHeldViewportReader({
+    featureId: "scrollback.accumulate",
+    route: () => ({
+      route: "warp wheel fixture",
+      press: async (step) => {
+        scrolled = step === "pageUp"
+      },
+    }),
+    geometry: () => ({
+      origin: { x: 0, y: 0 },
+      cell: { width: 1, height: 1 },
+      cols,
+      rows,
+      excludeRightCols: 4,
+      window: "warp-fixture",
+    }),
+    mark: () => ({ mode: "record", started: 0, unsettled: 0, abandoned: false }),
+    timeoutMs: 1000,
+    captureRaw: async (label, _deadline, role) => {
+      const rgba = new Uint8Array(cols * rows * 4)
+      for (let i = 0; i < cols * rows; i++) rgba[i * 4 + 3] = 255
+      const first = scrolled ? 1 : 2
+      for (let row = 0; row < rows; row++) {
+        rgba[(row * cols + 0) * 4] = first + row
+        // Simulate Warp's floating ↓ button in the rightmost 3 columns of the bottom 2 rows only when scrolled.
+        if (scrolled && row >= rows - 2) {
+          for (let col = cols - 3; col < cols; col++) {
+            rgba[(row * cols + col) * 4] = 220
+          }
+        }
+      }
+      at += 1
+      return {
+        recorded: { label, role, ref: `sha256:${String(at).padStart(64, "0")}`, capturedAt: at },
+        decoded: { rgba, width: cols, height: rows },
+      }
+    },
+  })
+  const result = await reader.read("pageUp", "warp-jump-button")
+  expect(result).toMatchObject({ status: "candidate", candidate: { shift: 1 } })
+})
+
+test("allowedHeldDigests commits only allowed digests and never stores an earlier Warp shell block", async () => {
+  let scrolled = false
+  let at = 0
+  let committedHeld = 0
+  const makeImage = (firstLine: number) => {
+    const rgba = new Uint8Array(2 * 3 * 4)
+    for (let i = 0; i < 6; i++) rgba[i * 4 + 3] = 255
+    for (let row = 0; row < 3; row++) {
+      rgba[row * 8] = firstLine + row
+    }
+    return { rgba, width: 2, height: 3 }
+  }
+  const reader = createHeldViewportReader({
+    featureId: "erase.screen.scrollback",
+    route: () => ({
+      route: "warp wheel fixture",
+      press: async (step) => {
+        scrolled = step === "pageUp"
+      },
+    }),
+    geometry: () => ({ origin: { x: 0, y: 0 }, cell: { width: 1, height: 1 }, cols: 2, rows: 3, window: "fixture" }),
+    mark: () => ({ mode: "record", started: 0, unsettled: 0, abandoned: false }),
+    timeoutMs: 1000,
+    captureRaw: async (label, _deadline, role) => {
+      at += 1
+      return {
+        recorded: { label, role, ref: `sha256:${String(at).padStart(64, "0")}`, capturedAt: at },
+        decoded: makeImage(scrolled ? 99 : 10),
+      }
+    },
+    acquireRaw: async (label, _deadline, role) => {
+      const decoded = makeImage(scrolled ? 99 : 10)
+      return {
+        decoded,
+        commit: async () => {
+          committedHeld += 1
+          at += 1
+          return {
+            recorded: { label, role, ref: `sha256:${String(at).padStart(64, "0")}`, capturedAt: at },
+            decoded,
+          }
+        },
+      }
+    },
+  })
+  const bottom = await reader.reference("bottom before ED3")
+  expect(bottom.status).toBe("reference")
+  if (bottom.status !== "reference") return
+  // Earlier shell block (lines 99, 100, 101) is not in allowedHeldDigests: must NOT commit and must restore bottom.
+  const rejected = await reader.read("pageUp", "after ED3", undefined, {
+    allowedHeldDigests: [bottom.frame.regionDigest],
+  })
+  expect(rejected).toMatchObject({ status: "unavailable", reason: "no-unique-shift", restored: "bottom-pressed" })
+  if (rejected.status === "unavailable") {
+    expect(rejected.detail).toContain("picture not stored")
+    expect(rejected.frames.every((f) => f.recorded.role !== "target")).toBe(true)
+  }
+  expect(committedHeld).toBe(0)
+  expect(scrolled).toBe(false)
+
+  // Missing acquireRaw fails closed when allowedHeldDigests is requested.
+  const noAcquire = createHeldViewportReader({
+    featureId: "erase.screen.scrollback",
+    route: () => ({ route: "warp wheel fixture", press: async () => {} }),
+    geometry: () => ({ origin: { x: 0, y: 0 }, cell: { width: 1, height: 1 }, cols: 2, rows: 3, window: "fixture" }),
+    mark: () => ({ mode: "record", started: 0, unsettled: 0, abandoned: false }),
+    timeoutMs: 1000,
+    captureRaw: async (label, _deadline, role) => ({
+      recorded: { label, role, ref: "sha256:" + "1".repeat(64), capturedAt: 1 },
+      decoded: makeImage(10),
+    }),
+  })
+  const refused = await noAcquire.read("pageUp", "no-acquire", undefined, { allowedHeldDigests: ["sha256:x"] })
+  expect(refused).toMatchObject({ status: "unavailable", reason: "capture-failed" })
+})
