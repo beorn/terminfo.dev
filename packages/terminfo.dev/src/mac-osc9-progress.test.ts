@@ -43,6 +43,8 @@ interface SimOpts {
   readonly dockDigestMissing?: boolean
   readonly plainPaintFails?: boolean
   readonly unstableBaseline?: boolean
+  /** The window still changes in this many baseline readings, then rests. */
+  readonly baselineRestsAfter?: number
   readonly dropPositionOn?: number
 }
 
@@ -83,8 +85,8 @@ async function runOsc9Progress(opts: SimOpts = {}) {
   const capture: ProbeCapture = async ({ role, label }) => {
     frameIdx += 1
     let state = painted ? "win:painted" : "win:blank"
-    if (opts.unstableBaseline && label.includes("baseline-2")) {
-      baselineCall += 1
+    if (label.includes("baseline-")) baselineCall += 1
+    if (label.includes("baseline-") && (opts.unstableBaseline || baselineCall <= (opts.baselineRestsAfter ?? 0))) {
       state = `win:drift-${baselineCall}`
     }
     if (opts.windowShowsOn && progressState === opts.windowShowsOn) {
@@ -277,6 +279,14 @@ describe("Four-surface OSC 9;4 progress reader for Terminal.app and Warp (Piece 
     const omittedReadable = await runOsc9Progress({ appId: "warp", windowUnreadableOn: "omitted" })
     expect(omittedReadable.row?.status).toBe("probe-todo")
   })
+
+  it("waits until two baseline readings in a row agree, and compares with the second one", async () => {
+    const rested = await runOsc9Progress({ baselineRestsAfter: 3, dockShowsOn: "9;4;1;50" })
+    expect(rested.row?.status).toBe("supported")
+    const calm = await runOsc9Progress({ baselineRestsAfter: 3 })
+    expect(calm.row?.status).toBe("untestable")
+    expect((await runOsc9Progress({ baselineRestsAfter: 9 })).row?.status).toBe("probe-todo")
+  }, 15_000)
 
   it("stays open when any safeguard fails (mutation check of every guard)", async () => {
     // Safeguard 1: made-up 9;7999 changes window

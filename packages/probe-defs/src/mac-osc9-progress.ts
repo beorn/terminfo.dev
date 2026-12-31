@@ -30,6 +30,8 @@ export const MAC_OSC9_PROGRESS_APPS: ReadonlySet<string> = new Set(["terminal-ap
 export const MAC_OSC9_PROGRESS_SURFACES = ["window", "tab bar", "title bar", "Dock icon"] as const
 
 export const MAC_OSC9_DOCK_SETTLE_MS = 1_000
+/** The Dock icon still moves for a moment after the app starts: read until two readings in a row agree, at most this often. */
+export const MAC_OSC9_BASELINE_READINGS = 10
 
 export interface MacDockIconFrame {
   readonly x: number
@@ -306,8 +308,14 @@ export async function macOsc9ProgressResult(
   ctx.write("\x1b]9;4;0\x07\x1b[2J\x1b[H\x1b[?25l")
   try {
     await ctx.queryCursorPosition()
-    const baseline = await snap("control", "osc9-progress-baseline-1")
-    const baselineRepeat = await snap("control", "osc9-progress-baseline-2")
+    let baseline = await snap("control", "osc9-progress-baseline-1")
+    let baselineRepeat = await snap("control", "osc9-progress-baseline-2")
+    for (let reading = 3; reading <= MAC_OSC9_BASELINE_READINGS; reading += 1) {
+      if (sameSnapshot(normalizeSnapshot(baseline), normalizeSnapshot(baselineRepeat))) break
+      await waitMs(MAC_OSC9_DOCK_SETTLE_MS)
+      baseline = baselineRepeat
+      baselineRepeat = await snap("control", `osc9-progress-baseline-${reading}`)
+    }
 
     ctx.write("\x1b[2;2HX")
     await ctx.queryCursorPosition()
