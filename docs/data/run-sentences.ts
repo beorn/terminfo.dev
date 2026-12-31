@@ -37,6 +37,9 @@ export interface RunSentence {
   readonly stepAfter?: RegExp
 }
 
+/** The evidence of a run that read shell marks by what a triple click selects. */
+const SELECTED_TEXT = /triple-clicked the text after it/
+
 /** Runs that only asked the terminal for its current style. Nothing was drawn, so the card speaks of the answer. */
 const STYLE_ANSWERS: Readonly<Record<string, string>> = {
   "sgr.bold": "bold is on",
@@ -277,6 +280,15 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     value: false,
   },
   {
+    // The cursor went back over the wrapped line with the mode off too, so only the line break told the modes apart.
+    test: "cursor.reverse-wrap",
+    check: /with mode 45 set, and stays/,
+    when: /→ 2;2 → 1;(\d+) → 2;2 → 1;\1 →/,
+    on: "ok",
+    expected: "Reverse wrap on: Backspace goes back over a line break. Off: it stays",
+    yes: "Reverse wrap on: Backspace goes back over a line break. Off: it stays",
+  },
+  {
     test: "cursor.reverse-wrap",
     check: /with mode 45 set, and stays/,
     expected: "Reverse wrap on: the cursor goes back to the end of the row above. Off: it stays",
@@ -490,6 +502,12 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
       ["disambiguate", /"report":"\\u001b\[27;5;105~"/, "Ctrl+I arrives in xterm’s older form"],
       ["disambiguate", /"report":"\\t"/, "Ctrl+I arrives as a tab"],
       ["disambiguate", /"key":"Escape",.*"report":"\\u001b"/, "Escape arrives as a single byte"],
+      // Windows Terminal opens a tab on Ctrl+Shift+D, so its test presses G (#34529).
+      [
+        "report-alternate",
+        /(?=[^]*"key":"ctrl\+shift\+g")[^]*"report":"/,
+        "Ctrl+Shift+G arrives without its shifted form",
+      ],
       ["report-alternate", /"report":"/, "Ctrl+Shift+D arrives without its shifted form"],
     ] as const
   ).map(([flag, when, no]) => ({
@@ -552,6 +570,14 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
   {
     test: "extensions.osc-633-vscode",
     kind: "term",
+    when: SELECTED_TEXT,
+    on: "no",
+    expected: "The start of the prompt, the start of the output and the end are marked",
+    no: "None of the three is marked",
+  },
+  {
+    test: "extensions.osc-633-vscode",
+    kind: "term",
     check: /App stores this row's semantic state/,
     expected: "The editor records exactly the command line we sent",
     yes: "The editor records exactly the command line we sent",
@@ -572,6 +598,61 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     expected: "The start of the prompt, the start of the output and the end are marked",
     no: "None of the three is marked",
   },
+  // macOS (#34529): it has no icon name of its own, only the title, the tab and the name of the minimized window.
+  {
+    test: "extensions.osc0-icon-title",
+    when: /Read the (?:terminal's|window) title after each command: OSC 2 set it twice/,
+    on: "both",
+    expected: "The title becomes the test text",
+    expectedCode: null,
+    expectedNote: "Read after the command",
+    yes: "The title becomes the test text",
+    no: "The title doesn’t become the test text",
+    value: false,
+  },
+  ...(
+    [
+      [/Its text replaced the title/, "The command changes the title instead"],
+      [/Its text appeared in none/, "The text shows in none of the places we read"],
+      [/Its text appeared beside/, "The text shows beside the title, which stays"],
+      [/Its text appeared in the tab;/, "The text shows in the tab, and the title stays"],
+      [/Its text appeared in the name/, "The text shows with the minimized window, and the title stays"],
+      [
+        /Its text appeared in the tab and/,
+        "The text shows in the tab and with the minimized window, and the title stays",
+      ],
+    ] as const
+  ).map(([when, words]) => ({
+    test: "extensions.osc1-icon",
+    when,
+    on: "both" as const,
+    expected: "The text shows in the tab or with the minimized window, and the title stays",
+    expectedCode: null,
+    expectedNote: "Read after the command",
+    yes: words,
+    no: words,
+    value: false as const,
+  })),
+  {
+    test: "extensions.osc7-cwd",
+    when: /Sent two folders, one after the other/,
+    on: "both",
+    expected: "The folder we sent is recorded",
+    yes: "The folder we sent is recorded",
+    no: "The folder we sent isn’t recorded",
+  },
+  ...(["Clicked", "Double-clicked"] as const).map((verb) => {
+    const click = `${verb.toLowerCase()} with Cmd held`
+    return {
+      test: "extensions.osc8",
+      on: "both" as const,
+      when: new RegExp(`(?:^|[^-])${verb} \\d+ places with Cmd held`),
+      expected: `The link opens when it’s ${click}`,
+      yes: `The link opened when it was ${click}`,
+      no: `The link doesn’t open when it’s ${click}`,
+      value: false as const,
+    }
+  }),
   {
     test: "extensions.osc1-icon",
     check: /^OSC 1 leaves the window title alone$/,
@@ -611,6 +692,7 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     on: "both",
     expected: "Some operator pairs look different when they stand together",
     yes: "Some operator pairs look different when they stand together",
+    value: false,
     no: "No operator pair looks different when it stands together",
   },
   {
@@ -698,6 +780,35 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     expected: `The next letter is stored as ${what} text`,
     yes: `The next letter is stored as ${what} text`,
   })),
+  // Read by a triple click, which selects only text of the same kind (#34529). It shows no exit code.
+  ...["133-a", "133-b", "133-c", "133-p", "633-a", "633-b", "633-c"].map((mark) => ({
+    test: `extensions.osc${mark}`,
+    kind: "term" as const,
+    when: SELECTED_TEXT,
+    on: "both" as const,
+    value: false as const,
+  })),
+  ...["133-d", "633-d"].map((mark) => ({
+    test: `extensions.osc${mark}`,
+    kind: "term" as const,
+    when: SELECTED_TEXT,
+    on: "both" as const,
+    expected: "The text after the mark no longer counts as input",
+    yes: "The text after the mark no longer counts as input",
+    no: "The text after the mark still counts as input",
+    value: false as const,
+    step: new RegExp(`^ESC \\]${mark.slice(0, 3)};D BEL$`),
+    stepAfter: /./,
+  })),
+  {
+    test: "extensions.semantic-prompts",
+    kind: "term",
+    when: SELECTED_TEXT,
+    on: "both",
+    expected: "The prompt, the command, the output and the end are each marked",
+    yes: "The prompt, the command, the output and the end are each marked",
+    value: false,
+  },
   ...["133-a", "133-b", "133-c", "133-p", "133-d", "633-a", "633-b", "633-c", "633-d"].flatMap((mark) => {
     const [what, words] = mark.endsWith("d")
       ? ["ends", "Both ends are stored with their exit codes, 0 and then 17"]
@@ -807,7 +918,7 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     kind: "mux",
     check: /outer terminal's command record/,
     on: "no",
-    expected: "The multiplexer passes the pointer shape on",
+    expected: "The multiplexer passes the command on",
   },
   {
     test: "extensions.osc3008-context",
@@ -917,6 +1028,23 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     on: "no",
     step: /^ESC \[ \?1007 h/,
   },
+  // Apps read by pictures: the comparison that decides is made after leaving, with the first screen's text back.
+  {
+    test: "modes.alt-screen.enter",
+    kind: "term",
+    check: /primary-marker-restored/,
+    expected: "The first screen is back, without the second screen’s text",
+    yes: "The first screen is back, without the second screen’s text",
+    value: false,
+  },
+  {
+    test: "modes.altscreen-47",
+    kind: "term",
+    check: /primary-marker-restored/,
+    expected: "The original screen is back",
+    yes: "The original screen is back",
+    value: false,
+  },
   {
     test: "modes.altscreen-1047",
     check: /swaps and clears|primary-marker-restored/,
@@ -950,6 +1078,14 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     expected: "The 5 key of the number pad sends its keypad code",
     expectedCode: "ESC O u",
     no: "The 5 key of the number pad sends a plain 5",
+  },
+  {
+    test: "modes.color-scheme-reporting",
+    when: /Switched the system between light and dark/,
+    on: "both",
+    expected: "{who} reports each switch between light and dark",
+    yes: "{who} reports each switch between light and dark",
+    no: "{who} sends no report when the system switches",
   },
   {
     test: "modes.color-scheme-reporting",
@@ -1037,6 +1173,16 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     expected: "The main screen is back, with the cursor where it was",
     no: "The text is back, but the cursor isn’t where it was",
   },
+  // Terminal.app keeps two characters and draws them as one flag (#34529).
+  {
+    test: "text.wide.emoji-flags",
+    kind: "term",
+    check: /^Each flag is one drawing across two columns/,
+    expected: "The flag is one picture, two columns wide",
+    yes: "The flag is one picture, two columns wide",
+    value: false,
+    step: /^🇺🇸$/u,
+  },
   {
     test: "text.wide.emoji-flags",
     kind: "term",
@@ -1045,6 +1191,7 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     expected: "The flag is one character, two columns wide",
     yes: "The flag is drawn as one character",
     no: "The flag is drawn as two separate letters",
+    step: /^🇺🇸$/u,
   },
   {
     test: "modes.reverse-video",
@@ -1096,6 +1243,16 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     expected: "The accent takes no cell of its own",
     yes: "The accent takes no cell of its own",
   },
+  // Herdr's run clicked on the word: nobody read a stored link (#34529).
+  ...(["ok", "no"] as const).map((on) => ({
+    test: "extensions.osc8",
+    on,
+    when: /Clicked \d+ places with Ctrl held/,
+    expected: "The link opens when it’s clicked with Ctrl held",
+    yes: "The link opened when it was clicked with Ctrl held",
+    no: "The link doesn’t open when it’s clicked with Ctrl held",
+    value: false as const,
+  })),
   {
     test: "text.newline",
     check: /LF advances from row 3 to row 4/,

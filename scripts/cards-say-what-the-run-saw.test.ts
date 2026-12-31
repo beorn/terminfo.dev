@@ -5,10 +5,22 @@
 import { readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
 import { askedApart, describeReplyBytes, describeSentBytes } from "../docs/data/step-table.ts"
-import { buildCardModel, muxForwardingNamesItsFailure, testedMethodOf } from "../docs/.vitepress/theme/card-explain.ts"
+import {
+  buildCardModel,
+  linkClickCarriesTheMark,
+  linkClicksAreShown,
+  selectedTextIsShown,
+  themeSwitchesAreShown,
+  muxForwardingNamesItsFailure,
+  reverseWrapMarksWhatDecided,
+  runSentence,
+  testedMethodOf,
+} from "../docs/.vitepress/theme/card-explain.ts"
 import { evidenceFacts, evidenceSentences, type StoredEvidence } from "../docs/data/evidence-messages.ts"
 import { proveRedCard } from "../docs/.vitepress/theme/card-proof.ts"
 import { appSuppliesNote } from "../docs/data/app-supplies.ts"
+import { currentTrace, macFolderCommands } from "../docs/data/run-trace.ts"
+import { runTraceFacts } from "@terminfo/run-parser"
 
 interface Stored {
   readonly status: "supported" | "unsupported"
@@ -49,7 +61,7 @@ describe("a row decided by the Windows console's own report (#34529)", () => {
     commands,
     ...more,
   })
-  const sentences = (observed: object) => {
+  const sentences = (observed: object, extra: object = {}) => {
     const stored = {
       runId: "0".repeat(32),
       featureId: "extensions.osc133-a",
@@ -62,6 +74,7 @@ describe("a row decided by the Windows console's own report (#34529)", () => {
       assertions: [{ kind: "negative", expected: "", observed: JSON.stringify(observed) }],
       callback: observed,
       exchangeExtra: {},
+      ...extra,
     } as unknown as StoredEvidence
     return evidenceSentences(stored.featureId, evidenceFacts(stored))
   }
@@ -89,12 +102,140 @@ describe("a row decided by the Windows console's own report (#34529)", () => {
     expect(model.received?.words).toBe("The console says it doesn’t handle the command")
   })
 
+  it("names the editor's log instead of the console, and shows the command as it was sent (#34529)", () => {
+    const observed = report([answer("22;pointer", "FAIL")], { source: "VS Code" })
+    const said = sentences(observed)
+    expect(said.join(" ")).toBe(
+      "Read the editor's own log of the commands it doesn't know. It lists ESC ]22;pointer BEL as unknown, like a made-up command, but not one it knows.",
+    )
+    const evidence = said as readonly string[]
+    const stored = {
+      status: "unsupported" as const,
+      assertionType: "buffer_state",
+      declaredSequence: "ESC ] 22 ; pointer BEL",
+      parserState: undefined,
+      writes: [],
+      observed: JSON.stringify(observed),
+    }
+    const model = card("extensions.osc22-pointer", stored, {
+      subjectKind: "app",
+      shortSubjectName: "VS Code",
+      exchange: {
+        ...stored,
+        evidence,
+        assertions: [{ kind: "negative", expected: "" }],
+        withheldReply: false,
+      },
+    })
+    expect(model.expected?.words).toBe("The editor knows the command")
+    expect(model.received?.words).toBe("The editor’s own log lists the command as unknown")
+    expect(model.steps.map(({ code, result }) => [code, result])).toEqual([["ESC ]22;pointer BEL", "fail"]])
+    // The flash test takes pictures before it asks the log, and its command is a bare number (run 52951451529).
+    const flash = report([answer("555", "FAIL")], { source: "Cursor" })
+    const pictures = { featureId: "extensions.osc555-flash", exchangeExtra: { captures: [] } }
+    expect(sentences(flash, pictures)[1]).toMatch(/^It lists ESC \]555 BEL as unknown/)
+    expect(() => sentences({ ...observed, source: "Other" })).toThrow("without words of its own")
+    expect(() => sentences(report([answer("22;\x1b", "FAIL")], { source: "Cursor" }))).toThrow("plain text")
+  })
+
   it("refuses a report whose controls failed, or that calls the command handled", () => {
     const fail = [answer("133;A", "FAIL")]
     expect(() => sentences(report([answer("133;A", "OK")]))).toThrow("doesn't prove")
     expect(() => sentences(report([{ body: "133;A", bel: "FAIL" }]))).toThrow("doesn't prove")
     expect(() => sentences(report(fail, { unknown: answer("7779;x", "OK") }))).toThrow("doesn't prove")
     expect(() => sentences(report(fail, { known: { ...answer("2;t", "OK"), effect: false } }))).toThrow("doesn't prove")
+  })
+})
+
+describe("the reply a card shows, from an app's stored calls (#34529)", () => {
+  type Reply = readonly [sequence: string, match: readonly (string | null)[] | null]
+  function shown(featureId: string, assertionType: string, replies: readonly Reply[], observed: object) {
+    const queries = replies.map(([sequence, match]) => ({
+      sequence,
+      reason: match ? "reply" : "sentinel",
+      raw: match?.[0] ?? "\x1b[?1;2c",
+      match,
+      ...(!match && { sentinel: { atMs: 1, graceMs: 250 } }),
+    }))
+    const raw = {
+      schemaVersion: 4,
+      runId: "0".repeat(32),
+      sha256: "0".repeat(64),
+      subject: { kind: "term", id: "terminal-app", os: "macos" },
+      identity: { subject: { kind: "term", id: "terminal-app", os: "macos" } },
+      results: [
+        {
+          featureId,
+          status: "supported",
+          assertionType,
+          attempt: { scope: "probe" },
+          rawReplyRef: featureId,
+          tests: [{ id: "criterion", status: "supported", assertionRefs: [0], rawReplyRef: featureId }],
+        },
+      ],
+      assertions: [
+        {
+          featureId,
+          assertionType,
+          kind: "positive",
+          expected: "",
+          observed: JSON.stringify(observed),
+          rawReplyRef: featureId,
+        },
+      ],
+      rawReplies: { [featureId]: JSON.stringify({ writes: [], queries }) },
+    }
+    const trace = currentTrace({ ...raw, readRaw: () => runTraceFacts(raw as never) } as never)
+    return trace!.document.featureResults[featureId]!
+  }
+
+  it("shows the key that came after the soft reset, not the one from before it", () => {
+    const keys = ["\x1b[Aa", "\x1bOAa", "\x1b[Aa"].map((key): Reply => ["", [key]])
+    const observed = { before: null, control: "\x1b[Aa", enabled: "\x1bOAa", after: "\x1b[Aa" }
+    expect(shown("reset.soft", "input_bytes", keys, observed).decidingReply).toBe("\x1b[Aa")
+  })
+
+  it("reads a reply in which an optional part didn't occur", () => {
+    const reply = "\x1b]7501;?\x1b\\"
+    const cell = shown(
+      "extensions.osc7501-query",
+      "query_reply",
+      [
+        ["\x1b]7501;?\x1b\\\x1b[c", [reply, null]],
+        ["\x1b]7999;?\x1b\\\x1b[c", null],
+      ],
+      {},
+    )
+    expect(cell.evidence?.[0]).toContain("all five states; all three kinds")
+  })
+})
+
+describe("a library that keeps the text of OSC 5522 in its own clipboard (#34529)", () => {
+  const texts = ["11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"].map(
+    (id) => `terminfo-osc5522-${id}`,
+  )
+  const write = (text: string) =>
+    `\x1b]5522;type=write\x1b\\\x1b]5522;type=wdata:mime=dGV4dC9wbGFpbg==;${btoa(text)}\x1b\\\x1b]5522;type=wdata\x1b\\`
+  const card = (observed: readonly string[]) =>
+    buildCardModel({
+      ...{ status: "supported", featureId: "extensions.osc5522-clipboard", featureName: "OSC 5522 clipboard" },
+      ...{ subjectKind: "lib", assertionType: "query_reply", parserState: "\x1b[?5522;2$y" },
+      exchange: {
+        writes: ["\x1b[?5522$p", ...texts.map(write)],
+        assertions: observed.map((text) => ({ kind: "positive", expected: "", observed: text })),
+      },
+    } as never)
+
+  it("says what the clipboard held, with the mark on the last write", () => {
+    const model = card(texts)
+    expect(model.received?.words).toBe("The library’s clipboard holds the test text")
+    expect(model.received?.value).toContain("terminfo-osc5522-222222")
+    expect(model.steps.map((step) => step.result).filter(Boolean)).toEqual(["pass"])
+    expect(model.steps.at(-1)?.result).toBe("pass")
+  })
+
+  it("claims only the mode when the clipboard was never read", () => {
+    expect(card([]).received?.words).not.toContain("holds the test text")
   })
 })
 
@@ -416,5 +557,497 @@ describe("the complete reading of Dec 29 (#45888): a card claims no more than it
     const crossed = model.steps.findIndex((step) => step.result === "fail")
     expect(model.steps[crossed]?.words).toMatch(/^Ask: do you know mode 9/)
     expect(model.steps[crossed - 1]?.words).toMatch(/^Turn on X10/)
+  })
+})
+
+// #34529: Herdr opens a link on Ctrl+click, and a run notes each address its stand-in for the browser gets.
+describe("a multiplexer's row decided by what happened, not by a reply (#34529)", () => {
+  const runId = "59a2591d41379359b47bc5962d6806ef"
+  const at = (letter: string) => `https://example.com/${runId.slice(0, 10)}${letter}`
+  const stored = (more: object): StoredEvidence =>
+    ({
+      ...{ runId, subjectKind: "mux", subjectId: "herdr", os: "linux", frameKinds: [], writes: [], queries: [] },
+      ...{ exchangeExtra: {}, assertions: [{ kind: "positive", expected: "", observed: "{}" }], ...more },
+    }) as never
+  const clicks = (opened: readonly string[], status = "supported") => {
+    const steps = opened.map((address) => ({ opened: address }))
+    const callback = { reader: "state", detail: { opener: "a recorder", steps } }
+    return stored({ featureId: "extensions.osc8", assertionType: "buffer_state", status, callback })
+  }
+  const said = (one: StoredEvidence) => evidenceSentences(one.featureId, evidenceFacts(one))
+
+  it("says what each click opened, and refuses a run whose controls did something else", () => {
+    expect(said(clicks([at("a"), "", "", at("d"), "", at("f")]))[1]).toMatch(
+      /^The word with the link opened the link's/,
+    )
+    expect(said(clicks([at("a"), "", "", "", "", at("f")], "unsupported"))[1]).toMatch(
+      /^The word with the link opened nothing/,
+    )
+    for (const wrong of [
+      ["", "", "", at("d"), "", at("f")],
+      [at("a"), at("a"), "", at("d"), "", at("f")],
+      [at("a"), "", at("c"), at("d"), "", at("f")],
+      [at("a"), "", "", at("a"), "", at("f")],
+      [at("a"), "", "", "", "", at("f")],
+    ]) {
+      expect(() => said(clicks(wrong)), wrong.join()).toThrow(/clicks on a link without the controls/)
+    }
+  })
+
+  it("shows the click after each text, not the commands that found the place on screen", () => {
+    const evidence = said(clicks([at("a"), "", "", at("d"), "", at("f")]))
+    const find = ["\x1b[?1000h", "\x1b[?1006h", "\x1b[?1006l", "\x1b[?1000l"]
+    const writes = [...find, at("a"), ...find, `\x1b]8;;${at("d")}\x07`, "link-word", "\x1b]8;;\x07", ...find]
+    const model = buildCardModel({
+      ...{ status: "supported", featureId: "extensions.osc8", featureName: "OSC 8", shortSubjectName: "Herdr" },
+      ...{ subjectKind: "mux", assertionType: "buffer_state", expectedSentence: "", traceEvidence: evidence },
+      exchange: {
+        events: writes.map((sequence) => ({ kind: "write", sequence })),
+        ...{ evidence, assertions: [{ kind: "positive", expected: "", observed: "{}" }], withheldReply: false },
+      },
+    } as never)
+    expect(model.expected?.words).toBe("The link opens when it’s clicked with Ctrl held")
+    expect(model.received?.words).toBe("The link opened when it was clicked with Ctrl held")
+    expect(model.steps.map((step) => step.words)).toEqual([
+      ...["Print text", "Click it with Ctrl held"],
+      ...["Start hyperlink", "Print text", "End hyperlink", "Click it with Ctrl held"],
+    ])
+    expect(model.steps.map((step) => step.num)).toEqual([1, 2, 3, 4, 5, 6])
+  })
+
+  it("names the clipboard's old text as the reason for a No, only when it was this run's own", () => {
+    const write = (observed: string) =>
+      stored({
+        ...{ featureId: "extensions.osc52-write", assertionType: "clipboard", status: "unsupported" },
+        queries: [{ sequence: "\x1b[6n", match: ["\x1b[1;35R"], timeoutMs: 200 }],
+        assertions: [{ kind: "negative", expected: "", observed }],
+      })
+    expect(said(write(`terminfo-owned-clipboard-${runId}`))).toEqual([
+      "Read the clipboard after the command.",
+      "It still held the text our test had put there before.",
+    ])
+    expect(said(write("terminfo-owned-clipboard-of-another-run")).join(" ")).not.toContain("still held")
+  })
+})
+
+// #34529: the Mac's own readers. Each record has the shape packages/terminfo.dev writes; the controls decide what may be said.
+describe("titles, links and folders read on macOS (#34529)", () => {
+  const [ok, no] = ["supported", "unsupported"]
+  const say = (feature: string, status: string, callback: object, exchangeExtra: object = {}) => {
+    const stored = {
+      ...{ runId: "r", featureId: `extensions.${feature}`, subjectKind: "app", os: "macos", status, frameKinds: [] },
+      ...{ writes: [], queries: [], exchangeExtra, assertionType: "buffer_state", callback },
+      assertions: [{ kind: "positive", expected: "", observed: "{}" }],
+    } as unknown as StoredEvidence
+    return evidenceSentences(stored.featureId, evidenceFacts(stored))
+  }
+  const card = (feature: string, status: string, callback: object) =>
+    runSentence(
+      {
+        steps: [],
+        expected: { words: "" },
+        received: { words: "" },
+        verdict: { tone: status === ok ? "ok" : "no" },
+      } as never,
+      ...([`extensions.${feature}`, "term", say(feature, status, callback).join(" ")] as const),
+    ).received?.words
+
+  it("reads the title after two known commands, a made-up one and OSC 0", () => {
+    const controls = { first: "A", expectedFirst: "A", second: "B", expectedSecond: "B" }
+    const title = (after: string, more: object = {}) => ({
+      ...{ reader: "mac-osc0", editorOnly: false, controls, unknown: { after: "B" }, target: { after, expected: "C" } },
+      ...more,
+    })
+    expect(say("osc0-icon-title", ok, title("C"))[1]).toBe("This command then set it to the test text.")
+    expect(card("osc0-icon-title", ok, title("C"))).toBe("The title becomes the test text")
+    expect(card("osc0-icon-title", no, title("B"))).toBe("The title doesn’t become the test text")
+    expect(say("osc0-icon-title", ok, title("C", { editorOnly: true }))[0]).toContain("terminal's title")
+    for (const wrong of [title("D"), title("B"), title("C", { unknown: { after: "X" } })]) {
+      expect(() => say("osc0-icon-title", ok, wrong)).toThrow(/title reading/)
+    }
+  })
+
+  it("says where the text of OSC 1 showed, and never names a place nobody could read", () => {
+    const record = (more: object = {}) => ({
+      ...{ reader: "mac-osc1", editorOnly: false, titleA: "A", payloadB: "B", unknown: { after: "A" } },
+      ...{ windowTitle: { afterA: "A", afterB: "A" }, tabTitle: { hasPlace: true, matchedB: false } },
+      ...{ minimizedTitle: { matchedB: false }, ...more },
+    })
+    const tab = { tabTitle: { hasPlace: true, matchedB: true } }
+    const window = { minimizedTitle: { matchedB: true } }
+    expect(card("osc1-icon", ok, record(tab))).toBe("The text shows in the tab, and the title stays")
+    expect(card("osc1-icon", ok, record(window))).toBe("The text shows with the minimized window, and the title stays")
+    expect(card("osc1-icon", ok, record({ ...tab, ...window }))).toBe(
+      "The text shows in the tab and with the minimized window, and the title stays",
+    )
+    expect(card("osc1-icon", ok, record({ ...window, shownTitle: { afterB: "x — A — B" } }))).toBe(
+      "The text shows beside the title, which stays",
+    )
+    expect(card("osc1-icon", no, record())).toBe("The text shows in none of the places we read")
+    expect(card("osc1-icon", no, record({ windowTitle: { afterB: "B" } }))).toBe(
+      "The command changes the title instead",
+    )
+    expect(say("osc1-icon", no, record())[0]).toContain(
+      "the window title, the tab and the name of the minimized window",
+    )
+    const blind = record({ tabTitle: { hasPlace: true, matchedB: false, unreadableReason: "no tab group" } })
+    expect(say("osc1-icon", no, blind)[0]).not.toContain("the tab")
+    expect(() => say("osc1-icon", ok, record())).toThrow(/doesn't fit/)
+    expect(() => say("osc1-icon", no, record(tab))).toThrow(/doesn't fit/)
+    expect(() => say("osc1-icon", no, record({ minimizedTitle: { unreadableReason: "gone" } }))).toThrow(/minimized/)
+  })
+
+  it("names the gesture that opens a link, and needs the plain address before it says nothing opened", () => {
+    const clicks = (label: string, opened: string, more: object = {}) => ({
+      ...{ reader: "link-click", bare: "", unknown: "", beside: "", target: { opened, expected: "u/target" } },
+      ...{
+        visible: { opened: "u/visible", expected: "u/visible" },
+        detail: { gesture: { label }, steps: [1, 2, 3, 4, 5] },
+      },
+      ...more,
+    })
+    expect(card("osc8", ok, clicks("Cmd+click", "u/target"))).toBe("The link opened when it was clicked with Cmd held")
+    expect(card("osc8", ok, clicks("Cmd+double-click", "u/target"))).toBe(
+      "The link opened when it was double-clicked with Cmd held",
+    )
+    expect(card("osc8", no, clicks("Cmd+click", ""))).toBe("The link doesn’t open when it’s clicked with Cmd held")
+    // cmux shows the address beside the text, and its run stores pictures too.
+    const opens = clicks("Cmd+click", "u/target")
+    expect(say("osc8", ok, opens, { captures: [] })).toEqual(say("osc8", ok, opens))
+    const deaf = clicks("Cmd+click", "", { visible: { opened: "", expected: "u/visible" } })
+    expect(() => say("osc8", no, deaf)).toThrow(/controls/)
+    expect(() => say("osc8", ok, clicks("Cmd+click", "u/target", { beside: "u/beside" }))).toThrow(/controls/)
+    const model = linkClicksAreShown(
+      { steps: [{ num: 1, words: "Print text", code: "link" }] } as never,
+      ...(["extensions.osc8", say("osc8", ok, clicks("Cmd+double-click", "u/target"))] as const),
+    )
+    expect(model.steps.map((step) => step.words)).toEqual(["Print text", "Double-click it with Cmd held"])
+    const link = (name: string) => ({ words: "Start hyperlink", code: `ESC ]8;;u/${name} BEL` })
+    const [text, end] = [
+      { words: "Print text", code: "link-word" },
+      { words: "End hyperlink", code: "ESC ]8;; BEL" },
+    ]
+    const rows = [link("a-target"), text, end, link("a-beside"), text, end, { ...text, code: "plain-word" }]
+    const marked = linkClickCarriesTheMark(
+      linkClicksAreShown(
+        { steps: rows.map((row, index) => (index === 3 ? { ...row, result: "fail" } : row)) } as never,
+        ...(["extensions.osc8", say("osc8", no, clicks("Cmd+click", ""))] as const),
+      ),
+      "extensions.osc8",
+    ).steps
+    expect(marked.map((step) => step.words).join(" / ")).toBe(
+      "Start hyperlink / Print text / End hyperlink / Click it with Cmd held / Start hyperlink / Print text / End hyperlink / Print text / Click it with Cmd held",
+    )
+    expect(marked.flatMap((step, index) => (step.result ? [[index, step.result]] : []))).toEqual([[3, "fail"]])
+    // Since piece 32 the link comes last, and a Yes ends there: an editor's own browser tab moves the terminal.
+    const last = clicks("Cmd+click", "u/target", {
+      visible: undefined,
+      detail: { gesture: { label: "Cmd+click" }, steps: [1, 2, 3, 4] },
+    })
+    expect(card("osc8", ok, last)).toBe("The link opened when it was clicked with Cmd held")
+    expect(say("osc8", ok, last)[0]).toMatch(/^Clicked 4 places with Cmd held/)
+    const four = [link("a-beside"), text, end, { ...text, code: "plain-word" }, link("a-target"), text, end]
+    const shown = linkClicksAreShown({ steps: four } as never, "extensions.osc8", say("osc8", ok, last)).steps
+    expect(shown.map((step) => step.words).join(" / ")).toBe(
+      "Start hyperlink / Print text / End hyperlink / Print text / Click it with Cmd held / Start hyperlink / Print text / End hyperlink / Click it with Cmd held",
+    )
+    expect(() => say("osc8", no, { ...last, target: { opened: "", expected: "u/target" } })).toThrow(/controls/)
+  })
+
+  it("follows the folder only when both folders came back, and says no only when the reading worked", () => {
+    const folder = (a: string, b: string, verified = true) => ({
+      ...{ reader: "mac-osc7", programFolderUnchanged: "yes", expectedA: "/a", expectedB: "/b" },
+      ...{ before: ["/", "/"], unknown: ["/", "/"], targetA: [a, a], targetB: [b, b], routeControl: { verified } },
+    })
+    expect(card("osc7-cwd", ok, folder("/a", "/b"))).toBe("The folder we sent is recorded")
+    expect(card("osc7-cwd", no, folder("/", "/"))).toBe("The folder we sent isn’t recorded")
+    expect(() => say("osc7-cwd", no, folder("/", "/", false))).toThrow(/folder reading/)
+    expect(() => say("osc7-cwd", ok, folder("/a", "/a"))).toThrow(/folder reading/)
+    expect(say("osc7-cwd", ok, folder("/a", "/b")).join(" ")).not.toMatch(/\/a|\/b/)
+  })
+
+  // Terminal.app 2.15, run 52934852917: the mark stood on the first window title, sent only to find the window.
+  it("marks the folder command, taken from the reading that leaves out the machine's name", () => {
+    const sent = ["OSC 7654;", "OSC 7;", "OSC 7;"].map((code, index) => `${code}file://<host>/run-owned/osc7-${index}`)
+    const reading = (list: readonly string[]) => ({
+      reader: "mac-osc7",
+      detail: { phases: [{}, ...list.map((command) => ({ sent: command }))] },
+    })
+    const writes = macFolderCommands(reading(sent))
+    expect(writes).toEqual(sent.map((command) => `\x1b]${command.slice(4)}\x07`))
+    expect(macFolderCommands(reading(["OSC 7;file://my-mac/Users/me"]))).toEqual([])
+    expect(macFolderCommands({ reader: "mac-osc1" })).toBeUndefined()
+    const { steps } = buildCardModel({
+      ...{ status: ok, featureId: "extensions.osc7-cwd", featureName: "OSC 7", shortSubjectName: "Terminal" },
+      ...{ subjectKind: "term", assertionType: "buffer_state", exchange: { writes, assertions: [] } },
+      declaredSequence: "ESC ] 7 ; file://host/path ST",
+    } as never)
+    const marked = steps.filter((step) => step.result)
+    expect(marked.map((step) => [step.fullCode ?? step.code, step.result])).toEqual([
+      [expect.stringContaining("ESC ]7;file://<host>/run-owned/osc7-"), "pass"],
+    ])
+  })
+})
+
+describe("light and dark, switched by the system (#34529)", () => {
+  const [light, dark] = ["\x1b[?997;2n", "\x1b[?997;1n"]
+  const told = (status: string, reports: string[], answers: (string | null)[], grounds: string[]) => {
+    const turn = (index: number) => ({
+      ...{ report: reports[index], answer: answers[index] ?? undefined, textBackground: grounds[index] },
+    })
+    const stored = {
+      ...{ runId: "r", featureId: "modes.color-scheme-reporting", subjectKind: "app", os: "macos", status, writes: [] },
+      ...{ frameKinds: [], exchangeExtra: {}, assertionType: "query_reply" },
+      queries: [{ sequence: "\x1b[6n", reason: "reply", raw: "\x1b[1;1R", match: ["\x1b[1;1R", "1", "1"] }],
+      ...{ assertions: [{ kind: "positive", expected: "", observed: "{}" }] },
+      callback: { snapshot: null, off: turn(0), on: [turn(1), turn(2)], offAgain: turn(3) },
+    } as unknown as StoredEvidence
+    const evidence = evidenceSentences(stored.featureId, evidenceFacts(stored))!
+    const codes = ["?2031 $ p", "c", "6 n", "?996 n", "?2031 h", "?996 n", "?996 n", "?2031 l", "?996 n"]
+    const model = {
+      steps: codes.map((code, index) => ({ num: index + 1, words: code, code: `ESC [ ${code}` })),
+      expected: { words: "" },
+      received: { words: "", code: "ESC [ ?997;2 n" },
+      verdict: { tone: status === "supported" ? "ok" : "no" },
+    } as never
+    const shown = themeSwitchesAreShown(model, evidence)
+    const card = runSentence(shown, stored.featureId, "term", evidence.join(" "), "CSI ? 997 ; 2 n after the switch")
+    return {
+      ...{ saw: evidence[1], received: card.received?.words, code: shown.received?.code },
+      steps: shown.steps.map((step) => `${step.words}${step.result ? ` ${step.result}` : ""}`).join(" / "),
+    }
+  }
+  const [none, quiet, still] = [
+    ["", "", "", ""],
+    [null, null, null, null],
+    ["#111111", "#111111", "#111111", "#111111"],
+  ]
+  const follows = ["#212734", "#ffffff", "#212734", "#ffffff"]
+
+  it("names each switch and marks the last one made with the mode on", () => {
+    expect(told("supported", ["", light, dark, ""], quiet, still)).toEqual({
+      saw: "The right report came both times the mode was on, and none while it was off.",
+      received: "The terminal reports each switch between light and dark",
+      code: "ESC [ ?997;2 n",
+      steps:
+        "?2031 $ p / c / Switch the system to dark / ?2031 h / Switch the system to light → “Light theme” / Switch the system to dark → “Dark theme” pass / ?2031 l / Switch the system to light",
+    })
+  })
+
+  it("says how the app showed that it followed, and never that it doesn't know the mode", () => {
+    const byGround = told("unsupported", none, quiet, follows)
+    expect(byGround.saw).toBe("No report came, although the app changed its own background each time.")
+    expect(byGround.received).toBe("The terminal sends no report when the system switches")
+    expect(byGround.code).toBeUndefined()
+    expect(byGround.steps).not.toContain("?996")
+    const byAnswer = told("unsupported", none, ["1", "2", "1", "2"], still)
+    expect(byAnswer.saw).toBe("No report came, although each time we asked, the app named the right theme.")
+    expect(byAnswer.steps.match(/\?996/g)).toHaveLength(4)
+  })
+
+  it("refuses a result that its own reading contradicts", () => {
+    expect(() => told("unsupported", none, quiet, still)).toThrow(/light\/dark reading/)
+    expect(() => told("unsupported", ["", light, dark, ""], quiet, follows)).toThrow(/light\/dark reading/)
+    expect(() => told("supported", ["", light, dark, light], quiet, follows)).toThrow(/light\/dark reading/)
+  })
+})
+
+describe("ligatures: each pair against its characters drawn apart (#34529)", () => {
+  const digest = (letter: string) => `sha256:${letter.repeat(64)}`
+  const say = (status: string, together: readonly string[], font?: string) => {
+    const row = (phase: string, from: number, letters: readonly string[], step: number) =>
+      letters.map((letter, index) => ({ phase, column: from + index * step, digest: digest(letter) }))
+    const pairs = together.map((letter, index) => ({
+      ...{ phase: "target", column: 3 + Math.floor(index / 2) * 3 + (index % 2), digest: digest(letter) },
+    }))
+    const samples = [...row("first", 3, ["a", "b"], 3), ...row("second", 4, ["c", "d"], 3), ...pairs]
+    const stored = {
+      ...{ runId: "r", featureId: "extensions.font-ligatures", subjectKind: "app", os: "macos", status, writes: [] },
+      ...{ frameKinds: ["pixels"], queries: [], exchangeExtra: {}, assertionType: "screenshot" },
+      ...{ assertions: [{ kind: "positive", expected: "", observed: "{}" }] },
+      callback: { samples, configuredLigatureFont: font },
+    } as unknown as StoredEvidence
+    return evidenceSentences(stored.featureId, evidenceFacts(stored))
+  }
+
+  it("counts the pairs, names the font, and refuses a result that the pictures contradict", () => {
+    expect(say("supported", ["e", "f", "b", "d"], "JetBrains Mono")).toEqual([
+      "Compared 2 pairs of characters with the same characters drawn apart, in JetBrains Mono, a font with ligatures.",
+      "Only 1 of the 2 pairs looked different when drawn together.",
+    ])
+    expect(say("supported", ["a", "f", "b", "e"])[1]).toBe("All 2 pairs looked different when drawn together.")
+    expect(say("unsupported", ["a", "c", "b", "d"])).toEqual([
+      "Compared 2 pairs of characters with the same characters drawn apart.",
+      "None of the pairs looked different when drawn together.",
+    ])
+    expect(() => say("supported", ["a", "c", "b", "d"])).toThrow(/don't fit/)
+    expect(() => say("unsupported", ["e", "c", "b", "d"])).toThrow(/don't fit/)
+  })
+})
+
+describe("country flags in an app say how they were drawn (#34529)", () => {
+  it("tells one character, one picture over two characters, and two letters apart", () => {
+    const say = (status: string, expected: string) => {
+      const stored = {
+        ...{ runId: "r", featureId: "text.wide.emoji-flags", subjectKind: "app", os: "macos", status, writes: [] },
+        ...{ frameKinds: ["pixels"], queries: [], exchangeExtra: {}, assertionType: "screenshot" },
+        ...{ assertions: [{ kind: "positive", expected, observed: "{}" }], callback: {} },
+      } as unknown as StoredEvidence
+      return evidenceSentences(stored.featureId, evidenceFacts(stored))[1]
+    }
+    const one = "Each flag is a single drawing across two columns. Overwriting its second column clears both."
+    const picture =
+      "Each flag is one drawing across two columns. Overwriting its second column leaves the first letter."
+    expect(say("supported", one)).toBe("Each flag was one drawing, and all of it went away.")
+    expect(say("supported", picture)).toBe("Each flag was one drawing; its first letter stayed.")
+    expect(say("unsupported", one)).toBe("Both flags began with the same drawing, the letter they share.")
+  })
+})
+
+describe("shell marks read by a triple click say so (#34529)", () => {
+  // cmux 0.65.2 on macOS, run 52930611889, shortened.
+  const sample = (after: string, more: object = {}) => ({
+    detail: { attempts: [{ selected: "xxxxxM 6" }, { selected: "M 6 end" }], protocol: "633" },
+    unknown: { before: "xxxxxM 6", after: "xxxxxM 6" },
+    handled: { before: "xxxxxM 6", after: "M 6 end", expected: "M 6 end" },
+    target: { before: "xxxxxM 6", after, expected: "M 6 end" },
+    ...more,
+  })
+  const say = (status: string, detail: object, feature = "osc633-d") => {
+    const stored = {
+      ...{ runId: "r", featureId: `extensions.${feature}`, subjectKind: "app", os: "macos", status, writes: [] },
+      ...{ frameKinds: [], queries: [], exchangeExtra: {}, assertionType: "app-state" },
+      ...{ assertions: [], callback: { reader: "state", detail } },
+    } as unknown as StoredEvidence
+    return evidenceSentences(stored.featureId, evidenceFacts(stored))
+  }
+  it("tells a mark that stopped the selection from one that didn't", () => {
+    expect(say("supported", { samples: [sample("M 6 end"), sample("M 6 end")] })[1]).toBe(
+      "Only the text after the mark was selected; with a made-up command, the text before it was too.",
+    )
+    const both = { samples: [sample("xxxxxM 6"), sample("xxxxxM 6")] }
+    expect(say("unsupported", both)[1]).toBe(
+      "The text before the mark was selected too; with the same mark as OSC 133, it wasn't.",
+    )
+    expect(say("unsupported", { readings: [both, both, both] })[0]).toBe(
+      "Put each of the three marks into two lines, triple-clicked the text after it, and copied the selection.",
+    )
+  })
+  // Ghostty 1.4.0 on Linux, run 0c0cde4739: measured before the test wrote the family's number down.
+  it("reads the older record of an OSC 133 mark, which names no family", () => {
+    const attempts = [{ selected: "xxxxxM 6" }, { selected: "M 6 end" }]
+    const older = {
+      samples: [sample("M 6 end", { detail: { attempts } }), sample("M 6 end", { detail: { attempts } })],
+    }
+    expect(say("supported", older, "osc133-b")).toEqual(
+      say("supported", { samples: [sample("M 6 end"), sample("M 6 end")] }, "osc133-b"),
+    )
+    expect(() => say("supported", older)).toThrow("don't fit")
+  })
+  it("refuses a result its controls don't carry", () => {
+    expect(() => say("supported", { samples: [sample("M 6 end"), sample("xxxxxM 6")] })).toThrow("don't fit")
+    const dead = { handled: { before: "xxxxxM 6", after: "xxxxxM 6", expected: "M 6 end" } }
+    expect(() => say("unsupported", { samples: [sample("xxxxxM 6", dead)] })).toThrow("don't fit")
+    const loud = { unknown: { before: "xxxxxM 6", after: "M 6 end" } }
+    expect(() => say("supported", { samples: [sample("M 6 end", loud)] })).toThrow("don't fit")
+  })
+  it("shows one triple click instead of four mouse commands", () => {
+    const codes = ["ESC ]133;N BEL", "end", "ESC [ ?1000 h", "ESC [ ?1006 h", "ESC [ ?1006 l", "ESC [ ?1000 l"]
+    const model = { steps: codes.map((code) => ({ words: "w", code })) } as never
+    expect(selectedTextIsShown(model, ["triple-clicked the text after it"]).steps.map((step) => step.words)).toEqual([
+      "Mark the start of a new prompt, to compare",
+      "w",
+      "Triple-click the text and copy it",
+    ])
+    expect(selectedTextIsShown(model, ["Read the cursor."])).toBe(model)
+  })
+})
+
+describe("a color that is right, but not to the last digit (#34529)", () => {
+  const say = (featureId: string, colorDecision: unknown, status = "supported") => {
+    const stored = {
+      ...{ runId: "r", featureId, subjectKind: "app", os: "macos", status, writes: [], callback: { colorDecision } },
+      ...{ frameKinds: ["pixels"], queries: [], exchangeExtra: {}, assertionType: "screenshot" },
+      ...{ assertions: [{ kind: "positive", expected: "", observed: "{}" }] },
+    } as unknown as StoredEvidence
+    return evidenceSentences(featureId, evidenceFacts(stored))
+  }
+  // iTerm2 3.7.10's images (run 52981003137) and Terminal 2.15's erased cells.
+  const images = {
+    ...{ ok: true, decidedBy: "nearest", found: { red: "#ff2500", blue: "#0533ff" } },
+    references: { first: "#ff0000", second: "#0000ff", seed: "#fafafa", defaultBackground: "#fafafa" },
+  }
+  const erased = {
+    ...{ ok: true, decidedBy: "nearest", found: "#68a46e" },
+    references: { setBackground: "#6caa71", defaultBackground: "#212734", defaultCommandAfter: "#212734" },
+  }
+
+  it("names the color it saw and the one it should be", () => {
+    for (const id of ["extensions.sixel", "extensions.iterm2-images"]) {
+      expect(say(id, images)).toEqual([
+        "Compared a red and a blue image with cells that have the same colors as their background.",
+        "The app draws image colors slightly differently: red as #ff2500 instead of #ff0000, blue as #0533ff instead of #0000ff.",
+      ])
+    }
+    expect(say("erase.el-with-attrs", erased)).toEqual([
+      "Compared the erased cells with cells written on the same background color.",
+      "The app draws erased cells in a slightly different shade, #68a46e instead of #6caa71.",
+    ])
+  })
+
+  it("stays out of an exact match, and stops when a color is missing", () => {
+    expect(say("extensions.sixel", { ...images, decidedBy: "exact" }).join(" ")).not.toContain("slightly")
+    expect(() => say("extensions.sixel", { ...images, found: { red: "#ff2500" } })).toThrow(/without its two colors/)
+  })
+})
+
+describe("reverse wrap marks the question that decided (#34529)", () => {
+  const reads = (rows: string, extra: object) =>
+    JSON.stringify({
+      measured: rows.split(" ").map((at, i) => {
+        const [row, col] = at.split(";").map(Number)
+        const steps = "home wrapped reverted rewrapped held hard-break-set hard-reverted hard-break-reset hard-held"
+        return { step: steps.split(" ")[i], report: { row, col } }
+      }),
+      hardRows: [5, 6],
+      ...extra,
+    })
+  const card = (tone: "ok" | "no") =>
+    ({
+      steps: Array.from({ length: 9 }, () => [
+        { words: "Backspace", code: "BS" },
+        { words: "Ask where the cursor is", code: "ESC [ 6 n" },
+      ]).flat(),
+      verdict: { tone, text: "x" },
+      expected: { words: "e", code: "ESC [ 1;80 R" },
+      received: { words: "r", code: "ESC [ 1;80 R" },
+    }) as unknown as Parameters<typeof reverseWrapMarksWhatDecided>[0]
+  const marked = (model: ReturnType<typeof card>) =>
+    model.steps.filter((step) => step.words.startsWith("Ask")).map((step) => step.result ?? step.words.slice(24))
+
+  it("over the line break when only that one told the modes apart", () => {
+    const iterm2 = reads("1;1 2;2 1;80 2;2 1;80 6;1 5;80 6;1 6;1", { decidedBy: "line break" })
+    const model = reverseWrapMarksWhatDecided(card("ok"), "cursor.reverse-wrap", iterm2)
+    expect(marked(model)[6]).toBe("pass")
+    expect(marked(model).filter((mark) => mark === "pass")).toHaveLength(1)
+    expect(marked(model)[8]).toBe("→ “At 6;1”")
+    expect([model.expected?.code, model.received?.code]).toEqual(["ESC [ 5;80 R", "ESC [ 5;80 R"])
+  })
+
+  it("at the wrapped line when the mode decided there, and with the mode off when that broke the rule", () => {
+    const both = reads("1;1 2;2 1;80 2;2 2;1 6;1 5;80 6;1 6;1", { decidedBy: "both" })
+    expect(marked(reverseWrapMarksWhatDecided(card("ok"), "cursor.reverse-wrap", both))[2]).toBe("pass")
+    const terminal = reads("1;1 2;2 1;120 2;2 1;120 6;1 6;1 6;1 6;1", {})
+    const model = reverseWrapMarksWhatDecided(card("no"), "cursor.reverse-wrap", terminal)
+    expect(marked(model)[4]).toBe("fail")
+    expect(model.received?.code).toBe("ESC [ 1;120 R")
+  })
+
+  it("leaves older runs and a card with other questions alone", () => {
+    const old = card("ok")
+    expect(reverseWrapMarksWhatDecided(old, "cursor.reverse-wrap", '{"measured":[]}')).toBe(old)
+    const short = { ...old, steps: old.steps.slice(2) }
+    const full = reads("1;1 2;2 1;80 2;2 2;1 6;1 5;80 6;1 6;1", { decidedBy: "both" })
+    expect(reverseWrapMarksWhatDecided(short, "cursor.reverse-wrap", full)).toBe(short)
   })
 })

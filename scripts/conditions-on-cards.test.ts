@@ -11,7 +11,7 @@ import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 import { runTraceFacts } from "@terminfo/run-parser"
 import { publicCommand } from "../docs/data/public-features.ts"
-import { supportNote } from "../docs/data/row-note.ts"
+import { resultNote, supportNote } from "../docs/data/row-note.ts"
 import { currentTrace } from "../docs/data/run-trace.ts"
 import type { CurrentSelectedVersion } from "../docs/data/selected-results.ts"
 
@@ -51,6 +51,18 @@ describe("a reply with the device check's answer in the middle", () => {
   })
 })
 
+describe("a program that says it knows blinking text but doesn't blink", () => {
+  const note = (featureId: string, status: string, reason: string) =>
+    resultNote(featureId, undefined, { status, reason } as Parameters<typeof resultNote>[2])
+  it("says so beside the No, and only there", () => {
+    const seen = `sgr.blink: DECRQSS {"sgr":"0;5"}; the status answer names this command, and a key reached the window`
+    expect(note("sgr.blink", "unsupported", seen)).toBe("answers that it knows this command")
+    expect(note("sgr.blink", "unsupported", 'DECRQSS {"sgr":"0"}')).toBeUndefined()
+    expect(note("sgr.blink", "supported", seen)).toBeUndefined()
+    expect(note("modes.synchronized-output", "unsupported", seen)).toBeUndefined()
+  })
+})
+
 describe("the condition of a Supported result", () => {
   const keyboard = {
     setting: "enable_kitty_keyboard",
@@ -70,6 +82,16 @@ describe("the condition of a Supported result", () => {
     expect(supportNote({ run, featureId: "sgr.bold", status: "supported", result: { status: "supported" } })).toBe(
       undefined,
     )
+  })
+
+  it("names the setting that puts a title or the progress on the editors' tab", () => {
+    for (const id of ["com.microsoft.VSCode", "cursor"]) {
+      expect(note("term", id, "extensions.osc9-progress")).toBe(
+        "seen in the tab, with ${progress} in the setting terminal.integrated.tabs.title",
+      )
+      expect(note("term", id, "extensions.osc2-title")).toContain("${sequence}")
+    }
+    expect(note("term", "iterm2", "extensions.osc9-progress")).toBeUndefined()
   })
 
   it("says when a multiplexer needs the terminal around it", () => {

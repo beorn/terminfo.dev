@@ -20,12 +20,33 @@ const REFUSES_THE_STYLE: Readonly<Record<string, string>> = {
   vterm: "answers only the conformance level; refuses the text style",
   wezterm: "answers the scroll region; refuses the text style",
   tmux: "answers only the cursor shape; refuses the text style",
+  xtermjs: "answers the scroll region; gives the same answer for every text style",
 }
+
+/**
+ * VS Code and Grok Build put a program's title and progress on the terminal's tab only when a setting asks for it. Our runs set
+ * "${sequence}${separator}${progress}" (packages/admin/src/app.ts); without it a reader sees neither (#34529).
+ * https://code.visualstudio.com/updates/v1_97: "To view the progress in terminal tabs, add ${progress} to …".
+ */
+const seenInTheTab = (part: "sequence" | "progress"): Readonly<Record<string, string>> => {
+  const note = `seen in the tab, with \${${part}} in the setting terminal.integrated.tabs.title`
+  return { "com.microsoft.VSCode": note, cursor: note }
+}
+
+/** Apps we test on macOS only, where a window has a title and no icon name of its own (#34529). */
+const MAC_APPS = ["terminal-app", "iterm2", "cmux", "warp"] as const
 
 /** Supported, but not quite as a reader expects, seen in the run itself: a brighter color (#45872), another last letter. */
 const LOOKS_DIFFERENT: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   "sgr.bold": { conhost: "bold is drawn brighter, not thicker" },
-  "extensions.osc0-icon-title": { conhost: "Windows has one title per window and no icon name" },
+  "extensions.osc0-icon-title": {
+    ...seenInTheTab("sequence"),
+    conhost: "Windows has one title per window and no icon name",
+    ...Object.fromEntries(MAC_APPS.map((app) => [app, "macOS uses the window title for the minimized window too"])),
+  },
+  "extensions.osc2-title": seenInTheTab("sequence"),
+  "extensions.osc9-progress": seenInTheTab("progress"),
+  "text.wide.emoji-flags": { "terminal-app": "writing over its second column leaves the first letter" },
   "modes.mouse-all": { conhost: "moves without a button end in a small m, like a release" },
   // Three runs, the same window and point each time: the click says row 16, the wheel row 21 (@dev/37, #34529).
   "input.xtest-wheel": { warp: "the wheel names a row five lower than a click at the same spot" },
@@ -64,6 +85,15 @@ export function supportNote(input: {
   )
 }
 
+/** The program's own status answer lists blinking text, but our pictures never changed (CLAIM_WITHOUT_EFFECT, #34529). */
+function claimNote(featureId: string, status: string | undefined, reason: string | undefined): string | undefined {
+  return featureId === "sgr.blink" &&
+    status === "unsupported" &&
+    reason?.includes("the status answer names this command")
+    ? "answers that it knows this command"
+    : undefined
+}
+
 type Asked = { readonly sources?: Readonly<Record<string, NotedRun>> } & NonNullable<
   Parameters<typeof offByDefaultOf>[1]
 > &
@@ -93,5 +123,10 @@ export function resultNote(
       ? // Red with the setting on is plainly Unsupported: the setting's name alone would sound as if it helped (@cto).
         evenWithSettingNote(status, run?.nonDefaultSetting, storedId ?? featureId)
       : supportNote({ run, featureId, ...(storedId ? { storedId } : {}), status, result })
-  return own ?? profileNoteOf(featureId, status, result, subject) ?? offByDefaultOf(featureId, subject, result)?.note
+  return (
+    own ??
+    profileNoteOf(featureId, status, result, subject) ??
+    offByDefaultOf(featureId, subject, result)?.note ??
+    claimNote(featureId, status, result.reason)
+  )
 }

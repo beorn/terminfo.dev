@@ -2054,7 +2054,15 @@
       "evidence": "our adapter allows clipboard reading before the run; Kitty as shipped asks a person",
       "exit": {
         "kind": "remeasured",
-        "suiteIds": ["18d5adbaea71", "7d22c8ab616d", "9da5eafbde2d", "d1dfc188ec70", "d51e84f09228", "d8263c417943"]
+        "suiteIds": [
+          "18d5adbaea71",
+          "7d22c8ab616d",
+          "9da5eafbde2d",
+          "d1dfc188ec70",
+          "d51e84f09228",
+          "d8263c417943",
+          "20102a5c0392"
+        ]
       },
       "witnesses": [
         {
@@ -2095,7 +2103,15 @@
       "evidence": "our adapter allows clipboard reading before the run; Kitty as shipped asks a person",
       "exit": {
         "kind": "remeasured",
-        "suiteIds": ["18d5adbaea71", "7d22c8ab616d", "9da5eafbde2d", "d1dfc188ec70", "d51e84f09228", "d8263c417943"]
+        "suiteIds": [
+          "18d5adbaea71",
+          "7d22c8ab616d",
+          "9da5eafbde2d",
+          "d1dfc188ec70",
+          "d51e84f09228",
+          "d8263c417943",
+          "20102a5c0392"
+        ]
       },
       "witnesses": [
         {
@@ -2121,59 +2137,6 @@
         {
           "runId": "8d72c0bb-cd42-44fa-bebf-723534c2baee",
           "assertionIndex": 255
-        }
-      ]
-    },
-    {
-      "kind": "lib",
-      "id": "xtermjs",
-      "os": "linux",
-      "featureId": "device.decrqss",
-      "graded": "supported",
-      "reason": "xterm.js always gives the same answer for the text style, also with bold on. Our test asked without setting a style first",
-      "reopenedOn": "2026-12-30",
-      "ruling": "@cto 2026-12-30 08:27 PST (ec4d8bf0-ef23-46e3-b093-e0852e0b1fe1), issue 34529; requested by @cpo/term (5f26eea7-ed15-4d0f-ad94-1186ea056666)",
-      "evidence": "xterm.js 6.0.0 InputHandler.ts 3430: \"FIXME: report real SGR settings instead of 0m\"; tried with bold, red and underline on",
-      "exit": {
-        "kind": "remeasured",
-        "suiteIds": [
-          "7d22c8ab616d",
-          "3273725818a8",
-          "9da5eafbde2d",
-          "d51e84f09228",
-          "d8263c417943",
-          "58c0d9b8f628",
-          "4b01b0117e18"
-        ]
-      },
-      "witnesses": [
-        {
-          "runId": "39b01d82-a1be-408c-bd71-cd2f8c47a25e",
-          "assertionIndex": 168
-        },
-        {
-          "runId": "c54192d4-3f9c-4b81-91ae-aa19196f8390",
-          "assertionIndex": 165
-        },
-        {
-          "runId": "027373de-e1b1-4e5b-b6e8-446efb943b1f",
-          "assertionIndex": 165
-        },
-        {
-          "runId": "0cf2ede2-dd41-4d6f-8f3a-c34c29e65ae0",
-          "assertionIndex": 177
-        },
-        {
-          "runId": "0238006e-0632-4415-b03e-e2761c035599",
-          "assertionIndex": 176
-        },
-        {
-          "runId": "3b98a09c-b8ff-4bfd-8ad6-ebe919a37306",
-          "assertionIndex": 174
-        },
-        {
-          "runId": "5224bdc2-4351-4663-9ad2-75444302848d",
-          "assertionIndex": 165
         }
       ]
     },

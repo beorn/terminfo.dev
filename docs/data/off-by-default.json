@@ -267,6 +267,22 @@
   "quote": "Whether terminal programs can access the system clipboard via OSC 52 escape sequences. Type: string. Default: \"deny\". Options: \"deny\", \"write_only\", \"read_write\"."
  },
  {
+  "page": "warp",
+  "program": "Warp",
+  "feature": "extensions.font-ligatures",
+  "setting": "ligature_rendering_enabled = true (settings.toml, [appearance.text] section)",
+  "url": "https://docs.warp.dev/terminal/settings/all-settings/",
+  "versions": [
+   {
+    "version": "v0.2026.12.09.08.19.stable_01",
+    "os": "macos"
+   }
+  ],
+  "readOn": "2026-12-31",
+  "quote": "Whether to render font ligatures in the terminal. Type: boolean. Default: false.",
+  "withSetting": "2026-12-31"
+ },
+ {
   "page": "vs-code",
   "program": "VS Code",
   "feature": "extensions.iterm2-images",
@@ -1061,6 +1077,38 @@
   "appMust": "Images also need terminal.integrated.gpuAcceleration, which is \"auto\" by default."
  },
  {
+  "page": "vs-code",
+  "program": "VS Code",
+  "feature": "sgr.blink",
+  "setting": "terminal.integrated.textBlinking = true",
+  "url": "https://raw.githubusercontent.com/microsoft/vscode/1.151.0/src/vs/workbench/contrib/terminal/common/terminalConfiguration.ts",
+  "versions": [
+   {
+    "version": "1.151.0",
+    "os": "macos"
+   }
+  ],
+  "readOn": "2026-12-30",
+  "quote": "Controls whether text blinking is enabled in the terminal.",
+  "withSetting": "2026-12-31"
+ },
+ {
+  "page": "vs-code",
+  "program": "VS Code",
+  "feature": "extensions.font-ligatures",
+  "setting": "terminal.integrated.fontLigatures.enabled = true",
+  "url": "https://raw.githubusercontent.com/microsoft/vscode/1.151.0/src/vs/workbench/contrib/terminal/common/terminalConfiguration.ts",
+  "versions": [
+   {
+    "version": "1.151.0",
+    "os": "macos"
+   }
+  ],
+  "readOn": "2026-12-31",
+  "quote": "Controls whether font ligatures are enabled in the terminal. Ligatures will only work if the configured {0} supports them.",
+  "withSetting": "2026-12-31"
+ },
+ {
   "page": "cursor",
   "program": "Grok Build (formerly Cursor)",
   "feature": "extensions.iterm2-images",
@@ -1163,6 +1211,40 @@
   "builtOn": "VS Code 1.150.0"
  },
  {
+  "page": "cursor",
+  "program": "Grok Build (formerly Cursor)",
+  "feature": "sgr.blink",
+  "setting": "terminal.integrated.textBlinking = true",
+  "url": "https://raw.githubusercontent.com/microsoft/vscode/1.150.0/src/vs/workbench/contrib/terminal/common/terminalConfiguration.ts",
+  "versions": [
+   {
+    "version": "3.35.4",
+    "os": "macos"
+   }
+  ],
+  "readOn": "2026-12-30",
+  "quote": "Controls whether text blinking is enabled in the terminal.",
+  "builtOn": "VS Code 1.150.0",
+  "withSetting": "2026-12-31"
+ },
+ {
+  "page": "cursor",
+  "program": "Grok Build (formerly Cursor)",
+  "feature": "extensions.font-ligatures",
+  "setting": "terminal.integrated.fontLigatures.enabled = true",
+  "url": "https://raw.githubusercontent.com/microsoft/vscode/1.150.0/src/vs/workbench/contrib/terminal/common/terminalConfiguration.ts",
+  "versions": [
+   {
+    "version": "3.35.4",
+    "os": "macos"
+   }
+  ],
+  "readOn": "2026-12-31",
+  "quote": "Controls whether font ligatures are enabled in the terminal. Ligatures will only work if the configured {0} supports them.",
+  "builtOn": "VS Code 1.150.0",
+  "withSetting": "2026-12-31"
+ },
+ {
   "page": "cmux",
   "program": "cmux",
   "feature": "device.xtwinops-21",
@@ -1222,6 +1304,22 @@
   ],
   "readOn": "2026-12-30",
   "quote": "Disabling this option causes iTerm2 to never enter application keypad mode."
+ },
+ {
+  "page": "iterm2",
+  "program": "iTerm2",
+  "feature": "extensions.font-ligatures",
+  "setting": "Settings > Profiles > Text > \"Use ligatures\" = on",
+  "url": "https://iterm2.com/documentation-preferences-profiles-text.html",
+  "versions": [
+   {
+    "version": "3.7.10",
+    "os": "macos"
+   }
+  ],
+  "readOn": "2026-12-31",
+  "quote": "When enabled and you have a font that supports ligatures (such as FiraCode) then text will be rendered with ligatures.",
+  "withSetting": "2026-12-31"
  },
  {
   "page": "ghostty",

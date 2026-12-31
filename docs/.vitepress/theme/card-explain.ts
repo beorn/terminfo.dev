@@ -324,7 +324,13 @@ export interface CardModel {
   /** The sentence the card prints at the top: the test's own words where it has them, otherwise the verdict. */
   readonly topLine?: string
   /** The run's own report that the command was unknown: a library's unhandled state, a mux's no-pass, or its log. */
-  readonly unknownCommand?: "library" | "library-to-app" | "multiplexer" | "terminal-unknown" | "terminal-ignored"
+  readonly unknownCommand?:
+    | "library"
+    | "library-to-app"
+    | "library-with-handlers"
+    | "multiplexer"
+    | "terminal-unknown"
+    | "terminal-ignored"
   /** True for reply-family cards (query_reply & input_bytes) where Received must use bytes | words columns. */
   readonly replyFamily?: boolean
   readonly steps: readonly CardStepRow[]
@@ -2131,7 +2137,7 @@ function decodeOsc5522NonceFromWrites(writes: readonly string[]): string | undef
     for (const m of raw.matchAll(/\x1b\]5522;type=wdata:mime=[A-Za-z0-9+/=]+;([A-Za-z0-9+/=]+)\x1b\\/g)) {
       try {
         const decoded = typeof Buffer !== "undefined" ? Buffer.from(m[1]!, "base64").toString("utf8") : atob(m[1]!)
-        if (/^terminfo-osc52-[0-9a-f-]{36}$/.test(decoded)) return decoded
+        if (/^terminfo-osc(?:52|5522)-[0-9a-f-]{36}$/.test(decoded)) return decoded
       } catch {
         continue
       }
@@ -4739,6 +4745,8 @@ function derivedPartStepWords(feature: string, name: string): string {
 interface BuildCardInput {
   /** The library gives every command it doesn't handle to the app that uses it (app-supplies.ts). */
   readonly handsUnhandledToApp?: boolean
+  /** An app can add a handler of its own for a command the library doesn't handle (app-supplies.ts). */
+  readonly takesHandlersFromApp?: boolean
   readonly status: AppCellStatus | undefined
   readonly featureId: string
   readonly featureName: string
@@ -4829,6 +4837,7 @@ function buildCardModelInner(input: BuildCardInput, partWords: ReturnType<typeof
     captures,
     joinedFrom,
     handsUnhandledToApp,
+    takesHandlersFromApp,
   } = input
 
   const recordText = [traceEvidence?.[0], traceEvidence?.[1], reason].filter(Boolean).join(" ")
@@ -4838,7 +4847,9 @@ function buildCardModelInner(input: BuildCardInput, partWords: ReturnType<typeof
       /reported this sequence as unhandled/i.test(reason ?? ""))
       ? handsUnhandledToApp
         ? "library-to-app"
-        : "library"
+        : takesHandlersFromApp
+          ? "library-with-handlers"
+          : "library"
       : /multiplexer[^.]{0,100}(?:did not|does not|didn[’']t|doesn[’']t)[^.]{0,60}(?:forward|pass)/i.test(recordText)
         ? "multiplexer"
         : logLine && /unknown|unhandled|not (?:recognized|supported|handled|implemented)/i.test(logLine)
@@ -5389,7 +5400,9 @@ function buildCardModelInner(input: BuildCardInput, partWords: ReturnType<typeof
   })
 
   // Collapse calibration/control/negative/restore writes on window-title/icon/cwd probes (Rule 6)
-  if (isTitleOrCwdCalibrationProbe && activeSteps.length > 1) {
+  // The folder test on macOS sends the made-up command first; what comes after it is the test itself (#34529).
+  const madeUpComesFirst = /^\x1b\]7654;file:/.test(activeSteps[0]?.sequence ?? "")
+  if (isTitleOrCwdCalibrationProbe && activeSteps.length > 1 && !madeUpComesFirst) {
     const negIdx = activeSteps.findIndex((s) => /\x1b\]7654;/.test(s.sequence))
     const preNeg = negIdx >= 0 ? activeSteps.slice(0, negIdx) : activeSteps
     const targetWrites = preNeg.filter(
@@ -7079,6 +7092,173 @@ export function consoleReportNamesItsFailure(model: CardModel, evidence: readonl
   }
 }
 
+/**
+ * #34529: VS Code and Cursor list the commands they don't know in a log of their own. The command was sent once more for
+ * that log, so the card shows it as it went out, not the question the test had asked before.
+ */
+export function editorLogNamesItsFailure(model: CardModel, evidence: readonly string[] | undefined): CardModel {
+  if (model.verdict?.tone !== "no" || !model.received) return model
+  const listed = (evidence ?? []).find((line) => /^It lists ESC \].* as unknown, like a made-up command/.test(line))
+  const commands = [...(listed ?? "").matchAll(/ESC \][^]*? BEL/g)].map(([code]) => code)
+  if (commands.length === 0) return model
+  const several = commands.length > 1
+  const did = `The editor’s own log lists the ${several ? "commands" : "command"} as unknown`
+  const named = model.steps.length === 1 ? model.steps[0]!.words : "Send the command"
+  return {
+    ...model,
+    steps: commands.map((code, index) => ({
+      num: index + 1,
+      words: named,
+      code,
+      underTest: true,
+      ...(index === 0 && { result: "fail" as const }),
+    })),
+    expected: { ...model.expected, words: `The editor knows the ${several ? "commands" : "command"}` },
+    received: { ...model.received, words: did },
+    verdict: { tone: "no", text: `${did}.` },
+    closing: `${did}.`,
+  }
+}
+
+/**
+ * Where a run clicked on links, the commands around each click are the test's own way to find the place on screen. The
+ * card shows the click itself, after each text it was made on (#34529). Text written right beside a link on macOS gets
+ * no click before it.
+ */
+export function linkClicksAreShown(
+  model: CardModel,
+  featureId: string,
+  evidence: readonly string[] | undefined,
+): CardModel {
+  if (featureId !== "extensions.osc8") return model
+  const clicked = evidence
+    ?.map((line) => /^(Clicked|Double-clicked) \d+ places with (Ctrl|Cmd) held/.exec(line))
+    .find(Boolean)
+  if (!clicked) return model
+  const click = `${clicked[1] === "Clicked" ? "Click" : "Double-click"} it with ${clicked[2]} held`
+  const mac = clicked[2] === "Cmd"
+  const steps: Omit<CardStepRow, "num">[] = []
+  let [open, closed] = [false, false]
+  const press = () => {
+    steps.push({ words: click, code: "" })
+    open = false
+  }
+  for (const { num: _num, ...step } of model.steps) {
+    if (/^ESC \[ \?100[06] [hl]$/.test(step.code)) continue
+    // The command that closes the link comes between the text and the click.
+    const closes = /^ESC \](?:8|99991);; ?BEL$/.test(step.code)
+    const beside = mac && closed && step.words === "Print text"
+    if (open && !closes && !beside) press()
+    steps.push(step)
+    if (step.words === "Print text") open = true
+    closed = closes
+  }
+  if (open) press()
+  return { ...model, steps: steps.map((step, index) => ({ ...step, num: index + 1 })) }
+}
+
+/**
+ * Where a run read shell marks by a triple click, asking for mouse reports is only its way to find the text on screen
+ * (#34529). The card shows the triple click, and names the two marks it compared with: N and I are marks an app knows.
+ */
+export function selectedTextIsShown(model: CardModel, evidence: readonly string[] | undefined): CardModel {
+  if (!evidence?.some((line) => line.includes("triple-clicked the text after it"))) return model
+  const steps = model.steps.flatMap(({ num: _num, ...step }): Omit<CardStepRow, "num">[] => {
+    if (/^ESC \[ \?(?:1000 h|1006 [hl])$/.test(step.code)) return []
+    if (step.code === "ESC [ ?1000 l") return [{ words: "Triple-click the text and copy it", code: "" }]
+    if (step.code === "ESC ]133;N BEL") return [{ ...step, words: "Mark the start of a new prompt, to compare" }]
+    if (step.code === "ESC ]133;I BEL")
+      return [{ ...step, words: "Mark the command up to the end of the line, to compare" }]
+    return [step]
+  })
+  return { ...model, steps: steps.map((step, index) => ({ ...step, num: index + 1 })) }
+}
+
+/** The switches happen in the system, so the run records no command for them: the card names each one (#34529). */
+export function themeSwitchesAreShown(model: CardModel, evidence: readonly string[] | undefined): CardModel {
+  if (!evidence?.some((line) => line.startsWith("Switched the system between light and dark"))) return model
+  const passed = model.verdict?.tone === "ok"
+  const asked = evidence.some((line) => line.includes("each time we asked"))
+  const asks = model.steps.filter((step) => step.code === "ESC [ ?996 n")
+  const first = model.steps.findIndex((step) => step.code === "ESC [ ?996 n" || step.code === "ESC [ 6 n")
+  const mode = (end: string) => model.steps.filter((step) => step.code === `ESC [ ?2031 ${end}`)
+  const turn = (index: number, theme: "dark" | "light", report = ""): Omit<CardStepRow, "num">[] => [
+    { words: `Switch the system to ${theme}${passed ? report : ""}`, code: "" },
+    ...(asked && asks[index] ? [asks[index]] : []),
+  ]
+  const steps = [
+    ...model.steps.slice(0, Math.max(first, 0)),
+    ...turn(0, "dark"),
+    ...mode("h"),
+    ...turn(1, "light", " → “Light theme”"),
+    ...turn(2, "dark", " → “Dark theme”"),
+    ...mode("l"),
+    ...turn(3, "light"),
+  ].map(({ result: _result, ...step }, index) => ({ ...step, num: index + 1 }))
+  const judged = steps.findLastIndex((step) => step.words.startsWith("Switch the system to dark"))
+  return {
+    ...model,
+    ...(!passed && model.received && { received: { words: model.received.words } }),
+    steps: steps.map((step, index) =>
+      index === judged ? { ...step, underTest: true, result: passed ? ("pass" as const) : ("fail" as const) } : step,
+    ),
+  }
+}
+
+/**
+ * The rewrap test prints a long line, widens the window and looks, then prints another and narrows it. All its other
+ * output draws pictures to compare with: tmux's card listed 3,941 steps before the one that changed the width (#34529).
+ */
+export function reflowTellsItsTwoTries(
+  model: CardModel,
+  featureId: string | undefined,
+  evidence: readonly string[] | undefined,
+  events: readonly TraceEvent[] = [],
+): CardModel {
+  if (featureId !== "extensions.reflow") return model
+  const texts = model.steps.filter((step) => step.words === "Print text")
+  const starting = (start: string) => texts.filter((step) => (step.fullCode ?? step.code).startsWith(start))
+  const library = starting("ABCDEFGHIJKLMNOPQR")
+  const [grow, shrink] = library.length > 1 ? library : [starting("G1-alpha")[0], starting("S1-alpha")[0]]
+  const mark = model.steps.find((step) => step.result)?.result
+  if (!grow || !shrink || !mark) return model
+  // A library's test first fills one row with W and lets a Z wrap: that is the width it has just set.
+  const rows = texts.flatMap((step) => /^(W+)Z$/.exec(step.fullCode ?? step.code)?.[1]?.length ?? [])
+  const widths =
+    twoWidths(events) ?? (library.length > 1 && rows.length > 1 ? [Math.min(...rows), Math.max(...rows)] : undefined)
+  const [narrow, wide] = widths ?? []
+  const change = (verb: string, from?: number, to?: number) =>
+    `${verb} the window${from && to ? ` from ${from} to ${to} columns` : ""}`
+  const plain = ({ result: _result, underTest: _underTest, setup: _setup, note: _note, ...step }: CardStepRow) => step
+  const onlyNarrowingFailed = mark === "fail" && evidence?.some((line) => line.includes("reflowed on grow"))
+  const judged = { underTest: true, result: mark } as const
+  const steps: Omit<CardStepRow, "num">[] = [
+    { ...plain(grow), words: "Print a line longer than the window" },
+    { words: change("Widen", narrow, wide), code: "", ...(!onlyNarrowingFailed && judged) },
+    { ...plain(shrink), words: "Print a line that fits in one row" },
+    { words: change("Narrow", wide, narrow), code: "", ...(onlyNarrowingFailed && judged) },
+  ]
+  return { ...model, steps: steps.map((step, index) => ({ ...step, num: index + 1 })) }
+}
+
+/** The run on macOS names the address it judges "…-target": the mark belongs on the click after that link (#34529). */
+export function linkClickCarriesTheMark(model: CardModel, featureId: string | undefined): CardModel {
+  if (featureId !== "extensions.osc8") return model
+  const link = model.steps.findIndex((step) => /^ESC \]8;;\S+-target(?=\s)/.test(step.fullCode ?? step.code))
+  const click = model.steps.findIndex(
+    (step, index) => index > link && /^(?:Double-click|Click) it with Cmd/.test(step.words),
+  )
+  const mark = model.steps.find((step) => step.result)?.result
+  if (link < 0 || click < 0 || !mark) return model
+  return {
+    ...model,
+    steps: model.steps.map((step, index) => {
+      const { result, underTest, ...plain } = step
+      return index === click ? { ...plain, underTest: true, result: mark } : result ? plain : step
+    }),
+  }
+}
+
 const MUX_QUERY_FORWARDED: ReadonlySet<string> = new Set([
   "extensions.osc701-locale",
   "extensions.osc702-version",
@@ -7858,7 +8038,9 @@ function osc5522EnosysReply(exchange: ExchangeInput | undefined): "read" | "writ
  * repeats the read steps, so this card says what the clipboard held. Recognition cards are left untouched.
  */
 function osc5522ClipboardSaysWhatItHeld(model: CardModel, input: BuildCardInput): CardModel {
-  if (input.featureId !== "extensions.osc5522-clipboard" || input.assertionType !== "clipboard") return model
+  if (input.featureId !== "extensions.osc5522-clipboard") return model
+  if (input.subjectKind === "lib") return osc5522LibrarySaysWhatItHeld(model, input)
+  if (input.assertionType !== "clipboard") return model
   if (!model.measured || !model.verdict) return model
   const ok = model.verdict.tone === "ok"
   const enosys = ok ? undefined : osc5522EnosysReply(input.exchange)
@@ -7909,6 +8091,27 @@ function osc5522ClipboardSaysWhatItHeld(model: CardModel, input: BuildCardInput)
       : enosys !== undefined
         ? "The terminal can’t be asked for it through OSC 5522"
         : "The clipboard doesn’t hold the test text",
+  }
+}
+
+/** A library's own clipboard, read after two writes with different texts (#34529); not the answer about mode 5522. */
+function osc5522LibrarySaysWhatItHeld(model: CardModel, input: BuildCardInput): CardModel {
+  const text = decodeOsc5522NonceFromWrites([...(input.exchange?.writes ?? [])].reverse())
+  const held = input.exchange?.assertions?.some((entry) => entry.kind === "positive" && entry.observed === text)
+  if (model.verdict?.tone !== "ok" || !model.received || text === undefined || !held) return model
+  const words = "The library’s clipboard holds the test text"
+  const last = model.steps.findLastIndex((step) => step.code !== undefined)
+  return {
+    ...model,
+    steps: model.steps.map(({ result: _result, ...step }, index) => ({
+      ...step,
+      ...(index === last && { result: "pass" as const }),
+    })),
+    expected: { words },
+    received: { words, value: `Clipboard: ${formatShortNonce(text)}`, ownSentence: true },
+    verdict: { tone: "ok", text: `${words}.` },
+    closing: `${words}.`,
+    topLine: words,
   }
 }
 
@@ -8288,6 +8491,54 @@ function reverseWrapShowsTheWrap(model: CardModel, featureId: string): CardModel
       if (i !== last) return step
       const { result: _result, ...plain } = step
       return { ...plain, words: compared }
+    }),
+  }
+}
+
+/**
+ * Since #34529 the reverse-wrap test repeats its two reads over a real line break, because iTerm2 goes back over a line
+ * it wrapped itself in both modes. Its answers and the card's position questions come in the same order, so the card
+ * marks the question that decided. Its sentence is in run-sentences.ts.
+ */
+export function reverseWrapMarksWhatDecided(
+  model: CardModel,
+  featureId: string,
+  observed: string | undefined,
+): CardModel {
+  const tone = model.verdict?.tone
+  if (featureId !== "cursor.reverse-wrap" || (tone !== "ok" && tone !== "no") || !model.received) return model
+  if (!observed?.startsWith("{") || !observed.includes('"hardRows"')) return model
+  const { measured, decidedBy } = JSON.parse(observed) as {
+    measured: ReadonlyArray<{ step: string; report: { row: number; col: number } | null }>
+    decidedBy?: string
+  }
+  const asks = model.steps.flatMap((step, i) => (step.words.startsWith("Ask where the cursor is") ? [i] : []))
+  if (asks.length !== measured.length) return model
+  const overBreak = tone === "ok" && decidedBy === "line break"
+  const heldAt = measured.find((read) => read.step === "held")?.report
+  const name = overBreak ? "hard-reverted" : tone === "no" && heldAt?.row === 1 ? "held" : "reverted"
+  const decided = measured.findIndex((read) => read.step === name)
+  const at = measured[decided]?.report
+  if (!at) return model
+  const code = `ESC [ ${at.row};${at.col} R`
+  return {
+    ...model,
+    ...(tone === "ok" && model.expected && { expected: { ...model.expected, code } }),
+    received: {
+      ...model.received,
+      code,
+      codeNote: `Cursor in row ${at.row}, column ${at.col}`,
+      cursor: { row: at.row, column: at.col },
+    },
+    steps: model.steps.map((step, i) => {
+      const nth = asks.indexOf(i)
+      if (nth < 0) return step
+      const { result: _result, ...plain } = step
+      const asked = step.words.split(" → ")[0]!
+      if (nth === decided)
+        return { ...plain, words: asked, result: tone === "ok" ? ("pass" as const) : ("fail" as const) }
+      const read = measured[nth]!.report
+      return { ...plain, words: read ? `${asked} → “At ${read.row};${read.col}”` : asked }
     }),
   }
 }
@@ -9607,6 +9858,10 @@ export function buildCardModel(input: BuildCardInput): CardModel {
       ),
     (m) => muxForwardingNamesItsFailure(m, input.featureId, input.exchange?.evidence, input.subjectKind),
     (m) => consoleReportNamesItsFailure(m, input.exchange?.evidence),
+    (m) => editorLogNamesItsFailure(m, input.exchange?.evidence),
+    (m) => linkClicksAreShown(m, input.featureId, input.exchange?.evidence ?? input.traceEvidence),
+    (m) => selectedTextIsShown(m, input.exchange?.evidence ?? input.traceEvidence),
+    (m) => themeSwitchesAreShown(m, input.exchange?.evidence ?? input.traceEvidence),
     (m) => notificationNamesItsDelivery(m, input.assertionType, input.exchange?.evidence),
     (m) => columnSwitchNamesItsWidth(m, input.featureId),
     (m) => osc66NamesItsAnsweredRead(m, input.featureId, input.exchange?.assertions?.[0]?.expected),
@@ -9650,6 +9905,7 @@ export function buildCardModel(input: BuildCardInput): CardModel {
     (m) => kittyKeyArrived(m, input.featureId),
     (m) => librarySaysItInWords(m, input.featureId, input.subjectKind, input.parserState),
     (m) => reverseWrapShowsTheWrap(m, input.featureId),
+    (m) => reverseWrapMarksWhatDecided(m, input.featureId, input.exchange?.assertions?.[0]?.observed),
     (m) => utf8ClickShowsItsBytes(m, input.featureId, input.exchange?.events ?? []),
     (m) => passedReplySaysWhy(m, input.featureId, input.exchange?.events),
     (m) => enterPassesByTheWayBack(m, input.featureId, input.hasPicture === true),
@@ -9719,7 +9975,12 @@ export function buildCardModel(input: BuildCardInput): CardModel {
     expectedEndsLikeTheReply(stepsSayWhatTheyDo(judged, input.featureId, input.subjectKind)),
     input.featureId,
   )
-  return shortListSaysSo(withoutUnmadeClick(named, storedChecks(input)), input.exchange)
+  const clicked = linkClickCarriesTheMark(withoutUnmadeClick(named, storedChecks(input)), input.featureId)
+  const evidence = input.exchange?.evidence ?? input.traceEvidence
+  return shortListSaysSo(
+    reflowTellsItsTwoTries(clicked, input.featureId, evidence, input.exchange?.events),
+    input.exchange,
+  )
 }
 
 /** The width tests judge the answer right after the character; the "A" and the question after it only prove that the terminal went on. */

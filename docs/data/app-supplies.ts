@@ -162,9 +162,14 @@ const FROM_SOURCE: Readonly<Record<string, Readonly<Record<string, string>>>> = 
   "lib alacritty": {
     "sgr.underline.double": "The library reads this code as “bold off”. ESC [ 4:2 m sets a double underline.",
   },
+  // @xterm/addon-progress 0.2.0, src/ProgressAddon.ts: registerOscHandler(9, …), part of xterm.js's own repository.
+  "lib xtermjs": {
+    "extensions.osc9-progress": "The official add-on @xterm/addon-progress handles it.",
+  },
   "lib ghostty-native": {
     "extensions.sixel-da1":
       "The app supplies the values of this answer. The library’s defaults, which ours gave, don’t name Sixel.",
+    "extensions.osc5-special-color": "A program with its own handler gets the command.",
   },
   "lib wezterm": {
     "extensions.osc52-read": WEZTERM_DROPS_THE_READ,
@@ -193,4 +198,14 @@ export function handsUnhandledToApp(
   subject: { readonly kind?: string | null; readonly id?: string | null } | undefined,
 ) {
   return subject?.kind === "lib" && (subject.id === "libvterm" || subject.id === "vt100-rust")
+}
+
+/**
+ * xterm.js passes nothing on by itself, but an app can add a handler for any command: `parser.registerOscHandler`,
+ * `registerCsiHandler`, `registerDcsHandler` and `registerEscHandler` in its public typings (6.0.0, #34529).
+ */
+export function takesHandlersFromApp(
+  subject: { readonly kind?: string | null; readonly id?: string | null } | undefined,
+) {
+  return subject?.kind === "lib" && subject.id === "xtermjs"
 }

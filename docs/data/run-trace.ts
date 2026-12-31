@@ -243,7 +243,10 @@ function exchange(value: unknown, where: string): StoredExchange | undefined {
   const stored = value as Record<string, unknown>
   if (stored.writes === undefined && stored.queries === undefined && stored.events === undefined) return undefined
   const match = (raw: unknown, at: string): { match?: string[] | null } =>
-    raw === undefined ? {} : { match: raw === null ? null : strings(raw, at) }
+    raw === undefined
+      ? {}
+      : // A part of the pattern that didn't occur in the reply is stored as null.
+        { match: raw === null ? null : strings(Array.isArray(raw) ? raw.map((part) => part ?? "") : raw, at) }
   const item = (raw: unknown, at: string): Record<string, unknown> => {
     if (raw === null || typeof raw !== "object" || Array.isArray(raw)) throw new Error(`${at}: expected an object`)
     return raw as Record<string, unknown>
@@ -356,6 +359,8 @@ const DECISIVE_READ_FIELD: Readonly<Record<string, string>> = {
   "extensions.osc30101-color-stack-pop": "restored",
   "modes.application-cursor": "set",
   "modes.auto-wrap": "set",
+  // The key was read before the mode, with it on, and after the reset; the last one decides.
+  "reset.soft": "after",
 }
 
 function decidingReply(
@@ -1172,6 +1177,7 @@ function traceRecord(
   const untestableCause =
     result.status === "untestable" ? classifyUntestableCause(featureId, version.subject.kind, result.reason) : undefined
   const callback = storedRecord(raw.rawReplies, `${featureId}.callbackResponse`, where)
+  const folderCommands = macFolderCommands(callback)
   const reportValue =
     callback !== null && typeof callback === "object" && "report" in callback
       ? (callback as { report?: unknown }).report
@@ -1201,6 +1207,7 @@ function traceRecord(
       })()),
     ...(parserState !== undefined && { parserState }),
     ...(fedWrites !== undefined && fedWrites.length > 0 && { writes: fedWrites }),
+    ...(folderCommands !== undefined && folderCommands.length > 0 && { writes: folderCommands, events: undefined }),
     ...(logLine !== undefined && { logLine }),
     ...(clipboardRead !== undefined && { clipboardRead }),
     ...(untestableCause !== undefined && { untestableCause }),
@@ -1209,6 +1216,20 @@ function traceRecord(
     ...(withheldReply !== undefined && { withheldReply }),
     assertions: traced,
   }
+}
+
+/**
+ * The folder test on macOS keeps its commands out of the recorded writes, because each names the machine (#34529). Its
+ * reading holds them with "<host>" in that place, so the card shows those, not the titles that only find the window.
+ */
+export function macFolderCommands(callback: unknown): string[] | undefined {
+  const { reader, detail } = (callback ?? {}) as { reader?: unknown; detail?: { phases?: { sent?: unknown }[] } }
+  if (reader !== "mac-osc7") return undefined
+  return detail?.phases?.flatMap(({ sent }) => {
+    const command =
+      typeof sent === "string" ? /^OSC (\d+;file:\/\/<host>\/run-owned\/[\w-]+)$/.exec(sent)?.[1] : undefined
+    return command === undefined ? [] : [`\x1b]${command}\x07`]
+  })
 }
 
 type TraceVersion = Pick<SelectedVersion, "runId" | "sha256" | "measuredAt" | "identity"> & {

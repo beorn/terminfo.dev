@@ -369,7 +369,8 @@
   },
   "cursor.reverse-wrap": {
     "app": [
-      "Reverse wrap on: the cursor goes back to the end of the row above. Off: it stays"
+      "Reverse wrap on: the cursor goes back to the end of the row above. Off: it stays",
+      "Reverse wrap on: Backspace goes back over a line break. Off: it stays"
     ],
     "lib": [
       "Reverse wrap on: the cursor goes back to the end of the row above. Off: it stays"
@@ -841,7 +842,8 @@
   },
   "modes.altscreen-1047": {
     "app": [
-      "The test text is gone from the second screen"
+      "The test text is gone from the second screen",
+      "The test text is gone when we come back to the second screen"
     ],
     "lib": [
       "The test text is gone when we come back to the second screen"
@@ -962,7 +964,8 @@
   },
   "extensions.kitty-keyboard": {
     "app": [
-      "Ctrl+I arrives as its own code, not as a tab"
+      "Ctrl+I arrives as its own code, not as a tab",
+      "Escape arrives as its own code, not as a single byte"
     ],
     "lib": [
       "The library answers that the Kitty keyboard protocol is on"
@@ -983,7 +986,10 @@
   },
   "extensions.osc8": {
     "app": [
-      "The link is recorded under the text"
+      "The link is recorded under the text",
+      "The link opens when it’s clicked with Ctrl held",
+      "The link opens when it’s clicked with Cmd held",
+      "The link opens when it’s double-clicked with Cmd held"
     ],
     "lib": [
       "The link is recorded under the text"
@@ -1000,7 +1006,8 @@
   },
   "extensions.osc0-icon-title": {
     "app": [
-      "The window title becomes the test text, and the icon name changes too"
+      "The window title becomes the test text, and the icon name changes too",
+      "The title becomes the test text"
     ],
     "lib": [
       "The window title becomes the test text, and the icon name changes too"
@@ -1011,7 +1018,8 @@
       "The clipboard holds the test text"
     ],
     "lib": [
-      "The library hands the test text to the app"
+      "The library hands the test text to the app",
+      "The test text comes back"
     ]
   },
   "extensions.osc10-fg-color": {
@@ -1050,7 +1058,8 @@
     "app": [
       "The prompt marks are recorded",
       "The command’s end and exit code are recorded",
-      "Both rounds are recorded: at the prompt, typing, running, finished"
+      "Both rounds are recorded: at the prompt, typing, running, finished",
+      "The prompt, the command, the output and the end are each marked"
     ],
     "lib": [
       "The prompt marks are recorded"
@@ -1094,7 +1103,8 @@
   "extensions.osc133-d": {
     "app": [
       "The command ends with exit code 17, as we sent it",
-      "Both commands are recorded as finished, with exit codes 17 and 23"
+      "Both commands are recorded as finished, with exit codes 17 and 23",
+      "The text after the mark no longer counts as input"
     ],
     "lib": [
       "Both ends are stored with their exit codes, 0 and then 17"
@@ -1131,7 +1141,8 @@
   "extensions.osc633-d": {
     "app": [
       "The command ends with exit code 17, as we sent it",
-      "Both commands are recorded as finished, with exit codes 17 and 23"
+      "Both commands are recorded as finished, with exit codes 17 and 23",
+      "The text after the mark no longer counts as input"
     ]
   },
   "extensions.osc633-e": {
@@ -1230,6 +1241,10 @@
   "text.wide.emoji-flags": {
     "lib": [
       "The flag is one character, two columns wide"
+    ],
+    "app": [
+      "The flag is one character, two columns wide",
+      "The flag is one picture, two columns wide"
     ]
   },
   "text.wide.emoji-vs16": {
@@ -1636,6 +1651,10 @@
   "modes.color-scheme-reporting": {
     "lib": [
       "The library knows color scheme reporting (mode 2031)"
+    ],
+    "app": [
+      "The terminal knows color scheme reporting (mode 2031)",
+      "The terminal reports each switch between light and dark"
     ]
   },
   "modes.xtpushsgr": {
@@ -1708,7 +1727,8 @@
   },
   "extensions.kitty-keyboard.disambiguate": {
     "app": [
-      "Ctrl+I arrives as its own code, not as a tab"
+      "Ctrl+I arrives as its own code, not as a tab",
+      "Escape arrives as its own code, not as a single byte"
     ],
     "lib": [
       "The library answers that flag 1 is on (tells Esc and Ctrl keys apart)"
@@ -1791,7 +1811,8 @@
   },
   "extensions.osc1-icon": {
     "app": [
-      "Only the icon name changes"
+      "Only the icon name changes",
+      "The text shows in the tab or with the minimized window, and the title stays"
     ],
     "lib": [
       "Only the icon name changes"
@@ -2032,6 +2053,14 @@
     ],
     "lib": [
       "The library answers with the color scheme"
+    ]
+  },
+  "extensions.osc5522-clipboard": {
+    "app": [
+      "The clipboard holds the test text"
+    ],
+    "lib": [
+      "The library’s clipboard holds the test text"
     ]
   }
 }

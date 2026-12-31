@@ -99,7 +99,8 @@ describe("a red card says what decided it", () => {
   })
 
   // Zellij 0.46.1, run 584e7058: the assertion's own words, its digests shortened to one repeated value.
-  const same = `sha256:${"a".repeat(64)}`
+  const digestOf = (letter: string) => `sha256:${letter.repeat(64)}`
+  const same = digestOf("a")
   const refusal = (id: string, words: string) => [`\x1b_G${id};${words}\x1b\\`, id, words]
   const stored = (featureId: string, observed: unknown): StoredEvidence => ({
     runId: "584e70581492cf02c2cfbce8e1aa8d24",
@@ -136,6 +137,23 @@ describe("a red card says what decided it", () => {
       words: "The image doesn’t show through the placeholders",
       value: "It answers “unicode placeholders are not supported”",
     })
+  })
+
+  it("doesn't say the cells changed when they show the placeholder characters with and without the image", () => {
+    const stays = { withImage: [same, same], withoutImage: same, blank: digestOf("b") }
+    const drawn = { ordinary: digestOf("c"), reference: digestOf("c") }
+    const lines = (digests: object) => {
+      const one = stored("extensions.kitty-graphics.unicode-placeholders", { digests })
+      return evidenceSentences(one.featureId, evidenceFacts(one))
+    }
+    expect(lines({ ...stays, ...drawn })).toEqual([
+      "The placeholder cells look the same with the image in place and without it.",
+      "Placed over those cells the ordinary way, the same image did show.",
+    ])
+    expect(lines({ ...stays, ...drawn, reference: digestOf("d") })[1]).toMatch(/^Placed the image over the placeholder/)
+    expect(lines({ ...stays, ...drawn, withoutImage: digestOf("e") })[0]).toBe(
+      "The placeholder cells changed when the image was placed.",
+    )
   })
 
   it("quotes nothing when the terminal said OK or nothing", () => {

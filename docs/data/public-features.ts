@@ -111,11 +111,32 @@ const COMMANDS_CORRECTED: Readonly<Record<string, string>> = {
 export const publicCommand = (id: string, sequence: string | undefined): string =>
   COMMANDS_CORRECTED[id] ?? sequence ?? ""
 
-/** A catalogue entry under the name a reader sees. */
+/**
+ * How a test works, where the catalogue still tells how it worked before (#34529). The catalogue's text is part of the
+ * test's fingerprint: changing it there would drop every result measured before. The next test version takes these over.
+ */
+const METHODS_CORRECTED: Readonly<Record<string, string>> = {
+  "cursor.reverse-wrap":
+    "We print a line that wraps, send backspaces and ask where the cursor is, first with reverse wrap (mode 45) on, then with it off. The newest test does the same over a real line break. Supported means the mode decides, in at least one of the two cases, whether the cursor goes back to the line before. Unsupported means Backspace does the same with the mode on and off.",
+  "text.wide.emoji-flags":
+    "We write the two characters that make the US flag. In an app we take pictures of the US and the Ukrainian flag, of two plain letters and of a wide character, then write over the second column of each. Supported means each flag is one drawing, two columns wide. Unsupported means its two letters stand side by side. In a library, one cell two columns wide is Supported. Two separate cells, any other width, or nothing drawn although a plain letter reads correctly, is Unsupported. If that letter can't be read, there is no result.",
+  "modes.decsclm":
+    "In an app we turn smooth scrolling (mode 4) on and off and take pictures while nine lines move. Supported means we see the text on its way only with the mode on. Unsupported means the text jumps with the mode on just as without it, or the app says the mode is permanently off. If the text jumps although the app knows the mode, we also time a long scroll; the same time alone gives no result. In a library we turn the mode on and off and read its replies, and check that insert mode does not change. Supported means it reports on after we turn it on and off after we turn it off. 'Permanently off', the library listing the command as unhandled, or a change to insert mode, is Unsupported. Anything else gives no result.",
+  "extensions.osc777-notify":
+    "We send a notification with <code>OSC 777</code> carrying a unique title and body. In an app we watch the desktop for it. In a library we read back what it stored. Unsupported needs a notification that did arrive on the same path. Some terminals keep a report of the commands they don't handle. There, Unsupported means the report names this command and a made-up one, and leaves out a command the terminal knows. A command missing from the report gives no result.",
+  "extensions.osc3008-context":
+    "We start a context with <code>OSC 3008;start=… ST</code> and end the same one again. Supported means a report of the commands the terminal received shows the context we sent. Some terminals keep a report of the commands they don't handle. There, Unsupported means the report names this command and a made-up one, and leaves out a command the terminal knows. A command missing from the report gives no result.",
+  "extensions.osc22-pointer":
+    "We request a pointer shape with <code>OSC 22</code>, then read the reported shape or compare pictures of the pointer. Supported means the reading shows the requested change. An unchanged shape is Unsupported only after we checked that we can see a change. A multiplexer can also be measured by checking whether the command reached the terminal around it. Some terminals keep a report of the commands they don't handle. There, Unsupported means the report names this command and a made-up one, and leaves out a command the terminal knows. A command missing from the report gives no result.",
+}
+
+/** A catalogue entry with the name, the standards and the method a reader sees. */
 export function withPublicName<T>(id: string, entry: T): T {
   const name = NAMES_OF_QUERY_TESTS[id]
   const tags = TAGS_CORRECTED[id]
-  return name === undefined && tags === undefined ? entry : { ...entry, ...(name && { name }), ...(tags && { tags }) }
+  const probe = METHODS_CORRECTED[id]
+  if (name === undefined && tags === undefined && probe === undefined) return entry
+  return { ...entry, ...(name && { name }), ...(tags && { tags }), ...(probe && { probe }) }
 }
 
 /** Every entry of the catalogue, hidden ones too, with its public name and standards. */

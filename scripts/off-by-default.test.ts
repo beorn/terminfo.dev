@@ -214,7 +214,7 @@ describe("a red result names the setting its program ships off (#45920 item 5)",
   })
 
   it("carries the sentence the documentation prints, and the day it was read, for every entry", () => {
-    expect(OFF_BY_DEFAULT.length).toBe(78)
+    expect(OFF_BY_DEFAULT.length).toBe(84)
     expect(new Set(OFF_BY_DEFAULT.map((one) => one.page)).size).toBe(16)
     for (const entry of OFF_BY_DEFAULT) {
       expect(entry.quote.trim().length, `${entry.page} ${entry.feature}`).toBeGreaterThan(0)
@@ -334,6 +334,22 @@ describe("what our own run with the setting on showed (#48916)", () => {
       "With that setting it worked in our run of December 25, 2026.",
     )
     expect(tried("alacritty", "extensions.osc52-clipboard", "0.26.0")).toContain("December 25, 2026")
+  })
+
+  it("doesn't call an app's setting untested where our run with it on showed the effect (#34529)", () => {
+    const worked = "With that setting it worked in our run of December 31, 2026."
+    const onMac = (page: string, feature: string, version: string) =>
+      offByDefaultFor({ page, feature, version, os: "macos" })?.tried
+    for (const [page, version] of [
+      ["vs-code", "1.151.0"],
+      ["cursor", "3.35.4"],
+      ["iterm2", "3.7.10"],
+      ["warp", "v0.2026.12.09.08.19.stable_01"],
+    ] as const) {
+      expect(onMac(page, "extensions.font-ligatures", version), page).toBe(worked)
+    }
+    expect(onMac("vs-code", "sgr.blink", "1.151.0")).toBe(worked)
+    expect(onMac("cursor", "sgr.blink", "3.35.4")).toBe(worked)
   })
 
   it("claims neither a result nor an untested setting where that run gave none", () => {

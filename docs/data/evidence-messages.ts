@@ -46,7 +46,13 @@ export type Wait = { kind: "fence"; graceMs: number } | { kind: "limit"; ms?: nu
 export type ScreenDetail =
   | { kind: "blink"; samples: number; spanMs: number }
   | { kind: "smooth-scroll"; settledRow: number; firstElapsedMs: number; throttledMs: number }
-  | { kind: "ligatures" }
+  /** How many operator pairs changed when they stood together, and the font, when the run named it. */
+  | { kind: "ligatures"; pairs?: number; changed?: number; font?: string }
+  /** Two flags in an app: one character each, one picture over two characters, or the letters side by side (#34529). */
+  | { kind: "flags"; drawn: "character" | "picture" | "letters" }
+  /** Light and dark, switched four times: a report with the mode on, or how the app showed that it followed (#34529). */
+  | { kind: "theme-switch"; seen: "report" | "answer" | "background" }
+  | { kind: "nearest-color"; of: "images" | "erased"; pairs: readonly { found: string; reference: string }[] }
   | { kind: "scroll-up"; stayedAtBottom: boolean }
   | { kind: "animation"; elapsedMs: number; refused: string | false; samplesEqual: boolean }
   | { kind: "reflow"; fromCols: number; toCols: number; shrink: string; grow: string }
@@ -54,7 +60,7 @@ export type ScreenDetail =
   | { kind: "pointer"; unchanged: boolean }
   /** How long after the command the first picture was taken: a flash is over in about 100 ms. */
   | { kind: "flash"; firstSampleMs: number }
-  | { kind: "placeholder"; stayedBlank: boolean; refused: string | false }
+  | { kind: "placeholder"; same: boolean; ordinary: boolean; refused: string | false }
   | {
       kind: "bold-colour"
       /** What the bold sample showed after the set, beside plain text and a made-up command. */
@@ -120,10 +126,24 @@ export type EvidenceFacts =
   | { kind: "app-state"; read: "state"; target: "unchanged" | "expected" | "other"; control: "worked" | "failed" }
   | { kind: "app-state"; read: "report"; code: string; listed: boolean; controlListed: boolean }
   | { kind: "app-state"; read: "cursor"; command: string; control: string; reports: number; unchanged: number }
-  | { kind: "app-state"; read: "console-trace"; commands: number }
+  | { kind: "app-state"; read: "console-trace"; commands: number; editor?: readonly string[] }
+  /** Clicks with Ctrl held on a word that carries the link, and on the same word without it (#34529). */
+  | { kind: "app-state"; read: "link-clicks"; clicks: number; opened: boolean }
+  /** macOS: clicks with Cmd held; a page of our own test noted each address that was opened (#34529). */
+  | { kind: "app-state"; read: "mac-links"; clicks: number; double: boolean; opened: boolean }
+  /** macOS: the title after two title commands, a made-up one and OSC 0 (#34529). */
+  | { kind: "app-state"; read: "mac-title"; editor: boolean; set: boolean }
+  /** macOS: where the text of OSC 1 showed, and which places were read for it (#34529). */
+  | { kind: "app-state"; read: "mac-icon-title"; editor: boolean; places: readonly string[]; shown: MacIconPlace }
+  /** macOS: the folder the app keeps after each of two folders was sent (#34529). */
+  | { kind: "app-state"; read: "mac-folder"; followed: boolean }
+  /** Shell marks read by a triple click, which selects only text of the same kind (Ghostty, cmux; #34529). */
+  | { kind: "app-state"; read: "selected-text"; protocol: string; marks: number; cut: boolean }
+  /** The clipboard after a write that changed nothing: still the text the run had put there itself. */
+  | { kind: "app-state"; read: "clipboard-kept" }
   | { kind: "notification"; text: CardValue; delivered: boolean; deadlineMs: number }
   | { kind: "untestable"; sent: number; answered: number; reasonCode?: string }
-  | { kind: "library-state"; state: CardValue | { block: true } }
+  | { kind: "library-state"; state: CardValue | { block: true }; clipboardHeld?: true }
   | {
       kind: "reply-failure"
       producer: "TTY" | "headless"
@@ -134,6 +154,8 @@ export type EvidenceFacts =
         matchState: ReplyFailureMatchState
       }>
     }
+
+export type MacIconPlace = "title" | "beside" | "tab" | "window" | "tab and window" | "none"
 
 /** One stored query as the run kept it (read windows are never read here). */
 export interface StoredQuery {
@@ -768,6 +790,12 @@ const csiUCommandShape = (observed: string): boolean => {
   return parsed.other === undefined || typeof parsed.other === "string"
 }
 
+/** The reads of the reverse-wrap test; the last four are the backspace over a hard line break (#34529). */
+const REVERSE_WRAP_READS: readonly string[] = [
+  ...["home", "wrapped", "reverted", "rewrapped", "held"],
+  ...["hard-break-set", "hard-reverted", "hard-break-reset", "hard-held"],
+]
+
 export const OBSERVED_SHAPES: Readonly<Record<string, (observed: string) => boolean>> = {
   "extensions.kitty-keyboard": kittyKeyDeliveryShape,
   "extensions.osc7577-token": (observed) => /^present, \d+ characters, equal to planted outer sentinel$/.test(observed),
@@ -804,12 +832,16 @@ export const OBSERVED_SHAPES: Readonly<Record<string, (observed: string) => bool
     const parsed: unknown = JSON.parse(observed)
     return (
       isRecord(parsed) &&
-      Object.keys(parsed).every((key) => key === "measured") &&
+      Object.keys(parsed).every((key) => ["measured", "hardRows", "hardPlace", "decidedBy"].includes(key)) &&
+      (parsed.hardRows === undefined ||
+        (Array.isArray(parsed.hardRows) && parsed.hardRows.every((row) => Number.isSafeInteger(row)))) &&
+      [undefined, "last column", "after text"].includes(parsed.hardPlace as string | undefined) &&
+      [undefined, "wrapped line", "line break", "both"].includes(parsed.decidedBy as string | undefined) &&
       Array.isArray(parsed.measured) &&
       parsed.measured.every(
         (step) =>
           isRecord(step) &&
-          ["home", "wrapped", "reverted", "rewrapped", "held"].includes(step.step as string) &&
+          REVERSE_WRAP_READS.includes(step.step as string) &&
           (step.report === null ||
             (isRecord(step.report) &&
               Number.isSafeInteger(step.report.row) &&
@@ -849,6 +881,8 @@ export type AppStateRead =
   | { read: "mux-progress" }
   /** The link an app keeps for each character of the row, against the one the test put there (#44175). */
   | { read: "links" }
+  /** Herdr keeps no link per character that a run can read, so the run clicks and notes what gets opened (#34529). */
+  | { read: "link-clicks" }
 
 const ICON_AND_TITLE: AppStateRead = {
   read: "readings",
@@ -945,7 +979,7 @@ export const APP_STATE_READS: Readonly<Record<string, readonly AppStateRead[]>> 
   ],
   "extensions.osc7577-silent": [{ read: "cursor", command: "OSC 7577 program-resume report" }],
   "extensions.osc88-silent": [{ read: "cursor", command: "OSC 88 resume command" }],
-  "extensions.osc8": [{ read: "links" }],
+  "extensions.osc8": [{ read: "links" }, { read: "link-clicks" }],
   "extensions.osc9-progress": [{ read: "mux-progress" }, outerLog("The OSC 9;4 progress command")],
   // #34529: Zellij and Herdr, from the outer log. Other subjects keep their own evidence.
   "extensions.osc113-reset-pointer-fg": [outerLog("The OSC 113 command")],
@@ -1246,17 +1280,19 @@ function screenSpecializedDetail(
     const ordinary = isDigest(digests?.ordinary) ? digests.ordinary : undefined
     const reference = isDigest(digests?.reference) ? digests.reference : undefined
     if (withImage.length > 0 && withoutImage && blank) {
-      const stayedBlank = withImage.every((digest) => digest === blank) && withoutImage === blank
+      // Same with and without the image, whether the cells are blank or show the characters themselves.
+      const same = withImage.every((digest) => digest === withoutImage)
       const placement = isRecord(parsed) && isRecord(parsed.virtualPlacement) ? parsed.virtualPlacement : undefined
       const refused = refusalWords(placement?.match)
       return {
         region: isRecord(parsed)
           ? (readRegion((parsed as { region?: unknown }).region) ?? regionOf(stored))
           : regionOf(stored),
-        outcome: stayedBlank ? "unchanged" : "changed",
+        outcome: same ? "unchanged" : "changed",
         detail: {
           kind: "placeholder",
-          stayedBlank,
+          same,
+          ordinary: same && ordinary !== undefined && ordinary === reference && ordinary !== withoutImage,
           refused,
         },
       }
@@ -1278,9 +1314,6 @@ function screenSpecializedDetail(
           throttledMs: Math.round(cb.throttledDurationMs),
         },
       }
-    }
-    if (stored.featureId === "extensions.font-ligatures" && Array.isArray(cb.samples)) {
-      return { outcome: "unchanged", detail: { kind: "ligatures" } }
     }
     if (isDigest(cb.bottom) && isDigest(cb.afterOsc720)) {
       const stayedAtBottom = cb.afterOsc720 === cb.bottom
@@ -1351,9 +1384,94 @@ function screenSpecializedDetail(
 }
 
 /** Extract a structured screen outcome and optional closed detail from recorded capture digests. */
+/** Each pair's two cells, drawn together, against the same characters drawn apart in the same cells (#34529). */
+function ligatureScreen(
+  stored: StoredEvidence,
+  capture: Record<string, unknown> | undefined,
+): ScreenResult | undefined {
+  if (stored.featureId !== "extensions.font-ligatures" || !Array.isArray(capture?.samples)) return undefined
+  const digests = (phase: string) =>
+    new Map(
+      (capture.samples as unknown[]).flatMap((sample) => {
+        const [column, digest] = [at(sample, "column"), at(sample, "digest")]
+        return at(sample, "phase") === phase && typeof column === "number" && isDigest(digest) ? [[column, digest]] : []
+      }),
+    )
+  const [first, second, together] = [digests("first"), digests("second"), digests("target")]
+  const passed = stored.status === "supported"
+  const whole =
+    first.size > 0 && [...first.keys()].every((c) => second.has(c + 1) && together.has(c) && together.has(c + 1))
+  if (!whole) return passed ? undefined : { outcome: "unchanged", detail: { kind: "ligatures" } }
+  const changed = [...first].filter(
+    ([column, digest]) => together.get(column) !== digest || together.get(column + 1) !== second.get(column + 1),
+  ).length
+  if (changed > 0 !== passed) fail(stored, "screen", "operator pairs that don't fit their result")
+  const font = capture.configuredLigatureFont === "JetBrains Mono" ? { font: "JetBrains Mono" } : {}
+  return {
+    outcome: passed ? "expected" : "unchanged",
+    detail: { kind: "ligatures", pairs: first.size, changed, ...font },
+  }
+}
+
+/** The condition the run was judged by says which of its two ways a flag passed. */
+function flagScreen(stored: StoredEvidence): ScreenResult | undefined {
+  const judged = /^Each flag is (one|a single) drawing across two columns/.exec(stored.assertions[0]?.expected ?? "")
+  if (stored.featureId !== "text.wide.emoji-flags" || !judged) return undefined
+  const passed = stored.status === "supported"
+  const drawn = !passed ? "letters" : judged[1] === "one" ? "picture" : "character"
+  return { outcome: passed ? "expected" : "changed", detail: { kind: "flags", drawn } }
+}
+
+function themeSwitchScreen(stored: StoredEvidence): ScreenResult | undefined {
+  const [off, on, offAgain] = ["off", "on", "offAgain"].map((key) => at(stored.callback, key))
+  if (stored.featureId !== "modes.color-scheme-reporting" || !off || !Array.isArray(on) || !offAgain) return undefined
+  const turns: unknown[] = [off, ...on, offAgain]
+  const [reports, answers, grounds] = ["report", "answer", "textBackground"].map((key) => turns.map((t) => at(t, key)))
+  const [codes, expected] = [
+    ["", "\x1b[?997;2n", "\x1b[?997;1n", ""],
+    ["1", "2", "1", "2"],
+  ]
+  const same = (list: unknown[] | undefined, other: readonly unknown[]) =>
+    JSON.stringify(list) === JSON.stringify(other)
+  const passed = stored.status === "supported"
+  const [dark, light] = grounds as [unknown, unknown]
+  const followed = typeof dark === "string" && typeof light === "string" && dark !== light
+  const seen = passed ? "report" : same(answers, expected) ? "answer" : "background"
+  if (
+    !same(reports, passed ? codes : ["", "", "", ""]) ||
+    (seen === "background" && !(followed && same(grounds, [dark, light, dark, light])))
+  ) {
+    fail(stored, "screen", "a light/dark reading that doesn't fit its result")
+  }
+  return { outcome: passed ? "expected" : "changed", detail: { kind: "theme-switch", seen } }
+}
+
+/** A color that is right, but not to the last digit: the run names the one found and the one it is nearest to (#34529). */
+function nearestColorScreen(stored: StoredEvidence): ScreenResult | undefined {
+  const decision = at(stored.callback, "colorDecision")
+  if (at(decision, "decidedBy") !== "nearest" || stored.status !== "supported") return undefined
+  const [found, references] = [at(decision, "found"), at(decision, "references")]
+  const erased = stored.featureId === "erase.el-with-attrs"
+  const pairs = (
+    erased
+      ? [[found, at(references, "setBackground")]]
+      : [
+          [at(found, "red"), at(references, "first")],
+          [at(found, "blue"), at(references, "second")],
+        ]
+  ).map(([seen, reference]) => ({ found: String(seen), reference: String(reference) }))
+  if (!pairs.every((pair) => [pair.found, pair.reference].every((color) => /^#[0-9a-f]{6}$/.test(color)))) {
+    fail(stored, "screen", "a nearest color without its two colors")
+  }
+  return { outcome: "expected", detail: { kind: "nearest-color", of: erased ? "erased" : "images", pairs } }
+}
+
 function screenResult(stored: StoredEvidence, kind: "screen" | "text-readback"): ScreenResult {
   const captures = captureObjects(stored.callback)
   const resolved =
+    ligatureScreen(stored, captures[0]) ??
+    flagScreen(stored) ??
+    nearestColorScreen(stored) ??
     screenTripleOutcome(stored, captures) ??
     screenSamplesOutcome(stored, captures) ??
     screenSpecializedDetail(stored, captures[0])
@@ -1385,6 +1503,7 @@ function declaredRead(stored: StoredEvidence): AppStateRead | undefined {
     if (read.read === "mux-progress")
       return ["before", "control", "secondControl", "indeterminate", "cleared", "restored"]
     if (read.read === "links") return ["links"]
+    if (read.read === "link-clicks") return ["detail.opener", "detail.steps"]
     if (read.read === "outer-reverse") return ["outerCommands.findings", "pixels"]
     return ["outerCommands"]
   }
@@ -1414,6 +1533,26 @@ function linkList(stored: StoredEvidence, value: unknown): Array<string | null> 
   return (value as unknown[]).map((link) => at(link, "uri") as string | null)
 }
 
+/** Clicks in order: visible address, plain word, word in a made-up command, word with the link, plain word, address. */
+function linkClicks(stored: StoredEvidence): EvidenceFacts {
+  const steps = at(stored.callback, "detail.steps")
+  const opened = Array.isArray(steps) ? steps.map((step) => at(step, "opened")) : []
+  const [first, plain, madeUp, linked, again, last] = opened
+  const address = (value: unknown, letter: string) =>
+    typeof value === "string" && value.startsWith("https://example.com/") && value.endsWith(letter)
+  if (
+    opened.length !== 6 ||
+    !address(first, "a") ||
+    !address(last, "f") ||
+    [plain, madeUp, again].some((value) => value !== "") ||
+    !(linked === "" || address(linked, "d")) ||
+    (linked !== "") !== (stored.status === "supported")
+  ) {
+    fail(stored, "app-state", "clicks on a link without the controls that open a visible address and nothing else")
+  }
+  return { kind: "app-state", read: "link-clicks", clicks: opened.length, opened: linked !== "" }
+}
+
 function declaredFacts(stored: StoredEvidence, read: AppStateRead): EvidenceFacts {
   if (read.read === "links") {
     const kept = linkList(stored, at(stored.callback, "links"))
@@ -1431,6 +1570,7 @@ function declaredFacts(stored: StoredEvidence, read: AppStateRead): EvidenceFact
       leaked: put.filter((uri, index) => uri === null && kept[index] !== null).length,
     }
   }
+  if (read.read === "link-clicks") return linkClicks(stored)
   if (read.read === "readings") {
     return {
       kind: "app-state",
@@ -1581,7 +1721,8 @@ function declaredFacts(stored: StoredEvidence, read: AppStateRead): EvidenceFact
 }
 
 /**
- * #34529: the Windows console's own report on each command. It proves "not handled" only when every form of the command
+ * #34529: the Windows console's own report on each command, or the log in which VS Code and Cursor list the commands
+ * they don't know (their record names its `source`). It proves "not handled" only when every form of the command
  * came back FAIL, a known command came back OK with its effect seen, and a made-up one came back FAIL.
  */
 function consoleTrace(stored: StoredEvidence): EvidenceFacts | undefined {
@@ -1597,7 +1738,20 @@ function consoleTrace(stored: StoredEvidence): EvidenceFacts | undefined {
   ) {
     fail(stored, "app-state", "a console report that doesn't prove the command unhandled")
   }
-  return { kind: "app-state", read: "console-trace", commands: commands.length }
+  const source = at(stored.callback, "source")
+  if (source !== undefined && source !== "VS Code" && source !== "Cursor") {
+    fail(stored, "app-state", "a command report from an app without words of its own")
+  }
+  // The commands as they went out for the log, from the test's own fixed list. Anything else is not for the page.
+  const bodies = commands.map((entry) => at(entry, "body"))
+  const plain = (body: unknown): body is string => typeof body === "string" && /^\d+(?:;[\x20-\x7e]+)?$/.test(body)
+  if (source !== undefined && !bodies.every(plain)) fail(stored, "app-state", "a command without its plain text")
+  return {
+    kind: "app-state",
+    read: "console-trace",
+    commands: commands.length,
+    ...(source !== undefined && { editor: bodies.filter(plain) }),
+  }
 }
 
 /** What each multiplexer calls the setting that passes a program's title on; neither does it as delivered (#34529). */
@@ -1607,7 +1761,151 @@ function titleSetting(stored: StoredEvidence): string {
   return TITLE_SETTINGS[stored.subjectId ?? ""] ?? fail(stored, "app-state", "a title setting without a known name")
 }
 
+/** The Mac's own readers for titles, links and folders. Each says only what its controls in the same run allow (#34529). */
+function macReading(stored: StoredEvidence): EvidenceFacts | undefined {
+  const read = (path: string) => at(stored.callback, path)
+  const reader = read("reader")
+  const passed = stored.status === "supported"
+  const editor = read("editorOnly") === true
+  const refuse = (what: string) => fail(stored, "app-state", what)
+  if (reader === "mac-osc0") {
+    const [second, after, wanted] = [read("controls.second"), read("target.after"), read("target.expected")]
+    const controls =
+      read("controls.first") === read("controls.expectedFirst") &&
+      second === read("controls.expectedSecond") &&
+      read("unknown.after") === second
+    if (!controls || typeof wanted !== "string" || after !== (passed ? wanted : second)) {
+      refuse("a title reading whose controls or result don't fit")
+    }
+    return { kind: "app-state", read: "mac-title", editor, set: passed }
+  }
+  if (reader === "mac-osc1") {
+    const [title, text, after] = [read("titleA"), read("payloadB"), read("windowTitle.afterB")]
+    if (typeof title !== "string" || typeof text !== "string" || read("unknown.after") !== title) {
+      refuse("a short-name reading without its controls")
+    }
+    const [tab, window] = [read("tabTitle.matchedB") === true, read("minimizedTitle.matchedB") === true]
+    const bar = read("shownTitle.afterB")
+    const shown: MacIconPlace =
+      after === text
+        ? "title"
+        : typeof bar === "string" && bar.includes(text as string)
+          ? "beside"
+          : tab && window && !editor
+            ? "tab and window"
+            : tab && !editor
+              ? "tab"
+              : window
+                ? "window"
+                : "none"
+    if ((shown !== "title" && after !== title) || (shown !== "title" && shown !== "none") !== passed) {
+      refuse("a short-name reading that doesn't fit its result")
+    }
+    const seen = (path: string) => read(path) !== undefined && read(`${path}.unreadableReason`) === undefined
+    const places = editor
+      ? ["the terminal's title", "the editor's window title"]
+      : ["the window title", ...(read("tabTitle.hasPlace") === true && seen("tabTitle") ? ["the tab"] : [])]
+    if (!seen("minimizedTitle")) refuse("a short-name reading without the minimized window")
+    return {
+      kind: "app-state",
+      read: "mac-icon-title",
+      editor,
+      places: [...places, "the name of the minimized window"],
+      shown,
+    }
+  }
+  if (reader === "link-click") {
+    const opened = read("target.opened")
+    const quiet = [read("bare"), read("unknown"), read("beside")].every((value) => value === "")
+    const label = read("detail.gesture.label")
+    const steps = read("detail.steps")
+    if (
+      !quiet ||
+      !Array.isArray(steps) ||
+      (label !== "Cmd+click" && label !== "Cmd+double-click") ||
+      (passed
+        ? opened !== read("target.expected")
+        : opened !== "" || !read("visible.opened") || read("visible.opened") !== read("visible.expected"))
+    ) {
+      refuse("clicks on a link without the controls that open nothing else")
+    }
+    return {
+      kind: "app-state",
+      read: "mac-links",
+      clicks: (steps as unknown[]).length,
+      double: label === "Cmd+double-click",
+      opened: passed,
+    }
+  }
+  if (reader === "mac-osc7") {
+    const both = (path: string, value: unknown) => {
+      const pair = read(path)
+      return Array.isArray(pair) && pair.length === 2 && pair.every((item) => item === value)
+    }
+    const start = (read("before") as unknown[] | undefined)?.[0]
+    const [a, b] = passed ? [read("expectedA"), read("expectedB")] : [start, start]
+    if (
+      read("programFolderUnchanged") !== "yes" ||
+      read("expectedA") === read("expectedB") ||
+      !both("unknown", start) ||
+      !both("targetA", a) ||
+      !both("targetB", b) ||
+      (!passed && read("routeControl.verified") !== true)
+    ) {
+      refuse("a folder reading whose controls or result don't fit")
+    }
+    return { kind: "app-state", read: "mac-folder", followed: passed }
+  }
+  return undefined
+}
+
+const listed = (items: readonly string[]) => `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`
+
+const MAC_ICON_SEEN: Readonly<Record<MacIconPlace, string>> = {
+  title: "Its text replaced the title.",
+  beside: "Its text appeared beside the title, in the title bar and in the name of the minimized window.",
+  tab: "Its text appeared in the tab; the window title stayed.",
+  window: "Its text appeared in the name of the minimized window; the window title stayed.",
+  "tab and window": "Its text appeared in the tab and in the name of the minimized window; the window title stayed.",
+  none: "Its text appeared in none of them.",
+}
+
+/** Each mark was tried in two lines: did the selection stop at it? The known mark must cut and a made-up command must not. */
+function selectedText(stored: StoredEvidence): EvidenceFacts | undefined {
+  const detail = at(stored.callback, "detail")
+  const several = at(detail, "readings")
+  const readings: unknown[] = Array.isArray(several) ? several : [detail]
+  const samples = readings.flatMap((one) => {
+    const list = at(one, "samples")
+    return Array.isArray(list) ? (list as unknown[]) : []
+  })
+  const attempts = samples.map((one) => at(one, "detail.attempts"))
+  if (!attempts.length || !attempts.every((one) => Array.isArray(one) && one.every((try_) => at(try_, "selected")))) {
+    return undefined
+  }
+  const cut = stored.status === "supported"
+  const recorded = at(samples[0], "detail.protocol")
+  // Before the test also tried OSC 633 it knew one family and didn't write its number down (Ghostty on Linux, #34529).
+  const protocol = recorded ?? (stored.featureId.startsWith("extensions.osc133-") ? "133" : undefined)
+  const fits = samples.every((one) => {
+    const [before, wanted] = [at(one, "target.before"), at(one, "target.expected")]
+    return (
+      before !== wanted &&
+      at(one, "detail.protocol") === recorded &&
+      at(one, "unknown.after") === before &&
+      at(one, "handled.after") === wanted &&
+      at(one, "target.after") === (cut ? wanted : before)
+    )
+  })
+  if (!fits || typeof protocol !== "string") {
+    fail(stored, "app-state", "selected text whose controls or result don't fit")
+  }
+  return { kind: "app-state", read: "selected-text", protocol: protocol as string, marks: readings.length, cut }
+}
+
 function appState(stored: StoredEvidence): EvidenceFacts {
+  const selected = selectedText(stored)
+  if (selected) return selected
   const declared = declaredRead(stored)
   if (declared) return declaredFacts(stored, declared)
   const trace = consoleTrace(stored)
@@ -1735,6 +2033,12 @@ export function evidenceFacts(stored: StoredEvidence): EvidenceFacts {
         kind: "library-state",
         state:
           typeof stored.parserState === "string" ? { shown: formatControlBytes(stored.parserState) } : { block: true },
+        ...(stored.featureId === "extensions.osc5522-clipboard" &&
+          stored.status === "supported" &&
+          stored.assertions.length === 2 &&
+          stored.assertions.every(({ observed }) => /^terminfo-osc5522-[0-9a-f-]{36}$/.test(observed)) && {
+            clipboardHeld: true,
+          }),
       }
     }
     const observed = stored.assertions.map((assertion) => assertion.observed).filter((value) => value !== "")
@@ -1743,6 +2047,15 @@ export function evidenceFacts(stored: StoredEvidence): EvidenceFacts {
   }
   if (stored.assertionType === "process_environment") return environment(stored)
   if (stored.assertionType === "notification") return notification(stored)
+  // Judged by the reports, with pictures (macOS) or without (Linux).
+  const themeSwitch = themeSwitchScreen(stored)
+  if (themeSwitch) return { kind: "screen", ...themeSwitch }
+  // Pictures taken beside a macOS reading, such as cmux's own page beside a link, don't decide it.
+  const mac = macReading(stored)
+  if (mac) return mac
+  // A No from the app's own command log, also when the test had taken pictures before it asked the log.
+  const log = stored.status === "unsupported" ? consoleTrace(stored) : undefined
+  if (log) return log
   // App-state report/state logs (e.g. OSC 555 unhandled-command logs) stay app-state even if capture metadata sits alongside.
   const readerKind = at(stored.callback, "reader")
   if (readerKind === "report" || readerKind === "state") return appState(stored)
@@ -1766,6 +2079,14 @@ export function evidenceFacts(stored: StoredEvidence): EvidenceFacts {
     return { kind: "screen", ...screenResult(stored, "screen") }
   }
   if (stored.assertionType === "buffer_state") return appState(stored)
+  // The replies of such a run belong to its own checks before and after the write.
+  if (
+    stored.assertionType === "clipboard" &&
+    stored.status === "unsupported" &&
+    stored.assertions.some(({ observed }) => observed === `terminfo-owned-clipboard-${stored.runId}`)
+  ) {
+    return { kind: "app-state", read: "clipboard-kept" }
+  }
   if (stored.queries.length > 0) {
     const replies = stored.queries
       .filter(answered)
@@ -1899,10 +2220,49 @@ function screenDetailSentences(detail: ScreenDetail, region?: Region): string[] 
         `Took pictures for two seconds after the command, the first one ${detail.firstSampleMs} ms after it.`,
         "None of them showed a flash.",
       ]
+    case "flags":
+      return [
+        "Compared pictures of two countries' flags with plain letters and a wide character, then wrote over each second column.",
+        detail.drawn === "character"
+          ? "Each flag was one drawing, and all of it went away."
+          : detail.drawn === "picture"
+            ? "Each flag was one drawing; its first letter stayed."
+            : "Both flags began with the same drawing, the letter they share.",
+      ]
     case "ligatures":
+      if (detail.pairs !== undefined) {
+        const { pairs, changed, font } = detail
+        return [
+          `Compared ${pairs} pairs of characters with the same characters drawn apart${font ? `, in ${font}, a font with ligatures` : ""}.`,
+          changed === 0
+            ? "None of the pairs looked different when drawn together."
+            : `${changed === pairs ? `All ${pairs}` : `Only ${changed} of the ${pairs}`} pairs looked different when drawn together.`,
+        ]
+      }
       return [
         "Ligature cells matched isolated single-character controls.",
         "Every cell matched its isolated glyph with no ligature substitution.",
+      ]
+    case "nearest-color": {
+      const [first, second] = detail.pairs.map(({ found, reference }) => `${found} instead of ${reference}`)
+      return detail.of === "erased"
+        ? [
+            "Compared the erased cells with cells written on the same background color.",
+            `The app draws erased cells in a slightly different shade, ${first}.`,
+          ]
+        : [
+            "Compared a red and a blue image with cells that have the same colors as their background.",
+            `The app draws image colors slightly differently: red as ${first}, blue as ${second}.`,
+          ]
+    }
+    case "theme-switch":
+      return [
+        "Switched the system between light and dark four times, twice with the mode on, and listened after each switch.",
+        detail.seen === "report"
+          ? "The right report came both times the mode was on, and none while it was off."
+          : detail.seen === "answer"
+            ? "No report came, although each time we asked, the app named the right theme."
+            : "No report came, although the app changed its own background each time.",
       ]
     case "scroll-up":
       return [
@@ -1934,12 +2294,14 @@ function screenDetailSentences(detail: ScreenDetail, region?: Region): string[] 
       // The outcome leads, like the pointer captures: a card's Received reads the first sentence. Both stored facts
       // are named: the terminal's refusal of the placement, and the cells that look the same with and without it.
       return [
-        detail.stayedBlank
+        detail.same
           ? detail.refused
             ? `The terminal answered “${detail.refused}”, and the cells look the same with and without the image.`
             : "The placeholder cells look the same with the image in place and without it."
           : "The placeholder cells changed when the image was placed.",
-        "Placed the image over the placeholder cells and compared the rectangle with the same cells without it.",
+        detail.ordinary
+          ? "Placed over those cells the ordinary way, the same image did show."
+          : "Placed the image over the placeholder cells and compared the rectangle with the same cells without it.",
       ]
     case "bold-colour":
       return [
@@ -2095,6 +2457,62 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
         }`,
       ]
     }
+    if (facts.read === "link-clicks") {
+      return [
+        `Clicked ${facts.clicks} places with Ctrl held; our test noted the address instead of opening a browser.`,
+        facts.opened
+          ? "The word with the link opened the link's hidden address; the same word without a link, or inside a made-up command, opened nothing."
+          : "The word with the link opened nothing, while an address in plain sight was opened.",
+      ]
+    }
+    if (facts.read === "mac-links") {
+      return [
+        `${facts.double ? "Double-clicked" : "Clicked"} ${facts.clicks} places with Cmd held; a small page of our test noted each address that was opened.`,
+        facts.opened
+          ? "The word with the link opened the link's address; a plain word beside it, and one inside a made-up command, opened nothing."
+          : "The word with the link opened nothing, while an address in plain sight was opened.",
+      ]
+    }
+    if (facts.read === "mac-title") {
+      const title = facts.editor ? "terminal's title" : "window title"
+      return [
+        `Read the ${title} after each command: OSC 2 set it twice, and a made-up command left it alone.`,
+        facts.set ? "This command then set it to the test text." : "This command left it alone too.",
+      ]
+    }
+    if (facts.read === "mac-icon-title") {
+      return [
+        `Set a title with OSC 2, sent this command with another text, and read ${listed(facts.places)}.`,
+        MAC_ICON_SEEN[facts.shown],
+      ]
+    }
+    if (facts.read === "mac-folder") {
+      return [
+        "Sent two folders, one after the other, and read which folder the app keeps for the window.",
+        facts.followed
+          ? "It was the folder we had just sent, both times; a made-up command changed nothing."
+          : "It changed for neither, though the same reading showed another change in this run.",
+      ]
+    }
+    if (facts.read === "selected-text") {
+      const one = facts.marks === 1
+      const known = facts.protocol === "633" ? `the same ${one ? "mark" : "marks"} as OSC 133` : "a mark it knows"
+      return [
+        `Put ${one ? "the mark" : `each of the ${facts.marks === 4 ? "four" : "three"} marks`} into two lines, triple-clicked the text after it, and copied the selection.`,
+        facts.cut
+          ? "Only the text after the mark was selected; with a made-up command, the text before it was too."
+          : `The text before the mark was selected too; with ${known}, it wasn't.`,
+      ]
+    }
+    if (facts.read === "clipboard-kept") {
+      return ["Read the clipboard after the command.", "It still held the text our test had put there before."]
+    }
+    if (facts.read === "console-trace" && facts.editor) {
+      return [
+        "Read the editor's own log of the commands it doesn't know.",
+        `It lists ${facts.editor.map((body) => `ESC ]${body} BEL`).join(" and ")} as unknown, like a made-up command, but not one it knows.`,
+      ]
+    }
     if (facts.read === "console-trace") {
       return [
         "Read the console's own report on each command it got.",
@@ -2142,8 +2560,11 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
       "That can't show whether the feature works here.",
     ]
   },
-  "library-state": ({ state }) => [
+  "library-state": ({ state, clipboardHeld }) => [
     "block" in state ? "The library's state after the test is shown below." : `The library sent back ${words(state)}.`,
+    ...(clipboardHeld
+      ? ["Its clipboard then held the text we wrote with OSC 5522, and after a second write the new text."]
+      : []),
   ],
   "reply-failure": ({ producer, attempts }) => {
     if (attempts.length === 0) {

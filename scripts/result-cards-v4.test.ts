@@ -3363,7 +3363,9 @@ describe("card-explain #38777 — command under test, deciding values, library s
     expect(tab.steps[8]).toEqual({ num: 9, code: "ESC H ×9", words: "Set a tab stop every eight columns again" })
     const reflow = cardFor(LIB, "extensions.reflow", "lib").card
     expect(reflow.steps.some((s) => /^[\r\n\t\x08]+$/.test(s.code))).toBe(false)
-    expect(reflow.stepsNote).toBe("Line breaks and tabs between the steps aren’t listed.")
+    // Four steps since #34529: two lines and two changes of the width; the clears and moves between them are left out.
+    expect(reflow.steps).toHaveLength(4)
+    expect(reflow.stepsNote).toMatch(/^This is a short list/)
     // "×9" stands for nine moves the list doesn’t show.
     expect(tab.stepsNote).toMatch(/^This is a short list/)
     const fill = cardFor(LIB, "editing.decfra", "lib").card.steps.at(-1)

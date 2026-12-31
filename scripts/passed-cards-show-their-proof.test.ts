@@ -689,6 +689,54 @@ describe("a passed card says what its picture can't show", () => {
     expect(last(100, 66, 80)?.words).toBe("Change the window's width")
   })
 
+  it("tells the two tries of the rewrap test, not the thousands of lines it draws to compare with (#34529)", () => {
+    const steps = (exchange: object, status = "supported", traceEvidence: string[] = []) =>
+      card({ ...{ featureId: "extensions.reflow", status, exchange, traceEvidence }, assertionType: "screenshot" })
+        .steps
+    const size = (columns: number) => ({
+      ...{ kind: "query", sequence: "\x1b[18t\x1b[c", reason: "reply" },
+      match: [`\x1b[8;30;${columns}t`, "30", String(columns)],
+    })
+    const print = (line: string) => ({ kind: "write", sequence: `\x1b[2J\x1b[H${line}\r\nHARD-a\r\nHARD-b\r\n` })
+    const [grow, shrink] = ["G1-alpha" + "x".repeat(32) + "G2-Z", "S1-alpha" + "y".repeat(32) + "S2-Z"]
+    const drawn = Array.from({ length: 40 }, () => print(grow))
+    const events = [
+      size(61),
+      size(40),
+      print(grow),
+      size(61),
+      ...drawn,
+      print(shrink),
+      size(40),
+      print("S2-Z"),
+      size(61),
+    ]
+    const words = [
+      "Print a line longer than the window",
+      "Widen the window from 40 to 61 columns",
+      "Print a line that fits in one row",
+      "Narrow the window from 61 to 40 columns",
+    ]
+    expect(steps({ events }).map((step) => step.words)).toEqual(words)
+    expect(steps({ events }).map((step) => step.result)).toEqual([undefined, "pass", undefined, undefined])
+    // The ✗ stands on the try that failed: the first, unless only the narrower window broke the line.
+    const failed = (shrink: string, grow: string) =>
+      steps({ events }, "unsupported", [
+        `Lines were ${shrink} on shrink and ${grow} on grow rather than rewrapped.`,
+      ]).findIndex((step) => step.result === "fail")
+    expect(failed("clipped", "preserved")).toBe(1)
+    expect(failed("clipped", "reflowed")).toBe(3)
+    // A run that stopped after the first try keeps the steps it has.
+    expect(steps({ events: events.slice(0, 4) }).at(-1)?.words).toBe(words[1])
+    // A library sets its width by a call; the row of W before each try shows how wide it was.
+    const width = (columns: number) => "\x1b[2J\x1b[H" + "W".repeat(columns) + "Z"
+    const text = "\x1b[2J\x1b[HABCDEFGHIJKLMNOPQR\r\nHARD-a\r\nHARD-b\r\n"
+    const writes = [width(12), text, width(20), width(20), text, width(12), width(12), text]
+    expect(
+      steps({ events: writes.map((sequence) => ({ kind: "write", sequence })) }).map((step) => step.words),
+    ).toEqual([words[0], "Widen the window from 12 to 20 columns", words[2], "Narrow the window from 20 to 12 columns"])
+  })
+
   it("says what the picture of an erased line still shows (#45888)", () => {
     const says = (featureId: string, sequence: string) => shown(featureId, sequence).received?.value
     const ERASED = "\x1b[1;1HABCDE\x1b[2;1HKEEP!\x1b[3;1H\x1b[1;3H\x1b[2K\x1b[3;1H"
