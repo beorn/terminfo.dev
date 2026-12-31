@@ -333,9 +333,18 @@ function outerTrace(
  * target line is the criterion's Unsupported. A log without the controls is not tested. Other unmeasured reads are
  * probe-invalid with the reader's own reason.
  */
-export function muxOuterRowGrade(row: MuxOuterRow, words?: { passedOn: string; dropped: string }) {
-  return (read: OuterCommandRead): ProbeCallbackResult => {
-    const state = { outerCommands: read }
+export function muxOuterRowGrade(
+  row: MuxOuterRow,
+  words?: {
+    passedOn?: string
+    dropped: string
+    /** Why this record can't give a No yet; undefined when nothing speaks against one. */
+    unsettled?: (read: Extract<OuterCommandRead, { status: "measured" }>, seen: unknown) => string | undefined
+  },
+) {
+  return (read: OuterCommandRead, callback?: ProbeCallbackResult): ProbeCallbackResult => {
+    const seen: unknown = words?.unsettled && callback?.response ? JSON.parse(callback.response) : undefined
+    const state = { outerCommands: read, ...(seen !== undefined && { seen }) }
     const open = (status: "probe-todo" | "probe-invalid", reason: string): ProbeCallbackResult => ({
       pass: false,
       response: JSON.stringify(state),
@@ -359,6 +368,8 @@ export function muxOuterRowGrade(row: MuxOuterRow, words?: { passedOn: string; d
     if (trace === undefined) {
       return open("probe-invalid", `${MUX_OUTER_NO_RECORD} The record carries no trace digest for this window.`)
     }
+    const unsettled = words?.unsettled?.(read, seen)
+    if (unsettled !== undefined) return open("probe-todo", unsettled)
     return {
       ...parserStateResult(
         false,
@@ -400,6 +411,122 @@ export const muxAltScrollGrade = muxOuterRowGrade(MUX_ALT_SCROLL_ROW, {
   passedOn: "Open: the multiplexer passed mode 1007 on, so the arrow keys may come from the terminal around it.",
   dropped: "The wheel sends arrow keys here whether the mode is on or off",
 })
+
+/** The arm's own result while the outer log is still unread. */
+export function waitingForOuterLog(row: MuxOuterRow, seen: object): ProbeCallbackResult {
+  return {
+    pass: false,
+    response: JSON.stringify(seen),
+    criterionBranch: row.branch,
+    tests: [
+      {
+        id: "outer-command-record",
+        status: "probe-todo",
+        reason: `Waiting for the outer terminal's command record for ${row.label}.`,
+      },
+    ],
+  }
+}
+
+/**
+ * Focus reports through a multiplexer that never told the terminal around it that the program wants them (@cpo/term
+ * f649c457). The window really lost and regained the focus three times, and a mouse mode of the same program came through.
+ */
+export const MUX_FOCUS_ROW: MuxOuterRow = {
+  branch: "focus-1004-mux-outer-command",
+  label: "mode 1004",
+  write: "\u001b[?1004h",
+}
+export const muxFocusGrade = muxOuterRowGrade(MUX_FOCUS_ROW, {
+  passedOn: "Open: the multiplexer passed mode 1004 on, but no focus report came back to the program in this run.",
+  dropped: "The multiplexer doesn't pass the mode on, so the program gets no focus reports",
+  unsettled: (read) =>
+    read.findings?.mouse === true
+      ? undefined
+      : "The outer terminal's log doesn't show the mouse mode sent beside mode 1004, so a missing mode 1004 says nothing",
+})
+
+/**
+ * The color stack through a multiplexer. A palette color (OSC 4) may not get through at all, so the background (OSC 11)
+ * shows the effect: set after the push, it stays after the pop. Where the log shows that OSC 11 gets through, a No needs
+ * that picture too, or the multiplexer might keep a stack of its own (@cpo/term f649c457).
+ */
+export const MUX_COLOR_STACK_ROWS = {
+  push: {
+    branch: "color-stack-push-mux-outer-command",
+    label: "the push of the color stack (CSI # P)",
+    write: "\u001b[#P",
+  },
+  pop: {
+    branch: "color-stack-pop-mux-outer-command",
+    label: "the pop of the color stack (CSI # Q)",
+    write: "\u001b[#Q",
+  },
+} as const satisfies Record<string, MuxOuterRow>
+export const muxColorStackGrade = (operation: keyof typeof MUX_COLOR_STACK_ROWS) =>
+  muxOuterRowGrade(MUX_COLOR_STACK_ROWS[operation], {
+    dropped: "The multiplexer doesn't pass this command on",
+    unsettled(read, seen) {
+      const afterPop = (seen as { afterPop?: string } | undefined)?.afterPop
+      return read.findings?.color !== true || afterPop === "the color stays"
+        ? undefined
+        : `The multiplexer passes a background color on, but the pictures don't show that it stays after the pop (${afterPop ?? "no pictures"})`
+    },
+  })
+
+/** DECRQCRA through a multiplexer: no answer, although the multiplexer answered the end marker (@cpo/term f649c457). */
+export const MUX_CHECKSUM_ROW: MuxOuterRow = {
+  branch: "decrqcra-mux-outer-command",
+  label: "the checksum request (DECRQCRA)",
+  write: "\u001b[1;1;1;1;1;5*y",
+}
+/** A made-up request of the same form. The record names whether it got through; it decides nothing. */
+export const MUX_CHECKSUM_MADE_UP = "\u001b[1;1;1;1;1;5*k"
+export const muxChecksumGrade = muxOuterRowGrade(MUX_CHECKSUM_ROW, {
+  passedOn: "Open: the multiplexer passed the checksum request on, but no answer came back to the program in this run.",
+  dropped: "The multiplexer neither answers this request nor passes it on",
+  unsettled: () => undefined,
+})
+
+/**
+ * Asking for the background color where the terminal around the multiplexer answers. That answer is right: the pane shows
+ * that terminal's background. The callback has compared it with the color this terminal was started with; the log has to
+ * show the question (@cpo/term f649c457).
+ */
+export const MUX_BACKGROUND_ROW: MuxOuterRow = {
+  branch: "osc11-query-mux-outer-command",
+  label: "the question for the background color (OSC 11)",
+  write: "\u001b]11;?\u0007",
+}
+export function muxBackgroundGrade(read: OuterCommandRead, callback?: ProbeCallbackResult): ProbeCallbackResult {
+  const row = MUX_BACKGROUND_ROW
+  const seen: unknown = callback?.response ? JSON.parse(callback.response) : undefined
+  const state = { outerCommands: read, seen }
+  const open = (status: "probe-todo" | "probe-invalid", reason: string): ProbeCallbackResult => ({
+    pass: false,
+    response: JSON.stringify(state),
+    criterionBranch: row.branch,
+    tests: [{ id: "outer-command-record", status, reason }],
+  })
+  if (read.status !== "measured") {
+    if (read.noReader) return open("probe-todo", MUX_OUTER_NO_READER)
+    if (read.noPrintedControl) return open("probe-todo", read.reason)
+    return open("probe-invalid", `${MUX_OUTER_NO_RECORD} ${read.reason}`)
+  }
+  if (!read.targetSent) {
+    return open(
+      "probe-todo",
+      "An answer came, but the outer terminal's log doesn't show the question, so who answered is open.",
+    )
+  }
+  const note =
+    "The multiplexer passes the question on, and the terminal around it answers. The answer can arrive after the multiplexer's own answers."
+  return {
+    ...parserStateResult(true, "the color the terminal around the multiplexer was started with", state, note),
+    note,
+    criterionBranch: row.branch,
+  }
+}
 
 /** A mux arm for one row: send the target, then the two shared controls, and let the collector read the outer record. */
 export function withMuxOuterRows(

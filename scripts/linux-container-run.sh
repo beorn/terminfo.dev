@@ -1104,6 +1104,15 @@ if [[ "${1:-}" == "--inside" ]]; then
       if [[ -n "${TERMINFO_MUX_KIND:-}" || "${TERMINFO_DUMP_COMMANDS:-}" == 1 ]]; then
         target_launch_args+=(--dump-commands)
       fi
+      # Who answers a question for the background color inside a multiplexer? A color of this run's own tells: only this
+      # Kitty has it. The color stack rows go with it; any other selection keeps Kitty's own black.
+      if [[ -n "${TERMINFO_MUX_KIND:-}" ]] && jq -e 'type == "array" and any(. == "extensions.osc11-bg-color") and
+            all(IN("extensions.osc11-bg-color", "modes.xtpushcolors", "modes.xtpopcolors"))' \
+            <<<"${TERMINFO_PROBE_IDS:-null}" >/dev/null; then
+        target_launch_args+=(-o background=#102a43)
+        target_render_pin=background-102a43
+        export TERMINFO_OUTER_BACKGROUND=1010/2a2a/4343
+      fi
       # kitty --version prints one line, "kitty 0.49.2 created by Kovid Goyal": the version is the
       # SECOND word, so the default last-word parse would read "Goyal" and refuse the run (27929 D1).
       parse_version() {

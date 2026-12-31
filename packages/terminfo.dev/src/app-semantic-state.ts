@@ -18,7 +18,11 @@ import { readCallLog } from "viprobe"
 import { ANSI_REGEX } from "@silvery/ansi"
 import {
   MUX_ALT_SCROLL_ROW,
+  MUX_BACKGROUND_ROW,
+  MUX_CHECKSUM_ROW,
   MUX_CLIPBOARD_READ_ROW,
+  MUX_COLOR_STACK_ROWS,
+  MUX_FOCUS_ROW,
   MUX_OUTER_LOG_ROWS,
   MUX_OUTER_UNDERLINE_COLOUR_ROWS,
   MUX_PRINTED_CONTROL_WRITE,
@@ -202,12 +206,23 @@ export const declarations: readonly AppSemanticCapability[] = [
   // #34529: what each multiplexer passes on, read from Kitty's log. Herdr has no 9;4 here: it keeps the text of OSC 9
   // to recognize an agent's state (src/pane/osc.rs), so a missing line wouldn't say that it ignores the command.
   ...[
-    ...TMUX_LINUX_BUILDS.map(({ version }) => ({ id: "tmux", version, more: [] })),
+    ...TMUX_LINUX_BUILDS.map(({ version }) => ({ id: "tmux", version, more: ["editing.decrqcra"] })),
     {
       id: "screen",
       version: "5.0.3",
       // Screen passes every title on without a setting, so its titles are read there too. Its own query stays unasked.
-      more: ["extensions.osc9-progress", "extensions.osc2-title", "device.xtwinops-22", "device.xtwinops-23"],
+      more: [
+        "extensions.osc9-progress",
+        "extensions.osc2-title",
+        "device.xtwinops-22",
+        "device.xtwinops-23",
+        "editing.decrqcra",
+        "extensions.osc11-bg-color",
+        "modes.alt-scroll-1007",
+        "modes.focus-tracking",
+        "modes.xtpushcolors",
+        "modes.xtpopcolors",
+      ],
     },
     {
       id: "zellij",
@@ -1494,8 +1509,8 @@ type OuterCommandMatcher = {
   artifact: string
   /** Read the log from the start of the run, for a state the multiplexer set before this row. */
   fromStart?: true
-  /** `titleBySetting`: tmux, which passes a title on only with set-titles, off as delivered. */
-  plan(writes: readonly string[], titleBySetting: boolean): OuterCommandPlan
+  /** `mux`: tmux passes a title on only with set-titles, and Screen takes no mouse reports for itself. */
+  plan(writes: readonly string[], mux: string | undefined): OuterCommandPlan
 }
 
 const sgrPaintMatcher: OuterCommandMatcher = {
@@ -1568,8 +1583,14 @@ function controlTargetMatcher(spec: {
   target: { write: string; line?: string; match?: RegExp }
   otherForm?: RegExp
   artifact?: string
-  /** A gap counts only while the multiplexer has mouse reports switched on in the outer terminal (mode 1007). */
+  /**
+   * A gap counts only when the log shows who makes the wheel's arrow keys (mode 1007): the multiplexer, with mouse
+   * reports switched on in the outer terminal, or in Screen that terminal itself, with the row's own mouse mode switched
+   * on there and off again.
+   */
   mouseReports?: true
+  /** Other lines the grade needs, by name: whether each came before the printed text. */
+  also?: Readonly<Record<string, RegExp>>
 }): OuterCommandMatcher {
   const { line: targetLine, match: targetPattern } = spec.target
   if (targetLine === undefined && targetPattern === undefined) {
@@ -1584,7 +1605,8 @@ function controlTargetMatcher(spec: {
     label: spec.label,
     artifact: spec.artifact ?? "mux-commands",
     ...(spec.mouseReports && { fromStart: true as const }),
-    plan(writes, titleBySetting) {
+    plan(writes, mux) {
+      const titleBySetting = mux === "tmux"
       const [nonce, ...others] = names(writes, MUX_TITLE_CONTROL_WRITE)
       const [printed, ...otherTexts] = names(writes, MUX_PRINTED_CONTROL_WRITE)
       if (nonce === undefined || printed !== nonce || others.length + otherTexts.length > 0) {
@@ -1601,16 +1623,30 @@ function controlTargetMatcher(spec: {
         window: "deadline",
         scan(text) {
           const unknown: string[] = []
-          const seen: { control?: number; title?: number; titleBySetting?: number; target?: number; mouse?: boolean } =
-            {}
+          const seen: {
+            control?: number
+            title?: number
+            titleBySetting?: number
+            target?: number
+            mouse?: boolean
+            also?: Record<string, boolean>
+          } = {}
           const mouse = new Set<string>()
+          let switched = false
+          const also = new Set<string>()
           for (const match of text.matchAll(/([^\n]*)\n/g)) {
             const line = match[1] ?? ""
             const titled = title.exec(line)
             const [, off, mode] = /^screen_(re)?set_mode (1000|1002|1003) 1$/.exec(line) ?? []
             if (mode !== undefined && seen.control === undefined) {
               if (off) mouse.delete(mode)
-              else mouse.add(mode)
+              else {
+                mouse.add(mode)
+                switched = true
+              }
+            }
+            if (seen.control === undefined) {
+              for (const [name, pattern] of Object.entries(spec.also ?? {})) if (pattern.test(line)) also.add(name)
             }
             if (line.startsWith("draw ") && line.slice(5).trim() === nonce) seen.control ??= match.index
             else if (titled) {
@@ -1618,7 +1654,8 @@ function controlTargetMatcher(spec: {
             } else if (isTargetLine(line)) seen.target ??= match.index
             else unknown.push(line)
           }
-          if (spec.mouseReports) seen.mouse = mouse.size > 0
+          if (spec.mouseReports) seen.mouse = mux === "screen" ? switched && mouse.size === 0 : mouse.size > 0
+          if (spec.also) seen.also = Object.fromEntries(Object.keys(spec.also).map((name) => [name, also.has(name)]))
           return { commands: seen, start: seen.target ?? seen.control, unknown: named(unknown) }
         },
         decide(scan) {
@@ -1628,6 +1665,7 @@ function controlTargetMatcher(spec: {
             titleBySetting?: number
             target?: number
             mouse?: boolean
+            also?: Record<string, boolean>
           }
           // A target passed on in another form (terminator, parameter, name) is not "did not send"
           // (@cto 18d11184). For an exact line the command word is its tokens before the value; a pattern row
@@ -1653,13 +1691,16 @@ function controlTargetMatcher(spec: {
           }
           if (seen.target === undefined && seen.mouse === false) {
             throw new NoPrintedControl(
-              "The outer terminal's log doesn't show that the multiplexer had mouse reports switched on, so the arrow keys may come from the terminal around it",
+              mux === "screen"
+                ? "The outer terminal's log doesn't show the mouse mode switched on and off again before the wheel, so who made the arrow keys is open"
+                : "The outer terminal's log doesn't show that the multiplexer had mouse reports switched on, so the arrow keys may come from the terminal around it",
             )
           }
           return {
             target: targetLine ?? spec.label,
             targetSent: seen.target !== undefined,
             ...(passedOn && { passedOn }),
+            ...(seen.also && { findings: seen.also }),
           }
         },
       }
@@ -1817,7 +1858,8 @@ const OUTER_LOG_LINES: Readonly<Record<string, RegExp>> = {
 const titleStepsMatcher = (label: string): OuterCommandMatcher => ({
   label,
   artifact: "mux-outer-title",
-  plan(writes, titleBySetting) {
+  plan(writes, mux) {
+    const titleBySetting = mux === "tmux"
     const texts = writes.flatMap((value) => MUX_PRINTED_CONTROL_WRITE.exec(value)?.[1] ?? [])
     const text = texts[0]
     if (text === undefined || texts.length !== 1) throw new Error(`Outer ${label} trace needs one printed text`)
@@ -1886,6 +1928,9 @@ const titleStepsMatcher = (label: string): OuterCommandMatcher => ({
   },
 })
 
+/** Rows whose target is a question: it is asked, not only written, and belongs to the row's writes as well. */
+const ASKED_TARGETS = new Set(["extensions.osc52-read", "editing.decrqcra", "extensions.osc11-bg-color"])
+
 const outerCommandMatchers: Readonly<Record<string, OuterCommandMatcher>> = {
   ...Object.fromEntries(Object.entries(MUX_TITLE_ROWS).map(([id, row]) => [id, titleStepsMatcher(row.label)])),
   ...Object.fromEntries(sgrProbes.map(({ id }) => [id, sgrPaintMatcher])),
@@ -1917,6 +1962,37 @@ const outerCommandMatchers: Readonly<Record<string, OuterCommandMatcher>> = {
     target: { write: MUX_ALT_SCROLL_ROW.write, match: /^screen_(?:re)?set_mode 1007 1$/ },
     artifact: "mux-outer-row",
     mouseReports: true,
+  }),
+  "modes.focus-tracking": controlTargetMatcher({
+    label: MUX_FOCUS_ROW.label,
+    target: { write: MUX_FOCUS_ROW.write, match: /^screen_(?:re)?set_mode 1004 1$/ },
+    artifact: "mux-outer-row",
+    also: { mouse: /^screen_set_mode 1000 1$/ },
+  }),
+  // Kitty 0.51.1's parser, asked directly: "screen_push_colors 0" and "screen_pop_colors 0".
+  ...Object.fromEntries(
+    (["push", "pop"] as const).map((operation) => [
+      `modes.xt${operation}colors`,
+      controlTargetMatcher({
+        label: MUX_COLOR_STACK_ROWS[operation].label,
+        target: { write: MUX_COLOR_STACK_ROWS[operation].write, match: new RegExp(`^screen_${operation}_colors `) },
+        artifact: "mux-outer-row",
+        also: { color: /^set_dynamic_color 11 (?!\?$)/ },
+      }),
+    ]),
+  ),
+  // Kitty doesn't know the checksum request and names it as an error: "Unknown CSI code: 'y' with … end_modifier: '*'".
+  "editing.decrqcra": controlTargetMatcher({
+    label: MUX_CHECKSUM_ROW.label,
+    target: { write: MUX_CHECKSUM_ROW.write, match: /Unknown CSI code: 'y' with .*end_modifier: '\*'/ },
+    otherForm: /CSI code: 'y'/,
+    artifact: "mux-outer-row",
+    also: { madeUp: /Unknown CSI code: 'k' with .*end_modifier: '\*'/ },
+  }),
+  "extensions.osc11-bg-color": controlTargetMatcher({
+    label: MUX_BACKGROUND_ROW.label,
+    target: { write: MUX_BACKGROUND_ROW.write, line: "set_dynamic_color 11 ?" },
+    artifact: "mux-outer-row",
   }),
   "extensions.osc22-pointer": controlTargetMatcher({
     label: "OSC 22",
@@ -2072,9 +2148,8 @@ export function beginMuxSgrCommandRead(input: {
           const writes: string[] = []
           readCallLog(JSON.parse(callLog), {
             onOperation(operation) {
-              // The question for the clipboard is asked, not only written: it belongs to the row's writes as well.
               const asked = operation.path === "context.queryWithSentinelOutcome"
-              if (operation.path !== "context.write" && !(asked && input.featureId === "extensions.osc52-read")) return
+              if (operation.path !== "context.write" && !(asked && ASKED_TARGETS.has(input.featureId))) return
               const text = operation.args[0]
               if (typeof text !== "string") {
                 throw new Error(`Outer ${matcher.label} trace contains a non-text context.write`)
@@ -2082,7 +2157,7 @@ export function beginMuxSgrCommandRead(input: {
               writes.push(text)
             },
           })
-          const plan = matcher.plan(writes, subject.id === "tmux")
+          const plan = matcher.plan(writes, subject.id)
           detail.nonce = plan.nonce
           const reading = await log.read(
             offset,

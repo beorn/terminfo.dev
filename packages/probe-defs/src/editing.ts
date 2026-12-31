@@ -6,7 +6,14 @@ import type {
   TerminalQueryOutcome,
 } from "./types.ts"
 import { frameDigests } from "./types.ts"
-import { withMuxOuterUnreadableRow } from "./mux-outer-rows.ts"
+import {
+  MUX_CHECKSUM_MADE_UP,
+  MUX_CHECKSUM_ROW,
+  muxChecksumGrade,
+  waitingForOuterLog,
+  withMuxOuterUnreadableRow,
+  writeMuxOuterControls,
+} from "./mux-outer-rows.ts"
 import { regionReadbackProbes, type RegionReadbackRow } from "./region-readback-kind.ts"
 import {
   beginCaptureLifecycle,
@@ -20,6 +27,7 @@ import {
   fencedSilenceResult,
   isFencedSilence,
   noSetupResult,
+  notTestedResult,
   parserStateResult,
   probe,
   replyFailure,
@@ -1139,6 +1147,33 @@ const editingProbeDefinitions: ProbeDefinition[] = [
   },
 ]
 
-export const editingProbes: ProbeDefinition[] = editingProbeDefinitions.map(
-  withMuxOuterUnreadableRow("editing.decrqcra", DECRQCRA_REQUEST),
-)
+/**
+ * DECRQCRA in a multiplexer whose outer log is read (#34529): an answer is graded as everywhere else. Silence, with the
+ * end marker answered, leaves the log to say whether the request was passed on.
+ */
+function checksumThroughMux(definition: ProbeDefinition): ProbeDefinition {
+  const term = definition.term
+  if (definition.id !== "editing.decrqcra" || typeof term !== "function") return definition
+  return {
+    ...definition,
+    term: async (ctx) => {
+      if (ctx.outerCommandLog !== true) return term(ctx)
+      ctx.write(`\x1b[0m\x1b[2J\x1b[H${DECRQCRA_SEED}\x1b[1;1H`)
+      const reply = await ctx.queryWithSentinelOutcome(MUX_CHECKSUM_ROW.write, /\x1bP1!~[0-9A-Fa-f]{4}\x1b\\/)
+      if (reply.match || !sentinelNegativeResult(reply.raw, reply.sentinel, "Complete checksum reply")) {
+        return notTestedResult(
+          "An answer to the checksum request in a multiplexer has no reading yet, or its end marker stayed unanswered",
+          { reply: reply.raw },
+        )
+      }
+      ctx.write(MUX_CHECKSUM_MADE_UP)
+      writeMuxOuterControls(ctx)
+      return waitingForOuterLog(MUX_CHECKSUM_ROW, { reply: reply.raw })
+    },
+    outerCommands: { branch: MUX_CHECKSUM_ROW.branch, grade: muxChecksumGrade },
+  }
+}
+
+export const editingProbes: ProbeDefinition[] = editingProbeDefinitions
+  .map(withMuxOuterUnreadableRow("editing.decrqcra", DECRQCRA_REQUEST))
+  .map(checksumThroughMux)

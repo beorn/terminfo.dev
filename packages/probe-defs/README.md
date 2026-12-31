@@ -246,6 +246,24 @@ command passed on the same way (the title), and no line that names the command. 
 through a setting that the launcher writes under Kitty, and tmux only in a run with `--mux-profile set-titles`; both
 results say so. If the text or the title is missing, the row stays open; so does a line that names the command.
 
+Some of these rows need more than the missing line. Focus reports (mode 1004) need a mouse mode of the same program in
+the log. In GNU Screen the terminal around it makes the wheel's arrow keys, so mode 1007 needs the row's own mouse mode
+switched on and off again there. The color stack needs the picture where a background color (OSC 11) gets through: set
+after the push, it has to stay after the pop, and the pane has to name it too. A checksum request (DECRQCRA) goes with a
+made-up one of the same form, and the record names whether that got through.
+
+The question for the background color is a Yes in a multiplexer when the terminal around it answers with the color this
+run started it with, and the log shows the question. The launcher gives Kitty that color of its own only in a run that
+selects nothing but `extensions.osc11-bg-color` and the two color stack rows.
+
+tmux hands overline and the palette number of an underline color only to a terminal it knows to take them
+(`tmux-client.ts`). A Yes needs the picture, tmux's own list of that terminal's features, a made-up number that changes
+nothing, and for the color a palette clearly different from the fixed colors tmux uses otherwise. No picture there
+gives a No.
+
+Smooth scrolling (mode 4) with about the same time for a long scroll is open when the app names the mode itself, except
+for the versions in `SCROLL_MODE_READ` (`helpers.ts`), whose source somebody has read.
+
 Titles and icon names have a reading of their own from that log (`mux-title-rows.ts`), and the multiplexer's own title
 query isn't asked for them. Each step gives a name used once: a first title, a made-up command, the command itself and a
 last title. OSC 0 needs the title and the icon name, OSC 1 the icon name with the title left alone. For push and pop the

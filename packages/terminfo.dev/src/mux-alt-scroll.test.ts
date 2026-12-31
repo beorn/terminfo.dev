@@ -2,7 +2,7 @@
  * @failure Zellij's wheel sends arrow keys whether mode 1007 is on or off. The row stayed open for good, because the
  *   terminal around a multiplexer may make such arrows, and nobody looked into that terminal's log (#34529).
  * @level l1
- * @consumer modes.alt-scroll-1007 in Zellij
+ * @consumer modes.alt-scroll-1007 in Zellij and GNU Screen
  * @testonly none
  */
 import { createHash } from "node:crypto"
@@ -20,7 +20,7 @@ const ARROWS = "\x1b[A\x1b[A\x1b[Aa"
 const ID = "modes.alt-scroll-1007"
 
 /** The wheel as Zellij 0.46.1 answered it in run 584e7058; `before` is Kitty's log from before the row. */
-async function measure(before: string[], after: string[] = [], second = true) {
+async function measure(before: string[], after: string[] = [], second = true, mux: "zellij" | "screen" = "zellij") {
   const definition = ALL_PROBES.find((probe) => probe.id === ID)!
   const replies = ["\x1b[<64;31;11Ma", ARROWS, ARROWS, ARROWS]
   const writes: string[] = []
@@ -68,13 +68,14 @@ async function measure(before: string[], after: string[] = [], second = true) {
     writeFileSync(daemon, before.map((line) => line + "\n").join(""))
     vi.stubEnv("TERMINFO_CAPTURE_DIRECTORY", join(directory, "artifacts"))
     vi.stubEnv("TERMINFO_RUN_ID", RUN)
-    vi.stubEnv("TERMINFO_MUX_KIND", "zellij")
+    vi.stubEnv("TERMINFO_MUX_KIND", mux)
+    const version = { zellij: "0.46.1", screen: "5.0.3" }[mux]
     vi.stubEnv("TERMINFO_TARGET_ID", "kitty")
     vi.stubEnv("TERMINFO_TARGET_VERSION", "0.51.1")
     const read = beginMuxSgrCommandRead({
       featureId: ID,
-      subject: { kind: "mux", id: "zellij", version: "0.46.1", os: "linux", outerTerminal: "kitty", config: "empty" },
-      proof: { platform: "linux", mux: "zellij", launchRunId: RUN, collector: { pid: process.pid } } as never,
+      subject: { kind: "mux", id: mux, version, os: "linux", outerTerminal: "kitty", config: "empty" },
+      proof: { platform: "linux", mux, launchRunId: RUN, collector: { pid: process.pid } } as never,
     })
     if (read.status !== "ready") throw new Error(read.reason)
     const result = await (definition.term as (ctx: unknown) => Promise<{ criterionBranch?: string }>)(recorded.context)
@@ -116,6 +117,19 @@ test(
     )
     expect(await measure([])).toMatch(/^probe-todo: .*had mouse reports switched on/)
     expect(await measure([...START, ...OFF])).toMatch(/^probe-todo: .*had mouse reports switched on/)
+  },
+)
+
+test(
+  "in Screen the terminal around it makes the arrows once the row's mouse mode is off",
+  { timeout: 30_000 },
+  async () => {
+    const [on, off] = ["screen_set_mode 1000 1", "screen_reset_mode 1000 1"]
+    const logs = [[on, off], [on, off, "screen_set_mode 1007 1"], [], [on], [off]]
+    const [quiet, passed, ...unclear] = await Promise.all(logs.map((after) => measure([], after, true, "screen")))
+    expect(quiet).toMatch(/^unsupported: The wheel sends arrow keys here whether the mode is on or off/)
+    expect(passed).toMatch(/^probe-todo: Open: the multiplexer passed mode 1007 on/)
+    for (const said of unclear) expect(said).toMatch(/^probe-todo: .*who made the arrow keys is open/)
   },
 )
 

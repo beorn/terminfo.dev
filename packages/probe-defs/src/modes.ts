@@ -51,6 +51,7 @@ import {
   sgrMouse1006,
   mouseTracking1000,
   focusTracking1004,
+  muxColorStack,
   utf8Mouse1005,
   keysReadMs,
 } from "./input.ts"
@@ -66,7 +67,11 @@ import { raiseRefusedCapture } from "./refused-capture.ts"
 import {
   MUX_ALT_SCROLL_ROW,
   MUX_OUTER_REVERSE_VIDEO_ROW,
+  MUX_COLOR_STACK_ROWS,
+  MUX_FOCUS_ROW,
   muxAltScrollGrade,
+  muxColorStackGrade,
+  muxFocusGrade,
   muxReverseVideoGrade,
   muxTitleControlNonce,
   muxTitleControlWrite,
@@ -2704,6 +2709,7 @@ const modeDefinitions: ProbeDefinition[] = [
   {
     ...decrpmModeProbe("modes.focus-tracking", 1004, headlessDecrpmArm(1004, "focusTracking")),
     term: focusTracking1004,
+    outerCommands: { branch: MUX_FOCUS_ROW.branch, grade: muxFocusGrade },
     termAssertionType: "input_bytes",
     termWrites: undefined,
     termNeedsDisposable: true,
@@ -3576,6 +3582,7 @@ const modeDefinitions: ProbeDefinition[] = [
       "modes.xtpushcolors",
       (ctx) => xtColorStackHeadless(ctx, "push"),
       async (ctx) => {
+        if (ctx.outerCommandLog === true) return muxColorStack(ctx, "push")
         if (ctx.capture) return xtColorStackCapture(ctx, "push")
         ctx.write("\x1b[#P")
         try {
@@ -3602,6 +3609,7 @@ const modeDefinitions: ProbeDefinition[] = [
         }
       },
     ),
+    outerCommands: { branch: MUX_COLOR_STACK_ROWS.push.branch, grade: muxColorStackGrade("push") },
     termNeedsGeometry: true,
     // 20 to 30 s on WezTerm, and on Ghostty for xtpushcolors and xtpushsgr. 34567: 66 captures at 1.158 s per capture
     // on the Nov 12 hosted image is 76 s, so 105 s is that with 20 percent headroom, rounded up to the next 15 s.
@@ -3616,6 +3624,7 @@ const modeDefinitions: ProbeDefinition[] = [
       "modes.xtpopcolors",
       (ctx) => xtColorStackHeadless(ctx, "pop"),
       async (ctx) => {
+        if (ctx.outerCommandLog === true) return muxColorStack(ctx, "pop")
         if (ctx.capture) return xtColorStackCapture(ctx, "pop")
         ctx.write("\x1b[#P")
         ctx.write("\x1b[#Q")
@@ -3639,6 +3648,7 @@ const modeDefinitions: ProbeDefinition[] = [
         }
       },
     ),
+    outerCommands: { branch: MUX_COLOR_STACK_ROWS.pop.branch, grade: muxColorStackGrade("pop") },
     termNeedsGeometry: true,
     // 20 to 30 s on WezTerm, and on Ghostty for xtpushcolors and xtpushsgr. 34567: 66 captures at 1.158 s per capture
     // on the Nov 12 hosted image is 76 s, so 105 s is that with 20 percent headroom, rounded up to the next 15 s.

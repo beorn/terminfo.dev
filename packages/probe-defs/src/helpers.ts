@@ -3419,6 +3419,18 @@ async function syncOutputHeldWindow(ctx: TermProbeSource, flushMs: number): Prom
   }
 }
 
+/**
+ * Apps that name mode 4 in their status answer, and whose own source was read for it (@cpo/term 086872f5). Only here do
+ * equal times make a No; any other version is open until somebody has read it.
+ */
+const SCROLL_MODE_READ: readonly { app: string; version: string; read: string }[] = [
+  {
+    app: "ghostty",
+    version: "1.4.0",
+    read: "v1.4.0 src/terminal/modes.zig:367 stores and reports slow_scroll, and nothing acts on it",
+  },
+]
+
 /** Lines in one write for the time measurement, and how much longer they must take with the mode on. */
 const PACE_LINES = 400
 const PACE = { slower: 2, same: 1.5, leastMs: 20 }
@@ -3576,8 +3588,34 @@ async function scrollCadence(ctx: TermProbeSource, snapshot: DecrpmPs | null): P
       pace = await scrollPace(ctx, off, on)
       const { pairs, verdict } = pace
       const times = pairs.map((pair) => `${pair.on} ms on, ${pair.off} ms off`).join("; ")
-      // A No against the app's own claim needs someone who has read its documentation, which a test can't know
-      // (@cpo/term, Dec 30).
+      // A No against the app's own claim needs someone who has read its documentation (@cpo/term, Dec 30).
+      const documented =
+        verdict === "same" &&
+        SCROLL_MODE_READ.find(({ app, version }) => app === ctx.backendName && version === ctx.backendVersion)
+      if (documented) {
+        const note = `The text jumped, and ${PACE_LINES} lines took about as long with the mode on (${times}). The app names mode 4 without acting on it.`
+        const observed = JSON.stringify({ ...JSON.parse(evidence()), documented: documented.read })
+        return {
+          pass: false,
+          note,
+          response: observed,
+          observation: {
+            outcome: "unsupported",
+            assertionType: "screenshot",
+            frames,
+            screenshotRef: frames.find((frame) => frame.role === "target")?.ref,
+            note,
+          },
+          assertions: [
+            {
+              assertionType: "screenshot",
+              kind: "negative",
+              expected: "Only mode 4 shows intermediate motion, or takes longer for a long scroll",
+              observed,
+            },
+          ],
+        }
+      }
       if (verdict !== "slower") {
         const found =
           verdict === "same" ? "took about as long with the mode on" : "didn't settle whether the mode works"

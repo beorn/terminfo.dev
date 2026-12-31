@@ -122,6 +122,7 @@ export function createTermProbeSource({
   captureGeometryRefusal,
   onWrite,
   backendName,
+  backendVersion,
 }: {
   onWrite?: (text: string) => void
   probe: ProbeDefinition
@@ -130,6 +131,7 @@ export function createTermProbeSource({
   captureGeometryRefusal?: string
   /** The run subject's own id, when it names an app; an app-only rule reads it from the source. */
   backendName?: string
+  backendVersion?: string
 }): TermProbeSource {
   const size = () => {
     if (probe.termNeedsGeometry !== true || !geometry) {
@@ -142,6 +144,7 @@ export function createTermProbeSource({
   return {
     kind: "live",
     ...(backendName !== undefined && { backendName }),
+    ...(backendVersion !== undefined && { backendVersion }),
     // #30932 S2: the live clock, unchanged; the source recorder keeps every value it returns.
     now: () => Date.now(),
     // #30932 AC1: live identifier draw; the source recorder keeps every value it returns.
@@ -1335,7 +1338,10 @@ async function runProbeBatchInRun(
       geometry: preGeometry?.status === "measured" ? preGeometry : undefined,
       utf8Decoding: readUtf8Decoding,
       captureGeometryRefusal,
-      ...(options.subject?.kind === "term" && { backendName: options.subject.id }),
+      ...(options.subject?.kind === "term" && {
+        backendName: options.subject.id,
+        backendVersion: options.subject.version,
+      }),
     })
     if (ownsTerminal) {
       // The verified owner knows which rows its reader observes. Other rows retain their original term
@@ -1432,6 +1438,10 @@ async function runProbeBatchInRun(
     const readMuxProgress = ownsTerminal ? options.ownedTerminal?.readMuxProgress : undefined
     if (readMuxProgress && options.subject?.kind === "mux" && subjectMux === "tmux") {
       probeSource.readMuxProgress = () => withTTYOperation(readMuxProgress, out, verify)
+    }
+    const readMuxClient = ownsTerminal ? options.ownedTerminal?.readMuxClient : undefined
+    if (readMuxClient && options.subject?.kind === "mux" && subjectMux === "tmux") {
+      probeSource.readMuxClient = () => withTTYOperation(readMuxClient, out, verify)
     }
     // #44175 row 5: the size the system gives this terminal, for a row that compares a reply with it
     // (device.xtwinops-18). An owned terminal reads its verified output device; any other run reads the size of
@@ -2077,6 +2087,9 @@ async function runProbeBatchInRun(
           })
         : undefined
     if (outerCommands?.status === "ready") probeSource.outerCommandLog = true
+    // The launcher starts Kitty with a background of its own when a multiplexer run asks for that color.
+    const outerBackground = process.env.TERMINFO_OUTER_BACKGROUND
+    if (outerBackground && outerCommands?.status === "ready") probeSource.outerBackground = outerBackground
     // 34693: this row's own held-viewport reader, after any renewal above and only on a settled grid; it reads
     // THIS source's viewport route and records into THIS row's captures.
     if (heldViewportReaderFor && !captureGeometryRefusal && probeSource.viewportScroll) {

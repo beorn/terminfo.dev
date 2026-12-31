@@ -42,7 +42,14 @@ import {
   type PixelGeometry,
 } from "./region-readback.ts"
 import { graphemeModeQualifier } from "./grapheme-mode-qualifier.ts"
-import { MUX_ALT_SCROLL_ROW, writeMuxOuterControls } from "./mux-outer-rows.ts"
+import {
+  MUX_ALT_SCROLL_ROW,
+  MUX_COLOR_STACK_ROWS,
+  MUX_FOCUS_ROW,
+  waitingForOuterLog,
+  writeMuxOuterControls,
+  writeMuxOuterRow,
+} from "./mux-outer-rows.ts"
 
 const inputDefinitions: ProbeDefinition[] = [
   {
@@ -1151,8 +1158,14 @@ export async function focusTracking1004(ctx: TermProbeSource): Promise<ProbeCall
   // Inside a multiplexer the outer terminal may be the silent one, so silence there decides nothing. A terminal that
   // answers that it knows 1004 contradicts its silence, so that decides nothing either.
   const saysItKnows = decrpm === 1 || decrpm === 2 || decrpm === 3
-  if (silent && enableTimeRaw === "a" && reset === "a" && !ctx.insideMultiplexer && !saysItKnows) {
-    return unsupportedInteraction("focus-tracking:roundtrip", expected, observed)
+  if (silent && enableTimeRaw === "a" && reset === "a" && !saysItKnows) {
+    if (!ctx.insideMultiplexer) return unsupportedInteraction("focus-tracking:roundtrip", expected, observed)
+    // The log of the terminal around it shows whether that terminal was ever asked. The mouse mode is the control.
+    if (ctx.outerCommandLog === true) {
+      ctx.write("\x1b[?1000h\x1b[?1000l")
+      writeMuxOuterControls(ctx)
+      return waitingForOuterLog(MUX_FOCUS_ROW, observed)
+    }
   }
   return invalidInteraction(
     "Focus roundtrip lacked a complete isolated report/key pair within three attempts, had malformed enable-time input, or reported focus during the reset window",
@@ -1643,28 +1656,89 @@ export function libraryAltScroll1007(ctx: LibProbeSource): ProbeCallbackResult {
 
 const ALT_SCROLL_NOTCHES = 5
 
+/** Pictures of twelve cells in the third row, or undefined where this run can't take any. */
+async function linePictures(ctx: TermProbeSource, id: string) {
+  const read = collectorRegionRead(ctx)
+  if (!read || ctx.captureKind === "text-cells") return undefined
+  const region = { top: 3, left: 1, bottom: 3, right: 12 }
+  const measured = await captureRegionGeometry(ctx, id, { region, sentinel: { row: 1, col: 1 }, cursorRow: 2 }, true)
+  if ("pass" in measured) return undefined
+  return async (label: string, otherBackground?: readonly [number, number, number]) =>
+    (
+      await read({
+        role: "control",
+        label: `${id}: ${label}`,
+        region,
+        ...(otherBackground && { otherBackground }),
+        ...(measured.geometry && { pixelGeometry: measured.geometry }),
+      })
+    ).regionDigest
+}
+
+const BACKGROUND_QUERY = "\x1b]11;?\x07"
+const BACKGROUND_REPLY = /\x1b\]11;rgb:([0-9a-f]{1,4}\/[0-9a-f]{1,4}\/[0-9a-f]{1,4})(?:\x07|\x1b\\)/i
+
+/** The color stack in a multiplexer whose outer log is read: does a background set after the push stay after the pop? */
+export async function muxColorStack(ctx: TermProbeSource, operation: "push" | "pop"): Promise<ProbeCallbackResult> {
+  const id = operation === "push" ? "modes.xtpushcolors" : "modes.xtpopcolors"
+  const background = async () => (await ctx.queryWithSentinelOutcome(BACKGROUND_QUERY, BACKGROUND_REPLY)).match?.[1]
+  const start = await background()
+  const picture = start === undefined ? undefined : await linePictures(ctx, id)
+  let seen: { start?: string; pictures?: object; answer?: string; afterPop?: string } = {
+    ...(start !== undefined && { start }),
+  }
+  if (start !== undefined && picture) {
+    const set = (color: string) => ctx.write(`\x1b]11;rgb:${color}\x07`)
+    const [other, rgb] = /^1010\/2a2a\/4343$/i.test(start)
+      ? (["4343/1010/2a2a", [0x43, 0x10, 0x2a]] as const)
+      : (["1010/2a2a/4343", [0x10, 0x2a, 0x43]] as const)
+    ctx.write("\x1b[0m\x1b[2J\x1b[1;1H")
+    beginCaptureLifecycle(ctx)
+    try {
+      const plain = await picture("starting background")
+      set(other)
+      const colored = await picture("another background", rgb)
+      set(start)
+      const back = await picture("starting background again")
+      ctx.write(MUX_COLOR_STACK_ROWS.push.write)
+      set(other)
+      ctx.write(MUX_COLOR_STACK_ROWS.pop.write)
+      // The answer comes after the pop, so the picture can't be from before it.
+      const answer = await background()
+      const popped = await picture("push, another background, pop", rgb)
+      const works = plain !== undefined && colored !== plain && back === plain
+      seen = {
+        start,
+        pictures: { plain, colored, back, popped },
+        ...(answer !== undefined && { answer }),
+        afterPop: !works
+          ? "the background didn't follow OSC 11"
+          : popped === colored && answer?.toLowerCase() === other
+            ? "the color stays"
+            : popped === plain
+              ? "the first color is back"
+              : "the picture and the answer don't agree",
+      }
+    } finally {
+      set(start)
+    }
+  }
+  const row = MUX_COLOR_STACK_ROWS[operation]
+  writeMuxOuterRow(ctx, row.write)
+  return waitingForOuterLog(row, seen)
+}
+
 /**
  * Whether this terminal changes to the alternate screen and back, by picture, for one that does not answer the mode 1049
  * question (Terminal.app). Text on the main screen must go away with the switch and come back the same. Called and left
  * on the alternate screen.
  */
 async function alternateScreenByPicture(ctx: TermProbeSource, id: string, inMultiplexer = false) {
-  const read = collectorRegionRead(ctx)
-  if (!read || ctx.captureKind === "text-cells" || (ctx.insideMultiplexer && !inMultiplexer)) return undefined
-  const region = { top: 3, left: 1, bottom: 3, right: 12 }
+  if (ctx.insideMultiplexer && !inMultiplexer) return undefined
   ctx.write(ALT_SCREEN_RESET)
   try {
-    const measured = await captureRegionGeometry(ctx, id, { region, sentinel: { row: 1, col: 1 }, cursorRow: 2 }, true)
-    if ("pass" in measured) return undefined
-    const picture = async (label: string) =>
-      (
-        await read({
-          role: "control",
-          label: `${id}: ${label}`,
-          region,
-          ...(measured.geometry && { pixelGeometry: measured.geometry }),
-        })
-      ).regionDigest
+    const picture = await linePictures(ctx, id)
+    if (!picture) return undefined
     ctx.write("\x1b[0m\x1b[2J\x1b[3;1HMAIN SCREEN\x1b[1;1H")
     beginCaptureLifecycle(ctx)
     const main = await picture("main screen")
@@ -1748,18 +1822,7 @@ export async function altScroll1007(ctx: TermProbeSource): Promise<ProbeCallback
       ctx.write(ALT_SCROLL_RESET + ALT_SCREEN_RESET)
       left = true
       writeMuxOuterControls(ctx)
-      return {
-        pass: false,
-        response: JSON.stringify(seen),
-        criterionBranch: MUX_ALT_SCROLL_ROW.branch,
-        tests: [
-          {
-            id: "outer-command-record",
-            status: "probe-todo",
-            reason: `Waiting for the outer terminal's command record for ${MUX_ALT_SCROLL_ROW.label}.`,
-          },
-        ],
-      }
+      return waitingForOuterLog(MUX_ALT_SCROLL_ROW, seen)
     }
     // The same quiet answer every time is what an alternate screen that is not on looks like: the mode question decides.
     if (reset === "a" && set === "a" && again === "a") {

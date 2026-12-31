@@ -1,5 +1,6 @@
 import { sourceNow } from "./source-clock.ts"
 import { MUX_OUTER_REVERSE_VIDEO_ROW, MUX_OUTER_UNDERLINE_COLOUR_ROWS, withMuxOuterRows } from "./mux-outer-rows.ts"
+import { throughTmux } from "./tmux-client.ts"
 import type {
   CaptureCells,
   ObservationFrame,
@@ -1572,6 +1573,11 @@ const italicUnderlineReference = { name: "italic underline", sequence: "\x1b[4;3
 // An empty sample leaves the whole measured crop at its background: the run's own no-ink control.
 const blankReference = { name: "blank", sequence: "", sample: "" } as const
 
+const overlineCapture = attributePixelCapture("sgr.overline", overlinePixels, [
+  inverseReference,
+  singleUnderlineReference,
+])
+
 const sgrProbeDefinitions: ProbeDefinition[] = [
   // ── Attributes ──
 
@@ -1775,7 +1781,10 @@ const sgrProbeDefinitions: ProbeDefinition[] = [
           : null,
       { require: [53] },
       undefined,
-      attributePixelCapture("sgr.overline", overlinePixels, [inverseReference, singleUnderlineReference]),
+      async (ctx, fixture) => {
+        const captured = await overlineCapture(ctx, fixture)
+        return captured && throughTmux(ctx, "sgr.overline", captured)
+      },
     ),
     // 34694 second fold: 32 captures, worst arm 38.1 s (Cursor); 38.1 x 1.20 = 45.7 rounds up to 60 s.
     wallMs: 60_000,
@@ -1896,6 +1905,10 @@ const sgrProbeDefinitions: ProbeDefinition[] = [
           )
           if (refusal) return refusal
           const captured = await underlineColourIndexedCaptureResult(ctx)
+          // Only a match counts inside tmux; every other picture stays open there, as before.
+          if (captured?.observation?.outcome === "supported" && ctx.mux === "tmux") {
+            return throughTmux(ctx, "sgr.underline-color-indexed", captured)
+          }
           if (captured) return colourCaptureCallbackResult("sgr.underline-color-indexed", captured, { mux: ctx.mux })
         }
         return consumedSgr(ctx, "sgr.underline-color-indexed", "\x1b[4m\x1b[58:5:2m")

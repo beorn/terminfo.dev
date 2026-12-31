@@ -139,6 +139,8 @@ export interface ClipboardAdapter {
    * (#44175 B6). Absent where the mux exposes no such field (Screen, herdr, Zellij) or for a non-mux subject.
    */
   readMuxProgress?(): Promise<{ state: number; value: number | null } | null>
+  /** How tmux has recognized the terminal around it: its version answer and the features it gives it (#34529). */
+  readMuxClient?(): Promise<{ terminal: string; features: string[] } | null>
   withIconNameFixture?(
     write: (text: string) => void,
     work: (read: () => Promise<string | null>) => Promise<AppSemanticReading>,
@@ -665,6 +667,14 @@ export function muxProgressCommand(
       "#{pane_pb_state}|#{pane_pb_progress}",
     ],
   }
+}
+
+/** "ghostty 1.4.0|256,RGB,overline": tmux's client_termtype and client_termfeatures. An empty name is not recognized. */
+export const TMUX_CLIENT_FORMAT = "#{client_termtype}|#{client_termfeatures}"
+export function readTmuxClient(raw: string): { terminal: string; features: string[] } | null {
+  const [, terminal, features] = /^([^|\n]*)\|([^|\n]*)\n?$/.exec(raw) ?? []
+  if (!terminal || features === undefined) return null
+  return { terminal, features: features.split(",").filter(Boolean) }
 }
 
 /**
@@ -2063,6 +2073,12 @@ export async function createLinuxClipboardAdapter(
         const raw = await command(progressCommand.file, progressCommand.args, env)
         await assertOwned()
         return readTmuxPaneProgress(raw)
+      },
+      async readMuxClient() {
+        await assertOwned()
+        const raw = await command(progressCommand.file, [...progressCommand.args.slice(0, -1), TMUX_CLIENT_FORMAT], env)
+        await assertOwned()
+        return readTmuxClient(raw)
       },
     }),
     ...(screenTarget && {

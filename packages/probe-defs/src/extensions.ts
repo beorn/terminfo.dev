@@ -20,12 +20,15 @@ import { settledTitle, TITLE_SETTLE_REREADS } from "./title-settle.ts"
 import { programResumeProbes } from "./program-resume.ts"
 import { programStatusProbes } from "./program-status.ts"
 import {
+  MUX_BACKGROUND_ROW,
   MUX_CLIPBOARD_READ_ROW,
   MUX_OUTER_LOG_ROWS,
   MUX_OUTER_NO_READER,
   MUX_OUTER_ROWS,
+  muxBackgroundGrade,
   muxClipboardReadGrade,
   muxOuterProof,
+  waitingForOuterLog,
   withMuxOuterRows,
   writeMuxOuterControls,
   writeMuxOuterRow,
@@ -1322,10 +1325,22 @@ function oscColorQueryProbe(id: string, oscCode: number, index?: number): ProbeD
         },
         oscCode === 12
           ? (ctx) => cursorColorQueryApp(ctx, querySeq, pattern, expected)
-          : async (ctx) => oscOutcomeResult(await ctx.queryWithSentinelOutcome(querySeq, pattern), expected, ctx),
+          : async (ctx) => {
+              const reply = await ctx.queryWithSentinelOutcome(querySeq, pattern)
+              // Handed on by the multiplexer and answered with the color this run gave the terminal around it: the log
+              // then shows whether the question got there (@cpo/term f649c457).
+              const handedOn = oscCode === 11 && ctx.outerCommandLog === true && passedOnReply(ctx, reply) !== null
+              const answered = /rgb:([0-9a-f/]+)/i.exec(replyFrame(reply) ?? "")?.[1]?.toLowerCase()
+              if (handedOn && ctx.outerBackground !== undefined && answered === ctx.outerBackground.toLowerCase()) {
+                writeMuxOuterControls(ctx)
+                return waitingForOuterLog(MUX_BACKGROUND_ROW, { reply: reply.raw, startedWith: ctx.outerBackground })
+              }
+              return oscOutcomeResult(reply, expected, ctx)
+            },
         "query_reply",
       ),
     ),
+    ...(oscCode === 11 && { outerCommands: { branch: MUX_BACKGROUND_ROW.branch, grade: muxBackgroundGrade } }),
     libAssertionType: "query_reply",
     // #44175 B2: this probe sets a colour after a silent first read, so the terminal must be disposable.
     ...(oscCode === 12
