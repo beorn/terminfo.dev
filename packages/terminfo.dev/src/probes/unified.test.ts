@@ -3022,6 +3022,126 @@ it("keeps every row the console's trace decides readable in the finished run", {
   expect(statuses).toEqual(ids.map((id) => [id, id === ids[0] ? "supported" : "unsupported"]))
 })
 
+it("Piece 71: osc8 and osc52-read stay open when console trace reports OK; east-asian-ambiguous reads Windows OS locale (tag + 65001) without setting one", async () => {
+  verifiedBatchFixture()
+  const directory = mkdtempSync(join(tmpdir(), "terminfo-piece71-"))
+  receiptDirectories.push(directory)
+  const receipt = join(directory, "host-measured.json")
+  writeFileSync(receipt, JSON.stringify({ ...hostedLaunchReceipt(), appLaunch: undefined }))
+  process.env.TERMINFO_DISPOSABLE_RECEIPT = receipt
+  vi.stubEnv("LC_ALL", "")
+  vi.stubEnv("LC_CTYPE", "")
+  vi.stubEnv("LANG", "")
+
+  // 1. Trace OK on osc8 and osc52-read MUST stay open (never Yes).
+  const both = (body: string, verdict: "OK" | "FAIL") => ({ body, bel: verdict, st: verdict })
+  process.stdout.write = ((bytes: string) => {
+    answerPosition(bytes)
+    answerStatus(bytes)
+    return true
+  }) as typeof process.stdout.write
+  const traceOkBatch = await runProbeBatch({
+    ids: ["extensions.osc8", "extensions.osc52-read"],
+    subject: { kind: "term", id: "conhost", os: "windows" },
+    ownedTerminal: geometryOwner(measured(24, 80)),
+    readParserTrace: async (commands) => ({
+      known: { ...both("2;t", "OK"), effect: true },
+      unknown: both("7779;n", "FAIL"),
+      commands: commands.map((body) => both(body, "OK")),
+    }),
+  })
+  const traceOkRun = decodeCollectorDraft("piece71-ok.json", JSON.stringify(asRun(traceOkBatch)), manifest, sourceRevision).run
+  for (const id of ["extensions.osc8", "extensions.osc52-read"]) {
+    expect(traceOkRun.results.find((row) => row.featureId === id)?.status).toBe("probe-todo")
+  }
+
+  // 2. east-asian-ambiguous Yes (width=1) and No (width=2) with read-only Windows OS locale (en-US + 65001),
+  //    plus Open when code page != 65001 or locale is unreadable.
+  const runAmbiguous = async (
+    sampleWidth: number,
+    readWindowsLocale: () => {
+      readonly locale: string | null
+      readonly languageTag: string | null
+      readonly outputCodePage: number | null
+      readonly reason?: string
+    },
+  ) => {
+    let row = 1
+    let col = 1
+    process.stdout.write = ((bytes: string) => {
+      if (bytes === "\x1b[2;1H") {
+        row = 2
+        col = 1
+      } else if (bytes.startsWith("\x1b[1;1H")) {
+        row = 1
+        const after = bytes.slice("\x1b[1;1H".length)
+        if (after === "A" || after === "\u00eb") col = 2
+        else if (after === "●") col = 1 + sampleWidth
+        else col = 1
+      } else if (bytes === "A") {
+        col += 1
+      } else if (bytes === "\x1b[6n") {
+        const reply = `\x1b[${row};${col}R`
+        queueMicrotask(() => process.stdin.emit("data", Buffer.from(reply)))
+      }
+      answerStatus(bytes)
+      return true
+    }) as typeof process.stdout.write
+    const batch = await runProbeBatch({
+      ids: ["unicode.east-asian-ambiguous"],
+      subject: { kind: "term", id: "conhost", os: "windows" },
+      ownedTerminal: geometryOwner(measured(24, 80)),
+      readWindowsLocale,
+    })
+    const decoded = decodeCollectorDraft(
+      "piece71-ea.json",
+      JSON.stringify(asRun(batch)),
+      manifest,
+      sourceRevision,
+    ).run
+    return {
+      batch,
+      row: decoded.results.find((r) => r.featureId === "unicode.east-asian-ambiguous"),
+      obs: batch.observations.find((o) => o.featureId === "unicode.east-asian-ambiguous"),
+    }
+  }
+
+  const yes = await runAmbiguous(1, () => ({ locale: "en-US.UTF-8", languageTag: "en-US", outputCodePage: 65001 }))
+  expect(yes.row?.status).toBe("supported")
+  expect(yes.obs?.note).toContain("languageTag=en-US")
+  expect(yes.obs?.note).toContain("outputCodePage=65001")
+  expect(yes.batch.assertions.find((a) => a.featureId === "unicode.east-asian-ambiguous")?.observed).toContain(
+    '"outputCodePage":65001',
+  )
+
+  const no = await runAmbiguous(2, () => ({ locale: "en-US.UTF-8", languageTag: "en-US", outputCodePage: 65001 }))
+  expect(no.row?.status).toBe("unsupported")
+  expect(no.obs?.note).toContain("languageTag=en-US")
+  expect(no.obs?.note).toContain("outputCodePage=65001")
+
+  const cjk = await runAmbiguous(2, () => ({ locale: "ja-JP.UTF-8", languageTag: "ja-JP", outputCodePage: 65001 }))
+  expect(cjk.row?.status).toBe("untestable")
+  expect(cjk.row?.reason).toContain("CJK")
+
+  const nonUtf8Cp = await runAmbiguous(1, () => ({
+    locale: null,
+    languageTag: "en-US",
+    outputCodePage: 437,
+    reason: "Windows console output code page is 437, not 65001 (UTF-8), for languageTag=en-US",
+  }))
+  expect(nonUtf8Cp.row?.status).toBe("probe-todo")
+  expect(nonUtf8Cp.row?.reason).toContain("437")
+
+  const unreadable = await runAmbiguous(1, () => ({
+    locale: null,
+    languageTag: null,
+    outputCodePage: null,
+    reason: "GetUserDefaultLocaleName failed with error 87",
+  }))
+  expect(unreadable.row?.status).toBe("probe-todo")
+  expect(unreadable.row?.reason).toContain("GetUserDefaultLocaleName")
+})
+
 // #32573: direct callback cases cannot detect a collector that drops or exposes a foreign title reader.
 it.each([false, true])("binds the title reader and its raw readings only to the owned run: %s", async (owned) => {
   vi.spyOn(terminalOwnership, "ownedTerminalVerifiedFor").mockReturnValue(owned)

@@ -1352,7 +1352,7 @@ export function ambiguousWidthUnder(locale: string | null | undefined): { expect
   if (!/\.utf-?8(@|$)/i.test(locale)) {
     return { untestable: `${locale} is not a UTF-8 locale, so wcwidth gives no width for this sample` }
   }
-  if (/^(ja|ko|zh)([_.@]|$)/i.test(locale)) {
+  if (/^(ja|ko|zh)([-_.@]|$)/i.test(locale)) {
     return { untestable: `${locale} is a CJK locale, where C libraries disagree on ambiguous width` }
   }
   return { expected: 1 }

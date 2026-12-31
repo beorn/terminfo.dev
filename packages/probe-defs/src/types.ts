@@ -1556,6 +1556,15 @@ export interface UnhandledSequence {
 }
 
 /** Source for library probing (synchronous cell-state access) */
+/** What the run read as its locale without modifying the environment (#34529 Piece 71). */
+export interface LocaleReading {
+  readonly source: "env" | "windows-os"
+  readonly locale: string | null
+  readonly languageTag?: string | null
+  readonly outputCodePage?: number | null
+  readonly reason?: string
+}
+
 export interface LibProbeSource {
   /**
    * The locale of the process that owns this run (LC_ALL, else LC_CTYPE, else LANG): the one a program laying out
@@ -2490,6 +2499,8 @@ export interface TermProbeSource {
    * text in this context reads its wcwidth from (#38772). null: none is set; absent: this source does not read it.
    */
   locale?: () => string | null
+  /** Full locale reading including Windows OS language tag and console output code page (#34529 Piece 71). */
+  localeReading?: () => LocaleReading
   /**
    * Present exactly when this run's owned capture pre-flight measured the cell-to-pixel geometry and
    * REFUSED it, by name (28785): a row that finds no capture adapter names this cause — the terminal

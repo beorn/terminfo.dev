@@ -127,6 +127,7 @@ export type {
   LibMouseEvent,
   LibKeyEvent,
   LibProbeSource,
+  LocaleReading,
   ModeState,
   TermProbeSource,
   TerminalScrollbackReading,

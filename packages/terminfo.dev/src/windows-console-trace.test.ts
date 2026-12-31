@@ -145,3 +145,29 @@ test("reads each command's verdict for either ending, as the first run wrote the
 test("reads no verdict from an event without a process", () => {
   expect(consoleSequences(event(1, "StateMachine_Sequence_OK", "a").replace("ProcessID", "Other"))).toEqual([])
 })
+
+test("Piece 71: reads BEL and ST verdicts for OSC 8 and OSC 52;c;? cleanly", () => {
+  const osc8 = "8;;https://example.com/terminfo-osc8"
+  const osc52 = "52;c;?"
+  const xml =
+    event(40, "StateMachine_Sequence_OK", "]2;t&#191;") +
+    event(40, "StateMachine_Sequence_OK", "]2;t&#191;\\") +
+    event(40, "StateMachine_Sequence_FAIL", "]7779;n&#191;") +
+    event(40, "StateMachine_Sequence_FAIL", "]7779;n&#191;\\") +
+    event(40, "StateMachine_Sequence_FAIL", `]${osc8}&#191;`) +
+    event(40, "StateMachine_Sequence_FAIL", `]${osc8}&#191;\\`) +
+    event(40, "StateMachine_Sequence_OK", `]${osc52}&#191;`) +
+    event(40, "StateMachine_Sequence_OK", `]${osc52}&#191;\\`)
+  const reading = parserTraceReading(
+    { steps: {}, known: { nonce: "n", sent: "t", title: "t" }, sequences: consoleSequences(xml) },
+    [osc8, osc52],
+  )
+  expect(reading).toEqual({
+    known: { body: "2;t", bel: "OK", st: "OK", effect: true },
+    unknown: { body: "7779;n", bel: "FAIL", st: "FAIL" },
+    commands: [
+      { body: osc8, bel: "FAIL", st: "FAIL" },
+      { body: osc52, bel: "OK", st: "OK" },
+    ],
+  })
+})
