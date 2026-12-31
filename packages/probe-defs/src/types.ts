@@ -2552,6 +2552,8 @@ export interface TermProbeSource {
    */
   macOsc9Progress?: {
     readonly readAuxSurfaces: (label: string) => Promise<{
+      readonly windowReadable: boolean
+      readonly windowMissingReason?: string
       readonly titleBar: string | null
       readonly tabBar: string
       readonly dockReadable: boolean
@@ -2625,9 +2627,9 @@ export interface TermProbeSource {
       readonly frontmostOwnedApp: boolean
       readonly focusedOwnedWindow: boolean
       readonly ownedWindowInFront: boolean
-      readonly sheets: number
-      readonly otherWindowsCount: number
-      readonly hasQuestion: boolean
+      readonly sheets: number | null
+      readonly otherWindowsCount: number | null
+      readonly hasQuestion: boolean | null
     }>
     readonly waitMs?: (ms: number) => Promise<void>
   }

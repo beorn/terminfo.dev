@@ -29,9 +29,9 @@ export interface MacOsc5522DialogCheck {
   readonly frontmostOwnedApp: boolean
   readonly focusedOwnedWindow: boolean
   readonly ownedWindowInFront: boolean
-  readonly sheets: number
-  readonly otherWindowsCount: number
-  readonly hasQuestion: boolean
+  readonly sheets: number | null
+  readonly otherWindowsCount: number | null
+  readonly hasQuestion: boolean | null
 }
 
 export interface MacOsc5522WriteDriver {
@@ -113,7 +113,16 @@ function normalizeDialog(check: MacOsc5522DialogCheck): MacOsc5522DialogCheck {
 
 function hasDialog(check: MacOsc5522DialogCheck | undefined): boolean {
   if (!check) return false
-  return check.sheets > 0 || check.otherWindowsCount > 0 || check.hasQuestion
+  return (
+    (check.sheets !== null && check.sheets > 0) ||
+    (check.otherWindowsCount !== null && check.otherWindowsCount > 0) ||
+    check.hasQuestion === true
+  )
+}
+
+function dialogReadUnknown(check: MacOsc5522DialogCheck | undefined): boolean {
+  if (!check) return false
+  return check.sheets === null || check.otherWindowsCount === null || check.hasQuestion === null
 }
 
 function ownedWindowFocusedInFront(check: MacOsc5522DialogCheck | undefined): boolean {
@@ -130,15 +139,33 @@ export function gradeMacOsc5522Write(rawReading: MacOsc5522WriteReading): ProbeC
     ...(rawReading.dialogAfterCopy !== undefined && { dialogAfterCopy: normalizeDialog(rawReading.dialogAfterCopy) }),
     ...(rawReading.dialogAfter !== undefined && { dialogAfter: normalizeDialog(rawReading.dialogAfter) }),
   }
-  if (hasDialog(reading.dialogBeforeKey) || hasDialog(reading.dialogAfterCopy) || hasDialog(reading.dialogAfter)) {
+  if (hasDialog(reading.dialogBeforeKey)) {
     return notTestedResult(
-      "Open: macOS or the terminal opened a dialog during the OSC 5522 write check; nothing was pressed",
+      "Open: macOS or the terminal had a dialog open before Cmd+A/C; no key was pressed",
+      reading,
+    )
+  }
+  if (dialogReadUnknown(reading.dialogBeforeKey)) {
+    return notTestedResult(
+      "Open: dialog counts were unknown (unreadable) before Cmd+A/C; no key was pressed",
       reading,
     )
   }
   if (!ownedWindowFocusedInFront(reading.dialogBeforeKey)) {
     return notTestedResult(
       "Open: owned terminal window was not proven in front with focus before Cmd+A/C; no key was pressed",
+      reading,
+    )
+  }
+  if (hasDialog(reading.dialogAfterCopy) || hasDialog(reading.dialogAfter)) {
+    return notTestedResult(
+      "Open: macOS or the terminal opened a dialog during the OSC 5522 write check; no button of the dialog was pressed",
+      reading,
+    )
+  }
+  if (dialogReadUnknown(reading.dialogAfterCopy) || dialogReadUnknown(reading.dialogAfter)) {
+    return notTestedResult(
+      "Open: dialog counts were unknown (unreadable) after the OSC 5522 write check; cannot confirm no dialog opened",
       reading,
     )
   }
@@ -243,7 +270,11 @@ export async function macOsc5522WriteResult(
     ctx.write(`\x1b[2J\x1b[1;1H${controlToken}`)
     await ctx.queryCursorPosition()
     const dialogBeforeKey = await driver.inspectDialogs()
-    if (hasDialog(dialogBeforeKey) || !ownedWindowFocusedInFront(dialogBeforeKey)) {
+    if (
+      hasDialog(dialogBeforeKey) ||
+      dialogReadUnknown(dialogBeforeKey) ||
+      !ownedWindowFocusedInFront(dialogBeforeKey)
+    ) {
       return gradeMacOsc5522Write({
         decrpmRaw,
         controlCopyWorked: false,
@@ -267,7 +298,7 @@ export async function macOsc5522WriteResult(
 
     const dialogAfterCopy = await driver.inspectDialogs()
     const controlCopyWorked = copied !== preSentinel && copied.includes(controlToken)
-    if (!controlCopyWorked || hasDialog(dialogAfterCopy)) {
+    if (!controlCopyWorked || hasDialog(dialogAfterCopy) || dialogReadUnknown(dialogAfterCopy)) {
       return gradeMacOsc5522Write({
         decrpmRaw,
         controlCopyWorked,

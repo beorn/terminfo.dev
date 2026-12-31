@@ -1359,6 +1359,8 @@ export interface DarwinWindowTabEntry {
 
 export interface DarwinWindowStateSnapshot {
   readonly windowCount: number
+  readonly windowReadable?: boolean
+  readonly windowUnreadableReason?: string
   readonly axTitle: string | null
   readonly minimized: boolean | null
   readonly tabGroupCount: number
@@ -1572,14 +1574,21 @@ export function createDarwinProgressSurfaceReader(options: {
       }
       const statusEqualToStart = baselineStatusCaptured ? statusSha === baselineStatusSha : true
 
+      const windowReadable = winState.windowReadable === true
+      const windowMissingReason = windowReadable
+        ? undefined
+        : (winState.windowUnreadableReason ?? "owned window Accessibility state unreadable")
+
       log?.(
-        `progress-surface label=${label} dockReadable=${String(dock.readable)} dockFound=${String(dock.found)} ` +
+        `progress-surface label=${label} windowReadable=${String(windowReadable)} dockReadable=${String(dock.readable)} dockFound=${String(dock.found)} ` +
           `occluded=${String(occluded)} occludingCount=${String(occludingWindows.length)} hasDigest=${String(dockDigest !== undefined)}`,
       )
 
       return {
-        titleBar: winState.axTitle ?? null,
-        tabBar: JSON.stringify({ tabGroupCount: winState.tabGroupCount, tabs: winState.tabs }),
+        windowReadable,
+        ...(windowMissingReason !== undefined && { windowMissingReason }),
+        titleBar: windowReadable ? (winState.axTitle ?? null) : null,
+        tabBar: windowReadable ? JSON.stringify({ tabGroupCount: winState.tabGroupCount, tabs: winState.tabs }) : "",
         dockReadable: dock.readable,
         dockFound: dock.found,
         dockFrame,
@@ -1665,17 +1674,19 @@ export function createDarwinOsc5522WriteDriver(options: {
         readonly frontmostOwnedApp?: boolean
         readonly focusedOwnedWindow?: boolean
         readonly ownedWindowInFront?: boolean
-        readonly sheets?: number
-        readonly otherWindowsCount?: number
-        readonly hasQuestion?: boolean
+        readonly sheets?: number | null
+        readonly otherWindowsCount?: number | null
+        readonly hasQuestion?: boolean | null
       }
+      const nonNegativeIntOrNull = (value: unknown): number | null =>
+        typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : null
       const check = {
         frontmostOwnedApp: parsed.frontmostOwnedApp === true,
         focusedOwnedWindow: parsed.focusedOwnedWindow === true,
         ownedWindowInFront: parsed.ownedWindowInFront === true,
-        sheets: typeof parsed.sheets === "number" ? parsed.sheets : 0,
-        otherWindowsCount: typeof parsed.otherWindowsCount === "number" ? parsed.otherWindowsCount : 0,
-        hasQuestion: parsed.hasQuestion === true,
+        sheets: nonNegativeIntOrNull(parsed.sheets),
+        otherWindowsCount: nonNegativeIntOrNull(parsed.otherWindowsCount),
+        hasQuestion: typeof parsed.hasQuestion === "boolean" ? parsed.hasQuestion : null,
       }
       log?.(
         `osc5522-dialogs frontmostOwnedApp=${String(check.frontmostOwnedApp)} ` +

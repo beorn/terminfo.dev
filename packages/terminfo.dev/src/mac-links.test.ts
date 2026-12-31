@@ -211,6 +211,7 @@ interface HarnessOptions {
   readonly preExistingWindows?: readonly Record<string, unknown>[]
   readonly browserRequestsFavicon?: boolean
   readonly dialogLookFails?: boolean
+  readonly dialogSheetsUnknown?: boolean
   readonly selftestStalls?: boolean
   readonly selftestDelayMs?: number
   readonly warmupTimeoutMs?: number
@@ -241,6 +242,7 @@ async function runOsc8ProbeThroughRealCaller(options: HarnessOptions) {
     preExistingWindows = [],
     browserRequestsFavicon = false,
     dialogLookFails = false,
+    dialogSheetsUnknown = false,
     selftestStalls = false,
     selftestDelayMs = 20,
     warmupTimeoutMs = 250,
@@ -379,7 +381,7 @@ async function runOsc8ProbeThroughRealCaller(options: HarnessOptions) {
         : {
             frontmostPid: 4242,
             otherWindows: [...preExistingWindows],
-            sheets: 0,
+            sheets: dialogSheetsUnknown ? null : 0,
             question: preExistingWindows.length > 0 ? "Pre-existing helper window" : null,
           }
     },
@@ -895,6 +897,14 @@ describe("hosted macOS OSC 8 Cmd-click reader (Piece 13)", () => {
     const blind = await runOsc8ProbeThroughRealCaller({ appId: "cmux", supportsOsc8: false, dialogLookFails: true })
     expect(blind.result.observation).toBeUndefined()
     expect(blind.result.tests?.[0]?.reason).toContain("couldn't check whether the app asks first")
+
+    const unknownSheets = await runOsc8ProbeThroughRealCaller({
+      appId: "cmux",
+      supportsOsc8: false,
+      dialogSheetsUnknown: true,
+    })
+    expect(unknownSheets.result.observation).toBeUndefined()
+    expect(unknownSheets.result.tests?.[0]?.reason).toContain("couldn't check whether the app asks first")
   })
 
   test("if Safari stays in front after warm-up, after self-test, before a click, or self-test stalls, the row stays open without clicking Safari", async () => {
