@@ -140,20 +140,16 @@ describe("a row decided by the Windows console's own report (#34529)", () => {
       ],
     ] as const) {
       const own = [`Asked.`, `${line} a made-up command; it does recognize the title command.`]
-      const said = card(
-        "extensions.osc440-audio",
-        { ...stored, evidence: own },
-        {
-          subjectKind: "app",
-          shortSubjectName: app,
-          exchange: {
-            ...stored,
-            evidence: own,
-            assertions: [{ kind: "negative", expected: "" }],
-            withheldReply: false,
-          },
+      const said = card("extensions.osc440-audio", stored, {
+        subjectKind: "app",
+        shortSubjectName: app,
+        exchange: {
+          ...stored,
+          evidence: own,
+          assertions: [{ kind: "negative", expected: "" }],
+          withheldReply: false,
         },
-      )
+      })
       expect(said.expected?.words).toBe(`${app} knows the command`)
       expect(said.received?.words).toBe(actual)
       expect(said.steps.map(({ code }) => code)).toEqual(["ESC ]440;x BEL"])
