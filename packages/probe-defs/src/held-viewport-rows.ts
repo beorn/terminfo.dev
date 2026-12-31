@@ -1123,7 +1123,12 @@ function heldEraseScrollbackWarpWheel(ctx: TermProbeSource, reader: Reader): Pro
       return () =>
         Promise.resolve(todo("no cursor-position reply before pre-ED3 wheel control", { route: reader.route }))
     }
-    const control = await bracket("before ED3, pageUp", "pageUp")
+    const control = await bracket("before ED3, pageUp", "pageUp", undefined, undefined, {
+      guardOwnRowsOnly: {
+        initialScreenRef: initialScreen.frame.ref,
+        initialHistoryRows: GROWTH,
+      },
+    })
     if (control.reading.status !== "candidate") {
       const failed = control.reading
       return () =>
@@ -1269,6 +1274,7 @@ function heldEraseScrollbackWarpWheel(ctx: TermProbeSource, reader: Reader): Pro
           r.nonBlankBandsAbove >= 1 &&
           r.nonBlankBandsAbove <= r.bandsAboveChecked &&
           r.matchedHistoryRows === 0 &&
+          r.comparison === "exact comparison of the text area without the scrollbar strip" &&
           r.paintedOver === "rows above ours painted over" &&
           sameView(cand.b0, afterScreen.frame) &&
           sameView(cand.b1, afterScreen.frame) &&
@@ -1282,7 +1288,7 @@ function heldEraseScrollbackWarpWheel(ctx: TermProbeSource, reader: Reader): Pro
         }
         return decidedFrames(
           "supported",
-          `before CSI 3 J the wheel showed ${positive.candidate.shift} lines of history; after CSI 3 J the screen was unchanged, wheeling up shifted our own screen down ${r.shiftRows} rows (${r.shiftPx} px, ${r.matchedOwnRows} own rows matched from row 0 with 0 of ${r.bandsAboveChecked} bands above matching pre-ED3 history, ${r.nonBlankBandsAbove} non-blank bands above; ${r.paintedOver}), and the bottom returned`,
+          `before CSI 3 J the wheel showed ${positive.candidate.shift} lines of history; after CSI 3 J the screen was unchanged, wheeling up shifted our own screen down ${r.shiftRows} rows (${r.shiftPx} px, ${r.matchedOwnRows} own rows matched from row 0 with 0 of ${r.bandsAboveChecked} bands above matching pre-ED3 history, ${r.nonBlankBandsAbove} non-blank bands above; ${r.comparison}; ${r.paintedOver}), and the bottom returned`,
           expected,
           [
             initialScreen.frame.recorded,
@@ -1310,6 +1316,7 @@ function heldEraseScrollbackWarpWheel(ctx: TermProbeSource, reader: Reader): Pro
             bandsAboveChecked: r.bandsAboveChecked,
             nonBlankBandsAbove: r.nonBlankBandsAbove,
             matchedHistoryRows: r.matchedHistoryRows,
+            comparison: r.comparison,
             paintedOver: r.paintedOver,
           },
         )

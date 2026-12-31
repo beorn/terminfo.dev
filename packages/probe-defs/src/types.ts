@@ -918,6 +918,8 @@ export interface RedactedEraseAboveSummary {
   readonly nonBlankBandsAbove: number
   /** How many bands above our first own row matched any pre-ED3 history line (must be 0). */
   readonly matchedHistoryRows: number
+  /** Exact scope of what was compared (#34529 Piece 78b). */
+  readonly comparison: "exact comparison of the text area without the scrollbar strip"
   /** Fixed confirmation that every pixel above our first own row was painted over before storage. */
   readonly paintedOver: "rows above ours painted over"
 }
@@ -957,6 +959,15 @@ export interface ReadHeldViewportOptions {
    * earlier Warp shell block never stores that block's picture.
    */
   readonly allowedHeldDigests?: readonly string[]
+  /**
+   * Warp `erase.screen.scrollback` pre-ED3 control only (#34529 Piece 78b): hold the pre-ED3 control pictures in
+   * memory via `acquireRaw` and store them ONLY if every row of the settled held view is one of the
+   * `initialHistoryRows` distinct non-blank top rows of `initialScreenRef` or a row of the bottom screen.
+   */
+  readonly guardOwnRowsOnly?: {
+    readonly initialScreenRef: string
+    readonly initialHistoryRows: number
+  }
   /**
    * Warp `erase.screen.scrollback` post-ED3 only (#34529 Piece 78): when wheeling up after CSI 3 J shows rows
    * above our own shifted screen, check our own rows and pre-ED3 history in memory, paint over everything above

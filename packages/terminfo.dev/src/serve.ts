@@ -1792,6 +1792,22 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                         decoded: acquired.decoded,
                         supportsRedactedCommit: acquired.supportsRedactedCommit,
                         discard: acquired.discard,
+                        ...(acquired.writeRedacted && {
+                          writeRedacted: async (overrideDecoded: CapturedFrame) => {
+                            const staged = await acquired.writeRedacted!(overrideDecoded)
+                            return {
+                              recorded: staged.result.frame,
+                              storedPath: staged.storedPath,
+                              createdByThisWrite: staged.createdByThisWrite,
+                              readBackFromDisk: staged.readBackFromDisk,
+                              finalize: () => {
+                                staged.finalize()
+                                record(staged.result)
+                              },
+                              rollback: staged.rollback,
+                            }
+                          },
+                        }),
                         commit: async (overrideDecoded?: CapturedFrame) => {
                           const result = await acquired.commit(overrideDecoded)
                           record(result)
