@@ -145,6 +145,8 @@ interface SyntheticSmoothOptions {
   staleOldFirstInAfter?: boolean
   /** Make the last two complete pictures in `"after"` differ (unsettled after phase). */
   unsettledAfter?: boolean
+  /** Every picture in `"after"` differs from the one before it until this many ms, at the new place already. */
+  changesInAfterUntilMs?: number
   /** One picture of the new place, then the stream's own "idle", or nothing at all. */
   oneAfterThen?: "idle" | "nothing"
   /** Inject a complete blank picture (no marker yet) at the start of `"before"` and each trial's `preFrames` (Repair 2). */
@@ -266,7 +268,15 @@ function makeSyntheticSmoothHelper(
               if (opts.oneAfterThen === "idle") pushFrame(cur.tMs + dt, "idle", null, null, null)
               continue
             }
-            if (opts.staleOldFirstInAfter && count <= 2) {
+            if (dt < (opts.changesInAfterUntilMs ?? 0)) {
+              pushFrame(
+                cur.tMs + dt,
+                "complete",
+                createHash("sha256").update(`change ${count}`).digest("hex"),
+                AFTER_Y,
+                120,
+              )
+            } else if (opts.staleOldFirstInAfter && count <= 2) {
               pushFrame(cur.tMs + dt, "complete", BEFORE_SHA, BEFORE_Y, 120)
               saveCandidate("after", BEFORE_PNG, BEFORE_SHA, frames.length - 1, cur.tMs + dt)
             } else {
@@ -619,6 +629,21 @@ describe("macOS fast SCStream for modes.decsclm smooth scrolling (#34529 Piece 6
     const unsettledRow = unsettled.batch.results.find((e) => e.featureId === "modes.decsclm")!
     expect(unsettledRow.status).toBe("probe-todo")
     expect(unsettledRow.reason).toMatch(/last two complete after pictures did not match/)
+  })
+
+  test("a window that keeps changing for a moment after the first scroll is waited for", async () => {
+    // Run 53054856950, VS Code 1.151.0: the last change came 134 ms after the start of "after", the old wait was 150 ms.
+    const row = async (changesInAfterUntilMs: number) => {
+      const { batch } = await runMacSmoothBatch({
+        streamOpts: { onIntermediates: [0, 0, 0], offIntermediates: [0, 0, 0], changesInAfterUntilMs },
+        decrpmSnapshot: 0,
+        decrpmAfterSet: 0,
+      })
+      return batch.results.find((e) => e.featureId === "modes.decsclm")!
+    }
+    expect((await row(135)).status).toBe("unsupported")
+    expect((await row(460)).status).toBe("unsupported")
+    expect((await row(10_000)).status).toBe("probe-todo")
   })
 
   test("one picture of the new place with the stream's own idle behind it is settled; one alone is not", async () => {

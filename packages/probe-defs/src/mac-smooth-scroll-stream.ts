@@ -31,6 +31,8 @@ export const MAC_SMOOTH_SCROLL_MIN_INTERMEDIATE = 2
 export const MAC_SMOOTH_SCROLL_MIN_MOVE_PX = 20
 export const MAC_SMOOTH_SCROLL_POS_TOL_PX = 2
 export const MAC_SMOOTH_SCROLL_SETTLE_MS = 150
+/** VS Code's window was still changing 134 ms after the first scroll (run 53054856950), so both still pictures get longer. */
+export const MAC_SMOOTH_SCROLL_STILL_MS = 500
 /** VS Code redrew its own window for 1,013 ms after the first pictures (run 53043145279), so the test starts later. */
 export const MAC_SMOOTH_SCROLL_REST_MS = 2500
 export const MAC_SMOOTH_SCROLL_TRIAL_WINDOW_MS = 350
@@ -662,6 +664,7 @@ export async function macSmoothScrollStreamResult(
   const waitMs = driver.waitMs
   const nowEpochMs = driver.epochNow
   const settleMs = driver.settleMs ?? MAC_SMOOTH_SCROLL_SETTLE_MS
+  const stillMs = driver.settleMs ?? MAC_SMOOTH_SCROLL_STILL_MS
   const trialWindowMs = driver.trialWindowMs ?? MAC_SMOOTH_SCROLL_TRIAL_WINDOW_MS
   const off = "\x1b[?4l"
   const on = "\x1b[?4h"
@@ -695,7 +698,7 @@ export async function macSmoothScrollStreamResult(
       await ctx.queryWithSentinelOutcome("\x1b[6n", /\x1b\[\d+;\d+R/, 2000)
       session.mark("before")
       const beforeStartMs = clockMs()
-      await waitMs(settleMs)
+      await waitMs(stillMs)
       const beforeEndMs = clockMs()
       session.mark("idle")
 
@@ -703,7 +706,7 @@ export async function macSmoothScrollStreamResult(
       await ctx.queryWithSentinelOutcome("\x1b[6n", /\x1b\[\d+;\d+R/, 2000)
       session.mark("after")
       const afterStartMs = clockMs()
-      await waitMs(settleMs)
+      await waitMs(stillMs)
       const afterEndMs = clockMs()
       session.mark("idle")
 
