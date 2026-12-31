@@ -513,6 +513,11 @@ export const declarations: readonly AppSemanticCapability[] = [
     featureId: "extensions.osc133-b",
     reason:
       "Untestable (no way): Kitty 0.51.1 has no OSC 133 B arm or input-mark reader. Read tag v0.51.1 kitty/screen.c:3911-3944 (shell_prompt_marking switches on A/C/D only); no command-specific log reports this handled OSC's unknown letter.",
+    reviewed: {
+      on: "2026-12-31",
+      build:
+        "kitty 0.51.1 (official kitty-0.51.1-x86_64.txz, SHA-256 d309be978f017dbd); source tag v0.51.1: kitty/screen.c (SHA-256 aacde9e9a601fdb2) :3911-3944 has arms for A, C and D only, and B reaches no other code: nothing is stored that a display, key, mouse action, remote command or report could show",
+    },
   },
   ...WEZTERM_LINUX_SEMANTIC_BUILDS.flatMap(({ version, rev }) =>
     ["extensions.osc133-d", "extensions.semantic-prompts"].map((featureId) => ({
@@ -695,6 +700,11 @@ export const declarations: readonly AppSemanticCapability[] = [
     featureId: "extensions.osc3008-context",
     reason:
       "Untestable (no way): Kitty 0.51.1 recognizes OSC 3008 but its context callback stores no state and exposes no readback. Read tag v0.51.1 kitty/vt-parser.c (unchanged from v0.49.2), kitty/screen.c:3834-3837 and kitty/window.py:1714-1715: dispatch reaches the empty Window.osc_context callback. Generic OSC consumption tracing is not a command-specific rejection or context reading.",
+    reviewed: {
+      on: "2026-12-31",
+      build:
+        "kitty 0.51.1 (official kitty-0.51.1-x86_64.txz, SHA-256 d309be978f017dbd); source tag v0.51.1: kitty/screen.c (SHA-256 aacde9e9a601fdb2) :3834-3837 only calls kitty/window.py (SHA-256 91f5bbabcb55e048) :1714-1715, whose body is empty: nothing is stored, shown, run or reported",
+    },
   },
   ...XTERM_LINUX_BUILDS.flatMap(({ version, sha256, codes, dispatch, unknown, colours }) => [
     {
