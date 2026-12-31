@@ -236,8 +236,12 @@ the files it found as its `nonDefaultSetting`.
 Whether a multiplexer passes a command on is read from the log of the Kitty around it (`mux-outer-rows.ts`). The test
 writes the command, then a text with a name used once, then a title of that name. A No needs the text in the log, one
 command passed on the same way (the title), and no line that names the command. Herdr shows the pane's title only
-through a setting that the launcher writes under Kitty, and tmux without `set-titles` passes none on; both results say
-so. If the text or the title is missing, the row is not tested; a line that names the command leaves the row open.
+through a setting that the launcher writes under Kitty, and tmux only in a run with `--mux-profile set-titles`; both
+results say so. If the text or the title is missing, the row stays open; so does a line that names the command.
+
+Herdr passes no links on as delivered: it opens them itself on Ctrl-click, with `xdg-open`. Its `extensions.osc8` run
+puts a recorder of that name on the client's `PATH` and clicks a visible address, a word inside OSC 8 and the same word
+without a link (`herdr-links.ts`).
 
 A No for `extensions.font-ligatures` needs a font with ligatures. Alacritty names it in
 its launch arguments. On Linux xterm gets JetBrains Mono only in a run of that test alone.

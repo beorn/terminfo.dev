@@ -12,6 +12,7 @@ import { createCallLog, snapshotCallLog, withCallLog } from "viprobe"
 import { afterEach, expect, test, vi } from "vitest"
 import { ALL_PROBES, MUX_OUTER_ROWS } from "@terminfo/probe-defs"
 import { beginMuxSgrCommandRead } from "./app-semantic-state.ts"
+import { TMUX_SET_TITLES_CONFIG } from "./disposable-receipt.ts"
 
 const ROWS = ["extensions.osc22-pointer", ...Object.keys(MUX_OUTER_ROWS)]
 
@@ -44,7 +45,12 @@ const RUN = "b".repeat(32)
 const VERSIONS = { tmux: "3.8a", screen: "5.0.3", zellij: "0.46.1", herdr: "0.9.5" } as const
 
 /** Runs a row's own arm in this multiplexer, answers with these lines of Kitty's log, and grades what the reader saw. */
-async function decided(mux: keyof typeof VERSIONS, featureId: string, lines: (name: string) => string[]) {
+async function decided(
+  mux: keyof typeof VERSIONS,
+  featureId: string,
+  lines: (name: string) => string[],
+  { config = "empty", backwards = false } = {},
+) {
   const definition = ALL_PROBES.find((probe) => probe.id === featureId)!
   const log = createCallLog()
   const context = {
@@ -55,7 +61,13 @@ async function decided(mux: keyof typeof VERSIONS, featureId: string, lines: (na
     write: () => {},
   }
   const recorded = withCallLog(context, { mode: "record", log })
-  await (definition.term as (ctx: unknown) => Promise<unknown>)(recorded.context)
+  // `backwards`: the row's writes in the opposite order, so its command comes after the printed text.
+  const held: string[] = []
+  const reordered = new Proxy(recorded.context, {
+    get: (target, name) => (name === "write" ? (text: string) => void held.unshift(text) : Reflect.get(target, name)),
+  })
+  await (definition.term as (ctx: unknown) => Promise<unknown>)(backwards ? reordered : recorded.context)
+  held.forEach((text) => (recorded.context as { write(text: string): void }).write(text))
   recorded.finish()
   const directory = mkdtempSync(join(tmpdir(), "outer-reader-"))
   try {
@@ -69,7 +81,7 @@ async function decided(mux: keyof typeof VERSIONS, featureId: string, lines: (na
     vi.stubEnv("TERMINFO_TARGET_VERSION", "0.51.1")
     const read = beginMuxSgrCommandRead({
       featureId,
-      subject: { kind: "mux", id: mux, version: VERSIONS[mux], os: "linux", outerTerminal: "kitty", config: "empty" },
+      subject: { kind: "mux", id: mux, version: VERSIONS[mux], os: "linux", outerTerminal: "kitty", config },
       proof: { platform: "linux", mux, launchRunId: RUN, collector: { pid: process.pid } } as never,
     })
     if (read.status !== "ready") throw new Error(read.reason)
@@ -103,8 +115,16 @@ test(
         decided("herdr", "extensions.osc440-audio", (n) => [herdrTitle(n), `draw ${n}`]),
         /^unsupported.*a setting asks for it/,
       ],
-      [decided("tmux", "extensions.osc701-locale", (n) => [`draw ${n}`]), /^unsupported.*passed nothing else on/],
-      [decided("tmux", "extensions.osc22-pointer", (n) => [`draw ${n}`]), /^unsupported.*passed nothing else on/],
+      [
+        decided("tmux", app, (n) => [`draw ${n}`, `set_title ${n}`], { config: TMUX_SET_TITLES_CONFIG }),
+        /^unsupported.*a setting asks for it/,
+      ],
+      [decided("tmux", "extensions.osc701-locale", (n) => [`draw ${n}`]), /^probe-todo.*not the title sent with it/],
+      [decided("tmux", "extensions.osc22-pointer", (n) => [`draw ${n}`]), /^probe-todo.*not the title sent with it/],
+      [
+        decided("zellij", app, (n) => [zellijText(n), zellijTitle(n)], { backwards: true }),
+        /^probe-.*no target write before its printed text/,
+      ],
       [decided("herdr", app, (n) => [`draw ${n}`]), /^probe-todo.*not the title sent with it/],
       [decided("zellij", app, (n) => [zellijText(n)]), /^probe-todo.*not the title sent with it/],
       [decided("zellij", app, (n) => [zellijTitle(n)]), /^probe-todo.*doesn't show the text/],

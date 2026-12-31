@@ -1907,7 +1907,7 @@ export type OuterCommandRead =
       targetSent: boolean
       outer: { app: string; version: string }
       /** What the multiplexer passed on after the target, besides drawing the printed text (#34529). */
-      passedOn?: "title" | "title-by-setting" | "nothing"
+      passedOn?: "title" | "title-by-setting"
       /** Custody of the retained window: the bytes this read kept, never the row's evidence by itself. */
       trace?: { sha256: string; lines: number; window: { offset: number; endOffset?: number } }
       detail: object
