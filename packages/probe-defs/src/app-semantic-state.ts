@@ -145,7 +145,9 @@ export function withAppSemanticObservation(definition: ProbeDefinition): ProbeDe
           reading.status === "unavailable" &&
           !(
             definition.id === "extensions.osc7-cwd" &&
-            (reading.reason.startsWith("OSC 7 did not reach shellIntegration.cwd") || reading.reader === "mac-osc7")
+            (reading.reason.startsWith("OSC 7 did not reach shellIntegration.cwd") ||
+              reading.reader === "mac-osc7" ||
+              reading.reader === "warp-new-tab-osc7")
           ) &&
           !(definition.id === "extensions.osc8" && reading.reader === "link-click")
         ) {
@@ -390,6 +392,53 @@ export function gradeAppSemanticState(reading: AppSemanticReading): ProbeCallbac
       return pending("OSC 7 moved neither folder, and no same-run read-route control was proved")
     }
     return pending("OSC 7 moved the reported working directory to an unexpected or partial value")
+  }
+  if (reading.reader === "warp-new-tab-osc7") {
+    const {
+      programFolderUnchanged,
+      sameAsOurTab,
+      control,
+      unknown,
+      targetA,
+      targetB,
+      allStepsOurTabActive,
+      allTabsClosedBySighup,
+    } = reading
+    if (programFolderUnchanged !== "yes") {
+      return pending("The test program's own working directory changed during the Warp new-tab OSC 7 probe", true)
+    }
+    if (!allTabsClosedBySighup) {
+      return pending("A verified new Warp shell did not exit after SIGHUP", true)
+    }
+    if (!allStepsOurTabActive) {
+      return pending("Our Warp tab was not proved active before every new tab")
+    }
+    if (control !== "start folder") {
+      return pending("Warp control new tab did not establish a distinct non-home start folder")
+    }
+    if (unknown !== "start folder") {
+      return pending("Made-up OSC 7654 changed the folder a new Warp tab started in", true)
+    }
+    if (targetA === "A" && targetB === "B") {
+      return parserStateResult(
+        true,
+        "A new Warp tab starts in the folder set by OSC 7 (both A and B); the control tab and made-up OSC 7654 stay in the start folder.",
+        reading,
+      )
+    }
+    if (targetA === "start folder" && targetB === "start folder") {
+      if (sameAsOurTab !== "yes") {
+        return pending("new tabs don't start in the folder of the tab in front")
+      }
+      return parserStateResult(
+        false,
+        "A new Warp tab stayed in the start folder after OSC 7 for both A and B (same as our tab's shell folder, the control tab, and made-up OSC 7654).",
+        reading,
+      )
+    }
+    return pending(
+      `Warp new-tab OSC 7 gave an unexpected or partial folder sequence (control=${control}, osc7654=${unknown}, osc7A=${targetA}, osc7B=${targetB})`,
+    )
   }
   if (
     reading.unknown.before !== reading.unknown.after ||

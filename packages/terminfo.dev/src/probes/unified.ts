@@ -120,6 +120,7 @@ import {
 import { readHerdrLinks } from "../herdr-links.ts"
 import { readMacLinks, type MacLinkClickDriver } from "../mac-links.ts"
 import { readMacOsc0, readMacOsc1, type MacOsc0Driver, type MacOsc1Driver } from "../mac-titles.ts"
+import { readWarpNewTabOsc7, type WarpNewTabOsc7Options } from "../warp-osc7-new-tab.ts"
 import { createNotificationObserver, sendTerminalSideControl } from "../linux-notification.ts"
 import { qualifyNotificationDefaults, qualifyOuterTerminalRecord } from "../notification-defaults.ts"
 import { createCallLog, readCallLog, withCallLog } from "viprobe"
@@ -1156,6 +1157,11 @@ async function runProbeBatchInRun(
     macOsc0?: MacOsc0Driver
     /** Hosted macOS OSC 1 icon-name driver (minimizes window on GitHub-hosted Mac only, #34529 Piece 14 Commit 2). */
     macOsc1?: MacOsc1Driver
+    /** Hosted macOS Warp new-tab shell cwd driver for extensions.osc7-cwd (#34529 Piece 60b). */
+    warpNewTabOsc7?: Omit<WarpNewTabOsc7Options, "runId" | "waitCprFence" | "verifyOurTabActive"> & {
+      readonly postActiveLetterKey?: () => Promise<void>
+      readonly verifyOurTabActive?: () => Promise<boolean>
+    }
     /** The subject owner's viewport route (34313); only the history rows read it, never the public input fixture. */
     viewportScroll?: ViewportScroll
     /** Hosted disposable macOS Light/Dark appearance switcher (#34529); only `modes.color-scheme-reporting`. */
@@ -2826,6 +2832,27 @@ async function runProbeBatchInRun(
             }
           : macOsc1
         return readMacOsc1(featureId, captureRunId, write, driver)
+      }
+    }
+    if (probe.id === "extensions.osc7-cwd" && options.warpNewTabOsc7 && options.captureRunId) {
+      const { captureRunId, warpNewTabOsc7 } = options
+      const queryCursorPosition = probeSource.queryCursorPosition.bind(probeSource)
+      const readInput = probeSource.readInput?.bind(probeSource)
+      const { postActiveLetterKey, verifyOurTabActive, ...rest } = warpNewTabOsc7
+      probeSource.readAppSemanticState = async () => {
+        appSemanticRead = true
+        return readWarpNewTabOsc7({
+          ...rest,
+          runId: captureRunId,
+          waitCprFence: async () => (await queryCursorPosition()) !== null,
+          verifyOurTabActive:
+            verifyOurTabActive ??
+            (async () => {
+              if (!postActiveLetterKey || !readInput) return false
+              const matched = await readInput(/z/, 2_500, postActiveLetterKey)
+              return matched !== null
+            }),
+        })
       }
     }
     probeSource.refuseLaterCaptures = (reason) => {
