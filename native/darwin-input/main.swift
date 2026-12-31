@@ -612,10 +612,11 @@ func multisetDifference(_ after: [String], minus before: [String]) -> [String] {
     return added
 }
 
-/// Read-only Accessibility + WindowServer snapshot of window count, tab group/tabs, minimized flag, and Dock tiles.
-func inspectWindowState(_ pid: pid_t, _ target: Int) -> [String: Any] {
+/// Read-only Accessibility + WindowServer snapshot of window count, tab group/tabs, minimized flag, and (unless
+/// ownOnly is set) Dock minimized tiles. Progress rows pass --own-only so other windows' titles are never collected.
+func inspectWindowState(_ pid: pid_t, _ target: Int, includeDockMinimized: Bool = true) -> [String: Any] {
     let rows = windowRows(pid)
-    let dock = readDockMinimizedTitles()
+    let dock = includeDockMinimized ? readDockMinimizedTitles() : (readable: false, titles: [] as [String])
     let app = AXUIElementCreateApplication(pid)
     var axTitle: Any = NSNull()
     var minimized: Any = NSNull()
@@ -659,19 +660,60 @@ func inspectWindowState(_ pid: pid_t, _ target: Int) -> [String: Any] {
             walkTabs(win, insideTabGroup: false)
         }
     }
-    return [
+    var result: [String: Any] = [
         "windowCount": rows.count,
         "axTitle": axTitle,
         "minimized": minimized,
         "tabGroupCount": tabGroupCount,
         "tabs": tabs,
-        "dockReadable": dock.readable,
-        "dockMinimized": dock.titles,
     ]
+    if includeDockMinimized {
+        result["dockReadable"] = dock.readable
+        result["dockMinimized"] = dock.titles
+    }
+    return result
 }
 
-/// Read-only Accessibility inspection of this app's Dock icon (`AXApplicationDockItem`) in `com.apple.dock`.
-/// NEVER presses or invokes any action on the Dock (#34529 Piece 45 point 6, same read-only discipline as Piece 14).
+/// Check whether any non-Dock on-screen window lies in front of the Dock icon rectangle.
+/// Records ONLY window number and layer — NEVER window names, titles, or owner names (#34529 @dev/43 repair 2).
+func dockIconOcclusion(dockPid: pid_t, iconRect: CGRect) -> (checked: Bool, occluded: Bool, windows: [[String: Any]], reason: String?) {
+    guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] else {
+        return (false, true, [], "on-screen window list unreadable")
+    }
+    var occluding: [[String: Any]] = []
+    var sawDock = false
+    for row in list {
+        guard let bounds = row[kCGWindowBounds as String] as? [String: Any],
+              let x = bounds["X"] as? Double,
+              let y = bounds["Y"] as? Double,
+              let w = bounds["Width"] as? Double,
+              let h = bounds["Height"] as? Double,
+              w > 0, h > 0 else { continue }
+        let rect = CGRect(x: x, y: y, width: w, height: h)
+        if !rect.intersects(iconRect) { continue }
+        let ownerPid = (row[kCGWindowOwnerPID as String] as? Int) ?? -1
+        if ownerPid == Int(dockPid) {
+            sawDock = true
+            break
+        }
+        let alpha = (row[kCGWindowAlpha as String] as? Double) ?? 1.0
+        if alpha <= 0 { continue }
+        let number = (row[kCGWindowNumber as String] as? Int) ?? -1
+        let layer = (row[kCGWindowLayer as String] as? Int) ?? 0
+        occluding.append(["number": number, "layer": layer])
+    }
+    if !sawDock {
+        return (false, true, occluding, "Dock window not found at icon rectangle in on-screen window list")
+    }
+    if !occluding.isEmpty {
+        return (true, true, occluding, "non-Dock window(s) overlap the Dock icon rectangle")
+    }
+    return (true, false, [], nil)
+}
+
+/// Read-only Accessibility inspection of ONLY this app's Dock icon (`AXApplicationDockItem`) in `com.apple.dock`.
+/// Returns found, frame, status-label presence + sha256 digest (never raw text or titles), progressValues, and
+/// number/layer-only occlusion facts. NEVER presses any Dock action (#34529 Piece 45 point 6 & @dev/43 repair 2).
 func readDockAppIcon(_ pid: pid_t) -> [String: Any] {
     guard let dockApp = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first else {
         return ["readable": false, "found": false, "reason": "Dock process not running"]
@@ -701,7 +743,15 @@ func readDockAppIcon(_ pid: pid_t) -> [String: Any] {
             let matchedByName = targetUrl == nil && targetName != nil && itemTitle == targetName
             guard matchedByUrl || matchedByName else { continue }
             let statusLabel = axString(item, "AXStatusLabel")
+            let statusLabelPresent = statusLabel != nil && !(statusLabel?.isEmpty ?? true)
+            let statusLabelSha256: Any = statusLabelPresent && statusLabel != nil
+                ? SHA256.hash(data: Data(statusLabel!.utf8)).map { String(format: "%02x", $0) }.joined()
+                : NSNull()
             var frameObj: Any = NSNull()
+            var occlusionChecked = false
+            var occluded = true
+            var occludingWindows: [[String: Any]] = []
+            var occlusionReason: Any = "Dock icon frame unavailable"
             if let rect = elementFrame(item), rect.width > 0 && rect.height > 0 {
                 frameObj = [
                     "x": Int(rect.origin.x.rounded()),
@@ -709,6 +759,11 @@ func readDockAppIcon(_ pid: pid_t) -> [String: Any] {
                     "width": Int(rect.size.width.rounded()),
                     "height": Int(rect.size.height.rounded()),
                 ]
+                let occ = dockIconOcclusion(dockPid: dockApp.processIdentifier, iconRect: rect)
+                occlusionChecked = occ.checked
+                occluded = occ.occluded
+                occludingWindows = occ.windows
+                occlusionReason = occ.reason ?? NSNull()
             }
             var progressValues: [String] = []
             var subRaw: CFTypeRef?
@@ -729,10 +784,14 @@ func readDockAppIcon(_ pid: pid_t) -> [String: Any] {
             return [
                 "readable": true,
                 "found": true,
-                "title": itemTitle ?? NSNull(),
-                "statusLabel": statusLabel ?? NSNull(),
+                "statusLabelPresent": statusLabelPresent,
+                "statusLabelSha256": statusLabelSha256,
                 "frame": frameObj,
                 "progressValues": progressValues,
+                "occlusionChecked": occlusionChecked,
+                "occluded": occluded,
+                "occludingWindows": occludingWindows,
+                "occlusionReason": occlusionReason,
             ]
         }
     }
@@ -1677,11 +1736,14 @@ case "dialogs":
     let target = windowId(arguments[3], "dialogs")
     out(serialize(inspectAppDialogs(pid, target)))
 case "window-state":
-    guard arguments.count == 4 else { fail("usage: darwin-input-helper window-state <pid> <window-id>") }
+    let ownOnly = arguments.count == 5 && arguments[4] == "--own-only"
+    guard arguments.count == 4 || ownOnly else {
+        fail("usage: darwin-input-helper window-state <pid> <window-id> [--own-only]")
+    }
     requireTrust()
     let pid = processId(arguments[2])
     let target = windowId(arguments[3], "window-state")
-    out(serialize(inspectWindowState(pid, target)))
+    out(serialize(inspectWindowState(pid, target, includeDockMinimized: !ownOnly)))
 case "dock-icon":
     guard arguments.count == 3 else { fail("usage: darwin-input-helper dock-icon <pid>") }
     requireTrust()

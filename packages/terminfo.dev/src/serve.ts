@@ -3014,7 +3014,6 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                       helperPath: darwinInputHelperPath,
                       appPid: ownedTerminal.appPid,
                       windowId: darwinCaptureWindowId,
-                      ...(captureDirectory && { captureDirectory }),
                       log: (line) => process.stderr.write(`collector.input ${line}\n`),
                     })
                   : undefined

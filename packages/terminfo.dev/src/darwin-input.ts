@@ -1440,37 +1440,42 @@ export function createDarwinOsc1WindowControl(options: {
 export interface DarwinDockIconSnapshot {
   readonly readable: boolean
   readonly found: boolean
-  readonly title?: string | null
-  readonly statusLabel?: string | null
+  readonly statusLabelPresent?: boolean
+  readonly statusLabelSha256?: string | null
   readonly frame?: { readonly x: number; readonly y: number; readonly width: number; readonly height: number } | null
   readonly progressValues?: readonly string[]
+  readonly occlusionChecked?: boolean
+  readonly occluded?: boolean
+  readonly occludingWindows?: readonly { readonly number: number; readonly layer: number }[]
+  readonly occlusionReason?: string | null
   readonly reason?: string
 }
 
 /**
- * Read-only four-surface OSC 9;4 auxiliary reader for Terminal.app and Warp (#34529 Piece 45 point 6):
- * reads window title/tabs (`window-state`), read-only Dock icon AX state (`dock-icon`, never clicking the Dock),
- * and captures a PNG of the Dock icon rectangle when readable.
+ * Read-only four-surface OSC 9;4 auxiliary reader for Terminal.app and Warp (#34529 Piece 45 point 6 & @dev/43 repair 2):
+ * - reads ONLY our own window's title/tabs (`window-state --own-only`, never collecting other windows' minimized titles),
+ * - reads ONLY our app's Dock icon facts (`dock-icon`: found, frame, status label present & equal-to-start bool,
+ *   progressValues, and number/layer-only occlusion),
+ * - captures the Dock icon screen rectangle into a private temp file, keeps ONLY its depth-8 RGBA pixel digest,
+ *   and ALWAYS deletes the temp PNG (never writing any Dock PNG into `$OUT` and never logging raw helper output).
  */
 export function createDarwinProgressSurfaceReader(options: {
   readonly helperPath: string
   readonly appPid: number
   readonly windowId: number
-  readonly captureDirectory?: string
   readonly log?: (line: string) => void
   readonly run?: (helperPath: string, args: readonly string[]) => Promise<string>
   readonly captureDockRect?: (
     rect: { readonly x: number; readonly y: number; readonly width: number; readonly height: number },
     label: string,
-  ) => Promise<{ readonly digest: string; readonly ref?: string } | undefined>
+  ) => Promise<{ readonly digest?: string; readonly missingReason?: string }>
 }) {
-  const { helperPath, appPid, windowId, captureDirectory, log } = options
+  const { helperPath, appPid, windowId, log } = options
   const runHelper =
     options.run ??
     (async (file: string, args: readonly string[]) => {
-      const output = (await command(file, [...args])).toString("utf8").trim()
-      if (output) log?.(output)
-      return output
+      // Never log raw helper output: keep logs strictly to structured counts/booleans below.
+      return (await command(file, [...args])).toString("utf8").trim()
     })
   const captureDockRect =
     options.captureDockRect ??
@@ -1478,8 +1483,11 @@ export function createDarwinProgressSurfaceReader(options: {
       rect: { readonly x: number; readonly y: number; readonly width: number; readonly height: number },
       label: string,
     ) => {
-      const dir = captureDirectory ?? tmpdir()
-      const file = join(dir, `dock-icon-${label.replace(/[^a-zA-Z0-9_-]/g, "_")}-${Date.now()}.png`)
+      // Always capture into a private temp file outside $OUT and always delete it before returning.
+      const file = join(
+        tmpdir(),
+        `terminfo-dock-icon-${label.replace(/[^a-zA-Z0-9_-]/g, "_")}-${randomUUID()}.png`,
+      )
       try {
         await command("/usr/sbin/screencapture", [
           "-x",
@@ -1490,47 +1498,98 @@ export function createDarwinProgressSurfaceReader(options: {
           file,
         ])
         const png = readFileSync(file)
-        // Hash decoded depth-8 RGBA pixels (same as capture-core.ts), never the raw PNG file bytes, so PNG
-        // timestamps or ancillary metadata chunks never cause spurious diffs across captures (#34529 Piece 45 point 6).
+        // Hash decoded depth-8 RGBA pixels (same as capture-core.ts), never raw PNG file bytes.
         const rgba = await command("magick", ["png:-", "-depth", "8", "rgba:-"], png)
-        if (rgba.length === 0) return undefined
-        const digest = `sha256:${createHash("sha256").update(rgba).digest("hex")}`
-        return { digest, ...(captureDirectory ? { ref: file } : {}) }
-      } catch {
-        return undefined
+        if (rgba.length === 0) {
+          return { digest: undefined, missingReason: "Dock icon RGBA decode produced 0 bytes" }
+        }
+        return { digest: `sha256:${createHash("sha256").update(rgba).digest("hex")}` }
+      } catch (error) {
+        return {
+          digest: undefined,
+          missingReason: `Dock icon capture failed: ${error instanceof Error ? error.message : String(error)}`,
+        }
       } finally {
-        if (!captureDirectory) {
-          try {
-            rmSync(file, { force: true })
-          } catch {
-            // Best-effort cleanup of temp Dock screenshot.
+        try {
+          unlinkSync(file)
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException)?.code !== "ENOENT") {
+            throw new Error(
+              `Failed to delete temporary Dock icon capture ${file}: ${error instanceof Error ? error.message : String(error)}`,
+            )
           }
         }
       }
     })
 
+  // Private baseline status-label hash kept only in memory to compute boolean `dockStatusLabelEqualToStart`.
+  let baselineStatusCaptured = false
+  let baselineStatusSha: string | null = null
+
   return {
     async readAuxSurfaces(label: string) {
-      const winRaw = await runHelper(helperPath, ["window-state", String(appPid), String(windowId)])
+      const winRaw = await runHelper(helperPath, ["window-state", String(appPid), String(windowId), "--own-only"])
       const winState = JSON.parse(winRaw) as DarwinWindowStateSnapshot
       const dockRaw = await runHelper(helperPath, ["dock-icon", String(appPid)])
       const dock = JSON.parse(dockRaw) as DarwinDockIconSnapshot
+
+      const dockFrame =
+        dock.frame && dock.frame.width > 0 && dock.frame.height > 0
+          ? { x: dock.frame.x, y: dock.frame.y, width: dock.frame.width, height: dock.frame.height }
+          : null
+      const occludingWindows = Array.isArray(dock.occludingWindows)
+        ? dock.occludingWindows.map((w) => ({ number: w.number, layer: w.layer }))
+        : []
+      const occluded = dock.occlusionChecked === true ? dock.occluded === true : true
+
       let dockDigest: string | undefined
-      let dockRef: string | undefined
-      if (dock.readable && dock.found && dock.frame && dock.frame.width > 0 && dock.frame.height > 0) {
-        const shot = await captureDockRect(dock.frame, label)
-        dockDigest = shot?.digest
-        dockRef = shot?.ref
+      let dockMissingReason: string | undefined
+      if (!dock.readable) {
+        dockMissingReason = dock.reason ?? "Dock Accessibility state unreadable"
+      } else if (!dock.found) {
+        dockMissingReason = dock.reason ?? "app icon not found in Dock"
+      } else if (!dockFrame) {
+        dockMissingReason = "Dock icon frame is missing or empty"
+      } else if (occluded) {
+        dockMissingReason =
+          dock.occlusionReason ??
+          (occludingWindows.length > 0
+            ? `covered by window(s) ${occludingWindows.map((w) => `#${w.number}@layer${w.layer}`).join(", ")}`
+            : "Dock icon occlusion check did not prove the icon unobstructed")
+      } else {
+        const shot = await captureDockRect(dockFrame, label)
+        dockDigest = shot.digest
+        if (!dockDigest) {
+          dockMissingReason = shot.missingReason ?? "Dock icon pixel digest was not produced"
+        }
       }
+
+      const statusPresent = dock.statusLabelPresent === true
+      const statusSha = statusPresent && typeof dock.statusLabelSha256 === "string" ? dock.statusLabelSha256 : null
+      if (!baselineStatusCaptured && dock.readable && dock.found) {
+        baselineStatusCaptured = true
+        baselineStatusSha = statusSha
+      }
+      const statusEqualToStart = baselineStatusCaptured ? statusSha === baselineStatusSha : true
+
+      log?.(
+        `progress-surface label=${label} dockReadable=${String(dock.readable)} dockFound=${String(dock.found)} ` +
+          `occluded=${String(occluded)} occludingCount=${String(occludingWindows.length)} hasDigest=${String(dockDigest !== undefined)}`,
+      )
+
       return {
         titleBar: winState.axTitle ?? null,
         tabBar: JSON.stringify({ tabGroupCount: winState.tabGroupCount, tabs: winState.tabs }),
         dockReadable: dock.readable,
         dockFound: dock.found,
+        dockFrame,
         dockDigest,
-        ...(dockRef && { dockRef }),
-        dockStatusLabel: dock.statusLabel ?? null,
+        dockOccluded: occluded,
+        dockOccludingWindows: occludingWindows,
+        dockStatusLabelPresent: statusPresent,
+        dockStatusLabelEqualToStart: statusEqualToStart,
         dockProgressValues: dock.progressValues ?? [],
+        ...(dockMissingReason !== undefined && { dockMissingReason }),
       }
     },
   }
