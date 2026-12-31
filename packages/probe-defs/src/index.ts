@@ -16,6 +16,26 @@ export {
   type MacOsc555RoundEvaluation,
   type MacOsc555StreamVerdict,
 } from "./mac-osc555-stream.ts"
+export {
+  MAC_SMOOTH_SCROLL_PAIRS,
+  MAC_SMOOTH_SCROLL_LINES,
+  MAC_SMOOTH_SCROLL_MAX_GAP_MS,
+  MAC_SMOOTH_SCROLL_MIN_INTERMEDIATE,
+  MAC_SMOOTH_SCROLL_MIN_MOVE_PX,
+  MAC_SMOOTH_SCROLL_POS_TOL_PX,
+  MAC_SMOOTH_SCROLL_SETTLE_MS,
+  MAC_SMOOTH_SCROLL_TRIAL_WINDOW_MS,
+  MAC_SMOOTH_SCROLL_MARKER_RGB,
+  MAC_SMOOTH_SCROLL_PAIR_ORDERS,
+  gradeMacSmoothScrollStream,
+  macSmoothScrollStreamResult,
+  type MacSmoothScrollDecrpmPs,
+  type MacSmoothScrollFrameSummary,
+  type MacSmoothScrollTrialTiming,
+  type MacSmoothScrollStreamInput,
+  type MacSmoothScrollTrialEvaluation,
+  type MacSmoothScrollVerdict,
+} from "./mac-smooth-scroll-stream.ts"
 export { evidenceRuntimeIdentity } from "./runtime-identity.ts"
 export {
   XTERM_TRACE_RECORD_NOTE,

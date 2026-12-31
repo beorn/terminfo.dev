@@ -5452,4 +5452,265 @@ describe("private finite daemon startup", () => {
     expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0)
     expect(result.stdout).toContain("OSC555_SERVE_OK")
   })
+
+  it.each([
+    { label: "grades finished No and stores 2 PNGs through serve.ts -> runProbeBatch -> parseRun", mode: "no" },
+    { label: "grades finished Yes and stores 3 PNGs through serve.ts -> runProbeBatch -> parseRun", mode: "yes" },
+    { label: "stays open on stopped stream without falling back to single-picture capture", mode: "stopped" },
+  ])("Piece 64 Commit 2 smooth scrolling fast stream through serve.ts: $label", ({ mode }) => {
+    home = mkdtempSync(join(tmpdir(), "terminfo-serve-smooth-"))
+    const outDir = join(home, "out")
+    const captureDir = join(outDir, "artifacts")
+    mkdirSync(captureDir, { recursive: true })
+    const result = spawnSync(
+      process.execPath,
+      [
+        "-e",
+        String.raw`
+          import { mock } from "bun:test"
+          import assert from "node:assert/strict"
+          import { readdirSync, writeFileSync } from "node:fs"
+          import { join } from "node:path"
+          const mode = process.env.SMOOTH_MODE
+          Object.defineProperty(process, "platform", { value: "darwin" })
+          const captureDir = process.env.TERMINFO_CAPTURE_DIRECTORY
+          const { ALL_PROBES } = await import("@terminfo/probe-defs")
+          const { parseRun } = await import("@terminfo/run-parser")
+          const suiteManifest = {
+            schemaVersion: 4,
+            catalogIds: Object.keys((await import("@terminfo/catalog")).loadFeatures(process.cwd() + "/content")).sort(),
+            probeHash: "a".repeat(12),
+            probes: { term: ALL_PROBES.map((p) => p.id).sort(), mux: [], lib: [] },
+          }
+          globalThis.__TERMINFO_BUNDLED_SUITE__ = {
+            manifest: suiteManifest,
+            collectorRevision: "b".repeat(40),
+          }
+          const tty = await import("./packages/terminfo.dev/src/tty.ts")
+          const owned = await import("./packages/terminfo.dev/src/owned-terminal.ts")
+          const receipt = await import("./packages/terminfo.dev/src/disposable-receipt.ts")
+          const darwinCapture = await import("./packages/terminfo.dev/src/darwin-capture.ts")
+          const realCreateDriver = darwinCapture.createDarwinSmoothScrollStreamDriver
+          const darwinInput = await import("./packages/terminfo.dev/src/darwin-input.ts")
+          const BLANK_SHA = "0".repeat(64)
+          const BEFORE_SHA = "1".repeat(64)
+          const AFTER_SHA = "2".repeat(64)
+          const MID_SHA = "3".repeat(64)
+          let singlePictureCalls = 0
+
+          mock.module("./packages/terminfo.dev/src/tty.ts", () => ({
+            ...tty,
+            withTerminalSession: async (cb) => cb(),
+            withRawMode: async (cb) => cb(),
+            drainStdin: async () => {},
+            queryWithSentinel: async () => ({ raw: "", reason: "sentinel" }),
+            queryWithSentinelOutcome: async (sequence, pattern) => {
+              const raw = sequence.includes("?4$p")
+                ? (mode === "yes" ? "\x1b[?4;1$y\x1b[?62;22c" : "\x1b[?4;0$y\x1b[?62;22c")
+                : sequence.includes("6n")
+                  ? "\x1b[1;1R\x1b[?62;22c"
+                  : sequence.includes("16t")
+                    ? "\x1b[6;20;10t\x1b[?62;22c"
+                    : sequence.includes("14t")
+                      ? "\x1b[4;480;800t\x1b[?62;22c"
+                      : "\x1b[?62;22c"
+              const m = pattern.exec(raw)
+              return {
+                raw,
+                rawBase64: Buffer.from(raw).toString("base64"),
+                reason: m ? "reply" : "sentinel",
+                match: m ? [...m] : null,
+              }
+            },
+            queryCursorPosition: async () => ({ row: 1, col: 1 }),
+          }))
+          mock.module("./packages/terminfo.dev/src/detect.ts", () => ({
+            detectTerminal: () => ({ name: "cmux", version: "0.65.2", os: "macos", osVersion: "fixture" }),
+          }))
+          mock.module("./packages/terminfo.dev/src/disposable-receipt.ts", () => ({
+            ...receipt,
+            ownedTerminalKind: () => "darwinHosted",
+            readDisposableReceipt: () => undefined,
+          }))
+          mock.module("./packages/terminfo.dev/src/owned-terminal.ts", () => ({
+            ...owned,
+            ownedTerminalVerifiedFor: () => true,
+            ownedTerminalProcessBasisFor: () => ({ basis: "disposable", scope: "process" }),
+            createOwnedTerminal: async () => ({
+              hostedAppId: "cmux",
+              appPid: 4242,
+              summary: "{}",
+              geometrySource: "fixture",
+              geometryAtGrant: { status: "measured", at: "2026-12-31T00:00:00Z", rows: 24, cols: 80, stdout: "24 80\n", stderr: "", source: "fixture" },
+              readGeometry: async () => ({ status: "measured", at: "2026-12-31T00:00:00Z", rows: 24, cols: 80, stdout: "24 80\n", stderr: "", source: "fixture" }),
+              dispose: async () => {},
+            }),
+            assertHostedIdentity: () => {},
+          }))
+          mock.module("./packages/terminfo.dev/src/darwin-capture.ts", () => ({
+            ...darwinCapture,
+            createDarwinCapture: async () => ({
+              installCensus: {
+                window: { id: 791, ownerPid: 4242, layer: 0, bounds: { x: 0, y: 25, width: 800, height: 600 } },
+                observations: { sharingState: 1, memoryUsage: 100, alpha: 1, onscreen: true },
+                ownedWindows: [],
+                takenAt: "2026-12-31T00:00:00Z",
+              },
+              capture: async () => {
+                singlePictureCalls += 1
+                throw new Error("Single-picture capture must not be called for smooth scrolling stream")
+              },
+              captureRaw: async () => {
+                singlePictureCalls += 1
+                throw new Error("Single-picture captureRaw must not be called for smooth scrolling stream")
+              },
+              captureSeries: async () => [],
+              readTitle: async () => "cmux",
+              ownResize: () => {},
+              writesDuringSettle: false,
+            }),
+            createDarwinSmoothScrollStreamDriver: (opts) => {
+              let clock = 400_000
+              return realCreateDriver({
+                ...opts,
+                epochNow: () => clock,
+                waitMs: async (ms) => { clock += ms },
+                runHelper: (_p, args, _t, onReady) => {
+                  const outDir = args[args.indexOf("--out-dir") + 1]
+                  const marks = []
+                  let resolveStop
+                  const stopped = new Promise((r) => { resolveStop = r })
+                  const zero = clock
+                  queueMicrotask(() => onReady({ ready: true, startedAtEpochMs: zero }))
+                  return {
+                    cancel: resolveStop,
+                    writeLine: (line) => {
+                      if (line === "stop") resolveStop()
+                      else if (line.startsWith("mark ")) marks.push({ phase: line.slice(5).trim(), tMs: clock - zero })
+                    },
+                    result: stopped.then(() => {
+                      if (mode === "stopped") {
+                        return {
+                          status: 2,
+                          stdout: JSON.stringify({
+                            permission: true, promptDetected: false, streamStopped: true, errorCode: -3801,
+                            refusal: "SCStream stopped with error", hostedOnly: true, targetWindowId: opts.windowId,
+                            requestedFps: 60, elapsedMs: 50, preCensusMs: 1.0, postCensusMs: null,
+                            stillSha256: null, beforeY: null, afterY: null, frameCount: 0, frames: [], retained: {},
+                          }),
+                          stderr: "",
+                        }
+                      }
+                      const frames = []
+                      const retained = {}
+                      const push = (tMs, sha, markerY, markerPixels) =>
+                        frames.push({ index: frames.length, status: "complete", tMs, displayMs: tMs, receivedMs: tMs + 1, sha256: sha, markerY, markerPixels })
+                      const save = (slot, tag, sha, idx, tMs) => {
+                        const p = join(outDir, slot + ".png")
+                        writeFileSync(p, Buffer.from("png-smooth-" + tag))
+                        retained[slot] = { path: p, pixelsSha256: sha, frameIndex: idx, tMs }
+                      }
+                      const endMs = clock - zero
+                      for (let i = 0; i < marks.length; i += 1) {
+                        const m = marks[i]
+                        const nextT = i + 1 < marks.length ? marks[i + 1].tMs : endMs
+                        const span = Math.max(0, nextT - m.tMs)
+                        if (m.phase === "blank") {
+                          for (let dt = 10; dt < span; dt += 16) push(m.tMs + dt, BLANK_SHA, null, 0)
+                        } else if (m.phase === "before") {
+                          for (let dt = 10; dt < span; dt += 16) {
+                            push(m.tMs + dt, BEFORE_SHA, 500, 120)
+                            if (!retained.before) save("before", "before", BEFORE_SHA, frames.length - 1, m.tMs + dt)
+                          }
+                        } else if (m.phase === "after") {
+                          for (let dt = 10; dt < span; dt += 16) {
+                            push(m.tMs + dt, AFTER_SHA, 320, 120)
+                            if (!retained.after) save("after", "after", AFTER_SHA, frames.length - 1, m.tMs + dt)
+                          }
+                        } else if (m.phase === "idle") {
+                          for (let dt = 10; dt < span; dt += 16) push(m.tMs + dt, BEFORE_SHA, 500, 120)
+                        } else if (m.phase === "scroll-on" || m.phase === "scroll-off") {
+                          push(m.tMs + 8, BEFORE_SHA, 500, 120)
+                          let dt = 24
+                          if (mode === "yes" && m.phase === "scroll-on") {
+                            push(m.tMs + dt, MID_SHA, 440, 120)
+                            if (!retained["mid-on"]) save("mid-on", "mid-on", MID_SHA, frames.length - 1, m.tMs + dt)
+                            dt += 16
+                            push(m.tMs + dt, MID_SHA, 380, 120)
+                            dt += 16
+                          }
+                          while (dt < span) {
+                            push(m.tMs + dt, AFTER_SHA, 320, 120)
+                            dt += 16
+                          }
+                        }
+                      }
+                      return {
+                        status: 0,
+                        stdout: JSON.stringify({
+                          permission: true, promptDetected: false, streamStopped: false, errorCode: null, refusal: null,
+                          hostedOnly: true, targetWindowId: opts.windowId, requestedFps: 60, elapsedMs: endMs,
+                          preCensusMs: 1.0, postCensusMs: 1.0, stillSha256: null, beforeY: 500, afterY: 320,
+                          frameCount: frames.length, frames, retained,
+                        }),
+                        stderr: "",
+                      }
+                    }),
+                  }
+                },
+              })
+            },
+          }))
+          mock.module("./packages/terminfo.dev/src/darwin-input.ts", () => ({
+            ...darwinInput,
+            ownedHostHelperPath: () => "/fixture/darwin-input-helper",
+            createDarwinInput: async () => ({
+              input: { injectKey: async () => {}, injectClick: async () => {}, injectMouse: async () => {} },
+              selfTestFact: "self-test ok",
+            }),
+          }))
+          const { collectProbeRun } = await import("./packages/terminfo.dev/src/serve.ts")
+          const run = await collectProbeRun({ ids: ["modes.decsclm"], terminal: { name: "cmux", os: "macos", version: "0.65.2" } })
+          assert.equal(singlePictureCalls, 0, "must never fall back to single-picture capture")
+          const row = run.results.find((r) => r.featureId === "modes.decsclm")
+          const pngs = readdirSync(captureDir).filter((f) => f.endsWith(".png"))
+          if (mode === "stopped") {
+            assert.equal(row?.status, "probe-todo")
+            assert.equal(pngs.length, 0)
+          } else {
+            const expected = mode === "yes" ? "supported" : "unsupported"
+            assert.equal(row?.status, expected)
+            assert.equal(pngs.length, mode === "yes" ? 3 : 2)
+            assert.equal(run.screenshotRefs.length, mode === "yes" ? 3 : 2)
+            const loaded = parseRun(
+              "serve-smooth.json",
+              JSON.stringify(run),
+              suiteManifest.catalogIds,
+              new Map([[suiteManifest.probeHash, suiteManifest]]),
+            )
+            assert.equal(loaded.results?.find((r) => r.featureId === "modes.decsclm")?.status, expected)
+          }
+          console.log("SMOOTH_SERVE_OK")
+        `,
+      ],
+      {
+        cwd: packageRoot,
+        env: {
+          ...process.env,
+          HOME: home,
+          GITHUB_ACTIONS: "true",
+          RUNNER_ENVIRONMENT: "github-hosted",
+          TERMINFO_CAPTURE_DIRECTORY: captureDir,
+          TERMINFO_DISPOSABLE_RECEIPT: join(outDir, "terminal-launch.json"),
+          TERMINFO_RUN_ID: "f".repeat(32),
+          TERMINFO_TARGET_VERSION: "0.65.2",
+          SMOOTH_MODE: mode,
+        },
+        encoding: "utf8",
+        timeout: 15_000,
+      },
+    )
+    expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0)
+    expect(result.stdout).toContain("SMOOTH_SERVE_OK")
+  })
 })

@@ -1179,6 +1179,8 @@ async function runProbeBatchInRun(
     macOsc22Pointer?: TermProbeSource["macOsc22Pointer"]
     /** Hosted macOS fast `SCStream` driver for `extensions.osc555-flash` (#34529 Piece 64 Commit 1). */
     macOsc555Stream?: TermProbeSource["macOsc555Stream"]
+    /** Hosted macOS fast `SCStream` driver for `modes.decsclm` (#34529 Piece 64 Commit 2). */
+    macSmoothScrollStream?: TermProbeSource["macSmoothScrollStream"]
     /**
      * 34753: the response that asked for this run is gone. Checked between rows and never allowed to
      * become a row's own collector-error, so a cancelled collection stops instead of finishing a batch
@@ -2034,6 +2036,31 @@ async function runProbeBatchInRun(
           },
         }
       }
+      if (
+        options.macSmoothScrollStream &&
+        options.subject?.kind === "term" &&
+        options.subject.os === "macos" &&
+        probe.id === "modes.decsclm"
+      ) {
+        const rawDriver = options.macSmoothScrollStream
+        probeSource.macSmoothScrollStream = {
+          ...rawDriver,
+          commitFrames: async (committedFrames) => {
+            await rawDriver.commitFrames?.(committedFrames)
+            captureAttempted = true
+            for (const frame of committedFrames) {
+              recordCapture(probe.id, captures, {
+                frame,
+                trace: {
+                  adapter: "darwin-scstream",
+                  label: frame.label,
+                  role: frame.role,
+                },
+              })
+            }
+          },
+        }
+      }
       const read = options.ownedTerminal?.getScrollback
       if (read) probeSource.getScrollback = () => withTTYOperation(read, out, verify)
       const readLinks = options.ownedTerminal?.readLinks
@@ -2712,7 +2739,13 @@ async function runProbeBatchInRun(
         }
       }
     }
-    if (options.prepareCapture && !capturePrepared && !answerOnlyWidthDriftDiagnostic && !probeSource.macOsc555Stream) {
+    if (
+      options.prepareCapture &&
+      !capturePrepared &&
+      !answerOnlyWidthDriftDiagnostic &&
+      !probeSource.macOsc555Stream &&
+      !probeSource.macSmoothScrollStream
+    ) {
       const calibrationId =
         capturePreparations === 0
           ? "collector.captureCalibration"

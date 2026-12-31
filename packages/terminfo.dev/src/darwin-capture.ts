@@ -3,8 +3,10 @@ import { createHash, randomBytes } from "node:crypto"
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import {
+  MAC_SMOOTH_SCROLL_MARKER_RGB,
   OTHER_WINDOW_OPENED,
   type MacOsc555RetainedPicture,
+  type MacSmoothScrollFrameSummary,
   type MacStreamFrameStatus,
   type MacStreamFrameSummary,
   type TermProbeSource,
@@ -1580,8 +1582,13 @@ export interface DarwinCaptureStreamHelperOutput {
   readonly preCensusMs: number | null
   readonly postCensusMs: number | null
   readonly stillSha256: string | null
+  readonly beforeY: number | null
+  readonly afterY: number | null
   readonly frameCount: number
-  readonly frames: readonly MacStreamFrameSummary[]
+  readonly frames: readonly (MacStreamFrameSummary & {
+    readonly markerY?: number | null
+    readonly markerPixels?: number | null
+  })[]
   readonly retained: Readonly<Record<string, DarwinCaptureStreamRetainedEntry>>
 }
 
@@ -1640,7 +1647,15 @@ export function parseDarwinCaptureStreamOutput(stdout: string): DarwinCaptureStr
   if (obj.stillSha256 !== null && typeof obj.stillSha256 !== "string") {
     throw new Error("capture-stream stillSha256 must be a string or null")
   }
-  const frames: MacStreamFrameSummary[] = obj.frames.map((entry, index) => {
+  if (obj.beforeY !== undefined && obj.beforeY !== null && !isFiniteNumber(obj.beforeY)) {
+    throw new Error("capture-stream beforeY must be a number or null")
+  }
+  if (obj.afterY !== undefined && obj.afterY !== null && !isFiniteNumber(obj.afterY)) {
+    throw new Error("capture-stream afterY must be a number or null")
+  }
+  const frames: Array<
+    MacStreamFrameSummary & { readonly markerY?: number | null; readonly markerPixels?: number | null }
+  > = obj.frames.map((entry, index) => {
     if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
       throw new Error(`capture-stream frames[${index}] is not an object`)
     }
@@ -1652,7 +1667,9 @@ export function parseDarwinCaptureStreamOutput(stdout: string): DarwinCaptureStr
       !isFiniteNumber(item.tMs) ||
       (item.displayMs !== null && !isFiniteNumber(item.displayMs)) ||
       !isFiniteNumber(item.receivedMs) ||
-      (item.sha256 !== null && typeof item.sha256 !== "string")
+      (item.sha256 !== null && typeof item.sha256 !== "string") ||
+      (item.markerY !== undefined && item.markerY !== null && !isFiniteNumber(item.markerY)) ||
+      (item.markerPixels !== undefined && item.markerPixels !== null && !isFiniteNumber(item.markerPixels))
     ) {
       throw new Error(`capture-stream frames[${index}] is malformed`)
     }
@@ -1663,6 +1680,8 @@ export function parseDarwinCaptureStreamOutput(stdout: string): DarwinCaptureStr
       displayMs: item.displayMs,
       receivedMs: item.receivedMs,
       sha256: item.sha256,
+      ...(item.markerY !== undefined && { markerY: item.markerY }),
+      ...(item.markerPixels !== undefined && { markerPixels: item.markerPixels }),
     }
   })
   const retained: Record<string, DarwinCaptureStreamRetainedEntry> = {}
@@ -1699,6 +1718,8 @@ export function parseDarwinCaptureStreamOutput(stdout: string): DarwinCaptureStr
     preCensusMs: obj.preCensusMs,
     postCensusMs: obj.postCensusMs,
     stillSha256: obj.stillSha256,
+    beforeY: (obj.beforeY as number | null | undefined) ?? null,
+    afterY: (obj.afterY as number | null | undefined) ?? null,
     frameCount: obj.frameCount,
     frames,
     retained,
@@ -2011,6 +2032,279 @@ export function createDarwinOsc555StreamDriver(
         const storedRef = retain(options.captureDirectory, bytes, "png", options.onRetained)
         if (storedRef !== frame.ref) {
           throw new Error(`macOsc555Stream retained ref mismatch: expected ${frame.ref}, got ${storedRef}`)
+        }
+        committedRefs.add(frame.ref)
+      }
+    },
+  }
+}
+
+export interface DarwinSmoothScrollStreamDriverOptions {
+  readonly helperPath: string
+  readonly appPid: number
+  readonly windowId: number
+  readonly captureDirectory: string
+  readonly onRetained: Parameters<typeof retain>[3]
+  readonly fps?: number
+  readonly maxDurationMs?: number
+  readonly readyTimeoutMs?: number
+  readonly closeTimeoutMs?: number
+  readonly env?: Readonly<Record<string, string | undefined>>
+  readonly epochNow?: () => number
+  readonly waitMs?: (ms: number) => Promise<void>
+  readonly runHelper?: DarwinCaptureStreamRunner
+  readonly settleMs?: number
+  readonly trialWindowMs?: number
+}
+
+/**
+ * Create the hosted-macOS ScreenCaptureKit fast-picture driver for `modes.decsclm` (#34529 Piece 64 Commit 2).
+ *
+ * Uses the same `capture-stream` subcommand with `--marker-rgb` to measure vertical pixel motion per frame,
+ * retains ONLY the committed proof PNGs through `retain()`, and cleans up its temp staging dir in `finally`.
+ */
+export function createDarwinSmoothScrollStreamDriver(
+  options: DarwinSmoothScrollStreamDriverOptions,
+): NonNullable<TermProbeSource["macSmoothScrollStream"]> {
+  const env = options.env ?? process.env
+  const fps = options.fps ?? 60
+  const maxDurationMs = options.maxDurationMs ?? 20_000
+  const readyTimeoutMs = options.readyTimeoutMs ?? DARWIN_CAPTURE_PROBE_READY_TIMEOUT_MS
+  const closeTimeoutMs = options.closeTimeoutMs ?? DARWIN_CAPTURE_PROBE_CLOSE_TIMEOUT_MS
+  const runHelper = options.runHelper ?? defaultRunCaptureStreamHelper
+  const pendingPngs = new Map<string, Buffer>()
+  const committedRefs = new Set<string>()
+
+  return {
+    ...(options.waitMs && { waitMs: options.waitMs }),
+    ...(options.epochNow && { epochNow: options.epochNow }),
+    ...(options.settleMs !== undefined && { settleMs: options.settleMs }),
+    ...(options.trialWindowMs !== undefined && { trialWindowMs: options.trialWindowMs }),
+    run: async (execute) => {
+      pendingPngs.clear()
+      const hosted = env.GITHUB_ACTIONS === "true" && env.RUNNER_ENVIRONMENT === "github-hosted"
+      if (!hosted) {
+        return {
+          permission: false,
+          promptDetected: null,
+          streamStopped: false,
+          errorCode: null,
+          refusal: "capture-stream runs only on a GitHub-hosted macOS runner",
+          afterSet: null,
+          blankStartMs: 0,
+          blankEndMs: 0,
+          beforeY: null,
+          afterY: null,
+          frames: [],
+          trials: [],
+          beforePicture: null,
+          afterPicture: null,
+          midOnPicture: null,
+          midOffPicture: null,
+        }
+      }
+      mkdirSync(options.captureDirectory, { recursive: true, mode: 0o700 })
+      const tempDir = mkdtempSync(join(options.captureDirectory, ".scstream-tmp-"))
+      try {
+        let resolveReady!: (event: DarwinCaptureProbeReadyEvent) => void
+        let readyResolved = false
+        const readyPromise = new Promise<DarwinCaptureProbeReadyEvent>((resolve) => {
+          resolveReady = (event) => {
+            if (!readyResolved) {
+              readyResolved = true
+              resolve(event)
+            }
+          }
+        })
+        const args = [
+          "capture-stream",
+          String(options.appPid),
+          String(options.windowId),
+          "--out-dir",
+          tempDir,
+          "--fps",
+          String(fps),
+          "--max-duration-ms",
+          String(maxDurationMs),
+          "--marker-rgb",
+          MAC_SMOOTH_SCROLL_MARKER_RGB.join(","),
+        ]
+        const handle = runHelper(options.helperPath, args, maxDurationMs + readyTimeoutMs + 10_000, resolveReady)
+
+        let readyTimer: ReturnType<typeof setTimeout> | undefined
+        const readyOutcome = await Promise.race([
+          readyPromise.then((event) => ({ kind: "ready" as const, event })),
+          handle.result.then((result) => ({ kind: "exited" as const, result })),
+          new Promise<{ readonly kind: "timeout" }>((resolve) => {
+            readyTimer = setTimeout(() => resolve({ kind: "timeout" }), readyTimeoutMs)
+          }),
+        ])
+        if (readyTimer !== undefined) clearTimeout(readyTimer)
+
+        if (readyOutcome.kind === "timeout") {
+          const closed = await cancelAndConfirmClose(handle, closeTimeoutMs)
+          return {
+            permission: false,
+            promptDetected: null,
+            streamStopped: true,
+            errorCode: null,
+            refusal: closed
+              ? `capture-stream emitted no ready line within ${readyTimeoutMs}ms; helper cancelled and closed`
+              : `capture-stream emitted no ready line within ${readyTimeoutMs}ms; helper close unconfirmed`,
+            afterSet: null,
+            blankStartMs: 0,
+            blankEndMs: 0,
+            beforeY: null,
+            afterY: null,
+            frames: [],
+            trials: [],
+            beforePicture: null,
+            afterPicture: null,
+            midOnPicture: null,
+            midOffPicture: null,
+          }
+        }
+
+        let timing: Awaited<ReturnType<typeof execute>> = {
+          blankStartMs: 0,
+          blankEndMs: 0,
+          afterSet: null,
+          trials: [],
+        }
+        let startedAtEpochMs = 0
+        if (readyOutcome.kind === "ready") {
+          startedAtEpochMs = readyOutcome.event.startedAtEpochMs
+          let execThrew = false
+          try {
+            timing = await execute({
+              startedAtEpochMs,
+              mark: (phase) => handle.writeLine(`mark ${phase}`),
+            })
+          } catch (error) {
+            execThrew = true
+            throw error
+          } finally {
+            handle.writeLine("stop")
+            if (execThrew) {
+              await cancelAndConfirmClose(handle, closeTimeoutMs)
+            }
+          }
+        }
+
+        const helperResult = readyOutcome.kind === "exited" ? readyOutcome.result : await handle.result
+        let parsed: DarwinCaptureStreamHelperOutput
+        try {
+          parsed = parseDarwinCaptureStreamOutput(helperResult.stdout)
+        } catch (error) {
+          return {
+            permission: false,
+            promptDetected: null,
+            streamStopped: true,
+            errorCode: null,
+            refusal: `capture-stream helper failed (status=${String(helperResult.status)}): ${
+              error instanceof Error ? error.message : "invalid output"
+            }`,
+            afterSet: timing.afterSet,
+            blankStartMs: timing.blankStartMs,
+            blankEndMs: timing.blankEndMs,
+            beforeY: null,
+            afterY: null,
+            frames: [],
+            trials: timing.trials,
+            beforePicture: null,
+            afterPicture: null,
+            midOnPicture: null,
+            midOffPicture: null,
+          }
+        }
+
+        const loadRetained = (slot: string): { pic: MacOsc555RetainedPicture | null; error?: string } => {
+          const entry = parsed.retained[slot]
+          if (!entry) return { pic: null }
+          let bytes: Buffer
+          try {
+            bytes = readFileSync(entry.path)
+          } catch (error) {
+            return {
+              pic: null,
+              error: `could not read retained ${slot} PNG: ${error instanceof Error ? error.message : String(error)}`,
+            }
+          }
+          if (bytes.length === 0) {
+            return { pic: null, error: `retained ${slot} PNG was empty` }
+          }
+          const hex = createHash("sha256").update(bytes).digest("hex")
+          const ref = `sha256:${hex}`
+          pendingPngs.set(ref, bytes)
+          const capturedAt = Math.max(0, Math.round(startedAtEpochMs + entry.tMs))
+          return {
+            pic: {
+              ref,
+              pixelsSha256: entry.pixelsSha256,
+              tMs: entry.tMs,
+              capturedAt,
+            },
+          }
+        }
+
+        const beforeLoaded = loadRetained("before")
+        const afterLoaded = loadRetained("after")
+        const midOnLoaded = loadRetained("mid-on")
+        const midOffLoaded = loadRetained("mid-off")
+        const loadError = beforeLoaded.error ?? afterLoaded.error ?? midOnLoaded.error ?? midOffLoaded.error ?? null
+
+        const refusal =
+          parsed.refusal ??
+          loadError ??
+          (helperResult.status !== 0
+            ? `capture-stream exited with status ${String(helperResult.status)}`
+            : !readyResolved
+              ? "capture-stream exited without emitting a ready line"
+              : null)
+
+        const scrollFrames: MacSmoothScrollFrameSummary[] = parsed.frames.map((frame) => ({
+          index: frame.index,
+          status: frame.status,
+          tMs: frame.tMs,
+          displayMs: frame.displayMs,
+          receivedMs: frame.receivedMs,
+          sha256: frame.sha256,
+          markerY: frame.markerY ?? null,
+          markerPixels: frame.markerPixels ?? null,
+        }))
+
+        return {
+          permission: parsed.permission,
+          promptDetected: parsed.promptDetected,
+          streamStopped: parsed.streamStopped || helperResult.status !== 0 || !readyResolved,
+          errorCode: parsed.errorCode,
+          refusal,
+          afterSet: timing.afterSet,
+          blankStartMs: timing.blankStartMs,
+          blankEndMs: timing.blankEndMs,
+          beforeY: parsed.beforeY,
+          afterY: parsed.afterY,
+          frames: scrollFrames,
+          trials: timing.trials,
+          beforePicture: beforeLoaded.pic,
+          afterPicture: afterLoaded.pic,
+          midOnPicture: midOnLoaded.pic,
+          midOffPicture: midOffLoaded.pic,
+        }
+      } finally {
+        rmSync(tempDir, { recursive: true, force: true })
+      }
+    },
+    commitFrames: (frames) => {
+      for (const frame of frames) {
+        if (committedRefs.has(frame.ref)) continue
+        const bytes = pendingPngs.get(frame.ref)
+        if (!bytes) {
+          throw new Error(`macSmoothScrollStream.commitFrames missing PNG bytes for ${frame.ref}`)
+        }
+        const storedRef = retain(options.captureDirectory, bytes, "png", options.onRetained)
+        if (storedRef !== frame.ref) {
+          throw new Error(`macSmoothScrollStream retained ref mismatch: expected ${frame.ref}, got ${storedRef}`)
         }
         committedRefs.add(frame.ref)
       }

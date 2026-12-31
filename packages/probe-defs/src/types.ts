@@ -2671,6 +2671,100 @@ export interface TermProbeSource {
     readonly stillSettleMs?: number
   }
   /**
+   * #34529 Piece 64 Commit 2: fast macOS ScreenCaptureKit stream driver for `modes.decsclm` (smooth scrolling, mode 4).
+   */
+  macSmoothScrollStream?: {
+    readonly run: (
+      execute: (session: {
+        readonly startedAtEpochMs: number
+        readonly mark: (phase: "blank" | "before" | "after" | "scroll-on" | "scroll-off" | "idle") => void
+      }) => Promise<{
+        readonly blankStartMs: number
+        readonly blankEndMs: number
+        readonly afterSet: 0 | 1 | 2 | 3 | 4 | null
+        readonly trials: readonly {
+          readonly pair: number
+          readonly modeOn: boolean
+          readonly orderIndex: 0 | 1
+          readonly beforeSettleStartMs: number
+          readonly sentMs: number
+          readonly posBeforeAnswered: boolean
+          readonly posAfterAnswered: boolean
+          readonly endMs: number
+        }[]
+      }>,
+    ) => Promise<{
+      readonly permission: boolean
+      readonly promptDetected: boolean | null
+      readonly streamStopped: boolean
+      readonly errorCode: number | null
+      readonly refusal: string | null
+      readonly afterSet: 0 | 1 | 2 | 3 | 4 | null
+      readonly blankStartMs: number
+      readonly blankEndMs: number
+      readonly beforeY: number | null
+      readonly afterY: number | null
+      readonly frames: readonly {
+        readonly index: number
+        readonly status:
+          | "complete"
+          | "idle"
+          | "blank"
+          | "suspended"
+          | "started"
+          | "stopped"
+          | "decode-failed"
+          | "unknown"
+        readonly tMs: number
+        readonly displayMs: number | null
+        readonly receivedMs: number
+        readonly sha256: string | null
+        readonly markerY: number | null
+        readonly markerPixels: number | null
+      }[]
+      readonly trials: readonly {
+        readonly pair: number
+        readonly modeOn: boolean
+        readonly orderIndex: 0 | 1
+        readonly beforeSettleStartMs: number
+        readonly sentMs: number
+        readonly posBeforeAnswered: boolean
+        readonly posAfterAnswered: boolean
+        readonly endMs: number
+      }[]
+      readonly beforePicture: {
+        readonly ref: string
+        readonly pixelsSha256: string
+        readonly tMs: number
+        readonly capturedAt: number
+      } | null
+      readonly afterPicture: {
+        readonly ref: string
+        readonly pixelsSha256: string
+        readonly tMs: number
+        readonly capturedAt: number
+      } | null
+      readonly midOnPicture: {
+        readonly ref: string
+        readonly pixelsSha256: string
+        readonly tMs: number
+        readonly capturedAt: number
+      } | null
+      readonly midOffPicture: {
+        readonly ref: string
+        readonly pixelsSha256: string
+        readonly tMs: number
+        readonly capturedAt: number
+      } | null
+    }>
+    /** Register the final observation frames (2 on No, 3 on Yes) into the run's screenshotRefs and captures. */
+    readonly commitFrames?: (frames: readonly ObservationFrame[]) => void | Promise<void>
+    readonly waitMs?: (ms: number) => Promise<void>
+    readonly epochNow?: () => number
+    readonly settleMs?: number
+    readonly trialWindowMs?: number
+  }
+  /**
    * #34529 Piece 45 point 6: four-surface OSC 9;4 progress reader (window, tab bar, title bar, Dock icon)
    * for Terminal.app and Warp on macOS (read-only on the Dock).
    */

@@ -109,6 +109,7 @@ import {
   createDarwinCapture,
   DarwinCaptureProbeRefusalError,
   createDarwinOsc555StreamDriver,
+  createDarwinSmoothScrollStreamDriver,
   runDarwinCaptureProbe,
   type DarwinInstallCensus,
 } from "./darwin-capture.ts"
@@ -3195,6 +3196,24 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                       onRetained,
                     })
                   : undefined
+              const macSmoothScrollStream =
+                kind === "darwinHosted" &&
+                !muxSubject &&
+                process.env.GITHUB_ACTIONS === "true" &&
+                process.env.RUNNER_ENVIRONMENT === "github-hosted" &&
+                captureDirectory !== undefined &&
+                darwinCaptureWindowId !== undefined &&
+                darwinInputHelperPath !== undefined &&
+                ownedTerminal?.appPid !== undefined &&
+                selectedIds.includes("modes.decsclm")
+                  ? createDarwinSmoothScrollStreamDriver({
+                      helperPath: darwinInputHelperPath,
+                      appPid: ownedTerminal.appPid,
+                      windowId: darwinCaptureWindowId,
+                      captureDirectory,
+                      onRetained,
+                    })
+                  : undefined
               const macOsc0 =
                 kind === "darwinHosted" &&
                 isMacTitleAppId(measuredTerminal.name) &&
@@ -3320,6 +3339,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                 ...(macOsc5522Write && { macOsc5522Write }),
                 ...(macOsc22Pointer && { macOsc22Pointer }),
                 ...(macOsc555Stream && { macOsc555Stream }),
+                ...(macSmoothScrollStream && { macSmoothScrollStream }),
                 ...(macOsc0 && { macOsc0 }),
                 ...(macOsc1 && { macOsc1 }),
                 ...(viewportScroll && { viewportScroll }),

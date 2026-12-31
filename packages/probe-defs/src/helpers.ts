@@ -35,6 +35,7 @@ import { CALIBRATION_SOLID_PAINT } from "./calibrated-capture-geometry.ts"
 import { DECIDED_ON, decidedOn } from "./deciding-calls.ts"
 import { graphemeModeQualifier } from "./grapheme-mode-qualifier.ts"
 import { MUX_SMOOTH_SCROLL_ROW, waitingForOuterLog, writeMuxOuterControls } from "./mux-outer-rows.ts"
+import { macSmoothScrollStreamResult } from "./mac-smooth-scroll-stream.ts"
 import { sourceNow } from "./source-clock.ts"
 
 /** Translate a screen row into the absolute buffer retained by the library source. */
@@ -3800,6 +3801,11 @@ async function scrollCadence(ctx: TermProbeSource, snapshot: DecrpmPs | null): P
     } finally {
       ctx.write(off)
     }
+  }
+  // #34529 Piece 64 Commit 2: fast macOS ScreenCaptureKit stream for smooth scrolling (mode 4).
+  // Never falls back to single-picture capture on stream failure.
+  if (ctx.macSmoothScrollStream && !ctx.mux && !ctx.insideMultiplexer) {
+    return macSmoothScrollStreamResult(ctx, snapshot)
   }
   if (!capture || ctx.captureKind === "text-cells" || !sentinel || !raster || ctx.mux || ctx.insideMultiplexer) {
     return unresolved("Measuring scroll cadence needs calibrated pictures of the app's own window")

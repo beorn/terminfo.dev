@@ -2608,6 +2608,8 @@ func emitCaptureStreamRefusal(
         "preCensusMs": preCensusMs.map { roundTwo($0) as Any } ?? NSNull(),
         "postCensusMs": postCensusMs.map { roundTwo($0) as Any } ?? NSNull(),
         "stillSha256": NSNull(),
+        "beforeY": NSNull(),
+        "afterY": NSNull(),
         "frameCount": frames.count,
         "frames": frames,
         "retained": [:],
@@ -2627,6 +2629,8 @@ final class CaptureStreamCollector: NSObject, SCStreamOutput, SCStreamDelegate, 
         let sha256: String?
         let width: Int?
         let height: Int?
+        let markerY: Double?
+        let markerPixels: Int?
     }
 
     struct RetainedImage {
@@ -2638,6 +2642,7 @@ final class CaptureStreamCollector: NSObject, SCStreamOutput, SCStreamDelegate, 
 
     private let lock = NSLock()
     private let startNs: UInt64
+    private let markerRgb: (UInt8, UInt8, UInt8)?
     private let machNumer: UInt64
     private let machDenom: UInt64
     private var frames: [StreamFrame] = []
@@ -2645,11 +2650,14 @@ final class CaptureStreamCollector: NSObject, SCStreamOutput, SCStreamDelegate, 
     private var firstCompleteSeen = false
     private var phase: String = "init"
     private var stillSha256: String? = nil
+    private var beforeY: Double? = nil
+    private var afterY: Double? = nil
     private var retained: [String: RetainedImage] = [:]
     private var saveFailure: String? = nil
 
-    init(startNs: UInt64) {
+    init(startNs: UInt64, markerRgb: (UInt8, UInt8, UInt8)? = nil) {
         self.startNs = startNs
+        self.markerRgb = markerRgb
         var info = mach_timebase_info_data_t()
         mach_timebase_info(&info)
         self.machNumer = UInt64(max(1, info.numer))
@@ -2675,10 +2683,10 @@ final class CaptureStreamCollector: NSObject, SCStreamOutput, SCStreamDelegate, 
         lock.unlock()
     }
 
-    func snapshot() -> (frames: [StreamFrame], stillSha256: String?, retained: [String: RetainedImage], saveFailure: String?) {
+    func snapshot() -> (frames: [StreamFrame], stillSha256: String?, beforeY: Double?, afterY: Double?, retained: [String: RetainedImage], saveFailure: String?) {
         lock.lock()
         defer { lock.unlock() }
-        return (frames, stillSha256, retained, saveFailure)
+        return (frames, stillSha256, beforeY, afterY, retained, saveFailure)
     }
 
     func stream(_ stream: SCStream, didStopWithError error: Error) {
@@ -2742,7 +2750,7 @@ final class CaptureStreamCollector: NSObject, SCStreamOutput, SCStreamDelegate, 
               let scStatus = SCFrameStatus(rawValue: statusRaw) else {
             lock.lock()
             let idx = frames.count
-            frames.append(StreamFrame(index: idx, status: "unknown", displayMs: nil, receivedMs: receivedMs, sha256: nil, width: nil, height: nil))
+            frames.append(StreamFrame(index: idx, status: "unknown", displayMs: nil, receivedMs: receivedMs, sha256: nil, width: nil, height: nil, markerY: nil, markerPixels: nil))
             lock.unlock()
             return
         }
@@ -2762,7 +2770,7 @@ final class CaptureStreamCollector: NSObject, SCStreamOutput, SCStreamDelegate, 
             }
             lock.lock()
             let idx = frames.count
-            frames.append(StreamFrame(index: idx, status: statusName, displayMs: displayMs, receivedMs: receivedMs, sha256: nil, width: nil, height: nil))
+            frames.append(StreamFrame(index: idx, status: statusName, displayMs: displayMs, receivedMs: receivedMs, sha256: nil, width: nil, height: nil, markerY: nil, markerPixels: nil))
             lock.unlock()
             return
         }
@@ -2770,7 +2778,7 @@ final class CaptureStreamCollector: NSObject, SCStreamOutput, SCStreamDelegate, 
         guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else {
             lock.lock()
             let idx = frames.count
-            frames.append(StreamFrame(index: idx, status: "decode-failed", displayMs: displayMs, receivedMs: receivedMs, sha256: nil, width: nil, height: nil))
+            frames.append(StreamFrame(index: idx, status: "decode-failed", displayMs: displayMs, receivedMs: receivedMs, sha256: nil, width: nil, height: nil, markerY: nil, markerPixels: nil))
             lock.unlock()
             return
         }
@@ -2784,7 +2792,7 @@ final class CaptureStreamCollector: NSObject, SCStreamOutput, SCStreamDelegate, 
         guard width > 0, height > 0, bytesPerRow >= width * 4, let base = CVPixelBufferGetBaseAddress(pixelBuffer) else {
             lock.lock()
             let idx = frames.count
-            frames.append(StreamFrame(index: idx, status: "decode-failed", displayMs: displayMs, receivedMs: receivedMs, sha256: nil, width: nil, height: nil))
+            frames.append(StreamFrame(index: idx, status: "decode-failed", displayMs: displayMs, receivedMs: receivedMs, sha256: nil, width: nil, height: nil, markerY: nil, markerPixels: nil))
             lock.unlock()
             return
         }
@@ -2797,42 +2805,97 @@ final class CaptureStreamCollector: NSObject, SCStreamOutput, SCStreamDelegate, 
         }
         let digestHex = hasher.finalize().map { String(format: "%02x", $0) }.joined()
 
+        var frameMarkerY: Double? = nil
+        var frameMarkerPixels: Int? = nil
+        if let targetRgb = markerRgb {
+            let ptr = base.assumingMemoryBound(to: UInt8.self)
+            let sr = Int(targetRgb.0)
+            let sg = Int(targetRgb.1)
+            let sb = Int(targetRgb.2)
+            var matched = 0
+            var minY = height
+            var maxY = -1
+            var y = 0
+            while y < height {
+                let row = ptr.advanced(by: y * bytesPerRow)
+                var x = 0
+                while x < width {
+                    let off = x * 4
+                    let b = Int(row[off])
+                    let g = Int(row[off + 1])
+                    let r = Int(row[off + 2])
+                    if abs(r - sr) <= 65 && abs(g - sg) <= 65 && abs(b - sb) <= 65 {
+                        matched += 1
+                        if y < minY { minY = y }
+                        if y > maxY { maxY = y }
+                    }
+                    x += 2
+                }
+                y += 1
+            }
+            frameMarkerPixels = matched
+            if matched >= 16 && minY <= maxY {
+                frameMarkerY = roundTwo((Double(minY) + Double(maxY)) / 2.0)
+            }
+        }
+
         lock.lock()
         let curPhase = phase
         let curStill = stillSha256
+        let curBeforeY = beforeY
+        let curAfterY = afterY
         let wantStill = (curPhase == "still" && retained["still"] == nil)
         let wantOwnFlash = (curPhase == "own-flash" && retained["own-flash"] == nil && curStill != nil && digestHex != curStill)
         let wantOsc555 = (curPhase == "osc555" && retained["osc555"] == nil && curStill != nil && digestHex != curStill)
+        let wantBefore = (curPhase == "before" && retained["before"] == nil && frameMarkerY != nil)
+        let wantAfter = (curPhase == "after" && retained["after"] == nil && frameMarkerY != nil)
+        let isBetween: Bool = {
+            guard let my = frameMarkerY, let by = curBeforeY, let ay = curAfterY else { return false }
+            let lo = min(by, ay) + 2.0
+            let hi = max(by, ay) - 2.0
+            return hi > lo && my > lo && my < hi
+        }()
+        let wantMidOn = (curPhase == "scroll-on" && retained["mid-on"] == nil && isBetween)
+        let wantMidOff = (curPhase == "scroll-off" && retained["mid-off"] == nil && isBetween)
         lock.unlock()
 
         var capturedImage: CGImage? = nil
-        if wantStill || wantOwnFlash || wantOsc555 {
+        if wantStill || wantOwnFlash || wantOsc555 || wantBefore || wantAfter || wantMidOn || wantMidOff {
             capturedImage = makeCGImageCopy(base: base, width: width, height: height, bytesPerRow: bytesPerRow)
         }
 
         lock.lock()
         let idx = frames.count
         firstCompleteSeen = true
-        frames.append(StreamFrame(index: idx, status: "complete", displayMs: displayMs, receivedMs: receivedMs, sha256: digestHex, width: width, height: height))
+        frames.append(StreamFrame(
+            index: idx, status: "complete", displayMs: displayMs, receivedMs: receivedMs,
+            sha256: digestHex, width: width, height: height, markerY: frameMarkerY, markerPixels: frameMarkerPixels
+        ))
+        func storeSlot(_ slot: String) {
+            guard retained[slot] == nil else { return }
+            if let img = capturedImage {
+                retained[slot] = RetainedImage(frameIndex: idx, pixelsSha256: digestHex, tMs: tMs, cgImage: img)
+            } else if saveFailure == nil {
+                saveFailure = "failed to copy \(slot) frame into CGImage"
+            }
+        }
         if wantStill && retained["still"] == nil {
-            if let img = capturedImage {
-                stillSha256 = digestHex
-                retained["still"] = RetainedImage(frameIndex: idx, pixelsSha256: digestHex, tMs: tMs, cgImage: img)
-            } else if saveFailure == nil {
-                saveFailure = "failed to copy still frame into CGImage"
-            }
-        } else if wantOwnFlash && retained["own-flash"] == nil {
-            if let img = capturedImage {
-                retained["own-flash"] = RetainedImage(frameIndex: idx, pixelsSha256: digestHex, tMs: tMs, cgImage: img)
-            } else if saveFailure == nil {
-                saveFailure = "failed to copy own-flash frame into CGImage"
-            }
-        } else if wantOsc555 && retained["osc555"] == nil {
-            if let img = capturedImage {
-                retained["osc555"] = RetainedImage(frameIndex: idx, pixelsSha256: digestHex, tMs: tMs, cgImage: img)
-            } else if saveFailure == nil {
-                saveFailure = "failed to copy osc555 frame into CGImage"
-            }
+            if capturedImage != nil { stillSha256 = digestHex }
+            storeSlot("still")
+        } else if wantOwnFlash {
+            storeSlot("own-flash")
+        } else if wantOsc555 {
+            storeSlot("osc555")
+        } else if wantBefore {
+            if let my = frameMarkerY, capturedImage != nil { beforeY = my }
+            storeSlot("before")
+        } else if wantAfter {
+            if let my = frameMarkerY, capturedImage != nil { afterY = my }
+            storeSlot("after")
+        } else if wantMidOn {
+            storeSlot("mid-on")
+        } else if wantMidOff {
+            storeSlot("mid-off")
         }
         lock.unlock()
     }
@@ -2842,7 +2905,7 @@ final class CaptureStreamCollector: NSObject, SCStreamOutput, SCStreamDelegate, 
 /// Hosted GitHub Mac ONLY, hard stop on !CGPreflightScreenCaptureAccess() / -3801 / prompt / census failure.
 /// Hashes every complete frame in memory, records explicit .idle vs unknown/decode-failed frames, and writes
 /// ONLY the candidate proof PNGs (still, own-flash, osc555 if seen) into `--out-dir` on clean stop.
-func runCaptureStream(pid: pid_t, target: Int, fps: Int, outDir: String, maxDurationMs: Int) -> Never {
+func runCaptureStream(pid: pid_t, target: Int, fps: Int, outDir: String, maxDurationMs: Int, markerRgb: (UInt8, UInt8, UInt8)?) -> Never {
     guard rentedMac else {
         emitCaptureStreamRefusal(
             targetWindowId: target, requestedFps: fps, permission: false,
@@ -2922,7 +2985,7 @@ func runCaptureStream(pid: pid_t, target: Int, fps: Int, outDir: String, maxDura
 
     let startNs = DispatchTime.now().uptimeNanoseconds
     let startedAtEpochMs = Date().timeIntervalSince1970 * 1000.0
-    let collector = CaptureStreamCollector(startNs: startNs)
+    let collector = CaptureStreamCollector(startNs: startNs, markerRgb: markerRgb)
     let queue = DispatchQueue(label: "dev.terminfo.scstream.osc555", qos: .userInteractive)
     let stream = SCStream(filter: filter, configuration: config, delegate: collector)
 
@@ -3083,7 +3146,7 @@ func runCaptureStream(pid: pid_t, target: Int, fps: Int, outDir: String, maxDura
     let snap = collector.snapshot()
     let framePayload: [[String: Any]] = snap.frames.map { item in
         let tMs = item.displayMs ?? item.receivedMs
-        return [
+        var entry: [String: Any] = [
             "index": item.index,
             "status": item.status,
             "tMs": roundTwo(tMs),
@@ -3091,6 +3154,11 @@ func runCaptureStream(pid: pid_t, target: Int, fps: Int, outDir: String, maxDura
             "receivedMs": roundTwo(item.receivedMs),
             "sha256": item.sha256.map { $0 as Any } ?? NSNull(),
         ]
+        if markerRgb != nil {
+            entry["markerY"] = item.markerY.map { roundTwo($0) as Any } ?? NSNull()
+            entry["markerPixels"] = item.markerPixels.map { $0 as Any } ?? NSNull()
+        }
+        return entry
     }
 
     if let failure = midCensusFailure {
@@ -3181,6 +3249,8 @@ func runCaptureStream(pid: pid_t, target: Int, fps: Int, outDir: String, maxDura
         "preCensusMs": roundTwo(pre.censusMs),
         "postCensusMs": roundTwo(post.censusMs),
         "stillSha256": snap.stillSha256.map { $0 as Any } ?? NSNull(),
+        "beforeY": snap.beforeY.map { roundTwo($0) as Any } ?? NSNull(),
+        "afterY": snap.afterY.map { roundTwo($0) as Any } ?? NSNull(),
         "frameCount": snap.frames.count,
         "frames": framePayload,
         "retained": retainedPayload,
@@ -3374,13 +3444,14 @@ case "capture-probe":
     runCaptureProbe(pid: pid, target: target, durationMs: durationMs, fps: fps, sentinelRgb: sentinelRgb)
 case "capture-stream":
     guard arguments.count >= 6 else {
-        fail("usage: darwin-input-helper capture-stream <pid> <window-id> --out-dir <abs-dir> [--fps <fps>] [--max-duration-ms <ms>]")
+        fail("usage: darwin-input-helper capture-stream <pid> <window-id> --out-dir <abs-dir> [--fps <fps>] [--max-duration-ms <ms>] [--marker-rgb <r,g,b>]")
     }
     let pid = processId(arguments[2])
     let target = windowId(arguments[3], "capture-stream")
     var fps = 60
     var maxDurationMs = 20_000
     var outDir: String? = nil
+    var markerRgb: (UInt8, UInt8, UInt8)? = nil
     var argIndex = 4
     while argIndex < arguments.count {
         let flag = arguments[argIndex]
@@ -3403,6 +3474,12 @@ case "capture-stream":
                 fail("capture-stream --max-duration-ms must be 500..60000; got \(val)")
             }
             maxDurationMs = parsed
+        } else if flag == "--marker-rgb" {
+            let parts = val.split(separator: ",").compactMap { UInt8($0) }
+            guard parts.count == 3 else {
+                fail("capture-stream --marker-rgb must be R,G,B (0..255); got \(val)")
+            }
+            markerRgb = (parts[0], parts[1], parts[2])
         } else {
             fail("unknown capture-stream option: \(flag)")
         }
@@ -3411,7 +3488,7 @@ case "capture-stream":
     guard let resolvedOutDir = outDir else {
         fail("capture-stream requires --out-dir <abs-dir>")
     }
-    runCaptureStream(pid: pid, target: target, fps: fps, outDir: resolvedOutDir, maxDurationMs: maxDurationMs)
+    runCaptureStream(pid: pid, target: target, fps: fps, outDir: resolvedOutDir, maxDurationMs: maxDurationMs, markerRgb: markerRgb)
 case "minimize":
     guard arguments.count == 4 || (arguments.count == 6 && arguments[4] == "--expect") else {
         fail("usage: darwin-input-helper minimize <pid> <window-id> [--expect <text>]")

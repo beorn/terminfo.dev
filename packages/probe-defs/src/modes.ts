@@ -354,9 +354,7 @@ async function primaryRestoreCapture(
   if (!lastObservation) return { ...last, response }
   const allFrames = parts.flatMap((part) => part.observation?.frames ?? [])
   const withAllFrames = (obs: typeof lastObservation) =>
-    obs.assertionType === "screenshot" || obs.assertionType === "buffer_state"
-      ? { ...obs, frames: allFrames }
-      : obs
+    obs.assertionType === "screenshot" || obs.assertionType === "buffer_state" ? { ...obs, frames: allFrames } : obs
   if (retentionEmpties && lastObservation.outcome === "unsupported") {
     // Mode 47 emptied the second screen too, so leftover text on re-entry stays Open, never Unsupported.
     const note =
@@ -3484,6 +3482,7 @@ const modeDefinitions: ProbeDefinition[] = [
   // ?4 — DECSCLM needs presentation timing, not mode recognition or final parser state.
   {
     ...decrpmModeProbe("modes.decsclm", 4, headlessDecrpmArm(4, "smoothScroll", { requireReadback: true }), true),
+    termNeedsGeometry: true,
     outerCommands: { branch: MUX_SMOOTH_SCROLL_ROW.branch, grade: muxSmoothScrollGrade },
   },
 
