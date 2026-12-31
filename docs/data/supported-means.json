@@ -1047,6 +1047,11 @@
       "The folder we sent is recorded"
     ]
   },
+  "extensions.osc440-audio": {
+    "app": [
+      "The app plays the sound"
+    ]
+  },
   "extensions.reflow": {
     "app": [
       "The lines rewrap to the new width"
