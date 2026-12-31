@@ -1,7 +1,7 @@
 import type { AppSemanticReading } from "@terminfo/probe-defs"
 import { expect, test } from "vitest"
 import { gradeAppSemanticState } from "../../probe-defs/src/app-semantic-state.ts"
-import { shellMarkReading } from "./shell-mark-reading.ts"
+import { shellMarkReading, shellMarkSet } from "./shell-mark-reading.ts"
 
 // @failure One mark, a jump without its column, an enabled preference or an unproved display is graded.
 // @level l1
@@ -38,6 +38,27 @@ test("two exact changes or two qualified absences go through the existing state 
   expect(grade(shellMarkReading({ ...input, control: "display", samples: missing }))).toBe("unsupported")
   expect(grade(shellMarkReading({ ...input, samples: [first, missing[1]] }))).toBeUndefined()
   expect(grade(shellMarkReading({ ...input, samples: [first, first] }))).toBeUndefined()
+})
+
+// @failure Text that doesn't count as input after B, or as output after D, becomes a No for the whole mark (#34529).
+test.each([
+  ["extensions.osc133-b", undefined],
+  ["extensions.osc133-d", undefined],
+  ["extensions.osc633-b", "unsupported"],
+  ["extensions.osc633-d", "unsupported"],
+])("%s: what the text after it counts as can prove the mark; its absence reads %s", (featureId, absent) => {
+  const phase = { ...input, featureId, effect: "phase" } as const
+  expect(grade(shellMarkReading(phase))).toBe("supported")
+  expect(grade(shellMarkReading({ ...phase, samples: [unchanged(first), unchanged(second)] }))).toBe(absent)
+})
+
+test("a set of marks stops at the first one that doesn't fit, and names it", async () => {
+  const read = (works: string) => async (mark: string) => (works.includes(mark) ? first : unchanged(first))
+  const set = (want: "each works" | "none works", works: string) => shellMarkSet("one", ["A", "C"], want, read(works))
+  expect((await set("each works", "AC")).status).toBe("measured")
+  expect((await set("none works", "")).status).toBe("measured")
+  expect(await set("each works", "A")).toMatchObject({ reason: "The cycle stays open: mark C showed no effect" })
+  expect(await set("none works", "C")).toMatchObject({ reason: "The cycle stays open: mark C showed its effect" })
 })
 
 test("an optional setting, lost history or the wrong kind of evidence leaves the row open", () => {
