@@ -7120,7 +7120,8 @@ export function editorLogNamesItsFailure(model: CardModel, evidence: readonly st
 
 /**
  * Where a run clicked on links, the commands around each click are the test's own way to find the place on screen. The
- * card shows the click itself, after each text it was made on (#34529).
+ * card shows the click itself, after each text it was made on (#34529). Text written right beside a link on macOS gets
+ * no click before it.
  */
 export function linkClicksAreShown(
   model: CardModel,
@@ -7133,21 +7134,43 @@ export function linkClicksAreShown(
     .find(Boolean)
   if (!clicked) return model
   const click = `${clicked[1] === "Clicked" ? "Click" : "Double-click"} it with ${clicked[2]} held`
+  const mac = clicked[2] === "Cmd"
   const steps: Omit<CardStepRow, "num">[] = []
-  let open = false
+  let [open, closed] = [false, false]
+  const press = () => {
+    steps.push({ words: click, code: "" })
+    open = false
+  }
   for (const { num: _num, ...step } of model.steps) {
     if (/^ESC \[ \?100[06] [hl]$/.test(step.code)) continue
     // The command that closes the link comes between the text and the click.
     const closes = /^ESC \](?:8|99991);; ?BEL$/.test(step.code)
-    if (open && !closes) {
-      steps.push({ words: click, code: "" })
-      open = false
-    }
+    const beside = mac && closed && step.words === "Print text"
+    if (open && !closes && !beside) press()
     steps.push(step)
     if (step.words === "Print text") open = true
+    closed = closes
   }
-  if (open) steps.push({ words: click, code: "" })
+  if (open) press()
   return { ...model, steps: steps.map((step, index) => ({ ...step, num: index + 1 })) }
+}
+
+/** The run on macOS names the address it judges "…-target": the mark belongs on the click after that link (#34529). */
+export function linkClickCarriesTheMark(model: CardModel, featureId: string | undefined): CardModel {
+  if (featureId !== "extensions.osc8") return model
+  const link = model.steps.findIndex((step) => /^ESC \]8;;\S+-target(?=\s)/.test(step.fullCode ?? step.code))
+  const click = model.steps.findIndex(
+    (step, index) => index > link && /^(?:Double-click|Click) it with Cmd/.test(step.words),
+  )
+  const mark = model.steps.find((step) => step.result)?.result
+  if (link < 0 || click < 0 || !mark) return model
+  return {
+    ...model,
+    steps: model.steps.map((step, index) => {
+      const { result, underTest, ...plain } = step
+      return index === click ? { ...plain, underTest: true, result: mark } : result ? plain : step
+    }),
+  }
 }
 
 const MUX_QUERY_FORWARDED: ReadonlySet<string> = new Set([
@@ -9815,7 +9838,8 @@ export function buildCardModel(input: BuildCardInput): CardModel {
     expectedEndsLikeTheReply(stepsSayWhatTheyDo(judged, input.featureId, input.subjectKind)),
     input.featureId,
   )
-  return shortListSaysSo(withoutUnmadeClick(named, storedChecks(input)), input.exchange)
+  const clicked = linkClickCarriesTheMark(withoutUnmadeClick(named, storedChecks(input)), input.featureId)
+  return shortListSaysSo(clicked, input.exchange)
 }
 
 /** The width tests judge the answer right after the character; the "A" and the question after it only prove that the terminal went on. */

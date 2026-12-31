@@ -48,6 +48,8 @@ export type ScreenDetail =
   | { kind: "smooth-scroll"; settledRow: number; firstElapsedMs: number; throttledMs: number }
   /** How many operator pairs changed when they stood together, and the font, when the run named it. */
   | { kind: "ligatures"; pairs?: number; changed?: number; font?: string }
+  /** Two flags in an app: one character each, one picture over two characters, or the letters side by side (#34529). */
+  | { kind: "flags"; drawn: "character" | "picture" | "letters" }
   | { kind: "scroll-up"; stayedAtBottom: boolean }
   | { kind: "animation"; elapsedMs: number; refused: string | false; samplesEqual: boolean }
   | { kind: "reflow"; fromCols: number; toCols: number; shrink: string; grow: string }
@@ -1396,10 +1398,20 @@ function ligatureScreen(
   }
 }
 
+/** The condition the run was judged by says which of its two ways a flag passed. */
+function flagScreen(stored: StoredEvidence): ScreenResult | undefined {
+  const judged = /^Each flag is (one|a single) drawing across two columns/.exec(stored.assertions[0]?.expected ?? "")
+  if (stored.featureId !== "text.wide.emoji-flags" || !judged) return undefined
+  const passed = stored.status === "supported"
+  const drawn = !passed ? "letters" : judged[1] === "one" ? "picture" : "character"
+  return { outcome: passed ? "expected" : "changed", detail: { kind: "flags", drawn } }
+}
+
 function screenResult(stored: StoredEvidence, kind: "screen" | "text-readback"): ScreenResult {
   const captures = captureObjects(stored.callback)
   const resolved =
     ligatureScreen(stored, captures[0]) ??
+    flagScreen(stored) ??
     screenTripleOutcome(stored, captures) ??
     screenSamplesOutcome(stored, captures) ??
     screenSpecializedDetail(stored, captures[0])
@@ -2105,6 +2117,15 @@ function screenDetailSentences(detail: ScreenDetail, region?: Region): string[] 
       return [
         `Took pictures for two seconds after the command, the first one ${detail.firstSampleMs} ms after it.`,
         "None of them showed a flash.",
+      ]
+    case "flags":
+      return [
+        "Compared pictures of two countries' flags with plain letters and a wide character, then wrote over each second column.",
+        detail.drawn === "character"
+          ? "Each flag was one drawing, and all of it went away."
+          : detail.drawn === "picture"
+            ? "Each flag was one drawing; its first letter stayed."
+            : "Both flags began with the same drawing, the letter they share.",
       ]
     case "ligatures":
       if (detail.pairs !== undefined) {

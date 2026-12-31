@@ -672,6 +672,7 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     on: "both",
     expected: "Some operator pairs look different when they stand together",
     yes: "Some operator pairs look different when they stand together",
+    value: false,
     no: "No operator pair looks different when it stands together",
   },
   {
@@ -1122,6 +1123,8 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     check: /^Each flag is one drawing across two columns/,
     expected: "The flag is one picture, two columns wide",
     yes: "The flag is one picture, two columns wide",
+    value: false,
+    step: /^🇺🇸$/u,
   },
   {
     test: "text.wide.emoji-flags",
@@ -1131,6 +1134,7 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     expected: "The flag is one character, two columns wide",
     yes: "The flag is drawn as one character",
     no: "The flag is drawn as two separate letters",
+    step: /^🇺🇸$/u,
   },
   {
     test: "modes.reverse-video",

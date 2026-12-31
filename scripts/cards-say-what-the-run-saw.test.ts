@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest"
 import { askedApart, describeReplyBytes, describeSentBytes } from "../docs/data/step-table.ts"
 import {
   buildCardModel,
+  linkClickCarriesTheMark,
   linkClicksAreShown,
   muxForwardingNamesItsFailure,
   runSentence,
@@ -710,6 +711,23 @@ describe("titles, links and folders read on macOS (#34529)", () => {
       ...(["extensions.osc8", say("osc8", ok, clicks("Cmd+double-click", "u/target"))] as const),
     )
     expect(model.steps.map((step) => step.words)).toEqual(["Print text", "Double-click it with Cmd held"])
+    const link = (name: string) => ({ words: "Start hyperlink", code: `ESC ]8;;u/${name} BEL` })
+    const [text, end] = [
+      { words: "Print text", code: "link-word" },
+      { words: "End hyperlink", code: "ESC ]8;; BEL" },
+    ]
+    const rows = [link("a-target"), text, end, link("a-beside"), text, end, { ...text, code: "plain-word" }]
+    const marked = linkClickCarriesTheMark(
+      linkClicksAreShown(
+        { steps: rows.map((row, index) => (index === 3 ? { ...row, result: "fail" } : row)) } as never,
+        ...(["extensions.osc8", say("osc8", no, clicks("Cmd+click", ""))] as const),
+      ),
+      "extensions.osc8",
+    ).steps
+    expect(marked.map((step) => step.words).join(" / ")).toBe(
+      "Start hyperlink / Print text / End hyperlink / Click it with Cmd held / Start hyperlink / Print text / End hyperlink / Print text / Click it with Cmd held",
+    )
+    expect(marked.flatMap((step, index) => (step.result ? [[index, step.result]] : []))).toEqual([[3, "fail"]])
   })
 
   it("follows the folder only when both folders came back, and says no only when the reading worked", () => {
@@ -755,5 +773,24 @@ describe("ligatures: each pair against its characters drawn apart (#34529)", () 
     ])
     expect(() => say("supported", ["a", "c", "b", "d"])).toThrow(/don't fit/)
     expect(() => say("unsupported", ["e", "c", "b", "d"])).toThrow(/don't fit/)
+  })
+})
+
+describe("country flags in an app say how they were drawn (#34529)", () => {
+  it("tells one character, one picture over two characters, and two letters apart", () => {
+    const say = (status: string, expected: string) => {
+      const stored = {
+        ...{ runId: "r", featureId: "text.wide.emoji-flags", subjectKind: "app", os: "macos", status, writes: [] },
+        ...{ frameKinds: ["pixels"], queries: [], exchangeExtra: {}, assertionType: "screenshot" },
+        ...{ assertions: [{ kind: "positive", expected, observed: "{}" }], callback: {} },
+      } as unknown as StoredEvidence
+      return evidenceSentences(stored.featureId, evidenceFacts(stored))[1]
+    }
+    const one = "Each flag is a single drawing across two columns. Overwriting its second column clears both."
+    const picture =
+      "Each flag is one drawing across two columns. Overwriting its second column leaves the first letter."
+    expect(say("supported", one)).toBe("Each flag was one drawing, and all of it went away.")
+    expect(say("supported", picture)).toBe("Each flag was one drawing; its first letter stayed.")
+    expect(say("unsupported", one)).toBe("Both flags began with the same drawing, the letter they share.")
   })
 })
