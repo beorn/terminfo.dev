@@ -790,6 +790,12 @@ const csiUCommandShape = (observed: string): boolean => {
   return parsed.other === undefined || typeof parsed.other === "string"
 }
 
+/** The reads of the reverse-wrap test; the last four are the backspace over a hard line break (#34529). */
+const REVERSE_WRAP_READS: readonly string[] = [
+  ...["home", "wrapped", "reverted", "rewrapped", "held"],
+  ...["hard-break-set", "hard-reverted", "hard-break-reset", "hard-held"],
+]
+
 export const OBSERVED_SHAPES: Readonly<Record<string, (observed: string) => boolean>> = {
   "extensions.kitty-keyboard": kittyKeyDeliveryShape,
   "extensions.osc7577-token": (observed) => /^present, \d+ characters, equal to planted outer sentinel$/.test(observed),
@@ -826,12 +832,16 @@ export const OBSERVED_SHAPES: Readonly<Record<string, (observed: string) => bool
     const parsed: unknown = JSON.parse(observed)
     return (
       isRecord(parsed) &&
-      Object.keys(parsed).every((key) => key === "measured") &&
+      Object.keys(parsed).every((key) => ["measured", "hardRows", "hardPlace", "decidedBy"].includes(key)) &&
+      (parsed.hardRows === undefined ||
+        (Array.isArray(parsed.hardRows) && parsed.hardRows.every((row) => Number.isSafeInteger(row)))) &&
+      [undefined, "last column", "after text"].includes(parsed.hardPlace as string | undefined) &&
+      [undefined, "wrapped line", "line break", "both"].includes(parsed.decidedBy as string | undefined) &&
       Array.isArray(parsed.measured) &&
       parsed.measured.every(
         (step) =>
           isRecord(step) &&
-          ["home", "wrapped", "reverted", "rewrapped", "held"].includes(step.step as string) &&
+          REVERSE_WRAP_READS.includes(step.step as string) &&
           (step.report === null ||
             (isRecord(step.report) &&
               Number.isSafeInteger(step.report.row) &&
