@@ -1762,6 +1762,8 @@ function leftRightMarginHeadless(ctx: LibProbeSource): ProbeCallbackResult {
 const DECSSCLS_JUMP = "\x1b[9 p"
 const DECSSCLS_SLOW = "\x1b[0 p"
 const DECSSCLS_SETTLE_MS = 300
+/** How many looks the jump control gets to come to rest (the held-view rule: up to 6 looks until two in a row match). */
+const DECSSCLS_CONTROL_SETTLE_LOOKS = 6
 const DECSSCLS_LINES_PER_SECOND = 9
 /**
  * Rows the burst must overrun the measured screen by, so scrolling is forced at any geometry, and
@@ -1856,6 +1858,10 @@ interface DecssclsPair {
   /** The band's first frame, and the text it was taken after: the reading that says whether the scroll was slowed. */
   firstBand: DecidedOn
   bandDigests: readonly [string, string]
+  /** How many looks the phase took (2 for target; 2..6 for the jump control's rest check). */
+  looks: number
+  /** Whether the very first band capture (t0) matched the marker reference. */
+  initialBandMatched: boolean
 }
 
 /**
@@ -1971,6 +1977,8 @@ async function decsscls(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
   const capture = (role: ObservationFrame["role"], label: string) => captureRegion(role, label, witness)
   const captureBand = (role: ObservationFrame["role"], label: string) => captureRegion(role, label, markerCells)
   let markerRef = ""
+  const sameRect = (a: CaptureRectangle, b: CaptureRectangle): boolean =>
+    a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height
   const phase = async (
     role: ObservationFrame["role"],
     setting: string,
@@ -1981,20 +1989,42 @@ async function decsscls(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
     const startedAt = sourceNow(ctx)
     const sent = "\x1b[2J\x1b[H" + setting + burst.text
     ctx.write(sent)
-    const first = await capture(role, `${label} t0`)
+    let first = await capture(role, `${label} t0`)
     const firstElapsedMs = sourceNow(ctx) - startedAt
-    const firstBand = await captureBand(role, `${label} t0 band`)
+    let firstBand = await captureBand(role, `${label} t0 band`)
     const firstBandElapsedMs = sourceNow(ctx) - startedAt
+    const initialBandFrame = firstBand.frame
+    const initialBandMatched = firstBand.cells === markerRef
     await new Promise<void>((resolve) => {
       setTimeout(resolve, settleMs)
     })
-    const second = await capture(role, `${label} t1`)
-    const secondBand = await captureBand(role, `${label} t1 band`)
-    const sameRectangle =
-      first.rectangle.x === second.rectangle.x &&
-      first.rectangle.y === second.rectangle.y &&
-      first.rectangle.width === second.rectangle.width &&
-      first.rectangle.height === second.rectangle.height
+    let second = await capture(role, `${label} t1`)
+    let secondBand = await captureBand(role, `${label} t1 band`)
+    let sameRectangle = sameRect(first.rectangle, second.rectangle)
+    let looks = 2
+    if (role === "control") {
+      // #34529 Piece 65: a fading Mac scroll bar can move the jump control between look 1 and look 2.
+      // Apply the held-view rest rule: take up to 6 looks until two in a row have the exact same witness
+      // digest and settled marker band; if still not at rest after 6 looks, leave the row open.
+      const atRest = () =>
+        sameRectangle &&
+        first.cells === second.cells &&
+        firstBand.cells === markerRef &&
+        secondBand.cells === markerRef
+      for (let look = 3; look <= DECSSCLS_CONTROL_SETTLE_LOOKS && sameRectangle && !atRest(); look++) {
+        await new Promise<void>((resolve) => {
+          setTimeout(resolve, settleMs)
+        })
+        const next = await capture(role, `${label} t${look - 1}`)
+        const nextBand = await captureBand(role, `${label} t${look - 1} band`)
+        first = second
+        firstBand = secondBand
+        second = next
+        secondBand = nextBand
+        looks = look
+        sameRectangle = sameRect(first.rectangle, second.rectangle)
+      }
+    }
     return {
       sameRectangle,
       changed: first.cells !== second.cells,
@@ -2004,8 +2034,10 @@ async function decsscls(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
       screenshotRef: second.ref,
       rectangles: [first.rectangle, second.rectangle],
       band: [firstBand.cells === markerRef, secondBand.cells === markerRef],
-      firstBand: { sent, read: firstBand.frame },
+      firstBand: { sent, read: initialBandFrame },
       bandDigests: [firstBand.cells, secondBand.cells],
+      looks,
+      initialBandMatched,
     }
   }
   const restored =
@@ -2027,6 +2059,7 @@ async function decsscls(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
     const bandInsideWindow = target.firstBandElapsedMs <= timingBoundMs
     const observed = {
       controlChanged: control.changed,
+      controlLooks: control.looks,
       targetChanged: target.changed,
       controlFirstElapsedMs: control.firstElapsedMs,
       targetFirstElapsedMs: target.firstElapsedMs,
@@ -2119,6 +2152,11 @@ async function decsscls(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
       }
     }
     if (target.band[1] && target.changed) {
+      if (control.looks > 2 && !control.initialBandMatched) {
+        const note =
+          "The jump control's first band capture did not match the marker reference until later looks, so an absent first target band cannot prove scroll throttling"
+        return reviewResult("decsscls-control-unstable", note, note, observed)
+      }
       const note = `The marker band reached its settled row between the two target frames and text moved through the witness region, while the jump control stayed identical and the band's first capture landed inside the ${throttledDurationMs} ms window`
       return {
         pass: true,

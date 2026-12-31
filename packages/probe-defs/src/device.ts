@@ -320,11 +320,44 @@ function deviceQuery(spec: DeviceReply): ProbeDefinition {
 }
 
 /**
- * XTGETXRES's positive control (#39012, @cpo/term 2026-11-27): the probe asks a short fixed list of names, each
- * with a known value shape, and any name answering status 1 with a well-formed value satisfies the contract.
- * XTGETXRES has no setter, so a status-0 answer to some name cannot prove a resource is absent; only every name
- * answering status 0 is reported, as To do with "Answered; resource not set". The second name is asked only when
- * the first did not decide, so a terminal that answers saveLines keeps its one-query evidence.
+ * Follow-up names for XTGETXRES when `saveLines` answers status 0 ("not set") (#34529 Piece 65).
+ * Verified in xterm 414 (`charproc.c` / `misc.c` / `xterm.h`): `saveLines` (XtRInt), `background`
+ * (Tres/XtRString), `foreground` (Tres/XtRString), `cursorColor` (Tres/XtRString), and `scrollBar`
+ * (Bres/XtRBoolean) all return non-NULL values from `vt100ResourceToString`, plus one made-up name
+ * that must answer status 0.
+ */
+const XTGETXRES_FOLLOWUP_RESOURCES = [
+  { name: "background", real: true },
+  { name: "foreground", real: true },
+  { name: "cursorColor", real: true },
+  { name: "scrollBar", real: true },
+  { name: "terminfoNoSuchXres", real: false },
+] as const
+
+function asciiToHex(text: string): string {
+  return Array.from(text, (ch) => ch.charCodeAt(0).toString(16).padStart(2, "0")).join("")
+}
+
+/** True only when `raw` holds `frame` at index 0 followed by nothing or a single exact DA1 sentinel. */
+function exactXtgetxresReply(raw: string, frame: string): boolean {
+  if (!raw.startsWith(frame)) return false
+  const rest = raw.slice(frame.length)
+  if (rest === "") return true
+  const fence = sentinelAnswer(rest)
+  return fence !== null && fence.start === 0 && fence.end === rest.length
+}
+
+/**
+ * XTGETXRES's positive control (#39012, @cpo/term 2026-11-27) and all-not-set negative (#34529 Piece 65):
+ * - Library arm keeps the `saveLines` -> `termName` fallback so libraries such as vterm (which answers
+ *   `termName` with a value) keep their standing Yes.
+ * - Live terminal arm asks `saveLines` first (keeping 1-query Yes for xterm and 1-query fenced-silence No
+ *   for terminals that ignore DCS + Q). When `saveLines` returns a clean well-formed status-0 "not set",
+ *   the run asks four more names xterm 414 answers (`background`, `foreground`, `cursorColor`, `scrollBar`)
+ *   plus one made-up name, requiring a cursor position reply (`CSI 6 n`) after each of the six questions.
+ *   Any real name answering status 1 with a well-formed value grades Yes; all six answering clean status 0
+ *   with a cursor position reply after each grades No; any missing answer, malformed reply, missing cursor
+ *   position, or value for the made-up name stays Open.
  */
 function xtgetxresProbe(saveLines: DeviceReply): ProbeDefinition {
   const termName = deviceQuery({
@@ -342,7 +375,149 @@ function xtgetxresProbe(saveLines: DeviceReply): ProbeDefinition {
     result.observation?.outcome === "supported" || result.observation?.outcome === "unsupported"
   const combined = (first: ProbeCallbackResult, second: ProbeCallbackResult): ProbeCallbackResult =>
     decided(second) ? { ...second, response: JSON.stringify([first.response, second.response]) } : first
-  return deviceQueryFallback(base, termName, decided, combined)
+  const { lib: baseLib } = base
+  const { lib: termNameLib } = termName
+  if (!baseLib || !termNameLib) {
+    throw new Error(`${saveLines.id} needs library callbacks for each query`)
+  }
+  const saveLinesPattern = answerPattern(saveLines)
+  return {
+    ...base,
+    lib: (ctx) => {
+      const first = baseLib(ctx)
+      return decided(first) ? first : combined(first, termNameLib(ctx))
+    },
+    term: async (ctx) => {
+      const firstOutcome = await ctx.queryWithSentinelOutcome(saveLines.query, saveLinesPattern)
+      const firstResult = deviceOutcomeResult(saveLines, firstOutcome)
+      if (decided(firstResult)) return firstResult
+      const firstFrame = replyFrame(firstOutcome)
+      const cleanFirstNotSet =
+        firstFrame !== null &&
+        saveLines.refusal?.test(firstFrame) === true &&
+        exactXtgetxresReply(firstOutcome.raw, firstFrame)
+      if (!cleanFirstNotSet) return firstResult
+
+      const firstPos = await ctx.queryCursorPosition()
+      const readings: Array<{
+        name: string
+        query: string
+        status: "not-set" | "value" | "open"
+        frame: string | null
+        raw: string
+        position: { row: number; col: number } | null
+      }> = [
+        {
+          name: "saveLines",
+          query: saveLines.query,
+          status: "not-set",
+          frame: firstFrame,
+          raw: firstOutcome.raw,
+          position: firstPos,
+        },
+      ]
+      if (!firstPos) {
+        return notTestedResult("XTGETXRES answered not set for saveLines, but no cursor position reply arrived after it", {
+          queries: readings,
+        })
+      }
+      const rawOutcomes: TerminalQueryOutcome[] = [firstOutcome]
+      const positions: Array<{ row: number; col: number }> = [firstPos]
+
+      for (const { name, real } of XTGETXRES_FOLLOWUP_RESOURCES) {
+        const hex = asciiToHex(name)
+        const query = `\x1bP+Q${hex}\x1b\\`
+        const valid = new RegExp(`\\x1bP1\\+R${hex}=(?:[0-9a-f]{2})+\\x1b\\\\`, "i")
+        const refusal = new RegExp(`\\x1bP0\\+R${hex}\\x1b\\\\`, "i")
+        const pattern = new RegExp(`${valid.source}|${refusal.source}`, "i")
+        const outcome = await ctx.queryWithSentinelOutcome(query, pattern)
+        const pos = await ctx.queryCursorPosition()
+        const frame = replyFrame(outcome)
+        const clean = frame !== null && exactXtgetxresReply(outcome.raw, frame)
+
+        if (clean && valid.test(frame)) {
+          readings.push({ name, query, status: "value", frame, raw: outcome.raw, position: pos })
+          if (!real) {
+            const detail = `XTGETXRES returned a status-1 value for the made-up resource name ${name}`
+            return {
+              pass: false,
+              response: JSON.stringify({ queries: readings }),
+              tests: [{ id: "criterion", status: "probe-invalid", reason: detail }],
+              observation: { outcome: "inconclusive", reason: "invalid-reply", assertionType: "query_reply", note: detail },
+            }
+          }
+          return decidedOn(
+            { read: outcome },
+            {
+              pass: true,
+              response: JSON.stringify({ queries: readings }),
+              observation: { outcome: "supported", assertionType: "query_reply" },
+              assertions: [
+                {
+                  assertionType: "query_reply",
+                  kind: "positive",
+                  expected: `XTGETXRES returns a complete status-1 ${name} resource value`,
+                  observed: frame,
+                },
+              ],
+            },
+          )
+        }
+
+        if (clean && refusal.test(frame)) {
+          readings.push({ name, query, status: "not-set", frame, raw: outcome.raw, position: pos })
+          if (!pos) {
+            return notTestedResult(
+              `XTGETXRES answered not set for ${name}, but no cursor position reply arrived after it`,
+              { queries: readings },
+            )
+          }
+          rawOutcomes.push(outcome)
+          positions.push(pos)
+          continue
+        }
+
+        readings.push({ name, query, status: "open", frame, raw: outcome.raw, position: pos })
+        const malformed = /\x1bP[01]\+R/i.test(outcome.raw)
+        if (malformed) {
+          const detail = `invalid-reply; expected a well-formed XTGETXRES reply for ${name}`
+          return {
+            pass: false,
+            response: JSON.stringify({ queries: readings }),
+            tests: [{ id: "criterion", status: "probe-invalid", reason: detail }],
+            observation: { outcome: "inconclusive", reason: "invalid-reply", assertionType: "query_reply", note: detail },
+          }
+        }
+        return notTestedResult(
+          `XTGETXRES answered not set for saveLines, but gave no well-formed reply for ${name}`,
+          { queries: readings },
+        )
+      }
+
+      const note =
+        ctx.backendName === "iterm2"
+          ? "iTerm2 answers the question, but says for every name that it isn't set."
+          : "The terminal answers the question, but says for every name that it isn't set."
+      return decidedOn(
+        { read: { outcomes: rawOutcomes, positions } },
+        {
+          pass: false,
+          response: JSON.stringify({ queries: readings }),
+          note,
+          observation: { outcome: "unsupported", assertionType: "query_reply", note },
+          assertions: [
+            {
+              assertionType: "query_reply",
+              kind: "negative",
+              expected:
+                "XTGETXRES returns a complete status-1 value for at least one of saveLines, background, foreground, cursorColor, or scrollBar",
+              observed: JSON.stringify(readings.map(({ name, frame, position }) => ({ name, frame, position }))),
+            },
+          ],
+        },
+      )
+    },
+  }
 }
 
 function deviceQueryFallback(
