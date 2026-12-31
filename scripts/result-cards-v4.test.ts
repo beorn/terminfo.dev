@@ -12,7 +12,6 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { proveRedCard } from "../docs/.vitepress/theme/card-proof.ts"
-import { readStoredRunText } from "../packages/admin/corpus-placement.ts"
 import { describe, expect, it } from "vitest"
 import {
   cropDecodedPng,
