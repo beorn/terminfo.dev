@@ -428,6 +428,42 @@ function buildPlaceFeeds(
 
 type MarkOutcome = "yes" | "no" | "open"
 
+const SEMANTIC_PROMPT_MARKS = [
+  { key: "a", letter: "A", label: "the prompt" },
+  { key: "b", letter: "B", label: "the input" },
+  { key: "c", letter: "C", label: "the output" },
+  { key: "d", letter: "D", label: "the end of a command" },
+] as const
+
+function joinPlainList(items: readonly string[]): string {
+  if (items.length === 0) return ""
+  if (items.length === 1) return items[0]!
+  if (items.length === 2) return `${items[0]} and ${items[1]}`
+  return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`
+}
+
+function describePromptMarkHalf(
+  marks: readonly (typeof SEMANTIC_PROMPT_MARKS)[number][],
+  singularWord: "mark" | "one",
+): string {
+  if (marks.length === 1) {
+    const only = marks[0]!
+    return `the ${singularWord} for ${only.label} (${only.letter})`
+  }
+  const labels = joinPlainList(marks.map((entry) => entry.label))
+  const letters = marks.map((entry) => entry.letter).join(", ")
+  return `the marks for ${labels} (${letters})`
+}
+
+function formatUnsupportedSemanticPromptNote(outcomes: Record<"a" | "b" | "c" | "d", "yes" | "no">): string {
+  const yesMarks = SEMANTIC_PROMPT_MARKS.filter((entry) => outcomes[entry.key] === "yes")
+  const noMarks = SEMANTIC_PROMPT_MARKS.filter((entry) => outcomes[entry.key] === "no")
+  if (yesMarks.length === 0) {
+    return "WezTerm reads none of the four OSC 133 marks (A, B, C, D)."
+  }
+  return `WezTerm reads ${describePromptMarkHalf(yesMarks, "mark")}, but not ${describePromptMarkHalf(noMarks, "one")}.`
+}
+
 function classifyReading(reading: AppSemanticReading): MarkOutcome {
   if (reading.status !== "measured" || reading.reader !== "state") return "open"
   if (
@@ -615,8 +651,12 @@ export async function readWezTermZones(input: ReadWezTermZonesInput): Promise<Ap
       outcomes,
       marks: { a, b, c, d },
     }
-    // Whole-set rule (#34529 Piece 56A): Yes only if A, B, C and D are each Yes in ONE run;
-    // No only if A, C and D are each No; otherwise stay open naming what all four rows said.
+    // Whole-set rule (#34529 Piece 56A + @cpo/term #48209 B ruling):
+    // Yes when A, B, C and D are each Yes in one run;
+    // No when A, B, C and D are each decided in one run and at least one is No, naming both halves;
+    // anything undecided stays open.
+    const allDecided =
+      outcomes.a !== "open" && outcomes.b !== "open" && outcomes.c !== "open" && outcomes.d !== "open"
     if (outcomes.a === "yes" && outcomes.b === "yes" && outcomes.c === "yes" && outcomes.d === "yes") {
       return {
         status: "measured",
@@ -633,7 +673,8 @@ export async function readWezTermZones(input: ReadWezTermZonesInput): Promise<Ap
         detail: setDetail,
       }
     }
-    if (outcomes.a === "no" && outcomes.c === "no" && outcomes.d === "no") {
+    if (allDecided) {
+      const decidedOutcomes = outcomes as Record<"a" | "b" | "c" | "d", "yes" | "no">
       return {
         status: "measured",
         reader: "state",
@@ -641,11 +682,11 @@ export async function readWezTermZones(input: ReadWezTermZonesInput): Promise<Ap
         unknown: { before: "unchanged", after: "unchanged" },
         handled: { before: "before", after: "ok", expected: "ok" },
         target: {
-          before: JSON.stringify(["no", "no", "no"]),
-          after: JSON.stringify(["no", "no", "no"]),
-          expected: JSON.stringify(["yes", "yes", "yes"]),
+          before: JSON.stringify(["no", "no", "no", "no"]),
+          after: JSON.stringify(["no", "no", "no", "no"]),
+          expected: JSON.stringify(["yes", "yes", "yes", "yes"]),
         },
-        note: `OSC 133 A, C and D each left WezTerm's semantic zone unchanged in one run (config ${configProof.configFile} sha256 ${configProof.configSha256}).`,
+        note: formatUnsupportedSemanticPromptNote(decidedOutcomes),
         detail: setDetail,
       }
     }
@@ -653,7 +694,7 @@ export async function readWezTermZones(input: ReadWezTermZonesInput): Promise<Ap
       status: "unavailable",
       reason:
         `Whole prompt set stays open: in this run OSC 133 A was ${outcomes.a}, B was ${outcomes.b}, ` +
-        `C was ${outcomes.c}, and D was ${outcomes.d} (needs A, B, C and D all yes for Yes, or A, C and D all no for No; ` +
+        `C was ${outcomes.c}, and D was ${outcomes.d} (all four marks A, B, C and D must be decided in one run; ` +
         `config ${configProof.configFile} sha256 ${configProof.configSha256}).`,
       detail: setDetail,
     }
