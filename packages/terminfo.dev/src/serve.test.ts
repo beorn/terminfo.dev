@@ -4954,4 +4954,235 @@ describe("private finite daemon startup", () => {
       expect(result.stderr).toContain("TERMINFO_PROBE_IDS")
     },
   )
+
+  it.each([
+    { label: "measures clean Cut 0 after modes.synchronized-output", ids: ["modes.synchronized-output"], mode: "ok" },
+    {
+      label: "records -3801 refusal in scstream-cut0.json without altering rows or exit code",
+      ids: ["modes.synchronized-output"],
+      mode: "refused",
+    },
+    { label: "skips Cut 0 when modes.synchronized-output is not selected", ids: ["cursor.hide"], mode: "skip" },
+  ])("Piece 48 Cut 0 through serve.ts: $label", ({ ids, mode }) => {
+    home = mkdtempSync(join(tmpdir(), "terminfo-serve-cut0-"))
+    const outDir = join(home, "out")
+    const captureDir = join(outDir, "artifacts")
+    mkdirSync(captureDir, { recursive: true })
+    const result = spawnSync(
+      process.execPath,
+      [
+        "-e",
+        String.raw`
+          import { mock } from "bun:test"
+          import assert from "node:assert/strict"
+          import { existsSync, readFileSync, writeFileSync } from "node:fs"
+          import { join } from "node:path"
+          const mode = process.env.CUT0_MODE
+          Object.defineProperty(process, "platform", { value: "darwin" })
+          const selected = JSON.parse(process.env.CUT0_IDS)
+          const outDir = process.env.CUT0_OUT
+          const captureDir = process.env.TERMINFO_CAPTURE_DIRECTORY
+          const unified = await import("./packages/terminfo.dev/src/probes/unified.ts")
+          globalThis.__TERMINFO_BUNDLED_SUITE__ = {
+            manifest: {
+              schemaVersion: 4,
+              catalogIds: Object.keys((await import("@terminfo/catalog")).loadFeatures(process.cwd() + "/content")).sort(),
+              probeHash: "a".repeat(12),
+              probes: { term: unified.ALL_PROBES.map((p) => p.id).sort(), mux: [], lib: [] },
+            },
+            collectorRevision: "b".repeat(40),
+          }
+          const tty = await import("./packages/terminfo.dev/src/tty.ts")
+          const owned = await import("./packages/terminfo.dev/src/owned-terminal.ts")
+          const receipt = await import("./packages/terminfo.dev/src/disposable-receipt.ts")
+          const darwinCapture = await import("./packages/terminfo.dev/src/darwin-capture.ts")
+          const realRunDarwinCaptureProbe = darwinCapture.runDarwinCaptureProbe
+          const darwinInput = await import("./packages/terminfo.dev/src/darwin-input.ts")
+          const writtenChunks = []
+          const origStdoutWrite = process.stdout.write.bind(process.stdout)
+          process.stdout.write = (chunk, ...args) => {
+            writtenChunks.push(String(chunk))
+            return origStdoutWrite(chunk, ...args)
+          }
+          let probeCalls = 0
+          mock.module("./packages/terminfo.dev/src/tty.ts", () => ({
+            ...tty,
+            withTerminalSession: async (cb) => cb(),
+            withRawMode: async (cb) => cb(),
+            drainStdin: async () => {},
+            queryWithSentinel: async () => ({ raw: "", reason: "sentinel" }),
+            queryWithSentinelOutcome: async (sequence, pattern) => {
+              const raw = sequence.includes("16t")
+                ? "\x1b[6;20;10t\x1b[?62;22c"
+                : sequence.includes("14t")
+                  ? "\x1b[4;480;800t\x1b[?62;22c"
+                  : "\x1b[?62;22c"
+              const m = pattern.exec(raw)
+              return {
+                raw,
+                rawBase64: Buffer.from(raw).toString("base64"),
+                reason: m ? "reply" : "sentinel",
+                match: m ? [...m] : null,
+              }
+            },
+            queryCursorPosition: async () => ({ row: 1, col: 1 }),
+          }))
+          mock.module("./packages/terminfo.dev/src/detect.ts", () => ({
+            detectTerminal: () => ({ name: "warp", version: "0.2026", os: "macos", osVersion: "fixture" }),
+          }))
+          mock.module("./packages/terminfo.dev/src/disposable-receipt.ts", () => ({
+            ...receipt,
+            ownedTerminalKind: () => "darwinHosted",
+          }))
+          mock.module("./packages/terminfo.dev/src/owned-terminal.ts", () => ({
+            ...owned,
+            ownedTerminalVerifiedFor: () => true,
+            createOwnedTerminal: async () => ({
+              hostedAppId: "warp",
+              appPid: 4242,
+              summary: "{}",
+              geometrySource: "fixture",
+              geometryAtGrant: { status: "measured", at: "2026-12-31T00:00:00Z", rows: 24, cols: 80, stdout: "24 80\n", stderr: "", source: "fixture" },
+              readGeometry: async () => ({ status: "measured", at: "2026-12-31T00:00:00Z", rows: 24, cols: 80, stdout: "24 80\n", stderr: "", source: "fixture" }),
+              dispose: async () => {},
+            }),
+            assertHostedIdentity: () => {},
+          }))
+          mock.module("./packages/terminfo.dev/src/darwin-capture.ts", () => ({
+            ...darwinCapture,
+            createDarwinCapture: async () => ({
+              installCensus: {
+                window: { id: 791, ownerPid: 4242, layer: 0, bounds: { x: 0, y: 25, width: 800, height: 600 } },
+                observations: { sharingState: 1, memoryUsage: 100, alpha: 1, onscreen: true },
+                ownedWindows: [],
+                takenAt: "2026-12-31T00:00:00Z",
+              },
+              capture: async () => ({ frame: { ref: "f", role: "control", label: "l", width: 800, height: 600 } }),
+              captureRaw: async () => ({ decoded: { width: 800, height: 600, rgba: Buffer.alloc(0) }, result: { frame: { ref: "f" } } }),
+              captureSeries: async () => [],
+              readTitle: async () => "warp",
+              ownResize: () => {},
+              writesDuringSettle: false,
+            }),
+            runDarwinCaptureProbe: async (opts) => {
+              probeCalls += 1
+              // Call the real runDarwinCaptureProbe with an injected helper runner so all clock/clear/persistence logic runs!
+              let epoch = 50_000
+              return realRunDarwinCaptureProbe({
+                ...opts,
+                epochNow: () => epoch,
+                sleep: async (ms) => { epoch += ms },
+                runHelper: async (_p, _a, _t, onReady) => {
+                  if (mode === "refused") {
+                    return {
+                      status: 2,
+                      stdout: JSON.stringify({
+                        permission: false, promptDetected: false, errorCode: -3801,
+                        refusal: "SCStreamError -3801 (permission declined)", hostedOnly: true,
+                        targetWindowId: opts.windowId, durationMs: 1500, requestedFps: 60,
+                        elapsedMs: 0, preCensusMs: null, postCensusMs: null, frameCount: 0,
+                        achievedFps: 0, gapsMs: null, frameTimings: [],
+                      }),
+                      stderr: "",
+                    }
+                  }
+                  const helperZero = 50_400
+                  epoch = 50_420
+                  onReady({ ready: true, startedAtEpochMs: helperZero })
+                  const frames = [{ displayMs: 15, receivedMs: 20, sentinelPixels: 0 }]
+                  for (let i = 0; i < 10; i += 1) {
+                    const w = 120 + i * 100
+                    frames.push({ displayMs: w + 25, receivedMs: w + 30, sentinelPixels: 48 })
+                    frames.push({ displayMs: w + 60, receivedMs: w + 64, sentinelPixels: 0 })
+                  }
+                  return {
+                    status: 0,
+                    stdout: JSON.stringify({
+                      permission: true, promptDetected: false, errorCode: null, refusal: null,
+                      hostedOnly: true, targetWindowId: opts.windowId, durationMs: 1500,
+                      requestedFps: 60, elapsedMs: 1501, preCensusMs: 1.2, postCensusMs: 1.1,
+                      frameCount: 90, achievedFps: 59.96,
+                      gapsMs: { min: 16, p50: 16.7, p95: 17.1, max: 18 },
+                      frameTimings: frames,
+                    }),
+                    stderr: "",
+                  }
+                },
+              })
+            },
+          }))
+          mock.module("./packages/terminfo.dev/src/darwin-input.ts", () => ({
+            ...darwinInput,
+            ownedHostHelperPath: () => "/fixture/darwin-input-helper",
+            createDarwinInput: async () => ({
+              input: { injectKey: async () => {}, injectClick: async () => {}, injectMouse: async () => {} },
+              selfTestFact: "self-test ok",
+            }),
+          }))
+          mock.module("./packages/terminfo.dev/src/probes/unified.ts", () => ({
+            ...unified,
+            runProbeBatch: async (opts) => ({
+              results: opts.draft.results.map((r) =>
+                selected.includes(r.featureId) ? { ...r, status: "supported" } : r,
+              ),
+              rawReplies: {},
+              observations: selected.map((featureId) => ({ featureId, outcome: "supported", assertionType: "query_reply" })),
+              assertions: [],
+              screenshotRefs: [],
+              ungradedDiagnostics: {},
+              suiteComplete: false,
+            }),
+          }))
+          const { collectProbeRun } = await import("./packages/terminfo.dev/src/serve.ts")
+          const run = await collectProbeRun({ ids: selected, terminal: { name: "warp", os: "macos", version: "0.2026" } })
+          const cut0Path = join(outDir, "scstream-cut0.json")
+          const rowStatus = run.results.find((r) => r.featureId === selected[0])?.status
+          assert.equal(rowStatus, "supported")
+          if (mode === "skip") {
+            assert.equal(probeCalls, 0)
+            assert.equal(existsSync(cut0Path), false)
+          } else {
+            assert.equal(probeCalls, 1)
+            assert.equal(existsSync(cut0Path), true)
+            const summary = JSON.parse(readFileSync(cut0Path, "utf8"))
+            assert.equal(summary.probeResultsEmitted, 0)
+            const joinedOut = writtenChunks.join("")
+            assert.ok(joinedOut.endsWith("\x1b[0m\x1b[2J\x1b[H\x1b[?25h"), "screen cleaned up after Cut 0")
+            if (mode === "ok") {
+              assert.equal(summary.statement, "measured")
+              assert.equal(summary.countedCycles, 10)
+              assert.equal(summary.droppedCycles, 0)
+              assert.equal(summary.writeToDisplayedMs.p50, 25)
+              assert.equal(summary.writeToReceivedMs.p50, 30)
+              assert.ok(joinedOut.includes("\x1b[48;2;255;0;255m"), "sentinel written through out")
+            } else {
+              assert.equal(summary.permission, false)
+              assert.equal(summary.errorCode, -3801)
+            }
+          }
+          console.log("CUT0_SERVE_OK")
+        `,
+      ],
+      {
+        cwd: packageRoot,
+        env: {
+          ...process.env,
+          HOME: home,
+          GITHUB_ACTIONS: "true",
+          RUNNER_ENVIRONMENT: "github-hosted",
+          TERMINFO_CAPTURE_DIRECTORY: captureDir,
+          TERMINFO_DISPOSABLE_RECEIPT: join(outDir, "terminal-launch.json"),
+          TERMINFO_RUN_ID: "d".repeat(32),
+          TERMINFO_TARGET_VERSION: "0.2026",
+          CUT0_MODE: mode,
+          CUT0_IDS: JSON.stringify(ids),
+          CUT0_OUT: outDir,
+        },
+        encoding: "utf8",
+        timeout: 15_000,
+      },
+    )
+    expect(result.status, result.stderr).toBe(0)
+    expect(result.stdout).toContain("CUT0_SERVE_OK")
+  })
 })

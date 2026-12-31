@@ -100,7 +100,12 @@ import {
   type ProbeCaptureSeries,
 } from "./probes/unified.ts"
 import { createLinuxCapture, type LiveExecutable } from "./linux-capture.ts"
-import { createDarwinCapture, type DarwinInstallCensus } from "./darwin-capture.ts"
+import {
+  createDarwinCapture,
+  DarwinCaptureProbeRefusalError,
+  runDarwinCaptureProbe,
+  type DarwinInstallCensus,
+} from "./darwin-capture.ts"
 import { createWindowsCapture } from "./windows-capture.ts"
 import { encodeRgbaPng } from "./png-decode.ts"
 import {
@@ -3216,6 +3221,85 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                 result.rawReplies["collector.captureCalibration"] = JSON.stringify(captureCalibration)
               }
               if (preflightCallLog !== undefined) result.rawReplies[CAPTURE_PREFLIGHT_LOG] = preflightCallLog
+              // Cut 0 SCStream diagnostic (#34529 Piece 48): hosted Mac only, after the last row, only when
+              // modes.synchronized-output ran. Writes ONLY numbers to $OUT/scstream-cut0.json, cleans the
+              // screen afterwards, and never alters any probe row or exit code. Removed once the number is read.
+              if (
+                kind === "darwinHosted" &&
+                !muxSubject &&
+                process.env.GITHUB_ACTIONS === "true" &&
+                process.env.RUNNER_ENVIRONMENT === "github-hosted" &&
+                captureDirectory !== undefined &&
+                darwinCaptureWindowId !== undefined &&
+                darwinInputHelperPath !== undefined &&
+                ownedTerminal?.appPid !== undefined &&
+                selectedIds.includes("modes.synchronized-output")
+              ) {
+                const cut0OutDir = dirname(captureDirectory)
+                try {
+                  await runDarwinCaptureProbe({
+                    helperPath: darwinInputHelperPath,
+                    appPid: ownedTerminal.appPid,
+                    windowId: darwinCaptureWindowId,
+                    outDir: cut0OutDir,
+                    durationMs: 1_500,
+                    fps: 60,
+                    sentinelRgb: [255, 0, 255],
+                    sentinelCycles: 10,
+                    sentinelIntervalMs: 100,
+                    writeSentinel: (_cycle, on) => {
+                      if (on) {
+                        out.write(
+                          "\x1b[?25l\x1b[48;2;255;0;255m" +
+                            Array.from({ length: 5 }, (_, row) => `\x1b[${row + 2};2H          `).join("") +
+                            "\x1b[0m",
+                        )
+                      } else {
+                        out.write("\x1b[0m\x1b[2J\x1b[H")
+                      }
+                    },
+                  })
+                } catch (error) {
+                  if (!(error instanceof DarwinCaptureProbeRefusalError)) {
+                    const refusal = error instanceof Error ? error.message : String(error)
+                    writeFileSync(
+                      join(cut0OutDir, "scstream-cut0.json"),
+                      `${JSON.stringify(
+                        {
+                          cut: "scstream-cut0",
+                          hostedOnly: true,
+                          permission: false,
+                          promptDetected: false,
+                          errorCode: null,
+                          refusal,
+                          targetWindowId: darwinCaptureWindowId,
+                          durationMs: 1_500,
+                          requestedFps: 60,
+                          elapsedMs: 0,
+                          preCensusMs: null,
+                          postCensusMs: null,
+                          frameCount: 0,
+                          achievedFps: 0,
+                          gapsMs: null,
+                          attemptedCycles: 10,
+                          countedCycles: 0,
+                          droppedCycles: 10,
+                          sufficientSamples: false,
+                          statement: "no-statement",
+                          writeToDisplayedMs: null,
+                          writeToReceivedMs: null,
+                          probeResultsEmitted: 0,
+                        },
+                        null,
+                        2,
+                      )}\n`,
+                      "utf8",
+                    )
+                  }
+                } finally {
+                  out.write("\x1b[0m\x1b[2J\x1b[H\x1b[?25h")
+                }
+              }
               if (!disposeQualifiedWindow) await drainStdin(1000)
               return result
             },

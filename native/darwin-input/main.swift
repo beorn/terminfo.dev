@@ -1829,7 +1829,7 @@ func emitCaptureProbeRefusal(
 @available(macOS 12.3, *)
 final class CaptureProbeCollector: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
     struct FrameTiming {
-        let displayMs: Double
+        let displayMs: Double?
         let receivedMs: Double
         let sentinelPixels: Int
     }
@@ -1840,8 +1840,8 @@ final class CaptureProbeCollector: NSObject, SCStreamOutput, SCStreamDelegate, @
     private let machNumer: UInt64
     private let machDenom: UInt64
     private var frames: [FrameTiming] = []
-    private var firstDisplayNs: UInt64? = nil
     private var stoppedErrorCode: Int? = nil
+    private var firstFrameSeen = false
 
     init(startNs: UInt64, sentinelRgb: (UInt8, UInt8, UInt8)?) {
         self.startNs = startNs
@@ -1857,6 +1857,12 @@ final class CaptureProbeCollector: NSObject, SCStreamOutput, SCStreamDelegate, @
         lock.lock()
         defer { lock.unlock() }
         return stoppedErrorCode
+    }
+
+    var hasFirstFrame: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return firstFrameSeen
     }
 
     func snapshotFrames() -> [FrameTiming] {
@@ -1885,11 +1891,18 @@ final class CaptureProbeCollector: NSObject, SCStreamOutput, SCStreamDelegate, @
         let nowNs = DispatchTime.now().uptimeNanoseconds
         let receivedMs = Double(nowNs >= startNs ? nowNs - startNs : 0) / 1_000_000.0
 
-        var displayNs: UInt64 = nowNs
+        // Measure displayMs from the SAME zero (startNs) as receivedMs; never shift to first frame or fall back to receivedMs.
+        var displayMs: Double? = nil
         if let rawDisplay = first[.displayTime] as? NSNumber {
-            let ticks = rawDisplay.uint64Value
-            if ticks > 0 {
-                displayNs = (ticks / machDenom) * machNumer + ((ticks % machDenom) * machNumer) / machDenom
+            let raw = rawDisplay.uint64Value
+            if raw > 0 {
+                let ticksAsNs = (raw / machDenom) * machNumer + ((raw % machDenom) * machNumer) / machDenom
+                let upperBound = nowNs &+ 5_000_000_000
+                if raw >= startNs && raw <= upperBound {
+                    displayMs = Double(raw - startNs) / 1_000_000.0
+                } else if ticksAsNs >= startNs && ticksAsNs <= upperBound {
+                    displayMs = Double(ticksAsNs - startNs) / 1_000_000.0
+                }
             }
         }
 
@@ -1926,11 +1939,7 @@ final class CaptureProbeCollector: NSObject, SCStreamOutput, SCStreamDelegate, @
         }
 
         lock.lock()
-        if firstDisplayNs == nil {
-            firstDisplayNs = displayNs
-        }
-        let origin = firstDisplayNs ?? displayNs
-        let displayMs = displayNs >= origin ? Double(displayNs - origin) / 1_000_000.0 : receivedMs
+        firstFrameSeen = true
         frames.append(FrameTiming(displayMs: displayMs, receivedMs: receivedMs, sentinelPixels: matchedPixels))
         lock.unlock()
     }
@@ -2031,7 +2040,9 @@ func runCaptureProbe(pid: pid_t, target: Int, durationMs: Int, fps: Int, sentine
     config.width = max(1, Int(preFrame.width.rounded()))
     config.height = max(1, Int(preFrame.height.rounded()))
 
+    // Take monotonic startNs and wall-clock startedAtEpochMs at the SAME moment so the caller maps writes onto startNs.
     let startNs = DispatchTime.now().uptimeNanoseconds
+    let startedAtEpochMs = Date().timeIntervalSince1970 * 1000.0
     let collector = CaptureProbeCollector(startNs: startNs, sentinelRgb: sentinelRgb)
     let queue = DispatchQueue(label: "dev.terminfo.scstream.cut0", qos: .userInteractive)
     let stream = SCStream(filter: filter, configuration: config, delegate: collector)
@@ -2076,8 +2087,54 @@ func runCaptureProbe(pid: pid_t, target: Int, durationMs: Int, fps: Int, sentine
         )
     }
 
-    let deadlineNs = startNs + UInt64(durationMs) * 1_000_000
+    // Wait up to 10s for the first complete frame before signalling ready so the caller never writes ahead of capture.
+    let readyDeadlineNs = DispatchTime.now().uptimeNanoseconds + 10_000_000_000
     var midPromptDetected = false
+    while !collector.hasFirstFrame && DispatchTime.now().uptimeNanoseconds < readyDeadlineNs {
+        if collector.errorCode != nil { break }
+        let check = captureProbeCensus(pid, target, expectedFrame: preFrame)
+        if check.promptDetected {
+            midPromptDetected = true
+            break
+        }
+        Thread.sleep(forTimeInterval: 0.02)
+    }
+
+    if !collector.hasFirstFrame {
+        let stopEarlySem = DispatchSemaphore(value: 0)
+        stream.stopCapture { _ in stopEarlySem.signal() }
+        _ = stopEarlySem.wait(timeout: .now() + .seconds(2))
+        if midPromptDetected {
+            emitCaptureProbeRefusal(
+                targetWindowId: target, durationMs: durationMs, requestedFps: fps,
+                permission: preflight, promptDetected: true, preCensusMs: pre.censusMs,
+                refusal: "macOS prompt window appeared before first frame; stopped without pressing anything"
+            )
+        }
+        if let streamErr = collector.errorCode {
+            let declined = streamErr == -3801
+            emitCaptureProbeRefusal(
+                targetWindowId: target, durationMs: durationMs, requestedFps: fps,
+                permission: declined ? false : preflight, errorCode: streamErr, preCensusMs: pre.censusMs,
+                refusal: declined ? "SCStreamError -3801 (permission declined)" : "SCStream stopped before first frame"
+            )
+        }
+        emitCaptureProbeRefusal(
+            targetWindowId: target, durationMs: durationMs, requestedFps: fps,
+            permission: preflight, preCensusMs: pre.censusMs,
+            refusal: "SCStream delivered no complete frame within 10s"
+        )
+    }
+
+    // Emit the ready line with the exact wall-clock epoch paired with startNs, then count durationMs from ready.
+    out(serialize([
+        "ready": true,
+        "startedAtEpochMs": roundTwo(startedAtEpochMs),
+    ]))
+    fflush(stdout)
+
+    let readyNs = DispatchTime.now().uptimeNanoseconds
+    let deadlineNs = readyNs + UInt64(durationMs) * 1_000_000
     while DispatchTime.now().uptimeNanoseconds < deadlineNs {
         if collector.errorCode != nil { break }
         let check = captureProbeCensus(pid, target, expectedFrame: preFrame)
@@ -2094,7 +2151,7 @@ func runCaptureProbe(pid: pid_t, target: Int, durationMs: Int, fps: Int, sentine
     }
     _ = stopSem.wait(timeout: .now() + .seconds(2))
 
-    let elapsedMs = Double(DispatchTime.now().uptimeNanoseconds - startNs) / 1_000_000.0
+    let elapsedMs = Double(DispatchTime.now().uptimeNanoseconds - readyNs) / 1_000_000.0
     let frames = collector.snapshotFrames()
 
     if midPromptDetected {
@@ -2128,7 +2185,9 @@ func runCaptureProbe(pid: pid_t, target: Int, durationMs: Int, fps: Int, sentine
     var gaps: [Double] = []
     if frames.count >= 2 {
         for idx in 1..<frames.count {
-            let delta = frames[idx].displayMs - frames[idx - 1].displayMs
+            let cur = frames[idx].displayMs ?? frames[idx].receivedMs
+            let prev = frames[idx - 1].displayMs ?? frames[idx - 1].receivedMs
+            let delta = cur - prev
             if delta >= 0 { gaps.append(delta) }
         }
     }
@@ -2144,7 +2203,7 @@ func runCaptureProbe(pid: pid_t, target: Int, durationMs: Int, fps: Int, sentine
     let achievedFps = elapsedMs > 0 ? roundTwo(Double(frames.count) * 1000.0 / elapsedMs) : 0.0
     let frameTimings: [[String: Any]] = frames.map { item in
         [
-            "displayMs": roundTwo(item.displayMs),
+            "displayMs": item.displayMs.map { roundTwo($0) as Any } ?? NSNull(),
             "receivedMs": roundTwo(item.receivedMs),
             "sentinelPixels": item.sentinelPixels,
         ]
@@ -2167,6 +2226,7 @@ func runCaptureProbe(pid: pid_t, target: Int, durationMs: Int, fps: Int, sentine
         "frameTimings": frameTimings,
     ]
     out(serialize(payload))
+    fflush(stdout)
     exit(0)
 }
 

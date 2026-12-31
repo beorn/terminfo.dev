@@ -868,9 +868,14 @@ export interface DarwinCaptureProbeGaps {
 }
 
 export interface DarwinCaptureProbeFrameTiming {
-  readonly displayMs: number
+  readonly displayMs: number | null
   readonly receivedMs: number
   readonly sentinelPixels: number
+}
+
+export interface DarwinCaptureProbeReadyEvent {
+  readonly ready: true
+  readonly startedAtEpochMs: number
 }
 
 export interface DarwinCaptureProbeHelperOutput {
@@ -907,7 +912,13 @@ export interface DarwinCaptureProbeSummary {
   readonly frameCount: number
   readonly achievedFps: number
   readonly gapsMs: DarwinCaptureProbeGaps | null
-  readonly writeToFrameMs: (DarwinCaptureProbeGaps & { readonly samples: number }) | null
+  readonly attemptedCycles: number
+  readonly countedCycles: number
+  readonly droppedCycles: number
+  readonly sufficientSamples: boolean
+  readonly statement: "measured" | "no-statement"
+  readonly writeToDisplayedMs: (DarwinCaptureProbeGaps & { readonly samples: number }) | null
+  readonly writeToReceivedMs: (DarwinCaptureProbeGaps & { readonly samples: number }) | null
   /** Cut 0 emits zero probe results; existing 50 ms / 100 ms limits stay untouched. */
   readonly probeResultsEmitted: 0
 }
@@ -916,7 +927,13 @@ export type DarwinCaptureProbeRunner = (
   helperPath: string,
   args: readonly string[],
   timeoutMs: number,
-) => Promise<{ readonly status: number | null; readonly stdout: string; readonly stderr: string }>
+  onReady: (ready: DarwinCaptureProbeReadyEvent) => void,
+) => Promise<{
+  readonly status: number | null
+  readonly stdout: string
+  readonly stderr: string
+  readonly kill?: () => void
+}>
 
 export interface DarwinCaptureProbeOptions {
   readonly helperPath: string
@@ -926,13 +943,15 @@ export interface DarwinCaptureProbeOptions {
   readonly outDir?: string
   readonly durationMs?: number
   readonly fps?: number
+  readonly readyTimeoutMs?: number
   readonly sentinelRgb?: readonly [number, number, number]
   readonly sentinelCycles?: number
   readonly sentinelIntervalMs?: number
   readonly sentinelPixelThreshold?: number
   readonly writeSentinel?: (cycle: number, on: boolean) => void | Promise<void>
   readonly env?: Readonly<Record<string, string | undefined>>
-  readonly now?: () => number
+  /** Wall-clock ms matching the helper's `startedAtEpochMs` (defaults to `Date.now`). */
+  readonly epochNow?: () => number
   readonly sleep?: (ms: number) => Promise<void>
   readonly runHelper?: DarwinCaptureProbeRunner
 }
@@ -945,6 +964,9 @@ export class DarwinCaptureProbeRefusalError extends Error {
     this.summary = summary
   }
 }
+
+export const DARWIN_CAPTURE_PROBE_READY_TIMEOUT_MS = 10_000
+export const DARWIN_CAPTURE_PROBE_MIN_SAMPLE_RATIO = 0.8
 
 function roundTwo(value: number): number {
   return Math.round(value * 100) / 100
@@ -966,6 +988,22 @@ function isFiniteNumber(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value)
 }
 
+function parseReadyLine(line: string): DarwinCaptureProbeReadyEvent | null {
+  const trimmed = line.trim()
+  if (!trimmed.startsWith("{")) return null
+  try {
+    const raw: unknown = JSON.parse(trimmed)
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null
+    const obj = raw as Record<string, unknown>
+    if (obj.ready === true && isFiniteNumber(obj.startedAtEpochMs)) {
+      return { ready: true, startedAtEpochMs: obj.startedAtEpochMs }
+    }
+    return null
+  } catch {
+    return null
+  }
+}
+
 function parseGaps(raw: unknown): DarwinCaptureProbeGaps | null {
   if (raw === null || raw === undefined) return null
   if (typeof raw !== "object" || Array.isArray(raw)) {
@@ -978,14 +1016,18 @@ function parseGaps(raw: unknown): DarwinCaptureProbeGaps | null {
   return { min: obj.min, p50: obj.p50, p95: obj.p95, max: obj.max }
 }
 
-/** Strict parser for `darwin-input-helper capture-probe` JSON (numbers/booleans/static refusal only). */
+/** Strict parser for `darwin-input-helper capture-probe` final JSON line (numbers/booleans/static refusal only). */
 export function parseDarwinCaptureProbeOutput(stdout: string): DarwinCaptureProbeHelperOutput {
-  const trimmed = stdout.trim()
+  const nonReadyLines = stdout
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0 && parseReadyLine(line) === null)
+  const payloadText = nonReadyLines.at(-1) ?? ""
   let raw: unknown
   try {
-    raw = JSON.parse(trimmed)
+    raw = JSON.parse(payloadText)
   } catch {
-    throw new Error(`capture-probe returned non-JSON output (length ${trimmed.length})`)
+    throw new Error(`capture-probe returned non-JSON output (length ${stdout.trim().length})`)
   }
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     throw new Error("capture-probe output is not a JSON object")
@@ -1022,7 +1064,11 @@ export function parseDarwinCaptureProbeOutput(stdout: string): DarwinCaptureProb
       throw new Error(`capture-probe frameTimings[${index}] is not an object`)
     }
     const item = entry as Record<string, unknown>
-    if (!isFiniteNumber(item.displayMs) || !isFiniteNumber(item.receivedMs) || !isFiniteNumber(item.sentinelPixels)) {
+    if (
+      (item.displayMs !== null && !isFiniteNumber(item.displayMs)) ||
+      !isFiniteNumber(item.receivedMs) ||
+      !isFiniteNumber(item.sentinelPixels)
+    ) {
       throw new Error(`capture-probe frameTimings[${index}] lacks numeric timings`)
     }
     return {
@@ -1054,61 +1100,175 @@ function defaultRunCaptureProbeHelper(
   helperPath: string,
   args: readonly string[],
   timeoutMs: number,
-): Promise<{ readonly status: number | null; readonly stdout: string; readonly stderr: string }> {
+  onReady: (ready: DarwinCaptureProbeReadyEvent) => void,
+): Promise<{
+  readonly status: number | null
+  readonly stdout: string
+  readonly stderr: string
+  readonly kill: () => void
+}> {
+  const child = spawn(helperPath, [...args], {
+    stdio: ["ignore", "pipe", "pipe"],
+    timeout: timeoutMs,
+  })
+  const kill = () => {
+    try {
+      child.kill("SIGKILL")
+    } catch {
+      // Child already exited.
+    }
+  }
   return new Promise((resolve, reject) => {
-    const child = spawn(helperPath, [...args], {
-      stdio: ["ignore", "pipe", "pipe"],
-      timeout: timeoutMs,
-    })
     let stdout = ""
     let stderr = ""
+    let partial = ""
+    let readyFired = false
     child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
       stdout += chunk
+      partial += chunk
+      const lines = partial.split(/\r?\n/)
+      partial = lines.pop() ?? ""
+      if (!readyFired) {
+        for (const line of lines) {
+          const ready = parseReadyLine(line)
+          if (ready) {
+            readyFired = true
+            onReady(ready)
+            break
+          }
+        }
+      }
     })
     child.stderr.setEncoding("utf8").on("data", (chunk: string) => {
       stderr += chunk
     })
     child.on("error", reject)
-    child.on("close", (status) => resolve({ status, stdout, stderr }))
+    child.on("close", (status) => {
+      if (!readyFired && partial.trim().length > 0) {
+        const ready = parseReadyLine(partial)
+        if (ready) {
+          readyFired = true
+          onReady(ready)
+        }
+      }
+      resolve({ status, stdout, stderr, kill })
+    })
   })
 }
 
+/**
+ * Compute write-to-displayed and write-to-received latencies from helper-aligned write timestamps.
+ *
+ * Clear-frame gating (#34529 Piece 48 repair 3):
+ * A cycle counts ONLY if at least one clear frame (`sentinelPixels < pixelThreshold`) arrived after
+ * the previous cycle's colored frame and before this cycle's colored frame. If a stale colored frame
+ * lingers past the clear window into the next cycle with no intervening clear frame, that cycle is
+ * dropped (never attributed to the stale frame) and counted in `droppedCycles`.
+ * Fewer than 8 of 10 counted cycles (`< ceil(0.8 * attemptedCycles)`) yields `statement: "no-statement"`.
+ */
 function computeWriteToFrameLatencies(
-  writeOffsetsMs: readonly number[],
+  writeHelperMs: readonly number[],
   frames: readonly DarwinCaptureProbeFrameTiming[],
   pixelThreshold: number,
-): (DarwinCaptureProbeGaps & { readonly samples: number }) | null {
-  if (writeOffsetsMs.length === 0 || frames.length === 0) return null
-  const deltas: number[] = []
+): {
+  readonly attemptedCycles: number
+  readonly countedCycles: number
+  readonly droppedCycles: number
+  readonly sufficientSamples: boolean
+  readonly statement: "measured" | "no-statement"
+  readonly writeToDisplayedMs: (DarwinCaptureProbeGaps & { readonly samples: number }) | null
+  readonly writeToReceivedMs: (DarwinCaptureProbeGaps & { readonly samples: number }) | null
+} {
+  const attemptedCycles = writeHelperMs.length
+  if (attemptedCycles === 0) {
+    return {
+      attemptedCycles: 0,
+      countedCycles: 0,
+      droppedCycles: 0,
+      sufficientSamples: true,
+      statement: "measured",
+      writeToDisplayedMs: null,
+      writeToReceivedMs: null,
+    }
+  }
+  const receivedDeltas: number[] = []
+  const displayedDeltas: number[] = []
   let frameCursor = 0
-  for (let i = 0; i < writeOffsetsMs.length; i += 1) {
-    const writeAt = writeOffsetsMs[i]!
-    const nextWriteAt = writeOffsetsMs[i + 1] ?? Infinity
+  let sawClearSinceLastColor = false
+  let countedCycles = 0
+
+  for (let i = 0; i < attemptedCycles; i += 1) {
+    const writeAt = writeHelperMs[i]!
+    const nextWriteAt = writeHelperMs[i + 1] ?? Infinity
+
+    // Advance through all frames strictly before this cycle's write to see whether the screen cleared.
     while (frameCursor < frames.length && frames[frameCursor]!.receivedMs < writeAt) {
+      const f = frames[frameCursor]!
+      if (f.sentinelPixels < pixelThreshold) {
+        sawClearSinceLastColor = true
+      } else {
+        // Color is still present right before this cycle's write -> require a clear frame before counting.
+        sawClearSinceLastColor = false
+      }
       frameCursor += 1
     }
-    let found = -1
+
+    // Search this cycle's window [writeAt, nextWriteAt).
+    let matchedIndex = -1
     for (let j = frameCursor; j < frames.length; j += 1) {
       const f = frames[j]!
       if (f.receivedMs >= nextWriteAt) break
-      if (f.sentinelPixels >= pixelThreshold) {
-        found = j
+      if (f.sentinelPixels < pixelThreshold) {
+        sawClearSinceLastColor = true
+        continue
+      }
+      // Colored frame: counts ONLY if a clear frame came after the previous colored frame.
+      if (!sawClearSinceLastColor) {
+        // Old colored frame lingered without an intervening clear frame: drop this cycle.
+        frameCursor = j + 1
+        matchedIndex = -2
         break
       }
+      matchedIndex = j
+      break
     }
-    if (found >= 0) {
-      deltas.push(Math.max(0, frames[found]!.receivedMs - writeAt))
-      frameCursor = found + 1
+
+    if (matchedIndex >= 0) {
+      const matched = frames[matchedIndex]!
+      countedCycles += 1
+      receivedDeltas.push(Math.max(0, matched.receivedMs - writeAt))
+      if (matched.displayMs !== null) {
+        displayedDeltas.push(Math.max(0, matched.displayMs - writeAt))
+      }
+      sawClearSinceLastColor = false
+      frameCursor = matchedIndex + 1
     }
   }
-  const summary = summarizeSortedNumbers(deltas)
-  return summary ? { ...summary, samples: deltas.length } : null
+
+  const droppedCycles = attemptedCycles - countedCycles
+  const minRequired = Math.ceil(attemptedCycles * DARWIN_CAPTURE_PROBE_MIN_SAMPLE_RATIO)
+  const sufficientSamples = countedCycles >= minRequired
+  const statement: "measured" | "no-statement" = sufficientSamples ? "measured" : "no-statement"
+  const recSummary = sufficientSamples ? summarizeSortedNumbers(receivedDeltas) : null
+  const dispSummary = sufficientSamples ? summarizeSortedNumbers(displayedDeltas) : null
+
+  return {
+    attemptedCycles,
+    countedCycles,
+    droppedCycles,
+    sufficientSamples,
+    statement,
+    writeToDisplayedMs: dispSummary ? { ...dispSummary, samples: displayedDeltas.length } : null,
+    writeToReceivedMs: recSummary ? { ...recSummary, samples: receivedDeltas.length } : null,
+  }
 }
 
 /**
  * Cut 0 diagnostic caller for ScreenCaptureKit `capture-probe` (#34529 Piece 48):
  * - Runs ONLY on a disposable GitHub-hosted macOS runner (`GITHUB_ACTIONS=true` & `RUNNER_ENVIRONMENT=github-hosted`).
- * - Hard-stops on `-3801`, `permission === false`, any macOS prompt, or any refusal (nothing pressed, zero TCC writes).
+ * - Waits for the helper's `{"ready":true,"startedAtEpochMs":...}` line (10 s timeout) before writing anything,
+ *   then maps every write into the helper's `startNs` clock through `startedAtEpochMs`.
+ * - Hard-stops on `-3801`, `permission === false`, any macOS prompt, missing ready line, or any refusal.
  * - Keeps pictures strictly in memory (zero image files written to disk); writes ONLY numbers to `$OUT/scstream-cut0.json`.
  * - Emits ZERO probe results and leaves the existing 50 ms and 100 ms limits untouched.
  */
@@ -1124,8 +1284,9 @@ export async function runDarwinCaptureProbe(options: DarwinCaptureProbeOptions):
   if (!Number.isSafeInteger(options.windowId) || options.windowId < 1) {
     throw new Error(`capture-probe requires a positive window id; got ${String(options.windowId)}`)
   }
-  const durationMs = options.durationMs ?? 1_200
+  const durationMs = options.durationMs ?? 1_500
   const fps = options.fps ?? 60
+  const readyTimeoutMs = options.readyTimeoutMs ?? DARWIN_CAPTURE_PROBE_READY_TIMEOUT_MS
   if (!Number.isSafeInteger(durationMs) || durationMs < 100 || durationMs > 10_000) {
     throw new Error(`capture-probe durationMs must be 100..10000; got ${String(durationMs)}`)
   }
@@ -1136,9 +1297,15 @@ export async function runDarwinCaptureProbe(options: DarwinCaptureProbeOptions):
   const sentinelCycles = options.writeSentinel ? (options.sentinelCycles ?? 10) : 0
   const sentinelIntervalMs = options.sentinelIntervalMs ?? 100
   const sentinelPixelThreshold = options.sentinelPixelThreshold ?? 4
-  const now = options.now ?? (() => performance.now())
+  const epochNow = options.epochNow ?? (() => Date.now())
   const sleep = options.sleep ?? ((ms: number) => Bun.sleep(ms))
   const runHelper = options.runHelper ?? defaultRunCaptureProbeHelper
+
+  const persistSummary = (summary: DarwinCaptureProbeSummary) => {
+    if (!options.outDir) return
+    mkdirSync(options.outDir, { recursive: true })
+    writeFileSync(join(options.outDir, "scstream-cut0.json"), `${JSON.stringify(summary, null, 2)}\n`, "utf8")
+  }
 
   const args = [
     "capture-probe",
@@ -1152,18 +1319,75 @@ export async function runDarwinCaptureProbe(options: DarwinCaptureProbeOptions):
     sentinelRgb.join(","),
   ]
 
-  const writeOffsetsMs: number[] = []
-  const startedAt = now()
-  const helperPromise = runHelper(options.helperPath, args, durationMs + 15_000)
+  let resolveReady!: (event: DarwinCaptureProbeReadyEvent) => void
+  let readyResolved = false
+  const readyPromise = new Promise<DarwinCaptureProbeReadyEvent>((resolve) => {
+    resolveReady = (event) => {
+      if (!readyResolved) {
+        readyResolved = true
+        resolve(event)
+      }
+    }
+  })
 
-  if (options.writeSentinel && sentinelCycles > 0) {
+  const helperPromise = runHelper(options.helperPath, args, durationMs + readyTimeoutMs + 10_000, resolveReady)
+
+  // Wait for either the helper's `{"ready":true,"startedAtEpochMs":...}` line, early exit, or the 10 s timeout.
+  let readyTimer: ReturnType<typeof setTimeout> | undefined
+  const readyOutcome = await Promise.race([
+    readyPromise.then((event) => ({ kind: "ready" as const, event })),
+    helperPromise.then((result) => ({ kind: "exited" as const, result })),
+    new Promise<{ readonly kind: "timeout" }>((resolve) => {
+      readyTimer = setTimeout(() => resolve({ kind: "timeout" }), readyTimeoutMs)
+    }),
+  ])
+  if (readyTimer !== undefined) clearTimeout(readyTimer)
+
+  if (readyOutcome.kind === "timeout") {
+    const refusal = `capture-probe emitted no ready line within ${readyTimeoutMs}ms`
+    const summary: DarwinCaptureProbeSummary = {
+      cut: "scstream-cut0",
+      hostedOnly: true,
+      permission: false,
+      promptDetected: false,
+      errorCode: null,
+      refusal,
+      targetWindowId: options.windowId,
+      durationMs,
+      requestedFps: fps,
+      elapsedMs: 0,
+      preCensusMs: null,
+      postCensusMs: null,
+      frameCount: 0,
+      achievedFps: 0,
+      gapsMs: null,
+      attemptedCycles: sentinelCycles,
+      countedCycles: 0,
+      droppedCycles: sentinelCycles,
+      sufficientSamples: false,
+      statement: "no-statement",
+      writeToDisplayedMs: null,
+      writeToReceivedMs: null,
+      probeResultsEmitted: 0,
+    }
+    persistSummary(summary)
+    // Kill helper once it settles if it is still running; do not block waiting on a wedged helper.
+    void helperPromise.then((res) => res.kill?.()).catch(() => {})
+    throw new DarwinCaptureProbeRefusalError(`capture-probe hard stop: ${refusal}`, summary)
+  }
+
+  const writeHelperMs: number[] = []
+  if (readyOutcome.kind === "ready" && options.writeSentinel && sentinelCycles > 0) {
     const toggle = options.writeSentinel
+    const helperEpochZero = readyOutcome.event.startedAtEpochMs
+    const readyWallAt = epochNow()
     try {
       for (let cycle = 0; cycle < sentinelCycles; cycle += 1) {
         const targetOffset = (cycle + 1) * sentinelIntervalMs
-        const wait = targetOffset - (now() - startedAt)
+        const wait = targetOffset - (epochNow() - readyWallAt)
         if (wait > 0) await sleep(wait)
-        writeOffsetsMs.push(Math.max(0, now() - startedAt))
+        // Map write wall-clock time into the helper's startNs clock via startedAtEpochMs.
+        writeHelperMs.push(epochNow() - helperEpochZero)
         await toggle(cycle, true)
         await sleep(Math.max(10, Math.floor(sentinelIntervalMs / 2)))
         await toggle(cycle, false)
@@ -1177,13 +1401,7 @@ export async function runDarwinCaptureProbe(options: DarwinCaptureProbeOptions):
     }
   }
 
-  const helperResult = await helperPromise
-
-  const persistSummary = (summary: DarwinCaptureProbeSummary) => {
-    if (!options.outDir) return
-    mkdirSync(options.outDir, { recursive: true })
-    writeFileSync(join(options.outDir, "scstream-cut0.json"), `${JSON.stringify(summary, null, 2)}\n`, "utf8")
-  }
+  const helperResult = readyOutcome.kind === "exited" ? readyOutcome.result : await helperPromise
 
   let parsed: DarwinCaptureProbeHelperOutput
   try {
@@ -1208,14 +1426,20 @@ export async function runDarwinCaptureProbe(options: DarwinCaptureProbeOptions):
       frameCount: 0,
       achievedFps: 0,
       gapsMs: null,
-      writeToFrameMs: null,
+      attemptedCycles: sentinelCycles,
+      countedCycles: 0,
+      droppedCycles: sentinelCycles,
+      sufficientSamples: false,
+      statement: "no-statement",
+      writeToDisplayedMs: null,
+      writeToReceivedMs: null,
       probeResultsEmitted: 0,
     }
     persistSummary(summary)
     throw new DarwinCaptureProbeRefusalError(refusal, summary)
   }
 
-  const writeToFrameMs = computeWriteToFrameLatencies(writeOffsetsMs, parsed.frameTimings, sentinelPixelThreshold)
+  const latency = computeWriteToFrameLatencies(writeHelperMs, parsed.frameTimings, sentinelPixelThreshold)
   const summary: DarwinCaptureProbeSummary = {
     cut: "scstream-cut0",
     hostedOnly: true,
@@ -1232,7 +1456,13 @@ export async function runDarwinCaptureProbe(options: DarwinCaptureProbeOptions):
     frameCount: parsed.frameCount,
     achievedFps: parsed.achievedFps,
     gapsMs: parsed.gapsMs,
-    writeToFrameMs,
+    attemptedCycles: latency.attemptedCycles,
+    countedCycles: latency.countedCycles,
+    droppedCycles: latency.droppedCycles,
+    sufficientSamples: latency.sufficientSamples,
+    statement: latency.statement,
+    writeToDisplayedMs: latency.writeToDisplayedMs,
+    writeToReceivedMs: latency.writeToReceivedMs,
     probeResultsEmitted: 0,
   }
 
@@ -1251,7 +1481,9 @@ export async function runDarwinCaptureProbe(options: DarwinCaptureProbeOptions):
               ? parsed.refusal
               : helperResult.status !== 0
                 ? `capture-probe exited with status ${String(helperResult.status)} (stderrLength=${helperResult.stderr.length})`
-                : null
+                : !readyResolved
+                  ? "capture-probe exited without emitting a ready line"
+                  : null
 
   if (hardStopReason !== null) {
     throw new DarwinCaptureProbeRefusalError(`capture-probe hard stop: ${hardStopReason}`, summary)
