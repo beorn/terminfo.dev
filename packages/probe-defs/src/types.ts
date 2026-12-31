@@ -2235,6 +2235,13 @@ export interface MuxOuterImageContext {
   readonly redAndBlueVerified?: boolean
 }
 
+/** Stored direct outer-terminal control run proving the outer terminal plays Kitty animation (#34529 Piece 43 Step 3). */
+export interface OuterKittyAnimationControl {
+  readonly terminalId: string
+  readonly version: string
+  readonly controlRunId: string
+}
+
 export interface TermProbeSource {
   readonly kind: ProbeSourceKind
   /**
@@ -2451,6 +2458,8 @@ export interface TermProbeSource {
    * Absent on Linux so existing Linux DECRPM-gated behavior stays unchanged.
    */
   switchColorSchemeAlways?: boolean
+  /** Stored direct outer-terminal control run proving Kitty animation playback for mux runs (#34529 Piece 43 Step 3). */
+  outerKittyAnimationControl?: OuterKittyAnimationControl
   /** Stored direct WezTerm control run proving red and blue images for mux image rows (#34529 Piece 43 Step 1). */
   outerImageControl?: OuterImageControlRun
   /** In a multiplexer: the setting that lets the terminal around it follow that switch. Recorded, never a condition. */

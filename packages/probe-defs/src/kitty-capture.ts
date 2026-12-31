@@ -306,6 +306,17 @@ export const KITTY_FRAME_TWO_ONLY_BRANCH = "kitty-frame-two-only"
 export const KITTY_FRAME_TWO_ONLY_CRITERION =
   "Unsupported: the terminal accepted a second frame and showed it, but neither timed playback nor selecting the first frame brought the first picture back."
 
+/** The decidedBy of the mux first-frame-only negative (#34529 Piece 43 Step 3). */
+export const KITTY_FIRST_FRAME_ONLY =
+  "a multiplexer that kept only the first frame across playback, retry, and manual frame-2 selection while its outer terminal plays animation"
+
+/** The criterionBranch that negative records (#34529 Piece 43 Step 3). */
+export const KITTY_FIRST_FRAME_ONLY_BRANCH = "kitty-first-frame-only"
+
+/** Generic criterion text for the mux first-frame-only negative; card wording stays with @cpo/term. */
+export const KITTY_FIRST_FRAME_ONLY_CRITERION =
+  "Unsupported: the multiplexer accepted the animation, but only the first image shows across playback, retry, and manual frame-2 selection while the outer terminal plays Kitty animation directly."
+
 /** The same-comparison rule both rows share: byte inequality of the region digest, never a tolerance. */
 export type KittyDigestPair = readonly [string | undefined, string | undefined]
 
@@ -331,6 +342,15 @@ export interface KittyAnimationEvidence {
   readonly playbackElapsedMs: number
   /** Refusal of this image's second frame, root timing or playback start; later controls do not qualify. */
   readonly refusal?: string
+  /**
+   * For a multiplexer run only: stored direct outer-terminal control run proving the outer terminal plays
+   * Kitty animation directly (#34529 Piece 43 Step 3). Absent on direct terminals or unproven outer terminals.
+   */
+  readonly outerPlaysAnimation?: {
+    readonly terminalId: string
+    readonly version?: string
+    readonly controlRunId: string
+  }
 }
 
 export interface KittyCaptureDecision {
@@ -533,6 +553,26 @@ export function decideKittyAnimation(evidence: KittyAnimationEvidence): KittyCap
     }
   }
   if (!evidence.refusal) {
+    // #34529 Piece 43 Step 3 (four conditions for a multiplexer such as Herdr that accepts a=f/a=a with OK
+    // while forwarding only frame 1): (1) still one-frame image qualified above, (2) playback + retry all
+    // stayed equal to frame 1, (3) selecting frame 2 by hand stayed equal to frame 1 (while frame 2's SGR
+    // reference is distinct from frame 1 and blank), (4) stored direct outer-terminal control run proves the
+    // outer terminal plays Kitty animation directly.
+    const outer = evidence.outerPlaysAnimation
+    const outerProved =
+      outer !== undefined && outer.terminalId.trim().length > 0 && outer.controlRunId.trim().length > 0
+    const retryOnFrameOne = evidence.retry[0] === evidence.still[0] && evidence.retry[1] === evidence.still[0]
+    const handSelectionOnFrameOne =
+      evidence.clientFrame[0] === evidence.clientFrame[1] && evidence.clientFrame[0] === evidence.still[0]
+    const secondColorDistinct =
+      evidence.secondReference !== evidence.reference && evidence.secondReference !== evidence.blank
+    if (outerProved && retryOnFrameOne && handSelectionOnFrameOne && secondColorDistinct) {
+      return {
+        outcome: "unsupported",
+        note: `${KITTY_FIRST_FRAME_ONLY_CRITERION} (outer ${outer.terminalId}${outer.version ? ` ${outer.version}` : ""} control run ${outer.controlRunId}; still ${evidence.still[0]}, playback ${pairNames(evidence.playback)}, retry ${pairNames(evidence.retry)}, hand selection ${pairNames(evidence.clientFrame)})`,
+        decidedBy: KITTY_FIRST_FRAME_ONLY,
+      }
+    }
     return {
       outcome: "inconclusive",
       note: "Kitty animation: the playback pair and delayed retry were equal, but no exact animation-command refusal was observed; unchanged pixels alone cannot establish Unsupported",

@@ -57,6 +57,7 @@ export type {
   CmuxUnexpectedWindow,
   MuxOuterImageContext,
   OuterImageControlRun,
+  OuterKittyAnimationControl,
   ParserTraceReading,
   TracedCommand,
   AppSemanticReading,

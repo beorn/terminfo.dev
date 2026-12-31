@@ -28,6 +28,7 @@ import {
   declaredUntestableResult,
   type MuxOuterImageContext,
   type OuterImageControlRun,
+  type OuterKittyAnimationControl,
   type ProbeResult,
   type ProbeSubject,
   type RunDraft,
@@ -826,6 +827,30 @@ export function readOuterImageControlRecord(recordPath: string): OuterImageContr
   }
 }
 
+/**
+ * Read the extracted outer-terminal Kitty animation control record written by `scripts/linux-container-run.sh`
+ * from a single stored control run file (#34529 Piece 43 Step 3). Never falls back to target env vars.
+ */
+export function readOuterKittyAnimationControlRecord(recordPath: string): OuterKittyAnimationControl | undefined {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(readFileSync(recordPath, "utf8"))
+  } catch {
+    return undefined
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return undefined
+  const record = parsed as Record<string, unknown>
+  if ("missing" in record) return undefined
+  if (typeof record.terminalId !== "string" || record.terminalId.trim().length === 0) return undefined
+  if (typeof record.controlRunId !== "string" || record.controlRunId.trim().length === 0) return undefined
+  if (typeof record.version !== "string" || record.version.trim().length === 0) return undefined
+  return {
+    terminalId: record.terminalId.trim(),
+    controlRunId: record.controlRunId.trim(),
+    version: record.version.trim(),
+  }
+}
+
 async function runProbeBatchInRun(
   options: {
     ids?: string[]
@@ -914,6 +939,10 @@ async function runProbeBatchInRun(
     captureRunId?: string
     out?: NodeJS.WriteStream
     geometryCorroboration?: GeometryCorroboration
+    /** Stored direct outer-terminal control run proving Kitty animation playback for mux runs (#34529 Piece 43 Step 3). */
+    outerKittyAnimationControl?: OuterKittyAnimationControl
+    /** Path to the extracted outer-kitty-animation-control.json record read from ONE stored control run file (no fallback). */
+    outerKittyAnimationControlRecordPath?: string
     /** Stored direct WezTerm control run proving red and blue images for mux image rows (#34529 Piece 43 Step 1). */
     outerImageControl?: OuterImageControlRun
     /** Path to the extracted outer-image-control.json record read from ONE stored control run file (no fallback). */
@@ -1567,6 +1596,24 @@ async function runProbeBatchInRun(
         probeSource.readParserTrace = (commands) => {
           appSemanticRead = true
           return parserTrace(commands)
+        }
+      }
+      if (options.subject?.kind === "mux" && probe.id === "extensions.kitty-graphics.animation") {
+        const recordPath =
+          options.outerKittyAnimationControlRecordPath?.trim() ||
+          process.env.TERMINFO_OUTER_KITTY_ANIMATION_CONTROL_RECORD?.trim()
+        const candidate =
+          options.outerKittyAnimationControl ??
+          (recordPath ? readOuterKittyAnimationControlRecord(recordPath) : undefined)
+        const currentOuterVersion = options.outerVersion ?? process.env.TERMINFO_TARGET_VERSION
+        if (
+          candidate &&
+          options.subject.outerTerminal &&
+          candidate.terminalId === options.subject.outerTerminal &&
+          currentOuterVersion &&
+          candidate.version === currentOuterVersion
+        ) {
+          probeSource.outerKittyAnimationControl = candidate
         }
       }
       const cmuxNotifications = options.readCmuxNotifications
