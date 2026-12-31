@@ -3416,6 +3416,8 @@ test("the script does each thing only for the console tests that need it", () =>
   expect(fontSetup).toContain("6f6376c6ed2960ea8a963cd7387ec9d76e3f629125bc33d1fdcd7eb7012f7bbf")
   expect(fontSetup).toContain("TERMINFO_LIGATURE_FONT_TTF=")
   expect(fontSetup).toContain("TERMINFO_LIGATURE_FONT_SHA256=")
+  expect(fontSetup).toContain("$key $name before: $val")
+  expect(fontSetup).toContain("'not set'")
   const workflow = parse(readFileSync(join(root, ".github/workflows/windows-measurement.yml"), "utf8"))
   const collect = (workflow.jobs["measure-windows"].steps as { id?: string; run?: string }[]).find(
     (s) => s.id === "collect",

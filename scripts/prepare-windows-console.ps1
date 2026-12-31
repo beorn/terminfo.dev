@@ -104,6 +104,11 @@ if ($env:GITHUB_ACTIONS -ceq 'true' -and $env:RUNNER_ENVIRONMENT -ceq 'github-ho
     if ($sub.PSChildName -ilike '*powershell*') { $consoleKeys += $sub.PSPath }
   }
   foreach ($key in $consoleKeys) {
+    $before = Get-ItemProperty -Path $key -ErrorAction SilentlyContinue
+    foreach ($name in @('FaceName', 'FontFamily', 'FontSize', 'FontWeight')) {
+      $val = if ($null -ne $before -and $null -ne $before.PSObject.Properties[$name]) { $before.$name } else { 'not set' }
+      Write-Output "$key $name before: $val"
+    }
     Set-ItemProperty -Path $key -Name 'FaceName' -Value 'JetBrains Mono' -Type String
     Set-ItemProperty -Path $key -Name 'FontFamily' -Value 54 -Type DWord
     Set-ItemProperty -Path $key -Name 'FontSize' -Value 0x00100000 -Type DWord

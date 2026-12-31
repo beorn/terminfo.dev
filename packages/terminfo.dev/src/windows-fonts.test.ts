@@ -4,6 +4,8 @@
  * @consumer The OSC 710 font test on a Windows terminal.
  */
 import { createHash } from "node:crypto"
+import { existsSync } from "node:fs"
+import { tmpdir } from "node:os"
 import { PassThrough } from "node:stream"
 import { afterEach, expect, test, vi } from "vitest"
 import { ligatureFontNote } from "../../../docs/data/non-default-setting.ts"
@@ -146,7 +148,6 @@ function windowsFontControlFixture(overrides: Partial<WindowsFontControl> = {}):
   const lucida = makeFontCells(2)
   const courier = makeFontCells(3)
   return {
-    ttfPath: "C:\\runner\\ligature-font\\JetBrainsMono-Regular.ttf",
     sha256: WIN_FONT_SHA,
     family: WINDOWS_LIGATURE_FONT.family,
     sample: WINDOWS_LIGATURE_FONT.sample,
@@ -206,20 +207,29 @@ test("Windows ligature font verifier runs only on hosted GitHub Windows runners 
   ).toMatchObject({ status: "refused", reason: expect.stringMatching(/SHA-256/) })
 })
 
-test("Windows ligature font verifier qualifies JetBrains Mono by 0gQ1& shapes (0.32/0.08) and rejects fallback or unshaped font", async () => {
+test("Windows ligature font verifier qualifies JetBrains Mono by 0gQ1& shapes (0.32/0.08), uses temp -File cleaned in finally, and strips paths from proof and errors", async () => {
   const fixture = windowsFontControlFixture()
   const jbCells = fixture.templates["JetBrains Mono"]!.cells
   const consolasCells = fixture.templates.Consolas!.cells
+  const privateTtfPath = "C:\\Users\\runneradmin\\AppData\\Local\\Temp\\ligature-font\\JetBrainsMono-Regular.ttf"
+  const seenScriptPaths: string[] = []
 
-  const makeVerifier = (control: WindowsFontControl) => {
+  const makeVerifier = (control: WindowsFontControl & { readonly ttfPath?: string }) => {
     const res = createWindowsFontLigatureVerifier({
-      ttfPath: control.ttfPath,
+      ttfPath: privateTtfPath,
       expectedSha256: WIN_FONT_SHA,
       appId: "conhost",
       platform: "win32",
       env: WIN_HOSTED_ENV,
       run: async (_file, args, env) => {
         expect(args).toContain("-STA")
+        expect(args).toContain("-File")
+        expect(args).not.toContain("-EncodedCommand")
+        const fileIdx = args.indexOf("-File")
+        const scriptPath = args[fileIdx + 1]!
+        expect(scriptPath.startsWith(tmpdir())).toBe(true)
+        expect(existsSync(scriptPath)).toBe(true)
+        seenScriptPaths.push(scriptPath)
         expect(env.TERMINFO_WIN_FONT_SHA256).toBe(WIN_FONT_SHA)
         return { stdout: JSON.stringify(control), stderr: "" }
       },
@@ -228,19 +238,47 @@ test("Windows ligature font verifier qualifies JetBrains Mono by 0gQ1& shapes (0
     return res.verifier
   }
 
-  const verified = await makeVerifier(fixture).verify({
+  // Even if the helper JSON carried ttfPath, it must never enter the public proof.
+  const verified = await makeVerifier({ ...fixture, ttfPath: privateTtfPath }).verify({
     rgba: masksToRgbaStrip(jbCells),
     stripWidth: 40,
     cellWidth: 8,
     cellHeight: 16,
   })
+  expect(existsSync(seenScriptPaths.at(-1)!)).toBe(false)
   expect(verified.qualified).toBe(true)
   expect(verified.qualifiedLigatureFont).toBe(`JetBrains Mono (${WIN_FONT_SHA})`)
   expect(verified.proof.shapeMatch.closestFont).toBe("JetBrains Mono")
   expect(verified.proof.shapeMatch.margin).toBeGreaterThanOrEqual(0.08)
+  expect("ttfPath" in verified.proof.windowsFont).toBe(false)
+  expect(JSON.stringify(verified.proof)).not.toContain("runneradmin")
+  expect(JSON.stringify(verified.proof)).not.toContain("JetBrainsMono-Regular.ttf")
   expect(ligatureFontNote(verified.qualifiedLigatureFont, "extensions.font-ligatures")).toBe(
     "Measured with JetBrains Mono, a font with ligatures.",
   )
+
+  // Helper errors naming filesystem paths are redacted and temp -File is still cleaned up.
+  let failedScriptPath = ""
+  const failing = createWindowsFontLigatureVerifier({
+    ttfPath: privateTtfPath,
+    expectedSha256: WIN_FONT_SHA,
+    appId: "conhost",
+    platform: "win32",
+    env: WIN_HOSTED_ENV,
+    run: async (_file, args) => {
+      failedScriptPath = args[args.indexOf("-File") + 1]!
+      expect(existsSync(failedScriptPath)).toBe(true)
+      throw new Error(`FileNotFoundException: Could not find ${privateTtfPath} at ${failedScriptPath}`)
+    },
+  })
+  if (failing.status !== "ready") throw new Error(failing.reason)
+  await expect(
+    failing.verifier.verify({ rgba: masksToRgbaStrip(jbCells), stripWidth: 40, cellWidth: 8, cellHeight: 16 }),
+  ).rejects.toThrow(/Windows font-control helper failed:.*<redacted-path>/)
+  await expect(
+    failing.verifier.verify({ rgba: masksToRgbaStrip(jbCells), stripWidth: 40, cellWidth: 8, cellHeight: 16 }),
+  ).rejects.not.toThrow(/runneradmin|JetBrainsMono-Regular\.ttf|font-control\.ps1/)
+  expect(existsSync(failedScriptPath)).toBe(false)
 
   // Console falls back to Consolas -> must NOT qualify (row stays open).
   const fallback = await makeVerifier(fixture).verify({
@@ -279,7 +317,7 @@ test("Piece 74 Part B through real runProbeBatch: verified JetBrains Mono grades
   const jbStrip = masksToRgbaStrip(fixture.templates["JetBrains Mono"]!.cells)
   const consolasStrip = masksToRgbaStrip(fixture.templates.Consolas!.cells)
   const created = createWindowsFontLigatureVerifier({
-    ttfPath: fixture.ttfPath,
+    ttfPath: "C:\\runner\\ligature-font\\JetBrainsMono-Regular.ttf",
     expectedSha256: WIN_FONT_SHA,
     appId: "conhost",
     platform: "win32",

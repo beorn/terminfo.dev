@@ -4,8 +4,9 @@
  * comes from. A line whose file is gone doesn't count.
  */
 import { execFile, spawnSync } from "node:child_process"
-import { existsSync } from "node:fs"
-import { win32 } from "node:path"
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join, win32 } from "node:path"
 import { promisify } from "node:util"
 import {
   compareFontFingerprint,
@@ -109,7 +110,6 @@ export function isHostedGitHubWindows(
 }
 
 export interface WindowsFontControl {
-  readonly ttfPath: string
   readonly sha256: string
   readonly family: string
   readonly sample: string
@@ -386,7 +386,7 @@ public static class TerminfoWinFontControl
 
     public static Dictionary<string, object> Run(string ttfPath, string expectedSha, int cellW, int cellH)
     {
-        if (!File.Exists(ttfPath)) throw new FileNotFoundException("Ligature font TTF missing", ttfPath);
+        if (!File.Exists(ttfPath)) throw new InvalidOperationException("Pinned ligature font TTF file is missing");
         string actualSha = HexSha256(File.ReadAllBytes(ttfPath));
         if (!string.Equals(actualSha, expectedSha, StringComparison.OrdinalIgnoreCase))
         {
@@ -405,7 +405,7 @@ public static class TerminfoWinFontControl
         bool ligaturesProven = hasInkOn && hasInkOff && !string.Equals(shaOn, shaOff, StringComparison.Ordinal);
 
         int added = AddFontResourceExW(ttfPath, FR_PRIVATE, IntPtr.Zero);
-        if (added <= 0) throw new InvalidOperationException("AddFontResourceExW failed for " + ttfPath);
+        if (added <= 0) throw new InvalidOperationException("AddFontResourceExW failed for pinned ligature font");
         Dictionary<string, object> templates = new Dictionary<string, object>();
         List<string> missing = new List<string>();
         try
@@ -438,7 +438,6 @@ public static class TerminfoWinFontControl
         }
 
         Dictionary<string, object> result = new Dictionary<string, object>();
-        result["ttfPath"] = ttfPath;
         result["sha256"] = actualSha;
         result["family"] = family;
         result["sample"] = sample;
@@ -457,6 +456,17 @@ public static class TerminfoWinFontControl
 $res = [TerminfoWinFontControl]::Run($ttfPath, $expectedSha, $cellW, $cellH)
 $res | ConvertTo-Json -Depth 6 -Compress
 `
+
+function redactFontHelperPaths(text: string, knownPaths: readonly string[]): string {
+  let out = text
+  for (const path of knownPaths) {
+    if (path) out = out.split(path).join("<redacted-path>")
+  }
+  return out
+    .replace(/[A-Za-z]:\\[^\s'"`,;()]+/g, "<redacted-path>")
+    .replace(/\\\\[^\s'"`,;()]+/g, "<redacted-path>")
+    .replace(/(^|[\s'"(])\/(?:tmp|var|Users|home|private)[^\s'"`,;)]*/g, "$1<redacted-path>")
+}
 
 export function createWindowsFontLigatureVerifier(options: {
   readonly ttfPath: string | undefined
@@ -489,7 +499,6 @@ export function createWindowsFontLigatureVerifier(options: {
   }
   const ttfPath = options.ttfPath
   const expectedSha256 = options.expectedSha256.toLowerCase()
-  const encodedScript = Buffer.from(WINDOWS_FONT_CONTROL_SCRIPT, "utf16le").toString("base64")
   const runner: WindowsFontRunner =
     options.run ??
     ((file, args, env) =>
@@ -511,12 +520,25 @@ export function createWindowsFontLigatureVerifier(options: {
           TERMINFO_WIN_FONT_CELL_W: String(cellWidth),
           TERMINFO_WIN_FONT_CELL_H: String(cellHeight),
         }
-        const { stdout } = await runner(
-          "powershell.exe",
-          ["-STA", "-NoProfile", "-NonInteractive", "-EncodedCommand", encodedScript],
-          helperEnv,
-        )
-        const parsed = JSON.parse(stdout) as WindowsFontControl
+        // Write helper to os.tmpdir() (outside the uploaded artifacts dir) so -File avoids the 32,767-char Win32 limit.
+        const tempDir = mkdtempSync(join(tmpdir(), "terminfo-win-font-"))
+        const scriptPath = join(tempDir, "font-control.ps1")
+        let stdout: string
+        try {
+          writeFileSync(scriptPath, WINDOWS_FONT_CONTROL_SCRIPT, "utf8")
+          const ran = await runner(
+            "powershell.exe",
+            ["-STA", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", scriptPath],
+            helperEnv,
+          )
+          stdout = ran.stdout
+        } catch (error) {
+          const raw = error instanceof Error ? error.message : String(error)
+          throw new Error(`Windows font-control helper failed: ${redactFontHelperPaths(raw, [ttfPath, scriptPath, tempDir])}`)
+        } finally {
+          rmSync(tempDir, { recursive: true, force: true })
+        }
+        const parsed = JSON.parse(stdout) as WindowsFontControl & { readonly ttfPath?: string }
         if (parsed.sha256.toLowerCase() !== expectedSha256) {
           throw new Error(`Windows font-control SHA-256 mismatch: expected ${expectedSha256}, got ${parsed.sha256}`)
         }
@@ -556,7 +578,7 @@ export function createWindowsFontLigatureVerifier(options: {
           maxSameFontDistance: MAX_SAME_FONT_DISTANCE,
           minMargin: MIN_FONT_MARGIN,
         })
-        const { templates: _dropped, ...windowsFontSummary } = parsed
+        const { templates: _dropped, ttfPath: _droppedPath, ...windowsFontSummary } = parsed
         const qualified = parsed.ligaturesProven && shapeMatch.qualified
         const reason = !parsed.ligaturesProven
           ? `DirectWrite did not shape "${parsed.sample}" into ligatures in ${parsed.family}`
