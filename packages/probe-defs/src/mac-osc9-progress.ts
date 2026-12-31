@@ -146,7 +146,7 @@ function readable(snap: MacProgressSurfaceSnapshot): string | undefined {
     const cover =
       snap.dockOccludingWindows.length > 0
         ? `covered by window(s) ${snap.dockOccludingWindows.map((w) => `#${w.number} (layer ${w.layer})`).join(", ")}`
-        : snap.dockMissingReason ?? "occlusion check did not prove the icon unobstructed"
+        : (snap.dockMissingReason ?? "occlusion check did not prove the icon unobstructed")
     return `Dock icon reading is occluded: ${cover}`
   }
   if (!snap.dockDigest) {
@@ -293,52 +293,57 @@ export async function macOsc9ProgressResult(
     return true
   }
 
-  // Start clean and verify baseline stability + plain paint sensitivity.
-  ctx.write("\x1b]9;4;0\x07\x1b[2J\x1b[H")
-  await ctx.queryCursorPosition()
-  const baseline = await snap("control", "osc9-progress-baseline-1")
-  const baselineRepeat = await snap("control", "osc9-progress-baseline-2")
+  // Start clean and verify baseline stability + plain paint sensitivity. A blinking cursor would change the picture.
+  ctx.write("\x1b]9;4;0\x07\x1b[2J\x1b[H\x1b[?25l")
+  try {
+    await ctx.queryCursorPosition()
+    const baseline = await snap("control", "osc9-progress-baseline-1")
+    const baselineRepeat = await snap("control", "osc9-progress-baseline-2")
 
-  ctx.write("\x1b[2;2HX")
-  await ctx.queryCursorPosition()
-  const paintedFrame = await capture({ role: "control", label: "osc9-progress-plain-paint" })
-  ctx.write("\x1b[2;2H \x1b[H")
-  await ctx.queryCursorPosition()
-  const restoredFrame = await capture({ role: "control", label: "osc9-progress-plain-restore" })
-  const paintedDigest = digestOf(paintedFrame)
-  const restoredDigest = digestOf(restoredFrame)
-  const paintedChanged =
-    baseline.windowDigest !== undefined && paintedDigest !== undefined && paintedDigest !== baseline.windowDigest
-  const paintRestored =
-    baseline.windowDigest !== undefined && restoredDigest !== undefined && restoredDigest === baseline.windowDigest
+    ctx.write("\x1b[2;2HX")
+    await ctx.queryCursorPosition()
+    const paintedFrame = await capture({ role: "control", label: "osc9-progress-plain-paint" })
+    ctx.write("\x1b[2;2H \x1b[H")
+    await ctx.queryCursorPosition()
+    const restoredFrame = await capture({ role: "control", label: "osc9-progress-plain-restore" })
+    const paintedDigest = digestOf(paintedFrame)
+    const restoredDigest = digestOf(restoredFrame)
+    const paintedChanged =
+      baseline.windowDigest !== undefined && paintedDigest !== undefined && paintedDigest !== baseline.windowDigest
+    const paintRestored =
+      baseline.windowDigest !== undefined && restoredDigest !== undefined && restoredDigest === baseline.windowDigest
 
-  // Send made-up 9;7999 and every OSC 9;4 state, each followed by CSI 6 n + 1000 ms Dock settle wait.
-  const unknownPos = await sendAndSettle("\x1b]9;7999\x07")
-  const unknown7999 = await snap("control", "osc9-progress-unknown-7999", unknownPos)
+    // Send made-up 9;7999 and every OSC 9;4 state, each followed by CSI 6 n + 1000 ms Dock settle wait.
+    const unknownPos = await sendAndSettle("\x1b]9;7999\x07")
+    const unknown7999 = await snap("control", "osc9-progress-unknown-7999", unknownPos)
 
-  const normalPos = await sendAndSettle("\x1b]9;4;1;50\x07")
-  const normal50 = await snap("target", "osc9-progress-normal-50", normalPos)
+    const normalPos = await sendAndSettle("\x1b]9;4;1;50\x07")
+    const normal50 = await snap("target", "osc9-progress-normal-50", normalPos)
 
-  const errorPos = await sendAndSettle("\x1b]9;4;2;50\x07")
-  const error50 = await snap("target", "osc9-progress-error-50", errorPos)
+    const errorPos = await sendAndSettle("\x1b]9;4;2;50\x07")
+    const error50 = await snap("target", "osc9-progress-error-50", errorPos)
 
-  const indetPos = await sendAndSettle("\x1b]9;4;3\x07")
-  const indeterminate = await snap("target", "osc9-progress-indeterminate", indetPos)
+    const indetPos = await sendAndSettle("\x1b]9;4;3\x07")
+    const indeterminate = await snap("target", "osc9-progress-indeterminate", indetPos)
 
-  const clearPos = await sendAndSettle("\x1b]9;4;0\x07")
-  const cleared = await snap("target", "osc9-progress-clear", clearPos)
+    const clearPos = await sendAndSettle("\x1b]9;4;0\x07")
+    const cleared = await snap("target", "osc9-progress-clear", clearPos)
 
-  return gradeMacOsc9Progress({
-    surfaces: [...MAC_OSC9_PROGRESS_SURFACES],
-    settleAfterPositionMs: MAC_OSC9_DOCK_SETTLE_MS,
-    baseline,
-    baselineRepeat,
-    paintedChanged,
-    paintRestored,
-    unknown7999,
-    normal50,
-    error50,
-    indeterminate,
-    cleared,
-  })
+    return gradeMacOsc9Progress({
+      surfaces: [...MAC_OSC9_PROGRESS_SURFACES],
+      settleAfterPositionMs: MAC_OSC9_DOCK_SETTLE_MS,
+      baseline,
+      baselineRepeat,
+      paintedChanged,
+      paintRestored,
+      unknown7999,
+      normal50,
+      error50,
+      indeterminate,
+      cleared,
+    })
+  } finally {
+    // Also after a failed picture: no progress left standing, cursor back.
+    ctx.write("\x1b]9;4;0\x07\x1b[2J\x1b[H\x1b[?25h")
+  }
 }

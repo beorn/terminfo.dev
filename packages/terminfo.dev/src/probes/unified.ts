@@ -56,6 +56,7 @@ import {
   type UngradedDiagnostic,
   type Utf8DecodingReading,
   type ViewportScroll,
+  ASSERTION_TYPES,
   basisScopeAdmits,
   basisScopeRefusal,
   POSITION_UNANSWERED,
@@ -2910,6 +2911,14 @@ async function runProbeBatchInRun(
           },
           ...(response === undefined ? {} : { response }),
         }
+      }
+      // The run's reader refuses a kind of evidence it doesn't know, and with it the whole run. So it ends here, for this
+      // row only (#34529: one such row cost Terminal's twelve other results on Dec 31, 2026).
+      const strange = [result.observation, ...(result.assertions ?? [])].find(
+        (part) => part?.assertionType !== undefined && !ASSERTION_TYPES.includes(part.assertionType),
+      )
+      if (strange) {
+        throw new Error(`${probe.id} names a kind of evidence the reader doesn't know: ${String(strange.assertionType)}`)
       }
       const declaration = options.appDeclarations?.[probe.id]
       const onlyTodoTests = !result.tests?.some((test) => test.status !== "probe-todo")

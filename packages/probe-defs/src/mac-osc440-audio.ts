@@ -212,12 +212,12 @@ export function gradeMacOsc440Audio(rawReading: MacOsc440AudioReading): ProbeCal
       tests: [{ id: "criterion", status: "unsupported", reason: note }],
       observation: {
         outcome: "unsupported",
-        assertionType: "process_state",
+        assertionType: "notification",
         note,
       },
       assertions: [
         {
-          assertionType: "process_state",
+          assertionType: "notification",
           kind: "negative",
           expected: `OSC 440 (bell.wav or ${reading.systemSoundPath}) triggers CoreAudio output like the terminal's own BEL while OSC 7999 stays silent`,
           observed: note,
@@ -240,12 +240,12 @@ export function gradeMacOsc440Audio(rawReading: MacOsc440AudioReading): ProbeCal
     tests: [{ id: "criterion", status: "supported", reason: note }],
     observation: {
       outcome: "supported",
-      assertionType: "process_state",
+      assertionType: "notification",
       note,
     },
     assertions: [
       {
-        assertionType: "process_state",
+        assertionType: "notification",
         kind: "positive",
         expected: "OSC 440 triggers CoreAudio output while made-up OSC 7999 stays silent",
         observed: note,

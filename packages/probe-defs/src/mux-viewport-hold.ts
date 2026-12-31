@@ -116,12 +116,12 @@ function decision(pass: boolean, expected: string, reading: MuxViewportHoldReadi
       note,
       observation: {
         outcome: pass ? "supported" : "unsupported",
-        assertionType: "parser_state",
+        assertionType: "buffer_state",
         note,
       },
       assertions: [
         {
-          assertionType: "parser_state",
+          assertionType: "buffer_state",
           kind: pass ? "positive" : "negative",
           expected,
           observed,

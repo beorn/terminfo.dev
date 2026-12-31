@@ -2997,7 +2997,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                   ? {
                       markKey: "super+u" as const,
                       postMarkKey: async () => {
-                        await input.key("super+u")
+                        await input!.injectKey("super+u")
                       },
                     }
                   : undefined
@@ -3043,7 +3043,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                       appPid: ownedTerminal.appPid,
                       windowId: darwinCaptureWindowId,
                       postKey: async (keysym) => {
-                        await input.key(keysym)
+                        await input!.injectKey(keysym)
                       },
                       log: (line) => process.stderr.write(`collector.input ${line}\n`),
                     })
