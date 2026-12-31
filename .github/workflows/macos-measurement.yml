@@ -690,7 +690,7 @@ jobs:
                 started = true;
                 break;
               }
-              // Only "no such process" (1) means not started yet; any other end is pgrep's own fault.
+              // Status 1 means not started yet; any other end is a fault of pgrep itself.
               if (probe.error || probe.signal || probe.status !== 1) {
                 throw new Error(`Terminal.app pgrep after open failed (${probe.error?.message || probe.signal || probe.status})`);
               }

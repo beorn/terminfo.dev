@@ -540,7 +540,7 @@ describe("hosted macOS OSC 8 Cmd-click reader (Piece 13)", () => {
 
   test("Safari cold start taking 25 s on warm-up and 0.4 s afterwards completes with a result under the row's real wallMs", async () => {
     const osc8Probe = ALL_PROBES.find((entry) => entry.id === "extensions.osc8")
-    expect(osc8Probe?.wallMs).toBe(180_000)
+    expect(osc8Probe?.wallMs).toBe(270_000)
 
     vi.useFakeTimers()
     const writes: string[] = []
