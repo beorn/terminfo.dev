@@ -61,8 +61,14 @@ interface ITermApiSession {
  * `work` on that session and close the socket. Extracted from readITermCells unchanged (34570), so the
  * cell read and the prompt-mark read share one auth path, one socket owner and one session resolver.
  */
+interface ITermApiSessionOptions {
+  readonly tty: string
+  readonly onReply?: (bytes: Uint8Array) => void
+  readonly deadlineMs: number
+}
+
 async function withITermApiSession<T>(
-  options: { tty: string; onReply?: (bytes: Uint8Array) => void; deadlineMs: number },
+  options: ITermApiSessionOptions,
   work: (api: ITermApiSession) => Promise<T>,
 ): Promise<T> {
   let socket: WebSocketType | undefined
