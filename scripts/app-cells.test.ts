@@ -415,6 +415,24 @@ describe("the site's primary pick and join are independent of run arrival order"
     )
   })
 
+  // @failure The site build stopped although only one setup had the newest version: its own runs came from two
+  // unrelated source revisions, and nothing had to be ordered (#34529).
+  it("needs no source order when one setup alone has the newest app version", () => {
+    const own = [
+      { runId: "a", version: "2.16", sourceRevision: REV_SIDE },
+      { runId: "b", version: "2.16", sourceRevision: REV_NEW },
+    ]
+    const pick = (ownedVersion: string) => {
+      const table: Partial<Record<string, LineageRun[]>> = {
+        hosted: own,
+        owned: [{ runId: "owned-run", version: ownedVersion, sourceRevision: REV_NEW }],
+      }
+      return pickContextRun(ownedLast, { runs: (c) => table[c.key] ?? [], history })
+    }
+    expect(pick("2.15")).toMatchObject({ run: { key: "hosted" }, selection: "app version, then source ancestry" })
+    expect(() => pick("2.16")).toThrow(/Context hosted holds runs of app version 2\.16 from unrelated source revisions/)
+  })
+
   // @failure A selected run could become the site's primary and the row would read as the whole suite,
   // because the lineage pick ordered by version and ancestry only.
   // @level l2 @consumer the site's per-(app, OS) primary pick, which never names a partial reading.

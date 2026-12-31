@@ -252,7 +252,7 @@ function carriesPartial(candidate: ContextCandidate): boolean {
  * Highest app version (`versionCompare`, the projection's own order), then the context whose source revision
  * descends from every other's. A context's revision is the tip of its contributing runs at that version, which must
  * themselves form one line. Unrelated revisions refuse by name; equal tips fall to a unique permissions-free
- * profile, then the stable context key.
+ * profile, then the stable context key. One context left at the newest version needs no order (#34529).
  */
 function pickByLineage<T extends ContextCandidate>(
   candidates: readonly T[],
@@ -285,6 +285,13 @@ function pickByLineage<T extends ContextCandidate>(
   const atTopVersion = facts.filter((fact) => fact.version === top)
   const complete = atTopVersion.filter((fact) => !carriesPartial(fact.candidate))
   const considered = complete.length > 0 ? complete : atTopVersion
+  const [alone] = considered
+  if (considered.length === 1 && alone) {
+    return {
+      run: alone.candidate,
+      selection: complete.length === 0 ? "latest partial selection" : "app version, then source ancestry",
+    }
+  }
   const tips = considered.map((fact) => {
     const revisions = [
       ...new Set(
