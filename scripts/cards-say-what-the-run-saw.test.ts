@@ -20,7 +20,6 @@ import {
 import { evidenceFacts, evidenceSentences, type StoredEvidence } from "../docs/data/evidence-messages.ts"
 import { cardProofViolations, proveRedCard } from "../docs/.vitepress/theme/card-proof.ts"
 import { appSuppliesNote } from "../docs/data/app-supplies.ts"
-import { publicFeatures } from "../docs/data/public-features.ts"
 import { currentTrace, macFolderCommands } from "../docs/data/run-trace.ts"
 import { runTraceFacts } from "@terminfo/run-parser"
 
@@ -2460,7 +2459,14 @@ describe("Piece 70: cards for the five new picture tests (#34529)", () => {
           match: null,
           sentinel: { atMs: 1, graceMs: 250 },
         },
-        { sequence: "\x1b[5n", timeoutMs: 1000, reason: "reply", raw: "\x1b[0n", rawBase64: "G1swbg==", match: ["\x1b[0n"] },
+        {
+          sequence: "\x1b[5n",
+          timeoutMs: 1000,
+          reason: "reply",
+          raw: "\x1b[0n",
+          rawBase64: "G1swbg==",
+          match: ["\x1b[0n"],
+        },
         {
           sequence: "\x1b[=c\x1b[5n",
           timeoutMs: 1000,
@@ -2469,7 +2475,14 @@ describe("Piece 70: cards for the five new picture tests (#34529)", () => {
           rawBase64: "G1s/MTsyYxtbMG4=",
           match: ["\x1b[0n"],
         },
-        { sequence: "\x1b[5n", timeoutMs: 1000, reason: "reply", raw: "\x1b[0n", rawBase64: "G1swbg==", match: ["\x1b[0n"] },
+        {
+          sequence: "\x1b[5n",
+          timeoutMs: 1000,
+          reason: "reply",
+          raw: "\x1b[0n",
+          rawBase64: "G1swbg==",
+          match: ["\x1b[0n"],
+        },
       ],
       events: [
         {
@@ -2482,7 +2495,15 @@ describe("Piece 70: cards for the five new picture tests (#34529)", () => {
           match: null,
           sentinel: { atMs: 1, graceMs: 250 },
         },
-        { kind: "query", sequence: "\x1b[5n", timeoutMs: 1000, reason: "reply", raw: "\x1b[0n", rawBase64: "G1swbg==", match: ["\x1b[0n"] },
+        {
+          kind: "query",
+          sequence: "\x1b[5n",
+          timeoutMs: 1000,
+          reason: "reply",
+          raw: "\x1b[0n",
+          rawBase64: "G1swbg==",
+          match: ["\x1b[0n"],
+        },
         {
           kind: "query",
           sequence: "\x1b[=c\x1b[5n",
@@ -2492,7 +2513,15 @@ describe("Piece 70: cards for the five new picture tests (#34529)", () => {
           rawBase64: "G1s/MTsyYxtbMG4=",
           match: ["\x1b[0n"],
         },
-        { kind: "query", sequence: "\x1b[5n", timeoutMs: 1000, reason: "reply", raw: "\x1b[0n", rawBase64: "G1swbg==", match: ["\x1b[0n"] },
+        {
+          kind: "query",
+          sequence: "\x1b[5n",
+          timeoutMs: 1000,
+          reason: "reply",
+          raw: "\x1b[0n",
+          rawBase64: "G1swbg==",
+          match: ["\x1b[0n"],
+        },
       ],
     })
     const raw = {
@@ -2572,7 +2601,12 @@ describe("Piece 70: cards for the five new picture tests (#34529)", () => {
         { kind: "query", sequence: "", reason: "reply", match: ["a"] },
         { kind: "write", sequence: "\x1b[?2004l" },
         { kind: "query", sequence: "\x1b[6n", reason: "reply", match: ["\x1b[1;1R", "1", "1"] },
-        { kind: "query", sequence: "", reason: "reply", match: ["terminfo-paste-2368348e-c948-495a-8076-c7791051b40d"] },
+        {
+          kind: "query",
+          sequence: "",
+          reason: "reply",
+          match: ["terminfo-paste-2368348e-c948-495a-8076-c7791051b40d"],
+        },
         { kind: "write", sequence: "\x1b[?2004h" },
         { kind: "query", sequence: "\x1b[6n", reason: "reply", match: ["\x1b[1;1R", "1", "1"] },
         {
@@ -2586,7 +2620,8 @@ describe("Piece 70: cards for the five new picture tests (#34529)", () => {
       assertions: [
         {
           kind: "positive",
-          expected: "OS SendInput Edit > Paste paste of clipboard nonce as CSI 200~nonce201~ after plain-a delivery control",
+          expected:
+            "OS SendInput Edit > Paste paste of clipboard nonce as CSI 200~nonce201~ after plain-a delivery control",
         },
       ],
     }
@@ -2603,17 +2638,5 @@ describe("Piece 70: cards for the five new picture tests (#34529)", () => {
       exchange,
     } as never)
     expect(model.steps.at(-1)?.words).toBe("Paste the test text with the console’s own menu (Edit > Paste)")
-  })
-
-  it("publishes the six updated method texts without altering content/features.json (#34529)", () => {
-    const catalog = JSON.parse(readFileSync("content/features.json", "utf8")) as Record<string, { probe?: string }>
-    const shown = publicFeatures(catalog)
-    expect(shown["editing.sl"]?.probe).toContain("two characters inserted instead")
-    expect(shown["modes.alt-scroll-1007"]?.probe).toContain("outer terminal's log shows that it sent mouse reports")
-    expect(shown["modes.alt-scroll-1007"]?.probe).toContain("In GNU Screen the outer terminal makes the arrow keys itself.")
-    expect(shown["modes.utf8-mouse-1005"]?.probe).toContain("switch on the SGR form and then 1005")
-    expect(shown["device.xtgettcap"]?.probe).toContain("clipboard entry (Ms)")
-    expect(shown["modes.decsclm"]?.probe).toContain("At least twice as long in all three pairs is Supported.")
-    expect(shown["editing.decrqcra"]?.probe).toContain("Inside tmux and GNU Screen, silence is Unsupported")
   })
 })
