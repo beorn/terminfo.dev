@@ -10,7 +10,7 @@
  *   browser gets; and the label every card prints.
  * @testonly none
  */
-import { expect, test, vi } from "vitest"
+import { describe, expect, test, vi } from "vitest"
 import { loadFeatures } from "@terminfo/catalog"
 import type { LoadedRun } from "@terminfo/run-parser"
 import { CONTENT_DIR, loadStoredRuns } from "../packages/admin/corpus-placement.ts"
