@@ -986,12 +986,13 @@ const HOSTED_DARWIN_EXECUTABLE: Record<string, HostedDarwinApp> = {
       "Hosted Darwin title read unavailable for com.microsoft.VSCode: on 33821 calibration run 43325922491 the poll was killed at the 2 s census cap with its last observation the app's own window title (\"[Extension Development Host] Visual Studio Code\") rather than that run's title, so the row recorded read-failed with that name observed; the counted runs attempted no title-row read (titleRead none)",
   },
   // Warp's title bar shows an "Update Warp" pill ~3 s after launch (797 px at y 6-29 on run 42861023633; grid from
-  // y 46), so calibration excuses y 0-39 there and records the count (33056, @cto f15dec92).
+  // y 46), so calibration excuses the bar, y 0-35, and records the count (33056, @cto f15dec92). Not lower: with
+  // JetBrains Mono the grid starts at y 39 (run 52941249881).
   stable: {
     id: "warp",
     comm: "stable",
     titleRead: "window",
-    captureChromeBand: { y: 0, height: 40, reason: "Warp title bar: Update Warp pill" },
+    captureChromeBand: { y: 0, height: 36, reason: "Warp title bar: Update Warp pill" },
     // Run 44687076948: launch 06:24:15Z, six reads 06:25:11-06:26:23Z refused off the calibrated origin, and the
     // first read on it came 139 s after launch (83 s after the first probe). Ruling C on 33774 (@chief b83b016c,
     // 2411997): grade only settled frames, with a wait of 90 s or more once before the first probe (37225, @cto 4fe1d8be).

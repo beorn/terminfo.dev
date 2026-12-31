@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { type CapturedFrame } from "./capture-core.ts"
-import { calibrateCaptureOrigin, gridMostlyChanged } from "./capture-calibration.ts"
+import { calibrateCaptureOrigin, gridMostlyChanged, type CaptureChromeBand } from "./capture-calibration.ts"
+import { hostedDarwinAppFromExecutablePath } from "./owned-terminal.ts"
 import type { TermProbeSource } from "@terminfo/probe-defs"
 
 // #44175 row 5 (@cpo/term round2 package-m): the solid-grid candidate loop checks the witness colour inside the loop,
@@ -215,6 +216,7 @@ describe("alternate-screen interior calibration", () => {
     insetExtraWidth?: number
     staleAltBgUntilNonNull?: boolean
     altNeverClears?: boolean
+    chromeBand?: CaptureChromeBand
   }) => {
     const writes: string[] = []
     let inAlt = false
@@ -255,6 +257,7 @@ describe("alternate-screen interior calibration", () => {
       timeoutMs: 200,
       screenModes: ["alternate-1049", "alternate-47"],
       captureRaw: async () => renderGrid(stage, options),
+      ...(options?.chromeBand && { chromeBand: options.chromeBand }),
     })
     return { result, writes }
   }
@@ -269,6 +272,15 @@ describe("alternate-screen interior calibration", () => {
     expect(altSolidWrite).toContain("\x1b[2;2H")
     expect(altSolidWrite).not.toContain("\x1b[1;1H")
     expect(altSolidWrite).not.toContain("\x1b[4;1H")
+  })
+
+  // Run 52941249881: with JetBrains Mono 35 rows of 18 px start at y 39, and Warp's title bar ends at y 35.
+  it("keeps Warp's title-bar strip clear of a grid that starts at y 39", async () => {
+    const band = hostedDarwinAppFromExecutablePath("/Applications/Warp.app/Contents/MacOS/stable").captureChromeBand!
+    const height = band.height - (39 - ORIGIN.y)
+    expect((await runAlt({ chromeBand: { ...band, height } })).result.origin).toEqual(ORIGIN)
+    // The "Update Warp" pill the strip is for stands at y 6..29.
+    expect(band.y + band.height).toBeGreaterThan(30)
   })
 
   it("calibrates a screen that keeps stale background rectangles on an all-null alternate buffer", async () => {

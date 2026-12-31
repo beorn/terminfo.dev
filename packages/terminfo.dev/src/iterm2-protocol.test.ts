@@ -90,7 +90,7 @@ it("reads every title variable of the owned tab over the real connection", async
   ])
 })
 
-it("names a variable iTerm2 can't give instead of reading it as absent", async () => {
+it("fails on a variable it can't read instead of taking it as absent", async () => {
   await serveApi({ tty: '"/dev/ttys001"', "tab.title": "not json" })
   await expect(readITermTabTitleState({ tty: "/dev/ttys001", deadlineMs: 2_000 })).rejects.toThrow(/JSON/)
 })
