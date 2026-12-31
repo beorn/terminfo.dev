@@ -2188,6 +2188,11 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
         out,
       )
       iterm2Osc10StartupEvidence = JSON.stringify(settled.record)
+      if (settled.stopReason) {
+        draft.rawReplies[ITERM2_OSC10_STARTUP_KEY] = iterm2Osc10StartupEvidence
+        checkpoint()
+        throw new Error(settled.stopReason)
+      }
       if (settled.settledGeometry) {
         recordSettledStartupGeometry(owner, settled.settledGeometry)
       }
