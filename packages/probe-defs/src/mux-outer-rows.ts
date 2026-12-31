@@ -13,7 +13,13 @@
  * that run found no line on either channel, so the reader refuses it by name and the row stays open.
  */
 import { sourceRandomUUID } from "./source-clock.ts"
-import type { OuterCommandRead, ProbeCallbackResult, ProbeDefinition, TermProbeSource } from "./types.ts"
+import type {
+  ObservationFrame,
+  OuterCommandRead,
+  ProbeCallbackResult,
+  ProbeDefinition,
+  TermProbeSource,
+} from "./types.ts"
 import { parserStateResult } from "./helpers.ts"
 
 /**
@@ -621,6 +627,100 @@ export const muxSmoothScrollGrade = muxOuterRowGrade(MUX_SMOOTH_SCROLL_ROW, {
     return undefined
   },
 })
+
+/**
+ * Progress bar (OSC 9;4) in Herdr 0.9.5 (#34529 Piece 43 Step 6, @cpo/term Dec 31):
+ * No is possible (not Untestable) only when ALL hold:
+ * (a) whole-window capture stayed unchanged after OSC 9;4;1;50 (with paint/restore and made-up OSC 99999 controls),
+ * (b) Kitty's outer command log shows no OSC 9;4 forwarded although this run's OSC 52 clipboard write and printed
+ *     marker arrived in the same run (with cursor-position fence answered),
+ * (c) the outer terminal proved `extensions.osc9-progress` Supported directly in its own stored control run
+ *     matching exact outer terminal id and version.
+ * For Screen/Zellij (`herdrProgressCheck !== true`), delegates to the standard `muxOuterRowGrade`.
+ */
+export const HERDR_OSC9_PROGRESS_SOURCE_NOTE =
+  "Herdr's source (src/pane/osc.rs:485-551, src/detect/mod.rs:305-326) uses OSC 9;4 only for coding agents it knows; this test does not pretend to be such an agent."
+
+export function muxOsc9ProgressGrade(read: OuterCommandRead, callback?: ProbeCallbackResult): ProbeCallbackResult {
+  const row = MUX_OUTER_LOG_ROWS["extensions.osc9-progress"]!
+  const seen = callback?.response ? (JSON.parse(callback.response) as Record<string, unknown>) : undefined
+  if (seen?.herdrProgressCheck !== true) {
+    return muxOuterRowGrade(row)(read, callback)
+  }
+  const state = { outerCommands: read, seen }
+  const open = (status: "probe-todo" | "probe-invalid", reason: string): ProbeCallbackResult => ({
+    pass: false,
+    response: JSON.stringify(state),
+    criterionBranch: row.branch,
+    tests: [{ id: "outer-command-record", status, reason }],
+  })
+  if (read.status !== "measured") {
+    if (read.noReader) return open("probe-todo", MUX_OUTER_NO_READER)
+    if (read.noPrintedControl) return open("probe-todo", read.reason)
+    return open("probe-invalid", `${MUX_OUTER_NO_RECORD} ${read.reason}`)
+  }
+  const outer = `${read.outer.app} ${read.outer.version}`
+  if (read.targetSent) {
+    return open(
+      "probe-todo",
+      `${row.label} reached the outer terminal (${outer}); whether the outer terminal applied it was not read.`,
+    )
+  }
+  const trace = outerTrace(read)
+  if (trace === undefined) {
+    return open("probe-invalid", `${MUX_OUTER_NO_RECORD} The record carries no trace digest for this window.`)
+  }
+  if (seen.wholeWindowUnchanged !== true) {
+    return open("probe-todo", "Whole-window capture did not prove OSC 9;4;1;50 left the window unchanged.")
+  }
+  if (seen.fenceAnswered !== true) {
+    return open(
+      "probe-todo",
+      "No cursor-position answer came back after OSC 9;4 and the clipboard control, so Herdr may not have read them yet.",
+    )
+  }
+  if (read.findings?.clipboardArrived !== true) {
+    return open(
+      "probe-todo",
+      "The outer terminal's log does not prove that this run's OSC 52 clipboard command arrived, so a missing OSC 9;4 says nothing.",
+    )
+  }
+  const control = seen.outerProgressControl as
+    | { readonly terminalId?: unknown; readonly version?: unknown; readonly controlRunId?: unknown }
+    | null
+    | undefined
+  if (
+    !control ||
+    typeof control.terminalId !== "string" ||
+    typeof control.version !== "string" ||
+    typeof control.controlRunId !== "string" ||
+    control.controlRunId.trim().length === 0 ||
+    control.terminalId !== read.outer.app ||
+    control.version !== read.outer.version
+  ) {
+    return open(
+      "probe-todo",
+      `Direct outer-terminal control run proving extensions.osc9-progress for ${outer} is missing or mismatched.`,
+    )
+  }
+  const frames = Array.isArray(seen.frames) ? (seen.frames as ObservationFrame[]) : undefined
+  const note =
+    `Unsupported: whole-window capture stayed unchanged after OSC 9;4;1;50 (after plain paint/restore and made-up OSC 99999 controls), ` +
+    `outer ${outer} command log shows this run's OSC 52 clipboard command and printed marker arrived with no OSC 9;4 passed on ` +
+    `(${trace.lines} lines; trace sha256 ${trace.sha256}), and direct outer control run ${control.controlRunId} proved ${outer} displays OSC 9;4 progress. ` +
+    HERDR_OSC9_PROGRESS_SOURCE_NOTE
+  const graded = parserStateResult(
+    false,
+    "whole window unchanged after OSC 9;4;1;50, outer log shows same-run OSC 52 clipboard command with no OSC 9;4, and direct outer control run supports OSC 9;4",
+    state,
+    note,
+  )
+  return {
+    ...graded,
+    ...(frames && graded.observation ? { observation: { ...graded.observation, frames } } : {}),
+    criterionBranch: row.branch,
+  }
+}
 
 /** A mux arm for one row: send the target, then the two shared controls, and let the collector read the outer record. */
 export function withMuxOuterRows(

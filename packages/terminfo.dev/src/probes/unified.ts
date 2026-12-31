@@ -29,6 +29,7 @@ import {
   type MuxOuterImageContext,
   type OuterImageControlRun,
   type OuterKittyAnimationControl,
+  type OuterProgressControl,
   type ProbeResult,
   type ProbeSubject,
   type RunDraft,
@@ -851,6 +852,30 @@ export function readOuterKittyAnimationControlRecord(recordPath: string): OuterK
   }
 }
 
+/**
+ * Read the extracted outer-terminal progress (OSC 9;4) control record written by `scripts/linux-container-run.sh`
+ * from a single stored control run file (#34529 Piece 43 Step 6). Never falls back to target env vars.
+ */
+export function readOuterProgressControlRecord(recordPath: string): OuterProgressControl | undefined {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(readFileSync(recordPath, "utf8"))
+  } catch {
+    return undefined
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return undefined
+  const record = parsed as Record<string, unknown>
+  if ("missing" in record) return undefined
+  if (typeof record.terminalId !== "string" || record.terminalId.trim().length === 0) return undefined
+  if (typeof record.controlRunId !== "string" || record.controlRunId.trim().length === 0) return undefined
+  if (typeof record.version !== "string" || record.version.trim().length === 0) return undefined
+  return {
+    terminalId: record.terminalId.trim(),
+    controlRunId: record.controlRunId.trim(),
+    version: record.version.trim(),
+  }
+}
+
 async function runProbeBatchInRun(
   options: {
     ids?: string[]
@@ -943,6 +968,10 @@ async function runProbeBatchInRun(
     outerKittyAnimationControl?: OuterKittyAnimationControl
     /** Path to the extracted outer-kitty-animation-control.json record read from ONE stored control run file (no fallback). */
     outerKittyAnimationControlRecordPath?: string
+    /** Stored direct outer-terminal control run proving OSC 9;4 progress for Herdr mux runs (#34529 Piece 43 Step 6). */
+    outerProgressControl?: OuterProgressControl
+    /** Path to the extracted outer-progress-control.json record read from ONE stored control run file (no fallback). */
+    outerProgressControlRecordPath?: string
     /** Stored direct WezTerm control run proving red and blue images for mux image rows (#34529 Piece 43 Step 1). */
     outerImageControl?: OuterImageControlRun
     /** Path to the extracted outer-image-control.json record read from ONE stored control run file (no fallback). */
@@ -1616,6 +1645,28 @@ async function runProbeBatchInRun(
           probeSource.outerKittyAnimationControl = candidate
         }
       }
+      if (
+        options.subject?.kind === "mux" &&
+        options.subject.id === "herdr" &&
+        probe.id === "extensions.osc9-progress"
+      ) {
+        const recordPath =
+          options.outerProgressControlRecordPath?.trim() || process.env.TERMINFO_OUTER_PROGRESS_CONTROL_RECORD?.trim()
+        const candidate =
+          options.outerProgressControl ?? (recordPath ? readOuterProgressControlRecord(recordPath) : undefined)
+        const currentOuterVersion = options.outerVersion ?? process.env.TERMINFO_TARGET_VERSION
+        const matched =
+          candidate &&
+          options.subject.outerTerminal &&
+          candidate.terminalId === options.subject.outerTerminal &&
+          currentOuterVersion &&
+          candidate.version === currentOuterVersion
+            ? candidate
+            : undefined
+        probeSource.herdrProgressOuterCheck = {
+          ...(matched ? { outerProgressControl: matched } : {}),
+        }
+      }
       const readMuxViewportHold = options.ownedTerminal?.readMuxViewportHold
       if (readMuxViewportHold && probe.id === "scrollback.viewport-hold-output") {
         // Capture un-proxied write/queryCursorPosition before withDecidingCalls wraps probeSource so the single
@@ -1851,7 +1902,8 @@ async function runProbeBatchInRun(
             probe.id === "modes.bracketed-paste" ||
             probe.id === "extensions.osc52-write" ||
             probe.id === "extensions.osc52-read" ||
-            probe.id === "extensions.osc52-clipboard")))
+            probe.id === "extensions.osc52-clipboard" ||
+            (options.subject?.id === "herdr" && probe.id === "extensions.osc9-progress"))))
     ) {
       // #33058: Screen answers no 2004 mode report, so bracketed paste is decided by the same disposable
       // paste read as clipboard-paste (@cto d0e1a960).
