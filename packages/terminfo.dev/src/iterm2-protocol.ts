@@ -170,6 +170,9 @@ end tell`,
     let nextId = 0
     const rpc: Rpc = (request, body, response, rpcOptions = {}) => {
       const id = ++nextId
+      if (ws.onmessage !== null) {
+        return Promise.reject(new Error(`${request} was asked while another API question is still open`))
+      }
       return new Promise((resolve, reject) => {
         const timer = setTimeout(() => finish(new Error(`${response} deadline exceeded`)), remaining())
         const finish = (error?: Error, result?: Record<string, unknown>) => {
@@ -519,20 +522,15 @@ export async function readITermTabTitleState(options: ITermApiSessionOptions): P
       tabCount += array(object(win, "window").tabs, "tabs").length
     }
     const readStr = async (name: string): Promise<string | null> => {
-      try {
-        const value = await variable(session, name)
-        return typeof value === "string" ? value : null
-      } catch {
-        return null
-      }
+      const value = await variable(session, name)
+      return typeof value === "string" ? value : null
     }
-    const [tabTitle, presentationName, autoName, terminalIconName, terminalWindowName] = await Promise.all([
-      readStr("tab.title"),
-      readStr("presentationName"),
-      readStr("autoName"),
-      readStr("terminalIconName"),
-      readStr("terminalWindowName"),
-    ])
+    // One question at a time: the connection keeps a single open one.
+    const tabTitle = await readStr("tab.title")
+    const presentationName = await readStr("presentationName")
+    const autoName = await readStr("autoName")
+    const terminalIconName = await readStr("terminalIconName")
+    const terminalWindowName = await readStr("terminalWindowName")
     const reread = await variable(session, "tty")
     if (reread !== options.tty) {
       throw new Error(
