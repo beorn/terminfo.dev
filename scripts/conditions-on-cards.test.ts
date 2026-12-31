@@ -11,7 +11,7 @@ import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 import { runTraceFacts } from "@terminfo/run-parser"
 import { publicCommand } from "../docs/data/public-features.ts"
-import { supportNote } from "../docs/data/row-note.ts"
+import { resultNote, supportNote } from "../docs/data/row-note.ts"
 import { currentTrace } from "../docs/data/run-trace.ts"
 import type { CurrentSelectedVersion } from "../docs/data/selected-results.ts"
 
@@ -48,6 +48,18 @@ describe("a reply with the device check's answer in the middle", () => {
   it("stays without a reply when the rest isn't one whole reply to this question", () => {
     for (const raw of ["\x1b[?64;1;2c", "\x1b]52;c;\x1b[?64;1;2cabc", "\x1b]11;\x1b[?64;1;2crgb:0/0/0\x07"])
       expect(clipboardQuery((query) => (query.raw = raw)).query?.reason, JSON.stringify(raw)).toBe("sentinel")
+  })
+})
+
+describe("a program that says it knows blinking text but doesn't blink", () => {
+  const note = (featureId: string, status: string, reason: string) =>
+    resultNote(featureId, undefined, { status, reason } as Parameters<typeof resultNote>[2])
+  it("says so beside the No, and only there", () => {
+    const seen = `sgr.blink: DECRQSS {"sgr":"0;5"}; the status answer names this command, and a key reached the window`
+    expect(note("sgr.blink", "unsupported", seen)).toBe("answers that it knows this command")
+    expect(note("sgr.blink", "unsupported", 'DECRQSS {"sgr":"0"}')).toBeUndefined()
+    expect(note("sgr.blink", "supported", seen)).toBeUndefined()
+    expect(note("modes.synchronized-output", "unsupported", seen)).toBeUndefined()
   })
 })
 

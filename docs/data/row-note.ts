@@ -77,6 +77,15 @@ export function supportNote(input: {
   )
 }
 
+/** The program's own status answer lists blinking text, but our pictures never changed (CLAIM_WITHOUT_EFFECT, #34529). */
+function claimNote(featureId: string, status: string | undefined, reason: string | undefined): string | undefined {
+  return featureId === "sgr.blink" &&
+    status === "unsupported" &&
+    reason?.includes("the status answer names this command")
+    ? "answers that it knows this command"
+    : undefined
+}
+
 type Asked = { readonly sources?: Readonly<Record<string, NotedRun>> } & NonNullable<
   Parameters<typeof offByDefaultOf>[1]
 > &
@@ -106,5 +115,10 @@ export function resultNote(
       ? // Red with the setting on is plainly Unsupported: the setting's name alone would sound as if it helped (@cto).
         evenWithSettingNote(status, run?.nonDefaultSetting, storedId ?? featureId)
       : supportNote({ run, featureId, ...(storedId ? { storedId } : {}), status, result })
-  return own ?? profileNoteOf(featureId, status, result, subject) ?? offByDefaultOf(featureId, subject, result)?.note
+  return (
+    own ??
+    profileNoteOf(featureId, status, result, subject) ??
+    offByDefaultOf(featureId, subject, result)?.note ??
+    claimNote(featureId, status, result.reason)
+  )
 }
