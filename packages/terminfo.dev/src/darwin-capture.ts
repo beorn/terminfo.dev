@@ -715,23 +715,31 @@ export async function createDarwinCapture(
     const acquired = await acquire(checkpoint)
     return finishCapture({ directory, onRetained, checkpoint, ...acquired, origin })
   }
-  const captureRaw = async (checkpoint: Parameters<ProbeCapture>[0], deadline?: number) => {
+  const acquireRaw = async (checkpoint: Parameters<ProbeCapture>[0], deadline?: number) => {
     if (checkpoint.duringSettle !== undefined) throw duringSettleRefused(checkpoint.label)
     if (checkpoint.settleMs !== undefined) throw settleMsRefused(checkpoint.label)
     const { source, png, decoded, trace } = await acquire(checkpoint, deadline)
-    const result = await finishCapture({
-      directory,
-      onRetained,
-      checkpoint: { ...checkpoint, cells: undefined, controlCells: undefined, pixelGeometry: undefined },
-      source,
-      png,
+    return {
       decoded,
-      origin: () => {
-        throw new Error("Darwin calibration raw capture cannot map cells before a named origin")
-      },
-      trace,
-    })
-    return { decoded, result }
+      commit: () =>
+        finishCapture({
+          directory,
+          onRetained,
+          checkpoint: { ...checkpoint, cells: undefined, controlCells: undefined, pixelGeometry: undefined },
+          source,
+          png,
+          decoded,
+          origin: () => {
+            throw new Error("Darwin calibration raw capture cannot map cells before a named origin")
+          },
+          trace,
+        }),
+    }
+  }
+  const captureRaw = async (checkpoint: Parameters<ProbeCapture>[0], deadline?: number) => {
+    const acquired = await acquireRaw(checkpoint, deadline)
+    const result = await acquired.commit()
+    return { decoded: acquired.decoded, result }
   }
   /**
    * Timed series capture for `sgr.blink` (#34529, @cpo/term 994b9426): checks the owned window once
@@ -862,7 +870,7 @@ export async function createDarwinCapture(
     }
     return current.name.value
   }
-  return { capture, captureRaw, captureSeries, installCensus, readTitle, ownResize, writesDuringSettle: false }
+  return { capture, captureRaw, acquireRaw, captureSeries, installCensus, readTitle, ownResize, writesDuringSettle: false }
 }
 
 /**

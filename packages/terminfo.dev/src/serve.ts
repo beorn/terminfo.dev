@@ -62,6 +62,7 @@ import {
   BLINK_CLASS_MIN_PERIOD_MS,
   LINUX_GHOSTTY_1_4_VIEWPORT_ROUTE,
   LINUX_KITTY_HOLD_ROUTE,
+  WARP_WHEEL_VIEWPORT_ROUTE,
 } from "@terminfo/probe-defs"
 import type { ConsoleTraceLook } from "./windows-console-trace.ts"
 import type { EditorLogAppId, EditorParserLogLook } from "./editor-parser-log.ts"
@@ -161,6 +162,7 @@ import { darwinPasteRoute } from "./darwin-clipboard.ts"
 import {
   createOwnedTerminal,
   viewportKeyInput,
+  viewportWheelInput,
   parseProcessOwnerAssertion,
   parseTerminalAppOwner,
   RETIRED_OWNED_APP_REFUSAL,
@@ -1244,6 +1246,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
         Awaited<ReturnType<typeof createDarwinCapture>>,
         "capture" | "captureRaw" | "writesDuringSettle"
       > & {
+        acquireRaw?: Awaited<ReturnType<typeof createDarwinCapture>>["acquireRaw"]
         captureSeries?: Awaited<ReturnType<typeof createDarwinCapture>>["captureSeries"]
       },
       installCensus?: DarwinInstallCensus,
@@ -1745,6 +1748,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
             // renewal moves it too, and takes its frames through the same recorded raw route.
             const heldWindow = captureWindow
             if (viewportScroll && heldWindow !== undefined) {
+              const heldRoute = viewportScroll.route
               heldViewportReaderFor = ({ featureId: rowId, source: rowSource, record }) =>
                 createHeldViewportReader({
                   featureId: rowId,
@@ -1767,6 +1771,11 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                       cols,
                       rows,
                       window: `${process.platform === "linux" ? "linux" : process.platform === "win32" ? "windows" : "darwin"} window ${heldWindow}`,
+                      // Warp's floating jump-to-bottom button overlays the rightmost 19 px (cols 120..122 of 123,
+                      // rows 37..38) whenever scrolled up (measured in runs 52887884103 and 52899731722).
+                      ...(heldRoute === WARP_WHEEL_VIEWPORT_ROUTE && {
+                        excludeRightCols: Math.min(Math.max(0, cols - 12), Math.ceil(32 / cellWidth)),
+                      }),
                     }
                   },
                   captureRaw: async (label, deadline, role = "control") => {
@@ -1774,6 +1783,19 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                     record(result)
                     return { recorded: result.frame, decoded }
                   },
+                  ...(adapter.acquireRaw && {
+                    acquireRaw: async (label, deadline, role = "control") => {
+                      const acquired = await adapter.acquireRaw!({ featureId: rowId, role, label }, deadline)
+                      return {
+                        decoded: acquired.decoded,
+                        commit: async () => {
+                          const result = await acquired.commit()
+                          record(result)
+                          return { recorded: result.frame, decoded: acquired.decoded }
+                        },
+                      }
+                    },
+                  }),
                   mark: currentTTYTraceMark,
                   timeoutMs: DEFAULT_TIMEOUT_MS,
                 })
@@ -2521,7 +2543,12 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
             viewportKeys.input !== undefined
               ? { input: viewportKeys.input }
               : "input" in installed
-                ? { input: viewportKeyInput(viewportKeys.route, installed.input) }
+                ? {
+                    input:
+                      viewportKeys.route === WARP_WHEEL_VIEWPORT_ROUTE
+                        ? viewportWheelInput(installed.input)
+                        : viewportKeyInput(viewportKeys.route, installed.input),
+                  }
                 : installed,
           )
         }

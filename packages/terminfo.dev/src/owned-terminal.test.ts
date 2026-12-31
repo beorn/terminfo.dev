@@ -13,6 +13,7 @@ import {
   LINUX_ALACRITTY_0_17_VIEWPORT_ROUTE,
   LINUX_GHOSTTY_1_4_VIEWPORT_ROUTE,
   LINUX_WEZTERM_HOLD_ROUTE,
+  WARP_WHEEL_VIEWPORT_ROUTE,
 } from "@terminfo/probe-defs"
 import {
   childTerminalName,
@@ -21,6 +22,7 @@ import {
   gatedPrivateWrite,
   linuxViewportKeys,
   viewportKeyInput,
+  viewportWheelInput,
   viewportRouteApplies,
   parseProcessOwnerAssertion,
   parseTerminalAppOwner,
@@ -338,18 +340,60 @@ test.each([
   },
 )
 
-test("Piece 58: Warp has no hosted key scroll route (Page Up/Down/Home/End forward to running commands)", () => {
+test("Piece 68: Warp v0.2026.12.09.08.19.stable_01 uses the hosted wheel route for the five history rows, no keys and no clicks", async () => {
   const runId = "f".repeat(32)
-  expect(
-    hostedViewportKeys({
-      hostedAppId: "warp",
-      targetVersion: "v0.2026.12.09.08.19.stable_01",
-      platform: "darwin",
-      runId,
-      expectedLaunchRunId: runId,
-      multiplexed: false,
-    }),
-  ).toBeUndefined()
+  const subject = {
+    hostedAppId: "warp",
+    targetVersion: "v0.2026.12.09.08.19.stable_01",
+    platform: "darwin",
+    runId,
+    expectedLaunchRunId: runId,
+    multiplexed: false,
+  }
+  const viewport = hostedViewportKeys(subject)?.viewportKeys
+  expect(viewport).toEqual({
+    route: WARP_WHEEL_VIEWPORT_ROUTE,
+    keys: { pageUp: "wheel-up", pageDown: "wheel-down", top: "wheel-top", bottom: "wheel-bottom" },
+  })
+  for (const row of [
+    "scrollback.viewport-hold-output",
+    "scrollback.accumulate",
+    "scrollback.total-lines",
+    "scrollback.alt-screen",
+    "erase.screen.scrollback",
+  ]) {
+    expect(viewportRouteApplies(WARP_WHEEL_VIEWPORT_ROUTE, row), row).toBe(true)
+  }
+  for (const other of ["extensions.osc720-scroll-up", "sgr.bold", "modes.synchronized-output"]) {
+    expect(viewportRouteApplies(WARP_WHEEL_VIEWPORT_ROUTE, other), other).toBe(false)
+  }
+  for (const change of [
+    { platform: "linux" },
+    { multiplexed: true },
+    { runId: "other" },
+    { targetVersion: "v0.2026.12.10.08.19.stable_01" },
+  ]) {
+    expect(hostedViewportKeys({ ...subject, ...change })).toBeUndefined()
+  }
+
+  const clicked: number[] = []
+  const wheel = viewportWheelInput({
+    async injectClick(button) {
+      clicked.push(button)
+    },
+  })
+  await wheel.injectKey("wheel-up")
+  await wheel.injectKey("wheel-bottom")
+  expect(clicked).toEqual([4, 5, 5, 5])
+  expect(clicked).not.toContain(1)
+  await expect(wheel.injectKey("wheel-top")).rejects.toThrow(/does not support step/)
+
+  const leaking = viewportWheelInput({
+    async injectClick(button) {
+      if (button === 4) process.stdin.emit("data", Buffer.from("\x1b[A"))
+    },
+  })
+  await expect(leaking.injectKey("wheel-up")).rejects.toThrow(/3 bytes/)
 })
 
 test("a viewport shortcut delivered to the inner program is drained and rejected", async () => {

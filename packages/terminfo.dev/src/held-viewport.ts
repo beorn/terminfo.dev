@@ -23,6 +23,8 @@ export interface HeldViewportGeometry {
   readonly cols: number
   readonly rows: number
   readonly window: string
+  /** Columns omitted from the right edge of the crop when an app draws a scroll button over them (Warp ↓). */
+  readonly excludeRightCols?: number
 }
 
 /** One raw capture through the existing record route: the recorded result's identity and its decoded bytes. */
@@ -39,6 +41,16 @@ export interface HeldViewportReaderOptions {
   readonly geometry: () => HeldViewportGeometry | undefined
   /** Takes and records one raw frame; the adapter asserts window ownership before and after it. */
   readonly captureRaw: (label: string, deadline: number, role: ObservationFrame["role"]) => Promise<RecordedRawFrame>
+  /**
+   * Optional deferred-commit raw capture: decodes the frame in memory and retains/records it only when
+   * `commit()` is called. Required when `allowedHeldDigests` is passed to `read` so non-fixture content
+   * (such as an earlier Warp shell block after CSI 3 J) is never stored on disk or in run.json (#34529 Piece 68).
+   */
+  readonly acquireRaw?: (
+    label: string,
+    deadline: number,
+    role: ObservationFrame["role"],
+  ) => Promise<{ readonly decoded: CapturedFrame; commit(): Promise<RecordedRawFrame> }>
   /** The live TTY trace mark of the row this read runs in (tty.ts currentTTYTraceMark). */
   readonly mark: () => TTYTraceMark | undefined
   readonly timeoutMs: number
@@ -75,10 +87,18 @@ export function cropRows(
   rows: string[]
   digest: string
 } {
+  const excluded = geometry.excludeRightCols ?? 0
+  const usableCols = geometry.cols - excluded
+  if (!Number.isSafeInteger(usableCols) || usableCols < 1) {
+    throw new Stop(
+      "geometry-changed",
+      `grid cols ${geometry.cols} with excluded right cols ${excluded} leaves ${usableCols} usable cols`,
+    )
+  }
   const rectangle = {
     x: geometry.origin.x,
     y: geometry.origin.y,
-    width: geometry.cols * geometry.cell.width,
+    width: usableCols * geometry.cell.width,
     height: geometry.rows * geometry.cell.height,
   }
   if (
@@ -262,7 +282,8 @@ export function createHeldViewportReader(options: HeldViewportReaderOptions): {
       return { status: "unavailable", reason: error.reason, detail: error.message }
     }
   }
-  const read: ReadHeldViewport = async (hold, label, bottom) => {
+  const read: ReadHeldViewport = async (hold, label, bottom, readOptions) => {
+    const allowedHeldDigests = readOptions?.allowedHeldDigests
     const frames: HeldViewportFrame[] = []
     let restored: "not-held" | "bottom-pressed" | "restore-failed" | "left-to-wall" = "not-held"
     let owesBottom = false
@@ -340,26 +361,111 @@ export function createHeldViewportReader(options: HeldViewportReaderOptions): {
           throw new Stop("route-rejected", cause instanceof Error ? cause.message : String(cause))
         }
       }
-      let first = await crop("held crop 1", geometry, "target")
-      let second = await crop("held crop 2", geometry, "target")
-      let shift = uniqueRowShift(b0.rows, second.rows)
-      // A Mac app shows its scroll bar over the text while it scrolls and fades it out again (cmux run 53027082485).
-      // Two equal crops are still needed; a view that is simply the bottom is settled at once.
-      const settled = () =>
-        first.frame.regionDigest === second.frame.regionDigest &&
-        (typeof shift === "number" || second.frame.regionDigest === b0.frame.regionDigest)
-      for (let n = 3; n <= SETTLE_CROPS && !settled(); n++) {
-        first = second
-        second = await crop(`held crop ${n}`, geometry, "target")
+      if (allowedHeldDigests !== undefined && !options.acquireRaw) {
+        throw new Stop(
+          "capture-failed",
+          "deferred raw capture is required to keep non-fixture blocks out of stored pictures",
+        )
+      }
+      let first: Cropped
+      let second: Cropped
+      let shift: number | string
+      if (allowedHeldDigests !== undefined) {
+        const takeDeferred = async (step: string) => {
+          inTime(step)
+          let acquired: { readonly decoded: CapturedFrame; commit(): Promise<RecordedRawFrame> }
+          try {
+            acquired = await options.acquireRaw!(`${label}: ${step}`, deadline, "target")
+          } catch (cause) {
+            const message = cause instanceof Error ? cause.message : String(cause)
+            throw new Stop(/identity or bounds changed/.test(message) ? "geometry-changed" : "capture-failed", message)
+          }
+          const cut = cropRows(acquired.decoded, geometry)
+          return {
+            cut,
+            commit: async (): Promise<Cropped> => {
+              const raw = await acquired.commit()
+              const frame: HeldViewportFrame = {
+                ref: raw.recorded.ref,
+                capturedAt: raw.recorded.capturedAt,
+                regionDigest: cut.digest,
+                regionRectangle: cut.rectangle,
+                recorded: raw.recorded,
+              }
+              frames.push(frame)
+              return { frame, rows: cut.rows, geometry: JSON.stringify(geometry) }
+            },
+          }
+        }
+        let firstPending = await takeDeferred("held crop 1")
+        let secondPending = await takeDeferred("held crop 2")
+        shift = uniqueRowShift(b0.rows, secondPending.cut.rows)
+        const pendingSettled = () =>
+          firstPending.cut.digest === secondPending.cut.digest &&
+          (typeof shift === "number" || secondPending.cut.digest === b0.frame.regionDigest)
+        for (let n = 3; n <= SETTLE_CROPS && !pendingSettled(); n++) {
+          firstPending = secondPending
+          secondPending = await takeDeferred(`held crop ${n}`)
+          shift = uniqueRowShift(b0.rows, secondPending.cut.rows)
+        }
+        const m1 = options.mark()
+        if (!m1 || m1.abandoned) throw new Stop("trace-abandoned", "the row was abandoned at its wall")
+        if (m1.unsettled > 0) {
+          throw new Stop("trace-unsettled", `${m1.unsettled} TTY operation(s) pending at the closing mark`)
+        }
+        if (m1.started !== m0.started) {
+          throw new Stop("trace-moved", `${m1.started - m0.started} TTY operation(s) started inside the bracket`)
+        }
+        if (firstPending.cut.digest !== secondPending.cut.digest) {
+          throw new Stop("no-unique-shift", "the two held crops differ: the view was still moving")
+        }
+        if (!allowedHeldDigests.includes(secondPending.cut.digest)) {
+          // Never commit or retain pictures that show an earlier Warp shell block or unexpected lines.
+          owesBottom = false
+          try {
+            await route.press("bottom")
+            restored = "bottom-pressed"
+          } catch (cause) {
+            restored = "restore-failed"
+            throw new Stop("route-rejected", cause instanceof Error ? cause.message : String(cause))
+          }
+          let b1 = await crop("bottom reference after the hold", geometry)
+          for (let n = 2; n <= SETTLE_CROPS && b1.frame.regionDigest !== b0.frame.regionDigest; n++) {
+            b1 = await crop(`bottom reference after the hold, look ${n}`, geometry)
+          }
+          references.set(b1.frame.ref, b1)
+          if (b1.frame.regionDigest !== b0.frame.regionDigest) {
+            throw new Stop("reference-mismatch", "the bottom did not come back to the reference taken before the hold")
+          }
+          throw new Stop(
+            "no-unique-shift",
+            "after CSI 3 J, the wheel showed an earlier Warp block or unexpected lines instead of the screen or pre-ED3 history (picture not stored); open for review",
+          )
+        }
+        first = await firstPending.commit()
+        second = await secondPending.commit()
+      } else {
+        first = await crop("held crop 1", geometry, "target")
+        second = await crop("held crop 2", geometry, "target")
         shift = uniqueRowShift(b0.rows, second.rows)
-      }
-      const m1 = options.mark()
-      if (!m1 || m1.abandoned) throw new Stop("trace-abandoned", "the row was abandoned at its wall")
-      if (m1.unsettled > 0) {
-        throw new Stop("trace-unsettled", `${m1.unsettled} TTY operation(s) pending at the closing mark`)
-      }
-      if (m1.started !== m0.started) {
-        throw new Stop("trace-moved", `${m1.started - m0.started} TTY operation(s) started inside the bracket`)
+        // A Mac app shows its scroll bar over the text while it scrolls and fades it out again (cmux run 53027082485).
+        // Two equal crops are still needed; a view that is simply the bottom is settled at once.
+        const settled = () =>
+          first.frame.regionDigest === second.frame.regionDigest &&
+          (typeof shift === "number" || second.frame.regionDigest === b0.frame.regionDigest)
+        for (let n = 3; n <= SETTLE_CROPS && !settled(); n++) {
+          first = second
+          second = await crop(`held crop ${n}`, geometry, "target")
+          shift = uniqueRowShift(b0.rows, second.rows)
+        }
+        const m1 = options.mark()
+        if (!m1 || m1.abandoned) throw new Stop("trace-abandoned", "the row was abandoned at its wall")
+        if (m1.unsettled > 0) {
+          throw new Stop("trace-unsettled", `${m1.unsettled} TTY operation(s) pending at the closing mark`)
+        }
+        if (m1.started !== m0.started) {
+          throw new Stop("trace-moved", `${m1.started - m0.started} TTY operation(s) started inside the bracket`)
+        }
       }
       const bracket: HeldViewportBracket = {
         id: `${options.featureId}:${label}:${++reads}`,

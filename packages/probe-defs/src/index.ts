@@ -96,6 +96,7 @@ export {
   LINUX_WEZTERM_HOLD_ROUTE,
   XTERM_411_VIEWPORT_ROUTE,
   WINDOWS_CONHOST_VIEWPORT_ROUTE,
+  WARP_WHEEL_VIEWPORT_ROUTE,
   isEditorOsc720ObserverGap,
 } from "./held-viewport-rows.ts"
 export {
