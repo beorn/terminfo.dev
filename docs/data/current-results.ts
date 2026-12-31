@@ -22,7 +22,13 @@ import {
   type SetupClassification,
   type SetupContext,
 } from "./run-selection.ts"
-import { joinContextCells, type ContextCellFacts, type ContextFacts, type JoinedApp } from "./app-cells.ts"
+import {
+  joinContextCells,
+  type ContextCellFacts,
+  type ContextFacts,
+  type DefinitionCheck,
+  type JoinedApp,
+} from "./app-cells.ts"
 import { definitionDiffers, gitSourceHistory, type SourceHistory } from "./source-history.ts"
 import { cellEntryHashes, suiteEntryHashes, type RunEntryHashes } from "./legacy-entry-hashes.ts"
 import { parseJsonStrict, type LoadedRun } from "@terminfo/run-parser"
@@ -349,8 +355,10 @@ export function joinedAppCells(
   working: ReadonlyMap<string, RunEntryHashes> = new Map(),
 ): Map<string, JoinedApp> {
   const entryHashes = cellEntryHashes(suiteEntryHashes(contentDir), working)
-  const definition = (featureId: string, left: string, right: string): string | null =>
-    definitionDiffers(history, featureId, left, right)
+  const definition: DefinitionCheck = {
+    differs: (featureId, left, right) => definitionDiffers(history, featureId, left, right),
+    isAncestor: (ancestor, descendant) => history.isAncestor(ancestor, descendant),
+  }
   const bySubject = new Map<string, SelectedContextSummary[]>()
   for (const summary of Object.values(projection.contexts)) {
     if (summary.contributingRunIds.length === 0) continue

@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
 import { askedApart, describeReplyBytes, describeSentBytes } from "../docs/data/step-table.ts"
 import { buildCardModel, muxForwardingNamesItsFailure, testedMethodOf } from "../docs/.vitepress/theme/card-explain.ts"
+import { evidenceFacts, evidenceSentences, type StoredEvidence } from "../docs/data/evidence-messages.ts"
 import { proveRedCard } from "../docs/.vitepress/theme/card-proof.ts"
 import { appSuppliesNote } from "../docs/data/app-supplies.ts"
 
@@ -39,6 +40,63 @@ function card(featureId: string, stored: Stored, more: Readonly<Record<string, u
     ...more,
   } as never)
 }
+
+describe("a row decided by the Windows console's own report (#34529)", () => {
+  const answer = (body: string, verdict: string) => ({ body, bel: verdict, st: verdict })
+  const report = (commands: readonly object[], more: object = {}) => ({
+    known: { ...answer("2;terminfo-trace", "OK"), effect: true },
+    unknown: answer("7779;x", "FAIL"),
+    commands,
+    ...more,
+  })
+  const sentences = (observed: object) => {
+    const stored = {
+      runId: "0".repeat(32),
+      featureId: "extensions.osc133-a",
+      subjectKind: "term",
+      os: "windows",
+      status: "unsupported",
+      frameKinds: [],
+      writes: ["\x1b]133;A\x07"],
+      assertionType: "buffer_state",
+      assertions: [{ kind: "negative", expected: "", observed: JSON.stringify(observed) }],
+      callback: observed,
+      exchangeExtra: {},
+    } as unknown as StoredEvidence
+    return evidenceSentences(stored.featureId, evidenceFacts(stored))
+  }
+
+  it("says what the console said, for one command and for several", () => {
+    const one = sentences(report([answer("133;A", "FAIL")]))
+    expect(one.join(" ")).toBe(
+      "Read the console's own report on each command it got. It reported this command as not handled, like a made-up one, and a known command as handled.",
+    )
+    expect(sentences(report([answer("133;A", "FAIL"), answer("133;B", "FAIL")]))[1]).toMatch(/all 2 commands/)
+    const model = card(
+      "extensions.osc133-a",
+      {
+        status: "unsupported",
+        assertionType: "buffer_state",
+        declaredSequence: "ESC ] 133 ; A BEL",
+        parserState: undefined,
+        writes: ["\x1b]133;A\x07"],
+        observed: JSON.stringify(report([answer("133;A", "FAIL")])),
+        evidence: one[1]!,
+      },
+      { subjectKind: "app", shortSubjectName: "Windows Console Host" },
+    )
+    expect(model.expected?.words).toBe("The console handles the command")
+    expect(model.received?.words).toBe("The console says it doesn’t handle the command")
+  })
+
+  it("refuses a report whose controls failed, or that calls the command handled", () => {
+    const fail = [answer("133;A", "FAIL")]
+    expect(() => sentences(report([answer("133;A", "OK")]))).toThrow("doesn't prove")
+    expect(() => sentences(report([{ body: "133;A", bel: "FAIL" }]))).toThrow("doesn't prove")
+    expect(() => sentences(report(fail, { unknown: answer("7779;x", "OK") }))).toThrow("doesn't prove")
+    expect(() => sentences(report(fail, { known: { ...answer("2;t", "OK"), effect: false } }))).toThrow("doesn't prove")
+  })
+})
 
 describe("a card says what its run saw", () => {
   const three = [

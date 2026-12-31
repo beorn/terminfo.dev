@@ -5023,7 +5023,7 @@ function buildCardModelInner(input: BuildCardInput, partWords: ReturnType<typeof
                 code: "",
                 codeMuted: "not recorded",
                 words: testSubjectName(featureName),
-                note: "This older run didn’t record the exact bytes",
+                note: "This run didn’t record the exact bytes",
               },
             ]
     const rawLibSummary =
@@ -6818,7 +6818,7 @@ export function variationSelectorNamesItsFailure(
  * pairing earns the sentence; anything else keeps the words it has.
  */
 const MUX_NOT_FORWARDED =
-  /The (?:OSC \d+ \S+ query|SGR 5[89] .+ command) did not reach it, but the title change sent after it did\./
+  /The (?:OSC \d+ \S+ query|SGR 5[89] .+ command) did not reach it, but the title change sent after it did\.|did not reach it, but the text (?:and the title sent|printed) after it did\b/
 
 /**
  * D7 (@cpo/term, repairs-1225-2 part D, 25 Dec): a screenshot card whose trace keeps no cell contents answered with
@@ -7059,11 +7059,40 @@ export function muxForwardingNamesItsFailure(
   }
 }
 
+/**
+ * #34529: the classic Windows console reports on each command it got. Those rows were decided from that report alone,
+ * so the card says what the console said, not that a mark or a notification is missing: nobody looked for one.
+ */
+export function consoleReportNamesItsFailure(model: CardModel, evidence: readonly string[] | undefined): CardModel {
+  if (model.verdict?.tone !== "no" || !model.received) return model
+  const said = /^It reported (this command|all \d+ commands of this test) as not handled\b/
+  const [, which] = (evidence ?? []).map((line) => said.exec(line)).find(Boolean) ?? []
+  if (!which) return model
+  const command = which === "this command" ? "the command" : "the commands"
+  const did = `The console says it doesn’t handle ${command}`
+  return {
+    ...model,
+    expected: { ...model.expected, words: `The console handles ${command}` },
+    received: { ...model.received, words: did },
+    verdict: { tone: "no", text: `${did}.` },
+    closing: `${did}.`,
+  }
+}
+
 const MUX_QUERY_FORWARDED: ReadonlySet<string> = new Set([
   "extensions.osc701-locale",
   "extensions.osc702-version",
   "extensions.osc776-cell-size",
   "extensions.osc7770-font-size",
+  "extensions.osc9-progress",
+  "extensions.osc22-pointer",
+  "extensions.osc113-reset-pointer-fg",
+  "extensions.osc114-reset-pointer-bg",
+  "extensions.osc176-app-id",
+  "extensions.osc440-audio",
+  "extensions.osc666-termprop",
+  "extensions.osc710-font-normal",
+  "extensions.osc3008-context",
 ])
 
 /**
@@ -7194,6 +7223,19 @@ export function csiUNamesItsCommand(
     }
   }
   if (model.verdict?.tone !== "ok") return model
+  // A library's own encoder needs no command, so pressing the key is the whole test (#34529).
+  if (
+    seen.command === null &&
+    seen.report === "\x1b[105;5u" &&
+    model.steps.every((step) => step.codeMuted === "not recorded")
+  ) {
+    const { value: _stored, codeMuted: _muted, ...received } = model.received ?? { words: "Ctrl+I sends its own code" }
+    return {
+      ...model,
+      steps: [{ num: 1, code: "", words: "Press Ctrl+I", result: "pass" }],
+      received: { ...received, code: "ESC [ 105;5 u" },
+    }
+  }
   const by =
     seen.command === "Kitty's" ? "Kitty’s command" : seen.command === "xterm's" ? "xterm’s commands" : undefined
   if (by === undefined) return model
@@ -9564,6 +9606,7 @@ export function buildCardModel(input: BuildCardInput): CardModel {
         input.shortSubjectName,
       ),
     (m) => muxForwardingNamesItsFailure(m, input.featureId, input.exchange?.evidence, input.subjectKind),
+    (m) => consoleReportNamesItsFailure(m, input.exchange?.evidence),
     (m) => notificationNamesItsDelivery(m, input.assertionType, input.exchange?.evidence),
     (m) => columnSwitchNamesItsWidth(m, input.featureId),
     (m) => osc66NamesItsAnsweredRead(m, input.featureId, input.exchange?.assertions?.[0]?.expected),

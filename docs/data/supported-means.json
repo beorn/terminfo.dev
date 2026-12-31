@@ -665,7 +665,13 @@
   },
   "input.csi-u": {
     "app": [
-      "Ctrl+I sends its own code"
+      "Ctrl+I sends its own code",
+      "Ctrl+I sends its own code after Kitty’s command",
+      "Ctrl+I sends its own code after xterm’s commands"
+    ],
+    "lib": [
+      "Ctrl+I sends its own code",
+      "Ctrl+I sends its own code after Kitty’s command"
     ]
   },
   "input.pixel-mouse": {
@@ -957,6 +963,9 @@
   "extensions.kitty-keyboard": {
     "app": [
       "Ctrl+I arrives as its own code, not as a tab"
+    ],
+    "lib": [
+      "The library answers that the Kitty keyboard protocol is on"
     ]
   },
   "extensions.kitty-graphics": {
@@ -1040,7 +1049,8 @@
   "extensions.semantic-prompts": {
     "app": [
       "The prompt marks are recorded",
-      "The command’s end and exit code are recorded"
+      "The command’s end and exit code are recorded",
+      "Both rounds are recorded: at the prompt, typing, running, finished"
     ],
     "lib": [
       "The prompt marks are recorded"
@@ -1048,7 +1058,8 @@
   },
   "extensions.osc-633-vscode": {
     "app": [
-      "The editor records exactly the command line we sent"
+      "The editor records exactly the command line we sent",
+      "Both rounds are recorded: at the prompt, typing, running, finished"
     ]
   },
   "extensions.osc133-a": {
@@ -1071,7 +1082,9 @@
   },
   "extensions.osc133-c": {
     "app": [
-      "The start of the output is marked"
+      "The start of the output is marked",
+      "Both commands are recorded as running",
+      "When the pane gets narrower, the text after the mark stays"
     ],
     "lib": [
       "The next letter is stored as output text",
@@ -1080,7 +1093,8 @@
   },
   "extensions.osc133-d": {
     "app": [
-      "The command ends with exit code 17, as we sent it"
+      "The command ends with exit code 17, as we sent it",
+      "Both commands are recorded as finished, with exit codes 17 and 23"
     ],
     "lib": [
       "Both ends are stored with their exit codes, 0 and then 17"
@@ -1107,7 +1121,8 @@
   },
   "extensions.osc633-c": {
     "app": [
-      "The point where the command starts to run is marked"
+      "The point where the command starts to run is marked",
+      "Both commands are recorded as running"
     ],
     "lib": [
       "Each of the two marks is stored where the cursor is"
@@ -1115,17 +1130,20 @@
   },
   "extensions.osc633-d": {
     "app": [
-      "The command ends with exit code 17, as we sent it"
+      "The command ends with exit code 17, as we sent it",
+      "Both commands are recorded as finished, with exit codes 17 and 23"
     ]
   },
   "extensions.osc633-e": {
     "app": [
-      "The editor records exactly the command line we sent"
+      "The editor records exactly the command line we sent",
+      "Both command lines are recorded exactly as we sent them"
     ]
   },
   "extensions.osc633-p": {
     "app": [
-      "Both folders we sent are recorded, one after the other"
+      "Both folders we sent are recorded, one after the other",
+      "The folder we sent is recorded"
     ],
     "lib": [
       "Both folders we sent are recorded, one after the other"
@@ -1691,26 +1709,41 @@
   "extensions.kitty-keyboard.disambiguate": {
     "app": [
       "Ctrl+I arrives as its own code, not as a tab"
+    ],
+    "lib": [
+      "The library answers that flag 1 is on (tells Esc and Ctrl keys apart)"
     ]
   },
   "extensions.kitty-keyboard.report-events": {
     "app": [
       "The key press and its release both arrive"
+    ],
+    "lib": [
+      "The library answers that flag 2 is on (reports key press, repeat and release)"
     ]
   },
   "extensions.kitty-keyboard.report-alternate": {
     "app": [
       "The key arrives together with its shifted form"
+    ],
+    "lib": [
+      "The library answers that flag 4 is on (reports the shifted key too)"
     ]
   },
   "extensions.kitty-keyboard.report-all-keys": {
     "app": [
       "a arrives as its own code"
+    ],
+    "lib": [
+      "The library answers that flag 8 is on (reports every key as a code)"
     ]
   },
   "extensions.kitty-keyboard.report-text": {
     "app": [
       "a arrives together with its text"
+    ],
+    "lib": [
+      "The library answers that flag 16 is on (reports the typed text)"
     ]
   },
   "extensions.kitty-graphics.transmit": {

@@ -1110,6 +1110,7 @@ function traceRecord(
     runId: version.runId,
     featureId,
     subjectKind: version.subject.kind,
+    ...(version.subject.id && { subjectId: version.subject.id }),
     os: version.subject.os,
     status: result.status,
     ...(result.assertionType && { assertionType: result.assertionType }),

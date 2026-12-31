@@ -518,6 +518,17 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     yes: "The library stores the message",
     value: false,
   },
+  // Herdr clears the prompt when its pane gets narrower and keeps what comes after the mark (#34529).
+  ...(["extensions.osc133-c", "extensions.osc633-c"] as const).map((test) => ({
+    test,
+    kind: "mux" as const,
+    sent: /133;A;redraw=1/,
+    on: "both" as const,
+    expected: "When the pane gets narrower, the text after the mark stays",
+    yes: "When the pane gets narrower, the text after the mark stays",
+    no: "When the pane gets narrower, the text after the mark is cleared, as without a mark",
+    value: false as const,
+  })),
   // A multiplexer that records what each pane's shell is doing. Only the state was read, never a column. An older test
   // has the same stored condition but ran one command only; this one compares with OSC 7999.
   ...(
@@ -560,6 +571,15 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     on: "no",
     expected: "The start of the prompt, the start of the output and the end are marked",
     no: "None of the three is marked",
+  },
+  {
+    test: "extensions.osc1-icon",
+    check: /^OSC 1 leaves the window title alone$/,
+    on: "no",
+    expected: "The window title stays as it is",
+    expectedCode: null,
+    expectedNote: "Read after the command",
+    no: "The command changes the window title instead",
   },
   {
     test: "extensions.osc0-icon-title",

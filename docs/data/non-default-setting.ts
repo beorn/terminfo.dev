@@ -5,6 +5,11 @@
 import type { RunNonDefaultSetting } from "@terminfo/probe-defs"
 import { graphemeModeQualifier } from "@terminfo/probe-defs/grapheme-mode-qualifier"
 
+/** Kitty has no switch for a second color scheme: it takes two files in its folder (#34529). The rest is "name = value". */
+function settingWords({ setting, value }: Pick<RunNonDefaultSetting, "setting" | "value">): string {
+  return setting === "theme files" ? "a dark and a light theme file saved" : `${setting} = ${value}`
+}
+
 /**
  * The qualifier for this feature's row, or undefined when the run's setting does not list the feature. A green row says
  * "only with", never "off by default": those words stand on red rows we haven't tested with the setting on, and one page
@@ -15,9 +20,7 @@ export function nonDefaultSettingQualifier(
   featureId: string,
 ): string | undefined {
   if (!setting?.features.includes(featureId)) return undefined
-  return setting.default === "off"
-    ? `only with ${setting.setting} = ${setting.value}`
-    : `asks first (${setting.setting})`
+  return setting.default === "off" ? `only with ${settingWords(setting)}` : `asks first (${setting.setting})`
 }
 
 /**
@@ -62,7 +65,7 @@ export function evenWithSettingNote(
 ): string | undefined {
   // Off or asking first, the setting was on: a red row that didn't say so would read as the app as delivered (#34529).
   if (status !== "unsupported" || !setting?.features.includes(featureId)) return undefined
-  return `even with ${setting.setting} = ${setting.value}`
+  return `even with ${settingWords(setting)}`
 }
 
 /**

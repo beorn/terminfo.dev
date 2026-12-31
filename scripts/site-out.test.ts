@@ -129,6 +129,8 @@ it("analysis generation writes under the override and leaves the source tree alo
     }
     // This tree stores none of the runs run-observers.json names, and the loader refuses a row for an unknown run.
     writeFileSync(join(out, "content", "run-observers.json"), "{}")
+    // The list of withdrawn results cites stored runs as well, and a missing one stops the build on purpose.
+    writeFileSync(join(out, "content", "reopened-cells.json"), JSON.stringify({ rows: [], unmeasured: [] }))
     // Without runs there are no pages either, and the build stops at a settings list that names a page the site lacks.
     writeFileSync(join(out, "docs", "data", "off-by-default.json"), "[]")
     cpSync(join(sourceRoot, "content", "suites"), join(out, "content", "suites"), { recursive: true })

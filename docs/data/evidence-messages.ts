@@ -100,7 +100,16 @@ export type EvidenceFacts =
   | { kind: "app-state"; read: "counts"; surface: string; counts: Array<{ label: string; lines: number }> }
   | { kind: "app-state"; read: "mux-progress"; steps: Array<{ label: string; state: number; value: number | null }> }
   | { kind: "app-state"; read: "links"; linked: number; carried: number; beside: number; leaked: number }
-  | { kind: "app-state"; read: "outer-log"; command: string; control: string; sent: boolean; controlArrived: boolean }
+  | {
+      kind: "app-state"
+      read: "outer-log"
+      command: string
+      control: string
+      sent: boolean
+      controlArrived: boolean
+      /** The setting this run turned on so that the title comes through, when it needed one. */
+      titleSetting?: string
+    }
   | {
       kind: "app-state"
       read: "outer-reverse"
@@ -111,6 +120,7 @@ export type EvidenceFacts =
   | { kind: "app-state"; read: "state"; target: "unchanged" | "expected" | "other"; control: "worked" | "failed" }
   | { kind: "app-state"; read: "report"; code: string; listed: boolean; controlListed: boolean }
   | { kind: "app-state"; read: "cursor"; command: string; control: string; reports: number; unchanged: number }
+  | { kind: "app-state"; read: "console-trace"; commands: number }
   | { kind: "notification"; text: CardValue; delivered: boolean; deadlineMs: number }
   | { kind: "untestable"; sent: number; answered: number; reasonCode?: string }
   | { kind: "library-state"; state: CardValue | { block: true } }
@@ -139,6 +149,8 @@ export interface StoredEvidence {
   runId: string
   featureId: string
   subjectKind: string
+  /** The program's id, for sentences that name a setting of its own. */
+  subjectId?: string
   /** The subject's operating system, as the run recorded it. */
   os: string | null
   status: ProbeStatus
@@ -422,6 +434,7 @@ export const REPLY_SHAPES: Readonly<Record<string, readonly ReplyShape[]>> = {
       "erase.screen.below",
       "erase.screen.scrollback",
       "erase.selective",
+      "extensions.notifications",
       "extensions.kitty-keyboard",
       "extensions.kitty-keyboard.disambiguate",
       "extensions.kitty-keyboard.report-all-keys",
@@ -854,6 +867,16 @@ const ICON_AND_TITLE_STORED: AppStateRead = {
     ["the window title after the restore", "restored"],
   ],
 }
+/** #34529: newer Windows runs read the title after a known command, a made-up one and the command under test. */
+const TITLE_BESIDE_CONTROLS: AppStateRead = {
+  read: "readings",
+  surface: "window title",
+  readings: [
+    ["after OSC 2", "control"],
+    ["after a made-up command", "unknown"],
+    ["after the command under test", "title"],
+  ],
+}
 const TITLE_STACK: AppStateRead = {
   read: "readings",
   surface: "window title",
@@ -871,9 +894,15 @@ const LINE_TOTALS: AppStateRead = {
   ],
 }
 
+const outerLog = (command: string): AppStateRead => ({
+  read: "outer-log",
+  command,
+  control: "the title change sent after it",
+})
+
 export const APP_STATE_READS: Readonly<Record<string, readonly AppStateRead[]>> = {
-  "extensions.osc0-icon-title": [ICON_AND_TITLE, ICON_AND_TITLE_STORED],
-  "extensions.osc1-icon": [ICON_AND_TITLE],
+  "extensions.osc0-icon-title": [ICON_AND_TITLE, TITLE_BESIDE_CONTROLS, ICON_AND_TITLE_STORED],
+  "extensions.osc1-icon": [ICON_AND_TITLE, TITLE_BESIDE_CONTROLS],
   "device.xtwinops-22": [TITLE_STACK],
   "device.xtwinops-23": [TITLE_STACK],
   "extensions.osc2-title": [
@@ -917,7 +946,15 @@ export const APP_STATE_READS: Readonly<Record<string, readonly AppStateRead[]>> 
   "extensions.osc7577-silent": [{ read: "cursor", command: "OSC 7577 program-resume report" }],
   "extensions.osc88-silent": [{ read: "cursor", command: "OSC 88 resume command" }],
   "extensions.osc8": [{ read: "links" }],
-  "extensions.osc9-progress": [{ read: "mux-progress" }],
+  "extensions.osc9-progress": [{ read: "mux-progress" }, outerLog("The OSC 9;4 progress command")],
+  // #34529: Zellij and Herdr, from the outer log. Other subjects keep their own evidence.
+  "extensions.osc113-reset-pointer-fg": [outerLog("The OSC 113 command")],
+  "extensions.osc114-reset-pointer-bg": [outerLog("The OSC 114 command")],
+  "extensions.osc176-app-id": [outerLog("The OSC 176 command")],
+  "extensions.osc440-audio": [outerLog("The OSC 440 command")],
+  "extensions.osc666-termprop": [outerLog("The OSC 666 command")],
+  "extensions.osc710-font-normal": [outerLog("The OSC 710 command")],
+  "extensions.osc3008-context": [outerLog("The OSC 3008 command")],
   "extensions.osc7501-silent": [{ read: "cursor", command: "OSC 7501 program-status report" }],
   "modes.reverse-video": [{ read: "outer-reverse" }],
   "extensions.osc22-pointer": [
@@ -1522,11 +1559,20 @@ function declaredFacts(stored: StoredEvidence, read: AppStateRead): EvidenceFact
   ) {
     fail(stored, "app-state", "an outer command log without the target, the control's text and the logged lines")
   }
+  // Newer runs also print a text right after the command and store what the multiplexer passed on with it (#34529).
+  const passedOn = at(stored.callback, "outerCommands.passedOn")
+  const control =
+    passedOn === undefined
+      ? read.control
+      : passedOn === "nothing"
+        ? "the text printed after it"
+        : "the text and the title sent after it"
   return {
     kind: "app-state",
     read: "outer-log",
     command: read.command,
-    control: read.control,
+    control,
+    ...(passedOn === "title-by-setting" && { titleSetting: titleSetting(stored) }),
     sent,
     controlArrived:
       (controls as number) > 0 ||
@@ -1534,9 +1580,38 @@ function declaredFacts(stored: StoredEvidence, read: AppStateRead): EvidenceFact
   }
 }
 
+/**
+ * #34529: the Windows console's own report on each command. It proves "not handled" only when every form of the command
+ * came back FAIL, a known command came back OK with its effect seen, and a made-up one came back FAIL.
+ */
+function consoleTrace(stored: StoredEvidence): EvidenceFacts | undefined {
+  const commands = at(stored.callback, "commands")
+  if (!Array.isArray(commands) || at(stored.callback, "known.effect") === undefined) return undefined
+  const both = (entry: unknown, answer: string) => at(entry, "bel") === answer && at(entry, "st") === answer
+  if (
+    commands.length === 0 ||
+    !commands.every((entry) => both(entry, "FAIL")) ||
+    !both(at(stored.callback, "known"), "OK") ||
+    at(stored.callback, "known.effect") !== true ||
+    !both(at(stored.callback, "unknown"), "FAIL")
+  ) {
+    fail(stored, "app-state", "a console report that doesn't prove the command unhandled")
+  }
+  return { kind: "app-state", read: "console-trace", commands: commands.length }
+}
+
+/** What each multiplexer calls the setting that passes a program's title on; neither does it as delivered (#34529). */
+const TITLE_SETTINGS: Readonly<Record<string, string>> = { herdr: "window_title", tmux: "set-titles" }
+
+function titleSetting(stored: StoredEvidence): string {
+  return TITLE_SETTINGS[stored.subjectId ?? ""] ?? fail(stored, "app-state", "a title setting without a known name")
+}
+
 function appState(stored: StoredEvidence): EvidenceFacts {
   const declared = declaredRead(stored)
   if (declared) return declaredFacts(stored, declared)
+  const trace = consoleTrace(stored)
+  if (trace) return trace
   const reader = at(stored.callback, "reader")
   if (reader === "state") {
     const [before, after, expected] = ["before", "after", "expected"].map((key) => at(stored.callback, `target.${key}`))
@@ -2014,8 +2089,16 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
       return [
         "Read the outer terminal's own log of the commands it got.",
         `${facts.command} ${facts.sent ? "reached it" : "did not reach it"}${
-          facts.controlArrived ? `${facts.sent ? ", and" : ", but"} ${facts.control} did.` : "."
+          facts.controlArrived
+            ? `${facts.sent ? ", and" : ", but"} ${facts.control} did${facts.titleSetting ? `, with the multiplexer's ${facts.titleSetting} setting on` : ""}.`
+            : "."
         }`,
+      ]
+    }
+    if (facts.read === "console-trace") {
+      return [
+        "Read the console's own report on each command it got.",
+        `It reported ${facts.commands === 1 ? "this command" : `all ${facts.commands} commands of this test`} as not handled, like a made-up one, and a known command as handled.`,
       ]
     }
     if (facts.read === "cursor") {
