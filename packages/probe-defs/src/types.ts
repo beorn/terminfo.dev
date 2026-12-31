@@ -2596,6 +2596,19 @@ export interface TermProbeSource {
       readonly firstRunningOffsetMs: number | null
     }>
   }
+  /**
+   * #34529 Piece 45 point 7: hosted macOS OSC 5522 write probe driver for Terminal.app & iTerm2
+   * (app's own Copy control + Kitty OSC 5522 write + CSI c + pbpaste + dialog check).
+   */
+  macOsc5522Write?: {
+    readonly copyFromApp: () => Promise<void>
+    readonly inspectDialogs: () => Promise<{
+      readonly sheets: number
+      readonly otherWindowsCount: number
+      readonly question: string | null
+    }>
+    readonly waitMs?: (ms: number) => Promise<void>
+  }
   /** The owned synchronized-output route can attempt the hold-and-release comparison with captured pixels. */
   syncOutputRenderedHold?: true
   /**

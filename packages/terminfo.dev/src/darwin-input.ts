@@ -1565,3 +1565,44 @@ export function createDarwinAudioOutputReader(options: {
     },
   }
 }
+
+/**
+ * Hosted macOS OSC 5522 write driver for Terminal.app and iTerm2 (#34529 Piece 45 point 7):
+ * uses the app's own Select All + Copy (`super+a`, `super+c`) and read-only dialog inspection (`dialogs`).
+ */
+export function createDarwinOsc5522WriteDriver(options: {
+  readonly helperPath: string
+  readonly appPid: number
+  readonly windowId: number
+  readonly postKey: (keysym: string) => Promise<void>
+  readonly log?: (line: string) => void
+  readonly run?: (helperPath: string, args: readonly string[]) => Promise<string>
+}) {
+  const { helperPath, appPid, windowId, postKey, log } = options
+  const runHelper =
+    options.run ??
+    (async (file: string, args: readonly string[]) => {
+      const output = (await command(file, [...args])).toString("utf8").trim()
+      if (output) log?.(output)
+      return output
+    })
+  return {
+    async copyFromApp() {
+      await postKey("super+a")
+      await postKey("super+c")
+    },
+    async inspectDialogs() {
+      const raw = await runHelper(helperPath, ["dialogs", String(appPid), String(windowId)])
+      const parsed = JSON.parse(raw) as {
+        readonly sheets?: number
+        readonly otherWindows?: readonly unknown[]
+        readonly question?: string | null
+      }
+      return {
+        sheets: parsed.sheets ?? 0,
+        otherWindowsCount: Array.isArray(parsed.otherWindows) ? parsed.otherWindows.length : 0,
+        question: parsed.question ?? null,
+      }
+    },
+  }
+}

@@ -45,6 +45,7 @@ import {
   TERMINAL_APP_PROMPT_MARK_FEATURES,
   MAC_OSC9_PROGRESS_APPS,
   MAC_OSC440_AUDIO_APPS,
+  MAC_OSC5522_WRITE_APPS,
   TRACED_COMMANDS,
   collectorIds,
   resolveProbeIds,
@@ -129,6 +130,7 @@ import {
   createDarwinOsc1WindowControl,
   createDarwinProgressSurfaceReader,
   createDarwinAudioOutputReader,
+  createDarwinOsc5522WriteDriver,
   DarwinInputHelperBuildError,
   type DarwinColorSchemeSwitcher,
   type DarwinInputOptions,
@@ -3027,6 +3029,26 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                       log: (line) => process.stderr.write(`collector.input ${line}\n`),
                     })
                   : undefined
+              const macOsc5522Write =
+                kind === "darwinHosted" &&
+                !muxSubject &&
+                MAC_OSC5522_WRITE_APPS.has(measuredTerminal.name) &&
+                darwinCaptureWindowId !== undefined &&
+                darwinInputHelperPath !== undefined &&
+                input !== undefined &&
+                ownedTerminal?.appPid !== undefined &&
+                ownedTerminal.clipboard?.pasteboard === "darwin" &&
+                selectedIds.includes("extensions.osc5522-clipboard")
+                  ? createDarwinOsc5522WriteDriver({
+                      helperPath: darwinInputHelperPath,
+                      appPid: ownedTerminal.appPid,
+                      windowId: darwinCaptureWindowId,
+                      postKey: async (keysym) => {
+                        await input.key(keysym)
+                      },
+                      log: (line) => process.stderr.write(`collector.input ${line}\n`),
+                    })
+                  : undefined
               const macOsc0 =
                 kind === "darwinHosted" &&
                 isMacTitleAppId(measuredTerminal.name) &&
@@ -3147,6 +3169,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                 ...(macTerminalAppMark && { macTerminalAppMark }),
                 ...(macOsc9Progress && { macOsc9Progress }),
                 ...(macOsc440Audio && { macOsc440Audio }),
+                ...(macOsc5522Write && { macOsc5522Write }),
                 ...(macOsc0 && { macOsc0 }),
                 ...(macOsc1 && { macOsc1 }),
                 ...(viewportScroll && { viewportScroll }),
