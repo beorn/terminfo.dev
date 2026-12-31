@@ -254,7 +254,7 @@ made-up one of the same form, and the record names whether that got through.
 
 The question for the background color is a Yes in a multiplexer when the terminal around it answers with the color this
 run started it with, and the log shows the question. The launcher gives Kitty that color of its own only in a run that
-selects nothing but `extensions.osc11-bg-color` and the two color stack rows.
+selects nothing but `extensions.osc11-bg-color` and the two color stack rows, or some of these three.
 
 tmux hands overline and the palette number of an underline color only to a terminal it knows to take them
 (`tmux-client.ts`). A Yes needs the picture, tmux's own list of that terminal's features, a made-up number that changes

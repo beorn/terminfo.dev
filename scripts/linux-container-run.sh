@@ -1105,8 +1105,8 @@ if [[ "${1:-}" == "--inside" ]]; then
         target_launch_args+=(--dump-commands)
       fi
       # Who answers a question for the background color inside a multiplexer? A color of this run's own tells: only this
-      # Kitty has it. The color stack rows go with it; any other selection keeps Kitty's own black.
-      if [[ -n "${TERMINFO_MUX_KIND:-}" ]] && jq -e 'type == "array" and any(. == "extensions.osc11-bg-color") and
+      # Kitty has it. The color stack rows go with it, also when they run alone; any other selection keeps Kitty's black.
+      if [[ -n "${TERMINFO_MUX_KIND:-}" ]] && jq -e 'type == "array" and length > 0 and
             all(IN("extensions.osc11-bg-color", "modes.xtpushcolors", "modes.xtpopcolors"))' \
             <<<"${TERMINFO_PROBE_IDS:-null}" >/dev/null; then
         target_launch_args+=(-o background=#102a43)

@@ -991,6 +991,48 @@ describe("direct outer command trace", () => {
   })
 })
 
+/** The background question inside a multiplexer needs a color only this run's Kitty has, and the color stack is read by
+ * the same color. A second run selects only the clean rows of the first, so any part of the three has to get it. */
+describe("outer background color of its own", () => {
+  const block = (() => {
+    const source = readFileSync(launcher, "utf8")
+    const match = source.match(
+      /if \[\[ -n "\$\{TERMINFO_MUX_KIND:-\}" \]\] && jq -e (?:(?!\n {6}fi\n)[\s\S])*TERMINFO_OUTER_BACKGROUND=[^\n]*\n {6}fi\n/,
+    )
+    if (!match) throw new Error("outer background block not found in scripts/linux-container-run.sh")
+    return match[0]
+  })()
+
+  function launch(ids: string[] | null, mux = "screen") {
+    const result = spawnSync(
+      "bash",
+      [
+        "-c",
+        `target_launch_args=(); ${block}printf '%s|' "\${target_launch_args[@]}" "\${TERMINFO_OUTER_BACKGROUND:-none}"`,
+      ],
+      { env: { ...process.env, TERMINFO_MUX_KIND: mux, TERMINFO_PROBE_IDS: ids ? JSON.stringify(ids) : "" } },
+    )
+    expect(String(result.stderr ?? "")).toBe("")
+    return String(result.stdout)
+  }
+
+  const question = "extensions.osc11-bg-color"
+  const stack = ["modes.xtpushcolors", "modes.xtpopcolors"]
+  const own = "-o|background=#102a43|1010/2a2a/4343|"
+
+  it.each([[[question, ...stack]], [[question]], [stack], [[stack[0]!]]])("gives Kitty the color for %j", (ids) => {
+    expect(launch(ids)).toBe(own)
+  })
+
+  it.each([[[question, "modes.focus-tracking"]], [[]], [null]])("keeps Kitty's own black for %j", (ids) => {
+    expect(launch(ids)).toMatch(/^\|?none\|$/)
+  })
+
+  it("keeps Kitty's own black without a multiplexer", () => {
+    expect(launch([question], "")).toMatch(/^\|?none\|$/)
+  })
+})
+
 /** A run whose selection called no capture callback carries no frame. That is a fact about the
  * run, not a failure of it (27875): the launcher records "no frame captured" and carries the run,
  * instead of aborting on a bare `jq -er` exit 2 that named nothing. */
