@@ -207,7 +207,9 @@ export async function readMacLinks(
   }
   // Choose the target cell up front; every step writes at (targetCol, targetRow) and clicks its drawn middle.
   const targetRow = Math.min(rows - 1, Math.max(2, Math.floor(rows / 2)))
-  const targetCol = Math.min(cols - 10, Math.max(10, Math.floor(cols / 2)))
+  // cmux opens an address beside the terminal, which then keeps only the left half of its columns (run 52933218059):
+  // the click and the longest text, an address of about 40 characters, stay inside that half.
+  const targetCol = Math.min(cols - 10, 20)
 
   const now = driver.now ?? (() => Date.now())
   const pollMs = driver.pollMs ?? DEFAULT_POLL_MS

@@ -494,13 +494,13 @@ describe("hosted macOS OSC 8 Cmd-click reader (Piece 13)", () => {
       ).outcome,
     ).toBe("supported")
 
-    // Exact middle of drawn cell (col=48, row=16): x = 17 + floor(47.5*8) = 397, y = 46 + floor(15.5*16) = 294 (inside [286, 302)).
+    // Exact middle of drawn cell (col=20, row=16): x = 17 + floor(19.5*8) = 173, y = 46 + floor(15.5*16) = 294 (inside [286, 302)).
     expect(warp.clickedPoints).toEqual([
-      { x: 397, y: 294 },
-      { x: 397, y: 294 },
-      { x: 397, y: 294 },
-      { x: 397, y: 294 },
-      { x: 397, y: 294 },
+      { x: 173, y: 294 },
+      { x: 173, y: 294 },
+      { x: 173, y: 294 },
+      { x: 173, y: 294 },
+      { x: 173, y: 294 },
     ])
     const reading = JSON.parse(warp.result.response!) as {
       detail: {
@@ -518,14 +518,31 @@ describe("hosted macOS OSC 8 Cmd-click reader (Piece 13)", () => {
     }
     expect(reading.detail.steps).toHaveLength(5)
     for (const s of reading.detail.steps) {
-      expect(s.col).toBe(48)
+      expect(s.col).toBe(20)
       expect(s.row).toBe(16)
-      expect(s.point).toEqual({ x: 397, y: 294 })
-      expect(s.reportedCell).toEqual({ col: 48, row: 17 })
+      expect(s.point).toEqual({ x: 173, y: 294 })
+      expect(s.reportedCell).toEqual({ col: 20, row: 17 })
       expect(s.beforeRef).toMatch(/^sha256:/)
       expect(s.hoverRef).toMatch(/^sha256:/)
       expect(s.hoverRef).not.toBe(s.beforeRef)
       expect(s.wordChanged).toBe(true)
+    }
+  })
+
+  // cmux 0.65.2, run 52933218059: the first opened address took the right half of the window.
+  test("every word and click stays in the left half, which is all cmux leaves the terminal after it opened an address", async () => {
+    const cmux = await runOsc8ProbeThroughRealCaller({ appId: "cmux", cols: 94, rows: 36, supportsOsc8: true })
+    const { steps } = (
+      JSON.parse(cmux.result.response!) as {
+        detail: { steps: Array<{ step: string; col: number; wordCells: { left: number; right: number } }> }
+      }
+    ).detail
+    expect(steps.map((s) => s.step)).toEqual(["bare", "unknown", "target", "beside", "visible"])
+    for (const { col, wordCells } of steps) {
+      expect(wordCells.left).toBeGreaterThanOrEqual(1)
+      expect(wordCells.right).toBeLessThan(94 / 2)
+      expect(col).toBeGreaterThanOrEqual(wordCells.left)
+      expect(col).toBeLessThanOrEqual(wordCells.right)
     }
   })
 
