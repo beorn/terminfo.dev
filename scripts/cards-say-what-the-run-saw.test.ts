@@ -724,3 +724,36 @@ describe("titles, links and folders read on macOS (#34529)", () => {
     expect(say("osc7-cwd", ok, folder("/a", "/b")).join(" ")).not.toMatch(/\/a|\/b/)
   })
 })
+
+describe("ligatures: each pair against its characters drawn apart (#34529)", () => {
+  const digest = (letter: string) => `sha256:${letter.repeat(64)}`
+  const say = (status: string, together: readonly string[], font?: string) => {
+    const row = (phase: string, from: number, letters: readonly string[], step: number) =>
+      letters.map((letter, index) => ({ phase, column: from + index * step, digest: digest(letter) }))
+    const pairs = together.map((letter, index) => ({
+      ...{ phase: "target", column: 3 + Math.floor(index / 2) * 3 + (index % 2), digest: digest(letter) },
+    }))
+    const samples = [...row("first", 3, ["a", "b"], 3), ...row("second", 4, ["c", "d"], 3), ...pairs]
+    const stored = {
+      ...{ runId: "r", featureId: "extensions.font-ligatures", subjectKind: "app", os: "macos", status, writes: [] },
+      ...{ frameKinds: ["pixels"], queries: [], exchangeExtra: {}, assertionType: "screenshot" },
+      ...{ assertions: [{ kind: "positive", expected: "", observed: "{}" }] },
+      callback: { samples, configuredLigatureFont: font },
+    } as unknown as StoredEvidence
+    return evidenceSentences(stored.featureId, evidenceFacts(stored))
+  }
+
+  it("counts the pairs, names the font, and refuses a result that the pictures contradict", () => {
+    expect(say("supported", ["e", "f", "b", "d"], "JetBrains Mono")).toEqual([
+      "Compared 2 pairs of characters with the same characters drawn apart, in JetBrains Mono, a font with ligatures.",
+      "Only 1 of the 2 pairs looked different when drawn together.",
+    ])
+    expect(say("supported", ["a", "f", "b", "e"])[1]).toBe("All 2 pairs looked different when drawn together.")
+    expect(say("unsupported", ["a", "c", "b", "d"])).toEqual([
+      "Compared 2 pairs of characters with the same characters drawn apart.",
+      "None of the pairs looked different when drawn together.",
+    ])
+    expect(() => say("supported", ["a", "c", "b", "d"])).toThrow(/don't fit/)
+    expect(() => say("unsupported", ["e", "c", "b", "d"])).toThrow(/don't fit/)
+  })
+})

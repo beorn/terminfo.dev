@@ -46,7 +46,8 @@ export type Wait = { kind: "fence"; graceMs: number } | { kind: "limit"; ms?: nu
 export type ScreenDetail =
   | { kind: "blink"; samples: number; spanMs: number }
   | { kind: "smooth-scroll"; settledRow: number; firstElapsedMs: number; throttledMs: number }
-  | { kind: "ligatures" }
+  /** How many operator pairs changed when they stood together, and the font, when the run named it. */
+  | { kind: "ligatures"; pairs?: number; changed?: number; font?: string }
   | { kind: "scroll-up"; stayedAtBottom: boolean }
   | { kind: "animation"; elapsedMs: number; refused: string | false; samplesEqual: boolean }
   | { kind: "reflow"; fromCols: number; toCols: number; shrink: string; grow: string }
@@ -1297,9 +1298,6 @@ function screenSpecializedDetail(
         },
       }
     }
-    if (stored.featureId === "extensions.font-ligatures" && Array.isArray(cb.samples)) {
-      return { outcome: "unchanged", detail: { kind: "ligatures" } }
-    }
     if (isDigest(cb.bottom) && isDigest(cb.afterOsc720)) {
       const stayedAtBottom = cb.afterOsc720 === cb.bottom
       return { outcome: stayedAtBottom ? "unchanged" : "changed", detail: { kind: "scroll-up", stayedAtBottom } }
@@ -1369,9 +1367,39 @@ function screenSpecializedDetail(
 }
 
 /** Extract a structured screen outcome and optional closed detail from recorded capture digests. */
+/** Each pair's two cells, drawn together, against the same characters drawn apart in the same cells (#34529). */
+function ligatureScreen(
+  stored: StoredEvidence,
+  capture: Record<string, unknown> | undefined,
+): ScreenResult | undefined {
+  if (stored.featureId !== "extensions.font-ligatures" || !Array.isArray(capture?.samples)) return undefined
+  const digests = (phase: string) =>
+    new Map(
+      (capture.samples as unknown[]).flatMap((sample) => {
+        const [column, digest] = [at(sample, "column"), at(sample, "digest")]
+        return at(sample, "phase") === phase && typeof column === "number" && isDigest(digest) ? [[column, digest]] : []
+      }),
+    )
+  const [first, second, together] = [digests("first"), digests("second"), digests("target")]
+  const passed = stored.status === "supported"
+  const whole =
+    first.size > 0 && [...first.keys()].every((c) => second.has(c + 1) && together.has(c) && together.has(c + 1))
+  if (!whole) return passed ? undefined : { outcome: "unchanged", detail: { kind: "ligatures" } }
+  const changed = [...first].filter(
+    ([column, digest]) => together.get(column) !== digest || together.get(column + 1) !== second.get(column + 1),
+  ).length
+  if (changed > 0 !== passed) fail(stored, "screen", "operator pairs that don't fit their result")
+  const font = capture.configuredLigatureFont === "JetBrains Mono" ? { font: "JetBrains Mono" } : {}
+  return {
+    outcome: passed ? "expected" : "unchanged",
+    detail: { kind: "ligatures", pairs: first.size, changed, ...font },
+  }
+}
+
 function screenResult(stored: StoredEvidence, kind: "screen" | "text-readback"): ScreenResult {
   const captures = captureObjects(stored.callback)
   const resolved =
+    ligatureScreen(stored, captures[0]) ??
     screenTripleOutcome(stored, captures) ??
     screenSamplesOutcome(stored, captures) ??
     screenSpecializedDetail(stored, captures[0])
@@ -2079,6 +2107,15 @@ function screenDetailSentences(detail: ScreenDetail, region?: Region): string[] 
         "None of them showed a flash.",
       ]
     case "ligatures":
+      if (detail.pairs !== undefined) {
+        const { pairs, changed, font } = detail
+        return [
+          `Compared ${pairs} pairs of characters with the same characters drawn apart${font ? `, in ${font}, a font with ligatures` : ""}.`,
+          changed === 0
+            ? "None of the pairs looked different when drawn together."
+            : `${changed === pairs ? `All ${pairs}` : `Only ${changed} of the ${pairs}`} pairs looked different when drawn together.`,
+        ]
+      }
       return [
         "Ligature cells matched isolated single-character controls.",
         "Every cell matched its isolated glyph with no ligature substitution.",
