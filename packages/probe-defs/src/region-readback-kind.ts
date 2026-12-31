@@ -127,6 +127,8 @@ export interface RegionReadbackRow extends Pick<ProbeDefinition, "textClaim"> {
   reset: string
   /** The grid the sequence would leave if it IGNORED the one attribute it claims. */
   ignored?: readonly (readonly RegionReadbackCell[])[]
+  /** Same erase command without a set background, run only when exact match hits a third distinct frame (#34529 Piece 33). */
+  erasedWithoutBgEdit?: string
   /**
    * The terminal's own default-background fixture, measured first. REQUIRED when any compared cell
    * makes a relative colour claim, because the claim is "the seed painted something the default does
@@ -619,6 +621,12 @@ function regionReadbackSpec(
     ...(row.ignored === undefined
       ? {}
       : { ignored: prelude + paintFrame(row.ignored, geometry, row.paint) + geometry.park }),
+    ...(row.erasedWithoutBgEdit === undefined
+      ? {}
+      : {
+          erasedWithoutBg:
+            prelude + (row.baseline?.seed ?? "") + row.seed + geometry.park + row.erasedWithoutBgEdit + geometry.park,
+        }),
     ...(row.cleanup === undefined ? {} : { cleanup: row.cleanup }),
     ...(row.requiresUtf8 === true ? { requiresUtf8: true as const } : {}),
     ...(row.cursorRowGroups === undefined

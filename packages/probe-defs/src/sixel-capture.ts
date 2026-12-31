@@ -14,11 +14,19 @@
 import {
   captureRegionReadbackDecision,
   SENTINEL,
+  THIRD_DISTINCT_FRAME,
   type PixelGeometry,
   type RegionRead,
   type RegionReadback,
 } from "./region-readback.ts"
-import { frameDigests, type ProbeCallbackResult, type TermProbeSource } from "./types.ts"
+import { evaluateTwoColorImages, solidFrameColor } from "./nearest-solid-color.ts"
+import {
+  frameDigests,
+  type CaptureRenderingAxes,
+  type ObservationFrame,
+  type ProbeCallbackResult,
+  type TermProbeSource,
+} from "./types.ts"
 
 /** The tile spans this many cells from its CUP origin. */
 const BLOCK_ROWS = 3
@@ -27,9 +35,11 @@ const BLOCK_TOP = 3
 const BLOCK_LEFT = 3
 /** A sixel band is six pixels tall; a tile height that is not a whole number of bands is cut off. */
 const BAND_PIXELS = 6
-/** Colour 0 at 100% red, 0% green, 0% blue — exact in both encodings as 255,0,0. */
+/** Colour 0 at 100% red or 100% blue — exact in both encodings as 255,0,0 and 0,0,255. */
 const SIXEL_RED = "#0;2;100;0;0"
+const SIXEL_BLUE = "#0;2;0;0;100"
 const SGR_RED = "\x1b[48;2;255;0;0m"
+const SGR_BLUE = "\x1b[48;2;0;0;255m"
 const CLEAR = "\x1b[0m\x1b[2J\x1b[H"
 /** The cursor parks below the block, outside every compared region. */
 export const SIXEL_CURSOR_ROW = BLOCK_TOP + BLOCK_ROWS + 1
@@ -103,15 +113,16 @@ export function sixelTileSize(geometry: PixelGeometry): SixelTileSize {
  * every pixel of every band set. The payload names its own size so a reader can check the raster
  * attributes against the geometry it came from.
  */
-export function sixelPayload(size: SixelTileSize): string {
+export function sixelPayload(size: SixelTileSize, color: "red" | "blue" = "red"): string {
   if (!Number.isSafeInteger(size.width) || !Number.isSafeInteger(size.height) || size.width <= 0) {
     throw new Error(`sixel payload needs a positive whole tile size; got ${String(size.width)}x${String(size.height)}`)
   }
   if (size.height % BAND_PIXELS !== 0) {
     throw new Error(`sixel payload height ${size.height} is not a whole number of ${BAND_PIXELS}-pixel bands`)
   }
+  const colourDecl = color === "blue" ? SIXEL_BLUE : SIXEL_RED
   const bands = Array.from({ length: size.height / BAND_PIXELS }, () => `#0${"~".repeat(size.width)}`)
-  return `\x1bP0;1;0q"1;1;${size.width};${size.height}${SIXEL_RED}${bands.join("-")}\x1b\\`
+  return `\x1bP0;1;0q"1;1;${size.width};${size.height}${colourDecl}${bands.join("-")}\x1b\\`
 }
 
 /** The same block painted plainly: three rows of spaces on the exact truecolor background. */
@@ -130,10 +141,12 @@ function park(cursorRow = SIXEL_CURSOR_ROW): string {
 /** The row's readback: blank seed, sixel edit, SGR-background expected frame, interior-cell region. */
 export function sixelReadback(
   geometry: PixelGeometry,
-  background = SGR_RED,
+  background?: string,
   layout: ImageReadbackLayout = DEFAULT_IMAGE_LAYOUT,
+  color: "red" | "blue" = "red",
 ): Omit<RegionReadback, "pixelGeometry"> {
-  const payload = sixelPayload(sixelTileSize(geometry))
+  const resolvedBg = background ?? (color === "blue" ? SGR_BLUE : SGR_RED)
+  const payload = sixelPayload(sixelTileSize(geometry), color)
   const { blockTop, sentinel } = layout
   const cursorRow = blockTop + BLOCK_ROWS + 1
   const region = {
@@ -151,7 +164,7 @@ export function sixelReadback(
     cursorRow,
     seed: `${CLEAR}${park(cursorRow)}`,
     edit: `${CLEAR}\x1b[${blockTop};${BLOCK_LEFT}H${payload}${park(cursorRow)}`,
-    expected: `${CLEAR}${sgrBlock(background, blockTop)}${park(cursorRow)}`,
+    expected: `${CLEAR}${sgrBlock(resolvedBg, blockTop)}${park(cursorRow)}`,
     ignored: `${CLEAR}\x1b[${blockTop};${BLOCK_LEFT}H${payload.slice(2, -2)}${park(cursorRow)}`,
     timeoutMs: 8000,
     pollMs: 250,
@@ -160,8 +173,26 @@ export function sixelReadback(
   }
 }
 
-/** The 256-colour palette red: the reference for a terminal whose truecolor SGR paints nothing (Screen). */
+/** The 256-colour palette red and blue: references for a terminal whose truecolor SGR paints nothing (Screen). */
 const PALETTE_RED = "\x1b[48;5;196m"
+const PALETTE_BLUE = "\x1b[48;5;21m"
+
+function readbackPlaneFrame(
+  decided: ProbeCallbackResult | null,
+  id: string,
+  plane: string,
+): ObservationFrame | undefined {
+  return decided?.observation?.frames?.find((entry) => entry.label === `${id}: ${plane}`)
+}
+
+function planeRendering(
+  decided: ProbeCallbackResult | null,
+  id: string,
+  plane: string,
+): CaptureRenderingAxes | undefined {
+  const frame = readbackPlaneFrame(decided, id, plane)
+  return frame && frame.kind !== "text-cells" ? frame.rendering : undefined
+}
 
 /** The cell digest of one plane of `id`'s decision, or undefined when that plane was not captured. */
 export function readbackPlaneDigest(
@@ -169,7 +200,7 @@ export function readbackPlaneDigest(
   id: string,
   plane: string,
 ): string | undefined {
-  const frame = decided?.observation?.frames?.find((entry) => entry.label === `${id}: ${plane}`)
+  const frame = readbackPlaneFrame(decided, id, plane)
   return frame === undefined ? undefined : frameDigests(frame).cells
 }
 
@@ -194,4 +225,183 @@ export async function decideWithPaletteRedRetry(
     seed !== undefined &&
     seed === readbackPlaneDigest(decided, id, "expected frame")
   return collapsed ? captureRegionReadbackDecision(ctx, id, spec(PALETTE_RED), read) : decided
+}
+
+function attachExactImageColorRecord(decided: ProbeCallbackResult, id: string): ProbeCallbackResult {
+  if (decided.observation?.outcome !== "supported") return decided
+  const afterAxes = planeRendering(decided, id, "post-sequence target")
+  const expectedAxes = planeRendering(decided, id, "expected frame")
+  const seedAxes = planeRendering(decided, id, "pre-edit seed")
+  if (!afterAxes || !expectedAxes || !seedAxes) return decided
+  try {
+    const parsed = decided.response ? (JSON.parse(decided.response) as Record<string, unknown>) : {}
+    decided.response = JSON.stringify({
+      ...parsed,
+      colorDecision: {
+        decidedBy: "exact",
+        found: { red: solidFrameColor(afterAxes) ?? afterAxes.background },
+        references: {
+          first: solidFrameColor(expectedAxes) ?? expectedAxes.background,
+          seed: solidFrameColor(seedAxes) ?? seedAxes.background,
+          defaultBackground: solidFrameColor(seedAxes) ?? seedAxes.background,
+        },
+      },
+    })
+  } catch {
+    // Non-JSON response stays untouched.
+  }
+  return decided
+}
+
+/**
+ * Shared two-colour image decision for `extensions.sixel` and `extensions.iterm2-images` (#34529 Piece 33):
+ * 1. Exact comparison on red (with palette-red retry) runs first. Exact Yes, exact No (unchanged), and
+ *    bytes-as-text No return immediately with zero extra captures.
+ * 2. ONLY when red ends as "a third distinct frame" (after != seed, after != expected, after != ignored),
+ *    runs a second image in pure blue and applies the nearest-solid-colour rule to BOTH images.
+ *    Both must pass; only one or any non-solid/bytes-as-text frame stays open (never produces a No).
+ */
+export async function decideImageWithTwoColorNearest(
+  ctx: TermProbeSource,
+  id: string,
+  redSpec: (background?: string) => RegionReadback,
+  blueSpec: (background?: string) => RegionReadback,
+  read: RegionRead,
+): Promise<ProbeCallbackResult | null> {
+  const red = await decideWithPaletteRedRetry(ctx, id, redSpec, read)
+  if (!red) return null
+  if (red.observation?.outcome === "supported") {
+    return attachExactImageColorRecord(red, id)
+  }
+  const isThirdDistinct =
+    red.observation?.outcome === "inconclusive" &&
+    red.observation.assertionType === "screenshot" &&
+    !red.tests?.some((test) => test.status === "probe-invalid") &&
+    (red.observation.note?.includes(THIRD_DISTINCT_FRAME) ?? false)
+  if (!isThirdDistinct) return red
+
+  const redSeedDigest = readbackPlaneDigest(red, id, "pre-edit seed")
+  const redAfterDigest = readbackPlaneDigest(red, id, "post-sequence target")
+  const redExpectedDigest = readbackPlaneDigest(red, id, "expected frame")
+  const redIgnoredDigest = readbackPlaneDigest(red, id, "ignored-attribute frame")
+  if (
+    !redSeedDigest ||
+    !redAfterDigest ||
+    !redExpectedDigest ||
+    redAfterDigest === redSeedDigest ||
+    (redIgnoredDigest !== undefined && redAfterDigest === redIgnoredDigest)
+  ) {
+    return red
+  }
+
+  let blue = await captureRegionReadbackDecision(ctx, id, blueSpec(), read)
+  const blueSeedInitial = readbackPlaneDigest(blue, id, "pre-edit seed")
+  if (
+    blue?.observation?.outcome === "inconclusive" &&
+    !blue.tests?.some((test) => test.status === "probe-invalid") &&
+    blueSeedInitial !== undefined &&
+    blueSeedInitial === readbackPlaneDigest(blue, id, "expected frame")
+  ) {
+    blue = await captureRegionReadbackDecision(ctx, id, blueSpec(PALETTE_BLUE), read)
+  }
+
+  const redFrames = red.observation?.frames ?? []
+  const blueFrames = blue?.observation?.frames ?? []
+  const combinedFrames = [...redFrames, ...blueFrames]
+  const blueSeedDigest = readbackPlaneDigest(blue, id, "pre-edit seed")
+  const blueAfterDigest = readbackPlaneDigest(blue, id, "post-sequence target")
+  const blueExpectedDigest = readbackPlaneDigest(blue, id, "expected frame")
+  const blueIgnoredDigest = readbackPlaneDigest(blue, id, "ignored-attribute frame")
+
+  const blueFailedControl =
+    !blue ||
+    blue.tests?.some((test) => test.status === "probe-invalid") ||
+    !blueSeedDigest ||
+    !blueAfterDigest ||
+    !blueExpectedDigest ||
+    blueAfterDigest === blueSeedDigest ||
+    (blueIgnoredDigest !== undefined && blueAfterDigest === blueIgnoredDigest)
+
+  const seedAxes = planeRendering(red, id, "pre-edit seed")
+  const redAfterAxes = planeRendering(red, id, "post-sequence target")
+  const redRefAxes = planeRendering(red, id, "expected frame")
+  const blueAfterAxes = planeRendering(blue, id, "post-sequence target")
+  const blueRefAxes = planeRendering(blue, id, "expected frame")
+
+  const verdict = blueFailedControl
+    ? {
+        ok: false as const,
+        decidedBy: "nearest" as const,
+        found: { red: solidFrameColor(redAfterAxes), blue: solidFrameColor(blueAfterAxes) },
+        references: {
+          first: solidFrameColor(redRefAxes),
+          second: solidFrameColor(blueRefAxes),
+          seed: solidFrameColor(seedAxes),
+          defaultBackground: solidFrameColor(seedAxes),
+        },
+        distances: {},
+        reason: "second (blue) image did not paint a distinct frame above seed/ignored",
+      }
+    : evaluateTwoColorImages({
+        first: { label: "red", afterAxes: redAfterAxes, refAxes: redRefAxes },
+        second: { label: "blue", afterAxes: blueAfterAxes, refAxes: blueRefAxes },
+        seedAxes,
+      })
+
+  const redParsed = (() => {
+    try {
+      return red.response ? (JSON.parse(red.response) as Record<string, unknown>) : {}
+    } catch {
+      return {}
+    }
+  })()
+  const response = JSON.stringify({
+    ...redParsed,
+    blue: {
+      seed: blueSeedDigest,
+      after: blueAfterDigest,
+      expected: blueExpectedDigest,
+      ignored: blueIgnoredDigest,
+    },
+    colorDecision: verdict,
+  })
+
+  if (!verdict.ok) {
+    const openNote = `${id}: ${THIRD_DISTINCT_FRAME} two-colour nearest-solid-colour check stayed open (${verdict.reason ?? "not nearest"}; found ${JSON.stringify(verdict.found)}, references ${JSON.stringify(verdict.references)})`
+    return {
+      pass: false,
+      response,
+      observation: {
+        outcome: "inconclusive",
+        reason: "insufficient-evidence",
+        assertionType: "screenshot",
+        ...(red.observation?.screenshotRef ? { screenshotRef: red.observation.screenshotRef } : {}),
+        frames: combinedFrames,
+        note: openNote,
+      },
+    }
+  }
+
+  const note = `${id}: both red (${verdict.found.red} vs ref ${verdict.references.first}) and blue (${verdict.found.blue} vs ref ${verdict.references.second}) images painted one solid colour strictly nearer (squared RGB) to their own reference than to the other reference or seed ${verdict.references.seed}`
+  return {
+    pass: true,
+    criterionBranch: "nearest-solid-color",
+    tests: [{ id: "criterion", status: "supported", assertionRefs: [0] }],
+    response,
+    observation: {
+      outcome: "supported",
+      assertionType: "screenshot",
+      ...(red.observation?.screenshotRef ? { screenshotRef: red.observation.screenshotRef } : {}),
+      frames: combinedFrames,
+      note,
+    },
+    assertions: [
+      {
+        assertionType: "screenshot",
+        kind: "positive",
+        expected: `${id}: both red and blue images paint one solid colour strictly nearer (squared RGB) to their own SGR reference than to the other reference, seed, and default background`,
+        observed: `decided=nearest found=${JSON.stringify(verdict.found)} references=${JSON.stringify(verdict.references)} distances=${JSON.stringify(verdict.distances)} digests=[${redAfterDigest}, ${redExpectedDigest}, ${blueAfterDigest}, ${blueExpectedDigest}, ${redSeedDigest}]`,
+      },
+    ],
+  }
 }

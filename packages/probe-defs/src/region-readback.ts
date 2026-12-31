@@ -53,6 +53,7 @@ import { frameDigests } from "./types.ts"
 import { declaredUntestableResult, replyFailure, utf8DecodingRefusal } from "./helpers.ts"
 import { CALIBRATION_SOLID_PAINT } from "./calibrated-capture-geometry.ts"
 import { attachRetainedPixels } from "./retained-pixels.ts"
+import { evaluateNearestErasedColor, solidFrameColor } from "./nearest-solid-color.ts"
 
 export type CellRegion = CaptureCells
 export type PixelGeometry = CapturePixelGeometry
@@ -205,6 +206,12 @@ export interface RegionReadback {
    * preserved attribute also cleared. Absent when the row has no attribute to ignore.
    */
   ignored?: string
+  /**
+   * Same erase command WITHOUT a set background, run in the same run only when exact match hits a third distinct
+   * frame (#34529 Piece 33 rule b). Proves the command itself produces the default background when no background
+   * is set, while the set-background erased cells are strictly nearer to the set background than to default/seed.
+   */
+  erasedWithoutBg?: string
   /** Independently authored full setup; the observed seed must match before any reset verdict. */
   setupReference?: string
   /**
@@ -3552,6 +3559,128 @@ export async function captureRegionReadbackDecision(
           ],
         })
       }
+      // #34529 Piece 33 rule b): erased cells whose solid shade differs slightly from written cells
+      // (e.g. Terminal.app #68a46e vs #6caa71). Runs the same command without a set background in this
+      // run ONLY when exact digest comparison ends as a third distinct frame; never produces a No.
+      if (assertionType === "screenshot" && spec.erasedWithoutBg !== undefined && ignored !== undefined) {
+        const defaultStepLabel = `${id}: erased without set background`
+        const defaultStepIndex = steps.length
+        ctx.write(spec.erasedWithoutBg)
+        const sentinelWrite = `\x1b[${spec.sentinel.row};${spec.sentinel.col}H`
+        if (witnessedReadback) ctx.write(`${sentinelWrite} `)
+        const defaultBaseline = await read({
+          role: "control",
+          label: `${defaultStepLabel} — baseline`,
+          region: witnessCell,
+          pixelGeometry,
+        })
+        ctx.write(`${sentinelWrite}${witnessGlyph(defaultStepIndex)}`)
+        const defaultWitnessOpts = {
+          read,
+          now: () => sourceNow(ctx),
+          id,
+          label: defaultStepLabel,
+          witnessCell,
+          pixelGeometry,
+          geometrySource: spec.geometrySource,
+          baseline: defaultBaseline,
+          timeoutMs,
+          pollMs,
+          requireSameCrop: witnessedPixels,
+          assertionType,
+          layout: layoutCheckFor(ctx, defaultStepLabel, witnessCell, defaultBaseline, timeoutMs, pollMs, undefined),
+        }
+        const defaultWitness = await awaitPaintWitness(defaultWitnessOpts)
+        if (!witnessed(defaultWitness)) {
+          return review(
+            defaultWitness,
+            defaultWitness.observation?.reason === "timeout" ? "no freshness witness" : undefined,
+          )
+        }
+        if (witnessedReadback) {
+          const roundtripFrames = [defaultBaseline.frame, defaultWitness.witness.frame]
+          for (const [w, expectedDigest, lbl] of [
+            [" ", defaultBaseline.regionDigest, "space return"],
+            [witnessGlyph(defaultStepIndex), defaultWitness.witness.regionDigest, "glyph return"],
+          ] as const) {
+            ctx.write(`${sentinelWrite}${w}`)
+            const ret = await awaitPaintWitness({
+              ...defaultWitnessOpts,
+              label: `${defaultStepLabel} — ${lbl}`,
+              expectedDigest,
+              priorFrames: roundtripFrames,
+            })
+            if (!witnessed(ret)) {
+              return review(ret, ret.observation?.reason === "timeout" ? "no freshness witness" : undefined)
+            }
+            roundtripFrames.push(ret.witness.frame)
+          }
+          frames.push(...roundtripFrames)
+        } else {
+          frames.push(defaultWitness.witness.frame)
+        }
+        const defaultMeasured = await read({
+          role: "control",
+          label: defaultStepLabel,
+          region: spec.region,
+          pixelGeometry,
+        })
+        attachRetainedPixels(defaultMeasured.frame)
+        frames.push(defaultMeasured.frame)
+        const defaultCropOk =
+          seedCrop === undefined ||
+          (defaultMeasured.regionRectangle !== undefined && sameRectangle(defaultMeasured.regionRectangle, seedCrop))
+        const defaultMatchesDefaultBg = defaultCropOk && defaultMeasured.regionDigest === ignored
+        const erasedNearest = evaluateNearestErasedColor({
+          afterAxes: renderings[1],
+          expectedAxes: renderings[2],
+          defaultBackgroundAxes: renderings[3],
+          seedAxes: renderings[0],
+          defaultCommandAfterAxes: defaultMeasured.rendering,
+          defaultCommandMatchesDefaultBackground: defaultMatchesDefaultBg,
+        })
+        const observedWithNearest = JSON.stringify({
+          ...JSON.parse(observed),
+          erasedWithoutBg: defaultMeasured.regionDigest,
+          colorDecision: erasedNearest,
+        })
+        if (erasedNearest.ok) {
+          const note = `${id}: erased cells drew one solid colour ${erasedNearest.found}, strictly nearer (squared RGB) to the set background ${erasedNearest.references.setBackground} (${erasedNearest.distances.setBackground}) than to the default background ${erasedNearest.references.defaultBackground} (${erasedNearest.distances.defaultBackground}), and the same command without a set background gave ${erasedNearest.references.defaultCommandAfter}`
+          return review({
+            pass: true,
+            criterionBranch: "nearest-solid-color",
+            tests: [{ id: "criterion", status: "supported", assertionRefs: [0] }],
+            response: observedWithNearest,
+            observation: {
+              outcome: "supported",
+              assertionType,
+              ...cite(targetScreenshotRef, frames),
+              note,
+            },
+            assertions: [
+              {
+                assertionType,
+                kind: "positive",
+                expected: `${id}: erased cells have one solid colour strictly nearer (squared RGB) to the set background than to default background and seed, and the same command without a set background gives the default background`,
+                observed: `decided=nearest found=${erasedNearest.found} setBg=${erasedNearest.references.setBackground} defaultBg=${erasedNearest.references.defaultBackground} defaultEl=${erasedNearest.references.defaultCommandAfter} distances=${JSON.stringify(erasedNearest.distances)} digests=[${after}, ${expected}, ${ignored}, ${defaultMeasured.regionDigest}]`,
+                ...(afterReading && { [DECIDED_ON]: afterReading }),
+              },
+            ],
+          })
+        }
+        const openNote = `${id}: ${THIRD_DISTINCT_FRAME} nearest-colour erased-cell check did not pass (${erasedNearest.reason ?? "not nearest"}; found ${erasedNearest.found ?? "non-solid"}, setBg ${erasedNearest.references.setBackground ?? "missing"}, defaultBg ${erasedNearest.references.defaultBackground ?? "missing"}, defaultEl ${erasedNearest.references.defaultCommandAfter ?? "non-solid"})`
+        return review({
+          pass: false,
+          response: observedWithNearest,
+          observation: {
+            outcome: "inconclusive",
+            reason: "insufficient-evidence",
+            assertionType,
+            ...cite(targetScreenshotRef, frames),
+            note: openNote,
+          },
+        })
+      }
       // The three compared planes are pairwise distinct: the seed and the expected frame already
       // differ (the earlier `seed === expected` branch would have fired otherwise), and `after`
       // equals neither. State that OBSERVATION and nothing more: "matched none" told the reader
@@ -3587,6 +3716,22 @@ export async function captureRegionReadbackDecision(
         },
       })
     }
+    const exactResponse =
+      spec.erasedWithoutBg !== undefined && assertionType === "screenshot"
+        ? JSON.stringify({
+            ...JSON.parse(observed),
+            colorDecision: {
+              decidedBy: "exact",
+              found: solidFrameColor(renderings[1]) ?? renderings[1]?.background,
+              references: {
+                setBackground: solidFrameColor(renderings[2]) ?? renderings[2]?.background,
+                defaultBackground: solidFrameColor(renderings[3]) ?? renderings[3]?.background,
+                seedBackground: renderings[0]?.background,
+                seedInk: renderings[0]?.inkColour,
+              },
+            },
+          })
+        : observed
     return {
       pass: supported,
       ...(discriminator && {
@@ -3599,7 +3744,7 @@ export async function captureRegionReadbackDecision(
           },
         ],
       }),
-      response: observed,
+      response: exactResponse,
       observation: {
         outcome: supported ? "supported" : "unsupported",
         assertionType,

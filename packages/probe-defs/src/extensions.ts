@@ -166,7 +166,7 @@ import {
   kittyWait,
 } from "./kitty-capture.ts"
 import {
-  decideWithPaletteRedRetry,
+  decideImageWithTwoColorNearest,
   readbackPlaneDigest,
   ITERM2_IMAGES_BOUNDS,
   ITERM2_IMAGES_LAYOUT,
@@ -176,6 +176,7 @@ import {
   SIXEL_REGION,
   sixelReadback,
 } from "./sixel-capture.ts"
+import { evaluateTwoColorImages, solidFrameColor, type TwoColorImageRecord } from "./nearest-solid-color.ts"
 import { evidenceRuntimeIdentity } from "./runtime-identity.ts"
 import { raiseRefusedCapture } from "./refused-capture.ts"
 
@@ -495,9 +496,11 @@ export function hasAuditedOscInterfaceAbsence(
   )
 }
 
-/** A minimal solid-red 8x8 PNG; the OSC 1337 inline image target renders it as reviewable pixels. */
+/** Minimal solid-red and solid-blue 8x8 PNGs; OSC 1337 inline image target renders them as reviewable pixels. */
 const ITERM2_RED_PNG =
   "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR42mP4z8CAFTEMLQkAKP8/wc53yE8AAAAASUVORK5CYII="
+const ITERM2_BLUE_PNG =
+  "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEElEQVR4nGNgYPiPAw0pCQCpcD/BFMrqcwAAAABJRU5ErkJggg=="
 
 /**
  * The OSC 1337 File= header our image test writes. `size=` is the decoded byte count, and the xterm.js image add-on
@@ -9555,6 +9558,47 @@ const extensionDefinitions: ProbeDefinition[] = [
             "control",
             "Independent SGR reference in the row's own image colour, same rectangle",
           )
+          // #34529 Piece 33 rule a + note 2: ONLY when exact ordinary === reference fails on a third distinct
+          // frame (e.g. app colour-space shift on iTerm2 #00c000/#00c400 and cmux #00c400/#00c000), qualify the
+          // ordinary-placement control with a second colour ([0, 0, 192]) by the nearest-solid-colour rule.
+          // The row's own question stays exact: placeholder === ordinary cell by cell.
+          let ordinarySecond: ObservationFrame | undefined
+          let referenceSecond: ObservationFrame | undefined
+          let ordinaryNearest: TwoColorImageRecord | undefined
+          if (
+            reference.regionDigest !== blank.regionDigest &&
+            ordinary.regionDigest !== blank.regionDigest &&
+            ordinary.regionDigest !== reference.regionDigest
+          ) {
+            ctx.write(KITTY_CLEAR)
+            ctx.write(kittyPark())
+            const secondId = kittyPlaceholderNumber(ctx)
+            ids.push(secondId)
+            ctx.write(kittyFrameTransfer(secondId, { ...size, rgb: colours.second }, { root: true }))
+            ctx.write(kittyBlockOrigin())
+            await ctx.queryWithSentinelOutcome(kittyPlace(secondId), kittyReplyFrame({ i: String(secondId) }))
+            ctx.write(kittyPark())
+            ordinarySecond = await shoot("control", "Second ordinary a=p placement in contrast colour, same rectangle")
+            ctx.write(kittyDeleteImage(secondId))
+            kittyPaintReference(ctx, colours.second)
+            referenceSecond = await shoot(
+              "control",
+              "Independent SGR reference in the second image colour, same rectangle",
+            )
+            ordinaryNearest = evaluateTwoColorImages({
+              first: {
+                label: "first",
+                afterAxes: ordinary.kind !== "text-cells" ? ordinary.rendering : undefined,
+                refAxes: reference.kind !== "text-cells" ? reference.rendering : undefined,
+              },
+              second: {
+                label: "second",
+                afterAxes: ordinarySecond.kind !== "text-cells" ? ordinarySecond.rendering : undefined,
+                refAxes: referenceSecond.kind !== "text-cells" ? referenceSecond.rendering : undefined,
+              },
+              seedAxes: blank.kind !== "text-cells" ? blank.rendering : undefined,
+            })
+          }
           const virtualMessage = virtualPlacement.match?.[2]
           const refused = virtualPlacement.reason === "reply" && virtualMessage !== undefined && virtualMessage !== "OK"
           const unfocused = refused
@@ -9572,6 +9616,7 @@ const extensionDefinitions: ProbeDefinition[] = [
             blank: blank.regionDigest,
             ordinary: ordinary.regionDigest,
             reference: reference.regionDigest,
+            ...(ordinaryNearest ? { ordinaryNearest } : {}),
             cellReadback:
               cellsWithImage === undefined || cellsWithoutImage === undefined
                 ? null
@@ -9582,6 +9627,14 @@ const extensionDefinitions: ProbeDefinition[] = [
           const note = `${captureDecision.note}; observed replies: virtual placement: ${virtualPlacement.reason}, raw ${JSON.stringify(virtualPlacement.raw)}`
           const assertionType =
             captureDecision.outcome === "unsupported" && refused ? ("query_reply" as const) : ("screenshot" as const)
+          const ordinaryControl = ordinaryNearest ?? {
+            decidedBy: "exact",
+            found: { first: ordinary.kind !== "text-cells" ? solidFrameColor(ordinary.rendering) : undefined },
+            references: {
+              first: reference.kind !== "text-cells" ? solidFrameColor(reference.rendering) : undefined,
+              seed: blank.kind !== "text-cells" ? solidFrameColor(blank.rendering) : undefined,
+            },
+          }
           const observed = JSON.stringify({
             id,
             unfocused,
@@ -9596,12 +9649,15 @@ const extensionDefinitions: ProbeDefinition[] = [
               withoutImage: guardWithoutImage.regionDigest,
               comparison: guardWithoutImage.layoutGuardComparison ?? null,
             },
+            ordinaryControl,
             digests: {
               withImage: [withImageFirst.regionDigest, withImageSecond.regionDigest],
               withoutImage: withoutImage.regionDigest,
               blank: blank.regionDigest,
               ordinary: ordinary.regionDigest,
               reference: reference.regionDigest,
+              ...(ordinarySecond ? { ordinarySecond: ordinarySecond.regionDigest } : {}),
+              ...(referenceSecond ? { referenceSecond: referenceSecond.regionDigest } : {}),
             },
             cellReadback:
               cellsWithImage === undefined ? "unavailable: this pixel arm exposes no cell adapter" : "compared",
@@ -9747,11 +9803,16 @@ const extensionDefinitions: ProbeDefinition[] = [
         const read = collectorRegionRead(ctx)
         if (!read) throw new Error("extensions.sixel: a pixel arm reached the region oracle without an owned capture")
         try {
-          const decided = await decideWithPaletteRedRetry(
+          const decided = await decideImageWithTwoColorNearest(
             ctx,
             "extensions.sixel",
             (background) => ({
-              ...sixelReadback(geometry, background),
+              ...sixelReadback(geometry, background, undefined, "red"),
+              pixelGeometry: geometry,
+              geometrySource: reported.source,
+            }),
+            (background) => ({
+              ...sixelReadback(geometry, background, undefined, "blue"),
               pixelGeometry: geometry,
               geometrySource: reported.source,
             }),
@@ -11477,21 +11538,24 @@ const extensionDefinitions: ProbeDefinition[] = [
           throw new Error("extensions.iterm2-images: a pixel arm reached the region oracle without an owned capture")
         }
         try {
-          const body = iterm2ImageBody(ITERM2_RED_PNG)
-          const decided = await decideWithPaletteRedRetry(
+          const redBody = iterm2ImageBody(ITERM2_RED_PNG)
+          const blueBody = iterm2ImageBody(ITERM2_BLUE_PNG)
+          const iterm2Spec = (body: string, color: "red" | "blue") => (background?: string) => {
+            const base = sixelReadback(geometry, background, ITERM2_IMAGES_LAYOUT, color)
+            const park = `\x1b[${base.cursorRow};1H`
+            return {
+              ...base,
+              edit: `\x1b[0m\x1b[2J\x1b[H\x1b[${ITERM2_IMAGES_TOP};3H\x1b]${body}\x07${park}`,
+              ignored: `\x1b[0m\x1b[2J\x1b[H\x1b[${ITERM2_IMAGES_TOP};3H${body}${park}`,
+              pixelGeometry: geometry,
+              geometrySource: reported.source,
+            }
+          }
+          const decided = await decideImageWithTwoColorNearest(
             ctx,
             "extensions.iterm2-images",
-            (background) => {
-              const base = sixelReadback(geometry, background, ITERM2_IMAGES_LAYOUT)
-              const park = `\x1b[${base.cursorRow};1H`
-              return {
-                ...base,
-                edit: `\x1b[0m\x1b[2J\x1b[H\x1b[${ITERM2_IMAGES_TOP};3H\x1b]${body}\x07${park}`,
-                ignored: `\x1b[0m\x1b[2J\x1b[H\x1b[${ITERM2_IMAGES_TOP};3H${body}${park}`,
-                pixelGeometry: geometry,
-                geometrySource: reported.source,
-              }
-            },
+            iterm2Spec(redBody, "red"),
+            iterm2Spec(blueBody, "blue"),
             read,
           )
           if (decided) {

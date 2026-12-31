@@ -7,13 +7,7 @@ import type {
   TermProbeSource,
 } from "./types.ts"
 import { regionReadbackProbe, type RegionReadbackRow } from "./region-readback-kind.ts"
-import {
-  probe,
-  parserStateResult,
-  noHostHistoryResult,
-  notTestedResult,
-  heldViewportReadTodo,
-} from "./helpers.ts"
+import { probe, parserStateResult, noHostHistoryResult, notTestedResult, heldViewportReadTodo } from "./helpers.ts"
 
 /**
  * The nine measured Erase rows, as one region-readback kind table (28450; @cto 218ec7fe's rule
@@ -326,6 +320,9 @@ export const eraseReadbackRows: readonly RegionReadbackRow[] = [
     // An EL that drops back to the default background is a measured negative: the claim IS the
     // carried background, so that frame is exactly what "ignored" names.
     ignored: [[" ", " ", " ", " ", " "]],
+    // #34529 Piece 33 rule b): the same EL command without a set background, run in-run only when
+    // exact digest matching lands on a third distinct frame (Terminal.app draws erased cells slightly darker).
+    erasedWithoutBgEdit: "\x1b[1;1H\x1b[0m\x1b[0K\x1b[0m",
     controls: [],
     seedNote: "EL background seed was not measured",
     controlNote: "EL names no control: the erased cells are the claim",
@@ -441,7 +438,10 @@ async function scrollbackEraseHistory(
     try {
       await ctx.resetScrollback()
     } catch (error) {
-      return invalid("collector-error", `the history reset failed: ${error instanceof Error ? error.message : String(error)}`)
+      return invalid(
+        "collector-error",
+        `the history reset failed: ${error instanceof Error ? error.message : String(error)}`,
+      )
     }
   }
   // The criterion's own shape: write the lines, then ED3, then read the count. The seed goes in as
@@ -507,7 +507,6 @@ async function scrollbackEraseHistory(
     `owned history ${before.lines} -> ${after.lines} lines above a ${rows}-line screen, and ${alive.lines} after ${refill} more`,
   )
 }
-
 
 async function scrollbackEraseApp(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
   const heldReader = heldViewportReader(ctx)

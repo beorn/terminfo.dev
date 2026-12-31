@@ -15,6 +15,7 @@
  */
 
 import { sourceRandomUUID } from "./source-clock.ts"
+import type { TwoColorImageRecord } from "./nearest-solid-color.ts"
 import type { CaptureLayoutGuard, TermProbeSource } from "./types.ts"
 
 /** The image block: two cells square, placed away from the cursor column. */
@@ -91,7 +92,9 @@ export const KITTY_ROW_IMAGES = {
   "extensions.kitty-graphics.transmit": { image: [255, 255, 0] },
   "extensions.kitty-graphics.display": { image: [0, 255, 255] },
   "extensions.kitty-graphics.animation": { image: [255, 0, 0], second: [0, 0, 255] },
-  "extensions.kitty-graphics.unicode-placeholders": { image: [0, 192, 0] },
+  // #34529 Piece 33: keep [0, 192, 0] as the first colour; add unique [0, 0, 192] as the second colour
+  // for the ordinary-placement nearest-colour control when exact SGR digest match fails on colour shift.
+  "extensions.kitty-graphics.unicode-placeholders": { image: [0, 192, 0], second: [0, 0, 192] },
 } as const satisfies Record<string, { readonly image: KittyRgb; readonly second?: KittyRgb }>
 
 export type KittyImageRow = keyof typeof KITTY_ROW_IMAGES
@@ -568,6 +571,12 @@ export interface KittyPlaceholderEvidence {
   /** Independent SGR background painting of the same opaque pixels in the same rectangle. */
   readonly reference: string | undefined
   /**
+   * Two-colour nearest-RGB evaluation of the ordinary-placement control (#34529 Piece 33 rule a + note 2).
+   * Consulted ONLY when exact `ordinary === reference` failed on a third distinct frame; the row's own
+   * placeholder-vs-ordinary comparison stays exact cell-by-cell digest equality.
+   */
+  readonly ordinaryNearest?: TwoColorImageRecord
+  /**
    * Cell readbacks of the placeholder rectangle in both states, when this run exposes a cells adapter.
    * A VETO only: unequal readbacks compared two different screens and are inconclusive before the
    * table. Absent readbacks are recorded and the pixels decide, because the guard and the same-image
@@ -651,13 +660,22 @@ export function decideKittyPlaceholders(evidence: KittyPlaceholderEvidence): Kit
       decidedBy: "the delayed with-image re-capture",
     }
   }
-  if (evidence.reference === evidence.blank || evidence.ordinary !== evidence.reference) {
+  const ordinaryExact = evidence.reference !== evidence.blank && evidence.ordinary === evidence.reference
+  const ordinaryNearestOk = !ordinaryExact && evidence.ordinaryNearest?.ok === true
+  if (!ordinaryExact && !ordinaryNearestOk) {
+    const nearestWhy = evidence.ordinaryNearest?.reason
+      ? `; nearest-colour check: ${evidence.ordinaryNearest.reason}`
+      : ""
     return {
       outcome: "inconclusive",
-      note: `Kitty unicode placeholders: the ordinary placement failed its independent SGR reference control (ordinary ${evidence.ordinary}, reference ${evidence.reference}, blank ${evidence.blank}); the reference must differ from blank and the ordinary placement must match it exactly, so no feature verdict follows`,
+      note: `Kitty unicode placeholders: the ordinary placement failed its independent SGR reference control (ordinary ${evidence.ordinary}, reference ${evidence.reference}, blank ${evidence.blank}${nearestWhy}); the reference must differ from blank and the ordinary placement must match it (or pass the two-colour nearest rule), so no feature verdict follows`,
       decidedBy: "the ordinary-placement control",
     }
   }
+  const ordinaryQualifiedBy = ordinaryExact
+    ? "ordinary placement exact"
+    : `ordinary placement nearest solid colour (${JSON.stringify(evidence.ordinaryNearest?.found)} vs ${JSON.stringify(evidence.ordinaryNearest?.references)})`
+  const ordinarySuffix = ordinaryExact ? "" : ` (${ordinaryQualifiedBy})`
   if (withSecond !== evidence.withoutImage) {
     if (withSecond !== evidence.ordinary) {
       return {
@@ -668,8 +686,8 @@ export function decideKittyPlaceholders(evidence: KittyPlaceholderEvidence): Kit
     }
     return {
       outcome: "supported",
-      note: `Kitty unicode placeholders: the placeholder rectangle painted with the image composited over it (${withSecond} against ${evidence.withoutImage}) and matched the ordinary placement of the same pixels exactly, while the layout guard held still and that placement painted against the captured blank`,
-      decidedBy: `the with-image and without-image pair, with the ordinary placement identical and the ${guardHeld}`,
+      note: `Kitty unicode placeholders: the placeholder rectangle painted with the image composited over it (${withSecond} against ${evidence.withoutImage}) and matched the ordinary placement of the same pixels exactly, while the layout guard held still and that placement painted against the captured blank${ordinarySuffix}`,
+      decidedBy: `the with-image and without-image pair, with the ordinary placement identical${ordinaryExact ? "" : " (nearest)"} and the ${guardHeld}`,
     }
   }
   if (!evidence.refusal && evidence.unfocused !== null) {
@@ -682,14 +700,14 @@ export function decideKittyPlaceholders(evidence: KittyPlaceholderEvidence): Kit
   if (!evidence.refusal) {
     return {
       outcome: "unsupported",
-      note: `Kitty unicode placeholders: the image was drawn when placed the ordinary way, but nothing appeared at the placeholders (${withSecond} with the image and without it); the layout guard held still and a key reached the window after the pictures`,
-      decidedBy: `the equal pixel pair, ${guardHeld}, qualified ordinary placement and an arriving key`,
+      note: `Kitty unicode placeholders: the image was drawn when placed the ordinary way, but nothing appeared at the placeholders (${withSecond} with the image and without it); the layout guard held still and a key reached the window after the pictures${ordinarySuffix}`,
+      decidedBy: `the equal pixel pair, ${guardHeld}, qualified ordinary placement${ordinaryExact ? "" : " (nearest)"} and an arriving key`,
     }
   }
   return {
     outcome: "unsupported",
-    note: `Kitty unicode placeholders: the placeholder rectangle is pixel-identical with and without the image (${withSecond} against ${evidence.withoutImage}) while the ordinary placement of the same pixels painted and the layout guard held still; the terminal refused the tested virtual placement: ${evidence.refusal}`,
-    decidedBy: `the virtual-placement refusal, with an equal pixel pair, ${guardHeld} and qualified ordinary placement`,
+    note: `Kitty unicode placeholders: the placeholder rectangle is pixel-identical with and without the image (${withSecond} against ${evidence.withoutImage}) while the ordinary placement of the same pixels painted and the layout guard held still; the terminal refused the tested virtual placement: ${evidence.refusal}${ordinarySuffix}`,
+    decidedBy: `the virtual-placement refusal, with an equal pixel pair, ${guardHeld} and qualified ordinary placement${ordinaryExact ? "" : " (nearest)"}`,
   }
 }
 
