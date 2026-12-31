@@ -15,12 +15,18 @@ import type { TermProbeSource } from "@terminfo/probe-defs"
 import { createDarwinOsc1WindowControl, type DarwinOsc1WindowControl } from "./darwin-input.ts"
 import * as ownedTerminalModule from "./owned-terminal.ts"
 import {
+  CHROME_BASE_QUIET_MS,
+  CHROME_DELAY_MULTIPLIER,
+  CHROME_MAX_SETTLE_MS,
+  CHROME_NOT_AT_REST_REASON,
+  CHROME_POLL_MS,
   diffOutsideTextArea,
   MacWindowRestoreFailed,
   readMacOsc0,
   readMacOsc1,
   type MacOsc1ChromePhase,
   type MacOsc1ChromeShot,
+  type MacOsc1ChromeStepRecord,
   type MacOsc1Driver,
   type MacTitleAppId,
 } from "./mac-titles.ts"
@@ -184,6 +190,7 @@ async function runOsc1(options: {
   let pendingUnknown: { value: string; afterReads: number } | undefined
   let minimizeCalls = 0
   let unminimizeCalls = 0
+  let clockMs = 0
   const eventLog: string[] = []
 
   const formatDock = (raw: string) => (compositeDockFormat ? `runner — ${raw} — -zsh — 120×30` : raw)
@@ -303,7 +310,10 @@ async function runOsc1(options: {
     appId,
     nonce: () => "abcd1234",
     settleRereads: behavior === "osc7999-delayed-mutates" ? 2 : 0,
-    chromeSettleMs: 0,
+    now: () => clockMs,
+    sleepMs: async (ms) => {
+      clockMs += ms
+    },
     readTitle: async () => {
       if (pendingUnknown) {
         if (pendingUnknown.afterReads <= 0) {
@@ -446,12 +456,9 @@ describe("hosted macOS OSC 1 icon-name reader (Piece 14 Commit 2)", () => {
       )
       const firstMinimizeIdx = noKind2.eventLog.indexOf("minimize")
       expect(firstMinimizeIdx).toBeGreaterThanOrEqual(4)
-      expect(noKind2.eventLog.slice(0, 4)).toEqual([
-        "chrome:before-A",
-        "chrome:after-A",
-        "chrome:after-7999",
-        "chrome:after-B",
-      ])
+      const chromeEventsBeforeMin = noKind2.eventLog.slice(0, firstMinimizeIdx)
+      const uniquePhases = chromeEventsBeforeMin.filter((ev, i) => i === 0 || chromeEventsBeforeMin[i - 1] !== ev)
+      expect(uniquePhases).toEqual(["chrome:before-A", "chrome:after-A", "chrome:after-7999", "chrome:after-B"])
       const parsed = JSON.parse(noKind2.result.response!) as { tabTitle: { hasPlace: boolean; source: string } }
       expect(parsed.tabTitle.hasPlace).toBe(true)
       expect(parsed.tabTitle.source).toContain("outside-text-area picture")
@@ -509,7 +516,8 @@ describe("hosted macOS OSC 1 icon-name reader (Piece 14 Commit 2)", () => {
             appId: "warp",
             nonce: () => "nopics01",
             settleRereads: 0,
-            chromeSettleMs: 0,
+            now: () => 0,
+            sleepMs: async () => {},
             readTitle: async () => t,
             captureChrome: async () => {
               throw new Error("no calibration")
@@ -692,5 +700,267 @@ describe("hosted macOS OSC 1 icon-name reader (Piece 14 Commit 2)", () => {
 
     const withoutLinks = scheduleAppProbes(requested, "cmux", false, true).map((p) => p.id)
     expect(withoutLinks.at(-1)).toBe("extensions.osc1-icon")
+  })
+})
+
+describe("hosted macOS OSC 1 quiet-time chrome settling through runProbeBatch", () => {
+  async function runLateSidebarBatch(options: {
+    readonly sidebarDelayMs: number
+    readonly osc1ChangesSidebar: boolean
+    readonly neverAtRest?: boolean
+  }) {
+    const { sidebarDelayMs, osc1ChangesSidebar, neverAtRest = false } = options
+    let clockMs = 0
+    let shotSeq = 0
+    let windowTitle = "initial-shell"
+    let dockTitle = "initial-shell"
+    let topBarTitle = "initial-shell"
+    let sidebarTitle = "initial-shell"
+    let pendingSidebar: { value: string; readyAt: number } | undefined
+
+    const syncSidebar = () => {
+      if (pendingSidebar && clockMs >= pendingSidebar.readyAt) {
+        sidebarTitle = pendingSidebar.value
+        pendingSidebar = undefined
+      }
+    }
+
+    const origWrite = process.stdout.write.bind(process.stdout)
+    process.stdout.write = ((chunk: unknown, ...rest: unknown[]) => {
+      const text = typeof chunk === "string" ? chunk : Buffer.isBuffer(chunk) ? chunk.toString("utf8") : ""
+      for (const m of text.matchAll(/\x1b\](\d+);([^\x07]*)\x07/g)) {
+        const code = Number(m[1])
+        const value = m[2]!
+        if (code === 2 || code === 0) {
+          windowTitle = value
+          dockTitle = value
+          topBarTitle = value
+          if (sidebarDelayMs === 0) {
+            sidebarTitle = value
+            pendingSidebar = undefined
+          } else {
+            pendingSidebar = { value, readyAt: clockMs + sidebarDelayMs }
+          }
+        } else if (code === 1 && osc1ChangesSidebar) {
+          if (sidebarDelayMs === 0) {
+            sidebarTitle = value
+            pendingSidebar = undefined
+          } else {
+            pendingSidebar = { value, readyAt: clockMs + sidebarDelayMs }
+          }
+        }
+      }
+      return (origWrite as (...args: unknown[]) => boolean)(chunk, ...rest)
+    }) as typeof process.stdout.write
+
+    const verifiedSpy = vi.spyOn(ownedTerminalModule, "ownedTerminalVerifiedFor").mockReturnValue(true)
+    const measuredGeometry = {
+      status: "measured" as const,
+      at: "2026-12-31T07:00:00.000Z",
+      source: "stty size on a /dev/fd reopen of the verified output device" as const,
+      rows: 24,
+      cols: 80,
+      stdout: "24 80\n",
+      stderr: "",
+    }
+
+    const colorForText = (label: string): number => {
+      let hash = 17
+      for (let i = 0; i < label.length; i++) hash = (hash * 31 + label.charCodeAt(i)) % 251
+      return hash + 1
+    }
+
+    try {
+      const batch = await runProbeBatch({
+        ids: ["extensions.osc1-icon"],
+        captureRunId: "0123456789abcdef0123456789abcdef",
+        subject: { kind: "term", id: "cmux", version: "0.65.2", os: "macos" },
+        ownedTerminal: {
+          geometrySource: measuredGeometry.source,
+          geometryAtGrant: measuredGeometry,
+          summary: "{}",
+          readGeometry: async () => measuredGeometry,
+          dispose: async () => {},
+        },
+        macOsc1: {
+          appId: "cmux",
+          nonce: () => "late2000",
+          settleRereads: 0,
+          now: () => clockMs,
+          sleepMs: async (ms) => {
+            clockMs += ms
+          },
+          readTitle: async () => windowTitle,
+          captureChrome: async (phase) => {
+            syncSidebar()
+            shotSeq += 1
+            const width = 10
+            const height = 8
+            const textArea = { x: 2, y: 2, width: 6, height: 4 }
+            const rgba = new Uint8Array(width * height * 4)
+            const topColor = colorForText(topBarTitle)
+            const sideColor = neverAtRest ? ((shotSeq * 7) % 250) + 1 : colorForText(sidebarTitle)
+            // Vary inside-text-area pixels on every shot so each shot has a distinct ref while outside pixels stay steady.
+            const insideColor = (shotSeq * 13) % 255
+            for (let py = 0; py < height; py++) {
+              for (let px = 0; px < width; px++) {
+                const idx = (py * width + px) * 4
+                const inText =
+                  px >= textArea.x &&
+                  px < textArea.x + textArea.width &&
+                  py >= textArea.y &&
+                  py < textArea.y + textArea.height
+                if (inText) {
+                  rgba[idx] = insideColor
+                  rgba[idx + 1] = insideColor
+                  rgba[idx + 2] = insideColor
+                  rgba[idx + 3] = 255
+                } else if (px < textArea.x) {
+                  rgba[idx] = sideColor
+                  rgba[idx + 1] = 40
+                  rgba[idx + 2] = 200
+                  rgba[idx + 3] = 255
+                } else {
+                  rgba[idx] = topColor
+                  rgba[idx + 1] = topColor
+                  rgba[idx + 2] = topColor
+                  rgba[idx + 3] = 255
+                }
+              }
+            }
+            const ref = `sha256:${shotSeq.toString(16).padStart(64, "0")}`
+            return {
+              frame: {
+                kind: "pixels",
+                role: phase === "after-B" ? "target" : "control",
+                label: `OSC 1 chrome ${phase}`,
+                capturedAt: clockMs,
+                ref,
+              },
+              ref,
+              width,
+              height,
+              rgba,
+              textArea,
+            }
+          },
+          windowControl: {
+            inspectWindowState: async () => ({
+              windowCount: 1,
+              axTitle: windowTitle,
+              minimized: false,
+              tabGroupCount: 0,
+              tabs: [],
+              dockReadable: true,
+              dockMinimized: [],
+            }),
+            minimize: async () => ({
+              minimized: true,
+              dockReadable: true,
+              dockBefore: [],
+              dockAfter: [dockTitle],
+              newDockItems: [dockTitle],
+              cgNameWhileMinimized: dockTitle,
+              axTitleWhileMinimized: dockTitle,
+            }),
+            unminimize: async () => ({ restored: true, keyProof: "frontmost=true pid=1234" }),
+          },
+        },
+      })
+      const result = batch.results.find((entry) => entry.featureId === "extensions.osc1-icon")!
+      const rawReply = JSON.parse(batch.rawReplies["extensions.osc1-icon"]!) as { evidence?: unknown }
+      const assertion = batch.assertions.find((entry) => entry.featureId === "extensions.osc1-icon")
+      const observed = assertion
+        ? JSON.parse(assertion.observed)
+        : typeof rawReply.evidence === "string"
+          ? JSON.parse(rawReply.evidence)
+          : rawReply.evidence
+      const chromePictures = observed?.detail?.chromePictures as {
+        afterADelayMs: number
+        followQuietMs: number
+        steps: Partial<Record<MacOsc1ChromePhase, MacOsc1ChromeStepRecord>>
+      }
+      return { batch, result, chromePictures, totalShots: shotSeq }
+    } finally {
+      verifiedSpy.mockRestore()
+      process.stdout.write = origWrite
+    }
+  }
+
+  test("(a) sidebar 2 s late and OSC 1 B ignored -> No, with 6 s quiet time and only changed/final pictures kept", async () => {
+    const { batch, result, chromePictures, totalShots } = await runLateSidebarBatch({
+      sidebarDelayMs: 2_000,
+      osc1ChangesSidebar: false,
+    })
+    expect(result.status).toBe("unsupported")
+    expect(result.reason).toBe(
+      "The command changes neither the window title, the tab nor the name of the minimized window.",
+    )
+    expect(chromePictures.afterADelayMs).toBe(2_000)
+    expect(chromePictures.followQuietMs).toBe(Math.max(CHROME_BASE_QUIET_MS, CHROME_DELAY_MULTIPLIER * 2_000))
+    expect(chromePictures.steps["before-A"]?.quietTimeMs).toBe(CHROME_BASE_QUIET_MS)
+    expect(chromePictures.steps["after-A"]?.lastChangeMs).toBe(2_000)
+    expect(chromePictures.steps["after-7999"]?.quietTimeMs).toBe(6_000)
+    expect(chromePictures.steps["after-7999"]?.lastChangeMs).toBeNull()
+    expect(chromePictures.steps["after-B"]?.quietTimeMs).toBe(6_000)
+    expect(chromePictures.steps["after-B"]?.lastChangeMs).toBeNull()
+    // Kept pictures are strictly fewer than total polled pictures (unchanged intermediate frames dropped).
+    expect(chromePictures.steps["after-7999"]?.pictures).toBe(6_000 / CHROME_POLL_MS + 1)
+    expect(chromePictures.steps["after-7999"]?.keptRefs).toHaveLength(1)
+    expect(chromePictures.steps["after-B"]?.keptRefs).toHaveLength(1)
+    expect(batch.screenshotRefs.length).toBeLessThan(totalShots)
+    const allKept = (["before-A", "after-A", "after-7999", "after-B"] as const).flatMap(
+      (phase) => chromePictures.steps[phase]?.keptRefs ?? [],
+    )
+    expect(batch.screenshotRefs).toEqual(allKept)
+  })
+
+  test("(b) sidebar 2 s late and OSC 1 B changes sidebar at +2 s -> open, never a false No", async () => {
+    const { result, chromePictures } = await runLateSidebarBatch({
+      sidebarDelayMs: 2_000,
+      osc1ChangesSidebar: true,
+    })
+    expect(result.status).toBe("probe-todo")
+    expect(result.reason).toMatch(/changed after OSC 1 payload B/)
+    expect(chromePictures.afterADelayMs).toBe(2_000)
+    expect(chromePictures.followQuietMs).toBe(6_000)
+    expect(chromePictures.steps["after-B"]?.lastChangeMs).toBe(2_000)
+    expect(chromePictures.steps["after-B"]?.settled).toBe(true)
+    // Two equal pictures at +0 and +500 ms did not stop early; the change at +2 s was caught and kept.
+    expect(chromePictures.steps["after-B"]?.keptRefs.length).toBeGreaterThanOrEqual(2)
+  })
+
+  test("(c) outside-text area never comes to rest -> open with exact reason, never No", async () => {
+    const { result, chromePictures } = await runLateSidebarBatch({
+      sidebarDelayMs: 0,
+      osc1ChangesSidebar: false,
+      neverAtRest: true,
+    })
+    expect(result.status).toBe("probe-todo")
+    expect(result.reason).toContain(CHROME_NOT_AT_REST_REASON)
+    expect(chromePictures.steps["before-A"]?.settled).toBe(false)
+    expect(chromePictures.steps["before-A"]?.pictures).toBe(CHROME_MAX_SETTLE_MS / CHROME_POLL_MS + 1)
+    expect(chromePictures.steps["after-A"]).toBeUndefined()
+  })
+
+  test("(d) sidebar follows at once -> 3 s quiet time, same verdict as before", async () => {
+    const ignored = await runLateSidebarBatch({
+      sidebarDelayMs: 0,
+      osc1ChangesSidebar: false,
+    })
+    expect(ignored.result.status).toBe("unsupported")
+    expect(ignored.chromePictures.afterADelayMs).toBe(0)
+    expect(ignored.chromePictures.followQuietMs).toBe(CHROME_BASE_QUIET_MS)
+    expect(ignored.chromePictures.steps["after-A"]?.lastChangeMs).toBe(0)
+    expect(ignored.chromePictures.steps["after-7999"]?.quietTimeMs).toBe(CHROME_BASE_QUIET_MS)
+    expect(ignored.chromePictures.steps["after-B"]?.quietTimeMs).toBe(CHROME_BASE_QUIET_MS)
+
+    const changed = await runLateSidebarBatch({
+      sidebarDelayMs: 0,
+      osc1ChangesSidebar: true,
+    })
+    expect(changed.result.status).toBe("probe-todo")
+    expect(changed.result.reason).toMatch(/changed after OSC 1 payload B/)
+    expect(changed.chromePictures.steps["after-B"]?.lastChangeMs).toBe(0)
   })
 })

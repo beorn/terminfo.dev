@@ -180,6 +180,29 @@ export async function readMacOsc0(
 
 export type MacOsc1ChromePhase = "before-A" | "after-A" | "after-7999" | "after-B"
 
+/** Cadence between consecutive outside-text-area chrome pictures while waiting for rest. */
+export const CHROME_POLL_MS = 500
+/** Base quiet time (ms) for before-A / after-A and floor for after-7999 / after-B. */
+export const CHROME_BASE_QUIET_MS = 3_000
+/** Quiet-time multiplier applied to the measured after-A delay for after-7999 and after-B. */
+export const CHROME_DELAY_MULTIPLIER = 3
+/** Maximum settle wait (ms) per chrome step before leaving the row open. */
+export const CHROME_MAX_SETTLE_MS = 20_000
+/** Exact open reason when outside-text-area pixels do not come to rest within CHROME_MAX_SETTLE_MS. */
+export const CHROME_NOT_AT_REST_REASON = "the area outside the text did not come to rest"
+
+export interface MacOsc1ChromeStepRecord {
+  readonly phase: MacOsc1ChromePhase
+  readonly pictures: number
+  /** Elapsed ms from command write (or step start for before-A) to the last outside-text-area change, or null if unchanged. */
+  readonly lastChangeMs: number | null
+  readonly quietTimeMs: number
+  readonly settled: boolean
+  readonly finalRef: string | null
+  /** Kept picture refs: every shot that differed from the one before, plus the last shot of the step. */
+  readonly keptRefs: readonly string[]
+}
+
 export interface MacOsc1ChromeShot {
   readonly frame?: unknown
   readonly ref: string
@@ -240,7 +263,14 @@ export function diffOutsideTextArea(a: MacOsc1ChromeShot, b: MacOsc1ChromeShot):
       changedPixels: 0,
     }
   }
-  if (ta.width < 1 || ta.height < 1 || ta.x < 0 || ta.y < 0 || ta.x + ta.width > a.width || ta.y + ta.height > a.height) {
+  if (
+    ta.width < 1 ||
+    ta.height < 1 ||
+    ta.x < 0 ||
+    ta.y < 0 ||
+    ta.x + ta.width > a.width ||
+    ta.y + ta.height > a.height
+  ) {
     return {
       comparable: false,
       reason: `calibrated text area ${ta.width}x${ta.height}+${ta.x}+${ta.y} does not fit inside ${a.width}x${a.height}`,
@@ -308,8 +338,18 @@ export interface MacOsc1Driver {
   readonly readITermTabState?: () => Promise<ITermTabTitleState>
   /** Capture our own window + calibrated text area for apps whose tabs are custom-drawn (Warp, cmux). */
   readonly captureChrome?: (phase: MacOsc1ChromePhase) => Promise<MacOsc1ChromeShot>
-  /** Settle pause before taking custom-drawn tab-bar chrome pictures (default 150 ms; 0 in unit tests). */
-  readonly chromeSettleMs?: number
+  /** Record only kept chrome pictures (the last of each step plus any that differ from the one before). */
+  readonly recordChromeShot?: (shot: MacOsc1ChromeShot) => void
+  /** Clock seam for unit tests (default Date.now). */
+  readonly now?: () => number
+  /** Sleep seam for unit tests (default timers/promises delay). */
+  readonly sleepMs?: (ms: number) => Promise<void>
+  /** Override poll interval between chrome pictures (default CHROME_POLL_MS = 500 ms). */
+  readonly chromePollMs?: number
+  /** Override base quiet time (default CHROME_BASE_QUIET_MS = 3_000 ms). */
+  readonly chromeBaseQuietMs?: number
+  /** Override max settle wait per chrome step (default CHROME_MAX_SETTLE_MS = 20_000 ms). */
+  readonly chromeMaxSettleMs?: number
   /** Window-state / minimize / unminimize controller backed by `darwin-input-helper` (hosted Mac only). */
   readonly windowControl: DarwinOsc1WindowControl
   readonly settleRereads?: number
@@ -343,7 +383,11 @@ export async function readMacOsc1(
 ): Promise<AppSemanticReading> {
   const editorOnly = isMacEditorTitleAppId(driver.appId)
   const usesChromePictures = isChromePictureTabAppId(driver.appId)
-  const chromeSettleMs = driver.chromeSettleMs ?? 150
+  const now = driver.now ?? (() => Date.now())
+  const sleepMs = driver.sleepMs ?? ((ms: number) => delay(ms))
+  const chromePollMs = driver.chromePollMs ?? CHROME_POLL_MS
+  const chromeBaseQuietMs = driver.chromeBaseQuietMs ?? CHROME_BASE_QUIET_MS
+  const chromeMaxSettleMs = driver.chromeMaxSettleMs ?? CHROME_MAX_SETTLE_MS
   const detail: Record<string, unknown> = {
     runId,
     appId: driver.appId,
@@ -479,8 +523,7 @@ export async function readMacOsc1(
             source: `iterm2 protobuf (${st.windowCount} window(s), ${st.tabCount} tab(s))`,
             values: [],
             summary: null,
-            unreadableReason:
-              st.tabTitle === null ? "iTerm2 tab.title is null" : "iTerm2 tab.title is empty",
+            unreadableReason: st.tabTitle === null ? "iTerm2 tab.title is null" : "iTerm2 tab.title is empty",
             raw: st,
           }
         }
@@ -546,31 +589,142 @@ export async function readMacOsc1(
   let otherFailure: unknown
 
   try {
-    // For Warp & cmux, capture outside-text-area pictures BEFORE minimizing anything.
+    // For Warp & cmux, settle outside-text-area pictures BEFORE minimizing anything.
     let chromeBeforeA: MacOsc1ChromeShot | undefined
     let chromeAfterA: MacOsc1ChromeShot | undefined
     let chromeAfter7999: MacOsc1ChromeShot | undefined
     let chromeAfterB: MacOsc1ChromeShot | undefined
     let chromeCaptureError: string | undefined
+    let afterADelayMs = 0
+    const chromeSteps: Partial<Record<MacOsc1ChromePhase, MacOsc1ChromeStepRecord>> = {}
 
-    const captureChromeStep = async (phase: MacOsc1ChromePhase): Promise<MacOsc1ChromeShot | undefined> => {
+    const captureChromeStep = async (
+      phase: MacOsc1ChromePhase,
+      commandAt: number | undefined,
+      quietTimeMs: number,
+      priorSettledShot?: MacOsc1ChromeShot,
+    ): Promise<MacOsc1ChromeShot | undefined> => {
       if (!usesChromePictures || chromeCaptureError !== undefined) return undefined
       if (!driver.captureChrome) {
         chromeCaptureError = "outside-text-area capture adapter not installed"
         return undefined
       }
+      const stepStart = now()
+      const originAt = commandAt ?? stepStart
+      const deadline = originAt + chromeMaxSettleMs
+      let pictures = 0
+      let prevShot: MacOsc1ChromeShot | undefined
+      let lastShotAt = stepStart
+      let lastChangeAt = originAt
+      let observedChange = false
+      let settled = false
+      const keptShots: MacOsc1ChromeShot[] = []
+      const keepShot = (shot: MacOsc1ChromeShot) => {
+        if (keptShots.at(-1) !== shot && !keptShots.some((entry) => entry.ref === shot.ref)) {
+          keptShots.push(shot)
+        }
+      }
       try {
-        if (phase !== "before-A" && chromeSettleMs > 0) await delay(chromeSettleMs)
-        return await driver.captureChrome(phase)
+        const firstShot = await driver.captureChrome(phase)
+        lastShotAt = now()
+        pictures = 1
+        prevShot = firstShot
+        if (phase === "before-A") {
+          lastChangeAt = lastShotAt
+        } else if (phase === "after-A") {
+          lastChangeAt = lastShotAt
+          if (priorSettledShot) {
+            const firstDiff = diffOutsideTextArea(priorSettledShot, firstShot)
+            if (!firstDiff.comparable) {
+              chromeCaptureError = `outside-text-area diff at ${phase} not comparable: ${firstDiff.reason}`
+            } else if (firstDiff.changedPixels > 0) {
+              observedChange = true
+              keepShot(firstShot)
+            }
+          }
+        } else if (priorSettledShot) {
+          const firstDiff = diffOutsideTextArea(priorSettledShot, firstShot)
+          if (!firstDiff.comparable) {
+            chromeCaptureError = `outside-text-area diff at ${phase} not comparable: ${firstDiff.reason}`
+          } else if (firstDiff.changedPixels > 0) {
+            observedChange = true
+            lastChangeAt = lastShotAt
+            keepShot(firstShot)
+          } else {
+            // Unchanged since commandAt: count quiet time from the command write.
+            lastChangeAt = originAt
+          }
+        }
+
+        while (chromeCaptureError === undefined) {
+          if (pictures >= 2 && lastShotAt - lastChangeAt >= quietTimeMs) {
+            settled = true
+            break
+          }
+          const currentNow = now()
+          if (currentNow >= deadline) {
+            chromeCaptureError = CHROME_NOT_AT_REST_REASON
+            break
+          }
+          const waitMs = Math.min(chromePollMs, Math.max(1, deadline - currentNow))
+          await sleepMs(waitMs)
+          const nextShot = await driver.captureChrome(phase)
+          lastShotAt = now()
+          pictures += 1
+          const stepDiff = diffOutsideTextArea(prevShot, nextShot)
+          if (!stepDiff.comparable) {
+            prevShot = nextShot
+            chromeCaptureError = `outside-text-area diff at ${phase} not comparable: ${stepDiff.reason}`
+            break
+          }
+          if (stepDiff.changedPixels > 0) {
+            observedChange = true
+            lastChangeAt = lastShotAt
+            keepShot(nextShot)
+          }
+          prevShot = nextShot
+        }
+
+        if (prevShot) keepShot(prevShot)
+        for (const kept of keptShots) {
+          driver.recordChromeShot?.(kept)
+        }
+        chromeSteps[phase] = {
+          phase,
+          pictures,
+          lastChangeMs: observedChange ? Math.max(0, lastChangeAt - originAt) : null,
+          quietTimeMs,
+          settled,
+          finalRef: prevShot?.ref ?? null,
+          keptRefs: keptShots.map((shot) => shot.ref),
+        }
+        if (phase === "after-A" && settled) {
+          afterADelayMs = observedChange ? Math.max(0, lastChangeAt - originAt) : 0
+        }
+        return settled ? prevShot : undefined
       } catch (error) {
+        if (prevShot) keepShot(prevShot)
+        for (const kept of keptShots) {
+          driver.recordChromeShot?.(kept)
+        }
+        chromeSteps[phase] = {
+          phase,
+          pictures,
+          lastChangeMs: observedChange ? Math.max(0, lastChangeAt - originAt) : null,
+          quietTimeMs,
+          settled: false,
+          finalRef: prevShot?.ref ?? null,
+          keptRefs: keptShots.map((shot) => shot.ref),
+        }
         chromeCaptureError = `outside-text-area capture failed at ${phase}: ${error instanceof Error ? error.message : String(error)}`
         return undefined
       }
     }
 
-    chromeBeforeA = await captureChromeStep("before-A")
+    chromeBeforeA = await captureChromeStep("before-A", undefined, chromeBaseQuietMs)
 
     // 1. Positive control: OSC 2 sets title A.
+    const writeAAt = now()
     write(`\x1b]2;${titleA}\x07`)
     const sA = await settledTitle(driver.readTitle, titleA, before, driver.settleRereads)
     const winAfterA = sA.value
@@ -579,9 +733,11 @@ export async function readMacOsc1(
         `OSC 2 did not set title A before OSC 1 (expected ${JSON.stringify(titleA)}, saw ${JSON.stringify(winAfterA)})`,
       )
     } else {
-      chromeAfterA = await captureChromeStep("after-A")
+      chromeAfterA = await captureChromeStep("after-A", writeAAt, chromeBaseQuietMs, chromeBeforeA)
+      const followQuietMs = Math.max(chromeBaseQuietMs, CHROME_DELAY_MULTIPLIER * afterADelayMs)
 
       // 2. Negative control: made-up OSC 7999 with the same settle patience as a real command (@cpo/term 5cb2255e).
+      const write7999At = now()
       write(`\x1b]7999;${negativeText}\x07`)
       const sNeg = await settledTitle(driver.readTitle, negativeText, titleA, driver.settleRereads)
       const afterUnknown = sNeg.value
@@ -589,14 +745,15 @@ export async function readMacOsc1(
       if (afterUnknown !== titleA) {
         outcome = invalid(`Made-up OSC 7999 changed the title to ${JSON.stringify(afterUnknown)}`)
       } else {
-        chromeAfter7999 = await captureChromeStep("after-7999")
+        chromeAfter7999 = await captureChromeStep("after-7999", write7999At, followQuietMs, chromeAfterA)
 
         if (usesChromePictures) {
-          // 3 (Warp/cmux): send OSC 1 payload B and take the 4th picture BEFORE minimizing anything.
+          // 3 (Warp/cmux): send OSC 1 payload B and settle the 4th picture BEFORE minimizing anything.
+          const writeBAt = now()
           write(`\x1b]1;${payloadB}\x07`)
           const sB = await settledTitle(driver.readTitle, payloadB, titleA, driver.settleRereads)
           const winAfterB = sB.value
-          chromeAfterB = await captureChromeStep("after-B")
+          chromeAfterB = await captureChromeStep("after-B", writeBAt, followQuietMs, chromeAfter7999)
 
           let chromeMatchedA = false
           let chromeChangedAfterB = false
@@ -612,6 +769,9 @@ export async function readMacOsc1(
                 after7999: chromeAfter7999.ref,
                 afterB: chromeAfterB.ref,
               },
+              afterADelayMs,
+              followQuietMs,
+              steps: chromeSteps,
               image: { width: chromeAfterA.width, height: chromeAfterA.height },
               textArea: chromeAfterA.textArea,
               diffBeforeToA,
@@ -641,6 +801,9 @@ export async function readMacOsc1(
           } else {
             detail.chromePictures = {
               error: chromeCaptureError ?? "outside-text-area captures incomplete",
+              afterADelayMs,
+              followQuietMs,
+              steps: chromeSteps,
               refs: {
                 beforeA: chromeBeforeA?.ref ?? null,
                 afterA: chromeAfterA?.ref ?? null,
