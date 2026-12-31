@@ -369,7 +369,8 @@
   },
   "cursor.reverse-wrap": {
     "app": [
-      "Reverse wrap on: the cursor goes back to the end of the row above. Off: it stays"
+      "Reverse wrap on: the cursor goes back to the end of the row above. Off: it stays",
+      "Reverse wrap on: Backspace goes back over a line break. Off: it stays"
     ],
     "lib": [
       "Reverse wrap on: the cursor goes back to the end of the row above. Off: it stays"

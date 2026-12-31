@@ -12,6 +12,7 @@ import {
   selectedTextIsShown,
   themeSwitchesAreShown,
   muxForwardingNamesItsFailure,
+  reverseWrapMarksWhatDecided,
   runSentence,
   testedMethodOf,
 } from "../docs/.vitepress/theme/card-explain.ts"
@@ -997,5 +998,56 @@ describe("a color that is right, but not to the last digit (#34529)", () => {
   it("stays out of an exact match, and stops when a color is missing", () => {
     expect(say("extensions.sixel", { ...images, decidedBy: "exact" }).join(" ")).not.toContain("slightly")
     expect(() => say("extensions.sixel", { ...images, found: { red: "#ff2500" } })).toThrow(/without its two colors/)
+  })
+})
+
+describe("reverse wrap marks the question that decided (#34529)", () => {
+  const reads = (rows: string, extra: object) =>
+    JSON.stringify({
+      measured: rows.split(" ").map((at, i) => {
+        const [row, col] = at.split(";").map(Number)
+        const steps = "home wrapped reverted rewrapped held hard-break-set hard-reverted hard-break-reset hard-held"
+        return { step: steps.split(" ")[i], report: { row, col } }
+      }),
+      hardRows: [5, 6],
+      ...extra,
+    })
+  const card = (tone: "ok" | "no") =>
+    ({
+      steps: Array.from({ length: 9 }, () => [
+        { words: "Backspace", code: "BS" },
+        { words: "Ask where the cursor is", code: "ESC [ 6 n" },
+      ]).flat(),
+      verdict: { tone, text: "x" },
+      expected: { words: "e", code: "ESC [ 1;80 R" },
+      received: { words: "r", code: "ESC [ 1;80 R" },
+    }) as unknown as Parameters<typeof reverseWrapMarksWhatDecided>[0]
+  const marked = (model: ReturnType<typeof card>) =>
+    model.steps.filter((step) => step.words.startsWith("Ask")).map((step) => step.result ?? step.words.slice(24))
+
+  it("over the line break when only that one told the modes apart", () => {
+    const iterm2 = reads("1;1 2;2 1;80 2;2 1;80 6;1 5;80 6;1 6;1", { decidedBy: "line break" })
+    const model = reverseWrapMarksWhatDecided(card("ok"), "cursor.reverse-wrap", iterm2)
+    expect(marked(model)[6]).toBe("pass")
+    expect(marked(model).filter((mark) => mark === "pass")).toHaveLength(1)
+    expect(marked(model)[8]).toBe("→ “At 6;1”")
+    expect([model.expected?.code, model.received?.code]).toEqual(["ESC [ 5;80 R", "ESC [ 5;80 R"])
+  })
+
+  it("at the wrapped line when the mode decided there, and with the mode off when that broke the rule", () => {
+    const both = reads("1;1 2;2 1;80 2;2 2;1 6;1 5;80 6;1 6;1", { decidedBy: "both" })
+    expect(marked(reverseWrapMarksWhatDecided(card("ok"), "cursor.reverse-wrap", both))[2]).toBe("pass")
+    const terminal = reads("1;1 2;2 1;120 2;2 1;120 6;1 6;1 6;1 6;1", {})
+    const model = reverseWrapMarksWhatDecided(card("no"), "cursor.reverse-wrap", terminal)
+    expect(marked(model)[4]).toBe("fail")
+    expect(model.received?.code).toBe("ESC [ 1;120 R")
+  })
+
+  it("leaves older runs and a card with other questions alone", () => {
+    const old = card("ok")
+    expect(reverseWrapMarksWhatDecided(old, "cursor.reverse-wrap", '{"measured":[]}')).toBe(old)
+    const short = { ...old, steps: old.steps.slice(2) }
+    const full = reads("1;1 2;2 1;80 2;2 2;1 6;1 5;80 6;1 6;1", { decidedBy: "both" })
+    expect(reverseWrapMarksWhatDecided(short, "cursor.reverse-wrap", full)).toBe(short)
   })
 })

@@ -8495,6 +8495,54 @@ function reverseWrapShowsTheWrap(model: CardModel, featureId: string): CardModel
   }
 }
 
+/**
+ * Since #34529 the reverse-wrap test repeats its two reads over a real line break, because iTerm2 goes back over a line
+ * it wrapped itself in both modes. Its answers and the card's position questions come in the same order, so the card
+ * marks the question that decided. Its sentence is in run-sentences.ts.
+ */
+export function reverseWrapMarksWhatDecided(
+  model: CardModel,
+  featureId: string,
+  observed: string | undefined,
+): CardModel {
+  const tone = model.verdict?.tone
+  if (featureId !== "cursor.reverse-wrap" || (tone !== "ok" && tone !== "no") || !model.received) return model
+  if (!observed?.startsWith("{") || !observed.includes('"hardRows"')) return model
+  const { measured, decidedBy } = JSON.parse(observed) as {
+    measured: ReadonlyArray<{ step: string; report: { row: number; col: number } | null }>
+    decidedBy?: string
+  }
+  const asks = model.steps.flatMap((step, i) => (step.words.startsWith("Ask where the cursor is") ? [i] : []))
+  if (asks.length !== measured.length) return model
+  const overBreak = tone === "ok" && decidedBy === "line break"
+  const heldAt = measured.find((read) => read.step === "held")?.report
+  const name = overBreak ? "hard-reverted" : tone === "no" && heldAt?.row === 1 ? "held" : "reverted"
+  const decided = measured.findIndex((read) => read.step === name)
+  const at = measured[decided]?.report
+  if (!at) return model
+  const code = `ESC [ ${at.row};${at.col} R`
+  return {
+    ...model,
+    ...(tone === "ok" && model.expected && { expected: { ...model.expected, code } }),
+    received: {
+      ...model.received,
+      code,
+      codeNote: `Cursor in row ${at.row}, column ${at.col}`,
+      cursor: { row: at.row, column: at.col },
+    },
+    steps: model.steps.map((step, i) => {
+      const nth = asks.indexOf(i)
+      if (nth < 0) return step
+      const { result: _result, ...plain } = step
+      const asked = step.words.split(" → ")[0]!
+      if (nth === decided)
+        return { ...plain, words: asked, result: tone === "ok" ? ("pass" as const) : ("fail" as const) }
+      const read = measured[nth]!.report
+      return { ...plain, words: read ? `${asked} → “At ${read.row};${read.col}”` : asked }
+    }),
+  }
+}
+
 /** `rgb:12/34/56` and `rgb:1212/3434/5656` name the same color. */
 const longColor = (color: string): string =>
   color.replace(/[0-9a-f]+(?=\/|$)/gi, (part) => (part.length === 2 ? part + part : part)).toLowerCase()
@@ -9857,6 +9905,7 @@ export function buildCardModel(input: BuildCardInput): CardModel {
     (m) => kittyKeyArrived(m, input.featureId),
     (m) => librarySaysItInWords(m, input.featureId, input.subjectKind, input.parserState),
     (m) => reverseWrapShowsTheWrap(m, input.featureId),
+    (m) => reverseWrapMarksWhatDecided(m, input.featureId, input.exchange?.assertions?.[0]?.observed),
     (m) => utf8ClickShowsItsBytes(m, input.featureId, input.exchange?.events ?? []),
     (m) => passedReplySaysWhy(m, input.featureId, input.exchange?.events),
     (m) => enterPassesByTheWayBack(m, input.featureId, input.hasPicture === true),

@@ -280,6 +280,15 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     value: false,
   },
   {
+    // The cursor went back over the wrapped line with the mode off too, so only the line break told the modes apart.
+    test: "cursor.reverse-wrap",
+    check: /with mode 45 set, and stays/,
+    when: /→ 2;2 → 1;(\d+) → 2;2 → 1;\1 →/,
+    on: "ok",
+    expected: "Reverse wrap on: Backspace goes back over a line break. Off: it stays",
+    yes: "Reverse wrap on: Backspace goes back over a line break. Off: it stays",
+  },
+  {
     test: "cursor.reverse-wrap",
     check: /with mode 45 set, and stays/,
     expected: "Reverse wrap on: the cursor goes back to the end of the row above. Off: it stays",
