@@ -402,12 +402,7 @@
                   "XKB_CONFIG_ROOT=${pkgs.xkeyboard_config}/share/X11/xkb"
                   "LP_NUM_THREADS=2"
                 ]
-                # The desktop's light or dark setting for the mode 2031 row (#34529). About 1 GB of dependencies, so
-                # the launcher asks for it only when a run names that row.
-                ++ pkgs.lib.optionals (builtins.getEnv "TERMINFO_LINUX_PORTAL" == "1") [
-                  "TERMINFO_PORTAL=${pkgs.xdg-desktop-portal}/libexec/xdg-desktop-portal"
-                  "TERMINFO_PORTAL_GTK=${pkgs.xdg-desktop-portal-gtk}"
-                ];
+                ++ colorSchemePortalEnv;
               };
             };
         resolveSourceUrl =
@@ -421,6 +416,12 @@
           else
             "";
         resolveSourceSri = src: src.outputHash or "";
+        # The desktop's light or dark setting for the mode 2031 row (#34529). About 1 GB of dependencies, so the
+        # launcher asks for it only when a run names that row. An image gets it once its app's row is run this way.
+        colorSchemePortalEnv = pkgs.lib.optionals (builtins.getEnv "TERMINFO_LINUX_PORTAL" == "1") [
+          "TERMINFO_PORTAL=${pkgs.xdg-desktop-portal}/libexec/xdg-desktop-portal"
+          "TERMINFO_PORTAL_GTK=${pkgs.xdg-desktop-portal-gtk}"
+        ];
         mkVisualImage =
           {
             targetId,
@@ -605,7 +606,7 @@
           #     -cf $out -C ${pkgs.ghostty.src} .
           # A tar bump that changes the bytes fails the fixed-output build loud and names this line.
           derivedSourceHash = "sha256-1pK7m5/Z8FabgPSlqi266DNmf2PWH97eiLlVWplESG8=";
-          extraEnv = [ "GHOSTTY_RESOURCES_DIR=${pkgs.ghostty}/share/ghostty" ];
+          extraEnv = [ "GHOSTTY_RESOURCES_DIR=${pkgs.ghostty}/share/ghostty" ] ++ colorSchemePortalEnv;
         };
         packages."wezterm-visual-default-image" = mkVisualImage {
           targetId = "wezterm";

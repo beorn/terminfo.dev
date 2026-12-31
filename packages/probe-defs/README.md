@@ -231,7 +231,8 @@ run's own bus, and the test switches light and dark four times, the first and th
 the right report at both switches with the mode on and none at the other two. Unsupported also needs the terminal's own
 answer to `CSI ? 996 n` to follow every switch; otherwise nothing shows that the terminal saw them. Kitty follows the
 desktop only with a dark and a light theme file, so its run has both, records `dark-and-light-theme-files`, and names
-the files it found as its `nonDefaultSetting`.
+the files it found as its `nonDefaultSetting`. Ghostty follows the desktop as delivered. The two of them have
+the portal in their image; another app gets it with its own first run of the row.
 
 Whether a multiplexer passes a command on is read from the log of the Kitty around it (`mux-outer-rows.ts`). The test
 writes the command, then a text with a name used once, then a title of that name. A No needs the text in the log, one
