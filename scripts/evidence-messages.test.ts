@@ -1040,6 +1040,97 @@ describe("rows decided from the outer terminal's command record (#33630)", () =>
   })
 })
 
+// The answers of Ghostty 1.4.0's own parser, as native/ghostty-osc-parser prints them.
+describe("Ghostty's own parser (#34529)", () => {
+  const unknown = (payload: string) => {
+    const ending = { tag: "unknown", truncated: false, content: payload }
+    return { payload, st: ending, bel: ending }
+  }
+  const known = {
+    st: { tag: "change_window_title", truncated: false },
+    bel: { tag: "change_window_title", truncated: false },
+  }
+  const stored = (over: Record<string, unknown> = {}) =>
+    ({
+      ...{ runId: "r", featureId: "extensions.osc440-audio", subjectKind: "term", subjectId: "ghostty", os: "linux" },
+      ...{ status: "unsupported", assertionType: "buffer_state", frameKinds: [], writes: [], queries: [] },
+      ...{ exchangeExtra: {}, assertions: [{ kind: "negative", expected: "", observed: "{}" }] },
+      callback: {
+        unknownMaxBytes: 1024,
+        controls: { osc2: known, osc8: known, madeUp7999: unknown("7999;terminfo-control") },
+        commands: { "440;bell.wav": unknown("440;bell.wav") },
+        ...over,
+      },
+    }) as unknown as StoredEvidence
+
+  test("says what the parser calls the command", () => {
+    expect(evidenceSentences("extensions.osc440-audio", evidenceFacts(stored()))).toEqual([
+      "Asked Ghostty's own parser, built from the same source, because the app drops unknown commands without a word.",
+      "It calls ESC ]440;bell.wav BEL unknown, like a made-up command, but not one it knows.",
+    ])
+  })
+
+  test("stops where the parser doesn't prove it", () => {
+    for (const over of [
+      { commands: {} },
+      { commands: { "440;bell.wav": known } },
+      { commands: { "440;bell.wav": unknown("440;bell") } },
+      { controls: { osc2: unknown("2;x"), osc8: known, madeUp7999: unknown("7999;terminfo-control") } },
+      { controls: { osc2: known, osc8: known, madeUp7999: known } },
+    ]) {
+      expect(() => evidenceFacts(stored(over))).toThrow(/doesn't prove the command unknown/)
+    }
+  })
+})
+
+// Shapes as in the GitHub runs 53019383810 (Terminal) and 53020962285 (iTerm2).
+describe("the mouse pointer's shape on the Mac (#34529)", () => {
+  const shape = (letter: string) => ({ readable: true, imageDigest: `sha256:${letter.repeat(64)}` })
+  const stored = (
+    status: "supported" | "unsupported",
+    cross: string,
+    pointer: string,
+    over: Record<string, unknown> = {},
+  ) =>
+    ({
+      ...{ runId: "r", featureId: "extensions.osc22-pointer", subjectKind: "term", subjectId: "iterm2", os: "macos" },
+      ...{ status, assertionType: "buffer_state", frameKinds: [], writes: [], queries: [], exchangeExtra: {} },
+      assertions: [{ kind: status === "supported" ? "positive" : "negative", expected: "", observed: "{}" }],
+      callback: {
+        reader: "darwin-nscursor-currentSystem",
+        ...Object.fromEntries(
+          ["baseline1", "baseline2", "unknownName", "restored1", "restored2"].map((k) => [k, shape("a")]),
+        ),
+        ...{ preControl: shape("b"), postControl: shape("b"), crosshair1: shape(cross), crosshair2: shape(cross) },
+        ...{ pointer1: shape(pointer), ...over },
+      },
+    }) as unknown as StoredEvidence
+  const second = (evidence: StoredEvidence) => evidenceSentences("extensions.osc22-pointer", evidenceFacts(evidence))[1]
+
+  test("says which name worked, and that the made-up one didn't", () => {
+    expect(second(stored("supported", "c", "a"))).toBe(
+      "The name “crosshair” gave a new shape, and the reset brought the first one back; the made-up name changed nothing.",
+    )
+    expect(second(stored("supported", "c", "d"))).toMatch(/^Both names gave a new shape/)
+    expect(second(stored("unsupported", "a", "a"))).toBe(
+      "It stayed the same each time, though it did change where the app itself uses another shape.",
+    )
+  })
+
+  test("stops where a control or a reading is missing", () => {
+    for (const evidence of [
+      stored("supported", "a", "a"),
+      stored("supported", "b", "a"),
+      stored("unsupported", "c", "a"),
+      stored("supported", "c", "a", { unknownName: shape("c") }),
+      stored("supported", "c", "a", { postControl: shape("a") }),
+      stored("unsupported", "a", "a", { crosshair2: { readable: false, imageDigest: null } }),
+    ]) {
+      expect(() => evidenceFacts(evidence)).toThrow(/pointer shape/)
+    }
+  })
+})
+
 describe("xterm's own trace (#34529)", () => {
   const both = (verdict: string) => ({ st: verdict, bel: verdict })
   const stored = (over: Record<string, unknown> = {}) =>

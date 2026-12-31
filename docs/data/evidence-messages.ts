@@ -133,7 +133,7 @@ export type EvidenceFacts =
   | { kind: "app-state"; read: "report"; code: string; listed: boolean; controlListed: boolean }
   | { kind: "app-state"; read: "cursor"; command: string; control: string; reports: number; unchanged: number }
   | { kind: "app-state"; read: "console-trace"; commands: number; editor?: readonly string[]; iterm2?: true }
-  | { kind: "app-state"; read: "own-trace"; bodies: readonly string[] }
+  | { kind: "app-state"; read: "own-trace"; bodies: readonly string[]; parser?: true }
   /** Clicks with Ctrl held on a word that carries the link, and on the same word without it (#34529). */
   | { kind: "app-state"; read: "link-clicks"; clicks: number; opened: boolean }
   /** macOS: clicks with Cmd held; a page of our own test noted each address that was opened (#34529). */
@@ -146,6 +146,8 @@ export type EvidenceFacts =
   | { kind: "app-state"; read: "mac-folder"; followed: boolean }
   /** macOS: what the Mac's own sound output did after the app's bell and after the command (#34529). */
   | { kind: "app-state"; read: "mac-sound"; played: boolean }
+  /** macOS: the shape of the mouse pointer over our window, asked from the system (#34529). */
+  | { kind: "app-state"; read: "mac-pointer"; changed: boolean; both: boolean }
   /** Shell marks read by a triple click, which selects only text of the same kind (Ghostty, cmux; #34529). */
   | { kind: "app-state"; read: "selected-text"; protocol: string; marks: number; cut: boolean }
   /** The clipboard after a write that changed nothing: still the text the run had put there itself. */
@@ -1823,6 +1825,29 @@ function consoleTrace(stored: StoredEvidence): EvidenceFacts | undefined {
  */
 function ownTrace(stored: StoredEvidence): EvidenceFacts | undefined {
   const commands = at(stored.callback, "commands")
+  // Ghostty drops an unknown command without a word, so its own parser was asked from the same source.
+  if (at(stored.callback, "unknownMaxBytes") !== undefined && isRecord(commands)) {
+    const each = (entry: unknown, fits: (ending: unknown) => boolean) => fits(at(entry, "st")) && fits(at(entry, "bel"))
+    const unknown = (entry: unknown, body: unknown) =>
+      each(entry, (e) => at(e, "tag") === "unknown" && at(e, "truncated") === false && at(e, "content") === body)
+    const known = (entry: unknown) =>
+      each(
+        entry,
+        (e) => typeof at(e, "tag") === "string" && !["unknown", "invalid", "null"].includes(at(e, "tag") as string),
+      )
+    const bodies = Object.keys(commands)
+    if (
+      stored.subjectId !== "ghostty" ||
+      bodies.length === 0 ||
+      !bodies.every((body) => /^\d+(?:;[\x20-\x7e]*)?$/.test(body) && unknown(commands[body], body)) ||
+      !known(at(stored.callback, "controls.osc2")) ||
+      !known(at(stored.callback, "controls.osc8")) ||
+      !unknown(at(stored.callback, "controls.madeUp7999"), at(stored.callback, "controls.madeUp7999.payload"))
+    ) {
+      fail(stored, "app-state", "Ghostty's own parser that doesn't prove the command unknown")
+    }
+    return { kind: "app-state", read: "own-trace", bodies, parser: true }
+  }
   if (at(stored.callback, "traceSha256") === undefined || !isRecord(commands)) return undefined
   const both = (entry: unknown, verdict: string) => at(entry, "st") === verdict && at(entry, "bel") === verdict
   const bodies = Object.keys(commands)
@@ -1852,6 +1877,25 @@ function macReading(stored: StoredEvidence): EvidenceFacts | undefined {
   const passed = stored.status === "supported"
   const editor = read("editorOnly") === true
   const refuse = (what: string) => fail(stored, "app-state", what)
+  if (reader === "darwin-nscursor-currentSystem") {
+    const shape = (step: string) => {
+      const digest = read(`${step}.imageDigest`)
+      return read(`${step}.readable`) === true && isDigest(digest) ? digest : refuse(`no pointer shape at ${step}`)
+    }
+    const normal = shape("baseline1")
+    const [cross, pointer] = [shape("crosshair1"), shape("pointer1")]
+    const quiet = ["baseline2", "unknownName", "restored1", "restored2"].every((step) => shape(step) === normal)
+    const controls = [shape("preControl"), shape("postControl")]
+    if (
+      !quiet ||
+      shape("crosshair2") !== cross ||
+      controls.includes(normal) ||
+      (passed ? cross === normal || controls.includes(cross) : cross !== normal || pointer !== normal)
+    ) {
+      refuse("pointer shapes whose controls or result don't fit")
+    }
+    return { kind: "app-state", read: "mac-pointer", changed: passed, both: pointer !== normal }
+  }
   if (reader === "mac-osc0") {
     const [second, after, wanted] = [read("controls.second"), read("target.after"), read("target.expected")]
     const controls =
@@ -2682,6 +2726,20 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
       return [
         facts.iterm2 ? "Read iTerm2's own debug log." : "Read the editor's own log of the commands it doesn't know.",
         `It lists ${facts.editor.map((body) => `ESC ]${body} BEL`).join(" and ")} as ${facts.iterm2 ? "not supported" : "unknown"}, like a made-up command, but not one it knows.`,
+      ]
+    }
+    if (facts.read === "mac-pointer") {
+      return [
+        `Asked macOS for the shape of the mouse pointer over the window after a made-up name, ${facts.both || !facts.changed ? "“crosshair” and “pointer”" : "“crosshair”"}, and the reset.`,
+        facts.changed
+          ? `${facts.both ? "Both names gave a new shape" : "The name “crosshair” gave a new shape"}, and the reset brought the first one back; the made-up name changed nothing.`
+          : "It stayed the same each time, though it did change where the app itself uses another shape.",
+      ]
+    }
+    if (facts.read === "own-trace" && facts.parser) {
+      return [
+        "Asked Ghostty's own parser, built from the same source, because the app drops unknown commands without a word.",
+        `It calls ${facts.bodies.map((body) => `ESC ]${body} BEL`).join(" and ")} unknown, like a made-up command, but not one it knows.`,
       ]
     }
     if (facts.read === "own-trace") {
