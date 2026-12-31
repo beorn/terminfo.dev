@@ -48,18 +48,33 @@ export const MAC_SYNC_OUTPUT_RELEASE_WINDOW_MS = 250
 export const MAC_SYNC_OUTPUT_CLEAR_SETTLE_MS = 150
 export const MAC_SYNC_OUTPUT_BLANK_SETTLE_MS = 100
 export const SYNC_OUTPUT_FLASH_DURATION_MS = 50
+export const SYNC_OUTPUT_FLASH_MAX_TRIES = 6
 export const MAC_SYNC_OUTPUT_MARKER_RGB: readonly [number, number, number] = [255, 0, 255]
 
 /** Three rounds: round 1 control-first, round 2 held-first, round 3 control-first. */
 export const MAC_SYNC_OUTPUT_ROUND_HELD_FIRST: readonly boolean[] = [false, true, false]
 
 export interface SyncOutputFlashTiming {
+  readonly tryNumber?: number
   readonly sentMs: number
   readonly flashEndMs: number
   readonly clearSentMs: number
   readonly clearPosAnswered: boolean
   readonly clearEndMs: number
+  readonly caught?: boolean
 }
+
+export interface SyncOutputFlashTrySummary {
+  readonly tryNumber: number
+  readonly sentMs: number
+  readonly flashEndMs: number
+  readonly clearSentMs: number
+  readonly clearPosAnswered: boolean
+  readonly clearEndMs: number
+  readonly caught: boolean
+}
+
+export type SyncOutputFlashInput = SyncOutputFlashTiming | readonly SyncOutputFlashTiming[]
 
 export interface MacSyncOutputRoundTiming {
   readonly round: number
@@ -89,8 +104,8 @@ export interface MacSyncOutputStreamInput {
   readonly appLabel?: string
   readonly reader?: "scstream-sync-output" | "win32-printwindow-sync-output"
   readonly requireFlashChecks?: boolean
-  readonly flashBefore?: SyncOutputFlashTiming
-  readonly flashAfter?: SyncOutputFlashTiming
+  readonly flashBefore?: SyncOutputFlashInput
+  readonly flashAfter?: SyncOutputFlashInput
   readonly ownershipChecks?: readonly { readonly step: string; readonly ok: boolean }[]
   readonly snapshot: MacSmoothScrollDecrpmPs | null
   readonly snapshotEndAnswered: boolean
@@ -297,7 +312,17 @@ function maxGapToMarker(
   return roundTwo(maxGap)
 }
 
-function formatSelfReleaseNote(appLabel: string, probeMs: number | null): { label: string; note: string } {
+function formatSelfReleaseNote(
+  appLabel: string,
+  probeMs: number | null,
+  longHoldRead: boolean,
+): { label: string; note: string } {
+  if (!longHoldRead) {
+    return {
+      label: "not read",
+      note: "not read",
+    }
+  }
   if (probeMs === null) {
     return {
       label: "over 1,000",
@@ -309,6 +334,102 @@ function formatSelfReleaseNote(appLabel: string, probeMs: number | null): { labe
     label: String(rounded),
     note: `${appLabel} shows held output after about ${rounded} ms even without the end.`,
   }
+}
+
+function normalizeFlashTries(input: SyncOutputFlashInput | undefined): readonly SyncOutputFlashTiming[] {
+  if (input === undefined) return []
+  return Array.isArray(input) ? (input as readonly SyncOutputFlashTiming[]) : [input as SyncOutputFlashTiming]
+}
+
+interface FlashTryEvaluation {
+  readonly summary: SyncOutputFlashTrySummary
+  readonly fatalError: string | null
+  readonly missDetail: string | null
+}
+
+function evaluateSingleFlashTry(
+  annotated: readonly AnnotatedSyncFrame[],
+  flash: SyncOutputFlashTiming,
+  which: "before" | "after",
+  tryNumber: number,
+  multiTry: boolean,
+): FlashTryEvaluation {
+  const tryLabel = multiTry ? ` try ${tryNumber}` : ""
+  const base = {
+    tryNumber,
+    sentMs: flash.sentMs,
+    flashEndMs: flash.flashEndMs,
+    clearSentMs: flash.clearSentMs,
+    clearPosAnswered: flash.clearPosAnswered,
+    clearEndMs: flash.clearEndMs,
+  }
+  if (!flash.clearPosAnswered) {
+    return {
+      summary: { ...base, caught: false },
+      fatalError: `Synchronized output ${SYNC_OUTPUT_FLASH_DURATION_MS} ms self-check flash (${which})${tryLabel} cursor position question went unanswered`,
+      missDetail: null,
+    }
+  }
+  const flashWindow = framesInRange(annotated, flash.sentMs, flash.clearEndMs)
+  if (flashWindow.some((f) => f.kind === "unknown")) {
+    return {
+      summary: { ...base, caught: false },
+      fatalError: `Synchronized output ${SYNC_OUTPUT_FLASH_DURATION_MS} ms self-check flash (${which})${tryLabel} received an unknown frame`,
+      missDetail: null,
+    }
+  }
+  const clearFrames = framesInRange(annotated, flash.clearSentMs, flash.clearEndMs)
+  const clearSettled = checkPhaseSettled(clearFrames, "blank").ok
+  if (!clearSettled) {
+    return {
+      summary: { ...base, caught: false },
+      fatalError: `Synchronized output ${SYNC_OUTPUT_FLASH_DURATION_MS} ms self-check flash (${which})${tryLabel} clear did not settle back to blank`,
+      missDetail: null,
+    }
+  }
+  // Piece 77 Rule 1 & Piece 79 Rule 2 (pulled pictures only): marker call must begin at or after flash sent,
+  // and END (tAfterMs) at or before sent+50 ms and at or before clearSentMs.
+  const flashDeadlineMs = Math.min(flash.sentMs + SYNC_OUTPUT_FLASH_DURATION_MS, flash.clearSentMs)
+  const seenMarker = flashWindow.some((f) => {
+    if (f.kind !== "marker") return false
+    if (isPulledFrame(f.frame)) {
+      return f.frame.tBeforeMs! >= flash.sentMs && f.frame.tAfterMs! <= flashDeadlineMs
+    }
+    return f.frame.tMs >= flash.sentMs && f.frame.tMs <= flash.clearSentMs
+  })
+  if (seenMarker) {
+    return {
+      summary: { ...base, caught: true },
+      fatalError: null,
+      missDetail: null,
+    }
+  }
+  const badMarker = flashWindow.find((f) => f.kind === "marker" && isPulledFrame(f.frame))
+  let missDetail: string | null = null
+  if (badMarker) {
+    const startOff = roundTwo(badMarker.frame.tBeforeMs! - flash.sentMs)
+    const endOff = roundTwo(badMarker.frame.tAfterMs! - flash.sentMs)
+    const limitOff = roundTwo(flashDeadlineMs - flash.sentMs)
+    missDetail = `marker call ran ${startOff >= 0 ? `+${startOff}` : String(startOff)}..+${endOff} ms after flash sent (required start >= 0 ms and end <= +${limitOff} ms)`
+  }
+  return {
+    summary: { ...base, caught: false },
+    fatalError: null,
+    missDetail,
+  }
+}
+
+/**
+ * Live helper used by Windows PrintWindow capture (#34529 Piece 79) so the flash retry loop
+ * applies the exact same "caught" rule as `gradeMacSyncOutputStream`.
+ */
+export function isSyncOutputFlashTryCaught(
+  frames: readonly MacSmoothScrollFrameSummary[],
+  flash: SyncOutputFlashTiming,
+): boolean {
+  const annotated = annotateSyncFrames(frames)
+  const result = evaluateSingleFlashTry(annotated, flash, "before", 1, false)
+  return result.fatalError === null && result.summary.caught
 }
 
 /** Pure grader for Piece 67 (`modes.synchronized-output` via macOS `SCStream`, CHANGED rules 1a–1e and 4'). */
@@ -328,6 +449,11 @@ export function gradeMacSyncOutputStream(input: MacSyncOutputStreamInput): MacSy
     markerPixels: f.markerPixels,
   }))
 
+  let flashBeforeTries: readonly SyncOutputFlashTrySummary[] = []
+  let flashAfterTries: readonly SyncOutputFlashTrySummary[] = []
+  let flashBeforeSummary: SyncOutputFlashTrySummary | null = null
+  let flashAfterSummary: SyncOutputFlashTrySummary | null = null
+
   const summaryEvidence = (
     rounds: readonly MacSyncOutputRoundEvaluation[],
     selfReleaseProbeMs: number | null,
@@ -337,6 +463,7 @@ export function gradeMacSyncOutputStream(input: MacSyncOutputStreamInput): MacSy
     roundHeldWaitMs: number | null,
     maxHeldGapMs: number | null,
     includeReleasedRef: boolean,
+    worstAppearedMs?: number | null,
   ): Record<string, unknown> => ({
     reader,
     permission: input.permission,
@@ -346,8 +473,10 @@ export function gradeMacSyncOutputStream(input: MacSyncOutputStreamInput): MacSy
     ...(input.refusal !== null && { refusal: input.refusal }),
     ...(input.requireFlashChecks && {
       requireFlashChecks: true,
-      flashBefore: input.flashBefore ?? null,
-      flashAfter: input.flashAfter ?? null,
+      flashBefore: flashBeforeSummary,
+      flashAfter: flashAfterSummary,
+      flashBeforeTries,
+      flashAfterTries,
     }),
     ...(input.ownershipChecks !== undefined && { ownershipChecks: input.ownershipChecks }),
     snapshot: input.snapshot,
@@ -358,6 +487,7 @@ export function gradeMacSyncOutputStream(input: MacSyncOutputStreamInput): MacSy
     slowestControlMs,
     roundHeldWaitMs,
     maxHeldGapMs,
+    ...(worstAppearedMs !== undefined && worstAppearedMs !== null && { worstAppearedMs }),
     ...(maxFrameGapMs !== null && { maxFrameGapMs }),
     ...(validPicture(input.blankPicture) && { blankRef: input.blankPicture.ref }),
     ...(validPicture(input.controlPicture) && { controlRef: input.controlPicture.ref }),
@@ -376,6 +506,7 @@ export function gradeMacSyncOutputStream(input: MacSyncOutputStreamInput): MacSy
     roundHeldWaitMs: number | null,
     maxHeldGapMs: number | null,
     includeReleasedRef: boolean,
+    worstAppearedMs?: number | null,
   ): Record<string, unknown> => ({
     ...summaryEvidence(
       rounds,
@@ -386,6 +517,7 @@ export function gradeMacSyncOutputStream(input: MacSyncOutputStreamInput): MacSy
       roundHeldWaitMs,
       maxHeldGapMs,
       includeReleasedRef,
+      worstAppearedMs,
     ),
     ...(input.startedAtEpochMs !== undefined && { startedAtEpochMs: input.startedAtEpochMs }),
     frames: compactFrames,
@@ -396,13 +528,15 @@ export function gradeMacSyncOutputStream(input: MacSyncOutputStreamInput): MacSy
     opts: {
       rounds?: readonly MacSyncOutputRoundEvaluation[]
       selfReleaseProbeMs?: number | null
+      longHoldRead?: boolean
       slowestControlMs?: number | null
       roundHeldWaitMs?: number | null
       maxHeldGapMs?: number | null
     } = {},
   ): MacSyncOutputVerdict => {
-    const probeMs = opts.selfReleaseProbeMs ?? null
-    const { label, note } = formatSelfReleaseNote(appLabel, probeMs)
+    const longHoldRead = opts.longHoldRead === true
+    const probeMs = longHoldRead ? (opts.selfReleaseProbeMs ?? null) : null
+    const { label, note } = formatSelfReleaseNote(appLabel, probeMs, longHoldRead)
     const rounds = opts.rounds ?? []
     const slowestControlMs = opts.slowestControlMs ?? null
     const roundHeldWaitMs = opts.roundHeldWaitMs ?? null
@@ -466,50 +600,78 @@ export function gradeMacSyncOutputStream(input: MacSyncOutputStreamInput): MacSy
     return found
   }
 
-  // Condition 1 (#34529 Piece 74): pull readers (PrintWindow) must prove themselves on a 50 ms flash before and after.
+  // Condition 1 (#34529 Piece 74 & Piece 79): pull readers (PrintWindow) must prove themselves on a 50 ms flash
+  // before and after the series (up to 6 tries on each side, stopping at the first caught try).
   if (input.requireFlashChecks) {
-    const verifyFlash = (which: "before" | "after", flash: SyncOutputFlashTiming | undefined): string | null => {
-      if (!flash) {
-        return `Synchronized output reader is missing its ${SYNC_OUTPUT_FLASH_DURATION_MS} ms self-check flash (${which}); the whole series counts for nothing`
-      }
-      if (!flash.clearPosAnswered) {
-        return `Synchronized output ${SYNC_OUTPUT_FLASH_DURATION_MS} ms self-check flash (${which}) cursor position question went unanswered`
-      }
-      const flashWindow = framesInRange(annotated, flash.sentMs, flash.clearEndMs)
-      if (flashWindow.some((f) => f.kind === "unknown")) {
-        return `Synchronized output ${SYNC_OUTPUT_FLASH_DURATION_MS} ms self-check flash (${which}) received an unknown frame`
-      }
-      // Piece 77 Rule 1 (pulled pictures only): marker call must begin at or after flash sent,
-      // and END (tAfterMs) at or before sent+50 ms and at or before clearSentMs.
-      const flashDeadlineMs = Math.min(flash.sentMs + SYNC_OUTPUT_FLASH_DURATION_MS, flash.clearSentMs)
-      const seenMarker = flashWindow.some((f) => {
-        if (f.kind !== "marker") return false
-        if (isPulledFrame(f.frame)) {
-          return f.frame.tBeforeMs! >= flash.sentMs && f.frame.tAfterMs! <= flashDeadlineMs
+    const evaluateFlashSide = (
+      which: "before" | "after",
+      raw: SyncOutputFlashInput | undefined,
+    ): {
+      readonly tries: readonly SyncOutputFlashTrySummary[]
+      readonly summary: SyncOutputFlashTrySummary | null
+      readonly error: string | null
+    } => {
+      const tries = normalizeFlashTries(raw)
+      if (tries.length === 0) {
+        return {
+          tries: [],
+          summary: null,
+          error: `Synchronized output reader is missing its ${SYNC_OUTPUT_FLASH_DURATION_MS} ms self-check flash (${which}); the whole series counts for nothing`,
         }
-        return f.frame.tMs >= flash.sentMs && f.frame.tMs <= flash.clearSentMs
-      })
-      if (!seenMarker) {
-        const badMarker = flashWindow.find((f) => f.kind === "marker" && isPulledFrame(f.frame))
-        const gapSuffix = maxFrameGapMs !== null ? ` (max frame gap ${maxFrameGapMs} ms)` : ""
-        if (badMarker) {
-          const startOff = roundTwo(badMarker.frame.tBeforeMs! - flash.sentMs)
-          const endOff = roundTwo(badMarker.frame.tAfterMs! - flash.sentMs)
-          const limitOff = roundTwo(flashDeadlineMs - flash.sentMs)
-          return `Synchronized output reader missed the ${SYNC_OUTPUT_FLASH_DURATION_MS} ms self-check flash (${which}): marker call ran ${startOff >= 0 ? `+${startOff}` : String(startOff)}..+${endOff} ms after flash sent (required start >= 0 ms and end <= +${limitOff} ms); the whole series counts for nothing${gapSuffix}`
+      }
+      if (tries.length > SYNC_OUTPUT_FLASH_MAX_TRIES) {
+        return {
+          tries: [],
+          summary: null,
+          error: `Synchronized output ${SYNC_OUTPUT_FLASH_DURATION_MS} ms self-check flash (${which}) ran ${tries.length} tries (limit ${SYNC_OUTPUT_FLASH_MAX_TRIES})`,
         }
-        return `Synchronized output reader missed the ${SYNC_OUTPUT_FLASH_DURATION_MS} ms self-check flash (${which}); the whole series counts for nothing${gapSuffix}`
       }
-      const clearFrames = framesInRange(annotated, flash.clearSentMs, flash.clearEndMs)
-      if (!checkPhaseSettled(clearFrames, "blank").ok) {
-        return `Synchronized output ${SYNC_OUTPUT_FLASH_DURATION_MS} ms self-check flash (${which}) clear did not settle back to blank`
+      const multiTry = tries.length > 1
+      const evaluated = tries.map((t, idx) => evaluateSingleFlashTry(annotated, t, which, idx + 1, multiTry))
+      const summaries = evaluated.map((e) => e.summary)
+      const firstCaught = summaries.find((s) => s.caught) ?? null
+      const summary = firstCaught ?? summaries[summaries.length - 1] ?? null
+
+      const fatal = evaluated.find((e) => e.fatalError !== null)
+      if (fatal?.fatalError) {
+        return { tries: summaries, summary, error: fatal.fatalError }
       }
-      return null
+      if (firstCaught !== null) {
+        return { tries: summaries, summary, error: null }
+      }
+
+      const lastDetail = [...evaluated].reverse().find((e) => e.missDetail !== null)?.missDetail ?? null
+      const gapSuffix = maxFrameGapMs !== null ? ` (max frame gap ${maxFrameGapMs} ms)` : ""
+      if (multiTry) {
+        const detailPart = lastDetail ? `: last try ${lastDetail}` : ""
+        return {
+          tries: summaries,
+          summary,
+          error: `Synchronized output reader missed the ${SYNC_OUTPUT_FLASH_DURATION_MS} ms self-check flash (${which}) on all ${tries.length} tries${detailPart}; the whole series counts for nothing${gapSuffix}`,
+        }
+      }
+      if (lastDetail) {
+        return {
+          tries: summaries,
+          summary,
+          error: `Synchronized output reader missed the ${SYNC_OUTPUT_FLASH_DURATION_MS} ms self-check flash (${which}): ${lastDetail}; the whole series counts for nothing${gapSuffix}`,
+        }
+      }
+      return {
+        tries: summaries,
+        summary,
+        error: `Synchronized output reader missed the ${SYNC_OUTPUT_FLASH_DURATION_MS} ms self-check flash (${which}); the whole series counts for nothing${gapSuffix}`,
+      }
     }
-    const beforeError = verifyFlash("before", input.flashBefore)
-    if (beforeError) return open(beforeError)
-    const afterError = verifyFlash("after", input.flashAfter)
-    if (afterError) return open(afterError)
+
+    const beforeEval = evaluateFlashSide("before", input.flashBefore)
+    const afterEval = evaluateFlashSide("after", input.flashAfter)
+    flashBeforeTries = beforeEval.tries
+    flashBeforeSummary = beforeEval.summary
+    flashAfterTries = afterEval.tries
+    flashAfterSummary = afterEval.summary
+    if (beforeEval.error) return open(beforeEval.error)
+    if (afterEval.error) return open(afterEval.error)
   }
 
   // 1. Blank baseline check.
@@ -561,8 +723,31 @@ export function gradeMacSyncOutputStream(input: MacSyncOutputStreamInput): MacSy
     return open("Synchronized output clear after the 1,000 ms long hold did not settle back to blank")
   }
   const firstProbeMarkerIdx = probeFrames.findIndex((f) => f.kind === "marker")
-  const selfReleaseProbeMs =
-    firstProbeMarkerIdx >= 0 ? roundTwo(probeFrames[firstProbeMarkerIdx]!.frame.tMs - input.probeSentMs) : null
+  // Piece 79 Rule 1 (pulled pictures only): whole pictures inside the long hold whose call began
+  // at/after paint sent and ended at/before CSI ? 2026 l (`probeClearSentMs`).
+  const probeWholeFrames = hasPulledPictures
+    ? annotated.filter(
+        ({ frame }) =>
+          isPulledFrame(frame) &&
+          frame.tBeforeMs! >= input.probeSentMs &&
+          frame.tAfterMs! <= input.probeClearSentMs,
+      )
+    : []
+  const firstWholeProbeMarkerIdx = hasPulledPictures
+    ? probeWholeFrames.findIndex((f) => f.kind === "marker")
+    : -1
+  const probeWholeAllMarkerAfterFirst =
+    firstWholeProbeMarkerIdx >= 0 &&
+    probeWholeFrames.slice(firstWholeProbeMarkerIdx).every((f) => f.kind === "marker")
+  const selfReleaseProbeMs = hasPulledPictures
+    ? firstWholeProbeMarkerIdx >= 0
+      ? roundTwo(probeWholeFrames[firstWholeProbeMarkerIdx]!.frame.tAfterMs! - input.probeSentMs)
+      : firstProbeMarkerIdx >= 0
+        ? roundTwo(probeFrames[firstProbeMarkerIdx]!.frame.tMs - input.probeSentMs)
+        : null
+    : firstProbeMarkerIdx >= 0
+      ? roundTwo(probeFrames[firstProbeMarkerIdx]!.frame.tMs - input.probeSentMs)
+      : null
   // Piece 77 Rule 2 (pulled pictures only): T stays as measured and stored, while Yes compares against
   // the last picture of the long hold that surely was still blank (by its START, tBeforeMs).
   let lastProbeBlankMs: number | null = null
@@ -586,13 +771,13 @@ export function gradeMacSyncOutputStream(input: MacSyncOutputStreamInput): MacSy
   }
   const probeGapMs =
     firstProbeMarkerIdx >= 0 ? maxGapToMarker(annotated, probeFrames, input.probeSentMs, firstProbeMarkerIdx) : null
-  const { label: selfReleaseLabel, note: selfReleaseNote } = formatSelfReleaseNote(appLabel, selfReleaseProbeMs)
+  const { label: selfReleaseLabel, note: selfReleaseNote } = formatSelfReleaseNote(appLabel, selfReleaseProbeMs, true)
 
   // 3. Round structure check: 3 rounds, round 2 held-first.
   if (input.rounds.length !== MAC_SYNC_OUTPUT_ROUNDS) {
     return open(
       `Synchronized output stream completed ${input.rounds.length} of ${MAC_SYNC_OUTPUT_ROUNDS} required rounds`,
-      { selfReleaseProbeMs },
+      { longHoldRead: true, selfReleaseProbeMs },
     )
   }
   for (let i = 0; i < MAC_SYNC_OUTPUT_ROUNDS; i += 1) {
@@ -601,7 +786,7 @@ export function gradeMacSyncOutputStream(input: MacSyncOutputStreamInput): MacSy
     if (r.round !== i + 1 || r.heldFirst !== expectedHeldFirst) {
       return open(
         `Synchronized output round ${i + 1} order mismatch (expected heldFirst=${String(expectedHeldFirst)}, got ${String(r.heldFirst)})`,
-        { selfReleaseProbeMs },
+        { longHoldRead: true, selfReleaseProbeMs },
       )
     }
   }
@@ -611,7 +796,10 @@ export function gradeMacSyncOutputStream(input: MacSyncOutputStreamInput): MacSy
     readonly round: number
     readonly releaseSentMs: number
     readonly marker: AnnotatedSyncFrame | undefined
+    readonly earlierWholeMarker: boolean
   }> = []
+  const roundPreHeldBlank: Array<{ readonly round: number; readonly blank: boolean }> = []
+  const roundWholeHeldMarkerMs: Array<{ readonly round: number; readonly firstWholeMarkerMs: number | null }> = []
   let maxHeldGapMs: number | null = probeGapMs
   let round1ControlLast: AnnotatedSyncFrame | undefined
   let round1HeldLast: AnnotatedSyncFrame | undefined
@@ -626,8 +814,8 @@ export function gradeMacSyncOutputStream(input: MacSyncOutputStreamInput): MacSy
 
     const controlFrames = framesInRange(annotated, round.controlSentMs, round.controlEndMs)
     const controlClearFrames = framesInRange(annotated, round.controlClearSentMs, round.controlClearEndMs)
-    // Piece 77 Rule 3 (pulled pictures only): a picture overlapping releaseSentMs counts for neither side;
-    // "inside the hold" requires END <= releaseSentMs, "after" requires START >= releaseSentMs.
+    // Piece 77 Rule 3 & Piece 79 Rules 1/3 (pulled pictures only): a picture overlapping releaseSentMs counts for
+    // neither side; "inside the hold" requires END <= releaseSentMs, "after" requires START >= releaseSentMs.
     const heldFrames = hasPulledPictures
       ? annotated.filter(({ frame }) =>
           isPulledFrame(frame)
@@ -637,6 +825,14 @@ export function gradeMacSyncOutputStream(input: MacSyncOutputStreamInput): MacSy
             : frame.tMs >= round.heldSentMs && frame.tMs <= round.releaseSentMs,
         )
       : framesInRange(annotated, round.heldSentMs, round.releaseSentMs)
+    const heldWholeFrames = hasPulledPictures
+      ? heldFrames.filter(
+          ({ frame }) =>
+            isPulledFrame(frame) &&
+            frame.tBeforeMs! >= round.heldSentMs &&
+            frame.tAfterMs! <= round.releaseSentMs,
+        )
+      : heldFrames
     const overlapReleaseFrames = hasPulledPictures
       ? annotated.filter(
           ({ frame }) =>
@@ -654,10 +850,17 @@ export function gradeMacSyncOutputStream(input: MacSyncOutputStreamInput): MacSy
       : framesInRange(annotated, round.releaseSentMs, round.releaseEndMs, true)
     const heldClearFrames = framesInRange(annotated, round.heldClearSentMs, round.heldClearEndMs)
 
+    const firstWholeHeldMarker = hasPulledPictures ? heldWholeFrames.find((f) => f.kind === "marker") : undefined
+    const firstWholeHeldMs =
+      firstWholeHeldMarker !== undefined
+        ? roundTwo(firstWholeHeldMarker.frame.tAfterMs! - round.heldSentMs)
+        : null
+    roundWholeHeldMarkerMs.push({ round: round.round, firstWholeMarkerMs: firstWholeHeldMs })
     roundOverlapMarkers.push({
       round: round.round,
       releaseSentMs: round.releaseSentMs,
       marker: overlapReleaseFrames.find((f) => f.kind === "marker"),
+      earlierWholeMarker: firstWholeHeldMarker !== undefined,
     })
 
     const unknownFrames =
@@ -672,8 +875,11 @@ export function gradeMacSyncOutputStream(input: MacSyncOutputStreamInput): MacSy
     const preHeld = lastFrameBefore(round.heldSentMs)
     const preControlBlank = preControl !== undefined && preControl.kind === "blank"
     const preHeldBlank = preHeld !== undefined && preHeld.kind === "blank"
+    roundPreHeldBlank.push({ round: round.round, blank: preHeldBlank })
 
-    const firstControlMarker = controlFrames.find((f) => f.kind === "marker")
+    const firstControlMarker = controlFrames.find(
+      (f) => f.kind === "marker" && (!isPulledFrame(f.frame) || f.frame.tBeforeMs! >= round.controlSentMs),
+    )
     const controlLatencyMs =
       preControlBlank && firstControlMarker ? roundTwo(firstControlMarker.frame.tMs - round.controlSentMs) : null
     const controlSettledCheck = checkPhaseSettled(controlFrames, "marker")
@@ -682,9 +888,15 @@ export function gradeMacSyncOutputStream(input: MacSyncOutputStreamInput): MacSy
     const heldDurationMs = roundTwo(round.releaseSentMs - round.heldSentMs)
     const firstHeldMarkerIdx = heldFrames.findIndex((f) => f.kind === "marker")
     const heldShowedMarker = firstHeldMarkerIdx >= 0
-    const heldFirstMarkerMs = heldShowedMarker
-      ? roundTwo(heldFrames[firstHeldMarkerIdx]!.frame.tMs - round.heldSentMs)
-      : null
+    const heldFirstMarkerMs = hasPulledPictures
+      ? firstWholeHeldMs !== null
+        ? firstWholeHeldMs
+        : heldShowedMarker
+          ? roundTwo(heldFrames[firstHeldMarkerIdx]!.frame.tMs - round.heldSentMs)
+          : null
+      : heldShowedMarker
+        ? roundTwo(heldFrames[firstHeldMarkerIdx]!.frame.tMs - round.heldSentMs)
+        : null
     const heldGapMs = heldShowedMarker
       ? maxGapToMarker(annotated, heldFrames, round.heldSentMs, firstHeldMarkerIdx)
       : null
@@ -730,12 +942,13 @@ export function gradeMacSyncOutputStream(input: MacSyncOutputStreamInput): MacSy
   if (badUnknown) {
     return open(
       `Synchronized output stream received ${badUnknown.unknownFrames} unknown or undecodable frame(s) in round ${badUnknown.round}`,
-      { rounds: roundEvals, selfReleaseProbeMs, maxHeldGapMs },
+      { longHoldRead: true, rounds: roundEvals, selfReleaseProbeMs, maxHeldGapMs },
     )
   }
   const badPos = roundEvals.find((r) => !r.allPositionsAnswered)
   if (badPos) {
     return open(`Synchronized output cursor position question went unanswered in round ${badPos.round}`, {
+      longHoldRead: true,
       rounds: roundEvals,
       selfReleaseProbeMs,
       maxHeldGapMs,
@@ -745,13 +958,23 @@ export function gradeMacSyncOutputStream(input: MacSyncOutputStreamInput): MacSy
   if (badControl) {
     return open(
       `Synchronized output control paint did not start blank and settle with the marker in round ${badControl.round}`,
-      { rounds: roundEvals, selfReleaseProbeMs, maxHeldGapMs },
+      { longHoldRead: true, rounds: roundEvals, selfReleaseProbeMs, maxHeldGapMs },
     )
+  }
+  const badPreHeld = roundPreHeldBlank.find((r) => !r.blank)
+  if (badPreHeld) {
+    return open(`Synchronized output window was not blank before the held paint in round ${badPreHeld.round}`, {
+      longHoldRead: true,
+      rounds: roundEvals,
+      selfReleaseProbeMs,
+      maxHeldGapMs,
+    })
   }
   const badClear = roundEvals.find((r) => !r.controlCleared || !r.heldCleared)
   if (badClear) {
     const which = !badClear.controlCleared ? "control" : "held"
     return open(`Synchronized output ${which} clear did not settle back to blank in round ${badClear.round}`, {
+      longHoldRead: true,
       rounds: roundEvals,
       selfReleaseProbeMs,
       maxHeldGapMs,
@@ -766,14 +989,15 @@ export function gradeMacSyncOutputStream(input: MacSyncOutputStreamInput): MacSy
         ? MAC_SYNC_OUTPUT_NO_HOLD_WAIT_MS
         : roundTwo(selfReleaseProbeMs / 2)
 
-  // Piece 77 Rule 3 (pulled pictures only): an overlapping picture WITH the marker around CSI ? 2026 l makes the round open.
-  const overlapMarkerRound = roundOverlapMarkers.find((entry) => entry.marker !== undefined)
+  // Piece 77 Rule 3 & Piece 79 Rule 3 (pulled pictures only): an overlapping picture WITH the marker around
+  // CSI ? 2026 l opens the round ONLY if no earlier whole picture of that round showed the marker.
+  const overlapMarkerRound = roundOverlapMarkers.find((entry) => entry.marker !== undefined && !entry.earlierWholeMarker)
   if (overlapMarkerRound && overlapMarkerRound.marker) {
     const startOff = roundTwo(overlapMarkerRound.marker.frame.tBeforeMs! - overlapMarkerRound.releaseSentMs)
     const endOff = roundTwo(overlapMarkerRound.marker.frame.tAfterMs! - overlapMarkerRound.releaseSentMs)
     return open(
       `Synchronized output round ${overlapMarkerRound.round} had a marker picture overlapping CSI ? 2026 l (${startOff} ms to +${endOff} ms around release); cannot tell whether the marker appeared before or after release. ${selfReleaseNote}`,
-      { rounds: roundEvals, selfReleaseProbeMs, slowestControlMs, roundHeldWaitMs, maxHeldGapMs },
+      { longHoldRead: true, rounds: roundEvals, selfReleaseProbeMs, slowestControlMs, roundHeldWaitMs, maxHeldGapMs },
     )
   }
 
@@ -784,7 +1008,7 @@ export function gradeMacSyncOutputStream(input: MacSyncOutputStreamInput): MacSy
   if (lateInsideWait) {
     return open(
       `Synchronized output marker showed inside the held wait after ${lateInsideWait.heldFirstMarkerMs} ms in round ${lateInsideWait.round} (exceeds ${MAC_SYNC_OUTPUT_NO_MAX_MS} ms limit). ${selfReleaseNote}`,
-      { rounds: roundEvals, selfReleaseProbeMs, slowestControlMs, roundHeldWaitMs, maxHeldGapMs },
+      { longHoldRead: true, rounds: roundEvals, selfReleaseProbeMs, slowestControlMs, roundHeldWaitMs, maxHeldGapMs },
     )
   }
 
@@ -796,6 +1020,7 @@ export function gradeMacSyncOutputStream(input: MacSyncOutputStreamInput): MacSy
       .map((r) => `r${r.round}:${r.heldShowedMarker ? `shown@${r.heldFirstMarkerMs}ms` : "held"}`)
       .join(", ")
     return open(`Synchronized output rounds disagreed (${summary}). ${selfReleaseNote}`, {
+      longHoldRead: true,
       rounds: roundEvals,
       selfReleaseProbeMs,
       slowestControlMs,
@@ -812,6 +1037,7 @@ export function gradeMacSyncOutputStream(input: MacSyncOutputStreamInput): MacSy
     input.controlPicture.pixelsSha256 !== round1ControlLast.frame.sha256
   ) {
     return open("Synchronized output stream is missing a valid stored control picture", {
+      longHoldRead: true,
       rounds: roundEvals,
       selfReleaseProbeMs,
       slowestControlMs,
@@ -826,6 +1052,7 @@ export function gradeMacSyncOutputStream(input: MacSyncOutputStreamInput): MacSy
     input.heldPicture.pixelsSha256 !== round1HeldLast.frame.sha256
   ) {
     return open("Synchronized output stream is missing a valid stored held picture", {
+      longHoldRead: true,
       rounds: roundEvals,
       selfReleaseProbeMs,
       slowestControlMs,
@@ -841,6 +1068,7 @@ export function gradeMacSyncOutputStream(input: MacSyncOutputStreamInput): MacSy
     )
   ) {
     return open("Synchronized output picture timestamps are not strictly increasing", {
+      longHoldRead: true,
       rounds: roundEvals,
       selfReleaseProbeMs,
       slowestControlMs,
@@ -855,7 +1083,7 @@ export function gradeMacSyncOutputStream(input: MacSyncOutputStreamInput): MacSy
     if (selfReleaseProbeMs !== null && selfReleaseProbeMs <= MAC_SYNC_OUTPUT_NO_MAX_MS) {
       return open(
         `Synchronized output long hold showed the marker at ${selfReleaseProbeMs} ms without the end, contradicting the held rounds. ${selfReleaseNote}`,
-        { rounds: roundEvals, selfReleaseProbeMs, slowestControlMs, roundHeldWaitMs, maxHeldGapMs },
+        { longHoldRead: true, rounds: roundEvals, selfReleaseProbeMs, slowestControlMs, roundHeldWaitMs, maxHeldGapMs },
       )
     }
     const targetWaitMs =
@@ -865,21 +1093,42 @@ export function gradeMacSyncOutputStream(input: MacSyncOutputStreamInput): MacSy
     if (targetWaitMs < roundTwo(2 * slowestControlMs)) {
       return open(
         `Synchronized output: the app lets go too soon to tell (wait ${targetWaitMs} ms is less than twice the slowest control ${slowestControlMs} ms). ${selfReleaseNote}`,
-        { rounds: roundEvals, selfReleaseProbeMs, slowestControlMs, roundHeldWaitMs: targetWaitMs, maxHeldGapMs },
+        {
+          longHoldRead: true,
+          rounds: roundEvals,
+          selfReleaseProbeMs,
+          slowestControlMs,
+          roundHeldWaitMs: targetWaitMs,
+          maxHeldGapMs,
+        },
       )
     }
     const shortWait = roundEvals.find((r) => r.heldDurationMs < targetWaitMs - 2)
     if (shortWait) {
       return open(
         `Synchronized output held wait in round ${shortWait.round} was ${shortWait.heldDurationMs} ms (required at least ${targetWaitMs} ms). ${selfReleaseNote}`,
-        { rounds: roundEvals, selfReleaseProbeMs, slowestControlMs, roundHeldWaitMs: targetWaitMs, maxHeldGapMs },
+        {
+          longHoldRead: true,
+          rounds: roundEvals,
+          selfReleaseProbeMs,
+          slowestControlMs,
+          roundHeldWaitMs: targetWaitMs,
+          maxHeldGapMs,
+        },
       )
     }
     const tooFew = roundEvals.find((r) => r.heldFrameCount < MAC_SYNC_OUTPUT_MIN_HELD_FRAMES)
     if (tooFew) {
       return open(
         `Synchronized output recorded only ${tooFew.heldFrameCount} picture(s) during the held window in round ${tooFew.round} (need at least ${MAC_SYNC_OUTPUT_MIN_HELD_FRAMES}). ${selfReleaseNote}`,
-        { rounds: roundEvals, selfReleaseProbeMs, slowestControlMs, roundHeldWaitMs: targetWaitMs, maxHeldGapMs },
+        {
+          longHoldRead: true,
+          rounds: roundEvals,
+          selfReleaseProbeMs,
+          slowestControlMs,
+          roundHeldWaitMs: targetWaitMs,
+          maxHeldGapMs,
+        },
       )
     }
     const noRelease = roundEvals.find(
@@ -888,7 +1137,14 @@ export function gradeMacSyncOutputStream(input: MacSyncOutputStreamInput): MacSy
     if (noRelease) {
       return open(
         `Synchronized output marker did not appear and settle after CSI ? 2026 l in round ${noRelease.round}. ${selfReleaseNote}`,
-        { rounds: roundEvals, selfReleaseProbeMs, slowestControlMs, roundHeldWaitMs: targetWaitMs, maxHeldGapMs },
+        {
+          longHoldRead: true,
+          rounds: roundEvals,
+          selfReleaseProbeMs,
+          slowestControlMs,
+          roundHeldWaitMs: targetWaitMs,
+          maxHeldGapMs,
+        },
       )
     }
     // Rule 1c (and Piece 77 Rule 2 for pulled pictures): marker after CSI ? 2026 l (by its END) must arrive at least
@@ -897,7 +1153,14 @@ export function gradeMacSyncOutputStream(input: MacSyncOutputStreamInput): MacSy
       if (lastProbeBlankMs === null) {
         return open(
           `Synchronized output long hold recorded no surely-blank picture before ${selfReleaseProbeMs !== null ? `T (${selfReleaseLabel} ms)` : `end (${MAC_SYNC_OUTPUT_LONG_HOLD_MS} ms)`}, so release before self-release cannot be proven. ${selfReleaseNote}`,
-          { rounds: roundEvals, selfReleaseProbeMs, slowestControlMs, roundHeldWaitMs: targetWaitMs, maxHeldGapMs },
+          {
+            longHoldRead: true,
+            rounds: roundEvals,
+            selfReleaseProbeMs,
+            slowestControlMs,
+            roundHeldWaitMs: targetWaitMs,
+            maxHeldGapMs,
+          },
         )
       }
       const releaseCeilingMs = roundTwo(lastProbeBlankMs - MAC_SYNC_OUTPUT_RELEASE_MARGIN_MS)
@@ -905,7 +1168,14 @@ export function gradeMacSyncOutputStream(input: MacSyncOutputStreamInput): MacSy
       if (lateRelease) {
         return open(
           `Synchronized output marker appeared at ${lateRelease.releasedFromPaintMs} ms from the paint in round ${lateRelease.round}, not at least ${MAC_SYNC_OUTPUT_RELEASE_MARGIN_MS} ms before the last surely-blank long-hold picture at ${lastProbeBlankMs} ms (limit ${releaseCeilingMs} ms; T=${selfReleaseLabel} ms). ${selfReleaseNote}`,
-          { rounds: roundEvals, selfReleaseProbeMs, slowestControlMs, roundHeldWaitMs: targetWaitMs, maxHeldGapMs },
+          {
+            longHoldRead: true,
+            rounds: roundEvals,
+            selfReleaseProbeMs,
+            slowestControlMs,
+            roundHeldWaitMs: targetWaitMs,
+            maxHeldGapMs,
+          },
         )
       }
     } else {
@@ -916,7 +1186,14 @@ export function gradeMacSyncOutputStream(input: MacSyncOutputStreamInput): MacSy
       if (lateRelease) {
         return open(
           `Synchronized output marker appeared at ${lateRelease.releasedFromPaintMs} ms from the paint in round ${lateRelease.round}, not at least ${MAC_SYNC_OUTPUT_RELEASE_MARGIN_MS} ms before T (${selfReleaseLabel} ms). ${selfReleaseNote}`,
-          { rounds: roundEvals, selfReleaseProbeMs, slowestControlMs, roundHeldWaitMs: targetWaitMs, maxHeldGapMs },
+          {
+            longHoldRead: true,
+            rounds: roundEvals,
+            selfReleaseProbeMs,
+            slowestControlMs,
+            roundHeldWaitMs: targetWaitMs,
+            maxHeldGapMs,
+          },
         )
       }
     }
@@ -927,6 +1204,7 @@ export function gradeMacSyncOutputStream(input: MacSyncOutputStreamInput): MacSy
       input.releasedPicture.pixelsSha256 !== round1ReleaseLast.frame.sha256
     ) {
       return open("Synchronized output stream is missing a valid stored released picture", {
+        longHoldRead: true,
         rounds: roundEvals,
         selfReleaseProbeMs,
         slowestControlMs,
@@ -939,6 +1217,7 @@ export function gradeMacSyncOutputStream(input: MacSyncOutputStreamInput): MacSy
       !(input.heldPicture.capturedAt < input.releasedPicture.capturedAt)
     ) {
       return open("Synchronized output released picture timestamp is not later than the held picture", {
+        longHoldRead: true,
         rounds: roundEvals,
         selfReleaseProbeMs,
         slowestControlMs,
@@ -979,37 +1258,126 @@ export function gradeMacSyncOutputStream(input: MacSyncOutputStreamInput): MacSy
     }
   }
 
-  // NO path (Rules 1d, 3): T <= 100 ms, all 3 rounds show marker inside mode at <= 100 ms with gap <= 40 ms,
-  // and app itself does not name mode 2026 in DECRPM (0 or null with end marker answered).
+  // NO path (Rules 1d, 3 for Mac streams; Piece 79 Rules 1–6 for pulled pictures):
+  if (hasPulledPictures) {
+    // Piece 79 Rule 1 (long hold): at least one whole picture (began >= probeSentMs, ended <= probeClearSentMs)
+    // shows the marker, and all whole pictures from then on until CSI ? 2026 l show it.
+    if (firstWholeProbeMarkerIdx < 0) {
+      return open(
+        `Synchronized output long hold recorded no whole picture showing the marker between paint and CSI ? 2026 l, so No is refused. ${selfReleaseNote}`,
+        { longHoldRead: true, rounds: roundEvals, selfReleaseProbeMs, slowestControlMs, roundHeldWaitMs, maxHeldGapMs },
+      )
+    }
+    if (!probeWholeAllMarkerAfterFirst) {
+      return open(
+        `Synchronized output long hold did not keep showing the marker in every picture until CSI ? 2026 l, so No is refused. ${selfReleaseNote}`,
+        { longHoldRead: true, rounds: roundEvals, selfReleaseProbeMs, slowestControlMs, roundHeldWaitMs, maxHeldGapMs },
+      )
+    }
+    // Piece 79 Rule 2 (long hold): worst case from sending paint to END of first whole marker call <= 100 ms.
+    const probeWorstMs = roundTwo(probeWholeFrames[firstWholeProbeMarkerIdx]!.frame.tAfterMs! - input.probeSentMs)
+    if (probeWorstMs > MAC_SYNC_OUTPUT_NO_MAX_MS) {
+      return open(
+        `Synchronized output long hold did not show the marker within ${MAC_SYNC_OUTPUT_NO_MAX_MS} ms (worst case ${probeWorstMs} ms), so No is refused. ${selfReleaseNote}`,
+        { longHoldRead: true, rounds: roundEvals, selfReleaseProbeMs, slowestControlMs, roundHeldWaitMs, maxHeldGapMs },
+      )
+    }
+    // Piece 79 Rules 1 & 2 (three held rounds): each round has a whole marker picture (began >= heldSentMs,
+    // ended <= releaseSentMs) whose call ENDED within 100 ms of sending the paint.
+    const missingWholeRound = roundWholeHeldMarkerMs.find((r) => r.firstWholeMarkerMs === null)
+    if (missingWholeRound) {
+      return open(
+        `Synchronized output round ${missingWholeRound.round} recorded no whole picture showing the marker between paint and CSI ? 2026 l, so No is refused. ${selfReleaseNote}`,
+        { longHoldRead: true, rounds: roundEvals, selfReleaseProbeMs, slowestControlMs, roundHeldWaitMs, maxHeldGapMs },
+      )
+    }
+    const slowWholeRound = roundWholeHeldMarkerMs.find((r) => r.firstWholeMarkerMs! > MAC_SYNC_OUTPUT_NO_MAX_MS)
+    if (slowWholeRound) {
+      return open(
+        `Synchronized output round ${slowWholeRound.round} first whole marker call ended at ${slowWholeRound.firstWholeMarkerMs} ms (limit ${MAC_SYNC_OUTPUT_NO_MAX_MS} ms), so No is refused. ${selfReleaseNote}`,
+        { longHoldRead: true, rounds: roundEvals, selfReleaseProbeMs, slowestControlMs, roundHeldWaitMs, maxHeldGapMs },
+      )
+    }
+    if (input.snapshot === 2) {
+      return open(
+        `Synchronized output painted inside mode 2026 in all three rounds, but the app names mode 2026 in DECRPM (snapshot=${input.snapshot}). ${selfReleaseNote}`,
+        { longHoldRead: true, rounds: roundEvals, selfReleaseProbeMs, slowestControlMs, roundHeldWaitMs, maxHeldGapMs },
+      )
+    }
+    if (input.snapshot === null && !input.snapshotEndAnswered) {
+      return open(
+        "Synchronized output DECRPM 2026 query received neither an answer nor the end marker, so mode 2026 support is unknown",
+        { longHoldRead: true, rounds: roundEvals, selfReleaseProbeMs, slowestControlMs, roundHeldWaitMs, maxHeldGapMs },
+      )
+    }
+    const worstAppearedMs = roundTwo(
+      Math.max(probeWorstMs, ...roundWholeHeldMarkerMs.map((r) => r.firstWholeMarkerMs!)),
+    )
+    return {
+      outcome: "unsupported",
+      reason: `The paint appeared within ${worstAppearedMs} ms while synchronized output was on, in all three rounds. Long hold worst case ${probeWorstMs} ms (<= ${MAC_SYNC_OUTPUT_NO_MAX_MS} ms), matching the three controls (slowest ${slowestControlMs} ms), and the app does not name mode 2026. ${selfReleaseNote}`,
+      selfReleaseProbeMs,
+      selfReleaseLabel,
+      selfReleaseNote,
+      slowestControlMs,
+      roundHeldWaitMs,
+      maxHeldGapMs,
+      rounds: roundEvals,
+      evidence: fullEvidence(
+        roundEvals,
+        selfReleaseProbeMs,
+        selfReleaseLabel,
+        selfReleaseNote,
+        slowestControlMs,
+        roundHeldWaitMs,
+        maxHeldGapMs,
+        false,
+        worstAppearedMs,
+      ),
+      observedEvidence: summaryEvidence(
+        roundEvals,
+        selfReleaseProbeMs,
+        selfReleaseLabel,
+        selfReleaseNote,
+        slowestControlMs,
+        roundHeldWaitMs,
+        maxHeldGapMs,
+        false,
+        worstAppearedMs,
+      ),
+    }
+  }
+
+  // Mac streams NO path (Rules 1d, 3): unchanged.
   if (selfReleaseProbeMs === null || selfReleaseProbeMs > MAC_SYNC_OUTPUT_NO_MAX_MS) {
     return open(
       `Synchronized output long hold did not show the marker within ${MAC_SYNC_OUTPUT_NO_MAX_MS} ms (T=${selfReleaseLabel} ms), so No is refused. ${selfReleaseNote}`,
-      { rounds: roundEvals, selfReleaseProbeMs, slowestControlMs, roundHeldWaitMs, maxHeldGapMs },
+      { longHoldRead: true, rounds: roundEvals, selfReleaseProbeMs, slowestControlMs, roundHeldWaitMs, maxHeldGapMs },
     )
   }
   if (probeGapMs === null || probeGapMs > MAC_SYNC_OUTPUT_MAX_GAP_MS) {
     return open(
       `Synchronized output had a ${String(probeGapMs)} ms gap around the paint during the 1,000 ms long hold (limit ${MAC_SYNC_OUTPUT_MAX_GAP_MS} ms). ${selfReleaseNote}`,
-      { rounds: roundEvals, selfReleaseProbeMs, slowestControlMs, roundHeldWaitMs, maxHeldGapMs },
+      { longHoldRead: true, rounds: roundEvals, selfReleaseProbeMs, slowestControlMs, roundHeldWaitMs, maxHeldGapMs },
     )
   }
   const bigGap = roundEvals.find((r) => r.heldGapMs === null || r.heldGapMs > MAC_SYNC_OUTPUT_MAX_GAP_MS)
   if (bigGap) {
     return open(
       `Synchronized output had a ${String(bigGap.heldGapMs)} ms gap around the paint inside mode 2026 in round ${bigGap.round} (limit ${MAC_SYNC_OUTPUT_MAX_GAP_MS} ms). ${selfReleaseNote}`,
-      { rounds: roundEvals, selfReleaseProbeMs, slowestControlMs, roundHeldWaitMs, maxHeldGapMs },
+      { longHoldRead: true, rounds: roundEvals, selfReleaseProbeMs, slowestControlMs, roundHeldWaitMs, maxHeldGapMs },
     )
   }
   if (input.snapshot === 2) {
     return open(
       `Synchronized output painted inside mode 2026 in all three rounds, but the app names mode 2026 in DECRPM (snapshot=${input.snapshot}). ${selfReleaseNote}`,
-      { rounds: roundEvals, selfReleaseProbeMs, slowestControlMs, roundHeldWaitMs, maxHeldGapMs },
+      { longHoldRead: true, rounds: roundEvals, selfReleaseProbeMs, slowestControlMs, roundHeldWaitMs, maxHeldGapMs },
     )
   }
   if (input.snapshot === null && !input.snapshotEndAnswered) {
     return open(
       "Synchronized output DECRPM 2026 query received neither an answer nor the end marker, so mode 2026 support is unknown",
-      { rounds: roundEvals, selfReleaseProbeMs, slowestControlMs, roundHeldWaitMs, maxHeldGapMs },
+      { longHoldRead: true, rounds: roundEvals, selfReleaseProbeMs, slowestControlMs, roundHeldWaitMs, maxHeldGapMs },
     )
   }
 
@@ -1125,28 +1493,47 @@ export async function macSyncOutputStreamResult(
       session.mark("idle")
       await session.checkOwnership?.("after blank baseline")
 
-      const runFlashCheck = async (which: "before" | "after"): Promise<SyncOutputFlashTiming> => {
-        await session.checkOwnership?.(`before ${which} 50ms flash`)
-        session.mark("idle")
-        const sentMs = clockMs()
-        ctx.write(paintMarker)
-        const remFlash = sentMs + flashDurationMs - clockMs()
-        if (remFlash > 0) await waitMs(remFlash)
-        const flashEndMs = clockMs()
-        const clearSentMs = clockMs()
-        ctx.write(clearScreen)
-        const clearPos = await ctx.queryWithSentinelOutcome("\x1b[6n", /\x1b\[\d+;\d+R/, 2000)
-        const remClear = clearSentMs + clearSettleMs - clockMs()
-        if (remClear > 0) await waitMs(remClear)
-        const clearEndMs = clockMs()
-        await session.checkOwnership?.(`after ${which} 50ms flash`)
-        return {
-          sentMs,
-          flashEndMs,
-          clearSentMs,
-          clearPosAnswered: clearPos.match !== null,
-          clearEndMs,
+      const maxFlashTries =
+        requireFlashChecks && session.checkFlashCaught
+          ? Math.max(1, Math.min(SYNC_OUTPUT_FLASH_MAX_TRIES, driver.flashMaxTries ?? SYNC_OUTPUT_FLASH_MAX_TRIES))
+          : 1
+
+      const runFlashCheck = async (which: "before" | "after"): Promise<readonly SyncOutputFlashTiming[]> => {
+        const tries: SyncOutputFlashTiming[] = []
+        for (let attempt = 1; attempt <= maxFlashTries; attempt += 1) {
+          const stepSuffix = maxFlashTries > 1 ? ` try ${attempt}` : ""
+          await session.checkOwnership?.(`before ${which} 50ms flash${stepSuffix}`)
+          session.mark("idle")
+          const sentMs = clockMs()
+          ctx.write(paintMarker)
+          const remFlash = sentMs + flashDurationMs - clockMs()
+          if (remFlash > 0) await waitMs(remFlash)
+          const flashEndMs = clockMs()
+          const clearSentMs = clockMs()
+          ctx.write(clearScreen)
+          const clearPos = await ctx.queryWithSentinelOutcome("\x1b[6n", /\x1b\[\d+;\d+R/, 2000)
+          const remClear = clearSentMs + clearSettleMs - clockMs()
+          if (remClear > 0) await waitMs(remClear)
+          const clearEndMs = clockMs()
+          await session.checkOwnership?.(`after ${which} 50ms flash${stepSuffix}`)
+          const clearPosAnswered = clearPos.match !== null
+          const baseTiming = {
+            tryNumber: attempt,
+            sentMs,
+            flashEndMs,
+            clearSentMs,
+            clearPosAnswered,
+            clearEndMs,
+          }
+          if (!clearPosAnswered) {
+            tries.push({ ...baseTiming, caught: false })
+            break
+          }
+          const caught = session.checkFlashCaught ? await session.checkFlashCaught(baseTiming) : undefined
+          tries.push(caught !== undefined ? { ...baseTiming, caught } : baseTiming)
+          if (caught === true) break
         }
+        return tries
       }
 
       const flashBefore = requireFlashChecks ? await runFlashCheck("before") : undefined

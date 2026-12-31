@@ -2880,6 +2880,8 @@ export interface TermProbeSource {
     /** Skip cursor-position queries inside the hold; ask only after CSI ? 2026 l (#34529 Piece 74 Warp lesson). */
     readonly noQueryInsideHold?: boolean
     readonly flashDurationMs?: number
+    /** Maximum self-check flash tries per side before/after the series (#34529 Piece 79, Windows only). */
+    readonly flashMaxTries?: number
     /** Read the hosted terminal grid rows/cols without adding `termNeedsGeometry` to Linux/Windows runs. */
     readonly readGrid: () => Promise<{ readonly rows: number; readonly cols: number } | null>
     readonly run: (
@@ -2890,25 +2892,57 @@ export interface TermProbeSource {
         ) => void
         /** Query the live helper for the first marker frame timestamp during `sync-probe` (null if none). */
         readonly queryMarkerTMs: () => Promise<number | null>
-        /** Verify owned window before/after each round; purges all in-memory frames on failure (#34529 Piece 74 Condition 4). */
+        /** Verify owned window before/after each round and flash try; purges all in-memory frames on failure. */
         readonly checkOwnership?: (step: string) => Promise<void>
+        /** Check live whether a completed self-check flash try was caught (#34529 Piece 79, Windows only). */
+        readonly checkFlashCaught?: (flash: {
+          readonly sentMs: number
+          readonly flashEndMs: number
+          readonly clearSentMs: number
+          readonly clearPosAnswered: boolean
+          readonly clearEndMs: number
+        }) => Promise<boolean>
       }) => Promise<{
         readonly blankStartMs: number
         readonly blankEndMs: number
-        readonly flashBefore?: {
-          readonly sentMs: number
-          readonly flashEndMs: number
-          readonly clearSentMs: number
-          readonly clearPosAnswered: boolean
-          readonly clearEndMs: number
-        }
-        readonly flashAfter?: {
-          readonly sentMs: number
-          readonly flashEndMs: number
-          readonly clearSentMs: number
-          readonly clearPosAnswered: boolean
-          readonly clearEndMs: number
-        }
+        readonly flashBefore?:
+          | {
+              readonly tryNumber?: number
+              readonly sentMs: number
+              readonly flashEndMs: number
+              readonly clearSentMs: number
+              readonly clearPosAnswered: boolean
+              readonly clearEndMs: number
+              readonly caught?: boolean
+            }
+          | readonly {
+              readonly tryNumber?: number
+              readonly sentMs: number
+              readonly flashEndMs: number
+              readonly clearSentMs: number
+              readonly clearPosAnswered: boolean
+              readonly clearEndMs: number
+              readonly caught?: boolean
+            }[]
+        readonly flashAfter?:
+          | {
+              readonly tryNumber?: number
+              readonly sentMs: number
+              readonly flashEndMs: number
+              readonly clearSentMs: number
+              readonly clearPosAnswered: boolean
+              readonly clearEndMs: number
+              readonly caught?: boolean
+            }
+          | readonly {
+              readonly tryNumber?: number
+              readonly sentMs: number
+              readonly flashEndMs: number
+              readonly clearSentMs: number
+              readonly clearPosAnswered: boolean
+              readonly clearEndMs: number
+              readonly caught?: boolean
+            }[]
         readonly probeSentMs: number
         readonly probePosAnswered: boolean
         readonly probeEndMs: number
@@ -2942,20 +2976,44 @@ export interface TermProbeSource {
       readonly startedAtEpochMs?: number
       readonly reader?: "scstream-sync-output" | "win32-printwindow-sync-output"
       readonly requireFlashChecks?: boolean
-      readonly flashBefore?: {
-        readonly sentMs: number
-        readonly flashEndMs: number
-        readonly clearSentMs: number
-        readonly clearPosAnswered: boolean
-        readonly clearEndMs: number
-      }
-      readonly flashAfter?: {
-        readonly sentMs: number
-        readonly flashEndMs: number
-        readonly clearSentMs: number
-        readonly clearPosAnswered: boolean
-        readonly clearEndMs: number
-      }
+      readonly flashBefore?:
+        | {
+            readonly tryNumber?: number
+            readonly sentMs: number
+            readonly flashEndMs: number
+            readonly clearSentMs: number
+            readonly clearPosAnswered: boolean
+            readonly clearEndMs: number
+            readonly caught?: boolean
+          }
+        | readonly {
+            readonly tryNumber?: number
+            readonly sentMs: number
+            readonly flashEndMs: number
+            readonly clearSentMs: number
+            readonly clearPosAnswered: boolean
+            readonly clearEndMs: number
+            readonly caught?: boolean
+          }[]
+      readonly flashAfter?:
+        | {
+            readonly tryNumber?: number
+            readonly sentMs: number
+            readonly flashEndMs: number
+            readonly clearSentMs: number
+            readonly clearPosAnswered: boolean
+            readonly clearEndMs: number
+            readonly caught?: boolean
+          }
+        | readonly {
+            readonly tryNumber?: number
+            readonly sentMs: number
+            readonly flashEndMs: number
+            readonly clearSentMs: number
+            readonly clearPosAnswered: boolean
+            readonly clearEndMs: number
+            readonly caught?: boolean
+          }[]
       readonly ownershipChecks?: readonly { readonly step: string; readonly ok: boolean }[]
       readonly blankStartMs: number
       readonly blankEndMs: number

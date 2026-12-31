@@ -19,6 +19,8 @@ import { setTimeout as sleep } from "node:timers/promises"
 import {
   MAC_SYNC_OUTPUT_MARKER_RGB,
   SYNC_OUTPUT_FLASH_DURATION_MS,
+  SYNC_OUTPUT_FLASH_MAX_TRIES,
+  isSyncOutputFlashTryCaught,
   type MacSmoothScrollFrameSummary,
   type ObservationFrame,
   type TermProbeSource,
@@ -1032,6 +1034,7 @@ export interface WindowsSyncOutputStreamDriverOptions {
   readonly clearSettleMs?: number
   readonly blankSettleMs?: number
   readonly flashDurationMs?: number
+  readonly flashMaxTries?: number
   /** Test-only hook observing the retained slot buffers so Condition 4 zero-fill can be asserted directly. */
   readonly onSlotBufferAllocated?: (slot: string, buf: Uint8Array) => void
 }
@@ -1066,6 +1069,7 @@ export function createWindowsSyncOutputStreamDriver(
     requireFlashChecks: true,
     noQueryInsideHold: true,
     flashDurationMs: options.flashDurationMs ?? SYNC_OUTPUT_FLASH_DURATION_MS,
+    flashMaxTries: options.flashMaxTries ?? SYNC_OUTPUT_FLASH_MAX_TRIES,
     readGrid: options.readGrid,
     waitMs,
     epochNow,
@@ -1234,6 +1238,7 @@ export function createWindowsSyncOutputStreamDriver(
             },
             queryMarkerTMs: async () => probeFirstMarkerTMs,
             checkOwnership,
+            checkFlashCaught: async (flash) => isSyncOutputFlashTryCaught(frames, flash),
           })
         } finally {
           stopped = true
