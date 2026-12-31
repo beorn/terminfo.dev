@@ -93,6 +93,7 @@ interface SimState {
   holdTimeoutMs: number | null
   censusMs: number
   shotMs: (shotNumber: number) => number
+  overrideShown?: (shotNumber: number, actualShown: boolean) => boolean
   titleBarDiffOnHeld: boolean
   censusCalls: number
   convertCalls: number
@@ -113,7 +114,8 @@ vi.mock("./capture-core.ts", async (original) => ({
       const duration = sim.shotMs(sim.shotCount)
       sim.now += duration
       if (sim.now >= sim.releaseAt) sim.shown = sim.painted
-      const tag = sim.shown ? "PAINTED" : sim.titleBarDiffOnHeld && sim.mode2026 ? "TITLEBAR" : "BLANK"
+      const shownForShot = sim.overrideShown ? sim.overrideShown(sim.shotCount, sim.shown) : sim.shown
+      const tag = shownForShot ? "PAINTED" : sim.titleBarDiffOnHeld && sim.mode2026 ? "TITLEBAR" : "BLANK"
       writeFileSync(args.at(-1)!, tag)
       sim.onShot?.(sim.shotCount)
       return Buffer.alloc(0)
@@ -200,6 +202,7 @@ async function runSyncOutputSeriesBatch(options: {
   readonly holdTimeoutMs: number | null
   readonly censusMs?: number
   readonly shotMs?: number | ((shotNumber: number) => number)
+  readonly overrideShown?: (shotNumber: number, actualShown: boolean) => boolean
   readonly titleBarDiffOnHeld?: boolean
   readonly onShot?: (shotNumber: number) => void
   readonly overrideSeriesOffsets?: (offsetMs: number) => number
@@ -215,6 +218,7 @@ async function runSyncOutputSeriesBatch(options: {
     holdTimeoutMs: options.holdTimeoutMs,
     censusMs: options.censusMs ?? 180,
     shotMs: typeof options.shotMs === "function" ? options.shotMs : () => options.shotMs ?? 191,
+    overrideShown: options.overrideShown,
     titleBarDiffOnHeld: options.titleBarDiffOnHeld ?? false,
     censusCalls: 0,
     convertCalls: 0,
@@ -315,16 +319,16 @@ describe("Piece 35 Step A: modes.synchronized-output macOS series capture throug
     })
     expect(row.status, row.reason).toBe("supported")
     // 2 censuses for control arm + 2 censuses for held arm + 2 censuses for single-shot restore verify = 6 total
-    // (instead of 14 censuses if every single shot took 2 checks around it).
+    // (instead of 20 censuses if every single shot took 2 checks around it).
     expect(sim.censusCalls).toBe(6)
-    expect(sim.shotCount).toBe(7) // 3 control arm + 3 held arm + 1 restored
-    expect(sim.convertCalls).toBe(7)
-    // Control arm converted after all 3 shots; held arm converted after all 3 shots (shots 1..3 see 0 converts;
-    // shots 4..6 see only the 3 converts from the already-finished control arm, never mid-series converts).
-    expect(sim.convertsDuringShots).toBe(0 * 3 + 3 * 3 + 6)
+    expect(sim.shotCount).toBe(10) // 5 control arm + 4 held arm + 1 restored
+    expect(sim.convertCalls).toBe(10)
+    // Control arm converted after all 5 shots; held arm converted after all 4 shots (shots 1..5 see 0 converts;
+    // shots 6..9 see only the 5 converts from the already-finished control arm, never mid-series converts).
+    expect(sim.convertsDuringShots).toBe(0 * 5 + 5 * 4 + 9)
     const obs = batch.observations.find((entry) => entry.featureId === "modes.synchronized-output")
     expect(obs?.outcome).toBe("supported")
-    expect(obs?.frames?.slice(0, 6).every((frame) => typeof frame.captureStartedAt === "number")).toBe(true)
+    expect(obs?.frames?.slice(0, 9).every((frame) => typeof frame.captureStartedAt === "number")).toBe(true)
     const response = JSON.parse(batch.rawReplies["modes.synchronized-output.callbackResponse"]!) as {
       controlLatencyMs: number
       controlLatencyBasis: string
@@ -346,15 +350,15 @@ describe("Piece 35 Step A: modes.synchronized-output macOS series capture throug
       snapshot: 2,
       holdTimeoutMs: 1000,
       onShot: (shot) => {
-        // Shot 5 is held #2 inside the held arm series.
-        if (shot === 5) sim.onScreen = { ...OWN, x: OWN.x + 12 }
+        // Shot 7 is held #2 inside the held arm series (control arm = shots 1..5, held arm = shots 6..9).
+        if (shot === 7) sim.onScreen = { ...OWN, x: OWN.x + 12 }
       },
     })
     expect(row.status).toBe("probe-todo")
     expect(row.reason).toContain("identity or bounds changed during capture")
     expect(batch.observations.find((entry) => entry.featureId === "modes.synchronized-output")).toBeUndefined()
-    // Only the 3 control arm frames converted; 0 frames converted from the failed held series.
-    expect(sim.convertCalls).toBe(3)
+    // Only the 5 control arm frames converted; 0 frames converted from the failed held series.
+    expect(sim.convertCalls).toBe(5)
     expect(writes.some((w) => w.includes("\x1b[?2026l\x1b[?25h"))).toBe(true)
   })
 
@@ -363,7 +367,7 @@ describe("Piece 35 Step A: modes.synchronized-output macOS series capture throug
       snapshot: 2,
       holdTimeoutMs: 1000,
       onShot: (shot) => {
-        if (shot === 5) {
+        if (shot === 7) {
           sim.foreign = { id: 901, ownerPid: 99, x: 50, y: 50, width: 200, height: 200, inFront: true }
         }
       },
@@ -372,7 +376,7 @@ describe("Piece 35 Step A: modes.synchronized-output macOS series capture throug
     expect(row.reason).toContain("foreign window 901")
     expect(row.reason).toContain("overlaps owned window 791 in front during restore confirmation")
     expect(batch.observations.find((entry) => entry.featureId === "modes.synchronized-output")).toBeUndefined()
-    expect(sim.convertCalls).toBe(3)
+    expect(sim.convertCalls).toBe(5)
   })
 
   test("window changes its window number between pre-check and post-check -> open (probe-todo)", async () => {
@@ -380,13 +384,13 @@ describe("Piece 35 Step A: modes.synchronized-output macOS series capture throug
       snapshot: 2,
       holdTimeoutMs: 1000,
       onShot: (shot) => {
-        if (shot === 5) sim.onScreen = { ...OWN, id: 792 }
+        if (shot === 7) sim.onScreen = { ...OWN, id: 792 }
       },
     })
     expect(row.status).toBe("probe-todo")
     expect(row.reason).toContain("names no window with that id for app PID 41")
     expect(batch.observations.find((entry) => entry.featureId === "modes.synchronized-output")).toBeUndefined()
-    expect(sim.convertCalls).toBe(3)
+    expect(sim.convertCalls).toBe(5)
   })
 
   test("held #2 ends after the app let go by itself (300 ms limit vs 387 ms end) -> open (probe-todo)", async () => {
@@ -422,15 +426,106 @@ describe("Piece 35 Step A: modes.synchronized-output macOS series capture throug
     expect(fastNo.row.status, fastNo.row.reason).toBe("unsupported")
     expect(fastNo.row.reason).toContain("40, 40, 40 ms in three trials")
 
-    // Trial 3's held #1 is shot #16 (each trial = 3 control + 3 held = 6 shots; trial 3 held #1 = 6*2 + 4 = 16).
+    // Trial 3's held #1 is shot #24 (each trial = 5 control + 4 held = 9 shots; trial 3 held #1 = 9*2 + 6 = 24).
     const lateThird = await runSyncOutputSeriesBatch({
       snapshot: 0,
       holdTimeoutMs: null,
       censusMs: 20,
-      shotMs: (shot) => (shot === 16 ? 101 : 40),
+      shotMs: (shot) => (shot === 24 ? 101 : 40),
     })
     expect(lateThird.row.status).toBe("probe-todo")
     expect(lateThird.row.reason).toContain("Three matching controls within 100 ms")
+  })
+
+  test("35b control: text only in second picture -> still supported with latency to second picture end; in neither -> open", async () => {
+    // Shot 2 (control #1) is blank; shot 3 (control #2) shows the sentinel -> latency = 191 + 191 = 382 ms.
+    const secondOk = await runSyncOutputSeriesBatch({
+      snapshot: 2,
+      holdTimeoutMs: 1000,
+      shotMs: 191,
+      overrideShown: (shot, actual) => (shot === 2 ? false : actual),
+    })
+    expect(secondOk.row.status, secondOk.row.reason).toBe("supported")
+    const parsed = JSON.parse(secondOk.batch.rawReplies["modes.synchronized-output.callbackResponse"]!) as {
+      controlLatencyMs: number
+      reads: Array<{ phase: string; requestedMs: number; capturedMs: number }>
+    }
+    expect(parsed.controlLatencyMs).toBe(382)
+    const heldReads = parsed.reads.filter((r) => r.phase === "held")
+    expect(heldReads[1]!.requestedMs - heldReads[0]!.requestedMs).toBeGreaterThan(382)
+
+    // Neither shot 2 nor shot 3 shows the sentinel -> open.
+    const neither = await runSyncOutputSeriesBatch({
+      snapshot: 2,
+      holdTimeoutMs: 1000,
+      shotMs: 191,
+      overrideShown: (shot, actual) => (shot === 2 || shot === 3 ? false : actual),
+    })
+    expect(neither.row.status).toBe("probe-todo")
+    expect(neither.row.reason).toContain("neither control frame showed the sentinel")
+  })
+
+  test("35b control cleared: cleared only in second picture -> still supported (held compares against cleared #2); in neither -> open", async () => {
+    // Shot 4 (cleared #1) still shows paint; shot 5 (cleared #2) is blank -> held compares against cleared #2.
+    const secondOk = await runSyncOutputSeriesBatch({
+      snapshot: 2,
+      holdTimeoutMs: 1000,
+      shotMs: 191,
+      overrideShown: (shot, actual) => (shot === 4 ? true : actual),
+    })
+    expect(secondOk.row.status, secondOk.row.reason).toBe("supported")
+    const parsed = JSON.parse(secondOk.batch.rawReplies["modes.synchronized-output.callbackResponse"]!) as {
+      reads: Array<{ phase: string; ref: string; windowComparison?: { against: string } }>
+    }
+    const clearedReads = parsed.reads.filter((r) => r.phase === "control cleared")
+    const heldReads = parsed.reads.filter((r) => r.phase === "held")
+    expect(heldReads[0]!.windowComparison?.against).toBe(clearedReads[1]!.ref)
+    expect(heldReads[1]!.windowComparison?.against).toBe(clearedReads[1]!.ref)
+
+    // Neither shot 4 nor shot 5 clears -> open.
+    const neither = await runSyncOutputSeriesBatch({
+      snapshot: 2,
+      holdTimeoutMs: 1000,
+      shotMs: 191,
+      overrideShown: (shot, actual) => (shot === 4 || shot === 5 ? true : actual),
+    })
+    expect(neither.row.status).toBe("probe-todo")
+    expect(neither.row.reason).toContain("neither control cleared frame cleared the sentinel")
+  })
+
+  test("35b released: text only in second picture -> still supported; in neither -> open", async () => {
+    // Shot 8 (released #1) is blank; shot 9 (released #2) shows the sentinel -> still supported.
+    const secondOk = await runSyncOutputSeriesBatch({
+      snapshot: 2,
+      holdTimeoutMs: 1000,
+      shotMs: 191,
+      overrideShown: (shot, actual) => (shot === 8 ? false : actual),
+    })
+    expect(secondOk.row.status, secondOk.row.reason).toBe("supported")
+
+    // Neither shot 8 nor shot 9 shows the sentinel -> open.
+    const neither = await runSyncOutputSeriesBatch({
+      snapshot: 2,
+      holdTimeoutMs: 1000,
+      shotMs: 191,
+      overrideShown: (shot, actual) => (shot === 8 || shot === 9 ? false : actual),
+    })
+    expect(neither.row.status).toBe("probe-todo")
+    expect(neither.row.reason).toContain("neither released frame showed the sentinel")
+  })
+
+  test("35b slow control (text only in picture 2 -> 382 ms) makes second held picture start too early -> open (probe-todo)", async () => {
+    // Control #1 (shot 2) blank, control #2 (shot 3) painted -> latency = 382 ms.
+    // With held #2 starting immediately after held #1 (191 ms <= 382 ms), the row stays open.
+    const { row } = await runSyncOutputSeriesBatch({
+      snapshot: 2,
+      holdTimeoutMs: 1000,
+      shotMs: 191,
+      overrideShown: (shot, actual) => (shot === 2 ? false : actual),
+      overrideSeriesOffsets: () => 0,
+    })
+    expect(row.status).toBe("probe-todo")
+    expect(row.reason).toContain("not strictly after the 382 ms control latency")
   })
 
   test("second held picture starting at or before control latency stays open (probe-todo)", async () => {
