@@ -219,6 +219,16 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
   },
   {
     test: "editing.decrqcra",
+    kind: "mux",
+    check: /raw-bytes control contains DECRQCRA/,
+    on: "no",
+    expected: "The multiplexer answers with a checksum",
+    expectedCode: null,
+    no: "The multiplexer neither answers this request nor passes it on",
+    step: /\* y$/,
+  },
+  {
+    test: "editing.decrqcra",
     when: /ESC P1!~([0-9A-F]{4}) ESC \\.*ESC P1!~\1 ESC \\/,
     expected: "The checksum changes by one when one letter changes",
     expectedCode: null,
@@ -841,6 +851,15 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
   {
     test: "extensions.semantic-prompts",
     kind: "term",
+    when: /It lists ESC \]133;C BEL and ESC \]133;D;0 BEL as unhandled/,
+    on: "no",
+    expected: "The prompt, the command, the output and the end are each marked",
+    no: "The prompt is marked, but not a command’s output or its end",
+    value: false,
+  },
+  {
+    test: "extensions.semantic-prompts",
+    kind: "term",
     when: SELECTED_TEXT,
     on: "both",
     expected: "The prompt, the command, the output and the end are each marked",
@@ -972,6 +991,15 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     check: /stores the last report's state/,
     expected: "The progress is stored, and no progress once it’s cleared",
     yes: "The progress is stored, and no progress once it’s cleared",
+    step: /^ESC \]9;4;1;/,
+  },
+  {
+    test: "extensions.osc9-progress",
+    kind: "term",
+    check: /draws progress in cmux's sidebar/,
+    on: "no",
+    expected: "A progress bar shows in cmux’s side bar",
+    no: "No progress bar shows",
     step: /^ESC \]9;4;1;/,
   },
   {

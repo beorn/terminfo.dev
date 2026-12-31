@@ -1188,6 +1188,8 @@ export function explainSentCommand(
   }
   const rectCksum = /^\x1b\[[0-9;]*\*y$/.exec(raw)
   if (rectCksum) return { words: "Ask for the rectangle’s checksum (DECRQCRA)", fallback: false }
+  // The same six numbers with an ending no terminal knows (MUX_CHECKSUM_MADE_UP).
+  if (raw === "\x1b[1;1;1;1;1;5*k") return { words: "Send an unknown command, to compare", fallback: false }
   const decic = /^\x1b\[(\d*)'([}~])$/.exec(raw)
   if (decic) {
     return {
@@ -7099,7 +7101,7 @@ export function consoleReportNamesItsFailure(model: CardModel, evidence: readonl
 }
 
 /**
- * #34529: VS Code, Cursor and iTerm2 list the commands they don't know in a log of their own; Ghostty's parser and
+ * #34529: VS Code, Cursor, iTerm2 and Warp list the commands they don't know in a log of their own; Ghostty's parser and
  * xterm's trace say so when asked. The card shows the command as it went out, not the question the test had asked
  * before, and says who doesn't know it: nobody looked for a flash or listened for a sound.
  */
@@ -7115,12 +7117,17 @@ const OWN_WORD: readonly { says: RegExp; app: string; no: (several: boolean) => 
     no: (several) => `iTerm2’s own debug log lists the ${several ? "commands" : "command"} as not supported`,
   },
   {
+    says: /^It lists ESC \].* as unhandled, just like a made-up command/,
+    app: "Warp",
+    no: (several) => `Warp’s own debug log lists the ${several ? "commands" : "command"} as unhandled`,
+  },
+  {
     says: /^It doesn't recognize ESC \].*, just like a made-up command/,
     app: "Ghostty",
     no: (several) => `Ghostty’s own parser doesn’t know the ${several ? "commands" : "command"}`,
   },
   {
-    says: /^It calls ESC \].* an unrecognized code, just like a made-up command/,
+    says: /^It (?:calls ESC \].* an unrecognized code|drops ESC \].* calls its number an unrecognized code when it has some), just like a made-up command/,
     app: "xterm",
     no: (several) => `xterm’s own trace doesn’t recognize the ${several ? "commands" : "command"}`,
   },
@@ -7134,7 +7141,7 @@ export function editorLogNamesItsFailure(model: CardModel, evidence: readonly st
   if (!word || commands.length === 0) return model
   const several = commands.length > 1
   const did = word.no(several)
-  const named = model.steps.length === 1 ? model.steps[0]!.words : "Send the command"
+  const named = model.steps.length === 1 && !several ? model.steps[0]!.words : "Send the command"
   return {
     ...model,
     steps: commands.map((code, index) => ({
@@ -7142,7 +7149,8 @@ export function editorLogNamesItsFailure(model: CardModel, evidence: readonly st
       words: named,
       code,
       underTest: true,
-      ...(index === 0 && { result: "fail" as const }),
+      // The program's own word names every one of them, so each step failed.
+      result: "fail" as const,
     })),
     expected: {
       ...model.expected,

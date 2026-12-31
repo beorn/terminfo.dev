@@ -121,6 +121,8 @@ export type EvidenceFacts =
       controlArrived: boolean
       /** The setting this run turned on so that the title comes through, when it needed one. */
       titleSetting?: string
+      /** Read from the bytes the outer terminal received: it answers this command itself, so its log can't tell. */
+      fromBytes?: true
     }
   | {
       kind: "app-state"
@@ -139,8 +141,15 @@ export type EvidenceFacts =
     }
   | { kind: "app-state"; read: "report"; code: string; listed: boolean; controlListed: boolean }
   | { kind: "app-state"; read: "cursor"; command: string; control: string; reports: number; unchanged: number }
-  | { kind: "app-state"; read: "console-trace"; commands: number; editor?: readonly string[]; iterm2?: true }
-  | { kind: "app-state"; read: "own-trace"; bodies: readonly string[]; parser?: true }
+  | {
+      kind: "app-state"
+      read: "console-trace"
+      commands: number
+      editor?: readonly string[]
+      iterm2?: true
+      warp?: true
+    }
+  | { kind: "app-state"; read: "own-trace"; bodies: readonly string[]; parser?: true; noText?: true }
   /** Clicks with Ctrl held on a word that carries the link, and on the same word without it (#34529). */
   | { kind: "app-state"; read: "link-clicks"; clicks: number; opened: boolean }
   /** macOS: clicks with Cmd held; a page of our own test noted each address that was opened (#34529). */
@@ -151,6 +160,10 @@ export type EvidenceFacts =
   | { kind: "app-state"; read: "mac-icon-title"; editor: boolean; places: readonly string[]; shown: MacIconPlace }
   /** macOS: the folder the app keeps after each of two folders was sent (#34529). */
   | { kind: "app-state"; read: "mac-folder"; followed: boolean }
+  /** macOS, cmux: the window and the app's own progress after each command, beside its own way to show one (#34529). */
+  | { kind: "app-state"; read: "mac-progress" }
+  /** The view scrolled up, with new lines printed below it, once plainly and once inside a synchronized update (#34529). */
+  | { kind: "app-state"; read: "held-view" }
   /** macOS: what the Mac's own sound output did after the app's bell and after the command (#34529). */
   | { kind: "app-state"; read: "mac-sound"; played: boolean }
   /** macOS: the shape of the mouse pointer over our window, asked from the system (#34529). */
@@ -1761,6 +1774,30 @@ function declaredFacts(stored: StoredEvidence, read: AppStateRead): EvidenceFact
     }
   }
   const sent = at(stored.callback, "outerCommands.targetSent")
+  // The checksum request (#34529): the title's own place in the stored bytes proves everything before it was read, and
+  // the same terminal, started directly, received this very command.
+  if (at(stored.callback, "outerCommands.findings.rawBytes") === true) {
+    const passed = at(stored.callback, "outerCommands.passedOn")
+    if (
+      sent !== false ||
+      at(stored.callback, "outerCommands.detail.exactTargetFound") !== false ||
+      at(stored.callback, "outerCommands.findings.titleAfterCommand") !== true ||
+      at(stored.callback, "outerCommands.detail.directControl.commandPresent") !== true ||
+      (passed !== "title" && passed !== "title-by-setting")
+    ) {
+      fail(stored, "app-state", "received bytes without the title behind the command, or without the direct control")
+    }
+    return {
+      kind: "app-state",
+      read: "outer-log",
+      command: read.command,
+      control: "the title sent after it",
+      ...(passed === "title-by-setting" && { titleSetting: titleSetting(stored) }),
+      sent: false,
+      controlArrived: true,
+      fromBytes: true,
+    }
+  }
   const nonce = at(stored.callback, "outerCommands.detail.nonce")
   const lines = at(stored.callback, "outerCommands.detail.unknown.lines")
   const controls = at(stored.callback, "outerCommands.detail.commands.control")
@@ -1812,7 +1849,7 @@ function consoleTrace(stored: StoredEvidence): EvidenceFacts | undefined {
     fail(stored, "app-state", "a console report that doesn't prove the command unhandled")
   }
   const source = at(stored.callback, "source")
-  if (source !== undefined && source !== "VS Code" && source !== "Cursor" && source !== "iTerm2") {
+  if (source !== undefined && source !== "VS Code" && source !== "Cursor" && source !== "iTerm2" && source !== "Warp") {
     fail(stored, "app-state", "a command report from an app without words of its own")
   }
   // The commands as they went out for the log, from the test's own fixed list. Anything else is not for the page.
@@ -1825,6 +1862,7 @@ function consoleTrace(stored: StoredEvidence): EvidenceFacts | undefined {
     commands: commands.length,
     ...(source !== undefined && { editor: bodies.filter(plain) }),
     ...(source === "iTerm2" && { iterm2: true as const }),
+    ...(source === "Warp" && { warp: true as const }),
   }
 }
 
@@ -1860,16 +1898,23 @@ function ownTrace(stored: StoredEvidence): EvidenceFacts | undefined {
   if (at(stored.callback, "traceSha256") === undefined || !isRecord(commands)) return undefined
   const both = (entry: unknown, verdict: string) => at(entry, "st") === verdict && at(entry, "bel") === verdict
   const bodies = Object.keys(commands)
+  // OSC 555 has no text, and xterm drops every bare number before it looks it up: the number is asked with a text too.
+  const noText =
+    bodies.join() === "555" &&
+    both(commands["555"], "found-no-data") &&
+    both(at(stored.callback, "controls.bareMadeUp7999"), "found-no-data") &&
+    both(at(stored.callback, "controls.bareKnown4"), "found-no-data") &&
+    both(at(stored.callback, "controls.osc555WithText"), "unrecognized")
   if (
     stored.subjectId !== "xterm" ||
     bodies.length === 0 ||
-    !bodies.every((body) => /^\d+(?:;[\x20-\x7e]*)?$/.test(body) && both(commands[body], "unrecognized")) ||
+    !bodies.every((body) => /^\d+(?:;[\x20-\x7e]*)?$/.test(body) && (noText || both(commands[body], "unrecognized"))) ||
     !both(at(stored.callback, "controls.osc2"), "known") ||
     !both(at(stored.callback, "controls.madeUp7999"), "unrecognized")
   ) {
     fail(stored, "app-state", "xterm's own trace that doesn't prove the command unknown")
   }
-  return { kind: "app-state", read: "own-trace", bodies }
+  return { kind: "app-state", read: "own-trace", bodies, ...(noText && { noText: true as const }) }
 }
 
 /** What each multiplexer calls the setting that passes a program's title on; neither does it as delivered (#34529). */
@@ -1879,6 +1924,18 @@ function titleSetting(stored: StoredEvidence): string {
   return TITLE_SETTINGS[stored.subjectId ?? ""] ?? fail(stored, "app-state", "a title setting without a known name")
 }
 
+/** Both rounds of a held view: another picture than the bottom's, and the bottom shows again exactly afterwards. */
+function heldView(stored: StoredEvidence): boolean {
+  if (stored.featureId !== "scrollback.viewport-hold-output" || stored.status !== "supported") return false
+  const phases = at(stored.callback, "phases")
+  if (!Array.isArray(phases) || phases.map((phase) => at(phase, "phase")).join() !== "ordinary,synchronized")
+    return false
+  return phases.every((phase) => {
+    const [held, bottom] = [at(phase, "held"), at(phase, "bottom")]
+    return isDigest(held) && isDigest(bottom) && held !== bottom && at(phase, "restored") === bottom
+  })
+}
+
 /** The Mac's own readers for titles, links and folders. Each says only what its controls in the same run allow (#34529). */
 function macReading(stored: StoredEvidence): EvidenceFacts | undefined {
   const read = (path: string) => at(stored.callback, path)
@@ -1886,6 +1943,31 @@ function macReading(stored: StoredEvidence): EvidenceFacts | undefined {
   const passed = stored.status === "supported"
   const editor = read("editorOnly") === true
   const refuse = (what: string) => fail(stored, "app-state", what)
+  if (!passed && stored.featureId === "extensions.osc9-progress" && read("socketControl") !== undefined) {
+    const looks = (path: string) => {
+      const all = read(path)
+      if (!Array.isArray(all) || all.length === 0) refuse(`no look at ${path}`)
+      return (all as unknown[]).map((look) => {
+        const digest = at(look, "windowDigest")
+        if (!isDigest(digest) || at(look, "socketProgress.readable") !== true) refuse(`an unreadable look at ${path}`)
+        return { digest, present: at(look, "socketProgress.present") }
+      })
+    }
+    const start = looks("baselineLooks").at(-1)!.digest
+    const silent = ["madeUpLooks", "normal50Looks", "error50Looks", "indeterminateLooks", "clearedLooks"]
+    const shown = looks("socketControl.afterSetLooks").at(-1)!
+    const cleared = looks("socketControl.afterClearLooks").at(-1)!
+    if (
+      !silent.flatMap(looks).every(({ digest, present }) => digest === start && present === false) ||
+      shown.digest === start ||
+      shown.present !== true ||
+      cleared.digest !== start ||
+      cleared.present !== false
+    ) {
+      refuse("progress looks whose control or result don't fit")
+    }
+    return { kind: "app-state", read: "mac-progress" }
+  }
   if (reader === "darwin-nscursor-currentSystem") {
     const shape = (step: string) => {
       const digest = read(`${step}.imageDigest`)
@@ -2270,6 +2352,7 @@ export function evidenceFacts(stored: StoredEvidence): EvidenceFacts {
   // Pictures taken beside a macOS reading, such as cmux's own page beside a link, don't decide it.
   const mac = macReading(stored)
   if (mac) return mac
+  if (heldView(stored)) return { kind: "app-state", read: "held-view" }
   // A No from the app's own command log, also when the test had taken pictures before it asked the log.
   const log = stored.status === "unsupported" ? (consoleTrace(stored) ?? ownTrace(stored)) : undefined
   if (log) return log
@@ -2697,7 +2780,9 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
     }
     if (facts.read === "outer-log") {
       return [
-        "Read the outer terminal's own log of the commands it got.",
+        facts.fromBytes
+          ? "Read every byte the outer terminal got."
+          : "Read the outer terminal's own log of the commands it got.",
         `${facts.command} ${facts.sent ? "reached it" : "did not reach it"}${
           facts.controlArrived
             ? `${facts.sent ? ", and" : ", but"} ${facts.control} did${facts.titleSetting ? `, with the multiplexer's ${facts.titleSetting} setting on` : ""}.`
@@ -2734,6 +2819,18 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
         MAC_ICON_SEEN[facts.shown],
       ]
     }
+    if (facts.read === "held-view") {
+      return [
+        "Scrolled up to older lines, printed new ones, and compared pictures of the view.",
+        "The older lines stayed in place, also when the new ones came inside a synchronized update; back at the bottom, the new ones were there.",
+      ]
+    }
+    if (facts.read === "mac-progress") {
+      return [
+        "Compared the whole window, side bar included, after each command, and asked cmux itself whether it had a progress.",
+        "Nothing changed and it had none; cmux's own command for it, sent afterwards, did draw a bar in the side bar.",
+      ]
+    }
     if (facts.read === "mac-folder") {
       return [
         "Sent two folders, one after the other, and read which folder the app keeps for the window.",
@@ -2763,6 +2860,12 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
     if (facts.read === "clipboard-kept") {
       return ["Read the clipboard after the command.", "It still held the text our test had put there before."]
     }
+    if (facts.read === "console-trace" && facts.editor && facts.warp) {
+      return [
+        "Read Warp's own debug log, which we switched on for this run.",
+        `It lists ${oscList(facts.editor)} as unhandled, just like a made-up command; it does handle the mark that starts a prompt.`,
+      ]
+    }
     if (facts.read === "console-trace" && facts.editor) {
       return [
         facts.iterm2 ? "Read iTerm2's own debug log." : "Read the editor's own log of the commands it doesn't know.",
@@ -2786,7 +2889,9 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
     if (facts.read === "own-trace") {
       return [
         "Built xterm from the same source with its trace option on, and read the log it writes then.",
-        `It calls ${oscList(facts.bodies)} an unrecognized code, just like a made-up command; it does recognize the title command.`,
+        facts.noText
+          ? `It drops ${oscList(facts.bodies)} for having no text, and calls its number an unrecognized code when it has some, just like a made-up command; it does recognize the title command.`
+          : `It calls ${oscList(facts.bodies)} an unrecognized code, just like a made-up command; it does recognize the title command.`,
       ]
     }
     if (facts.read === "console-trace") {

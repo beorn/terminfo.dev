@@ -1014,6 +1014,104 @@ describe("rows decided from the outer terminal's command record (#33630)", () =>
     ])
   })
 
+  test("the checksum request is read from the bytes the outer terminal got, never without its controls", () => {
+    const bytes = (over: object = {}, detail: object = {}) => {
+      const stored = { ...record("editing.decrqcra"), subjectId: "tmux" }
+      ;(stored.callback as { outerCommands: object }).outerCommands = {
+        targetSent: false,
+        passedOn: "title-by-setting",
+        findings: { rawBytes: true, directKittyControlVerified: true, titleAfterCommand: true, madeUp: false },
+        detail: { exactTargetFound: false, directControl: { commandPresent: true }, ...detail },
+        ...over,
+      }
+      return evidenceSentences("editing.decrqcra", evidenceFacts(stored))
+    }
+    expect(bytes()).toEqual([
+      "Read every byte the outer terminal got.",
+      "The checksum request did not reach it, but the title sent after it did, with the multiplexer's set-titles setting on.",
+    ])
+    expect(bytes({ passedOn: "title" })[1]).toBe(
+      "The checksum request did not reach it, but the title sent after it did.",
+    )
+    for (const [over, detail] of [
+      [{ targetSent: true }, {}],
+      [{ passedOn: "nothing" }, {}],
+      [{ findings: { rawBytes: true, titleAfterCommand: false } }, {}],
+      [{}, { exactTargetFound: true }],
+      [{}, { directControl: { commandPresent: false } }],
+    ] as const) {
+      expect(() => bytes(over, detail)).toThrow("without the title behind the command")
+    }
+  })
+
+  test("cmux's progress No needs every look unchanged and its own command's bar in the same run (run 53030894078)", () => {
+    const [start, bar] = ["a", "b"].map((digit) => `sha256:${digit.repeat(64)}`)
+    const look = (windowDigest: string, present = false, readable = true) => [
+      { windowDigest, socketProgress: { present, readable, value: null } },
+    ]
+    const callback = {
+      ...Object.fromEntries(
+        ["baseline", "madeUp", "normal50", "error50", "indeterminate", "cleared"].map((key) => [
+          `${key}Looks`,
+          look(start!),
+        ]),
+      ),
+      socketControl: { afterSetLooks: look(bar!, true), afterClearLooks: look(start!) },
+    }
+    const said = (over: object = {}) =>
+      evidenceSentences(
+        "extensions.osc9-progress",
+        evidenceFacts({
+          ...record("extensions.osc9-progress"),
+          subjectKind: "term",
+          subjectId: "cmux",
+          assertionType: "screenshot",
+          callback: { ...callback, ...over },
+        }),
+      )
+    expect(said()[1]).toBe(
+      "Nothing changed and it had none; cmux's own command for it, sent afterwards, did draw a bar in the side bar.",
+    )
+    for (const over of [
+      { socketControl: { afterSetLooks: look(start!, true), afterClearLooks: look(start!) } },
+      { error50Looks: look(bar!) },
+      { normal50Looks: look(start!, false, false) },
+      { clearedLooks: [] },
+    ]) {
+      expect(() => said(over)).toThrow(/progress looks|unreadable look|no look/)
+    }
+  })
+
+  test("a held view says what was compared, and only when both rounds fit (run 53033811686)", () => {
+    const [held, bottom] = ["a", "b"].map((digit) => `sha256:${digit.repeat(64)}`)
+    const round = (phase: string, over: object = {}) => ({ phase, held, bottom, restored: bottom, ...over })
+    const said = (phases: readonly object[]) =>
+      evidenceSentences(
+        "scrollback.viewport-hold-output",
+        evidenceFacts({
+          ...record("scrollback.viewport-hold-output"),
+          subjectKind: "term",
+          subjectId: "terminal-app",
+          status: "supported",
+          assertionType: "screenshot",
+          callback: { route: "keys", phases },
+        }),
+      )[0]
+    const words = "Scrolled up to older lines, printed new ones, and compared pictures of the view."
+    expect(said([round("ordinary"), round("synchronized")])).toBe(words)
+    for (const phases of [
+      [round("ordinary")],
+      [round("ordinary"), round("synchronized", { held: bottom })],
+      [round("ordinary"), round("synchronized", { restored: held })],
+    ]) {
+      let other: string | undefined
+      try {
+        other = said(phases)
+      } catch {}
+      expect(other).not.toBe(words)
+    }
+  })
+
   // #34529: such a row without its reading stopped a site build once and gave "Checked the screen after the test." twice.
   test("every test that asks the outer log has a reading for its card", () => {
     const othersDecide = new Set([
@@ -1215,8 +1313,25 @@ describe("xterm's own trace (#34529)", () => {
     ])
   })
 
+  const bare = {
+    commands: { "555": both("found-no-data") },
+    controls: {
+      ...{ osc2: both("known"), madeUp7999: both("unrecognized"), bareMadeUp7999: both("found-no-data") },
+      ...{ bareKnown4: both("found-no-data"), osc555WithText: both("unrecognized") },
+    },
+  }
+
+  test("a command without text is asked with one too (OSC 555, runs 34529-watching-262 to 264)", () => {
+    expect(evidenceSentences("extensions.osc555-flash", evidenceFacts(stored(bare)))[1]).toBe(
+      "It drops ESC ]555 BEL for having no text, and calls its number an unrecognized code when it has some, just like a made-up command; it does recognize the title command.",
+    )
+  })
+
   test("stops where the trace doesn't prove it", () => {
     for (const over of [
+      { ...bare, controls: { ...bare.controls, osc555WithText: both("known") } },
+      { ...bare, controls: { ...bare.controls, bareMadeUp7999: both("unrecognized") } },
+      { ...bare, commands: { "9;4;1;50": both("found-no-data") } },
       { commands: {} },
       { commands: { "8;;": { st: "unrecognized" } } },
       { controls: { osc2: both("unrecognized"), madeUp7999: both("unrecognized") } },
