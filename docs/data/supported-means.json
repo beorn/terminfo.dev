@@ -1041,10 +1041,16 @@
   },
   "extensions.osc7-cwd": {
     "app": [
-      "The folder we sent is recorded"
+      "The folder we sent is recorded",
+      "A new tab starts in the folder we sent"
     ],
     "lib": [
       "The folder we sent is recorded"
+    ]
+  },
+  "extensions.osc555-flash": {
+    "app": [
+      "The screen flashes and returns by itself"
     ]
   },
   "extensions.osc440-audio": {
@@ -2057,8 +2063,16 @@
     ]
   },
   "modes.decsclm": {
+    "app": [
+      "With mode 4 on, the text scrolls smoothly"
+    ],
     "lib": [
       "The library knows smooth scrolling (mode 4)"
+    ]
+  },
+  "modes.decsscls": {
+    "app": [
+      "The scroll slows to the chosen speed"
     ]
   },
   "device.dsr-996-color-scheme": {

@@ -1219,3 +1219,346 @@ describe("a multiplexer's card marks the step that decided and says what came in
     expect(card("editing.sl", "no", [], "Those cells changed", "").received?.words).toBe("general words")
   })
 })
+
+describe("Piece 70: cards for the five new picture tests (#34529)", () => {
+  const digest = (tag: string) => `sha256:${tag.repeat(64).slice(0, 64)}`
+  const forbidden = /\b(?:stream|frames?|driver|DECRPM)\b/i
+
+  const storedFor = (
+    featureId: string,
+    status: "supported" | "unsupported",
+    callback: unknown,
+    assertionType: "screenshot" | "buffer_state" = "screenshot",
+    expected = "",
+  ): StoredEvidence =>
+    ({
+      runId: "0".repeat(32),
+      featureId,
+      subjectKind: "term",
+      os: "macos",
+      status,
+      frameKinds: assertionType === "screenshot" ? ["pixels"] : [],
+      writes: [],
+      queries: [],
+      assertionType,
+      assertions: [{ kind: status === "supported" ? "positive" : "negative", expected, observed: JSON.stringify(callback) }],
+      callback,
+      exchangeExtra: {},
+    }) as unknown as StoredEvidence
+
+  const fullCard = (
+    featureId: string,
+    status: "supported" | "unsupported",
+    callback: unknown,
+    expected: string,
+    writes: readonly string[],
+    assertionType: "screenshot" | "buffer_state" = "screenshot",
+    queries: readonly object[] = [],
+  ) => {
+    const evidence = evidenceSentences(featureId, evidenceFacts(storedFor(featureId, status, callback, assertionType, expected)))
+    const model = buildCardModel({
+      status,
+      featureId,
+      featureName: featureId,
+      shortSubjectName: "Terminal",
+      subjectKind: "term",
+      os: "macos",
+      assertionType,
+      declaredSequence: "",
+      expectedSentence: "",
+      traceEvidence: evidence,
+      hasPicture: assertionType === "screenshot",
+      exchange: {
+        status,
+        evidence,
+        writes,
+        events: [...writes.map((sequence) => ({ kind: "write", sequence })), ...queries.map((q) => ({ kind: "query", ...q }))],
+        assertions: [{ kind: status === "supported" ? "positive" : "negative", expected, observed: JSON.stringify(callback) }],
+      },
+    } as never)
+    return { evidence, model }
+  }
+
+  it("1. extensions.osc555-flash rapid pictures: Yes, No, step mark, and refusal on bad controls", () => {
+    const expected =
+      "OSC 555 flashes the window and returns by itself in all three rounds while made-up OSC 7999 leaves the window unchanged"
+    const rounds = (flashed: boolean) =>
+      [1, 2, 3].map((round) => ({
+        round,
+        ownFlashBeforeSeen: true,
+        ownFlashBeforeReturned: true,
+        ownFlashAfterSeen: true,
+        ownFlashAfterReturned: true,
+        osc7999PositionAnswered: true,
+        osc7999Changed: false,
+        osc555PositionAnswered: true,
+        osc555Changed: flashed,
+        osc555Returned: true,
+        unknownFrames: 0,
+      }))
+    const base = { permission: true, promptDetected: false, streamStopped: false, reader: "scstream-osc555", maxGapMs: 21 }
+    const writes = ["\x1b[?1049h", "\x1b]7999\x1b\\", "\x1b]555\x1b\\", "\x1b[?1049l"]
+
+    const yes = fullCard("extensions.osc555-flash", "supported", { ...base, effectRef: digest("e"), rounds: rounds(true) }, expected, writes)
+    expect(yes.evidence.join(" ")).not.toMatch(forbidden)
+    expect(yes.evidence.join(" ")).not.toMatch(/\bms\b/)
+    expect(yes.evidence[1]).toContain("flashed and returned by itself after OSC 555")
+    expect(yes.model.received?.words).toBe("The screen flashes and returns by itself")
+    expect(yes.model.steps.find((s) => s.result === "pass")?.code).toBe("ESC ]555 ESC \\")
+
+    const no = fullCard("extensions.osc555-flash", "unsupported", { ...base, rounds: rounds(false) }, expected, writes)
+    expect(no.evidence.join(" ")).not.toMatch(forbidden)
+    expect(no.evidence.join(" ")).not.toMatch(/\bms\b/)
+    expect(no.evidence[1]).toContain("stayed unchanged after OSC 555")
+    expect(no.evidence[1]).toContain("our own brief flash showed before and after")
+    expect(no.model.received?.words).toBe("The window stays unchanged after OSC 555")
+    expect(no.model.steps.find((s) => s.result === "fail")?.code).toBe("ESC ]555 ESC \\")
+
+    expect(() =>
+      evidenceFacts(storedFor("extensions.osc555-flash", "unsupported", { ...base, maxGapMs: 55, rounds: rounds(false) })),
+    ).toThrow(/flash reading/)
+    expect(() =>
+      evidenceFacts(
+        storedFor("extensions.osc555-flash", "unsupported", {
+          ...base,
+          rounds: rounds(false).map((r, i) => (i === 0 ? { ...r, ownFlashAfterSeen: false } : r)),
+        }),
+      ),
+    ).toThrow(/flash reading/)
+  })
+
+  it("2. modes.decsclm rapid pictures: Yes, No without mode name, No naming mode 4, and refusal", () => {
+    const expected =
+      "With mode 4 on, at least two pictures in every pair show the nine lines between the old and new places, and with mode 4 off none does"
+    const trials = (onMid: number) =>
+      [
+        [1, false],
+        [1, true],
+        [2, true],
+        [2, false],
+        [3, false],
+        [3, true],
+      ].map(([pair, modeOn]) => ({
+        pair,
+        modeOn,
+        startedAtOld: true,
+        reachedNew: true,
+        posBeforeAnswered: true,
+        posAfterAnswered: true,
+        intermediateFrames: modeOn ? onMid : 0,
+        unknownFrames: 0,
+      }))
+    const base = {
+      reader: "scstream-smooth-scroll",
+      permission: true,
+      promptDetected: false,
+      streamStopped: false,
+      glidedWithModeOff: false,
+      maxJumpGapMs: 20,
+      snapshot: null as number | null,
+      snapshotEndAnswered: true,
+      afterSet: null as number | null,
+      afterSetEndAnswered: true,
+    }
+    const writes = ["\x1b[?4h", "\x1b[?4l", "\x1b[?4h"]
+
+    const yes = fullCard("modes.decsclm", "supported", { ...base, midOnRef: digest("m"), trials: trials(3) }, expected, writes)
+    expect(yes.evidence.join(" ")).not.toMatch(forbidden)
+    expect(yes.model.received?.words).toBe("With mode 4 on, the text scrolls smoothly")
+    expect(yes.model.steps.find((s) => s.result === "pass")?.code).toBe("ESC [ ?4 h")
+
+    const noPlain = fullCard("modes.decsclm", "unsupported", { ...base, trials: trials(0) }, expected, writes)
+    expect(noPlain.evidence.join(" ")).not.toMatch(forbidden)
+    expect(noPlain.evidence[1]).not.toContain("names the mode")
+    expect(noPlain.model.received?.words).toBe("The text jumps, with the mode on just as without it")
+
+    const noNamed = fullCard(
+      "modes.decsclm",
+      "unsupported",
+      { ...base, snapshot: 2, afterSet: 1, trials: trials(0) },
+      expected,
+      writes,
+      "screenshot",
+      [{ sequence: "\x1b[?4$p", reason: "reply", raw: "\x1b[?4;1$y", match: ["\x1b[?4;1$y"] }],
+    )
+    expect(noNamed.evidence.join(" ")).not.toMatch(forbidden)
+    expect(noNamed.evidence[1]).toContain("the app names the mode when asked, but does nothing with it")
+    expect(noNamed.model.received?.words).toBe(
+      "The text jumps, with the mode on just as without it; the app names the mode, but does nothing with it",
+    )
+    expect(noNamed.model.received?.modeValue).toBeUndefined()
+    expect(noNamed.model.expected?.codeNote).toBeUndefined()
+
+    expect(() =>
+      evidenceFacts(storedFor("modes.decsclm", "unsupported", { ...base, maxJumpGapMs: 45, trials: trials(0) })),
+    ).toThrow(/smooth-scroll reading/)
+  })
+
+  it("3. modes.synchronized-output rapid pictures: Yes with self-release ~150 ms, Yes held over 1s, No, and refusal", () => {
+    const expected =
+      "In all three rounds (round 2 held first), paint stays off screen across the held wait (min(300 ms, T/2) >= 2x slowest control, >= 3 pictures) and appears after CSI ? 2026 l at least 40 ms before T"
+    const roundsYes = [1, 2, 3].map((round) => ({
+      round,
+      heldFirst: round === 2,
+      controlShowedMarker: true,
+      controlCleared: true,
+      heldCleared: true,
+      heldShowedMarker: false,
+      heldFrameCount: 4,
+      releasedShowedMarker: true,
+      releasedSettled: true,
+      releasedFromPaintMs: 95,
+      unknownFrames: 0,
+    }))
+    const roundsNo = [1, 2, 3].map((round) => ({
+      round,
+      heldFirst: round === 2,
+      controlShowedMarker: true,
+      controlCleared: true,
+      heldCleared: true,
+      heldShowedMarker: true,
+      heldLatencyMs: 30,
+      heldGapMs: 18,
+      unknownFrames: 0,
+    }))
+    const base = {
+      reader: "scstream-sync-output",
+      permission: true,
+      promptDetected: false,
+      streamStopped: false,
+      snapshot: null as number | null,
+      snapshotEndAnswered: true,
+    }
+    const writes = ["X", "\x1b[?2026hX", "\x1b[?2026l"]
+
+    const yes150 = fullCard(
+      "modes.synchronized-output",
+      "supported",
+      { ...base, selfReleaseProbeMs: 152, releasedRef: digest("r"), rounds: roundsYes },
+      expected,
+      writes,
+    )
+    expect(yes150.evidence.join(" ")).not.toMatch(forbidden)
+    expect(yes150.evidence[1]).toContain("left open, the app lets go by itself after about 150 ms.")
+    expect(yes150.model.received?.words).toBe("Output stays hidden until synchronized output is turned off")
+    expect(yes150.model.steps.find((s) => s.result === "pass")?.code).toBe("ESC [ ?2026 h")
+
+    const yesLong = fullCard(
+      "modes.synchronized-output",
+      "supported",
+      { ...base, selfReleaseProbeMs: null, releasedRef: digest("r"), rounds: roundsYes },
+      expected,
+      writes,
+    )
+    expect(yesLong.evidence.join(" ")).not.toMatch(/\bms\b/)
+    expect(yesLong.evidence[1]).toBe(
+      "The block stayed hidden while the mode was on and appeared once it was turned off, all three times.",
+    )
+
+    const no = fullCard(
+      "modes.synchronized-output",
+      "unsupported",
+      { ...base, selfReleaseProbeMs: 31, rounds: roundsNo },
+      expected,
+      writes,
+    )
+    expect(no.evidence.join(" ")).not.toMatch(forbidden)
+    expect(no.evidence.join(" ")).not.toMatch(/\bms\b/)
+    expect(no.model.received?.words).toBe("The text appears before synchronized output is turned off")
+
+    expect(() =>
+      evidenceFacts(storedFor("modes.synchronized-output", "unsupported", { ...base, snapshot: 2, selfReleaseProbeMs: 30, rounds: roundsNo })),
+    ).toThrow(/synchronized-output reading/)
+  })
+
+  it("4. extensions.osc7-cwd Warp new tabs: Yes, No, 4 steps with OSC 7 command, and refusal", () => {
+    const base = {
+      reader: "warp-new-tab-osc7",
+      programFolderUnchanged: "yes",
+      allStepsOurTabActive: true,
+      allTabsClosedBySighup: true,
+      sameAsOurTab: "yes",
+      control: "start folder",
+      unknown: "start folder",
+    }
+    const yes = fullCard(
+      "extensions.osc7-cwd",
+      "supported",
+      { ...base, targetA: "A", targetB: "B" },
+      "A new Warp tab starts in the folder set by OSC 7 (both A and B); the control tab and made-up OSC 7654 stay in the start folder.",
+      [],
+      "buffer_state",
+    )
+    expect(yes.evidence.join(" ")).not.toMatch(forbidden)
+    expect(yes.model.received?.words).toBe("A new tab starts in the folder we sent")
+    expect(yes.model.steps.map((s) => s.code)).toEqual([
+      "",
+      "ESC ]7654;file://<host>/… BEL",
+      "ESC ]7;file://<host>/… BEL",
+      "ESC ]7;file://<host>/… BEL",
+    ])
+    expect(yes.model.steps[3]?.result).toBe("pass")
+
+    const no = fullCard(
+      "extensions.osc7-cwd",
+      "unsupported",
+      { ...base, targetA: "start folder", targetB: "start folder" },
+      "A new Warp tab stayed in the start folder after OSC 7 for both A and B.",
+      [],
+      "buffer_state",
+    )
+    expect(no.model.received?.words).toBe("New tabs stay in the start folder")
+    expect(no.model.steps[3]?.result).toBe("fail")
+
+    expect(() =>
+      evidenceFacts(
+        storedFor(
+          "extensions.osc7-cwd",
+          "unsupported",
+          { ...base, sameAsOurTab: "no", targetA: "start folder", targetB: "start folder" },
+          "buffer_state",
+        ),
+      ),
+    ).toThrow(/new-tab folder reading/)
+  })
+
+  it("5. modes.decsscls Terminal scroll rate: Yes and No put the mark on the first slow speed, not cleanup", () => {
+    const writes = ["\x1b[?4h", "\x1b[9 p", "line 1", "\x1b[0 p", "line 1", "\x1b[0 p", "\x1b[?4l"]
+    const base = {
+      controlChanged: false,
+      controlLooks: 3,
+      targetChanged: true,
+      targetFirstBandElapsedMs: 2056,
+      throttledDurationMs: 3889,
+      lines: 64,
+      marker: { settledRow: 22, control: [true, true], target: [true, true] },
+    }
+    const no = fullCard(
+      "modes.decsscls",
+      "unsupported",
+      base,
+      "The marker band was already at its settled row in the target's first band capture",
+      writes,
+    )
+    expect(no.evidence.join(" ")).not.toMatch(forbidden)
+    expect(no.evidence.join(" ")).not.toMatch(/\bms\b/)
+    expect(no.model.received?.words).toBe("The scroll doesn’t slow to the chosen speed")
+    const noSlowSteps = no.model.steps.filter((s) => s.code === "ESC [ 0 SP p")
+    expect(noSlowSteps[0]?.result).toBe("fail")
+    expect(noSlowSteps[1]?.result).toBeUndefined()
+
+    const yes = fullCard(
+      "modes.decsscls",
+      "supported",
+      { ...base, marker: { settledRow: 22, control: [true, true], target: [false, true] } },
+      "The marker band reached its settled row between the two target frames",
+      writes,
+    )
+    expect(yes.evidence.join(" ")).not.toMatch(forbidden)
+    expect(yes.evidence.join(" ")).not.toMatch(/\bms\b/)
+    expect(yes.model.received?.words).toBe("The scroll slows to the chosen speed")
+    const yesSlowSteps = yes.model.steps.filter((s) => s.code === "ESC [ 0 SP p")
+    expect(yesSlowSteps[0]?.result).toBe("pass")
+    expect(yesSlowSteps[1]?.result).toBeUndefined()
+  })
+})
