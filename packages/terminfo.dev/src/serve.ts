@@ -40,6 +40,7 @@ import {
   recordCollectorSelection,
   recordCollectorAttempt,
   EDITOR_LOG_TRACED_PROBES,
+  ITERM2_DEBUG_LOG_PROBES,
   CMUX_NOTIFICATION_PROBES,
   TRACED_COMMANDS,
   collectorIds,
@@ -59,6 +60,7 @@ import {
 } from "@terminfo/probe-defs"
 import type { ConsoleTraceLook } from "./windows-console-trace.ts"
 import type { EditorLogAppId, EditorParserLogLook } from "./editor-parser-log.ts"
+import type { ITerm2ParserLogLook } from "./iterm2-parser-log.ts"
 import { CLIPBOARD_READ_ALLOWED_KEY, clipboardConfigAgrees, parseXtermReadAllowedReply } from "./clipboard-config.ts"
 import { readThroughSentinel, SentinelPaintWiderThanCell } from "./sentinel-read.ts"
 import { createPrePaintMeter, withPrePaintReading } from "./pre-paint-meter.ts"
@@ -2782,6 +2784,16 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                     ),
                   ]
                 : []
+              const iterm2Traced =
+                ownedTerminal?.hostedAppId === "iterm2"
+                  ? [
+                      ...new Set(
+                        selectedIds
+                          .filter((id) => ITERM2_DEBUG_LOG_PROBES.includes(id))
+                          .flatMap((id) => TRACED_COMMANDS[id] ?? []),
+                      ),
+                    ]
+                  : []
               let readParserTrace: TermProbeSource["readParserTrace"]
               // Only the hosted receipt names this app id, so no machine that stays is ever traced.
               if (options.ids && traced.length > 0 && ownedTerminal?.hostedAppId === "conhost") {
@@ -2834,6 +2846,39 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                 }))
                 draft.rawReplies["collector.editorParserLog"] = JSON.stringify(look)
                 readParserTrace = async (commands) => editorParserTraceReading(look, commands)
+                checkpoint()
+              } else if (options.ids && iterm2Traced.length > 0 && terminal.os === "macos") {
+                const { iterm2ParserTraceReading } = await import("./iterm2-parser-log.ts")
+                const logJsonPath = process.env.TERMINFO_ITERM2_PARSER_LOG_PATH
+                const expectedNonce = process.env.TERMINFO_RUN_ID ?? captureRunId
+                let look: ITerm2ParserLogLook
+                if (!logJsonPath || !existsSync(logJsonPath)) {
+                  look = {
+                    app: "iTerm2",
+                    nonce: expectedNonce,
+                    logSwitch: "not-enabled",
+                    logFile: "absent",
+                    note: "TERMINFO_ITERM2_PARSER_LOG_PATH was not provided by the launcher",
+                  }
+                } else {
+                  try {
+                    look = JSON.parse(readFileSync(logJsonPath, "utf8")) as ITerm2ParserLogLook
+                  } catch (error) {
+                    look = {
+                      app: "iTerm2",
+                      nonce: expectedNonce,
+                      logSwitch: "not-enabled",
+                      logFile: "absent",
+                      note: `Could not parse iTerm2 parser-log record: ${error instanceof Error ? error.message : String(error)}`,
+                    }
+                  }
+                }
+                draft.rawReplies["collector.iterm2ParserLog"] = JSON.stringify(look)
+                readParserTrace = async (commands) =>
+                  iterm2ParserTraceReading(look, commands, {
+                    nonce: expectedNonce,
+                    ...(terminal.version && { appVersion: terminal.version }),
+                  })
                 checkpoint()
               }
               let readCmuxNotifications: TermProbeSource["readCmuxNotifications"]

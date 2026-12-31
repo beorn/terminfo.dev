@@ -1055,23 +1055,21 @@ export const declarations: readonly AppSemanticCapability[] = [
   // alongside 133 A and 633 A (View > Show Marks / Select Between Marks).
   ...(
     [
-      ["extensions.osc133-b", "an OSC 133 B prompt-end boundary", false],
-      ["extensions.osc633-b", "an OSC 633 B prompt-end boundary", false],
-      ["extensions.osc133-c", "an OSC 133 C output-start region", false],
-      ["extensions.osc633-c", "an OSC 633 C output-start region", false],
-      ["extensions.osc633-e", "an OSC 633 E recorded command line", false],
-      ["extensions.osc176-app-id", "an application id (OSC 176)", true],
-      ["extensions.osc3008-context", "a systemd context (OSC 3008)", true],
+      ["extensions.osc133-b", "an OSC 133 B prompt-end boundary"],
+      ["extensions.osc633-b", "an OSC 633 B prompt-end boundary"],
+      ["extensions.osc133-c", "an OSC 133 C output-start region"],
+      ["extensions.osc633-c", "an OSC 633 C output-start region"],
+      ["extensions.osc633-e", "an OSC 633 E recorded command line"],
+      ["extensions.osc176-app-id", "an application id (OSC 176)"],
+      ["extensions.osc3008-context", "a systemd context (OSC 3008)"],
     ] as const
-  ).map(([featureId, effect, needsLiveRun]) => ({
+  ).map(([featureId, effect]) => ({
     kind: "term" as const,
     id: "terminal-app",
     version: "2.15",
     os: "macos",
     featureId,
-    reason: needsLiveRun
-      ? `Untestable (no way): Terminal.app 2.15 (470.2) on macOS exposes no reply, menu, scripting property, or accessibility attribute that reads back ${effect}. Its scripting dictionary and menus match across macOS 26.6.2 (25G83) and 26.7.3 (25G342) (the accessibility tree was walked only on 25G83), and a hosted run still has to select this row so the declaration comes from a live run.`
-      : `Untestable (no way): Terminal.app 2.15 (470.2) on macOS exposes no reply, menu, scripting property, or accessibility attribute that reads back ${effect}. Its scripting dictionary and menus match across macOS 26.6.2 (25G83) and 26.7.3 (25G342), though the accessibility tree was walked only on 25G83.`,
+    reason: `Untestable (no way): Terminal.app 2.15 (470.2) on macOS exposes no reply, menu, scripting property, or accessibility attribute that reads back ${effect}. Its scripting dictionary and menus match across macOS 26.6.2 (25G83) and 26.7.3 (25G342), though the accessibility tree was walked only on 25G83.`,
     reviewed: {
       on: "2026-12-31",
       build:

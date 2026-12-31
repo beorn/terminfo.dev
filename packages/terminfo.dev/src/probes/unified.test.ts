@@ -414,9 +414,8 @@ describe("Terminal.app 2.15 on macOS reviewed no-way declarations (Piece 45 poin
       expect(selected[id]).toContain("25G83")
       expect(selected[id]).toContain("25G342")
       expect(selected[id]).toContain("accessibility tree was walked only on 25G83")
+      expect(selected[id]).not.toContain("still has to select")
     }
-    expect(selected["extensions.osc176-app-id"]).toContain("hosted run still has to select this row")
-    expect(selected["extensions.osc3008-context"]).toContain("hosted run still has to select this row")
     expect(appSemanticDeclarations({ ...terminalApp, version: "2.16" })).toEqual({})
     expect(appSemanticDeclarations({ ...terminalApp, os: "linux" })).toEqual({})
   })
