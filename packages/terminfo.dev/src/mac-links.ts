@@ -205,11 +205,13 @@ export async function readMacLinks(
   }
   const cols = Math.floor(geometry.textWidth / geometry.cellWidth)
   const rows = Math.floor(geometry.textHeight / geometry.cellHeight)
-  if (!Number.isFinite(cols) || !Number.isFinite(rows) || cols < 20 || rows < 3) {
+  if (!Number.isFinite(cols) || !Number.isFinite(rows) || cols < 20 || rows < 8) {
     return unavailable(`Calibrated grid ${cols}x${rows} is too small for macOS link click`)
   }
-  // Choose the target cell up front; every step writes at (targetCol, targetRow) and clicks its drawn middle.
-  const targetRow = Math.min(rows - 1, Math.max(2, Math.floor(rows / 2)))
+  // Choose the cells up front; every step writes at (targetCol, its own row) and clicks its drawn middle.
+  // Warp kept a link's cells under the next step's text (run 52948057264: the click on the plain word opened the address
+  // of the step before), so no step writes where an earlier one did.
+  const rowOf = (step: number) => Math.floor(rows / 2) + (step - 2) * (rows < 12 ? 1 : 2)
   // cmux opens an address beside the terminal, which then keeps only the left half of its columns (run 52933218059):
   // the click and the longest text, an address of about 40 characters, stay inside that half.
   const targetCol = Math.min(cols - 10, 20)
@@ -379,7 +381,7 @@ export async function readMacLinks(
       }
 
       const col = targetCol
-      const row = targetRow
+      const row = rowOf(steps.length)
       const { bytes, text, wordCells } = step.render(col, row)
 
       // Clear the target row first so the before-write picture shows blank cells at wordCells.

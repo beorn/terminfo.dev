@@ -164,6 +164,7 @@ interface HarnessOptions {
   readonly pointerMissesWord?: boolean
   readonly besideAlsoOpens?: boolean
   readonly lateTargetDuringBeside?: boolean
+  readonly keepsOldLinks?: boolean
   readonly safariStaysInFrontOnStep?: number
   readonly refrontFailsOnCall?: number
   readonly asksFirstQuestion?: string
@@ -191,6 +192,7 @@ async function runOsc8ProbeThroughRealCaller(options: HarnessOptions) {
     pointerMissesWord = false,
     besideAlsoOpens = false,
     lateTargetDuringBeside = false,
+    keepsOldLinks = false,
     safariStaysInFrontOnStep,
     refrontFailsOnCall,
     asksFirstQuestion,
@@ -284,7 +286,17 @@ async function runOsc8ProbeThroughRealCaller(options: HarnessOptions) {
         return
       }
       if (pointerMissesWord) return
-      const rendered = hitTestDrawnPoint(writes, point, origin, cell)
+      const drawn = hitTestDrawnPoint(writes, point, origin, cell)
+      // Warp: a cell that once held a link still opens it under new text.
+      const kept = writes
+        .map(
+          (_, index) =>
+            parseRenderedScreen(writes.slice(0, index + 1))
+              .get(drawn.row)
+              ?.get(drawn.col)?.osc8,
+        )
+        .find((url) => url !== undefined)
+      const rendered = keepsOldLinks && kept ? { ...drawn, osc8Url: kept } : drawn
       if (rendered.osc8Url) lastTargetUrl = rendered.osc8Url
       if (asksFirstQuestion && (rendered.osc8Url || rendered.visibleUrl)) {
         dialogOpen = true
@@ -496,14 +508,8 @@ describe("hosted macOS OSC 8 Cmd-click reader (Piece 13)", () => {
       ).outcome,
     ).toBe("supported")
 
-    // Exact middle of drawn cell (col=20, row=16): x = 17 + floor(19.5*8) = 173, y = 46 + floor(15.5*16) = 294 (inside [286, 302)).
-    expect(warp.clickedPoints).toEqual([
-      { x: 173, y: 294 },
-      { x: 173, y: 294 },
-      { x: 173, y: 294 },
-      { x: 173, y: 294 },
-      { x: 173, y: 294 },
-    ])
+    // Exact middle of the linked word's cell (col=20, row=16): x = 17 + floor(19.5*8) = 173, y = 46 + floor(15.5*16) = 294 (inside [286, 302)).
+    expect(warp.clickedPoints).toEqual([230, 262, 294, 326, 358].map((y) => ({ x: 173, y })))
     const reading = JSON.parse(warp.result.response!) as {
       detail: {
         steps: Array<{
@@ -519,11 +525,11 @@ describe("hosted macOS OSC 8 Cmd-click reader (Piece 13)", () => {
       }
     }
     expect(reading.detail.steps).toHaveLength(5)
-    for (const s of reading.detail.steps) {
+    for (const [index, s] of reading.detail.steps.entries()) {
       expect(s.col).toBe(20)
-      expect(s.row).toBe(16)
-      expect(s.point).toEqual({ x: 173, y: 294 })
-      expect(s.reportedCell).toEqual({ col: 20, row: 17 })
+      expect(s.row).toBe(12 + index * 2)
+      expect(s.point).toEqual(warp.clickedPoints[index])
+      expect(s.reportedCell).toEqual({ col: 20, row: s.row + 1 })
       expect(s.beforeRef).toMatch(/^sha256:/)
       expect(s.hoverRef).toMatch(/^sha256:/)
       expect(s.hoverRef).not.toBe(s.beforeRef)
@@ -623,6 +629,17 @@ describe("hosted macOS OSC 8 Cmd-click reader (Piece 13)", () => {
       expect(logs.some((l) => l.startsWith("cancelled=cmd-click"))).toBe(true)
     } finally {
       rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test("an app that keeps an old link under new text still gets its Yes: no step writes where an earlier one did (Warp, run 52948057264)", async () => {
+    for (const rows of [39, 8]) {
+      const run = await runOsc8ProbeThroughRealCaller({ appId: "warp", keepsOldLinks: true, rows })
+      expect(run.result.observation?.outcome).toBe("supported")
+      const used = (JSON.parse(run.result.response!).detail.steps as { row: number }[]).map((step) => step.row)
+      expect(new Set(used).size).toBe(5)
+      expect(Math.min(...used)).toBeGreaterThan(1)
+      expect(Math.max(...used)).toBeLessThan(rows)
     }
   })
 
