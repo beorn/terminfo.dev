@@ -926,7 +926,7 @@ test.each([
   )
   posted.length = 0
   const kept = WINDOWS_TERMINAL_KEYS["1.25.261109001"]!
-  for (const key of [...kept, "shift+ctrl+d", "ctrl+shift+Page_Up"]) {
+  for (const key of [...kept, "shift+ctrl+d", "ctrl+shift+Page_Up", "ctrl+c", "ctrl+v", "alt+shift+d"]) {
     if (!appVersion && !/alt|ctrl\+shift|shift\+ctrl/.test(key)) continue
     expect(input.keepsForItself!(key), key).toBe(true)
     await expect(input.injectKey(key)).rejects.toThrow("Windows Terminal keeps it for itself")

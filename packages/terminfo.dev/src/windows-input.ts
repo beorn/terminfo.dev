@@ -254,9 +254,10 @@ export function keyEvents(keys: string, os: Pick<Win32InputOs, "keyScan" | "scan
 }
 
 /**
- * What Windows Terminal does itself as delivered, by measured version, from that version's defaults.json: tabs,
- * windows, panes, scrolling, menus, clipboard and font size. Keys this module has no name for (F4, F11, Menu) can't be
- * sent anyway. 1.25.261109001 is what the program of release 1.25.3131.0 calls itself.
+ * What Windows Terminal does itself as delivered, by measured version, from that version's defaults.json and
+ * userDefaults.json, the settings it writes on its first start: tabs, windows, panes, scrolling, menus, clipboard and
+ * font size. Keys this module has no name for (F4, F11, Menu) can't be sent anyway. 1.25.261109001 is what the program
+ * of release 1.25.3131.0 calls itself.
  */
 export const WINDOWS_TERMINAL_KEYS: Readonly<Record<string, readonly string[]>> = {
   "1.25.261109001": [
@@ -269,6 +270,10 @@ export const WINDOWS_TERMINAL_KEYS: Readonly<Record<string, readonly string[]>> 
     ...["Return", "space", "Down", "Left", "Right", "Up"].map((key) => `alt+${key}`),
     ...["minus", "equal", "Down", "Left", "Right", "Up"].map((key) => `alt+shift+${key}`),
     "shift+Insert",
+    // From userDefaults.json: copy, paste and duplicate pane.
+    "ctrl+c",
+    "ctrl+v",
+    "alt+shift+d",
   ],
 }
 
