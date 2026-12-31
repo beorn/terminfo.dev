@@ -3601,7 +3601,9 @@ test.each([
     wantStderr,
   }) => {
     const workflow = parse(readFileSync(join(root, ".github/workflows/macos-measurement.yml"), "utf8"))
-    const collect: string = workflow.jobs["measure-macos"].steps.find((step: { id?: string }) => step.id === "collect").run
+    const collect: string = workflow.jobs["measure-macos"].steps.find(
+      (step: { id?: string }) => step.id === "collect",
+    ).run
     const startIdx = collect.indexOf('if [ "${#ITERM2_DEBUG_LOG_CMDS[@]}" -gt 0 ]; then')
     const endIdx = collect.indexOf('if node - "$APP_BUNDLE"', startIdx)
     expect(startIdx).toBeGreaterThan(-1)
@@ -3632,6 +3634,14 @@ test.each([
 if [ "$1" = "write" ] && [ "$3" = "StartDebugLoggingAutomatically" ]; then
   echo "1" > "${stateFile}"
   exit 0
+fi
+if [ "$1" = "write" ] && [ "$3" = "SUEnableAutomaticChecks" ]; then
+  [ "$5" = "false" ] && echo "0" > "${stateFile}.updates"
+  exit 0
+fi
+if [ "$1" = "read" ] && [ "$3" = "SUEnableAutomaticChecks" ]; then
+  cat "${stateFile}.updates"
+  exit
 fi
 if [ "$1" = "write" ]; then exit 0; fi
 if [ "$1" = "delete" ] && [ "$3" = "StartDebugLoggingAutomatically" ]; then

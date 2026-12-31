@@ -900,6 +900,13 @@ jobs:
                   } > "$ITERM2_PRE_SCRIPT"
                   chmod +x "$ITERM2_PRE_SCRIPT"
                   /usr/bin/defaults write com.googlecode.iterm2 OpenNoWindowsAtStartup -bool true
+                  # iTerm2 asks "Check for updates automatically?" at its second start, over the measured window
+                  # (run 53011428767). An answer on file keeps the question away; no result depends on it.
+                  /usr/bin/defaults write com.googlecode.iterm2 SUEnableAutomaticChecks -bool false
+                  if [ "$(/usr/bin/defaults read com.googlecode.iterm2 SUEnableAutomaticChecks)" != "0" ]; then
+                    echo "iTerm2 SUEnableAutomaticChecks readback failed" >&2
+                    exit 1
+                  fi
                   ITERM2_DEBUG_SETTING_SET=1
                   /usr/bin/defaults write com.googlecode.iterm2 StartDebugLoggingAutomatically -bool true
                   if [ "$(/usr/bin/defaults read com.googlecode.iterm2 StartDebugLoggingAutomatically)" != "1" ]; then
@@ -965,6 +972,9 @@ jobs:
           // Set the fresh runner's preference before launch: iTerm treats trailing YES as a file to run.
           const policy = run('startup policy', '/usr/bin/defaults', ['write', 'com.googlecode.iterm2', 'OpenNoWindowsAtStartup', '-bool', 'true']);
           if (policy.status !== 0) throw new Error(`iTerm2 startup policy failed (${policy.status})`);
+          // The question about automatic updates comes at the second start and covers the window (run 53011428767).
+          const updates = run('update question policy', '/usr/bin/defaults', ['write', 'com.googlecode.iterm2', 'SUEnableAutomaticChecks', '-bool', 'false']);
+          if (updates.status !== 0) throw new Error(`iTerm2 update question policy failed (${updates.status})`);
           // This job measures an explicitly consented transfer/display policy, not user defaults.
           // Both settings and their outcomes remain in the retained launcher.log.
           const consent = run('transfer consent policy', '/usr/bin/defaults', ['write', 'com.googlecode.iterm2', 'NoSyncSuppressDownloadConfirmation', '-bool', 'true']);
