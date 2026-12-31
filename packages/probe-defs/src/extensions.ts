@@ -3097,18 +3097,24 @@ async function wholeWindowOscAppCapture(
       )
     }
     if (pair.refusal) return pair.refusal
-    const baseline = pair.second.pixelsDigest
+    let baseline = pair.second.pixelsDigest
     const baselineRef = pair.second.frame.ref
     const compare = kind === "flash" ? { against: baselineRef } : undefined
     // #44175 11: VS Code needed 6bb918d3 to clear where the start picture was e0f2301e (run b77f37d5), so one
     // capture after a clear read a window that was still fading and the row failed although the progress had been
     // seen. A clear is read until the exact start picture comes back, five pictures at most; the start of the test
     // already allows such extra pictures for the same reason.
-    const backToStart = async (label: string) => {
+    const backToStartDetailed = async (label: string) => {
       let shot = await shoot(label)
-      for (let more = 1; shot.pixelsDigest !== baseline && more < 5; more += 1) shot = await shoot(`${label} ${more}`)
-      return shot
+      let repeated = false
+      for (let more = 1; shot.pixelsDigest !== baseline && more < 5; more += 1) {
+        const next = await shoot(`${label} ${more}`)
+        repeated = next.pixelsDigest === shot.pixelsDigest
+        shot = next
+      }
+      return { shot, repeated }
     }
+    const backToStart = async (label: string) => (await backToStartDetailed(label)).shot
     // The other way round: Kitty 0.51.1 on Linux had not drawn its progress yet when the only picture was taken 0.2 s
     // after the command (run 94e94517), and six other runs saw it. Five pictures at most look for the change.
     const untilChanged = async (label: string) => {
@@ -3129,7 +3135,8 @@ async function wholeWindowOscAppCapture(
     // and cmux drew a badge for it that no terminal reset clears, so every later row calibrated against that scene.
     ctx.write("\x1b]99999\x07")
     const unknown = await shoot("made-up OSC control", "control", compare)
-    const state = () => ({ stability: pair.stability, frames })
+    let retryFromSettled: { readonly firstBaseline: string; readonly settledBaseline: string } | undefined
+    const state = () => ({ stability: pair.stability, frames, ...(retryFromSettled && { retryFromSettled }) })
     if (
       painted.pixelsDigest === baseline ||
       restored.pixelsDigest !== baseline ||
@@ -3218,13 +3225,55 @@ async function wholeWindowOscAppCapture(
       }
     }
     ctx.write(clear)
-    const cleared = await backToStart("effect cleared")
+    const clearedRun = await backToStartDetailed("effect cleared")
+    let cleared = clearedRun.shot
+    let effectChanged = targets.some((sample) => sample.pixelsDigest !== baseline)
+    const firstEffectDigest = targets[0]?.pixelsDigest
+    // #34529 (VS Code run 52900912952): when osc9-progress runs first after inputInstall, a transient
+    // Activity Bar/Terminal sash grip can stay lit through stable+effect and fade out by effect cleared.
+    // When the post-clear frame differs from both the first baseline and the effect and settles byte-stable,
+    // allow at most one retry from that settled post-clear baseline while retaining all first-try frames.
     if (
       kind === "progress" &&
       ctx.mux === undefined &&
-      cleared.pixelsDigest === baseline &&
-      targets.some((sample) => sample.pixelsDigest !== baseline)
+      effectChanged &&
+      cleared.pixelsDigest !== baseline &&
+      cleared.pixelsDigest !== firstEffectDigest
     ) {
+      let settled = clearedRun.repeated
+      if (!settled) {
+        const confirm = await shoot("effect cleared settle confirm")
+        settled = confirm.pixelsDigest === cleared.pixelsDigest
+        cleared = confirm
+      }
+      if (settled) {
+        const firstBaseline = baseline
+        baseline = cleared.pixelsDigest
+        retryFromSettled = { firstBaseline, settledBaseline: baseline }
+        ctx.write("\x1b[2;2HX")
+        const retryPainted = await shoot("retry plain paint sensitivity")
+        ctx.write("\x1b[2;2H \x1b[H")
+        const retryRestored = await shoot("retry plain paint restored")
+        ctx.write("\x1b]99999\x07")
+        const retryUnknown = await shoot("retry made-up OSC control")
+        if (
+          retryPainted.pixelsDigest === baseline ||
+          retryRestored.pixelsDigest !== baseline ||
+          retryUnknown.pixelsDigest !== baseline
+        ) {
+          return notTestedResult(
+            `${id}: whole-window paint/restore or made-up OSC controls failed on retry; no effect was qualified`,
+            state(),
+          )
+        }
+        ctx.write("\x1b]9;4;1;50\x07")
+        const retryEffect = await untilChanged("retry effect sample +0ms")
+        ctx.write(clear)
+        cleared = await backToStart("retry effect cleared")
+        effectChanged = retryEffect.pixelsDigest !== baseline
+      }
+    }
+    if (kind === "progress" && ctx.mux === undefined && cleared.pixelsDigest === baseline && effectChanged) {
       // OSC9 also carries text notifications. A numbered text payload must not explain this image change.
       ctx.write("\x1b]9;terminfo-progress-control-37\x07")
       const notification = await shoot("numbered text-notification control")
@@ -3283,7 +3332,7 @@ async function wholeWindowOscAppCapture(
         ],
       }
     }
-    if (cleared.pixelsDigest !== baseline || targets.some((sample) => sample.pixelsDigest !== baseline)) {
+    if (cleared.pixelsDigest !== baseline || effectChanged || retryFromSettled !== undefined) {
       return notTestedResult(
         `${id}: the whole-window effect changed or did not restore its baseline; this no-change branch does not decide that effect`,
         state(),

@@ -19,32 +19,45 @@ const probe = ALL_PROBES.find((entry) => entry.id === "extensions.osc9-progress"
  * draws no progress at all. `labels` receives the name of every picture.
  */
 function window(
-  options: { clearSettle?: number; drawSettle?: number; progressChanges?: boolean; labels?: string[] } = {},
+  options: {
+    clearSettle?: number
+    drawSettle?: number
+    progressChanges?: boolean
+    /** Transient first-window chrome (e.g. VS Code sash grip) present until cleared once, or repeating on retry. */
+    transientChromeClears?: number
+    /** When true, OSC 9;4;0 leaves the progress bar drawn (broken clear). */
+    clearBroken?: boolean
+    labels?: string[]
+  } = {},
 ) {
   const progressChanges = options.progressChanges ?? true
-  let digest = "start"
+  let chromePhase = options.transientChromeClears ?? 0
+  const baseDigest = () => (chromePhase > 0 ? `chrome-${chromePhase}` : "start")
+  let digest = baseDigest()
   let coming: string[] = []
   let count = 0
   const write = (text: string) => {
     if (text.includes("terminfo-progress-control-37")) return
     const progress = /\x1b\]9;4;1;(\d+)\x07/.exec(text)
     if (progress) {
-      const late = Array.from({ length: options.drawSettle ?? 0 }, () => "start")
-      if (progressChanges) coming = [...late, `progress-${progress[1]}`]
+      const late = Array.from({ length: options.drawSettle ?? 0 }, () => baseDigest())
+      if (progressChanges) coming = [...late, `${baseDigest()}:progress-${progress[1]}`]
       return
     }
     if (text.includes("\x1b]9;4;0")) {
       coming = []
-      if (digest.startsWith("progress-")) {
+      if (digest.includes(":progress-")) {
+        if (options.clearBroken) return
+        if (chromePhase > 0) chromePhase -= 1
         const settle = options.clearSettle ?? 0
-        if (settle === 0) digest = "start"
-        else coming = [...Array.from({ length: settle }, (_, index) => `fade-${settle - index}`), "start"]
+        if (settle === 0) digest = baseDigest()
+        else coming = [...Array.from({ length: settle }, (_, index) => `fade-${settle - index}`), baseDigest()]
       }
       return
     }
     if (text.includes("\x1b]99999")) return
-    if (text.includes("\x1b[2;2HX")) return (digest = "paint")
-    if (text.includes("\x1b[2;2H ")) return (digest = "start")
+    if (text.includes("\x1b[2;2HX")) return (digest = `${baseDigest()}:paint`)
+    if (text.includes("\x1b[2;2H ")) return (digest = baseDigest())
   }
   const capture = async ({ role, label }: { role: "control" | "target"; label: string }) => {
     if (coming.length > 0) digest = coming.shift()!
@@ -85,6 +98,34 @@ test("gives no result when the window does not come back to the start picture wi
 test("finds progress that the first two pictures after each command do not show yet", async () => {
   const result = await probe.term!(window({ drawSettle: 2 }))
   expect(result.observation?.outcome).toBe("supported")
+}, 30_000)
+
+test("retries once from a settled post-clear frame when transient first-window chrome fades, keeping try 1 in the record", async () => {
+  const labels: string[] = []
+  const result = await probe.term!(window({ transientChromeClears: 1, labels }))
+  expect(result.observation?.outcome).toBe("supported")
+  const response = JSON.parse(result.response ?? "{}")
+  expect(response.retryFromSettled).toEqual({ firstBaseline: "chrome-1", settledBaseline: "start" })
+  // First-try frames are retained alongside retry frames.
+  expect(result.observation?.frames?.some((f) => f.label.includes("effect sample +0ms"))).toBe(true)
+  expect(result.observation?.frames?.some((f) => f.label.includes("retry effect sample +0ms"))).toBe(true)
+  expect(labels.some((l) => l.includes("retry plain paint sensitivity"))).toBe(true)
+}, 30_000)
+
+test("stays open when the second try also fails to restore its baseline (no third try)", async () => {
+  const labels: string[] = []
+  const result = await probe.term!(window({ transientChromeClears: 2, labels }))
+  expect(result.observation).toBeUndefined()
+  expect(result.notTested?.noObservable).toContain("did not restore its baseline")
+  expect(labels.filter((l) => l.includes("retry effect sample +0ms"))).toHaveLength(1)
+}, 30_000)
+
+test("does not retry when clear is broken and leaves the progress image on screen", async () => {
+  const labels: string[] = []
+  const result = await probe.term!(window({ clearBroken: true, labels }))
+  expect(result.observation).toBeUndefined()
+  expect(result.notTested?.noObservable).toContain("did not restore its baseline")
+  expect(labels.some((l) => l.includes("retry"))).toBe(false)
 }, 30_000)
 
 test.each([
