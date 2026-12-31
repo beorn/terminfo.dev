@@ -876,6 +876,12 @@ jobs:
           // needs restoring; the prior value, its type and its absence are recorded here and in the receipt
           // launch deviation. Every other Warp run keeps the header off exactly as before.
           const stockChrome = process.env.WARP_BLOCK_CHROME === "true";
+          const generalSettings = [
+            { defaultsKey: "RestoreSession", tomlKey: "restore_session", value: false },
+            ...(stockChrome ? [] : [{ defaultsKey: "SnackbarEnabled", tomlKey: "snackbar_enabled", value: false }]),
+          ];
+          const restoreSetting = generalSettings[0];
+          const snackbarSetting = generalSettings[1];
           // #34899 setup refusal (@dev/11 21:57): the header-off path reads this key too, and a fresh hosted runner has
           // never run Warp, so the key is absent and `defaults read-type` exits 1 exactly as `read` does. Both modes
           // record the prior state: the hidden mode overwrites it, and a receipt that cannot say what it overwrote — or
@@ -895,18 +901,18 @@ jobs:
               ["readback", ["/usr/bin/defaults", "read", domain, key]],
               ["type", ["/usr/bin/defaults", "read-type", domain, key]],
               // Public preferences are also NSString JSON; the app owns fresh TOML migration.
-              ["restore-write", ["/usr/bin/defaults", "write", domain, "RestoreSession", "-string", "false"]],
-              ["restore-readback", ["/usr/bin/defaults", "read", domain, "RestoreSession"]],
-              ["restore-type", ["/usr/bin/defaults", "read-type", domain, "RestoreSession"]],
+              ["restore-write", ["/usr/bin/defaults", "write", domain, restoreSetting.defaultsKey, "-string", String(restoreSetting.value)]],
+              ["restore-readback", ["/usr/bin/defaults", "read", domain, restoreSetting.defaultsKey]],
+              ["restore-type", ["/usr/bin/defaults", "read-type", domain, restoreSetting.defaultsKey]],
               // 33000 (@cto 6d29aed9, da23ce0a): the Warp sticky command header (its "snackbar") covers grid rows 1-3
               // while probes run. SnackbarEnabled is the preference key of that setting (general.snackbar_enabled), read
               // from the Warp binary; appLaunch.launchDeviation records this override from the readback below.
               ["snackbar-before", ["/usr/bin/defaults", "read", domain, "SnackbarEnabled"]],
               ["snackbar-type", ["/usr/bin/defaults", "read-type", domain, "SnackbarEnabled"]],
-              ...(stockChrome ? [] : [
-                ["snackbar-write", ["/usr/bin/defaults", "write", domain, "SnackbarEnabled", "-string", "false"]],
-                ["snackbar-readback", ["/usr/bin/defaults", "read", domain, "SnackbarEnabled"]],
-              ]),
+              ...(snackbarSetting ? [
+                ["snackbar-write", ["/usr/bin/defaults", "write", domain, snackbarSetting.defaultsKey, "-string", String(snackbarSetting.value)]],
+                ["snackbar-readback", ["/usr/bin/defaults", "read", domain, snackbarSetting.defaultsKey]],
+              ] : []),
             ]) {
               const started = new Date().toISOString();
               const maxBuffer = label === "processes" ? 1024 * 1024 : 65536;
@@ -927,7 +933,8 @@ jobs:
               }
               if (label === "processes") assertWarpIdle(stdout);
               if (label === "readback" && stdout.trim() !== "true") throw new Error("readback: expected exact string true");
-              if ((label === "restore-readback" || label === "snackbar-readback") && stdout.trim() !== "false") throw new Error(label + ": expected exact string false");
+              if (label === "restore-readback" && stdout.trim() !== String(restoreSetting.value)) throw new Error("restore-readback: expected exact string " + restoreSetting.value);
+              if (label === "snackbar-readback" && (!snackbarSetting || stdout.trim() !== String(snackbarSetting.value))) throw new Error("snackbar-readback: expected exact string " + snackbarSetting?.value);
               if ((label === "type" || label === "restore-type" || (label === "snackbar-type" && setup.snackbar.absent !== true)) && stdout.trim() !== "Type is string") throw new Error(label + ": expected string preference");
               if (label === "snackbar-before") {
                 setup.snackbar.absent = result.status === 1;
@@ -956,7 +963,15 @@ jobs:
             if (setup.settingsFile.exists) {
               throw new Error("Warp ligature font setup refuses to overwrite existing " + setup.settingsFile.path);
             }
-            const lines = ["[appearance.text]", "font_name = " + JSON.stringify(process.env.TERMINFO_LIGATURE_FONT_FAMILY)];
+            // #34529 piece 25: pre-creating settings.toml skips native NSUserDefaults migration, so mirror the
+            // same public [general] values from generalSettings above.
+            const lines = [
+              "[general]",
+              ...generalSettings.map((entry) => entry.tomlKey + " = " + String(entry.value)),
+              "",
+              "[appearance.text]",
+              "font_name = " + JSON.stringify(process.env.TERMINFO_LIGATURE_FONT_FAMILY),
+            ];
             if (process.env.RUN_SETTING === "warp-font-ligatures") {
               const declared = JSON.parse(readFileSync(join(out, "setting.json"), "utf8"));
               lines.push(declared.setting + " = " + declared.value);

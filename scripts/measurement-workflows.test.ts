@@ -1720,9 +1720,10 @@ test.each([
   // #34899 setup refusal: a fresh runner has never run Warp, so SnackbarEnabled is absent and `read-type` exits 1.
   "snackbar-absent",
   "existing-settings",
-  // #34529 piece 16: Warp ligatures font-only, switch-on, and refusing to overwrite an existing settings.toml.
+  // #34529 piece 16 & 25: Warp ligatures font-only, switch-on, stock-chrome, and refusing to overwrite an existing settings.toml.
   "ligature-font-only",
   "ligature-switch-on",
+  "ligature-stock-chrome",
   "ligature-existing-settings-refused",
 ] as const)("Warp hosted caller prepares only the fresh Stable domain: %s", (scenario) => {
   const workflow = readFileSync(join(root, ".github/workflows/macos-measurement.yml"), "utf8")
@@ -1796,7 +1797,7 @@ childBoundary.spawn = (file, args, options) => {
         APP_BUNDLE: "/Applications/Warp.app",
         RUNNER_TEMP: directory,
         WARP_SETUP_SCENARIO: scenario,
-        WARP_BLOCK_CHROME: scenario === "stock-chrome" ? "true" : "",
+        WARP_BLOCK_CHROME: scenario === "stock-chrome" || scenario === "ligature-stock-chrome" ? "true" : "",
         TERMINFO_LIGATURE_FONT_FAMILY: scenario.startsWith("ligature-") ? "JetBrains Mono" : "",
         RUN_SETTING: scenario === "ligature-switch-on" ? "warp-font-ligatures" : "",
         WARP_SETUP_HOME: home,
@@ -1847,7 +1848,8 @@ childBoundary.spawn = (file, args, options) => {
       scenario !== "stock-chrome" &&
       scenario !== "snackbar-absent" &&
       scenario !== "ligature-font-only" &&
-      scenario !== "ligature-switch-on"
+      scenario !== "ligature-switch-on" &&
+      scenario !== "ligature-stock-chrome"
     ) {
       expect(result.status, result.stderr).not.toBe(0)
       expect(result.stderr).toContain("Warp unattended setup failed")
@@ -1879,16 +1881,36 @@ childBoundary.spawn = (file, args, options) => {
       expect(setup.commands.find((row) => row.label === "migration-marker")?.stdout.trim()).toBe("true")
     }
     if (scenario === "ligature-font-only") {
-      const expectedToml = '[appearance.text]\nfont_name = "JetBrains Mono"\n'
+      const expectedToml =
+        '[general]\nrestore_session = false\nsnackbar_enabled = false\n\n[appearance.text]\nfont_name = "JetBrains Mono"\n'
       expect(readFileSync(settingsPath, "utf8")).toBe(expectedToml)
       expect(readFileSync(join(out, "warp-settings.toml"), "utf8")).toBe(expectedToml)
     }
     if (scenario === "ligature-switch-on") {
-      const expectedToml = '[appearance.text]\nfont_name = "JetBrains Mono"\nligature_rendering_enabled = true\n'
+      const expectedToml =
+        '[general]\nrestore_session = false\nsnackbar_enabled = false\n\n[appearance.text]\nfont_name = "JetBrains Mono"\nligature_rendering_enabled = true\n'
       expect(readFileSync(settingsPath, "utf8")).toBe(expectedToml)
       expect(readFileSync(join(out, "warp-settings.toml"), "utf8")).toBe(expectedToml)
     }
-    if (scenario === "stock-chrome") {
+    if (scenario === "ligature-stock-chrome") {
+      const expectedToml = '[general]\nrestore_session = false\n\n[appearance.text]\nfont_name = "JetBrains Mono"\n'
+      expect(readFileSync(settingsPath, "utf8")).toBe(expectedToml)
+      expect(readFileSync(join(out, "warp-settings.toml"), "utf8")).toBe(expectedToml)
+    }
+    if (
+      scenario === "ligature-font-only" ||
+      scenario === "ligature-switch-on" ||
+      scenario === "ligature-stock-chrome"
+    ) {
+      const writtenToml = readFileSync(settingsPath, "utf8")
+      const generalBlock = writtenToml.split("[appearance.text]")[0] ?? ""
+      const restoreWrite = preferenceCalls.find((row) => row.args[0] === "write" && row.args[2] === "RestoreSession")
+      expect(generalBlock).toContain(`restore_session = ${restoreWrite?.args[4]}`)
+      const snackbarWrite = preferenceCalls.find((row) => row.args[0] === "write" && row.args[2] === "SnackbarEnabled")
+      if (snackbarWrite) expect(generalBlock).toContain(`snackbar_enabled = ${snackbarWrite.args[4]}`)
+      else expect(generalBlock).not.toContain("snackbar_enabled")
+    }
+    if (scenario === "stock-chrome" || scenario === "ligature-stock-chrome") {
       expect(setup.snackbar).toMatchObject({ mode: "stock", written: false })
       expect(
         preferenceCalls.filter((row) => row.args[0] === "write" && row.args[2] === "SnackbarEnabled"),
