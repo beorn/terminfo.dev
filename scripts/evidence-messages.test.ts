@@ -992,10 +992,19 @@ describe("rows decided from the outer terminal's command record (#33630)", () =>
 
   test.each([
     ["title", "the text and the title sent after it did"],
-    ["title-by-setting", "the text and the title sent after it did, with the multiplexer's window_title setting on"],
+    [
+      "title-by-setting",
+      "the text and the title sent after it did, with the multiplexer's window_title setting on",
+      "herdr",
+    ],
+    [
+      "title-by-setting",
+      "the text and the title sent after it did, with the multiplexer's set-titles setting on",
+      "tmux",
+    ],
     ["nothing", "the text printed after it did"],
-  ])("a run that stored '%s' as passed on names that control", (passedOn, rest) => {
-    const stored = record("extensions.osc440-audio")
+  ])("a run that stored '%s' as passed on names that control", (passedOn, rest, subjectId = "herdr") => {
+    const stored = { ...record("extensions.osc440-audio"), subjectId }
     ;(stored.callback as { outerCommands: Record<string, unknown> }).outerCommands.passedOn = passedOn
     expect(evidenceSentences("extensions.osc440-audio", evidenceFacts(stored))).toEqual([
       "Read the outer terminal's own log of the commands it got.",

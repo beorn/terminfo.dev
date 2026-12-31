@@ -107,7 +107,8 @@ export type EvidenceFacts =
       control: string
       sent: boolean
       controlArrived: boolean
-      titleBySetting: boolean
+      /** The setting this run turned on so that the title comes through, when it needed one. */
+      titleSetting?: string
     }
   | {
       kind: "app-state"
@@ -148,6 +149,8 @@ export interface StoredEvidence {
   runId: string
   featureId: string
   subjectKind: string
+  /** The program's id, for sentences that name a setting of its own. */
+  subjectId?: string
   /** The subject's operating system, as the run recorded it. */
   os: string | null
   status: ProbeStatus
@@ -1569,7 +1572,7 @@ function declaredFacts(stored: StoredEvidence, read: AppStateRead): EvidenceFact
     read: "outer-log",
     command: read.command,
     control,
-    titleBySetting: passedOn === "title-by-setting",
+    ...(passedOn === "title-by-setting" && { titleSetting: titleSetting(stored) }),
     sent,
     controlArrived:
       (controls as number) > 0 ||
@@ -1595,6 +1598,13 @@ function consoleTrace(stored: StoredEvidence): EvidenceFacts | undefined {
     fail(stored, "app-state", "a console report that doesn't prove the command unhandled")
   }
   return { kind: "app-state", read: "console-trace", commands: commands.length }
+}
+
+/** What each multiplexer calls the setting that passes a program's title on; neither does it as delivered (#34529). */
+const TITLE_SETTINGS: Readonly<Record<string, string>> = { herdr: "window_title", tmux: "set-titles" }
+
+function titleSetting(stored: StoredEvidence): string {
+  return TITLE_SETTINGS[stored.subjectId ?? ""] ?? fail(stored, "app-state", "a title setting without a known name")
 }
 
 function appState(stored: StoredEvidence): EvidenceFacts {
@@ -2080,7 +2090,7 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
         "Read the outer terminal's own log of the commands it got.",
         `${facts.command} ${facts.sent ? "reached it" : "did not reach it"}${
           facts.controlArrived
-            ? `${facts.sent ? ", and" : ", but"} ${facts.control} did${facts.titleBySetting ? ", with the multiplexer's window_title setting on" : ""}.`
+            ? `${facts.sent ? ", and" : ", but"} ${facts.control} did${facts.titleSetting ? `, with the multiplexer's ${facts.titleSetting} setting on` : ""}.`
             : "."
         }`,
       ]
