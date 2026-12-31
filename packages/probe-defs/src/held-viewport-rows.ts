@@ -1092,15 +1092,31 @@ export function heldTotalLines(ctx: TermProbeSource, reader: Reader): Promise<Pr
 }
 
 /**
- * Piece 68 Rule 6: erase.screen.scrollback (CSI 3 J) on Warp's hosted wheel route. History is seen first,
- * then CSI 3 J, then the screen itself must be unchanged, then the wheel checks whether older lines are gone
- * (Yes) or still there (No). Deferred capture guards against storing an earlier Warp shell block: anything
- * matching neither the unchanged screen nor the pre-ED3 history is discarded in memory and left open.
+ * Piece 68 Rule 6 & Piece 78: erase.screen.scrollback (CSI 3 J) on Warp's hosted wheel route.
+ * The initial screen before growth is photographed once so all 10 older lines pushed into history are known
+ * from Warp's own pixels. History is then seen before CSI 3 J, CSI 3 J runs, the screen itself must be
+ * unchanged, and the post-ED3 wheel checks whether older lines are gone (Yes — either no movement or an
+ * earlier Warp block above our uniquely shifted screen with 0 pre-ED3 history hits, rows above ours painted
+ * over in memory before storage) or still there (No). Anything else stays Open with nothing unpainted stored.
  */
 function heldEraseScrollbackWarpWheel(ctx: TermProbeSource, reader: Reader): Promise<ProbeCallbackResult> {
   const expected = "ED3 erases the lines above the screen while leaving the screen unchanged"
   return heldRow(ctx, reader, "erase.screen.scrollback", async (fixture, bracket) => {
     await fixture.prepare()
+    const prepareFence = await ctx.queryCursorPosition()
+    if (!prepareFence) {
+      return () =>
+        Promise.resolve(todo("no cursor-position reply after initial screen before growth", { route: reader.route }))
+    }
+    const initialScreen = await reader.reference("erase.screen.scrollback: initial screen before growth")
+    if (initialScreen.status !== "reference") {
+      return () =>
+        Promise.resolve(
+          todo(`initial screen before growth: ${initialScreen.reason} (${initialScreen.detail})`, {
+            route: reader.route,
+          }),
+        )
+    }
     for (let index = 0; index < GROWTH; index++) fixture.displace("g")
     const beforeFence = await ctx.queryCursorPosition()
     if (!beforeFence) {
@@ -1146,10 +1162,17 @@ function heldEraseScrollbackWarpWheel(ctx: TermProbeSource, reader: Reader): Pro
     }
     const after = await bracket("after ED3, pageUp", "pageUp", afterScreen.frame, undefined, {
       allowedHeldDigests: [afterScreen.frame.regionDigest, preHeldDigest],
+      redactEraseAbove: {
+        initialScreenRef: initialScreen.frame.ref,
+        initialHistoryRows: GROWTH,
+        preHeldRefs: [control.reading.candidate.held[0].ref, control.reading.candidate.held[1].ref],
+        preHeldShift: control.reading.candidate.shift,
+      },
     })
     return async (qualify) => {
       const state = {
         route: reader.route,
+        initialScreen: initialScreen.frame.ref,
         control: control.reading,
         afterScreen: afterScreen.frame.ref,
         after: after.reading,
@@ -1170,6 +1193,7 @@ function heldEraseScrollbackWarpWheel(ctx: TermProbeSource, reader: Reader): Pro
           `before CSI 3 J the wheel showed ${positive.candidate.shift} lines of history; after CSI 3 J the screen was unchanged and the wheel showed no older lines`,
           expected,
           [
+            initialScreen.frame.recorded,
             ...[positive.candidate.b0, ...positive.candidate.held, positive.candidate.b1, positive.reference].map(
               (frame) => frame.recorded,
             ),
@@ -1179,6 +1203,7 @@ function heldEraseScrollbackWarpWheel(ctx: TermProbeSource, reader: Reader): Pro
           targets[0]?.recorded,
           {
             route: reader.route,
+            initialScreen: initialScreen.frame.ref,
             beforeShift: positive.candidate.shift,
             beforeHeld: positive.candidate.held[0].ref,
             beforeReference: positive.reference.ref,
@@ -1187,7 +1212,11 @@ function heldEraseScrollbackWarpWheel(ctx: TermProbeSource, reader: Reader): Pro
           },
         )
       }
-      if (after.reading.status === "candidate" && after.reading.candidate.held[0].regionDigest === preHeldDigest) {
+      if (
+        after.reading.status === "candidate" &&
+        after.reading.candidate.redactedEraseAbove === undefined &&
+        after.reading.candidate.held[0].regionDigest === preHeldDigest
+      ) {
         const stillThere = await qualify(after)
         if (typeof stillThere === "string") return todo(stillThere, state)
         return decidedFrames(
@@ -1195,6 +1224,7 @@ function heldEraseScrollbackWarpWheel(ctx: TermProbeSource, reader: Reader): Pro
           `after CSI 3 J the wheel still showed the same ${stillThere.candidate.shift} pre-ED3 history lines`,
           expected,
           [
+            initialScreen.frame.recorded,
             ...[positive, stillThere].flatMap(({ candidate: seen, reference }) =>
               [seen.b0, ...seen.held, seen.b1, reference].map((frame) => frame.recorded),
             ),
@@ -1203,11 +1233,84 @@ function heldEraseScrollbackWarpWheel(ctx: TermProbeSource, reader: Reader): Pro
           stillThere.candidate.held[0].recorded,
           {
             route: reader.route,
+            initialScreen: initialScreen.frame.ref,
             shift: stillThere.candidate.shift,
             beforeHeld: positive.candidate.held[0].ref,
             held: stillThere.candidate.held[0].ref,
             reference: stillThere.reference.ref,
             afterScreen: afterScreen.frame.ref,
+          },
+        )
+      }
+      if (after.reading.status === "candidate" && after.reading.candidate.redactedEraseAbove !== undefined) {
+        const cand = after.reading.candidate
+        const r = after.reading.candidate.redactedEraseAbove
+        const cellH = cand.geometry.cell.height
+        const gridH = cand.geometry.rows * cellH
+        const validSummary =
+          Number.isSafeInteger(cellH) &&
+          cellH >= 1 &&
+          Number.isSafeInteger(cand.geometry.rows) &&
+          cand.geometry.rows >= 5 &&
+          Number.isSafeInteger(r.shiftPx) &&
+          r.shiftPx >= cellH &&
+          r.shiftPx <= gridH - 5 * cellH &&
+          Number.isSafeInteger(r.shiftRows) &&
+          r.shiftRows >= 1 &&
+          r.shiftRows === Math.floor(r.shiftPx / cellH) &&
+          cand.shift === r.shiftRows &&
+          Number.isSafeInteger(r.matchedOwnRows) &&
+          r.matchedOwnRows >= 5 &&
+          r.matchedOwnRows === Math.floor((gridH - r.shiftPx) / cellH) &&
+          Number.isSafeInteger(r.bandsAboveChecked) &&
+          r.bandsAboveChecked >= 1 &&
+          r.bandsAboveChecked === r.shiftPx - cellH + 1 &&
+          Number.isSafeInteger(r.nonBlankBandsAbove) &&
+          r.nonBlankBandsAbove >= 1 &&
+          r.nonBlankBandsAbove <= r.bandsAboveChecked &&
+          r.matchedHistoryRows === 0 &&
+          r.paintedOver === "rows above ours painted over" &&
+          sameView(cand.b0, afterScreen.frame) &&
+          sameView(cand.b1, afterScreen.frame) &&
+          sameView(cand.held[0], cand.held[1]) &&
+          !sameView(cand.held[0], afterScreen.frame) &&
+          cand.held[0].regionDigest !== preHeldDigest &&
+          cand.held[0].ref.length > 0 &&
+          cand.held[1].ref.length > 0
+        if (!validSummary) {
+          return todo("after CSI 3 J: redacted erase-above reading failed grader audit", state)
+        }
+        return decidedFrames(
+          "supported",
+          `before CSI 3 J the wheel showed ${positive.candidate.shift} lines of history; after CSI 3 J the screen was unchanged, wheeling up shifted our own screen down ${r.shiftRows} rows (${r.shiftPx} px, ${r.matchedOwnRows} own rows matched from row 0 with 0 of ${r.bandsAboveChecked} bands above matching pre-ED3 history, ${r.nonBlankBandsAbove} non-blank bands above; ${r.paintedOver}), and the bottom returned`,
+          expected,
+          [
+            initialScreen.frame.recorded,
+            ...[positive.candidate.b0, ...positive.candidate.held, positive.candidate.b1, positive.reference].map(
+              (frame) => frame.recorded,
+            ),
+            afterScreen.frame.recorded,
+            cand.b0.recorded,
+            ...cand.held.map((frame) => frame.recorded),
+            cand.b1.recorded,
+          ],
+          cand.held[0].recorded,
+          {
+            route: reader.route,
+            initialScreen: initialScreen.frame.ref,
+            beforeShift: positive.candidate.shift,
+            beforeHeld: positive.candidate.held[0].ref,
+            beforeReference: positive.reference.ref,
+            afterScreen: afterScreen.frame.ref,
+            afterHeld: cand.held.map((frame) => frame.ref),
+            afterRestored: cand.b1.ref,
+            n: r.shiftRows,
+            shiftPx: r.shiftPx,
+            matchedOwnRows: r.matchedOwnRows,
+            bandsAboveChecked: r.bandsAboveChecked,
+            nonBlankBandsAbove: r.nonBlankBandsAbove,
+            matchedHistoryRows: r.matchedHistoryRows,
+            paintedOver: r.paintedOver,
           },
         )
       }
