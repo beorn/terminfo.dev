@@ -10,6 +10,7 @@ import { renameSync, writeFileSync } from "node:fs"
 import {
   ALL_PROBES as PROBE_DEFS,
   ONE_WINDOW_TITLE,
+  CMUX_NOTIFICATION_PROBES,
   HOSTED_PAGE_ROUTES,
   resolveProbeIds,
   recordExecutedProbe,
@@ -854,6 +855,8 @@ async function runProbeBatchInRun(
     ownedTerminal?: OwnedTerminal
     /** The classic console's own trace, read before the batch (#34529). */
     readParserTrace?: TermProbeSource["readParserTrace"]
+    /** cmux's `notification.list` reading over the `cmuxOnly` control socket (#34529 Piece 38). */
+    readCmuxNotifications?: TermProbeSource["readCmuxNotifications"]
     /**
      * 34753: the response that asked for this run is gone. Checked between rows and never allowed to
      * become a row's own collector-error, so a cancelled collection stops instead of finishing a batch
@@ -1501,6 +1504,13 @@ async function runProbeBatchInRun(
         probeSource.readParserTrace = (commands) => {
           appSemanticRead = true
           return parserTrace(commands)
+        }
+      }
+      const cmuxNotifications = options.readCmuxNotifications
+      if (cmuxNotifications && CMUX_NOTIFICATION_PROBES.includes(probe.id)) {
+        probeSource.readCmuxNotifications = () => {
+          appSemanticRead = true
+          return cmuxNotifications()
         }
       }
       const read = options.ownedTerminal?.getScrollback

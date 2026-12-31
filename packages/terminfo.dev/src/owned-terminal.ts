@@ -507,6 +507,15 @@ export interface OwnedTerminal {
     readonly grantProof: string
     readonly lastRead: CmuxLastRead | null
   }
+  /** Owned cmux `cmuxOnly` control-socket facts for `notification.list` reading (#34529 Piece 38). */
+  readonly cmuxNotifications?: {
+    readonly executable: string
+    readonly surface: string
+    readonly appPid: number
+    readonly configAtLaunch: CmuxConfigObservation | undefined
+    readonly observeConfig: () => CmuxConfigObservation
+    readonly verifyOwner: () => Promise<void>
+  }
   /**
    * Why this run has no owned read of the app's history — a PROBE TODO reason, never a grade (8c084f05, #34529).
    * The history rows say "hosted WezTerm pane published no socket" or "no pane read on this app" instead of
@@ -3757,6 +3766,20 @@ export async function createOwnedTerminal(options: {
               rows: geometry.rows,
               ...(retainReply && { onReply: (reply: OsascriptReply) => retainReply(Buffer.from(reply.stdout)) }),
             })
+          },
+        }),
+      ...(ownedCmuxCli !== undefined &&
+        cmuxSurface !== undefined &&
+        cmuxGrantReceipt !== undefined &&
+        hostedCmuxOwnerCheck !== undefined &&
+        hostedAncestor?.pid !== undefined && {
+          cmuxNotifications: {
+            executable: ownedCmuxCli,
+            surface: cmuxSurface,
+            appPid: hostedAncestor.pid,
+            configAtLaunch: cmuxConfigAtLaunch,
+            observeConfig: () => observeCmuxConfig(cmuxConfigPath(homedir())),
+            verifyOwner: hostedCmuxOwnerCheck,
           },
         }),
       async dispose() {
