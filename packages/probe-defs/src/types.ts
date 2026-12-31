@@ -1989,6 +1989,7 @@ export type AppSemanticReading =
       unknown: { before: string; after: string }
       handled: { before: string; after: string; expected: string }
       target: { before: string; after: string; expected: string }
+      note?: string
       detail: object
     }
   | {

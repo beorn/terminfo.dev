@@ -37,9 +37,16 @@ export async function readPaneMarks(input: {
   const folder = featureId === "extensions.osc633-p" || featureId === "extensions.osc7-cwd"
   const herdr = input.mux === "herdr"
   if (herdr && !folder) return unavailable("Herdr's pane folder cannot show a command phase")
-  if (mark === "a" || mark === "b" || (mark === "p" && !folder))
-    return unavailable("A Zellij command phase does not show the column of a shell mark")
-  const effect = cycle ? "cycle" : mark === "c" ? "phase" : mark === "d" ? "exit" : "command"
+  const zellijStateMark = !herdr && (mark === "a" || mark === "b" || (mark === "p" && !folder))
+  const effect = cycle
+    ? "cycle"
+    : zellijStateMark
+      ? ("command-phase" as const)
+      : mark === "c"
+        ? "phase"
+        : mark === "d"
+          ? "exit"
+          : "command"
   const first = await pane()
   if (!herdr && !first.command_state) return unavailable("Zellij returned no command state for its pane")
   const osc7 = (path: string) => osc("7;" + pathToFileURL(path).href)
@@ -130,6 +137,103 @@ export async function readPaneMarks(input: {
     const command = "cmd-" + nonce + index
     const exit = index === 0 ? 17 : 23
     const detail = { index, command, exit, phases: [] as object[] }
+    if (zellijStateMark) {
+      // #34529 Piece 43 Step 4 (@cpo/term): in Zellij, command_state.phase counts for 133 A/B/P and 633 A/B.
+      // - A and P bring "Running" -> "AtPrompt" with NO D sent before the target mark.
+      // - P goes through its own branch in Zellij shell.rs:148-151, so 133;P is proven alone with NO A sent before it.
+      // - B brings "AtPrompt" -> "Typing".
+      // - Controls in the same run: made-up 133;Z (633;Z) changes nothing; C moves state to Running; for 633, the 133 twin works.
+      const targetMark = mark === "p" ? "P" : mark === "a" ? "A" : "B"
+      const madeUpCode = protocol + ";Z"
+      if (targetMark === "A" || targetMark === "P") {
+        // Ensure we are not already Running so C proves a real transition into Running; never send A before P.
+        let beforeC = await snapshot("pre-c", "")
+        if (beforeC.phase === "Running") {
+          beforeC = await snapshot("clear-prior-running", osc("133;D;0") + "\r\n")
+        }
+        if (beforeC.phase === "Running") {
+          detail.phases = phases.slice(start)
+          return unavailable("Pane stayed Running before C control", detail)
+        }
+        // Start Running with C; NO D is sent after this before the target A or P mark.
+        const afterC = await snapshot("control-c", osc("133;C;cmdline=" + command))
+        if (afterC.phase !== "Running") {
+          detail.phases = phases.slice(start)
+          return unavailable("OSC 133;C control did not move Zellij to Running", detail)
+        }
+        const afterUnknown = await snapshot("made-up", osc(madeUpCode))
+        const afterTarget = await snapshot("target", osc(protocol + ";" + targetMark))
+        let twinBefore = "Running"
+        let twinAfter = "AtPrompt"
+        if (protocol === "633") {
+          // For 633;A, also prove the 133;A twin brings Running -> AtPrompt (with NO D before) in the same run.
+          const preTwin =
+            afterTarget.phase === "Running"
+              ? afterTarget
+              : await snapshot("pre-twin-c", osc("133;C;cmdline=twin-" + command))
+          twinBefore = preTwin.phase ?? ""
+          const postTwin = await snapshot("twin-133-a", osc("133;A"))
+          twinAfter = postTwin.phase ?? ""
+        }
+        detail.phases = phases.slice(start)
+        const handledBefore = protocol === "633" ? JSON.stringify([beforeC.phase, twinBefore]) : beforeC.phase!
+        const handledAfter = protocol === "633" ? JSON.stringify([afterC.phase, twinAfter]) : afterC.phase!
+        const handledExpected = protocol === "633" ? JSON.stringify(["Running", "AtPrompt"]) : "Running"
+        return {
+          status: "measured",
+          reader: "state",
+          runId,
+          detail: { ...detail, columnTested: false, note: "The column wasn't tested." },
+          unknown: { before: afterC.phase!, after: afterUnknown.phase! },
+          handled: { before: handledBefore, after: handledAfter, expected: handledExpected },
+          target: { before: afterUnknown.phase!, after: afterTarget.phase!, expected: "AtPrompt" },
+        }
+      }
+
+      // B: AtPrompt -> Typing. Prove C works (non-Running -> Running), move to AtPrompt via 133;A,
+      // check made-up Z changes nothing, send target B, and for 633;B also prove 133;B twin moves AtPrompt -> Typing.
+      let beforeC = await snapshot("pre-c", "")
+      if (beforeC.phase === "Running") {
+        beforeC = await snapshot("pre-c-prompt", osc("133;A"))
+      }
+      if (beforeC.phase === "Running") {
+        detail.phases = phases.slice(start)
+        return unavailable("Pane stayed Running before C control", detail)
+      }
+      const afterC = await snapshot("control-c", osc("133;C;cmdline=" + command))
+      if (afterC.phase !== "Running") {
+        detail.phases = phases.slice(start)
+        return unavailable("OSC 133;C control did not move Zellij to Running", detail)
+      }
+      const atPrompt = await snapshot("seed-prompt", osc("133;A"))
+      if (atPrompt.phase !== "AtPrompt") {
+        detail.phases = phases.slice(start)
+        return unavailable("OSC 133;A did not move Zellij to AtPrompt before B", detail)
+      }
+      const afterUnknown = await snapshot("made-up", osc(madeUpCode))
+      const afterTarget = await snapshot("target", osc(protocol + ";B"))
+      let twinBefore = "AtPrompt"
+      let twinAfter = "Typing"
+      if (protocol === "633") {
+        const preTwin = afterTarget.phase === "AtPrompt" ? afterTarget : await snapshot("pre-twin-prompt", osc("133;A"))
+        twinBefore = preTwin.phase ?? ""
+        const postTwin = await snapshot("twin-133-b", osc("133;B"))
+        twinAfter = postTwin.phase ?? ""
+      }
+      detail.phases = phases.slice(start)
+      const handledBefore = protocol === "633" ? JSON.stringify([beforeC.phase, twinBefore]) : beforeC.phase!
+      const handledAfter = protocol === "633" ? JSON.stringify([afterC.phase, twinAfter]) : afterC.phase!
+      const handledExpected = protocol === "633" ? JSON.stringify(["Running", "Typing"]) : "Running"
+      return {
+        status: "measured",
+        reader: "state",
+        runId,
+        detail: { ...detail, columnTested: false, note: "The column wasn't tested." },
+        unknown: { before: atPrompt.phase, after: afterUnknown.phase! },
+        handled: { before: handledBefore, after: handledAfter, expected: handledExpected },
+        target: { before: afterUnknown.phase!, after: afterTarget.phase!, expected: "Typing" },
+      }
+    }
     const finish = osc("133;D;0") + "\r\n"
     // A shell's explicit command is observable only after execution starts. The text
     // printed in its absence must be different from the payload we ask it to record.
@@ -212,6 +316,7 @@ export async function readPaneMarks(input: {
       settings: "default",
       history: { before, after: await saved() },
       samples,
+      ...(zellijStateMark ? { note: "The column wasn't tested." } : {}),
     })
   } finally {
     if (restoreFolder) await restoreFolder()
