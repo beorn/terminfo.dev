@@ -116,6 +116,8 @@ export const publicCommand = (id: string, sequence: string | undefined): string 
  * test's fingerprint: changing it there would drop every result measured before. The next test version takes these over.
  */
 const METHODS_CORRECTED: Readonly<Record<string, string>> = {
+  "text.wide.emoji-flags":
+    "We write the two characters that make the US flag. In an app we take pictures of the US and the Ukrainian flag, of two plain letters and of a wide character, then write over the second column of each. Supported means each flag is one drawing, two columns wide. Unsupported means its two letters stand side by side. In a library, one cell two columns wide is Supported. Two separate cells, any other width, or nothing drawn although a plain letter reads correctly, is Unsupported. If that letter can't be read, there is no result.",
   "modes.decsclm":
     "In an app we turn smooth scrolling (mode 4) on and off and take pictures while nine lines move. Supported means we see the text on its way only with the mode on. Unsupported means the text jumps with the mode on just as without it, or the app says the mode is permanently off. If the text jumps although the app knows the mode, we also time a long scroll; the same time alone gives no result. In a library we turn the mode on and off and read its replies, and check that insert mode does not change. Supported means it reports on after we turn it on and off after we turn it off. 'Permanently off', the library listing the command as unhandled, or a change to insert mode, is Unsupported. Anything else gives no result.",
   "extensions.osc777-notify":

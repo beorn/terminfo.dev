@@ -46,6 +46,7 @@ const LOOKS_DIFFERENT: Readonly<Record<string, Readonly<Record<string, string>>>
   },
   "extensions.osc2-title": seenInTheTab("sequence"),
   "extensions.osc9-progress": seenInTheTab("progress"),
+  "text.wide.emoji-flags": { "terminal-app": "writing over its second column leaves the first letter" },
   "modes.mouse-all": { conhost: "moves without a button end in a small m, like a release" },
   // Three runs, the same window and point each time: the click says row 16, the wheel row 21 (@dev/37, #34529).
   "input.xtest-wheel": { warp: "the wheel names a row five lower than a click at the same spot" },

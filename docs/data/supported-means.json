@@ -1239,7 +1239,8 @@
       "The flag is one character, two columns wide"
     ],
     "app": [
-      "The flag is one character, two columns wide"
+      "The flag is one character, two columns wide",
+      "The flag is one picture, two columns wide"
     ]
   },
   "text.wide.emoji-vs16": {

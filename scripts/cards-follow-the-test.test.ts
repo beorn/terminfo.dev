@@ -338,6 +338,12 @@ describe("a card claims what its run compared", () => {
     ],
     [
       "text.wide.emoji-flags",
+      "supported",
+      "Each flag is one drawing across two columns. Overwriting its second column leaves the first letter.",
+      "The flag is one picture, two columns wide",
+    ],
+    [
+      "text.wide.emoji-flags",
       "unsupported",
       "Each flag is a single drawing across two columns. Overwriting its second column clears both.",
       "The flag is drawn as two separate letters",
