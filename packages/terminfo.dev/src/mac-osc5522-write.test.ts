@@ -362,6 +362,8 @@ describe("Hosted macOS OSC 5522 write probe for Terminal.app and iTerm2 (Piece 4
     expect(body).toContain("initialOtherWindowIds.contains(matchId)")
     expect(body).toContain('axString(win, kAXSubroleAttribute) == "AXStandardWindow"')
     expect(body).toContain("winChildrenReadable && winSheets == 0")
+    expect(body).toMatch(/if isOwnedAxWindow \{\s+ownedWindowSeen = true\s+continue\s+\}/)
+    expect(body).toContain("if allChildrenReadable && ownedWindowSeen {")
     expect(body).toContain("frontmostOwnedApp && focusedOwnedWindow && ownedWindowInFront")
     expect(body).toContain('"excludedOtherWindowsCount": excludedIds.count')
     expect(swift).toContain("--initial-other-windows")
@@ -384,6 +386,7 @@ describe("Hosted macOS OSC 5522 write probe for Terminal.app and iTerm2 (Piece 4
       otherWindows: readonly FakeOtherWindow[],
       args: readonly string[],
       focus: { frontmost: boolean; focused: boolean; inFront: boolean },
+      ownedWindowListed: boolean,
     ) => {
       const flagIdx = args.indexOf("--initial-other-windows")
       const initialIds = new Set<number>(
@@ -411,7 +414,7 @@ describe("Hosted macOS OSC 5522 write probe for Terminal.app and iTerm2 (Piece 4
           collectedTexts.push(w.title)
         }
       }
-      const sheetCount = allChildrenReadable ? totalSheets : null
+      const sheetCount = allChildrenReadable && ownedWindowListed ? totalSheets : null
       return {
         frontmostOwnedApp: focus.frontmost,
         focusedOwnedWindow: focus.focused,
@@ -427,6 +430,8 @@ describe("Hosted macOS OSC 5522 write probe for Terminal.app and iTerm2 (Piece 4
       readonly initialOtherWindowIds: readonly number[]
       readonly otherWindows: readonly FakeOtherWindow[]
       readonly focus?: { frontmost: boolean; focused: boolean; inFront: boolean }
+      /** False when AXWindows leaves our own window out although AXFocusedWindow names it. */
+      readonly ownedWindowListed?: boolean
       readonly writeReply?: string
       readonly writeUpdatesClipboard?: boolean
     }) => {
@@ -471,7 +476,12 @@ describe("Hosted macOS OSC 5522 write probe for Terminal.app and iTerm2 (Piece 4
         run: async (_file, args) => {
           helperCalls.push([...args])
           return JSON.stringify(
-            evalSwiftDialogs(opts.otherWindows, args, opts.focus ?? { frontmost: true, focused: true, inFront: true }),
+            evalSwiftDialogs(
+              opts.otherWindows,
+              args,
+              opts.focus ?? { frontmost: true, focused: true, inFront: true },
+              opts.ownedWindowListed ?? true,
+            ),
           )
         },
       })
@@ -622,5 +632,19 @@ describe("Hosted macOS OSC 5522 write probe for Terminal.app and iTerm2 (Piece 4
     })
     expect(lostFocus.row.status).toBe("probe-todo")
     expect(lostFocus.postedKeys).toEqual([])
+
+    // Case F: our window has the focus, but the app's window list names only the start window (@dev/43 17bc6082):
+    // nobody looked at our own window's sheets, so the count is unknown -> ZERO keys, Open.
+    const partialList = await driveScenario({
+      initialOtherWindowIds: [33],
+      otherWindows: [{ id: 33, title: START_WINDOW_TITLE, subrole: "AXStandardWindow", sheets: 0 }],
+      ownedWindowListed: false,
+    })
+    expect(partialList.row.status).toBe("probe-todo")
+    expect(partialList.postedKeys).toEqual([])
+    const partial = JSON.parse(partialList.batch.rawReplies["extensions.osc5522-clipboard.callbackResponse"]!) as {
+      dialogBeforeKey: { sheets: number | null; hasQuestion: boolean | null }
+    }
+    expect(partial.dialogBeforeKey).toMatchObject({ sheets: null, hasQuestion: null })
   })
 })

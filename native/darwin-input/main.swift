@@ -1422,6 +1422,8 @@ func inspectAppDialogs(
        (!axWindows.isEmpty || !(ownedWindowExists || ownedFrame != nil)) {
         var totalSheets = 0
         var allChildrenReadable = true
+        // The list can leave our own window out; then nobody looked for its sheets, and the count is unknown.
+        var ownedWindowSeen = false
         for win in axWindows {
             var winSheets = 0
             var winChildrenReadable = true
@@ -1457,7 +1459,10 @@ func inspectAppDialogs(
                 }
                 return false
             }()
-            if isOwnedAxWindow { continue }
+            if isOwnedAxWindow {
+                ownedWindowSeen = true
+                continue
+            }
             var excludedStartWindow = false
             if ownedReadyForExclusion && !initialOtherWindowIds.isEmpty && winChildrenReadable && winSheets == 0,
                let frame,
@@ -1480,7 +1485,7 @@ func inspectAppDialogs(
                 collectText(from: win, budget: &budget)
             }
         }
-        if allChildrenReadable {
+        if allChildrenReadable && ownedWindowSeen {
             sheetCount = totalSheets
         }
     }
