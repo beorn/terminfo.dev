@@ -2469,6 +2469,9 @@ export async function captureSameRunPhases(
   // Extra empty cell rows below the sample, so a style drawn just under the cell (a second underline line) stays
   // inside the crop (#45557, LIST-C sgr.underline.double).
   cropRowsBelow = 0,
+  // Optional follow-up phases appended in the same capture session only when the initial phases need an alternate
+  // control encoding (#34529 Piece 46 Step 3: semicolon 38;5;N foreground control when colon 38:5:N is ignored).
+  extraPhases?: (digest: (name: string) => string) => readonly SameRunPhase[],
 ): Promise<ProbeCallbackResult | null> {
   if (!ctx.capture || ctx.captureKind === "text-cells") return null
   const read = collectorRegionRead(ctx)
@@ -2515,7 +2518,7 @@ export async function captureSameRunPhases(
     const witnessNonce = Array.from(new Uint8Array(nonceBytes), (byte) => byte.toString(16).padStart(2, "0"))
       .join("")
       .slice(0, 24)
-    for (const [index, phase] of phases.entries()) {
+    const runPhase = async (phase: SameRunPhase, index: number): Promise<ProbeCallbackResult | null> => {
       const label = `${id}: ${phase.name}`
       const sent = `\x1b[0m\x1b[2J\x1b[3;3H${phase.sequence}${phase.sample}\x1b[0m\x1b[2;1H\x1b[1;1H `
       ctx.write(sent)
@@ -2555,6 +2558,23 @@ export async function captureSameRunPhases(
       if (!capture.regionRectangle) throw new Error(`${label}: pixel capture omitted the measured sample rectangle`)
       frames.push(capture.frame)
       measured.push({ name: phase.name, capture, sent })
+      return null
+    }
+    for (const [index, phase] of phases.entries()) {
+      const failed = await runPhase(phase, index)
+      if (failed) return failed
+    }
+    const digest = (name: string) => {
+      const value = measured.find((entry) => entry.name === name)?.capture.regionDigest
+      if (value === undefined) throw new Error(`${id}: missing same-run ${name} sample`)
+      return value
+    }
+    if (extraPhases) {
+      const more = extraPhases(digest)
+      for (const [offset, phase] of more.entries()) {
+        const failed = await runPhase(phase, phases.length + offset)
+        if (failed) return failed
+      }
     }
     const compared: ComparedCrop[] = measured.map(({ name, capture }) => ({
       role: name,
@@ -2571,11 +2591,6 @@ export async function captureSameRunPhases(
       screenshotRef: measured.find(({ name }) => name === targetName)?.capture.frame.ref,
     })
     if (moved) return moved
-    const digest = (name: string) => {
-      const value = measured.find((entry) => entry.name === name)?.capture.regionDigest
-      if (value === undefined) throw new Error(`${id}: missing same-run ${name} sample`)
-      return value
-    }
     // 33982: when the compared frames were accepted as ONE grid move, the row says so. The frames
     // themselves already carry every compared origin, so a reader sees the move without the trace.
     const graded = decide(run, digest)
