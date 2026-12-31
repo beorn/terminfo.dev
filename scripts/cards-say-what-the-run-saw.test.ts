@@ -2311,4 +2311,123 @@ describe("Piece 70: cards for the five new picture tests (#34529)", () => {
       say("extensions.osc104-reset-palette", "supported", { again: { pass: true, response: resetTriple } })[0],
     ).toContain("row 3, columns 2–3")
   })
+
+  it("10. Piece 73 Commit 2: repeated step words disambiguated with plain names and hex (#34529)", () => {
+    // Real stored writes from:
+    // - content/probes-libs/alacritty-0.26.0-linux-4ed8d168-4729-4426-91e1-f70165d8055e.json (sgr.bg.truecolor)
+    // - content/probes-apps/alacritty-0.17.0-linux-adb37c28a743c9dc2638cb712fff889c.json (osc66, osc30001, xtwinops-20, xtwinops-22)
+    // - linux245-kitty (a43f0b1b) & mac49-cmux-progress (53029127937) (osc9-progress)
+    // - preview trace of alacritty/linux (osc88-silent, osc7501-silent, osc7577-silent)
+    const wordsOf = (featureId: string, writes: readonly string[], subjectKind: "term" | "lib" = "term") =>
+      buildCardModel({
+        status: "supported",
+        featureId,
+        featureName: featureId,
+        shortSubjectName: subjectKind === "lib" ? "library" : "Alacritty",
+        subjectKind,
+        os: "linux",
+        assertionType: subjectKind === "lib" ? "buffer_state" : "screenshot",
+        declaredSequence: "",
+        expectedSentence: "",
+        traceEvidence: ["Checked the run."],
+        hasPicture: subjectKind === "term",
+        exchange: {
+          status: "supported",
+          evidence: ["Checked the run."],
+          writes: [...writes],
+          events: writes.map((sequence) => ({ kind: "write", sequence })),
+          assertions: [{ kind: "positive", expected: "", observed: "" }],
+        },
+      } as never).steps.map((s) => s.words)
+
+    // Progress bar always names its percentage / error / busy / paused
+    expect(
+      wordsOf("extensions.osc9-progress", [
+        "\x1b]9;4;0\x07",
+        "\x1b]9;4;1;37\x07",
+        "\x1b]9;4;1;73\x07",
+        "\x1b]9;4;1;50\x07",
+        "\x1b]9;4;2;50\x07",
+        "\x1b]9;4;3\x07",
+        "\x1b]9;4;4;25\x07",
+        "\x1b]9;99999\x07",
+      ]),
+    ).toEqual([
+      "Clear the progress bar",
+      "Set progress bar to 37 %",
+      "Set progress bar to 73 %",
+      "Set progress bar to 50 %",
+      "Set error progress bar to 50 %",
+      "Set busy progress bar",
+      "Set paused progress bar to 25 %",
+      "Send a made-up notification, to compare (OSC 9)",
+    ])
+
+    // OSC 66, 88, 7501, 7577, 3008
+    expect(wordsOf("extensions.osc66-text-sizing", ["\x1b]66;w=2; \x07", "\x1b]66;s=2; \x07"])).toEqual([
+      "Print text at width 2 (OSC 66)",
+      "Print text at scale 2× (OSC 66)",
+    ])
+    expect(wordsOf("extensions.osc88-silent", ["\x1b]88;arm;cmd=L2Jpbi90cnVl\x1b\\", "\x1b]88;clear\x07"])).toEqual([
+      "Arm a silent command (OSC 88)",
+      "Clear a silent command (OSC 88)",
+    ])
+    expect(
+      wordsOf("extensions.osc7501-silent", [
+        "\x1b]7501;state=working:app=terminfo:progress=50\x1b\\",
+        "\x1b]7501;state=blocked:kind=permission:app=terminfo\x07",
+      ]),
+    ).toEqual([
+      "Send program status report: working, 50 % (OSC 7501)",
+      "Send program status report: blocked (OSC 7501)",
+    ])
+    expect(
+      wordsOf("extensions.osc7577-silent", [
+        "\x1b]7577;pid=74877:time=1795543200:argv=bGF6eWdpdA==:cwd=L2hvbWUvdXNlci9zcmMvcHJvamVjdA==:mac=35cb909805c380336efd3689a125acc774a9dec8422a1d21492ebec06ca758e1\x1b\\",
+        "\x1b]7577;pid=74877:time=1795543200:argv=bGF6eWdpdA==:mac=35cb9098\x1b\\",
+        "\x1b]7577;pid=74877:time=1795543200:argv=bnZpbQ==\x07",
+      ]),
+    ).toEqual([
+      "Send program resume report for “lazygit” with folder (OSC 7577)",
+      "Send program resume report for “lazygit” with short tag (OSC 7577)",
+      "Send program resume report for “nvim” (OSC 7577)",
+    ])
+    expect(
+      wordsOf("extensions.osc3008-context", ["\x1b]3008;start=terminfo-probe;type=command\x1b\\", "\x1b]3008;end=terminfo-probe\x1b\\"]),
+    ).toEqual(["Start shell context (OSC 3008)", "End shell context (OSC 3008)"])
+
+    // Colliding colors: plain name where one exists, hex #rrggbb otherwise, never raw rgb: codes
+    expect(
+      wordsOf(
+        "sgr.bg.truecolor",
+        ["C", "\x1b[41m", "A", "\x1b[44m", "B", "\x1b[48;2;0;255;128m", "X", "\x1b[48;2;17;97;201m", "Y"],
+        "lib",
+      ).filter((w) => w !== "Print text"),
+    ).toEqual([
+      "Set the background to red",
+      "Set the background to blue",
+      "Set the background to #00ff80",
+      "Set the background to #1161c9",
+    ])
+    expect(wordsOf("modes.xtpushcolors", ["\x1b]4;1;rgb:00/00/ff\x07", "\x1b]4;1;rgb:00/ff/00\x07"])).toEqual([
+      "Set palette color 1 to blue",
+      "Set palette color 1 to green",
+    ])
+    expect(wordsOf("extensions.osc30001-color-stack-push", ["\x1b]10;rgb:12/34/56\x07", "\x1b]10;rgb:aa/bb/cc\x07"])).toEqual([
+      "Set text color to #123456",
+      "Set text color to #aabbcc",
+    ])
+    // Single non-colliding color keeps its short label without adding a value
+    expect(wordsOf("sgr.bg.standard", ["\x1b[41m"], "lib")).toEqual(["Set background color"])
+
+    // Colliding titles & clears
+    expect(wordsOf("device.xtwinops-22", ["\x1b]2;pushed-title\x07", "\x1b]2;new-title\x07"])).toEqual([
+      "Set window title to “pushed-title”",
+      "Set window title to “new-title”",
+    ])
+    expect(wordsOf("device.xtwinops-20", ["\x1b]1;test-icon\x07", "\x1b]1;\x07"])).toEqual([
+      "Set icon title",
+      "Clear icon title",
+    ])
+  })
 })

@@ -3380,7 +3380,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
       "lib",
     )
     expect(card.steps.map((s) => `${s.code} | ${s.words}`).join("\n")).toBe(
-      "C | Print text\nESC [ 41 m | Set background color\nA | Print text\nESC [ 44 m | Set background color\nB | Print text\nESC [ 48;2;0;255;128 m | Set 24-bit background\nX | Print text\nESC [ 48;2;17;97;201 m | Set 24-bit background\nY | Print text",
+      "C | Print text\nESC [ 41 m | Set the background to red\nA | Print text\nESC [ 44 m | Set the background to blue\nB | Print text\nESC [ 48;2;0;255;128 m | Set the background to #00ff80\nX | Print text\nESC [ 48;2;17;97;201 m | Set the background to #1161c9\nY | Print text",
     )
     expect(card.contextNote).toBeUndefined()
   })

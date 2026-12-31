@@ -1268,8 +1268,11 @@ export function explainSentCommand(
   if (osc) {
     const code = osc[1]!
     const arg = osc[2] ?? ""
-    if (code === "0" || code === "2") return { words: "Set window title", fallback: false }
-    if (code === "1") return { words: "Set icon title", fallback: false }
+    if (code === "0") {
+      return { words: arg === "" ? "Clear window title and icon name" : "Set window title", fallback: false }
+    }
+    if (code === "2") return { words: arg === "" ? "Clear window title" : "Set window title", fallback: false }
+    if (code === "1") return { words: arg === "" ? "Clear icon title" : "Set icon title", fallback: false }
     if (code === "4")
       return { words: arg.endsWith("?") ? "Ask for a palette color" : "Set palette color", fallback: false }
     if (code === "5")
@@ -1277,7 +1280,28 @@ export function explainSentCommand(
     if (code === "7") return { words: "Report working folder", fallback: false }
     if (code === "8") return { words: arg.includes("://") ? "Start hyperlink" : "End hyperlink", fallback: false }
     if (code === "9") {
-      return { words: arg.startsWith("4;") ? "Set progress bar" : "Send notification (OSC 9)", fallback: false }
+      if (arg.startsWith("4;")) {
+        const parts = arg.slice(2).split(";")
+        const state = parts[0] ?? ""
+        const pct = parts[1] && /^\d+$/.test(parts[1]) ? parts[1] : undefined
+        if (state === "0") return { words: "Clear the progress bar", fallback: false }
+        if (state === "1")
+          return { words: pct !== undefined ? `Set progress bar to ${pct} %` : "Set progress bar", fallback: false }
+        if (state === "2")
+          return {
+            words: pct !== undefined ? `Set error progress bar to ${pct} %` : "Set error progress bar",
+            fallback: false,
+          }
+        if (state === "3") return { words: "Set busy progress bar", fallback: false }
+        if (state === "4")
+          return {
+            words: pct !== undefined ? `Set paused progress bar to ${pct} %` : "Set paused progress bar",
+            fallback: false,
+          }
+        return { words: "Set progress bar", fallback: false }
+      }
+      if (arg === "99999") return { words: "Send a made-up notification, to compare (OSC 9)", fallback: false }
+      return { words: "Send notification (OSC 9)", fallback: false }
     }
     if (code === "10") return { words: arg === "?" ? "Ask for the text color" : "Set text color", fallback: false }
     if (code === "11")
@@ -1337,12 +1361,56 @@ export function explainSentCommand(
     if (code === "555") return { words: "Flash screen (OSC 555)", fallback: false }
     if (code === "776") return { words: "Ask: how big is a cell?", fallback: false }
     if (code === "777") return { words: "Send notification (OSC 777)", fallback: false }
-    if (code === "3008") return { words: "Send shell context (OSC 3008)", fallback: false }
+    if (code === "3008") {
+      if (arg.startsWith("start=")) return { words: "Start shell context (OSC 3008)", fallback: false }
+      if (arg.startsWith("end=")) return { words: "End shell context (OSC 3008)", fallback: false }
+      return { words: "Send shell context (OSC 3008)", fallback: false }
+    }
+    if (code === "66") {
+      const params = arg.split(";")[0] ?? ""
+      const width = /(?:^|:)w=(\d+)(?:$|:)/.exec(params)?.[1]
+      const scale = /(?:^|:)s=(\d+)(?:$|:)/.exec(params)?.[1]
+      if (width && !scale) return { words: `Print text at width ${width} (OSC 66)`, fallback: false }
+      if (scale && !width) return { words: `Print text at scale ${scale}× (OSC 66)`, fallback: false }
+      return { words: "Print text at another size (OSC 66)", fallback: false }
+    }
+    if (code === "88") {
+      if (arg.startsWith("arm")) return { words: "Arm a silent command (OSC 88)", fallback: false }
+      if (arg === "clear") return { words: "Clear a silent command (OSC 88)", fallback: false }
+      return { words: "Send a silent command (OSC 88)", fallback: false }
+    }
     if (code === "7501") {
-      return {
-        words: arg === "?" ? "Ask program status support (OSC 7501)" : "Send program status report (OSC 7501)",
-        fallback: false,
+      if (arg === "?") return { words: "Ask program status support (OSC 7501)", fallback: false }
+      const state = /(?:^|:)state=([a-z]+)(?:$|:)/.exec(arg)?.[1]
+      const progress = /(?:^|:)progress=(\d+)(?:$|:)/.exec(arg)?.[1]
+      if (state) {
+        return {
+          words:
+            progress !== undefined
+              ? `Send program status report: ${state}, ${progress} % (OSC 7501)`
+              : `Send program status report: ${state} (OSC 7501)`,
+          fallback: false,
+        }
       }
+      return { words: "Send program status report (OSC 7501)", fallback: false }
+    }
+    if (code === "7577") {
+      if (arg === "?") return { words: "Send the reserved “?”, which must stay silent (OSC 7577)", fallback: false }
+      const argvB64 = /(?:^|:)argv=([A-Za-z0-9+/=]+)(?:$|:)/.exec(arg)?.[1]
+      if (argvB64) {
+        try {
+          const decoded = atob(argvB64)
+          if (/^[A-Za-z0-9._-]{1,24}$/.test(decoded)) {
+            const hasCwd = /(?:^|:)cwd=/.test(arg)
+            const mac = /(?:^|:)mac=([0-9a-f]+)/i.exec(arg)?.[1]
+            const tag = hasCwd ? " with folder" : mac && mac.length < 32 ? " with short tag" : ""
+            return { words: `Send program resume report for “${decoded}”${tag} (OSC 7577)`, fallback: false }
+          }
+        } catch {
+          // Malformed base64 falls through to the generic label.
+        }
+      }
+      return { words: "Send program resume report (OSC 7577)", fallback: false }
     }
     const mark = /^([A-Z])/.exec(arg)?.[1]
     if ((code === "133" || code === "633") && mark) {
@@ -9867,6 +9935,141 @@ export function stepsSayWhatTheyDo(model: CardModel, featureId: string, kind: st
   return { ...model, steps }
 }
 
+const PLAIN_HEX_COLOR: Readonly<Record<string, string>> = {
+  "#000000": "black",
+  "#ffffff": "white",
+  "#ff0000": "red",
+  "#00ff00": "green",
+  "#0000ff": "blue",
+  "#ffff00": "yellow",
+  "#ff00ff": "magenta",
+  "#00ffff": "cyan",
+}
+
+const SGR_COLOR_NAMES = ["black", "red", "green", "yellow", "blue", "magenta", "cyan", "white"] as const
+
+function plainColorName(hex6: string): string {
+  const lower = `#${hex6.toLowerCase()}`
+  return PLAIN_HEX_COLOR[lower] ?? lower
+}
+
+function rgbSpecToColor(spec: string): string | undefined {
+  const parts = /^rgb:([0-9a-f]{2,4})\/([0-9a-f]{2,4})\/([0-9a-f]{2,4})$/i.exec(spec)
+  if (!parts) return undefined
+  const hex = parts
+    .slice(1, 4)
+    .map((c) => c.slice(0, 2))
+    .join("")
+  return plainColorName(hex)
+}
+
+function sgrColorLabel(code: string): string | undefined {
+  const basic = /^ESC \[ (\d+) m$/.exec(code)
+  if (basic) {
+    const n = Number(basic[1])
+    if (n >= 30 && n <= 37) return `Set text color to ${SGR_COLOR_NAMES[n - 30]}`
+    if (n >= 40 && n <= 47) return `Set the background to ${SGR_COLOR_NAMES[n - 40]}`
+    if (n >= 90 && n <= 97) return `Set text color to bright ${SGR_COLOR_NAMES[n - 90]}`
+    if (n >= 100 && n <= 107) return `Set the background to bright ${SGR_COLOR_NAMES[n - 100]}`
+  }
+  const idx = /^ESC \[ (38|48)[;:]5[;:](\d+) m$/.exec(code)
+  if (idx) {
+    return `${idx[1] === "38" ? "Set text color" : "Set the background"} to color ${idx[2]}`
+  }
+  const rgb = /^ESC \[ (38|48)[;:]2[;:](?:\d*:)?(\d+)[;:](\d+)[;:](\d+) m$/.exec(code)
+  if (rgb) {
+    const hex = [rgb[2], rgb[3], rgb[4]]
+      .map((n) => Math.max(0, Math.min(255, Number(n))).toString(16).padStart(2, "0"))
+      .join("")
+    return `${rgb[1] === "38" ? "Set text color" : "Set the background"} to ${plainColorName(hex)}`
+  }
+  return undefined
+}
+
+function disambiguateStep(step: CardStepRow): string | undefined {
+  if (step.words === "Send the command") return undefined
+  const code = (step.fullCode ?? step.code ?? "").trim().replace(/\s*×\d+$/, "")
+  if (!code) return undefined
+  const sgr = sgrColorLabel(code)
+  if (sgr) return sgr
+  const osc4 = /^ESC \]4;(\d+);(rgb:[0-9a-f/]+) (?:BEL|ESC \\)$/i.exec(code)
+  if (osc4) {
+    const color = rgbSpecToColor(osc4[2]!)
+    if (color) return `Set palette color ${osc4[1]} to ${color}`
+  }
+  const oscColor = /^ESC \](10|11|12|17|19);(rgb:[0-9a-f/]+) (?:BEL|ESC \\)$/i.exec(code)
+  if (oscColor) {
+    const color = rgbSpecToColor(oscColor[2]!)
+    if (color) {
+      const target: Record<string, string> = {
+        "10": "Set text color",
+        "11": "Set the background",
+        "12": "Set cursor color",
+        "17": "Set the highlight background color",
+        "19": "Set the highlight text color",
+      }
+      return `${target[oscColor[1]!]} to ${color}`
+    }
+  }
+  const title = /^ESC \]([012]);([^ ]+(?: [^ ]+)*) (?:BEL|ESC \\)$/.exec(code)
+  if (title && title[2]!.length <= 36) {
+    const prefix =
+      title[1] === "0" ? "Set window title and icon name" : title[1] === "1" ? "Set icon title" : "Set window title"
+    return `${prefix} to “${title[2]}”`
+  }
+  const shellMark = /^ESC \](133|633);([A-Z])(?:;([^ ]+))? (?:BEL|ESC \\)$/.exec(code)
+  if (shellMark) {
+    const [, oscNum, mark, rest] = shellMark
+    if (mark === "D") return `${step.words} (${rest ? `exit ${rest}` : "no exit code"}, OSC ${oscNum})`
+    return `${step.words} (OSC ${oscNum})`
+  }
+  const oscArg = /^ESC \](9999|99991|7110|633|9);([^ ]+(?: [^ ]+)*) (?:BEL|ESC \\)$/.exec(code)
+  if (oscArg) {
+    const val = oscArg[2]!.replace(/^P;Cwd=/, "")
+    if (val.length > 0 && val.length <= 36) return `${step.words} (“${val}”)`
+  }
+  const osc7 = /^ESC \]7;file:\/\/[^/\s]*(\/[^ ]+) (?:BEL|ESC \\)$/.exec(code)
+  if (osc7) {
+    const tail = osc7[1]!.split("/").filter(Boolean).pop()
+    if (tail && tail.length <= 32) return `${step.words} (“${tail}”)`
+  }
+  const decrqss = /^ESC P \$ q ([^ ]+) ESC \\$/.exec(code)
+  if (decrqss) {
+    return `${step.words} (“${decrqss[1]}”)`
+  }
+  return undefined
+}
+
+/**
+ * When a card has two different commands with the same step words, name the distinguishing value cleanly in plain words
+ * (never a raw rgb: code; hex #rrggbb only where a color has no plain name) (#34529 Piece 73).
+ */
+function disambiguateRepeatedSteps(model: CardModel): CardModel {
+  const norm = (c: string) => c.trim().replace(/\s*×\d+$/, "").replace(/^ESC \[ H$/, "ESC [ 1;1 H")
+  const groups = new Map<string, Set<string>>()
+  for (const step of model.steps) {
+    const code = norm(step.fullCode ?? step.code ?? "")
+    if (!code || step.words === "Print text") continue
+    const bucket = groups.get(step.words) ?? new Set<string>()
+    bucket.add(code)
+    groups.set(step.words, bucket)
+  }
+  const colliding = new Set<string>()
+  for (const [words, codes] of groups) {
+    if (codes.size >= 2) colliding.add(words)
+  }
+  if (colliding.size === 0) return model
+  let changed = false
+  const steps = model.steps.map((step) => {
+    if (!colliding.has(step.words)) return step
+    const nextWords = disambiguateStep(step)
+    if (!nextWords || nextWords === step.words) return step
+    changed = true
+    return { ...step, words: nextWords }
+  })
+  return changed ? { ...model, steps } : model
+}
+
 const LIBRARY_MOUSE_MODE: Readonly<Record<string, readonly [name: string, mode: number]>> = {
   "input.button-event-mouse": ["mouse drag reporting", 1002],
   "input.pixel-mouse": ["pixel mouse mode", 1016],
@@ -10053,6 +10256,7 @@ export function buildCardModel(input: BuildCardInput): CardModel {
         input.hasPicture === true || Boolean(input.captures?.textCells),
         input.exchange?.events,
       ),
+    (m) => disambiguateRepeatedSteps(m),
     (m) => longLineSaysItsMode(m, input.featureId, input.exchange?.evidence ?? input.traceEvidence),
     (m) =>
       passedRunSaysWhatItCompared(
