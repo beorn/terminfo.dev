@@ -146,7 +146,8 @@ export function withAppSemanticObservation(definition: ProbeDefinition): ProbeDe
           !(
             definition.id === "extensions.osc7-cwd" &&
             reading.reason.startsWith("OSC 7 did not reach shellIntegration.cwd")
-          )
+          ) &&
+          !(definition.id === "extensions.osc8" && reading.detail !== undefined)
         ) {
           return term(ctx)
         }
@@ -195,6 +196,35 @@ export function gradeAppSemanticState(reading: AppSemanticReading): ProbeCallbac
       )
     }
     return pending("App log has no qualified exact-command refusal; silence does not decide support")
+  }
+  if (reading.reader === "link-click") {
+    if (reading.bare !== "" || reading.unknown !== "" || reading.beside !== "") {
+      return pending(
+        "App link-click controls failed: clicking plain text, a made-up OSC, or the plain word beside the link opened an address",
+        true,
+      )
+    }
+    if (reading.target.opened === reading.target.expected) {
+      return parserStateResult(
+        true,
+        "Clicking the OSC 8 link opened the exact address; clicking beside it opened nothing",
+        reading,
+      )
+    }
+    if (reading.target.opened === "" && reading.visible.opened === reading.visible.expected) {
+      return parserStateResult(
+        false,
+        "Clicking the plain address opened it; clicking the OSC 8 link opened nothing",
+        reading,
+      )
+    }
+    if (reading.target.opened !== "") {
+      return pending(
+        `App link click opened ${JSON.stringify(reading.target.opened)} instead of ${JSON.stringify(reading.target.expected)}`,
+        true,
+      )
+    }
+    return pending("Neither the OSC 8 link nor the plain address opened with this gesture")
   }
   if (
     reading.unknown.before !== reading.unknown.after ||

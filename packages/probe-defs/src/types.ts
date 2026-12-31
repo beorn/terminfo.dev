@@ -1954,6 +1954,17 @@ export type AppSemanticReading =
       target: { code: string; reports: string[] }
       detail: object
     }
+  | {
+      status: "measured"
+      reader: "link-click"
+      runId: string
+      bare: string
+      unknown: string
+      beside: string
+      target: { opened: string; expected: string }
+      visible: { opened: string; expected: string }
+      detail: object
+    }
   | { status: "unavailable" | "invalid"; reason: string; detail?: object }
 
 /** One OSC command in the console parser's trace: its verdict when it ended with BEL and with ESC \. Absent: not there. */

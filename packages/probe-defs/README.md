@@ -325,7 +325,7 @@ as handled (and Windows then shows that title) and a made-up command as not hand
 whose effect the run saw stays open against such a report. A picture refused because its background isn't the
 calibrated one says nothing either way, so the trace decides that row too.
 
-On macOS, hosted VS Code and Cursor runs that include any of the six log-traced OSC rows (`EDITOR_LOG_TRACED_PROBES`)
+On macOS, hosted VS Code and Cursor runs that include any of the log-traced OSC rows (`EDITOR_LOG_TRACED_PROBES`)
 pass `--log debug` (which only changes what the editor writes to its own `terminal.log` and counts as delivered) and
 use the same `gradeParserTrace` rules through [`editor-parser-log.ts`](../terminfo.dev/src/editor-parser-log.ts). Each
 command is sent with BEL and with `ESC \`, bracketed by unique per-run made-up numeric OSC fence markers (`markerBase + 1 + k`);

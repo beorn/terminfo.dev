@@ -1296,6 +1296,7 @@ export function appSemanticDeclarations(
   subject: Pick<ProbeSubject, "kind" | "id" | "version" | "os">,
   sessionBus?: ReturnType<typeof readSessionBus>,
   rows: readonly AppSemanticCapability[] = declarations,
+  options?: { readonly hasOsc8ClickReader?: boolean },
 ): Readonly<Record<string, string>> {
   return Object.fromEntries(
     rows
@@ -1306,6 +1307,7 @@ export function appSemanticDeclarations(
           row.id === subject.id &&
           row.version === subject.version &&
           row.os === subject.os &&
+          !(options?.hasOsc8ClickReader === true && row.featureId === "extensions.osc8") &&
           (!("requiresMissingSessionBus" in row) ||
             (sessionBus?.address === "absent" && sessionBus.socket.outcome === "absent")),
       )
