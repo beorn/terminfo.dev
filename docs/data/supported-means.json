@@ -962,7 +962,8 @@
   },
   "extensions.kitty-keyboard": {
     "app": [
-      "Ctrl+I arrives as its own code, not as a tab"
+      "Ctrl+I arrives as its own code, not as a tab",
+      "Escape arrives as its own code, not as a single byte"
     ],
     "lib": [
       "The library answers that the Kitty keyboard protocol is on"
@@ -984,7 +985,7 @@
   "extensions.osc8": {
     "app": [
       "The link is recorded under the text",
-      "The link opened when it was clicked with Ctrl held"
+      "The link opens when it’s clicked with Ctrl held"
     ],
     "lib": [
       "The link is recorded under the text"
@@ -1012,7 +1013,8 @@
       "The clipboard holds the test text"
     ],
     "lib": [
-      "The library hands the test text to the app"
+      "The library hands the test text to the app",
+      "The test text comes back"
     ]
   },
   "extensions.osc10-fg-color": {
@@ -1230,6 +1232,9 @@
   },
   "text.wide.emoji-flags": {
     "lib": [
+      "The flag is one character, two columns wide"
+    ],
+    "app": [
       "The flag is one character, two columns wide"
     ]
   },
@@ -1637,6 +1642,9 @@
   "modes.color-scheme-reporting": {
     "lib": [
       "The library knows color scheme reporting (mode 2031)"
+    ],
+    "app": [
+      "The terminal knows color scheme reporting (mode 2031)"
     ]
   },
   "modes.xtpushsgr": {
@@ -1709,7 +1717,8 @@
   },
   "extensions.kitty-keyboard.disambiguate": {
     "app": [
-      "Ctrl+I arrives as its own code, not as a tab"
+      "Ctrl+I arrives as its own code, not as a tab",
+      "Escape arrives as its own code, not as a single byte"
     ],
     "lib": [
       "The library answers that flag 1 is on (tells Esc and Ctrl keys apart)"
@@ -2036,6 +2045,9 @@
     ]
   },
   "extensions.osc5522-clipboard": {
+    "app": [
+      "The clipboard holds the test text"
+    ],
     "lib": [
       "The library’s clipboard holds the test text"
     ]
