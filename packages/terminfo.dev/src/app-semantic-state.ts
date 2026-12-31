@@ -35,6 +35,7 @@ import { MUX_PROFILE_CONFIG_FILES } from "./disposable-receipt.ts"
 import { readWindowsWezTermRows } from "./windows-wezterm-text.ts"
 import type { ITermPromptRead, ITermPromptSession } from "./iterm2-protocol.ts"
 import { retain as retainCaptureArtifact } from "./capture-core.ts"
+import { CMUX_SHELL_MARK_FEATURES } from "./ghostty-shell-marks.ts"
 import { WEZTERM_LINUX_SEMANTIC_BUILDS } from "./wezterm-linux-reviewed.ts"
 
 // A row matches one exact App/mux version. Its `reason` decides a place only with `reviewed`.
@@ -1296,7 +1297,7 @@ export function appSemanticDeclarations(
   subject: Pick<ProbeSubject, "kind" | "id" | "version" | "os">,
   sessionBus?: ReturnType<typeof readSessionBus>,
   rows: readonly AppSemanticCapability[] = declarations,
-  options?: { readonly hasOsc8ClickReader?: boolean },
+  options?: { readonly hasOsc8ClickReader?: boolean; readonly hasCmuxShellMarksReader?: boolean },
 ): Readonly<Record<string, string>> {
   return Object.fromEntries(
     rows
@@ -1308,6 +1309,12 @@ export function appSemanticDeclarations(
           row.version === subject.version &&
           row.os === subject.os &&
           !(options?.hasOsc8ClickReader === true && row.featureId === "extensions.osc8") &&
+          !(
+            options?.hasCmuxShellMarksReader === true &&
+            row.id === "cmux" &&
+            row.os === "macos" &&
+            CMUX_SHELL_MARK_FEATURES.has(row.featureId)
+          ) &&
           (!("requiresMissingSessionBus" in row) ||
             (sessionBus?.address === "absent" && sessionBus.socket.outcome === "absent")),
       )

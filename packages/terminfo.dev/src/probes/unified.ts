@@ -79,7 +79,12 @@ import {
   type TTYTraceScope,
 } from "../tty.ts"
 import type { ClipboardTraceEvent, ClipboardAdapter } from "../linux-clipboard.ts"
-import { readGhosttyMarks } from "../ghostty-shell-marks.ts"
+import {
+  CMUX_SHELL_MARK_FEATURES,
+  readCmuxMarks,
+  readGhosttyMarks,
+  type CmuxSelectionDriver,
+} from "../ghostty-shell-marks.ts"
 import { readHerdrLinks } from "../herdr-links.ts"
 import { readMacLinks, type MacLinkClickDriver } from "../mac-links.ts"
 import { readMacOsc0, readMacOsc1, type MacOsc0Driver, type MacOsc1Driver } from "../mac-titles.ts"
@@ -811,6 +816,8 @@ async function runProbeBatchInRun(
     }
     /** Hosted macOS OSC 8 Cmd-click driver (GitHub-hosted Mac only, #34529 Piece 13). */
     macLinkClick?: MacLinkClickDriver
+    /** Hosted macOS cmux plain triple-click + Cmd+C shell-marks driver (GitHub-hosted Mac only, #34529 Piece 18). */
+    macCmuxMarks?: CmuxSelectionDriver
     /** Hosted macOS OSC 0 title driver (#34529 Piece 14 Commit 1). */
     macOsc0?: MacOsc0Driver
     /** Hosted macOS OSC 1 icon-name driver (minimizes window on GitHub-hosted Mac only, #34529 Piece 14 Commit 2). */
@@ -2135,6 +2142,41 @@ async function runProbeBatchInRun(
           verify,
         )
         if (!reading) throw new Error("No Ghostty PRIMARY selection reading")
+        return reading
+      }
+    }
+    if (
+      options.subject?.kind === "term" &&
+      options.subject.os === "macos" &&
+      options.subject.id === "cmux" &&
+      !options.ownedTerminal?.muxAttachmentProof &&
+      clipboard?.profile === "default" &&
+      clipboard.pasteboard === "darwin" &&
+      clipboard.pasteboardApp === "cmux" &&
+      verify &&
+      options.macCmuxMarks &&
+      options.captureRunId &&
+      CMUX_SHELL_MARK_FEATURES.has(probe.id)
+    ) {
+      const { captureRunId, macCmuxMarks } = options
+      probeSource.readAppSemanticState = async (featureId, write) => {
+        appSemanticRead = true
+        let reading: Awaited<ReturnType<typeof readCmuxMarks>> | undefined
+        const tx = await clipboard.withClipboardFixture(
+          async (fixture) => {
+            reading = await readCmuxMarks(featureId, captureRunId, probeSource, write, fixture, verify, macCmuxMarks)
+            // The transaction wants a row result. This row is graded from the reading, so nothing uses this one.
+            return { pass: false, notTested: { reason: "no-semantic-observable", noObservable: "see the reading" } }
+          },
+          (event) => clipboardEvents.push(event),
+          verify,
+        )
+        if (!reading) {
+          return {
+            status: "unavailable",
+            reason: tx.note ?? "No cmux pasteboard selection reading",
+          }
+        }
         return reading
       }
     }
