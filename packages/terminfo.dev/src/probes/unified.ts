@@ -237,6 +237,8 @@ export type ProbeCapture = (checkpoint: {
   layoutGuardBackground?: ReadonlySet<number>
   /** Select the screen mode's witnessed paint for this read, forwarded verbatim (#34932, @cto 34932-reverse-seam-ruling-2325). */
   screenMode?: CaptureRequest["screenMode"]
+  /** Keep sentinel cells off col 1 and col N even without a calibrated `screenMode` (#34529). */
+  insetEdgeColumns?: CaptureRequest["insetEdgeColumns"]
 }) => Promise<{ frame: ObservationFrame; trace: Record<string, unknown> }>
 
 type CapturedProbeFrame = Awaited<ReturnType<ProbeCapture>>

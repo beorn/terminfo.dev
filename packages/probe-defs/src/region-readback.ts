@@ -92,6 +92,7 @@ export type RegionRead = (request: {
   /** The screen mode the probe's own write left set for this read (#34932, @cto 34932-reverse-seam-ruling-2325 item 4). */
   /** Read this frame under the mode calibration witnessed (#34932, #37701). */
   screenMode?: CaptureScreenMode
+  insetEdgeColumns?: CaptureRequest["insetEdgeColumns"]
   noOtherWindow?: CaptureRequest["noOtherWindow"]
   controlCells?: CellRegion
   otherBackground?: CaptureRequest["otherBackground"]
@@ -107,7 +108,7 @@ export function collectorRegionRead(ctx: TermProbeSource): RegionRead | null {
   const capture = ctx.cells ?? ctx.capture
   if (!capture) return null
   return async ({ role, label, region, pixelGeometry, avoid, restoreAfterPaint, screenMode, ...rest }) => {
-    const { noOtherWindow, controlCells, otherBackground } = rest
+    const { insetEdgeColumns, noOtherWindow, controlCells, otherBackground } = rest
     // A cells read has no paint to select, so asking it for a screen mode is a caller bug, never ignored.
     if (screenMode !== undefined && ctx.cells) {
       throw new Error(`${label}: a text-cells read cannot select the ${screenMode} screen mode`)
@@ -120,6 +121,7 @@ export function collectorRegionRead(ctx: TermProbeSource): RegionRead | null {
       ...(avoid ? { avoid } : {}),
       ...(restoreAfterPaint !== undefined ? { restoreAfterPaint } : {}),
       ...(screenMode !== undefined ? { screenMode } : {}),
+      ...(insetEdgeColumns && { insetEdgeColumns }),
       ...(noOtherWindow && { noOtherWindow }),
       ...(controlCells && { controlCells }),
       ...(otherBackground && { otherBackground }),
@@ -157,6 +159,11 @@ export interface RegionReadback {
    * terminal in a calibrated alternate screen selects that mode's witnessed origin and paint.
    */
   stepScreenModes?: Partial<Record<"seed" | "target" | "expected" | "ignored", CaptureScreenMode>>
+  /**
+   * Per-step edge-column sentinel inset (#34529) for alternate-screen steps without a calibrated
+   * `screenMode` (e.g. `modes.altscreen-1047`).
+   */
+  stepInsetEdgeColumns?: Partial<Record<"seed" | "target" | "expected" | "ignored", true>>
   /** One visual signal and whether its qualified expected frame changes the seed. Omit for legacy decisions. */
   discriminator?:
     | { signal: string; expected: "change" | "no-change"; cellContents?: never }
@@ -957,9 +964,12 @@ export function sentinelCellsInFrame(input: {
   grid: { rows: number; cols: number }
   regions: readonly CaptureCells[]
   avoid?: readonly CaptureCells[]
+  /** Columns to stay clear of on the left and right edges (1 on alternate screens, #34529). */
+  insetColumns?: number
 }): { a: { row: number; col: number }; b: { row: number; col: number }; tier: WitnessTier } {
   const { rgba, width, height, reading, cell, grid } = input
   const avoid = input.avoid ?? []
+  const insetColumns = input.insetColumns ?? 0
   const pixels = (x: number, y: number): number => framePackedPixel(rgba, width, height, x, y)
   const background = frameBackground(rgba, width, height)
   /**
@@ -983,6 +993,8 @@ export function sentinelCellsInFrame(input: {
   const footprint = [...input.regions, ...avoid]
   const inGrid = (cellAt: { row: number; col: number }): boolean =>
     cellAt.row >= 1 && cellAt.col >= 1 && cellAt.row <= grid.rows && cellAt.col <= grid.cols
+  const inColumnBounds = (cellAt: { row: number; col: number }): boolean =>
+    cellAt.col > insetColumns && cellAt.col <= grid.cols - insetColumns
   const digested = (cellAt: { row: number; col: number }): boolean =>
     footprint.some(
       (region) =>
@@ -1001,7 +1013,7 @@ export function sentinelCellsInFrame(input: {
   }
   /** Tier 1 and 2: blank, and on no digested region, and the same for the cell the space lands in. */
   const regionFree = (cellAt: { row: number; col: number }): boolean =>
-    inGrid(cellAt) && !digested(cellAt) && spaceClear(cellAt) && blank(cellAt.row, cellAt.col)
+    inGrid(cellAt) && inColumnBounds(cellAt) && !digested(cellAt) && spaceClear(cellAt) && blank(cellAt.row, cellAt.col)
   const first = input.regions[0]
   // The band every compared region occupies, plus the avoid band where it overlaps the regions' rows:
   // "above" and "below" are asked of the WHOLE footprint, not of the first region, or a second region
@@ -2789,6 +2801,7 @@ export async function captureRegionReadbackDecision(
           label: `${id}: pre-edit seed`,
           writes: spec.seed,
           ...(spec.stepScreenModes?.seed !== undefined ? { screenMode: spec.stepScreenModes.seed } : {}),
+          ...(spec.stepInsetEdgeColumns?.seed ? { insetEdgeColumns: true as const } : {}),
         },
         {
           role: "target" as const,
@@ -2796,12 +2809,14 @@ export async function captureRegionReadbackDecision(
           writes: `${spec.seed}${spec.edit}`,
           ...(spec.editScreenMode === undefined ? {} : { underEdit: true as const }),
           ...(spec.stepScreenModes?.target !== undefined ? { screenMode: spec.stepScreenModes.target } : {}),
+          ...(spec.stepInsetEdgeColumns?.target ? { insetEdgeColumns: true as const } : {}),
         },
         {
           role: "control" as const,
           label: `${id}: expected frame`,
           writes: spec.expected,
           ...(spec.stepScreenModes?.expected !== undefined ? { screenMode: spec.stepScreenModes.expected } : {}),
+          ...(spec.stepInsetEdgeColumns?.expected ? { insetEdgeColumns: true as const } : {}),
         },
         ...(spec.ignored === undefined
           ? []
@@ -2811,6 +2826,7 @@ export async function captureRegionReadbackDecision(
                 label: `${id}: ignored-attribute frame`,
                 writes: spec.ignored,
                 ...(spec.stepScreenModes?.ignored !== undefined ? { screenMode: spec.stepScreenModes.ignored } : {}),
+                ...(spec.stepInsetEdgeColumns?.ignored ? { insetEdgeColumns: true as const } : {}),
               },
             ]),
         ...(spec.setupReference === undefined
@@ -2923,7 +2939,16 @@ export async function captureRegionReadbackDecision(
       if (witnessedReadback) ctx.write(`${sentinelWrite} `)
       // #34932 item 4 & #37701: every read of a non-primary step selects its declared screen mode.
       const screenMode = step.screenMode ?? (step.underEdit ? spec.editScreenMode : undefined)
-      const stepRead: RegionRead = screenMode === undefined ? read : (request) => read({ ...request, screenMode })
+      const insetEdgeColumns = step.insetEdgeColumns
+      const stepRead: RegionRead =
+        screenMode === undefined && insetEdgeColumns === undefined
+          ? read
+          : (request) =>
+              read({
+                ...request,
+                ...(screenMode !== undefined ? { screenMode } : {}),
+                ...(insetEdgeColumns !== undefined ? { insetEdgeColumns } : {}),
+              })
       const baseline = await stepRead({
         role: "control",
         label: `${step.label} — baseline`,

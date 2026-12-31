@@ -1681,6 +1681,21 @@ export function ownedTerminalVerifiedFor(
 }
 
 /**
+ * Update startup grant geometry on the SAME verified `OwnedTerminal` object after startup settling
+ * (e.g. iTerm2 OSC 10 profile divorce, #34529), preserving `verifiedTerminalOwners` object identity
+ * and keeping `owner.summary` (the initial grant size) unchanged. Refuses unverified copies.
+ */
+export function recordSettledStartupGeometry(owner: OwnedTerminal, geometry: GeometryMeasurement): void {
+  if (!verifiedTerminalOwners.has(owner)) {
+    throw new Error("Refusing to record settled startup geometry on an unverified terminal owner")
+  }
+  if (geometry.status !== "measured") {
+    throw new Error(`Refusing to record non-measured startup geometry (${geometry.status})`)
+  }
+  ;(owner as { geometryAtGrant: GeometryMeasurement }).geometryAtGrant = geometry
+}
+
+/**
  * A verified owner basis: the sentence a run carries AND what it covers, returned together so the two
  * can never disagree. A basis without a scope does not exist by construction (#34148, @cto revise).
  */

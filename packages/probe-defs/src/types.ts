@@ -993,6 +993,12 @@ export interface CaptureRequest {
    * requested mode refuses by name; it never reads it as normal.
    */
   screenMode?: CaptureScreenMode
+  /**
+   * Keep sentinel cells off the first and last column for this read even without a calibrated
+   * `screenMode` (e.g. `modes.altscreen-1047` on an alternate screen where edge-column backgrounds
+   * bleed into the side margins, #34529).
+   */
+  insetEdgeColumns?: true
 }
 
 export interface CaptureLayoutGuardRequest {

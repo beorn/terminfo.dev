@@ -1,7 +1,15 @@
+import { createHash } from "node:crypto"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { expect, test } from "vitest"
-import type { CaptureCells } from "@terminfo/probe-defs"
+import {
+  modesProbes,
+  type CaptureCells,
+  type CaptureRequest,
+  type PixelObservationFrame,
+  type TermProbeSource,
+} from "@terminfo/probe-defs"
+import type { CapturedFrame } from "./capture-core.ts"
 import { decodePngBytes } from "./png-decode.ts"
 import { readThroughSentinel } from "./sentinel-read.ts"
 
@@ -135,4 +143,357 @@ test("keeps the read after the text moved up a pixel, when only the pair's lower
   // The reading says the text begins at y 1, the picture draws it at y 0: Cursor on a Mac after a resize.
   const { result } = read(picture("sentinel-on-empty"), [TEXT_ROW], [TOO_EARLY], { x: 0, y: 1 })
   await expect(result).resolves.toMatchObject({ origin: { x: 0, y: 0 } })
+})
+
+/**
+ * Real picture geometry from iTerm2 3.7.10 run 52902383985 (#34529 Piece 11): 587x462 window,
+ * origin 5,35, cell 7x17, grid 25x80, magenta sentinel (192,64,190) on white (250,250,250).
+ * On the alternate screen iTerm2 extends col 1's background across the 5 px left margin (x=0..4),
+ * turning cell (3,1) into a 12x17 (204 px) box at 0,69 (and col 80 into the 5 px right margin).
+ */
+function makeAltScreenMarginFrame(paintedCells: readonly { row: number; col: number }[], extendMargins: boolean) {
+  const width = 587
+  const height = 462
+  const rgba = new Uint8Array(width * height * 4)
+  for (let i = 0; i < rgba.length; i += 4) {
+    rgba[i] = 250
+    rgba[i + 1] = 250
+    rgba[i + 2] = 250
+    rgba[i + 3] = 255
+  }
+  const paintRect = (x0: number, y0: number, w: number, h: number, rgb: readonly [number, number, number]) => {
+    for (let y = y0; y < y0 + h; y++) {
+      for (let x = x0; x < x0 + w; x++) {
+        rgba.set([rgb[0], rgb[1], rgb[2], 255], (y * width + x) * 4)
+      }
+    }
+  }
+  // Row 1 cols 1..7 carry "ALTONLY" ink so the chooser moves below row 1, just as in 52902383985.
+  paintRect(5, 35, 7 * 7, 17, [16, 16, 16])
+  for (const { row, col } of paintedCells) {
+    const x0 = 5 + (col - 1) * 7
+    const y0 = 35 + (row - 1) * 17
+    paintRect(x0, y0, 7, 17, [192, 64, 190])
+    if (extendMargins && col === 1) paintRect(0, y0, 5, 17, [192, 64, 190])
+    if (extendMargins && col === 80) paintRect(x0 + 7, y0, 5, 17, [192, 64, 190])
+  }
+  return { width, height, rgba }
+}
+
+function runAltScreenSentinel(
+  screenMode: "alternate-1049" | "alternate-47" | undefined,
+  extendMargins: boolean,
+  regions: readonly CaptureCells[] = [
+    { top: 1, left: 1, bottom: 1, right: 7 },
+    { top: 2, left: 1, bottom: 2, right: 1 },
+  ],
+) {
+  const writes: string[] = []
+  let painted: Array<{ row: number; col: number }> = []
+  const settled = {
+    origin: { x: 5, y: 35 },
+    basis: "calibrated",
+    pixelGeometry: { cellWidth: 7, cellHeight: 17, textWidth: 560, textHeight: 425 },
+    paintClasses: {
+      background: { anchor: [250, 250, 250] as const, members: new Set([0xfafafa]) },
+      sentinel: { anchor: [192, 64, 190] as const, members: new Set([0xc040be]) },
+    },
+    ...(screenMode ? { screenMode } : {}),
+  }
+  const result = readThroughSentinel({
+    source: {
+      rows: 25,
+      cols: 80,
+      write: (text: string) => {
+        writes.push(text)
+        const cells = [...text.matchAll(/\x1b\[(\d+);(\d+)H(?:\x1b\[0m)?\x1b\[45m /g)].map((m) => ({
+          row: Number(m[1]),
+          col: Number(m[2]),
+        }))
+        if (cells.length > 0) painted = cells
+        else painted = []
+      },
+    },
+    settled,
+    prePaint: async () => makeAltScreenMarginFrame([], false),
+    capture: async (resolve) =>
+      resolve({
+        frame: makeAltScreenMarginFrame(painted, extendMargins),
+        pixelGeometry: settled.pixelGeometry,
+      }),
+    label: "modes.alt-screen.enter: pre-edit seed — baseline",
+    sentinel: { form: "basic", rgb: [192, 64, 190] },
+    regions,
+    reading: settled.origin,
+    cell: { width: 7, height: 17 },
+    deadline: Date.now() + 200,
+  })
+  return { result, writes }
+}
+
+test("alternate screen sentinel stays off col 1 and col N (real 52902383985 12x17@0,69 fails without inset, passes with alternate screen)", async () => {
+  // Old chooser (primary-screen path, no inset) picks cells 2,2 and 3,1 -> col 1 bleeds 5 px left into 12x17 (204 px) at 0,69 -> RED.
+  const withoutInset = runAltScreenSentinel(undefined, true)
+  await expect(withoutInset.result).rejects.toThrow(
+    "the changed sentinel at cells 2,2 and 3,1 is not one painted pair: one box is 204 px in a 12x17 box, against a 7x17 cell at 0,69",
+  )
+
+  // Primary screen (without alt-screen margin bleed) keeps its existing col-1 choice unchanged.
+  const primary = runAltScreenSentinel(undefined, false)
+  await expect(primary.result).resolves.toMatchObject({ origin: { x: 5, y: 35 } })
+  expect(primary.writes[0]).toContain("\x1b[3;1H")
+
+  // New chooser on both alternate-1049 and alternate-47 stays off col 1 and col 80 -> GREEN even with margin bleed.
+  for (const mode of ["alternate-1049", "alternate-47"] as const) {
+    const alt = runAltScreenSentinel(mode, true)
+    await expect(alt.result).resolves.toMatchObject({ origin: { x: 5, y: 35 } })
+    const paintedCols = [...alt.writes[0]!.matchAll(/\x1b\[(\d+);(\d+)H(?:\x1b\[0m)?\x1b\[45m /g)].map((m) =>
+      Number(m[2]),
+    )
+    expect(paintedCols).toHaveLength(2)
+    for (const col of paintedCols) {
+      expect(col).toBeGreaterThanOrEqual(2)
+      expect(col).toBeLessThanOrEqual(79)
+    }
+
+    // Also stays off the last column (col 80) when regions sit on the right edge.
+    const rightEdge = runAltScreenSentinel(mode, true, [{ top: 1, left: 74, bottom: 1, right: 80 }])
+    await expect(rightEdge.result).resolves.toMatchObject({ origin: { x: 5, y: 35 } })
+    const rightCols = [...rightEdge.writes[0]!.matchAll(/\x1b\[(\d+);(\d+)H(?:\x1b\[0m)?\x1b\[45m /g)].map((m) =>
+      Number(m[2]),
+    )
+    expect(rightCols).toHaveLength(2)
+    for (const col of rightCols) {
+      expect(col).toBeGreaterThanOrEqual(2)
+      expect(col).toBeLessThanOrEqual(79)
+    }
+  }
+})
+
+test("modes.altscreen-1047 keeps second-screen sentinels off col 1 and col N across primary, retention, and clear-on-exit (red without insetEdgeColumns, green with it)", async () => {
+  const probe = modesProbes.find((entry) => entry.id === "modes.altscreen-1047")
+  expect(probe?.term).toBeTypeOf("function")
+
+  const pixelGeometry = { cellWidth: 7, cellHeight: 17, textWidth: 560, textHeight: 425 }
+  const origin = { x: 5, y: 35 }
+  const settled = {
+    origin,
+    basis: "calibrated",
+    pixelGeometry,
+    paintClasses: {
+      background: { anchor: [250, 250, 250] as const, members: new Set([0xfafafa]) },
+      sentinel: { anchor: [192, 64, 190] as const, members: new Set([0xc040be]) },
+    },
+  }
+
+  // Minimal 2-buffer terminal simulator for ?1047h/?1047l/?47h/?47l that reproduces 52902383985's
+  // exact 587x462 pixel frame and iTerm2's alternate-screen edge-column margin bleed (12x17 = 204 px at 0,69).
+  const runMode1047 = async (forwardInsetEdgeColumns: boolean) => {
+    const rows = 25
+    const cols = 80
+    const blankScreen = () => Array.from({ length: rows }, () => Array<string>(cols).fill(" "))
+    const primary = blankScreen()
+    let alternate = blankScreen()
+    let onAlternate = false
+    let curRow = 1
+    let curCol = 1
+    let savedRow = 1
+    let savedCol = 1
+    let sentinelPaint = false
+    const activeScreen = () => (onAlternate ? alternate : primary)
+    const paintedSentinelCells: Array<{ row: number; col: number; onAlternate: boolean; label: string }> = []
+    let currentLabel = ""
+    let frameSeq = 0
+
+    const applyWrites = (text: string) => {
+      let i = 0
+      while (i < text.length) {
+        if (text.startsWith("\x1b7", i)) {
+          savedRow = curRow
+          savedCol = curCol
+          i += 2
+          continue
+        }
+        if (text.startsWith("\x1b8", i)) {
+          curRow = savedRow
+          curCol = savedCol
+          i += 2
+          continue
+        }
+        if (text[i] === "\x1b" && text[i + 1] === "[") {
+          let end = i + 2
+          while (end < text.length && !/[A-Za-z]/.test(text[end]!)) end++
+          const seq = text.slice(i + 2, end)
+          const cmd = text[end]
+          i = end + 1
+          if (cmd === "h" || cmd === "l") {
+            if (seq === "?1047") {
+              onAlternate = cmd === "h"
+              if (cmd === "l") alternate = blankScreen()
+            } else if (seq === "?47") {
+              onAlternate = cmd === "h"
+            }
+          } else if (cmd === "J" && seq === "2") {
+            const screen = activeScreen()
+            for (let r = 0; r < rows; r++) screen[r]!.fill(" ")
+          } else if (cmd === "H") {
+            if (seq === "") {
+              curRow = 1
+              curCol = 1
+            } else {
+              const [rText, cText] = seq.split(";")
+              curRow = Math.max(1, Math.min(rows, Number(rText || "1")))
+              curCol = Math.max(1, Math.min(cols, Number(cText || "1")))
+            }
+          } else if (cmd === "m") {
+            sentinelPaint = seq === "45"
+          }
+          continue
+        }
+        const ch = text[i]!
+        i += 1
+        const cellVal = sentinelPaint ? "\u2588" : ch
+        activeScreen()[curRow - 1]![curCol - 1] = cellVal
+        if (sentinelPaint) {
+          paintedSentinelCells.push({ row: curRow, col: curCol, onAlternate, label: currentLabel })
+        }
+        if (curCol < cols) curCol++
+      }
+    }
+
+    const renderFrame = (): CapturedFrame => {
+      const width = 587
+      const height = 462
+      const rgba = new Uint8Array(width * height * 4)
+      for (let i = 0; i < rgba.length; i += 4) {
+        rgba[i] = 250
+        rgba[i + 1] = 250
+        rgba[i + 2] = 250
+        rgba[i + 3] = 255
+      }
+      const paintRect = (x0: number, y0: number, w: number, h: number, rgb: readonly [number, number, number]) => {
+        for (let y = y0; y < y0 + h; y++) {
+          for (let x = x0; x < x0 + w; x++) {
+            const offset = (y * width + x) * 4
+            rgba[offset] = rgb[0]
+            rgba[offset + 1] = rgb[1]
+            rgba[offset + 2] = rgb[2]
+            rgba[offset + 3] = 255
+          }
+        }
+      }
+      const screen = activeScreen()
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          const cell = screen[r]![c]!
+          if (cell === " ") continue
+          const x0 = origin.x + c * 7
+          const y0 = origin.y + r * 17
+          if (cell === "\u2588") {
+            paintRect(x0, y0, 7, 17, [192, 64, 190])
+            // Real iTerm2 softAlternateScreenMode margin bleed into 5 px side margins:
+            if (onAlternate && c === 0) paintRect(0, y0, 5, 17, [192, 64, 190])
+            if (onAlternate && c === cols - 1) paintRect(x0 + 7, y0, 5, 17, [192, 64, 190])
+          } else {
+            // Distinct deterministic ink per glyph so region digests separate PRIMARY / ALTONLY / blank / witness glyphs.
+            const code = cell.charCodeAt(0)
+            paintRect(x0 + 1, y0 + 2, 5, 12, [(code * 7) & 0x7f, (code * 13) & 0x7f, (code * 29) & 0x7f])
+          }
+        }
+      }
+      return { width, height, rgba }
+    }
+
+    const digestRect = (frame: CapturedFrame, rect: { x: number; y: number; width: number; height: number }) => {
+      const hash = createHash("sha256")
+      for (let y = rect.y; y < rect.y + rect.height; y++) {
+        const start = (y * frame.width + rect.x) * 4
+        hash.update(frame.rgba.subarray(start, start + rect.width * 4))
+      }
+      return hash.digest("hex")
+    }
+
+    let nowMs = 1_000
+    const ctx: TermProbeSource = {
+      kind: "live",
+      now: () => (nowMs += 10),
+      randomUUID: () => "00000000-0000-4000-8000-000000000000",
+      rows,
+      cols,
+      write: (text: string) => applyWrites(text),
+      queryCursorPosition: async () => ({ row: curRow, col: curCol }),
+      measureRenderedWidth: async () => null,
+      query: async () => null,
+      queryOutcome: async () => ({ raw: "", rawBase64: "", match: null, reason: "timeout" }),
+      queryWithSentinel: async () => null,
+      queryWithSentinelOutcome: async () => ({ raw: "", rawBase64: "", match: null, reason: "timeout" }),
+      queryMode: async () => null,
+      readInput: async () => null,
+      readInjected: async () => ({ raw: "", rawBase64: "", match: null, reason: "timeout" }),
+      utf8Decoding: async () => ({ status: "single-cell", width: 1, queries: [] }),
+      locale: () => "en_US.UTF-8",
+      captureKind: "pixels",
+      captureGeometry: {
+        geometry: pixelGeometry,
+        source: "raster",
+        witnessedOrigin: origin,
+        sentinel: { form: "basic", rgb: [192, 64, 190] },
+      },
+      capture: async (request: CaptureRequest): Promise<PixelObservationFrame> => {
+        currentLabel = request.label
+        const cells = request.cells!
+        const resolved = await readThroughSentinel({
+          source: { rows, cols, write: (text) => applyWrites(text) },
+          settled,
+          prePaint: async () => renderFrame(),
+          capture: async (resolve) => {
+            const frame = renderFrame()
+            const chosenOrigin = resolve({ frame, pixelGeometry })
+            const rect = {
+              x: chosenOrigin.origin.x + (cells.left - 1) * 7,
+              y: chosenOrigin.origin.y + (cells.top - 1) * 17,
+              width: (cells.right - cells.left + 1) * 7,
+              height: (cells.bottom - cells.top + 1) * 17,
+            }
+            const ref = `frame-${++frameSeq}.png`
+            return {
+              kind: "pixels" as const,
+              role: request.role,
+              label: request.label,
+              ref,
+              capturedAt: "2026-12-31T05:00:00.000Z",
+              pixelsDigest: createHash("sha256").update(frame.rgba).digest("hex"),
+              regionDigest: digestRect(frame, rect),
+              regionRectangle: rect,
+            }
+          },
+          label: request.label,
+          sentinel: { form: "basic", rgb: [192, 64, 190] },
+          regions: [cells],
+          reading: origin,
+          cell: { width: 7, height: 17 },
+          ...(forwardInsetEdgeColumns && request.insetEdgeColumns ? { insetEdgeColumns: true } : {}),
+          deadline: Date.now() + 200,
+        })
+        return resolved
+      },
+    }
+
+    const result = await probe!.term!(ctx)
+    return { result, paintedSentinelCells }
+  }
+
+  // Without insetEdgeColumns (80ac713cde alone): modes.altscreen-1047 puts a sentinel on col 1 while on ?1047h -> RED.
+  await expect(runMode1047(false)).rejects.toThrow("one box is 204 px in a 12x17 box, against a 7x17 cell at 0,69")
+
+  // With insetEdgeColumns (Commit 3): all 3 parts pass cleanly and every alternate-screen sentinel stays off col 1 & col 80.
+  const passed = await runMode1047(true)
+  expect(passed.result.pass).toBe(true)
+  expect(passed.result.observation?.outcome).toBe("supported")
+  const altSentinels = passed.paintedSentinelCells.filter((cell) => cell.onAlternate)
+  expect(altSentinels.length).toBeGreaterThan(0)
+  for (const cell of altSentinels) {
+    expect(cell.col, `${cell.label} painted col ${cell.col} on alternate screen`).toBeGreaterThanOrEqual(2)
+    expect(cell.col, `${cell.label} painted col ${cell.col} on alternate screen`).toBeLessThanOrEqual(79)
+  }
 })
