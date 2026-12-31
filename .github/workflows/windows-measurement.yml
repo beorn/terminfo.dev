@@ -387,13 +387,20 @@ jobs:
             PROBE_IDS_NATIVE="${PROBE_IDS//\"/\\\"}"
             PROBE_IDS_ARGS=" --probe-ids '${PROBE_IDS_NATIVE//\'/\'\'}'"
           fi
+          LIGATURE_FONT_ENV_PS1=""
+          if [[ "$APP_ID" == conhost && -n "${TERMINFO_LIGATURE_FONT_TTF:-}" ]]; then
+            LIGATURE_FONT_ENV_PS1="$(printf '\n$env:TERMINFO_LIGATURE_FONT_FAMILY = "%s"\n$env:TERMINFO_LIGATURE_FONT_TTF = "%s"\n$env:TERMINFO_LIGATURE_FONT_SHA256 = "%s"' \
+              "${TERMINFO_LIGATURE_FONT_FAMILY:-JetBrains Mono}" \
+              "${TERMINFO_LIGATURE_FONT_TTF}" \
+              "${TERMINFO_LIGATURE_FONT_SHA256:-}")"
+          fi
           cat > "$COMMAND_PATH" <<PS1
           \$ErrorActionPreference = "Continue"
           \$env:PATH = "$APP_DIR;$BUN_DIR;$NODE_DIR;" + \$env:PATH
           \$env:TERMINFO_DISPOSABLE_RECEIPT = "$WIN_OUT\\host-measured.json"
           \$env:TERMINFO_CAPTURE_DIRECTORY = "$WIN_OUT\\artifacts"
           \$env:TERMINFO_CAPTURE_RUN_ID = "$CAPTURE_RUN_ID"
-          \$env:TERMINFO_WINDOWS_INPUT = "$WINDOWS_INPUT_FLAG"
+          \$env:TERMINFO_WINDOWS_INPUT = "$WINDOWS_INPUT_FLAG"$LIGATURE_FONT_ENV_PS1
 
           \$attempts = 0
           while (-not (Test-Path "$WIN_OUT\\collector-ready")) {
