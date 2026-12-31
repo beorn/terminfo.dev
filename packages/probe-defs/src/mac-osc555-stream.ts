@@ -2,12 +2,16 @@
  * Fast macOS ScreenCaptureKit stream probe and pure grader for `extensions.osc555-flash` (#34529 Piece 64 Commit 1).
  *
  * Order in one stream over our own window (cursor hidden, nothing else written):
- *   still picture; then 3 rounds of:
- *     own 50 ms solid-color flash -> made-up OSC 7999 (ESC \) -> OSC 555 (ESC \) + 1 s window -> own 50 ms flash again.
+ *   still picture of the window at rest; then 3 rounds of:
+ *     own 50 ms solid-color flash, at rest again -> made-up OSC 7999 (ESC \) -> OSC 555 (ESC \) + 1 s window ->
+ *     own 50 ms flash again.
+ * At rest: Terminal draws its window a little differently one second after the last change (993 to 1,022 ms in seven
+ * measured pauses of runs 53037039896 and 53039990273). A pause shorter than that would put this change into the second after OSC 555.
  * Every command ends with ESC \ (never BEL: a visual bell would look like the flash), followed by CSI 6 n (CPR).
  *
  * Rules:
  * - YES: in all 3 rounds, OSC 555 changes the window and returns to the still picture by itself, and OSC 7999 changes nothing.
+ * - Our own flash counts as seen only by a picture that the cleared window never shows.
  * - NO: in all 3 rounds, own 50 ms flash is seen before AND after; between OSC 555 and 1 s later no gap between two pictures
  *   exceeds 40 ms; every picture in that second equals the still picture over the whole window; the cursor position question
  *   behind each command is answered; no unknown/decode-failed frames; stream did not stop early.
@@ -20,9 +24,12 @@ export const MAC_OSC555_STREAM_ROUNDS = 3
 export const MAC_OSC555_OWN_FLASH_MS = 50
 export const MAC_OSC555_TARGET_WINDOW_MS = 1000
 export const MAC_OSC555_UNKNOWN_WINDOW_MS = 300
-export const MAC_OSC555_SETTLE_MS = 200
+/** After a clear: longer than the second after which Terminal draws its window at rest. */
+export const MAC_OSC555_SETTLE_MS = 1500
 export const MAC_OSC555_MAX_GAP_MS = 40
-export const MAC_OSC555_STILL_SETTLE_MS = 150
+export const MAC_OSC555_STILL_SETTLE_MS = 1500
+/** From this long after a clear the pictures show the cleared window, no longer our flash. */
+export const MAC_OSC555_CLEARED_MS = 100
 
 export type MacStreamFrameStatus =
   | "complete"
@@ -122,6 +129,8 @@ const SCREENSHOT_REF = /^sha256:[0-9a-f]{64}$/
 interface AnnotatedFrame {
   readonly frame: MacStreamFrameSummary
   readonly kind: "equal-still" | "changed" | "unknown"
+  /** The picture on the screen at this time; for an idle frame the last complete one. */
+  readonly sha256: string | null
 }
 
 /**
@@ -136,27 +145,29 @@ interface AnnotatedFrame {
 function annotateFrames(frames: readonly MacStreamFrameSummary[], stillSha256: string): readonly AnnotatedFrame[] {
   const sorted = [...frames].sort((a, b) => (a.tMs !== b.tMs ? a.tMs - b.tMs : a.index - b.index))
   let lastCompleteState: "equal-still" | "changed" | undefined
+  let lastSha: string | null = null
   const out: AnnotatedFrame[] = []
   for (const frame of sorted) {
     if (!Number.isFinite(frame.tMs) || frame.tMs < 0) {
-      out.push({ frame, kind: "unknown" })
+      out.push({ frame, kind: "unknown", sha256: null })
       continue
     }
     if (frame.status === "complete") {
       if (frame.sha256 !== null && SHA256_HEX.test(frame.sha256)) {
         const state = frame.sha256 === stillSha256 ? "equal-still" : "changed"
         lastCompleteState = state
-        out.push({ frame, kind: state })
+        lastSha = frame.sha256
+        out.push({ frame, kind: state, sha256: lastSha })
       } else {
-        out.push({ frame, kind: "unknown" })
+        out.push({ frame, kind: "unknown", sha256: null })
       }
       continue
     }
     if (frame.status === "idle") {
-      out.push({ frame, kind: lastCompleteState ?? "unknown" })
+      out.push({ frame, kind: lastCompleteState ?? "unknown", sha256: lastSha })
       continue
     }
-    out.push({ frame, kind: "unknown" })
+    out.push({ frame, kind: "unknown", sha256: null })
   }
   return out
 }
@@ -310,6 +321,20 @@ export function gradeMacOsc555Stream(input: MacOsc555StreamInput): MacOsc555Stre
   }
   const hasFrameAtTMs = (tMs: number) => input.frames.some((f) => f.tMs === tMs)
 
+  // Every look of the cleared window: at rest, and just after a clear.
+  const clearedLooks = new Set<string>([input.stillSha256])
+  for (const round of input.rounds) {
+    for (const [clearMs, endMs] of [
+      [round.ownFlashBeforeClearMs, round.ownFlashBeforeEndMs],
+      [round.ownFlashAfterClearMs, round.ownFlashAfterEndMs],
+    ] as const) {
+      for (const f of framesInWindow(annotated, clearMs + MAC_OSC555_CLEARED_MS, endMs)) {
+        if (f.sha256 !== null) clearedLooks.add(f.sha256)
+      }
+    }
+  }
+  const showsMore = (f: AnnotatedFrame) => f.sha256 !== null && !clearedLooks.has(f.sha256)
+
   const roundEvals: MacOsc555RoundEvaluation[] = []
   let overallMaxGapMs: number | null = null
 
@@ -323,14 +348,14 @@ export function gradeMacOsc555Stream(input: MacOsc555StreamInput): MacOsc555Stre
     const osc555Frames = framesInWindow(annotated, round.osc555SentMs, osc555LateEnd)
     const flashAfterFrames = framesInWindow(annotated, round.ownFlashAfterStartMs, round.ownFlashAfterEndMs)
 
-    const flashBeforeChangedIdx = flashBeforeFrames.findIndex((f) => f.kind === "changed")
+    const flashBeforeChangedIdx = flashBeforeFrames.findIndex(showsMore)
     const ownFlashBeforeSeen = flashBeforeChangedIdx >= 0
     const ownFlashBeforeReturned =
       ownFlashBeforeSeen &&
       flashBeforeFrames.slice(flashBeforeChangedIdx + 1).some((f) => f.kind === "equal-still") &&
       flashBeforeFrames[flashBeforeFrames.length - 1]?.kind === "equal-still"
 
-    const flashAfterChangedIdx = flashAfterFrames.findIndex((f) => f.kind === "changed")
+    const flashAfterChangedIdx = flashAfterFrames.findIndex(showsMore)
     const ownFlashAfterSeen = flashAfterChangedIdx >= 0
     const ownFlashAfterReturned =
       ownFlashAfterSeen &&
@@ -343,10 +368,17 @@ export function gradeMacOsc555Stream(input: MacOsc555StreamInput): MacOsc555Stre
     const osc555UnknownFrames = osc555Frames.filter((f) => f.kind === "unknown").length
     const osc555ChangedIdx = osc555Frames.findIndex((f) => f.kind === "changed")
     const osc555Changed = osc555ChangedIdx >= 0
+    // A flash is a picture that the cleared window never shows; behind it one of the cleared window's looks.
+    const osc555FlashIdx = osc555Frames.findIndex(showsMore)
+    const osc555Last = osc555Frames[osc555Frames.length - 1]
     const osc555Returned =
-      osc555Changed &&
-      osc555Frames.slice(osc555ChangedIdx + 1).some((f) => f.frame.status === "complete" && f.kind === "equal-still") &&
-      osc555Frames[osc555Frames.length - 1]?.kind === "equal-still"
+      osc555FlashIdx >= 0 &&
+      osc555Frames
+        .slice(osc555FlashIdx + 1)
+        .some((f) => f.frame.status === "complete" && f.sha256 !== null && !showsMore(f)) &&
+      osc555Last !== undefined &&
+      osc555Last.sha256 !== null &&
+      !showsMore(osc555Last)
 
     const osc555MaxGapMs = maxGapInWindow(
       annotated,
@@ -411,14 +443,14 @@ export function gradeMacOsc555Stream(input: MacOsc555StreamInput): MacOsc555Stre
 
   // YES check: in ALL 3 rounds, OSC 555 changed the window and returned by itself, and 7999 changed nothing.
   if (roundEvals.every((r) => r.osc555Changed && r.osc555Returned)) {
-    if (!validPicture(input.ownFlashPicture)) {
+    if (!validPicture(input.ownFlashPicture) || clearedLooks.has(input.ownFlashPicture.pixelsSha256)) {
       return open(
         "OSC 555 stream saw flash changes in all three rounds, but has no stored own-flash picture",
         roundEvals,
         overallMaxGapMs,
       )
     }
-    if (!validPicture(input.effectPicture)) {
+    if (!validPicture(input.effectPicture) || clearedLooks.has(input.effectPicture.pixelsSha256)) {
       return open(
         "OSC 555 stream saw flash changes in all three rounds, but has no stored OSC 555 flash picture",
         roundEvals,
@@ -457,7 +489,7 @@ export function gradeMacOsc555Stream(input: MacOsc555StreamInput): MacOsc555Stre
   const changedRound = roundEvals.find((r) => r.osc555Changed)
   if (changedRound) {
     const detail = !changedRound.osc555Returned
-      ? `round ${changedRound.round} changed after OSC 555 without returning to the still picture`
+      ? `round ${changedRound.round} changed after OSC 555 without returning to the still picture${input.changedArea ? `; ${input.changedArea}` : ""}`
       : "OSC 555 changed in some rounds but not all three"
     return open(`OSC 555 stream inconclusive: ${detail}`, roundEvals, overallMaxGapMs)
   }
@@ -474,7 +506,7 @@ export function gradeMacOsc555Stream(input: MacOsc555StreamInput): MacOsc555Stre
       overallMaxGapMs,
     )
   }
-  if (!validPicture(input.ownFlashPicture)) {
+  if (!validPicture(input.ownFlashPicture) || clearedLooks.has(input.ownFlashPicture.pixelsSha256)) {
     return open(
       "OSC 555 stream saw our own 50 ms flash, but has no stored own-flash picture",
       roundEvals,

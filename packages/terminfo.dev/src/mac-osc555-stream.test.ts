@@ -40,6 +40,8 @@ const originalWrite = process.stdout.write
 const STILL_SHA = "1".repeat(64)
 const FLASH_SHA = "2".repeat(64)
 const EFFECT_SHA = "3".repeat(64)
+/** The cleared window just after a change, where the app draws it a little differently once it is at rest. */
+const AWAKE_SHA = "4".repeat(64)
 const STILL_PNG = Buffer.from("89504e470d0a1a0a0000000d49484452-still", "utf8")
 const FLASH_PNG = Buffer.from("89504e470d0a1a0a0000000d49484452-own-flash", "utf8")
 const EFFECT_PNG = Buffer.from("89504e470d0a1a0a0000000d49484452-osc555-effect", "utf8")
@@ -109,6 +111,8 @@ function stubOwnedMacTty(
 }
 
 interface SyntheticStreamOptions {
+  /** As Terminal does: the window looks a little different until this long after its last change. */
+  atRestAfterMs?: number
   /** Whether OSC 555 triggers a flash + self-return in each round (`[r1, r2, r3]`). */
   osc555Flashes?: readonly [boolean, boolean, boolean]
   /** Whether OSC 555 returns to still after flashing (`[r1, r2, r3]`). */
@@ -220,7 +224,11 @@ function makeSyntheticStreamHelper(
         retained[slot] = { path: p, pixelsSha256, frameIndex, tMs: Math.round(tMs * 100) / 100 }
       }
 
+      const stillSha = () => retained.still?.pixelsSha256 ?? STILL_SHA
       const totalEndMs = clock.now - startedAtEpochMs
+      let lastChangeMs = 0
+      const cleared = (tMs: number) =>
+        opts.atRestAfterMs !== undefined && tMs - lastChangeMs < opts.atRestAfterMs ? AWAKE_SHA : STILL_SHA
       let ownFlashCounter = 0
       let osc7999Counter = 0
       let osc555Counter = 0
@@ -237,8 +245,9 @@ function makeSyntheticStreamHelper(
               if (opts.oneStillThen === "idle") pushFrame(cur.tMs + dt, "idle", null)
               continue
             }
-            pushFrame(cur.tMs + dt, "complete", STILL_SHA)
-            saveCandidate("still", STILL_PNG, STILL_SHA, frames.length - 1, cur.tMs + dt)
+            const sha = cleared(cur.tMs + dt)
+            pushFrame(cur.tMs + dt, "complete", sha)
+            saveCandidate("still", STILL_PNG, sha, frames.length - 1, cur.tMs + dt)
           }
           if (opts.unsettledStill && frames.length > stillStartIdx) {
             const last = frames[frames.length - 1]!
@@ -257,17 +266,19 @@ function makeSyntheticStreamHelper(
             (!isBefore && opts.missOwnFlashAfterRound === roundIdx)
           for (let dt = 10; dt < span; dt += 16) {
             const isDuringFlash = !missed && dt >= 16 && dt <= 55
-            const sha = isDuringFlash ? FLASH_SHA : STILL_SHA
+            if (dt >= 16 && dt <= 55) lastChangeMs = cur.tMs + dt
+            const sha = isDuringFlash ? FLASH_SHA : cleared(cur.tMs + dt)
             pushFrame(cur.tMs + dt, "complete", sha)
-            if (isDuringFlash && !retained["own-flash"]) {
-              saveCandidate("own-flash", FLASH_PNG, FLASH_SHA, frames.length - 1, cur.tMs + dt)
+            // As the helper does: the first picture of this phase that isn't the still one.
+            if (sha !== stillSha() && !retained["own-flash"]) {
+              saveCandidate("own-flash", FLASH_PNG, sha, frames.length - 1, cur.tMs + dt)
             }
           }
         } else if (cur.phase === "osc7999") {
           osc7999Counter += 1
           for (let dt = 10; dt < span; dt += 16) {
             const changed = opts.changeAfter7999Round === osc7999Counter && dt >= 40 && dt <= 80
-            pushFrame(cur.tMs + dt, "complete", changed ? EFFECT_SHA : STILL_SHA)
+            pushFrame(cur.tMs + dt, "complete", changed ? EFFECT_SHA : cleared(cur.tMs + dt))
           }
         } else if (cur.phase === "osc555") {
           osc555Counter += 1
@@ -297,14 +308,19 @@ function makeSyntheticStreamHelper(
               if (!retained.osc555) {
                 saveCandidate("osc555", EFFECT_PNG, EFFECT_SHA, frames.length - 1, cur.tMs + dt)
               }
+              lastChangeMs = cur.tMs + dt
             } else {
-              pushFrame(cur.tMs + dt, "complete", STILL_SHA)
+              const sha = cleared(cur.tMs + dt)
+              pushFrame(cur.tMs + dt, "complete", sha)
+              if (sha !== stillSha() && !retained.osc555) {
+                saveCandidate("osc555", EFFECT_PNG, sha, frames.length - 1, cur.tMs + dt)
+              }
             }
             dt += 16
           }
           // Ensure a tail frame right before span ends so no artificial tail gap occurs unless injected.
           if (span > 20 && !opts.lateEffectAfter1sRound2) {
-            pushFrame(cur.tMs + span - 5, "complete", flashes && !returns ? EFFECT_SHA : STILL_SHA)
+            pushFrame(cur.tMs + span - 5, "complete", flashes && !returns ? EFFECT_SHA : cleared(cur.tMs + span - 5))
           }
         }
       }
@@ -323,7 +339,7 @@ function makeSyntheticStreamHelper(
           elapsedMs: Math.round(totalEndMs * 100) / 100,
           preCensusMs: 1.2,
           postCensusMs: 1.1,
-          stillSha256: STILL_SHA,
+          stillSha256: stillSha(),
           frameCount: frames.length,
           frames,
           retained,
@@ -346,6 +362,8 @@ async function runMacOsc555Batch(options: {
   ownClock?: boolean
   /** The helper is cancelled and never reports its end. */
   helperNeverCloses?: boolean
+  /** Other pauses than the test's own. */
+  pauses?: { stillSettleMs: number; settleMs: number }
   throwInWait?: Error
   removeTempDir?: (dir: string) => void
   onHelperOutDir?: (outDir: string) => void
@@ -380,6 +398,7 @@ async function runMacOsc555Batch(options: {
     }),
     ...(options.helperNeverCloses && { closeTimeoutMs: 20 }),
     targetWindowMs: 1000 + (options.extraLateMs ?? 0),
+    ...options.pauses,
     ...(options.removeTempDir && { removeTempDir: options.removeTempDir }),
     runHelper: (helperPath, args, timeoutMs, onReady) => {
       const idx = args.indexOf("--out-dir")
@@ -655,6 +674,38 @@ describe("macOS fast SCStream for extensions.osc555-flash (#34529 Piece 64 Commi
     expect(row.reason).not.toContain("/private/")
   })
 
+  test("an app that draws its window differently once it is at rest: No and Yes still get decided", async () => {
+    const no = await runMacOsc555Batch({ streamOpts: { atRestAfterMs: 1000 } })
+    const noRow = no.batch.results.find((e) => e.featureId === "extensions.osc555-flash")!
+    expect(noRow.reason ?? "").not.toMatch(/inconclusive/)
+    expect(noRow.status).toBe("unsupported")
+    await verifyThroughParseRun(no.batch, "unsupported")
+
+    const yes = await runMacOsc555Batch({
+      streamOpts: { atRestAfterMs: 1000, osc555Flashes: [true, true, true], osc555Returns: [true, true, true] },
+    })
+    expect(yes.batch.results.find((e) => e.featureId === "extensions.osc555-flash")!.status).toBe("supported")
+    expect(yes.batch.screenshotRefs).toEqual([shaRef(STILL_PNG), shaRef(FLASH_PNG), shaRef(EFFECT_PNG)])
+    await verifyThroughParseRun(yes.batch, "supported")
+  })
+
+  test("the look just after a change never counts as our own flash, nor as a flash by OSC 555", async () => {
+    for (const missed of [{ missOwnFlashBeforeRound: 1 }, { missOwnFlashAfterRound: 2 }]) {
+      const { batch } = await runMacOsc555Batch({ streamOpts: { atRestAfterMs: 1000, ...missed } })
+      const row = batch.results.find((e) => e.featureId === "extensions.osc555-flash")!
+      expect(row.status).toBe("probe-todo")
+      expect(row.reason).toMatch(/missed our own 50 ms flash/)
+    }
+    // Pauses too short for this app: the change at rest falls into the second after OSC 555.
+    const short = await runMacOsc555Batch({
+      streamOpts: { atRestAfterMs: 1000 },
+      pauses: { stillSettleMs: 150, settleMs: 200 },
+    })
+    const row = short.batch.results.find((e) => e.featureId === "extensions.osc555-flash")!
+    expect(row.status).toBe("probe-todo")
+    expect(row.reason).toMatch(/changed after OSC 555 without returning/)
+  })
+
   test("OPEN on a 41 ms gap between pictures inside the 1 s OSC 555 window", async () => {
     const { batch, storedPngs } = await runMacOsc555Batch({
       streamOpts: { gapMsInRound2: 41 },
@@ -851,7 +902,10 @@ describe("macOS fast SCStream for extensions.osc555-flash (#34529 Piece 64 Commi
   })
 
   test("a run with the driver's own clock is graded: its replay reads the recorded times", async () => {
-    const { batch } = await runMacOsc555Batch({ ownClock: true })
+    const { batch } = await runMacOsc555Batch({
+      ownClock: true,
+      pauses: { stillSettleMs: 150, settleMs: 200 },
+    })
     const row = batch.results.find((e) => e.featureId === "extensions.osc555-flash")!
     expect(row.reason ?? "").not.toContain("Incomplete")
     expect(row.status).not.toBe("probe-invalid")

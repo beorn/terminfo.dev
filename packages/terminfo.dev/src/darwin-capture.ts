@@ -2205,7 +2205,8 @@ export function createDarwinOsc555StreamDriver(
     ...(options.stillSettleMs !== undefined && { stillSettleMs: options.stillSettleMs }),
     run: async (execute) => {
       const res = await runDarwinCaptureStreamSession(
-        options,
+        // Seven pauses at rest and three seconds of looking: about 15 s.
+        { ...options, maxDurationMs: options.maxDurationMs ?? 30_000 },
         {
           retainedSlots: ["still", "own-flash", "osc555"],
           emptyTiming: { stillStartMs: 0, stillEndMs: 0, rounds: [] },
