@@ -59,11 +59,11 @@ const LOOKS_DIFFERENT: Readonly<Record<string, Readonly<Record<string, string>>>
 
 /** What a green result leaves out, in the run's own words: the run writes it only where it is so (#34529). */
 const LEFT_OUT =
-  /^(?:(?:iTerm2 marks whole lines|Herdr works with whole rows here); )?the column wasn't tested\.$|^mode 47 empties the second screen too, so we can't tell which command did it here\.$/i
+  /^(?:(?:iTerm2 marks whole lines|Herdr works with whole rows here); )?the column wasn't tested\.$|^mode 47 empties the second screen too, so we can't tell which command did it here\.$|^cmux shows it when it has a title and a body; with a title alone nothing arrived\.$|^takes it in the form its own documentation shows, not in Kitty's$/i
 
 function leftOutNote(status: string | undefined, reason: string | undefined): string | undefined {
   if (status !== "supported" || !reason || !LEFT_OUT.test(reason)) return undefined
-  return reason.replace(/^(The|Mode)\b/, (word) => word.toLowerCase()).slice(0, -1)
+  return reason.replace(/^(The|Mode)\b/, (word) => word.toLowerCase()).replace(/\.$/, "")
 }
 
 export interface NotedRun {

@@ -88,6 +88,9 @@ describe("the condition of a Supported result", () => {
     expect(
       said("supported", "Mode 47 empties the second screen too, so we can't tell which command did it here."),
     ).toBe("mode 47 empties the second screen too, so we can't tell which command did it here")
+    expect(said("supported", "cmux shows it when it has a title and a body; with a title alone nothing arrived.")).toBe(
+      "cmux shows it when it has a title and a body; with a title alone nothing arrived",
+    )
     // A red result, and any other reason, says nothing here.
     expect(said("unsupported", "The column wasn't tested.")).toBeUndefined()
     expect(said("supported", "The mark is stored. The column wasn't tested.")).toBeUndefined()
