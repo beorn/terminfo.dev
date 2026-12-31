@@ -346,15 +346,7 @@ function formatZoneOutcome(
 }
 
 function controlCFeed(ctrlRow: number, ctrlCol: number): string {
-  return (
-    cup(ctrlRow, 0) +
-    osc("133;A") +
-    "p" +
-    osc("133;B") +
-    "i".repeat(ctrlCol - 1) +
-    osc("133;C") +
-    "OUT"
-  )
+  return cup(ctrlRow, 0) + osc("133;A") + "p" + osc("133;B") + "i".repeat(ctrlCol - 1) + osc("133;C") + "OUT"
 }
 
 interface PlaceMeasurement {
@@ -411,7 +403,8 @@ function buildPlaceFeeds(
   if (featureId === "extensions.osc133-c") {
     return {
       unknownFeed: reset + cup(row, 0) + osc("133;A") + "p" + osc("133;B") + "i".repeat(col - 1) + osc("133;Z") + "ZZZ",
-      targetFeed: reset + cup(row, 0) + osc("133;A") + "p" + osc("133;B") + "i".repeat(col - 1) + osc("133;C") + "OUT" + ctrl,
+      targetFeed:
+        reset + cup(row, 0) + osc("133;A") + "p" + osc("133;B") + "i".repeat(col - 1) + osc("133;C") + "OUT" + ctrl,
       preMarkPoint: { row, x: col - 1 },
       targetPoint: { row, x: col },
     }
@@ -655,8 +648,7 @@ export async function readWezTermZones(input: ReadWezTermZonesInput): Promise<Ap
     // Yes when A, B, C and D are each Yes in one run;
     // No when A, B, C and D are each decided in one run and at least one is No, naming both halves;
     // anything undecided stays open.
-    const allDecided =
-      outcomes.a !== "open" && outcomes.b !== "open" && outcomes.c !== "open" && outcomes.d !== "open"
+    const allDecided = outcomes.a !== "open" && outcomes.b !== "open" && outcomes.c !== "open" && outcomes.d !== "open"
     if (outcomes.a === "yes" && outcomes.b === "yes" && outcomes.c === "yes" && outcomes.d === "yes") {
       return {
         status: "measured",
@@ -675,17 +667,21 @@ export async function readWezTermZones(input: ReadWezTermZonesInput): Promise<Ap
     }
     if (allDecided) {
       const decidedOutcomes = outcomes as Record<"a" | "b" | "c" | "d", "yes" | "no">
+      // The set's No stands on the first mark that isn't read, so the record holds that mark's own readings.
+      const readings = { a, b, c, d }
+      const deciding = SEMANTIC_PROMPT_MARKS.map((entry) => readings[entry.key]).find(
+        (reading) => classifyReading(reading) === "no",
+      )
+      if (deciding?.status !== "measured" || deciding.reader !== "state") {
+        throw new Error("a decided WezTerm prompt set without a mark that isn't read")
+      }
       return {
         status: "measured",
         reader: "state",
         runId,
-        unknown: { before: "unchanged", after: "unchanged" },
-        handled: { before: "before", after: "ok", expected: "ok" },
-        target: {
-          before: JSON.stringify(["no", "no", "no", "no"]),
-          after: JSON.stringify(["no", "no", "no", "no"]),
-          expected: JSON.stringify(["yes", "yes", "yes", "yes"]),
-        },
+        unknown: deciding.unknown,
+        handled: deciding.handled,
+        target: deciding.target,
         note: formatUnsupportedSemanticPromptNote(decidedOutcomes),
         detail: setDetail,
       }

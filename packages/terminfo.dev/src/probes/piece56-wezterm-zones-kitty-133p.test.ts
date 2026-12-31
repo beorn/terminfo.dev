@@ -554,16 +554,21 @@ describe("Piece 56A: WezTerm 0-unstable-2026-12-10 semantic zones (6 rows)", () 
 
     // Per-mark outcomes and D's own same-reading OSC 133;C control remain in the saved reading.
     const rawSet = JSON.parse(batch.rawReplies["extensions.semantic-prompts.callbackResponse"]!) as {
+      target: { before: string; after: string; expected: string }
       detail: {
         outcomes: Record<string, string>
         marks: {
           d: {
+            target: { before: string; after: string; expected: string }
             handled: { before: string; after: string; expected: string }
           }
         }
       }
     }
     expect(rawSet.detail.outcomes).toEqual({ a: "yes", b: "yes", c: "yes", d: "no" })
+    // The No stands on D's own readings; the record never says "no" for a mark that was read.
+    expect(rawSet.target).toEqual(rawSet.detail.marks.d.target)
+    expect(rawSet.target.after).toBe(rawSet.target.before)
     expect(rawSet.detail.marks.d.handled.after).toBe(rawSet.detail.marks.d.handled.expected)
     expect(rawSet.detail.marks.d.handled.before).not.toBe(rawSet.detail.marks.d.handled.expected)
   })
