@@ -31,7 +31,7 @@ import { compatibilitySubjects, joinedAppCells } from "../docs/data/current-resu
 import { secondProfileNote, testedWithSentence } from "../docs/data/non-default-setting.ts"
 import { loadClientProbes } from "../docs/data/probes.data.ts"
 import { publicResults } from "../docs/data/public-results.ts"
-import { projectResults } from "../docs/data/selected-results.ts"
+import { isSameLaunchBut, projectResults } from "../docs/data/selected-results.ts"
 
 // The page loader reads the whole stored corpus through loadCurrentResults. Here it is handed Screen's two stored
 // runs of one pass instead, so the last test runs the loader itself, publication and the cut-down for the browser
@@ -457,3 +457,23 @@ test("the data the browser gets still carries the profile's line", async () => {
   }
   for (const id of ALT_SCREEN) expect(screen.selected.featureResults[id]?.supplement, id).toBeUndefined()
 }, 120_000)
+
+// @failure Kitty and Ghostty got a second setup, and the clipboard run measured on its own then filled no row (#34529).
+describe("a second launch finds the setup it was started like", () => {
+  const launch = (config: string) => ({ config }) as never
+  const plain = "/bin/kitty --config NONE --listen-on unix:/out/kitty-aa.sock bun index.js"
+  const allowed =
+    "/bin/kitty --config NONE --listen-on unix:/out/kitty-bb.sock -o clipboard_control=read-clipboard bun index.js"
+
+  it("takes the launch that differs only by the one setting", () => {
+    expect(isSameLaunchBut(launch(plain), launch(allowed))).toBe(true)
+  })
+
+  it("refuses a launch with another setting of its own, or without one of the shared ones", () => {
+    const bare = plain.replace("--config NONE ", "")
+    const scrollbar = plain.replace(" bun", " -o scrollbar=never bun")
+    for (const other of [bare, scrollbar, allowed]) {
+      expect(isSameLaunchBut(launch(other), launch(allowed)), other).toBe(false)
+    }
+  })
+})

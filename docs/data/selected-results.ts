@@ -718,6 +718,15 @@ export function maskStoreHashes(config: unknown): unknown {
 const contextKey = (t: ProbeSubject): string =>
   JSON.stringify([t.kind, t.id, t.os, t.osVersion, t.outerTerminal, t.mux, maskStoreHashes(t.config), t.permissions])
 
+/** Whether the second launch is the first one's command line with one piece put in: the setting it names. */
+export function isSameLaunchBut(plain: ProbeSubject, withSetting: ProbeSubject): boolean {
+  const [short, long] = [maskStoreHashes(plain.config), maskStoreHashes(withSetting.config)]
+  if (typeof short !== "string" || typeof long !== "string" || long.length <= short.length) return false
+  let same = 0
+  while (same < short.length && short[same] === long[same]) same++
+  return long.endsWith(short.slice(same))
+}
+
 /**
  * Distinct contexts per `<kind>:<id>` across the given runs: the group size `projectedContextKey` keys by.
  * Count over EVERY run the corpus holds for the target, legacy and current, and pass the one result to
@@ -944,7 +953,10 @@ export function projectResults(
       )
     let defaults = [...new Set(defaultRuns.map(keyOf))]
     if (defaults.length > 1) {
-      defaults = [...new Set(defaultRuns.filter((candidate) => isSameSupplementPass(candidate, run)).map(keyOf))]
+      const samePass = defaultRuns.filter((candidate) => isSameSupplementPass(candidate, run))
+      // Measured on its own later: it belongs to the setup it was started like, its one setting aside (#34529).
+      const beside = samePass.length > 0 ? samePass : defaultRuns.filter((c) => isSameLaunchBut(c.subject, run.subject))
+      defaults = [...new Set(beside.map(keyOf))]
     }
     const [key] = defaults
     if (defaults.length !== 1 || !key) {
