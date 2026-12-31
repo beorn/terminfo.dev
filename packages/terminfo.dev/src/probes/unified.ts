@@ -34,12 +34,13 @@ import {
   parserStateResult,
   reportsDecidedOutcome,
   XTERM_TRACE_RECORD_NOTE,
-  XTERM_TRACE_KNOWN_OSC2,
-  XTERM_TRACE_UNKNOWN_7999,
+  XTERM_TRACE_OSC555_RECORD_NOTE,
+  XTERM_TRACE_CONTROL_PAYLOADS,
   XTERM_TRACE_ROW_COMMANDS,
   XTERM_TRACE_WHOLE_SET_MEMBERS,
   validateXtermTraceControlBuild,
   checkXtermTraceControlVerdict,
+  checkXtermTraceOsc555Verdict,
   exactCprOnly,
   GHOSTTY_PARSER_RECORD_NOTE,
   GHOSTTY_PARSER_ROW_COMMANDS,
@@ -888,14 +889,18 @@ function parseXtermTraceCommandVerdict(raw: unknown): XtermTraceCommandVerdict |
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined
   const value = raw as Record<string, unknown>
   if (typeof value.payload !== "string" || value.payload.length === 0) return undefined
-  const validVerdict = (v: unknown): v is "unrecognized" | "known" | "mixed" =>
-    v === "unrecognized" || v === "known" || v === "mixed"
+  const validVerdict = (v: unknown): v is "unrecognized" | "found-no-data" | "known" | "mixed" =>
+    v === "unrecognized" || v === "found-no-data" || v === "known" || v === "mixed"
   if (value.st !== undefined && !validVerdict(value.st)) return undefined
   if (value.bel !== undefined && !validVerdict(value.bel)) return undefined
+  if (value.stCpr !== undefined && typeof value.stCpr !== "boolean") return undefined
+  if (value.belCpr !== undefined && typeof value.belCpr !== "boolean") return undefined
   return {
     payload: value.payload,
     ...(value.st !== undefined && { st: value.st }),
     ...(value.bel !== undefined && { bel: value.bel }),
+    ...(value.stCpr !== undefined && { stCpr: value.stCpr }),
+    ...(value.belCpr !== undefined && { belCpr: value.belCpr }),
   }
 }
 
@@ -931,6 +936,15 @@ export function readXtermTraceControlRecord(recordPath: string): XtermTraceContr
   const osc2 = parseXtermTraceCommandVerdict(controlsRaw.osc2)
   const madeUp7999 = parseXtermTraceCommandVerdict(controlsRaw.madeUp7999)
   if (!osc2 || !madeUp7999) return undefined
+  const bareMadeUp7999 =
+    controlsRaw.bareMadeUp7999 === undefined ? undefined : parseXtermTraceCommandVerdict(controlsRaw.bareMadeUp7999)
+  if (controlsRaw.bareMadeUp7999 !== undefined && !bareMadeUp7999) return undefined
+  const bareKnown4 =
+    controlsRaw.bareKnown4 === undefined ? undefined : parseXtermTraceCommandVerdict(controlsRaw.bareKnown4)
+  if (controlsRaw.bareKnown4 !== undefined && !bareKnown4) return undefined
+  const osc555WithText =
+    controlsRaw.osc555WithText === undefined ? undefined : parseXtermTraceCommandVerdict(controlsRaw.osc555WithText)
+  if (controlsRaw.osc555WithText !== undefined && !osc555WithText) return undefined
   if (!record.commands || typeof record.commands !== "object" || Array.isArray(record.commands)) return undefined
   const commands: Record<string, XtermTraceCommandVerdict> = {}
   for (const [key, entry] of Object.entries(record.commands as Record<string, unknown>)) {
@@ -945,7 +959,13 @@ export function readXtermTraceControlRecord(recordPath: string): XtermTraceContr
     sourceArchiveSha256: record.sourceArchiveSha256,
     configureFlags: [...record.configureFlags],
     traceSha256: record.traceSha256,
-    controls: { osc2, madeUp7999 },
+    controls: {
+      osc2,
+      madeUp7999,
+      ...(bareMadeUp7999 !== undefined && { bareMadeUp7999 }),
+      ...(bareKnown4 !== undefined && { bareKnown4 }),
+      ...(osc555WithText !== undefined && { osc555WithText }),
+    },
     commands,
   }
 }
@@ -1647,7 +1667,8 @@ async function runProbeBatchInRun(
     options.subject.id === "xterm" &&
     (options.xtermTraceControl !== undefined || Boolean(xtermTraceRecordPath))
   const xtermTraceControlRecord = xtermTraceDeliveredActive
-    ? (options.xtermTraceControl ?? (xtermTraceRecordPath ? readXtermTraceControlRecord(xtermTraceRecordPath) : undefined))
+    ? (options.xtermTraceControl ??
+      (xtermTraceRecordPath ? readXtermTraceControlRecord(xtermTraceRecordPath) : undefined))
     : undefined
   const xtermDeliveredBuild = xtermTraceDeliveredActive
     ? (options.xtermDeliveredBuild ?? resolveEnvXtermDeliveredBuild(options.subject?.version))
@@ -1668,9 +1689,10 @@ async function runProbeBatchInRun(
     ? (options.ghosttyDeliveredBuild ?? resolveEnvGhosttyDeliveredBuild(options.subject?.version))
     : undefined
   if (xtermTraceCapture && ownsTerminal) {
-    // Control-only xterm --enable-trace run (#34529 Piece 54): send OSC 2 (known) and OSC 7999 (made-up) with both
-    // ST and BEL endings before row commands so Trace-parent.out records both controls in the same trace.
-    for (const payload of [XTERM_TRACE_KNOWN_OSC2, XTERM_TRACE_UNKNOWN_7999]) {
+    // Control-only xterm --enable-trace run (#34529 Pieces 54 & 63): send OSC 2 (known), OSC 7999 (made-up with text),
+    // bare OSC 7999, bare known OSC 4, and OSC 555 with made-up text with both ST and BEL endings before row commands
+    // so Trace-parent.out records every control and its CPR position answer in the same trace.
+    for (const payload of XTERM_TRACE_CONTROL_PAYLOADS) {
       for (const suffix of ["\x1b\\", "\x07"] as const) {
         await withTTYOperation(
           () => queryWithSentinelOutcome(`\x1b]${payload}${suffix}\x1b[6n`, /\x1b\[\d+;\d+R/, 2000),
@@ -2581,9 +2603,7 @@ async function runProbeBatchInRun(
     let onCaptureAttempted: ((captureKind: "pixels" | "text-cells") => void) | undefined
     const xtermTraceRowCommands =
       xtermTraceCapture || xtermTraceDeliveredActive ? XTERM_TRACE_ROW_COMMANDS[probe.id] : undefined
-    const ghosttyParserRowCommands = ghosttyParserDeliveredActive
-      ? GHOSTTY_PARSER_ROW_COMMANDS[probe.id]
-      : undefined
+    const ghosttyParserRowCommands = ghosttyParserDeliveredActive ? GHOSTTY_PARSER_ROW_COMMANDS[probe.id] : undefined
     const parserControlNoCaptureRow = xtermTraceRowCommands !== undefined || ghosttyParserRowCommands !== undefined
     const captureWouldBeEligible =
       !parserControlNoCaptureRow &&
@@ -2986,7 +3006,10 @@ async function runProbeBatchInRun(
               deliveredArchiveSha256: delivered.sourceArchiveSha256,
             })
           }
-          const verdictError = checkXtermTraceControlVerdict(control, commands)
+          const isOsc555 = probe.id === "extensions.osc555-flash"
+          const verdictError = isOsc555
+            ? checkXtermTraceOsc555Verdict(control)
+            : checkXtermTraceControlVerdict(control, commands)
           if (verdictError) {
             return notTestedResult(`Open: ${verdictError}`, {
               sent,
@@ -3008,7 +3031,7 @@ async function runProbeBatchInRun(
               false,
               "xterm's own trace reports this command as recognized",
               evidence,
-              XTERM_TRACE_RECORD_NOTE,
+              isOsc555 ? XTERM_TRACE_OSC555_RECORD_NOTE : XTERM_TRACE_RECORD_NOTE,
             ),
             criterionBranch: "xterm-trace-control",
           }

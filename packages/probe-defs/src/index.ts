@@ -1,8 +1,13 @@
 export { evidenceRuntimeIdentity } from "./runtime-identity.ts"
 export {
   XTERM_TRACE_RECORD_NOTE,
+  XTERM_TRACE_OSC555_RECORD_NOTE,
   XTERM_TRACE_KNOWN_OSC2,
   XTERM_TRACE_UNKNOWN_7999,
+  XTERM_TRACE_BARE_7999,
+  XTERM_TRACE_BARE_KNOWN_4,
+  XTERM_TRACE_OSC555_WITH_TEXT,
+  XTERM_TRACE_CONTROL_PAYLOADS,
   XTERM_TRACE_ROW_COMMANDS,
   XTERM_TRACE_WHOLE_SET_MEMBERS,
   XTERM_TRACE_ALL_PAYLOADS,
@@ -10,6 +15,7 @@ export {
   configureFlagsDifferOnlyByEnableTrace,
   validateXtermTraceControlBuild,
   checkXtermTraceControlVerdict,
+  checkXtermTraceOsc555Verdict,
   exactCprOnly,
   type XtermTraceEndingVerdict,
   type XtermTraceCommandVerdict,
