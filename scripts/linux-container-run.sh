@@ -558,13 +558,14 @@ await_owned_daemon() {
 }
 
 # A multiplexer takes some answers from the terminal around it, so those are measured inside a terminal that has the
-# feature: Kitty by default, WezTerm for Sixel, xterm for the key and mouse modes Kitty lacks (#44175 row 20). Such a
-# run selects only the tests it was made for (docs/capture-routes.private.md, Multiplexer boundaries).
+# feature: Kitty by default, WezTerm for Sixel, xterm for the key and mouse modes Kitty lacks (#44175 row 20), and
+# Ghostty for tmux overline / indexed underline color (#34529 Piece 46 step 4). Such a run selects only the tests it
+# was made for (docs/capture-routes.private.md, Multiplexer boundaries).
 validate_mux_outer() {
   local target=$1 mux=$2
   case "$target:$mux" in
-    *:|kitty:*|wezterm:*|xterm:*) return 0 ;;
-    *) echo "Owned Linux mux outer must be Kitty, WezTerm or xterm; got $target for $mux" >&2; return 2 ;;
+    *:|kitty:*|wezterm:*|xterm:*|ghostty:tmux) return 0 ;;
+    *) echo "Owned Linux mux outer must be Kitty, WezTerm, xterm, or Ghostty for tmux; got $target for $mux" >&2; return 2 ;;
   esac
 }
 

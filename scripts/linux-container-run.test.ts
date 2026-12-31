@@ -1611,7 +1611,8 @@ describe("private finite launch arguments", () => {
     ["wezterm", "zellij", "wezterm has only the default preset"],
     ["wezterm", "tmux", "wezterm has only the default preset"],
     ["xterm", "tmux", "xterm has only the default preset"],
-    ["ghostty", "tmux", "Owned Linux mux outer must be Kitty, WezTerm or xterm; got ghostty for tmux"],
+    ["ghostty", "tmux", "ghostty has only the default preset"],
+    ["ghostty", "zellij", "Owned Linux mux outer must be Kitty, WezTerm, xterm, or Ghostty for tmux; got ghostty for zellij"],
   ])("validates %s as the outer for %s before image work", (target, mux, message) => {
     const result = spawnSync(
       "bash",
