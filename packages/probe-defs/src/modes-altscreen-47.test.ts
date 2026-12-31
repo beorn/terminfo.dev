@@ -61,9 +61,14 @@ const [ROWS, COLS, WIDTH, HEIGHT] = [3, 8, 8, 16]
 const blank = (): Screen => Array.from({ length: ROWS }, () => Array<string>(COLS).fill(" "))
 
 /** A terminal with a primary and an alternate buffer. `onEntry` is what the alternate one shows when a mode enters it. */
-function terminal(modes: string[], onEntry: (kept: Screen) => Screen): TermProbeSource {
+function terminal(
+  modes: string[],
+  onEntry: (kept: Screen, info: { enterMode: string; lastLeaveMode: string | null }) => Screen,
+  options?: { clearOn1047Exit?: boolean },
+): TermProbeSource {
   let [shown, hidden] = [blank(), blank()]
   let [row, col, alternate, taken] = [0, 0, false, 0]
+  let lastLeaveMode: string | null = null
   const digest = (text: string) => `sha256:${createHash("sha256").update(text).digest("hex")}`
   const text = (screen: Screen) => screen.map((line) => line.join("")).join("\n")
   const write = (bytes: string) => {
@@ -72,8 +77,10 @@ function terminal(modes: string[], onEntry: (kept: Screen) => Screen): TermProbe
       else if (final === "J") shown = blank()
       else if (final === "H") [row = 0, col = 0] = params.split(";").map((n) => Math.max(Number(n) - 1, 0))
       else if (modes.includes(params) && alternate !== (final === "h")) {
+        if (alternate && params === "?1047" && options?.clearOn1047Exit) shown = blank()
+        if (alternate) lastLeaveMode = params
         ;[shown, hidden, alternate] = [hidden, shown, !alternate]
-        if (alternate) shown = onEntry(shown)
+        if (alternate) shown = onEntry(shown, { enterMode: params, lastLeaveMode })
       }
     }
   }
@@ -131,9 +138,76 @@ test.each([
   expect(row.tests.map((part) => part.id)).toEqual(["primary-marker-restored", "alternate-marker-control"])
 })
 
-test("mode 1047 still needs a terminal that keeps the alternate text", async () => {
-  const result = await measure("modes.altscreen-1047", terminal(["?47", "?1047"], clears))
-  expect(result.tests).toEqual([expect.objectContaining({ id: "declared-untestable", status: "untestable" })])
+function gradeThroughCollector(featureId: string, result: Awaited<ReturnType<typeof measure>>) {
+  const own = { featureId, rawReplyRef: featureId }
+  const assertions = (result.assertions ?? []).map((entry) => ({ ...entry, ...own }))
+  const frameRefs = (result.observation?.frames ?? []).map((frame) => frame.ref)
+  const parsed = parseObservation(
+    { ...result.observation!, ...own },
+    "run",
+    new Set([featureId]),
+    { [featureId]: result.response! },
+    assertions,
+    frameRefs,
+    [],
+  )
+  const row = recordExecutedProbe({
+    ...own,
+    attempt: { scope: "probe", startedAt: "2026-12-31T08:58:00.000Z" },
+    observation: { ...result.observation!, ...own },
+    assertions,
+    tests: result.tests,
+  })
+  return { parsed, row }
+}
+
+test("mode 1047 grades Yes with note when mode 47 also empties the second screen and re-entry is empty", async () => {
+  const featureId = "modes.altscreen-1047"
+  const result = await measure(featureId, terminal(["?47", "?1047"], clears, { clearOn1047Exit: true }))
+  const { parsed, row } = gradeThroughCollector(featureId, result)
+  expect(parsed).toMatchObject({ outcome: "supported", assertionType: "screenshot" })
+  expect(row.status).toBe("supported")
+  expect(row.reason).toBe("Mode 47 empties the second screen too, so we can't tell which command did it here.")
+  expect(row.tests.map((part) => part.id)).toEqual([
+    "primary-marker-restored",
+    "alternate-marker-control",
+    "alternate-cleared-on-exit",
+  ])
+  expect(result.observation?.frames?.length).toBeGreaterThanOrEqual(6)
+})
+
+test("mode 1047 stays Open (never Unsupported) when mode 47 empties the second screen but re-entry still shows content", async () => {
+  const featureId = "modes.altscreen-1047"
+  // Empties on ?47l -> ?47h (retention step) yet leaves the painted alternate text on ?1047l -> ?47h (clear-on-exit step).
+  const emptiesAfter47Only = (kept: Screen, { lastLeaveMode }: { lastLeaveMode: string | null }) =>
+    lastLeaveMode === "?47" ? blank() : kept
+  const result = await measure(featureId, terminal(["?47", "?1047"], emptiesAfter47Only, { clearOn1047Exit: false }))
+  const { parsed, row } = gradeThroughCollector(featureId, result)
+  expect(parsed).toMatchObject({ outcome: "inconclusive", reason: "insufficient-evidence" })
+  expect(row.status).toBe("probe-todo")
+  expect(row.status).not.toBe("unsupported")
+})
+
+test("mode 1047 stays Open (never Unsupported) when mode 47 empties the second screen and re-entry shows a third frame", async () => {
+  const featureId = "modes.altscreen-1047"
+  const emptiesAfter47HalfAfter1047 = (kept: Screen, { lastLeaveMode }: { lastLeaveMode: string | null }) =>
+    lastLeaveMode === "?47" ? blank() : keepsHalf(kept)
+  const result = await measure(
+    featureId,
+    terminal(["?47", "?1047"], emptiesAfter47HalfAfter1047, { clearOn1047Exit: false }),
+  )
+  const { parsed, row } = gradeThroughCollector(featureId, result)
+  expect(parsed).toMatchObject({ outcome: "inconclusive", reason: "insufficient-evidence" })
+  expect(row.status).toBe("probe-todo")
+  expect(row.status).not.toBe("unsupported")
+})
+
+test("mode 1047 keeps strict Unsupported when mode 47 retains the second screen and mode 1047 fails to clear it", async () => {
+  const featureId = "modes.altscreen-1047"
+  const result = await measure(featureId, terminal(["?47", "?1047"], keeps, { clearOn1047Exit: false }))
+  const { parsed, row } = gradeThroughCollector(featureId, result)
+  expect(parsed).toMatchObject({ outcome: "unsupported", assertionType: "screenshot" })
+  expect(row.status).toBe("unsupported")
 })
 
 test("mode 1047 keeps step 1 picture refs in the response without attaching frames to a step 2 query_reply refusal", async () => {
