@@ -2,6 +2,7 @@
  * The page review of Dec 28 (#45888): a card's sentence belonged to the feature, not to what the run saw. The records
  * here have the shape a library run stores: `writes`, a parser state, no events.
  */
+import { createHash } from "node:crypto"
 import { readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
 import { askedApart, describeReplyBytes, describeSentBytes } from "../docs/data/step-table.ts"
@@ -1221,7 +1222,7 @@ describe("a multiplexer's card marks the step that decided and says what came in
 })
 
 describe("Piece 70: cards for the five new picture tests (#34529)", () => {
-  const digest = (tag: string) => `sha256:${tag.repeat(64).slice(0, 64)}`
+  const digest = (tag: string) => `sha256:${createHash("sha256").update(tag).digest("hex")}`
   const forbidden = /\b(?:stream|frames?|driver|DECRPM)\b/i
 
   const storedFor = (
@@ -1572,5 +1573,196 @@ describe("Piece 70: cards for the five new picture tests (#34529)", () => {
     const yesSlowSteps = yes.model.steps.filter((s) => s.code === "ESC [ 0 SP p")
     expect(yesSlowSteps[0]?.result).toBe("pass")
     expect(yesSlowSteps[1]?.result).toBeUndefined()
+  })
+
+  it("6. Warp mouse-wheel history (5 rows from Piece 68): viewport-hold-output, accumulate, total-lines, alt-screen, erase.screen.scrollback", () => {
+    const route =
+      "hosted warp v0.2026.12.09.08.19.stable_01 mouse wheel over owned window (button 4/5 CGEvent, no keys, no clicks)"
+
+    // 6a. scrollback.viewport-hold-output (Yes, No snapped, No followed)
+    const holdExpected = "ordinary and synchronized output preserve the held view; snapping or following output does not"
+    const holdWrites = ["abcd-g001", "abcd-o001"]
+    const holdYes = fullCard(
+      "scrollback.viewport-hold-output",
+      "supported",
+      {
+        route,
+        phases: [
+          { phase: "ordinary", controlShift: 10, before: digest("b1"), bottom: digest("bot1"), restored: digest("bot1"), shift: 11, held: digest("b1"), reference: digest("r1") },
+          { phase: "synchronized", controlShift: 10, before: digest("b2"), bottom: digest("bot2"), restored: digest("bot2"), shift: 11, held: digest("b2"), reference: digest("r2") },
+        ],
+      },
+      holdExpected,
+      holdWrites,
+    )
+    expect(holdYes.evidence.join(" ")).not.toMatch(forbidden)
+    expect(holdYes.evidence[0]).toContain("mouse wheel")
+    expect(holdYes.model.received?.words).toBe("The view stays in place")
+
+    const holdSnap = fullCard(
+      "scrollback.viewport-hold-output",
+      "unsupported",
+      {
+        route,
+        phases: [
+          { phase: "ordinary", controlShift: 10, before: digest("b1"), bottom: digest("bot1"), restored: digest("bot1"), outcome: "snapped", held: [digest("bot1"), digest("bot1")] },
+        ],
+      },
+      holdExpected,
+      holdWrites,
+    )
+    expect(holdSnap.evidence[1]).toContain("jumped back to the bottom")
+    expect(holdSnap.model.received?.words).toBe("The view jumps back down as soon as a new line is printed")
+
+    const holdFollow = fullCard(
+      "scrollback.viewport-hold-output",
+      "unsupported",
+      {
+        route,
+        phases: [
+          { phase: "synchronized", controlShift: 10, before: digest("b1"), bottom: digest("bot1"), restored: digest("bot1"), shift: 10, held: digest("f1"), reference: digest("r1") },
+        ],
+      },
+      holdExpected,
+      holdWrites,
+    )
+    expect(holdFollow.evidence[1]).toContain("moved down one line with the new output inside a synchronized update")
+    expect(holdFollow.model.received?.words).toBe("The view moves with new output instead of staying in place")
+
+    // 6b & 6c. scrollback.accumulate and scrollback.total-lines (Yes — names lines read back & end not reached)
+    const readBackExpected = "a line written more than one screen above the bottom is seen again after the wheel"
+    const readBackCb = { shift: 12, readBackLines: 12, endOfHistoryReached: false, route, held: digest("h"), reference: digest("r") }
+    const acc = fullCard("scrollback.accumulate", "supported", readBackCb, readBackExpected, ["abcd-g001", "abcd-g012"])
+    expect(acc.evidence.join(" ")).not.toMatch(forbidden)
+    expect(acc.evidence[1]).toBe("We read back 12 lines of history; we didn't reach the end of the history.")
+    expect(acc.model.received?.words).toBe("The scroll history grows")
+
+    const tot = fullCard("scrollback.total-lines", "supported", readBackCb, readBackExpected, ["abcd-g001", "abcd-g012"])
+    expect(tot.evidence[1]).toBe("We read back 12 lines of history; we didn't reach the end of the history.")
+    expect(tot.model.received?.words).toBe("Older lines can be scrolled back into view")
+
+    expect(() =>
+      evidenceFacts(storedFor("scrollback.total-lines", "supported", { ...readBackCb, endOfHistoryReached: true })),
+    ).toThrow(/mouse-wheel history/)
+
+    // 6d. scrollback.alt-screen (Yes & No)
+    const altExpected = "ESC [ ? 1049 keeps the alternate screen's scrollback separate from the primary's"
+    const altWrites = ["\x1b[?1007l", "\x1b[?1049h", "alt000", "\x1b[?1049l", "\x1b[?1007l"]
+    const altYes = fullCard(
+      "scrollback.alt-screen",
+      "supported",
+      { route, prior1007: "reset", shift: 6, beforeHeld: digest("bh"), held: digest("bh"), reference: digest("r") },
+      altExpected,
+      altWrites,
+    )
+    expect(altYes.evidence.join(" ")).not.toMatch(forbidden)
+    expect(altYes.evidence[1]).toContain("read back the same 6 lines")
+    expect(altYes.evidence[1]).toContain("we didn't reach the end of the history")
+    expect(altYes.model.steps.find((s) => s.result === "pass")?.code).toBe("ESC [ ?1049 h")
+
+    const altNo = fullCard(
+      "scrollback.alt-screen",
+      "unsupported",
+      { route, prior1007: "reset", shift: 12, beforeHeld: digest("bh"), held: digest("ah"), reference: digest("r") },
+      altExpected,
+      altWrites,
+    )
+    expect(altNo.evidence[1]).toContain("including lines written on the alternate screen")
+    expect(altNo.model.steps.find((s) => s.result === "fail")?.code).toBe("ESC [ ?1049 h")
+
+    // 6e. erase.screen.scrollback (Yes & No)
+    const eraseExpected = "ED3 erases the lines above the screen while leaving the screen unchanged"
+    const eraseWrites = ["abcd-g001", "\x1b[3J"]
+    const eraseYes = fullCard(
+      "erase.screen.scrollback",
+      "supported",
+      {
+        route,
+        beforeShift: 12,
+        beforeHeld: digest("bh"),
+        beforeReference: digest("br"),
+        afterScreen: digest("as"),
+        afterHeld: [digest("as"), digest("as")],
+      },
+      eraseExpected,
+      eraseWrites,
+    )
+    expect(eraseYes.evidence.join(" ")).not.toMatch(forbidden)
+    expect(eraseYes.evidence[0]).toContain("Read back 12 lines of history with the mouse wheel")
+    expect(eraseYes.model.received?.words).toBe("After erasing, scrolling up no longer shows the old lines")
+    expect(eraseYes.model.steps.find((s) => s.result === "pass")?.code).toBe("ESC [ 3 J")
+
+    const eraseNo = fullCard(
+      "erase.screen.scrollback",
+      "unsupported",
+      { route, shift: 12, beforeHeld: digest("bh"), held: digest("bh"), reference: digest("r"), afterScreen: digest("as") },
+      eraseExpected,
+      eraseWrites,
+    )
+    expect(eraseNo.evidence[1]).toContain("still showed the same 12 older lines")
+    expect(eraseNo.model.received?.words).toBe("The older lines are still there after erasing")
+    expect(eraseNo.model.steps.find((s) => s.result === "fail")?.code).toBe("ESC [ 3 J")
+  })
+
+  it("7. cmux moving images (d9bfb6f7535): says the image shows but doesn't move, plain reason without file names", () => {
+    const still = "sha256:a4a620a2b3a4eb5b81ba1037a2ddeb142cfe178b1e4c54b46fa4fdbe8dde793c"
+    const whole = "sha256:f240194cc2355b19be17ce56b688ad7187d189663a51b8398f3ec14c441d2d15"
+    const cb = {
+      id: "extensions.kitty-graphics.animation",
+      region: { row: 1, col: 1, rows: 2, cols: 2 },
+      gapMs: 250,
+      loop: 1,
+      playbackElapsedMs: 1200,
+      playbackTotalElapsedMs: 1250,
+      playbackSamples: Array.from({ length: 5 }, (_, i) => ({
+        digest: still,
+        wholeDigest: whole,
+        completedAtMs: 1798752405486 + i * 250,
+        captureMs: 1621,
+      })),
+      playback: "unsupported",
+      sourceRefusal:
+        'v0.65.2 pins ghostty cb1ef7091cde, whose src/terminal/kitty/graphics_exec.zig:153-156 answers a=f, a=a and a=c with "ERROR: unimplemented action", and graphics_command.zig:308-310 and 340-342 send no answer that has no image id',
+      placementAck: "\x1b_Gi=101;OK\x1b\\",
+      replies: [],
+      digests: {
+        blank: "sha256:e3bf5e9c49b2a41d1e9f8899d18f1207ab8b45d84ff401fbfc63fa14f860c62d",
+        reference: still,
+        secondReference: "sha256:7347d0b5bd9c13fd90b126446e449189b2428b0de38276c68f4ff43cef83d7f7",
+        still: [still, still],
+        playback: [still, still],
+        retry: [still, still],
+        playbackWhole: [whole, whole, whole, whole, whole],
+        clientFrame: [still, still],
+        clientFrameWhole: [whole, whole],
+      },
+      frames: [],
+    }
+    const writes = [
+      "\x1b_Ga=T,f=24,s=1,v=1,i=101;AAAA\x1b\\",
+      "\x1b_Ga=f,f=24,s=1,v=1,i=101,z=250;BBBB\x1b\\",
+      "\x1b_Ga=a,i=101,s=3,v=1\x1b\\",
+      "\x1b_Ga=a,i=101,c=2\x1b\\",
+      "\x1b_Ga=d,d=i,i=101\x1b\\",
+    ]
+    const card = fullCard("extensions.kitty-graphics.animation", "unsupported", cb, "animation", writes)
+    expect(card.evidence.join(" ")).not.toMatch(forbidden)
+    expect(card.evidence.join(" ")).not.toMatch(/\.zig|graphics_exec|graphics_command/)
+    expect(card.evidence).toEqual([
+      "The still image showed, nothing moved across several turns, and asking for the second picture changed nothing either.",
+      "This version's own code refuses the animation commands without sending an answer back.",
+    ])
+    expect(card.model.verdict?.text).toBe("The image shows, but it doesn’t move.")
+    expect(card.model.received?.words).toBe("The image shows, but it doesn’t move")
+    expect(card.model.steps.find((s) => s.result === "fail")?.code).toBe("ESC _Ga=a,i=101,s=3,v=1 ESC \\")
+
+    expect(() =>
+      evidenceFacts(
+        storedFor("extensions.kitty-graphics.animation", "unsupported", {
+          ...cb,
+          digests: { ...cb.digests, clientFrameWhole: [whole, digest("diff")] },
+        }),
+      ),
+    ).toThrow(/moving-image pictures/)
   })
 })

@@ -174,6 +174,16 @@ export type EvidenceFacts =
   | { kind: "app-state"; read: "mac-progress" }
   /** The view scrolled up, with new lines printed below it, once plainly and once inside a synchronized update (#34529). */
   | { kind: "app-state"; read: "held-view" }
+  /** macOS, Warp: scrolled up with the mouse wheel, printed new lines, and checked whether the view held (#34529 Piece 68). */
+  | { kind: "app-state"; read: "warp-wheel-hold"; held: boolean; snapped?: boolean; inSync?: boolean }
+  /** macOS, Warp: lines written past the bottom and read back with the mouse wheel without reaching the end (#34529 Piece 68). */
+  | { kind: "app-state"; read: "warp-wheel-history"; lines: number }
+  /** macOS, Warp: mouse-wheel history before and after filling the alternate screen (#34529 Piece 68). */
+  | { kind: "app-state"; read: "warp-wheel-alt-screen"; keptSeparate: boolean; lines: number }
+  /** macOS, Warp: mouse-wheel history before and after ESC [ 3 J (#34529 Piece 68). */
+  | { kind: "app-state"; read: "warp-wheel-erase"; erased: boolean; lines: number }
+  /** Direct app whose own source refuses Kitty animation commands silently while pictures show nothing moves (#34529). */
+  | { kind: "app-state"; read: "animation-source-refusal" }
   /** macOS: what the Mac's own sound output did after the app's bell and after the command (#34529). */
   | { kind: "app-state"; read: "mac-sound"; played: boolean }
   /** macOS: the shape of the mouse pointer over our window, asked from the system (#34529). */
@@ -1984,6 +1994,150 @@ function heldView(stored: StoredEvidence): boolean {
   })
 }
 
+const isWarpWheelRoute = (route: unknown): boolean =>
+  typeof route === "string" && route.includes("mouse wheel over owned window")
+
+/** Warp's five mouse-wheel history rows (#34529 Piece 68, ccbacf956c0). */
+function warpWheelReading(stored: StoredEvidence): EvidenceFacts | undefined {
+  const read = (path: string) => at(stored.callback, path)
+  if (!isWarpWheelRoute(read("route"))) return undefined
+  const passed = stored.status === "supported"
+  const refuse = (what: string) => fail(stored, "app-state", what)
+
+  if (stored.featureId === "scrollback.viewport-hold-output") {
+    const phases = read("phases")
+    if (!Array.isArray(phases) || phases.length === 0) refuse("a wheel-hold reading with no phases")
+    if (passed) {
+      const ok =
+        phases.map((phase) => at(phase, "phase")).join() === "ordinary,synchronized" &&
+        phases.every((phase) => {
+          const [held, bottom] = [at(phase, "held"), at(phase, "bottom")]
+          return isDigest(held) && isDigest(bottom) && held !== bottom && at(phase, "restored") === bottom
+        })
+      if (!ok) refuse("a wheel-hold Yes without both ordinary and synchronized phases held")
+      return { kind: "app-state", read: "warp-wheel-hold", held: true }
+    }
+    const last = phases.at(-1)
+    const phaseName = at(last, "phase")
+    if (phaseName !== "ordinary" && phaseName !== "synchronized") refuse("a wheel-hold No without a valid phase")
+    const bottom = at(last, "bottom")
+    if (!isDigest(bottom) || at(last, "restored") !== bottom) refuse("a wheel-hold No without a restored bottom")
+    const snapped = at(last, "outcome") === "snapped"
+    if (snapped) {
+      const held = at(last, "held")
+      if (!Array.isArray(held) || held.length === 0 || !held.every(isDigest)) {
+        refuse("a wheel-hold snap without target digests")
+      }
+      return { kind: "app-state", read: "warp-wheel-hold", held: false, snapped: true, inSync: phaseName === "synchronized" }
+    }
+    const [shift, controlShift] = [at(last, "shift"), at(last, "controlShift")]
+    if (!Number.isSafeInteger(shift) || shift !== controlShift || !isDigest(at(last, "held"))) {
+      refuse("a wheel-hold follow reading whose shifts or digest don't fit")
+    }
+    return { kind: "app-state", read: "warp-wheel-hold", held: false, snapped: false, inSync: phaseName === "synchronized" }
+  }
+
+  if (stored.featureId === "scrollback.accumulate" || stored.featureId === "scrollback.total-lines") {
+    const lines = read("readBackLines")
+    if (
+      !passed ||
+      !Number.isSafeInteger(lines) ||
+      (lines as number) < 1 ||
+      read("shift") !== lines ||
+      read("endOfHistoryReached") !== false ||
+      !isDigest(read("held")) ||
+      !isDigest(read("reference"))
+    ) {
+      refuse("a mouse-wheel history reading whose lines or pictures don't fit")
+    }
+    return { kind: "app-state", read: "warp-wheel-history", lines: lines as number }
+  }
+
+  if (stored.featureId === "scrollback.alt-screen") {
+    const shift = read("shift")
+    if (
+      !Number.isSafeInteger(shift) ||
+      (shift as number) < 1 ||
+      !isDigest(read("beforeHeld")) ||
+      !isDigest(read("held")) ||
+      !isDigest(read("reference"))
+    ) {
+      refuse("a mouse-wheel alternate-screen reading whose shift or pictures don't fit")
+    }
+    return { kind: "app-state", read: "warp-wheel-alt-screen", keptSeparate: passed, lines: shift as number }
+  }
+
+  if (stored.featureId === "erase.screen.scrollback") {
+    if (!isDigest(read("beforeHeld")) || !isDigest(read("afterScreen"))) {
+      refuse("a mouse-wheel erase reading without its before/after pictures")
+    }
+    if (passed) {
+      const beforeShift = read("beforeShift")
+      const afterHeld = read("afterHeld")
+      if (
+        !Number.isSafeInteger(beforeShift) ||
+        (beforeShift as number) < 1 ||
+        !isDigest(read("beforeReference")) ||
+        !Array.isArray(afterHeld) ||
+        afterHeld.length === 0 ||
+        !afterHeld.every(isDigest)
+      ) {
+        refuse("a mouse-wheel erase Yes whose control shift or post-erase pictures don't fit")
+      }
+      return { kind: "app-state", read: "warp-wheel-erase", erased: true, lines: beforeShift as number }
+    }
+    const shift = read("shift")
+    if (!Number.isSafeInteger(shift) || (shift as number) < 1 || !isDigest(read("held")) || !isDigest(read("reference"))) {
+      refuse("a mouse-wheel erase No whose remaining history shift or pictures don't fit")
+    }
+    return { kind: "app-state", read: "warp-wheel-erase", erased: false, lines: shift as number }
+  }
+
+  return undefined
+}
+
+/** Direct app whose own source refuses Kitty animation commands silently while pictures show nothing moves (#34529). */
+function animationSourceRefusalReading(stored: StoredEvidence): EvidenceFacts | undefined {
+  if (stored.featureId !== "extensions.kitty-graphics.animation" || stored.status !== "unsupported") return undefined
+  const read = (path: string) => at(stored.callback, path)
+  const sourceRefusal = read("sourceRefusal")
+  if (typeof sourceRefusal !== "string" || sourceRefusal.trim().length === 0) return undefined
+  const refuse = (what: string) => fail(stored, "app-state", what)
+  const blank = read("digests.blank")
+  const reference = read("digests.reference")
+  const still = read("digests.still")
+  const clientFrame = read("digests.clientFrame")
+  const clientFrameWhole = read("digests.clientFrameWhole")
+  const samples = read("playbackSamples")
+  const stillOk =
+    Array.isArray(still) &&
+    still.length === 2 &&
+    isDigest(still[0]) &&
+    still[0] === still[1] &&
+    isDigest(blank) &&
+    still[0] !== blank &&
+    isDigest(reference) &&
+    still[0] === reference
+  const samplesOk =
+    Array.isArray(samples) &&
+    samples.length >= 5 &&
+    samples.every((s) => isDigest(at(s, "digest")) && at(s, "digest") === (still as unknown[])[0]) &&
+    samples.every((s) => isDigest(at(s, "wholeDigest")) && at(s, "wholeDigest") === at(samples[0], "wholeDigest"))
+  const handOk =
+    Array.isArray(clientFrame) &&
+    clientFrame.length === 2 &&
+    clientFrame[0] === (still as unknown[])[0] &&
+    clientFrame[1] === (still as unknown[])[0] &&
+    Array.isArray(clientFrameWhole) &&
+    clientFrameWhole.length === 2 &&
+    isDigest(clientFrameWhole[0]) &&
+    clientFrameWhole[0] === clientFrameWhole[1]
+  if (!stillOk || !samplesOk || !handOk) {
+    refuse("moving-image pictures whose still image, playback, or hand selection don't fit")
+  }
+  return { kind: "app-state", read: "animation-source-refusal" }
+}
+
 /** The Mac's own readers for titles, links and folders. Each says only what its controls in the same run allow (#34529). */
 function macReading(stored: StoredEvidence): EvidenceFacts | undefined {
   const read = (path: string) => at(stored.callback, path)
@@ -2531,6 +2685,10 @@ export function evidenceFacts(stored: StoredEvidence): EvidenceFacts {
   // Pictures taken beside a macOS reading, such as cmux's own page beside a link, don't decide it.
   const mac = macReading(stored)
   if (mac) return mac
+  const warpWheel = warpWheelReading(stored)
+  if (warpWheel) return warpWheel
+  const animSource = animationSourceRefusalReading(stored)
+  if (animSource) return animSource
   if (heldView(stored)) return { kind: "app-state", read: "held-view" }
   // A No from the app's own command log, also when the test had taken pictures before it asked the log.
   const log = stored.status === "unsupported" ? (consoleTrace(stored) ?? ownTrace(stored)) : undefined
@@ -3009,6 +3167,47 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
       return [
         "Scrolled up to older lines, printed new ones, and compared pictures of the view.",
         "The older lines stayed in place, also when the new ones came inside a synchronized update; back at the bottom, the new ones were there.",
+      ]
+    }
+    if (facts.read === "warp-wheel-hold") {
+      return [
+        `Scrolled up with the mouse wheel, printed ${facts.held ? "new lines" : "a new line"}, and compared pictures of the view.`,
+        facts.held
+          ? "The older lines stayed in place, also when the new ones came inside a synchronized update; back at the bottom, the new ones were there."
+          : facts.snapped
+            ? `As soon as the new line arrived${facts.inSync ? " inside a synchronized update" : ""}, the view jumped back to the bottom.`
+            : `The view moved down one line with the new output${facts.inSync ? " inside a synchronized update" : ""} instead of holding the older lines in place.`,
+      ]
+    }
+    if (facts.read === "warp-wheel-history") {
+      const unit = facts.lines === 1 ? "line" : "lines"
+      return [
+        "Wrote lines past the bottom of the screen and scrolled up with the mouse wheel, matching the pictures against the same lines drawn fresh.",
+        `We read back ${facts.lines} ${unit} of history; we didn't reach the end of the history.`,
+      ]
+    }
+    if (facts.read === "warp-wheel-alt-screen") {
+      const unit = facts.lines === 1 ? "line" : "lines"
+      return [
+        "Scrolled up with the mouse wheel to read the first screen's history, switched to the alternate screen and filled it past one screen, then switched back and scrolled up again.",
+        facts.keptSeparate
+          ? `The first screen came back unchanged, and we read back the same ${facts.lines} ${unit} of its history with none from the alternate screen; we didn't reach the end of the history.`
+          : `Scrolling up after leaving the alternate screen showed ${facts.lines} ${unit} including lines written on the alternate screen, so it wasn't kept separate.`,
+      ]
+    }
+    if (facts.read === "warp-wheel-erase") {
+      const unit = facts.lines === 1 ? "line" : "lines"
+      return [
+        `Read back ${facts.lines} ${unit} of history with the mouse wheel, sent ESC [ 3 J, and tried the mouse wheel again.`,
+        facts.erased
+          ? "The visible screen stayed unchanged and the mouse wheel showed no older lines, so the history was erased."
+          : `The mouse wheel still showed the same ${facts.lines} older ${unit}, so the history wasn't erased.`,
+      ]
+    }
+    if (facts.read === "animation-source-refusal") {
+      return [
+        "The still image showed, nothing moved across several turns, and asking for the second picture changed nothing either.",
+        "This version's own code refuses the animation commands without sending an answer back.",
       ]
     }
     if (facts.read === "mac-progress") {

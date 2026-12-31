@@ -482,7 +482,8 @@
   },
   "erase.screen.scrollback": {
     "app": [
-      "The scroll history is empty"
+      "The scroll history is empty",
+      "After erasing, scrolling up no longer shows the old lines"
     ],
     "lib": [
       "The scroll history is empty"
@@ -892,7 +893,8 @@
   },
   "scrollback.total-lines": {
     "app": [
-      "The scroll history grows by at least 10 lines"
+      "The scroll history grows by at least 10 lines",
+      "Older lines can be scrolled back into view"
     ],
     "lib": [
       "The scroll history grows by at least 10 lines"
