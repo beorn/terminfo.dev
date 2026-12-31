@@ -110,6 +110,7 @@ import {
   DarwinCaptureProbeRefusalError,
   createDarwinOsc555StreamDriver,
   createDarwinSmoothScrollStreamDriver,
+  createDarwinSyncOutputStreamDriver,
   runDarwinCaptureProbe,
   type DarwinInstallCensus,
 } from "./darwin-capture.ts"
@@ -3223,6 +3224,32 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                       },
                     })
                   : undefined
+              // #34529 Piece 67 Rule 7: runs that stand as Yes today (cmux, iTerm2, VS Code, Cursor) aren't touched;
+              // use the fast SCStream for mode 2026 only in Terminal.app and Warp for now.
+              const macSyncOutputStream =
+                kind === "darwinHosted" &&
+                !muxSubject &&
+                (measuredTerminal.name === "terminal-app" || measuredTerminal.name === "warp") &&
+                process.env.GITHUB_ACTIONS === "true" &&
+                process.env.RUNNER_ENVIRONMENT === "github-hosted" &&
+                captureDirectory !== undefined &&
+                darwinCaptureWindowId !== undefined &&
+                darwinInputHelperPath !== undefined &&
+                ownedTerminal?.appPid !== undefined &&
+                selectedIds.includes("modes.synchronized-output")
+                  ? createDarwinSyncOutputStreamDriver({
+                      helperPath: darwinInputHelperPath,
+                      appPid: ownedTerminal.appPid,
+                      windowId: darwinCaptureWindowId,
+                      captureDirectory,
+                      onRetained,
+                      appLabel: measuredTerminal.name === "warp" ? "Warp" : "Terminal",
+                      readGrid: async () => {
+                        const measured = await ownedTerminal?.readGeometry()
+                        return measured?.status === "measured" ? { rows: measured.rows, cols: measured.cols } : null
+                      },
+                    })
+                  : undefined
               const macOsc0 =
                 kind === "darwinHosted" &&
                 isMacTitleAppId(measuredTerminal.name) &&
@@ -3377,6 +3404,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                 ...(macOsc22Pointer && { macOsc22Pointer }),
                 ...(macOsc555Stream && { macOsc555Stream }),
                 ...(macSmoothScrollStream && { macSmoothScrollStream }),
+                ...(macSyncOutputStream && { macSyncOutputStream }),
                 ...(macOsc0 && { macOsc0 }),
                 ...(macOsc1 && { macOsc1 }),
                 ...(warpNewTabOsc7 && { warpNewTabOsc7 }),

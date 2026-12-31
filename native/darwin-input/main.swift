@@ -2652,6 +2652,7 @@ final class CaptureStreamCollector: NSObject, SCStreamOutput, SCStreamDelegate, 
     private var stillSha256: String? = nil
     private var beforeY: Double? = nil
     private var afterY: Double? = nil
+    private var syncProbeFirstMarkerTMs: Double? = nil
     private var retained: [String: RetainedImage] = [:]
     private var saveFailure: String? = nil
 
@@ -2680,7 +2681,16 @@ final class CaptureStreamCollector: NSObject, SCStreamOutput, SCStreamDelegate, 
     func setPhase(_ next: String) {
         lock.lock()
         phase = next
+        if next == "sync-probe" {
+            syncProbeFirstMarkerTMs = nil
+        }
         lock.unlock()
+    }
+
+    func syncProbeMarkerTMs() -> Double? {
+        lock.lock()
+        defer { lock.unlock() }
+        return syncProbeFirstMarkerTMs
     }
 
     func snapshot() -> (frames: [StreamFrame], stillSha256: String?, beforeY: Double?, afterY: Double?, retained: [String: RetainedImage], saveFailure: String?) {
@@ -2847,6 +2857,10 @@ final class CaptureStreamCollector: NSObject, SCStreamOutput, SCStreamDelegate, 
         let existingStill = retained["still"]
         let existingBefore = retained["before"]
         let existingAfter = retained["after"]
+        let existingSyncBlank = retained["sync-blank"]
+        let existingSyncControl = retained["sync-control"]
+        let existingSyncHeld = retained["sync-held"]
+        let existingSyncReleased = retained["sync-released"]
         let wantStill = (curPhase == "still")
         let needStillCopy = wantStill && (existingStill == nil || existingStill?.pixelsSha256 != digestHex)
         let wantOwnFlash = (curPhase == "own-flash" && retained["own-flash"] == nil && curStill != nil && digestHex != curStill)
@@ -2855,6 +2869,14 @@ final class CaptureStreamCollector: NSObject, SCStreamOutput, SCStreamDelegate, 
         let needBeforeCopy = wantBefore && (existingBefore == nil || existingBefore?.pixelsSha256 != digestHex)
         let wantAfter = (curPhase == "after" && frameMarkerY != nil)
         let needAfterCopy = wantAfter && (existingAfter == nil || existingAfter?.pixelsSha256 != digestHex)
+        let wantSyncBlank = (curPhase == "sync-blank")
+        let needSyncBlankCopy = wantSyncBlank && (existingSyncBlank == nil || existingSyncBlank?.pixelsSha256 != digestHex)
+        let wantSyncControl = (curPhase == "sync-control" && frameMarkerY != nil)
+        let needSyncControlCopy = wantSyncControl && (existingSyncControl == nil || existingSyncControl?.pixelsSha256 != digestHex)
+        let wantSyncHeld = (curPhase == "sync-held")
+        let needSyncHeldCopy = wantSyncHeld && (existingSyncHeld == nil || existingSyncHeld?.pixelsSha256 != digestHex)
+        let wantSyncReleased = (curPhase == "sync-released" && frameMarkerY != nil)
+        let needSyncReleasedCopy = wantSyncReleased && (existingSyncReleased == nil || existingSyncReleased?.pixelsSha256 != digestHex)
         let isBetween: Bool = {
             guard let my = frameMarkerY, let by = curBeforeY, let ay = curAfterY else { return false }
             let lo = min(by, ay) + 2.0
@@ -2866,7 +2888,7 @@ final class CaptureStreamCollector: NSObject, SCStreamOutput, SCStreamDelegate, 
         lock.unlock()
 
         var capturedImage: CGImage? = nil
-        if needStillCopy || wantOwnFlash || wantOsc555 || needBeforeCopy || needAfterCopy || wantMidOn || wantMidOff {
+        if needStillCopy || wantOwnFlash || wantOsc555 || needBeforeCopy || needAfterCopy || needSyncBlankCopy || needSyncControlCopy || needSyncHeldCopy || needSyncReleasedCopy || wantMidOn || wantMidOff {
             capturedImage = makeCGImageCopy(base: base, width: width, height: height, bytesPerRow: bytesPerRow)
         }
 
@@ -2922,6 +2944,26 @@ final class CaptureStreamCollector: NSObject, SCStreamOutput, SCStreamDelegate, 
             } else {
                 afterY = nil
                 retained.removeValue(forKey: "after")
+            }
+        } else if curPhase == "sync-probe" {
+            if syncProbeFirstMarkerTMs == nil && frameMarkerY != nil {
+                syncProbeFirstMarkerTMs = tMs
+            }
+        } else if curPhase == "sync-blank" {
+            storeReplaceSlot("sync-blank")
+        } else if curPhase == "sync-control" {
+            if frameMarkerY != nil {
+                storeReplaceSlot("sync-control")
+            } else {
+                retained.removeValue(forKey: "sync-control")
+            }
+        } else if curPhase == "sync-held" {
+            storeReplaceSlot("sync-held")
+        } else if curPhase == "sync-released" {
+            if frameMarkerY != nil {
+                storeReplaceSlot("sync-released")
+            } else {
+                retained.removeValue(forKey: "sync-released")
             }
         } else if wantMidOn {
             storeSlot("mid-on")
@@ -3139,6 +3181,14 @@ func runCaptureStream(pid: pid_t, target: Int, fps: Int, outDir: String, maxDura
             if trimmed == "stop" {
                 control.requestStop()
                 return
+            }
+            if trimmed == "probe-query" {
+                let markerT = collector.syncProbeMarkerTMs()
+                out(serialize([
+                    "probeMarkerTMs": markerT.map { roundTwo($0) as Any } ?? NSNull(),
+                ]))
+                fflush(stdout)
+                continue
             }
             if trimmed.hasPrefix("mark ") {
                 let name = String(trimmed.dropFirst(5)).trimmingCharacters(in: .whitespaces)

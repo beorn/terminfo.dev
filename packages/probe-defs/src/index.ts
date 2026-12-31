@@ -36,6 +36,29 @@ export {
   type MacSmoothScrollTrialEvaluation,
   type MacSmoothScrollVerdict,
 } from "./mac-smooth-scroll-stream.ts"
+export {
+  MAC_SYNC_OUTPUT_ROUNDS,
+  MAC_SYNC_OUTPUT_MIN_HELD_FRAMES,
+  MAC_SYNC_OUTPUT_LONG_HOLD_MS,
+  MAC_SYNC_OUTPUT_CAP_HOLD_WAIT_MS,
+  MAC_SYNC_OUTPUT_HALF_THRESHOLD_MS,
+  MAC_SYNC_OUTPUT_RELEASE_MARGIN_MS,
+  MAC_SYNC_OUTPUT_NO_MAX_MS,
+  MAC_SYNC_OUTPUT_NO_HOLD_WAIT_MS,
+  MAC_SYNC_OUTPUT_MAX_GAP_MS,
+  MAC_SYNC_OUTPUT_CONTROL_WINDOW_MS,
+  MAC_SYNC_OUTPUT_RELEASE_WINDOW_MS,
+  MAC_SYNC_OUTPUT_CLEAR_SETTLE_MS,
+  MAC_SYNC_OUTPUT_BLANK_SETTLE_MS,
+  MAC_SYNC_OUTPUT_MARKER_RGB,
+  MAC_SYNC_OUTPUT_ROUND_HELD_FIRST,
+  gradeMacSyncOutputStream,
+  macSyncOutputStreamResult,
+  type MacSyncOutputRoundTiming,
+  type MacSyncOutputStreamInput,
+  type MacSyncOutputRoundEvaluation,
+  type MacSyncOutputVerdict,
+} from "./mac-sync-output-stream.ts"
 export { evidenceRuntimeIdentity } from "./runtime-identity.ts"
 export {
   XTERM_TRACE_RECORD_NOTE,

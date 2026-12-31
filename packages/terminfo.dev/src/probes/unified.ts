@@ -1207,6 +1207,8 @@ async function runProbeBatchInRun(
     macOsc555Stream?: TermProbeSource["macOsc555Stream"]
     /** Hosted macOS fast `SCStream` driver for `modes.decsclm` (#34529 Piece 64 Commit 2). */
     macSmoothScrollStream?: TermProbeSource["macSmoothScrollStream"]
+    /** Hosted macOS fast `SCStream` driver for `modes.synchronized-output` (#34529 Piece 67, Terminal & Warp). */
+    macSyncOutputStream?: TermProbeSource["macSyncOutputStream"]
     /**
      * 34753: the response that asked for this run is gone. Checked between rows and never allowed to
      * become a row's own collector-error, so a cancelled collection stops instead of finishing a batch
@@ -2088,6 +2090,31 @@ async function runProbeBatchInRun(
           },
         }
       }
+      if (
+        options.macSyncOutputStream &&
+        options.subject?.kind === "term" &&
+        options.subject.os === "macos" &&
+        probe.id === "modes.synchronized-output"
+      ) {
+        const rawDriver = options.macSyncOutputStream
+        probeSource.macSyncOutputStream = {
+          ...rawDriver,
+          commitFrames: async (committedFrames) => {
+            await rawDriver.commitFrames?.(committedFrames)
+            captureAttempted = true
+            for (const frame of committedFrames) {
+              recordCapture(probe.id, captures, {
+                frame,
+                trace: {
+                  adapter: "darwin-scstream",
+                  label: frame.label,
+                  role: frame.role,
+                },
+              })
+            }
+          },
+        }
+      }
       const read = options.ownedTerminal?.getScrollback
       if (read) probeSource.getScrollback = () => withTTYOperation(read, out, verify)
       const readLinks = options.ownedTerminal?.readLinks
@@ -2771,7 +2798,8 @@ async function runProbeBatchInRun(
       !capturePrepared &&
       !answerOnlyWidthDriftDiagnostic &&
       !probeSource.macOsc555Stream &&
-      !probeSource.macSmoothScrollStream
+      !probeSource.macSmoothScrollStream &&
+      !probeSource.macSyncOutputStream
     ) {
       const calibrationId =
         capturePreparations === 0

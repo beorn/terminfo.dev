@@ -36,6 +36,7 @@ import { DECIDED_ON, decidedOn } from "./deciding-calls.ts"
 import { graphemeModeQualifier } from "./grapheme-mode-qualifier.ts"
 import { MUX_SMOOTH_SCROLL_ROW, waitingForOuterLog, writeMuxOuterControls } from "./mux-outer-rows.ts"
 import { macSmoothScrollStreamResult } from "./mac-smooth-scroll-stream.ts"
+import { macSyncOutputStreamResult } from "./mac-sync-output-stream.ts"
 import { sourceNow } from "./source-clock.ts"
 
 /** Translate a screen row into the absolute buffer retained by the library source. */
@@ -4197,6 +4198,15 @@ export function decrpmModeProbe(
         const snapshot = decrpmPs(snapOutcome.match?.[1])
         const snapshotEndAnswered = snapOutcome.reason === "reply" || snapOutcome.reason === "sentinel"
         return macSmoothScrollStreamResult(ctx, snapshot, snapshotEndAnswered)
+      }
+      if (modeNum === 2026 && ctx.macSyncOutputStream && !ctx.mux && !ctx.insideMultiplexer) {
+        const snapOutcome = await ctx.queryWithSentinelOutcome("\x1b[?2026$p", decrpmReplyPattern(2026, "private"))
+        const snapshot = decrpmPs(snapOutcome.match?.[1])
+        const snapshotEndAnswered = snapOutcome.reason === "reply" || snapOutcome.reason === "sentinel"
+        if (snapshot === 4) {
+          return { ...decrpmResult(snapshot, modeNum), response: JSON.stringify({ snapshot, snapshotEndAnswered }) }
+        }
+        return macSyncOutputStreamResult(ctx, snapshot, snapshotEndAnswered)
       }
       const snapshot = await queryDecrpm(ctx, modeNum)
       if (modeNum === 4) return scrollCadence(ctx, snapshot)
