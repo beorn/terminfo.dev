@@ -343,13 +343,16 @@ export function muxOuterRowGrade(
   row: MuxOuterRow,
   words?: {
     passedOn?: string
-    dropped: string
+    dropped: string | ((seen: unknown) => string)
     /** Why this record can't give a No yet; undefined when nothing speaks against one. */
     unsettled?: (read: Extract<OuterCommandRead, { status: "measured" }>, seen: unknown) => string | undefined
   },
 ) {
   return (read: OuterCommandRead, callback?: ProbeCallbackResult): ProbeCallbackResult => {
-    const seen: unknown = words?.unsettled && callback?.response ? JSON.parse(callback.response) : undefined
+    const seen: unknown =
+      (words?.unsettled !== undefined || typeof words?.dropped === "function") && callback?.response
+        ? JSON.parse(callback.response)
+        : undefined
     const state = { outerCommands: read, ...(seen !== undefined && { seen }) }
     const open = (status: "probe-todo" | "probe-invalid", reason: string): ProbeCallbackResult => ({
       pass: false,
@@ -376,12 +379,16 @@ export function muxOuterRowGrade(
     }
     const unsettled = words?.unsettled?.(read, seen)
     if (unsettled !== undefined) return open("probe-todo", unsettled)
+    const dropped =
+      typeof words?.dropped === "function"
+        ? words.dropped(seen)
+        : (words?.dropped ?? `Unsupported: the multiplexer did not forward ${row.label}`)
     return {
       ...parserStateResult(
         false,
         `the outer terminal's command record shows ${muxOuterProof(read)}, and no ${row.label} line`,
         state,
-        `${words?.dropped ?? `Unsupported: the multiplexer did not forward ${row.label}`}: the outer terminal's command record shows ${muxOuterProof(read)}, and no ${row.label} line in that invocation's window (${trace.lines} lines; trace sha256 ${trace.sha256}).`,
+        `${dropped}: the outer terminal's command record shows ${muxOuterProof(read)}, and no ${row.label} line in that invocation's window (${trace.lines} lines; trace sha256 ${trace.sha256}).`,
       ),
       criterionBranch: row.branch,
     }
@@ -413,9 +420,15 @@ export const MUX_ALT_SCROLL_ROW: MuxOuterRow = {
   label: "mode 1007",
   write: "\u001b[?1007h",
 }
+export const SCREEN_SINGLE_SCREEN_ALT_SCROLL_NOTE =
+  "Screen has no second screen as delivered, so the wheel was tried on the one it has."
+
 export const muxAltScrollGrade = muxOuterRowGrade(MUX_ALT_SCROLL_ROW, {
   passedOn: "Open: the multiplexer passed mode 1007 on, so the arrow keys may come from the terminal around it.",
-  dropped: "The wheel sends arrow keys here whether the mode is on or off",
+  dropped: (seen) =>
+    seen !== null && typeof seen === "object" && (seen as { screenSingleScreen?: unknown }).screenSingleScreen === true
+      ? `The wheel sends arrow keys here whether the mode is on or off. ${SCREEN_SINGLE_SCREEN_ALT_SCROLL_NOTE}`
+      : "The wheel sends arrow keys here whether the mode is on or off",
 })
 
 /** The arm's own result while the outer log is still unread. */
