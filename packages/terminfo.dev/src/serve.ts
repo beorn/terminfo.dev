@@ -1198,6 +1198,12 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
     let darwinCaptureResize: Awaited<ReturnType<typeof createDarwinCapture>>["ownResize"] | undefined
     /** The subject owner's viewport route, never the public input fixture: only the history rows read it (34313). */
     let viewportScroll: ViewportScroll | undefined
+    let captureChromeFrame:
+      | ((
+          featureId: string,
+          phase: "before-A" | "after-A" | "after-7999" | "after-B",
+        ) => Promise<import("./mac-titles.ts").MacOsc1ChromeShot>)
+      | undefined
     const installPixelCapture = (
       adapter: Pick<
         Awaited<ReturnType<typeof createDarwinCapture>>,
@@ -1261,6 +1267,30 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
       }
       const captureRawFrame = async (featureId: string, label: string, deadline: number, noOtherWindow?: true) =>
         (await captureRawRecorded(featureId, label, deadline, "control", noOtherWindow)).decoded
+      captureChromeFrame = async (featureId, phase) => {
+        if (calibrationError) throw calibrationError
+        if (!textOrigin) {
+          throw new Error("calibrated text-area bounds unavailable for outside-text-area capture")
+        }
+        const raw = await adapter.captureRaw({
+          featureId,
+          role: phase === "after-B" ? "target" : "control",
+          label: `OSC 1 chrome ${phase}`,
+        })
+        return {
+          frame: raw.result.frame,
+          ref: raw.result.frame.ref,
+          width: raw.decoded.width,
+          height: raw.decoded.height,
+          rgba: raw.decoded.rgba,
+          textArea: {
+            x: textOrigin.origin.x,
+            y: textOrigin.origin.y,
+            width: textOrigin.pixelGeometry.textWidth,
+            height: textOrigin.pixelGeometry.textHeight,
+          },
+        }
+      }
       // A Windows Terminal row read as text keeps the window's picture beside it, for a person to compare. The text
       // decides; a row whose picture can't be taken stays open (#45872, @cpo/term b5827cc5).
       const readText = terminal.name === "windows-terminal" ? textCellsCapture : undefined
@@ -2842,6 +2872,10 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                       }),
                       ...(ownedTerminal.readITermTabTitleState && {
                         readITermTabState: ownedTerminal.readITermTabTitleState.bind(ownedTerminal),
+                      }),
+                      ...(captureChromeFrame && {
+                        captureChrome: (phase: "before-A" | "after-A" | "after-7999" | "after-B") =>
+                          captureChromeFrame!("extensions.osc1-icon", phase),
                       }),
                       windowControl: createDarwinOsc1WindowControl({
                         helperPath: darwinInputHelperPath,

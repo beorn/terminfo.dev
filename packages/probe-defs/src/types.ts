@@ -1997,6 +1997,8 @@ export type AppSemanticReading =
         afterB: string | null
         matchedA: boolean
         matchedB: boolean
+        /** True for picture-checked custom tab bars (Warp, cmux) when outside-text-area pixels changed after B. */
+        chromeChangedAfterB?: boolean
         unreadableReason?: string
       }
       minimizedTitle: {

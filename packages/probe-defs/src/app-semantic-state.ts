@@ -258,14 +258,18 @@ export function gradeAppSemanticState(reading: AppSemanticReading): ProbeCallbac
       const card = "The command changes the window title instead."
       return parserStateResult(false, card, reading, card)
     }
+    if (tabTitle.chromeChangedAfterB) {
+      return pending(
+        `Open: ${tabTitle.unreadableReason ?? "pixels outside the text area changed after OSC 1 payload B; inspect the pictures"}`,
+      )
+    }
     if (windowTitle.afterB === titleA && (tabTitle.matchedB || minimizedTitle.matchedB)) {
-      const where =
+      const card =
         tabTitle.matchedB && minimizedTitle.matchedB
-          ? "the tab title and under the minimized window"
+          ? "The command changes the tab's title and the name of the minimized window, not the window title."
           : tabTitle.matchedB
-            ? "the tab title"
-            : "under the minimized window"
-      const card = `OSC 1 set ${where} while leaving the window title unchanged.`
+            ? "The command changes the tab's title, not the window title."
+            : "The command changes the name of the minimized window, not the window title."
       return parserStateResult(true, card, reading, card)
     }
     if (tabTitle.hasPlace && tabTitle.unreadableReason) {

@@ -2161,7 +2161,17 @@ async function runProbeBatchInRun(
       const { captureRunId, macOsc1 } = options
       probeSource.readAppSemanticState = async (featureId, write) => {
         appSemanticRead = true
-        return readMacOsc1(featureId, captureRunId, write, macOsc1)
+        const driver: MacOsc1Driver = macOsc1.captureChrome
+          ? {
+              ...macOsc1,
+              captureChrome: async (phase) => {
+                const shot = await macOsc1.captureChrome!(phase)
+                if (shot.frame) recordReaderCapture(featureId, { frame: shot.frame })
+                return shot
+              },
+            }
+          : macOsc1
+        return readMacOsc1(featureId, captureRunId, write, driver)
       }
     }
     probeSource.refuseLaterCaptures = (reason) => {
