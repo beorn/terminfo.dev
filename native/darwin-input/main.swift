@@ -2788,25 +2788,36 @@ case "mouse":
             fail("mouse move \(x),\(y) is outside the run's own window \(target) at \(describe(owned.frame)); " +
                 "refusing the move")
         }
-        requireTopmost(point, pid, target, "move")
         // iTerm2 watches for moves only from a moment after a program has asked for them, so one jump is lost
         // (run 52802384540). On the rented Mac a plain move therefore ends in small steps, as a hand's does.
+        // Check bounds and requireTopmost on EVERY actual step point BEFORE each post (#34529 Piece 53, @dev/43):
+        // a covered intermediate point can have a different receiver, so never post to an unchecked spot.
         let aside: CGFloat = point.x > owned.frame.midX ? -1 : 1
         let steps: [CGFloat] = dragged || !rentedMac ? [0] : [12, 8, 4, 0]
         for step in steps {
-            postMouse(dragged ? .leftMouseDragged : .mouseMoved, at: CGPoint(x: point.x + aside * step, y: point.y))
+            let stepOwned = requireOwnedWindow(pid, target)
+            let stepX = x + Double(aside * step)
+            let stepPoint = CGPoint(x: stepOwned.frame.minX + stepX, y: stepOwned.frame.minY + y)
+            guard insideWindow(stepPoint, stepOwned.frame) else {
+                fail("mouse move step \(stepX),\(y) is outside the run's own window \(target) at " +
+                    "\(describe(stepOwned.frame)); refusing the move")
+            }
+            requireTopmost(stepPoint, pid, target, "move")
+            postMouse(dragged ? .leftMouseDragged : .mouseMoved, at: stepPoint)
             Thread.sleep(forTimeInterval: step == 0 ? postSettleSeconds : 0.1)
         }
         // A move an app doesn't report counts only if the pointer really stands there, over a window still in front.
         var arrived = ""
         if rentedMac && !dragged {
+            let finalOwned = requireOwnedWindow(pid, target)
+            let finalPoint = CGPoint(x: finalOwned.frame.minX + x, y: finalOwned.frame.minY + y)
             let stands = currentPointer()
-            guard abs(stands.x - point.x) <= 1, abs(stands.y - point.y) <= 1 else {
-                fail("the pointer stands at \(stands.x),\(stands.y) after a move to \(point.x),\(point.y); " +
+            guard abs(stands.x - finalPoint.x) <= 1, abs(stands.y - finalPoint.y) <= 1 else {
+                fail("the pointer stands at \(stands.x),\(stands.y) after a move to \(finalPoint.x),\(finalPoint.y); " +
                     "refusing the move")
             }
-            requireTopmost(point, pid, target, "move")
-            arrived = " stands=\(stands.x - owned.frame.minX),\(stands.y - owned.frame.minY) " +
+            requireTopmost(finalPoint, pid, target, "move")
+            arrived = " stands=\(stands.x - finalOwned.frame.minX),\(stands.y - finalOwned.frame.minY) " +
                 "front=\(requireKeyWindow(pid, target))"
         }
         out("posted=\(dragged ? "dragged" : "move") \(owned.proof) point=\(x),\(y)\(arrived)")

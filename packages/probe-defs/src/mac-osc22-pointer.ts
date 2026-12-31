@@ -197,6 +197,18 @@ export function gradeMacOsc22Pointer(rawReading: MacOsc22PointerReading): ProbeC
     return open("Open: DECTCEM visibility was not answered while DECRQM was active")
   }
 
+  if (reading.initialWindow) {
+    if (!reading.initialWindow.frontmostOwnedApp) {
+      return open("Open: initialWindow: owned app is not frontmost before pointer move")
+    }
+    if (!reading.initialWindow.ownedWindowInFront) {
+      return open("Open: initialWindow: owned window is not the front layer-0 window before pointer move")
+    }
+  }
+  if (reading.preControlTitleBar) {
+    const titleBarErr = validOwnedReading("preControlTitleBar", reading.preControlTitleBar, false)
+    if (titleBarErr) return open(`Open: ${titleBarErr}`)
+  }
   if (reading.moveError) {
     return open(`Open: owned-window pointer move failed (${reading.moveError})`)
   }
@@ -437,7 +449,13 @@ export async function macOsc22PointerResult(ctx: TermProbeSource): Promise<Probe
   try {
     state.initialWindow = await driver.readPointerShape()
     const frame = state.initialWindow.windowFrame
-    if (!frame || frame.width < 120 || frame.height < 80) {
+    if (
+      !state.initialWindow.frontmostOwnedApp ||
+      !state.initialWindow.ownedWindowInFront ||
+      !frame ||
+      frame.width < 120 ||
+      frame.height < 80
+    ) {
       return gradeMacOsc22Pointer(buildReading())
     }
     frameWidth = frame.width
@@ -483,14 +501,20 @@ export async function macOsc22PointerResult(ctx: TermProbeSource): Promise<Probe
     } else {
       await moveControl(titleBarPoint)
       state.preControlTitleBar = await driver.readPointerShape()
-      if (
-        validOwnedReading("preControlTitleBar", state.preControlTitleBar, false) === undefined &&
-        state.preControlTitleBar.imageDigest !== baselineDigest
-      ) {
+      const titleBarErr = validOwnedReading("preControlTitleBar", state.preControlTitleBar, false)
+      if (titleBarErr !== undefined) {
+        // Lost focus, lost ownership, or unreadable at title bar: stay Open immediately, never fall back to edge.
+        state.controlKind = "title-bar"
+        state.controlPoint = titleBarPoint
+        state.preControl = state.preControlTitleBar
+        return gradeMacOsc22Pointer(buildReading())
+      }
+      if (state.preControlTitleBar.imageDigest !== baselineDigest) {
         state.controlKind = "title-bar"
         state.controlPoint = titleBarPoint
         state.preControl = state.preControlTitleBar
       } else {
+        // Known unchanged shape on owned title bar: try our own window's right edge.
         state.controlKind = "window-edge"
         state.controlPoint = windowEdgePoint
         await moveControl(windowEdgePoint)
