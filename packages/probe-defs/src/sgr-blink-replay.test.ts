@@ -448,8 +448,19 @@ test("a flat series is a No only when BOTH start times and end times cover 600..
 
 const sgrBlinkProbe = sgrProbes.find((probe) => probe.id === "sgr.blink")!
 
-function makeBlinkSeriesSource(buildSeries: () => ObservationFrame[]): TermProbeSource {
+type FocusTrip = { ownedWindowId: string; helperWindowId: string; focusedWindowIds: [string, string, string] }
+const SAME_HELPER: FocusTrip = {
+  ownedWindowId: "win-1",
+  helperWindowId: "win-2",
+  focusedWindowIds: ["win-1", "win-2", "win-1"],
+}
+
+function makeBlinkSeriesSource(
+  buildSeries: () => ObservationFrame[],
+  trips: readonly [FocusTrip, FocusTrip] = [SAME_HELPER, SAME_HELPER],
+): TermProbeSource {
   let captureIndex = 0
+  let trip = 0
   const pixelGeometry = { cellWidth: 10, cellHeight: 20, cols: 80, rows: 24 }
   const rect = { x: 20, y: 60, width: 50, height: 20 }
   const plainRect = { x: 20, y: 20, width: 50, height: 20 }
@@ -462,11 +473,7 @@ function makeBlinkSeriesSource(buildSeries: () => ObservationFrame[]): TermProbe
     cols: 80,
     captureGeometry: { geometry: pixelGeometry },
     input: {
-      focusRoundTrip: async () => ({
-        ownedWindowId: "win-1",
-        helperWindowId: "win-2",
-        focusedWindowIds: ["win-1", "win-2", "win-1"] as [string, string, string],
-      }),
+      focusRoundTrip: async () => trips[trip++]!,
       injectKey: async () => {},
     },
     readInput: async (_pattern, _timeoutMs, trigger) => {
@@ -546,6 +553,37 @@ test("sgr.blink probe uses captureSeries: 600 ms blink -> supported, flat with d
       ),
     ),
   ).rejects.toThrow("series capture returned 15 frames; expected 16")
+})
+
+test("a flat series is a No when each focus trip opens its own helper window, as macOS does (Cursor run 52906211367)", async () => {
+  const { captureStartedAt, capturedAt } = simulateMacSeries(MAC_52887884103[3].imageMs)
+  const flat = (): ObservationFrame[] =>
+    captureStartedAt.map((start, i) => ({
+      kind: "pixels" as const,
+      role: "target" as const,
+      label: `sgr.blink sample ${i}`,
+      ref: `series-${i}.png`,
+      captureStartedAt: 10_200 + start,
+      capturedAt: 10_200 + capturedAt[i]!,
+      regionDigest: "sha256:plain",
+      regionRectangle: { x: 20, y: 60, width: 50, height: 20 },
+      controlRegionDigest: "sha256:plain",
+      controlRegionRectangle: { x: 20, y: 20, width: 50, height: 20 },
+    }))
+  const trip = (owned: string, helper: string, focused: [string, string, string]): FocusTrip => ({
+    ownedWindowId: owned,
+    helperWindowId: helper,
+    focusedWindowIds: focused,
+  })
+  const before = trip("33", "45", ["33", "45", "33"])
+  const outcome = async (after: FocusTrip) =>
+    (await sgrBlinkProbe.term!(makeBlinkSeriesSource(flat, [before, after]))).observation?.outcome
+
+  expect(await outcome(trip("33", "49", ["33", "49", "33"]))).toBe("unsupported")
+  expect(await outcome(trip("33", "49", ["33", "49", "50"])), "focus didn't come back").toBe("inconclusive")
+  expect(await outcome(trip("33", "49", ["33", "45", "33"])), "another window took the focus").toBe("inconclusive")
+  expect(await outcome(trip("34", "49", ["34", "49", "34"])), "another window was measured").toBe("inconclusive")
+  expect(await outcome(trip("33", "33", ["33", "33", "33"])), "the focus never left").toBe("inconclusive")
 })
 
 test("sgr.blink captureSeries records through withCallLog and replays with identical grade and start/end times", async () => {

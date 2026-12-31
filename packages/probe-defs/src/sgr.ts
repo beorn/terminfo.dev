@@ -385,11 +385,12 @@ async function blinkCapture(
     !!focusBefore &&
     !!focusAfter &&
     focusBefore.ownedWindowId.length > 0 &&
-    focusBefore.helperWindowId.length > 0 &&
     focusBefore.ownedWindowId === focusAfter.ownedWindowId &&
-    focusBefore.helperWindowId === focusAfter.helperWindowId &&
+    // macOS opens a new helper window for each trip, so the two trips may name different helpers (#34529).
     [focusBefore, focusAfter].every(
       (reading) =>
+        reading.helperWindowId.length > 0 &&
+        reading.helperWindowId !== reading.ownedWindowId &&
         reading.focusedWindowIds[0] === reading.ownedWindowId &&
         reading.focusedWindowIds[1] === reading.helperWindowId &&
         reading.focusedWindowIds[2] === reading.ownedWindowId,
