@@ -785,6 +785,29 @@ export function hostedViewportKeys(subject: {
       },
     }
   }
+  if (subject.hostedAppId === "terminal-app" && subject.targetVersion === "2.15") {
+    // Apple Terminal User Guide ("Keyboard shortcuts in Terminal on Mac",
+    // https://support.apple.com/guide/terminal/keyboard-shortcuts-trmlshtcts/mac):
+    // "Page up: Command-Page Up", "Page down: Command-Page Down",
+    // "Scroll to top: Command-Home", "Scroll to bottom: Command-End" (#34529 Piece 58).
+    return {
+      viewportKeys: {
+        route: HOSTED_PAGE_ROUTES.terminalApp,
+        keys: { pageUp: "cmd+Page_Up", pageDown: "cmd+Page_Down", top: "cmd+Home", bottom: "cmd+End" },
+      },
+    }
+  }
+  if (subject.hostedAppId === "cmux" && subject.targetVersion === "0.65.2") {
+    // cmux v0.65.2 embeds Ghostty fork cb1ef7091cdef0b581ee2cbd83742b653253523e; its Darwin default bindings
+    // (src/config/Config.zig:7024-7042) map super+page_up/page_down/home/end to
+    // scroll_page_up, scroll_page_down, scroll_to_top, and scroll_to_bottom (#34529 Piece 58).
+    return {
+      viewportKeys: {
+        route: HOSTED_PAGE_ROUTES.cmux,
+        keys: { pageUp: "cmd+Page_Up", pageDown: "cmd+Page_Down", top: "cmd+Home", bottom: "cmd+End" },
+      },
+    }
+  }
   if (
     subject.hostedAppId === "ghostty" &&
     subject.targetVersion === "1.4.0" &&
@@ -810,6 +833,11 @@ export function hostedViewportKeys(subject: {
 export function viewportRouteApplies(route: string, id: string): boolean {
   if (!monitoredViewportKey(route) || id === "scrollback.viewport-hold-output") return true
   if (route === LINUX_KITTY_HOLD_ROUTE || route === LINUX_WEZTERM_HOLD_ROUTE) return false
+  // #34529 Piece 58: Terminal.app 2.15 and cmux 0.65.2 are not yet in ENDPOINT_BOUND_ROUTES,
+  // so only viewport-hold-output and osc720 may use these key routes until a live run proves top/bottom.
+  if (route === HOSTED_PAGE_ROUTES.terminalApp || route === HOSTED_PAGE_ROUTES.cmux) {
+    return id === "extensions.osc720-scroll-up"
+  }
   return [
     "scrollback.accumulate",
     "scrollback.alt-screen",

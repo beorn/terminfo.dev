@@ -290,6 +290,68 @@ test.each([
   }
 })
 
+test.each([
+  ["terminal-app", "2.15"],
+  ["cmux", "0.65.2"],
+])(
+  "Piece 58: %s %s uses documented cmd+Page_Up/Page_Down/Home/End for hold-output and osc720 only (not endpoint rows)",
+  (hostedAppId, targetVersion) => {
+    const runId = "f".repeat(32)
+    const subject = {
+      hostedAppId,
+      targetVersion,
+      platform: "darwin",
+      runId,
+      expectedLaunchRunId: runId,
+      multiplexed: false,
+    }
+    const viewport = hostedViewportKeys(subject)!.viewportKeys
+    expect(viewport.keys).toEqual({
+      pageUp: "cmd+Page_Up",
+      pageDown: "cmd+Page_Down",
+      top: "cmd+Home",
+      bottom: "cmd+End",
+    })
+    expect(viewport.clearHistory).toBeUndefined()
+    expect(viewport.route).toContain(targetVersion)
+    expect(viewportRouteApplies(viewport.route, "scrollback.viewport-hold-output")).toBe(true)
+    expect(viewportRouteApplies(viewport.route, "extensions.osc720-scroll-up")).toBe(true)
+    for (const endpointRow of [
+      "scrollback.accumulate",
+      "scrollback.total-lines",
+      "scrollback.alt-screen",
+      "erase.screen.scrollback",
+      "sgr.bold",
+    ]) {
+      expect(viewportRouteApplies(viewport.route, endpointRow)).toBe(false)
+    }
+    const fixture = { injectKey: async () => {} }
+    expect(viewportKeyInput(viewport.route, fixture)).not.toBe(fixture)
+    for (const change of [
+      { platform: "linux" },
+      { multiplexed: true },
+      { runId: "other" },
+      { targetVersion: targetVersion + ".1" },
+    ]) {
+      expect(hostedViewportKeys({ ...subject, ...change })).toBeUndefined()
+    }
+  },
+)
+
+test("Piece 58: Warp has no hosted key scroll route (Page Up/Down/Home/End forward to running commands)", () => {
+  const runId = "f".repeat(32)
+  expect(
+    hostedViewportKeys({
+      hostedAppId: "warp",
+      targetVersion: "v0.2026.12.09.08.19.stable_01",
+      platform: "darwin",
+      runId,
+      expectedLaunchRunId: runId,
+      multiplexed: false,
+    }),
+  ).toBeUndefined()
+})
+
 test("a viewport shortcut delivered to the inner program is drained and rejected", async () => {
   const before = process.stdin.listenerCount("data")
   const keys = viewportKeyInput(LINUX_WEZTERM_HOLD_ROUTE, {
