@@ -216,6 +216,14 @@ const READ_STEPS: readonly ReadStep[] = [
       "the checksum request is followed by a made-up command and a window title to prove outer byte capture worked; the " +
       "request itself is what neither answered nor passed on (linux254-screen, linux256-tmux, #34529)",
   },
+  {
+    feature: "device.tertiary-da",
+    step: "ESC [ = c",
+    after: "ESC [ 5 n",
+    why:
+      "the first ESC [ = c is followed by a DA1 fence, which matches Terminal's own DA1 reply; the second ESC [ = c " +
+      "stands ahead of a clean DSR 5n fence and proves it answered with DA1 instead of a unit ID (mac42-terminal, #34529)",
+  },
 ]
 
 const readStepFor = (featureId: string, subject: string | undefined, model: CardModel): number[] => {

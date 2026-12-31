@@ -18,8 +18,9 @@ import {
   testedMethodOf,
 } from "../docs/.vitepress/theme/card-explain.ts"
 import { evidenceFacts, evidenceSentences, type StoredEvidence } from "../docs/data/evidence-messages.ts"
-import { proveRedCard } from "../docs/.vitepress/theme/card-proof.ts"
+import { cardProofViolations, proveRedCard } from "../docs/.vitepress/theme/card-proof.ts"
 import { appSuppliesNote } from "../docs/data/app-supplies.ts"
+import { publicFeatures } from "../docs/data/public-features.ts"
 import { currentTrace, macFolderCommands } from "../docs/data/run-trace.ts"
 import { runTraceFacts } from "@terminfo/run-parser"
 
@@ -2253,5 +2254,176 @@ describe("Piece 70: cards for the five new picture tests (#34529)", () => {
       "Set icon title",
       "Clear icon title",
     ])
+  })
+
+  it("says Terminal answered DA3 with its general ID (DA1), verified against mac42-terminal (#34529)", () => {
+    // Copied verbatim from mac42-terminal (run 48af7c62ecb0bda18c133ccca41ee247, apps/macos-terminal-app-53015833521-1/run.json).
+    const rawReply = JSON.stringify({
+      writes: [],
+      queries: [
+        {
+          sequence: "\x1b[=c\x1b[c",
+          timeoutMs: 2000,
+          reason: "sentinel",
+          raw: "\x1b[?1;2c\x1b[?1;2c",
+          rawBase64: "G1s/MTsyYxtbPzE7MmM=",
+          match: null,
+          sentinel: { atMs: 1, graceMs: 250 },
+        },
+        { sequence: "\x1b[5n", timeoutMs: 1000, reason: "reply", raw: "\x1b[0n", rawBase64: "G1swbg==", match: ["\x1b[0n"] },
+        {
+          sequence: "\x1b[=c\x1b[5n",
+          timeoutMs: 1000,
+          reason: "reply",
+          raw: "\x1b[?1;2c\x1b[0n",
+          rawBase64: "G1s/MTsyYxtbMG4=",
+          match: ["\x1b[0n"],
+        },
+        { sequence: "\x1b[5n", timeoutMs: 1000, reason: "reply", raw: "\x1b[0n", rawBase64: "G1swbg==", match: ["\x1b[0n"] },
+      ],
+      events: [
+        {
+          kind: "query",
+          sequence: "\x1b[=c\x1b[c",
+          timeoutMs: 2000,
+          reason: "sentinel",
+          raw: "\x1b[?1;2c\x1b[?1;2c",
+          rawBase64: "G1s/MTsyYxtbPzE7MmM=",
+          match: null,
+          sentinel: { atMs: 1, graceMs: 250 },
+        },
+        { kind: "query", sequence: "\x1b[5n", timeoutMs: 1000, reason: "reply", raw: "\x1b[0n", rawBase64: "G1swbg==", match: ["\x1b[0n"] },
+        {
+          kind: "query",
+          sequence: "\x1b[=c\x1b[5n",
+          timeoutMs: 1000,
+          reason: "reply",
+          raw: "\x1b[?1;2c\x1b[0n",
+          rawBase64: "G1s/MTsyYxtbMG4=",
+          match: ["\x1b[0n"],
+        },
+        { kind: "query", sequence: "\x1b[5n", timeoutMs: 1000, reason: "reply", raw: "\x1b[0n", rawBase64: "G1swbg==", match: ["\x1b[0n"] },
+      ],
+    })
+    const raw = {
+      schemaVersion: 4,
+      runId: "48af7c62ecb0bda18c133ccca41ee247",
+      identity: "unverified",
+      subject: { kind: "term", id: "terminal-app", version: "2.15", os: "macos", osVersion: "26.7.3" },
+      measuredAt: "2026-12-31T18:28:45.838Z",
+      results: [
+        {
+          featureId: "device.tertiary-da",
+          status: "unsupported",
+          assertionType: "query_reply",
+          rawReplyRef: "device.tertiary-da",
+          reason:
+            "CSI = c answered with primary device attributes (DA1) instead of a DECRPTUI frame, verified against a clean DSR 5n fence.",
+          tests: [{ id: "criterion", status: "unsupported", assertionRefs: [0], rawReplyRef: "device.tertiary-da" }],
+        },
+      ],
+      assertions: [
+        {
+          featureId: "device.tertiary-da",
+          assertionType: "query_reply",
+          kind: "negative",
+          expected: "complete DECRPTUI DCS !| followed by four hexadecimal pairs and ST",
+          observed: "\x1b[?1;2c",
+          rawReplyRef: "device.tertiary-da",
+        },
+      ],
+      rawReplies: { "device.tertiary-da": rawReply },
+    }
+    const traced = currentTrace({ ...raw, sha256: "0".repeat(64), readRaw: () => runTraceFacts(raw) } as never)
+    const feat = traced!.document.featureResults["device.tertiary-da"]!
+    expect(feat.withheldReply).toBe(false)
+    expect(feat.evidence).toEqual([
+      "Asked for the terminal's unit ID (ESC [ = c) ahead of a status check (ESC [ 5 n).",
+      "It answered with its general ID (ESC [ ?1;2 c) instead of a unit ID.",
+    ])
+    const model = buildCardModel({
+      status: "unsupported",
+      featureId: "device.tertiary-da",
+      featureName: "Tertiary Device Attributes (DA3)",
+      shortSubjectName: "Terminal",
+      subjectKind: "app",
+      assertionType: "query_reply",
+      declaredSequence: "ESC [ = c",
+      expectedSentence: "",
+      traceEvidence: feat.evidence,
+      exchange: feat,
+    } as never)
+    expect(model.expected?.code).toBe("ESC P!|00000000 ESC \\")
+    expect(model.received?.code).toBe("ESC [ ?1;2 c")
+    expect(model.received?.silent).toBeUndefined()
+    expect(model.verdict?.text).toBe("The terminal answered with its general ID (DA1) instead of a unit ID.")
+    const proofOpts = {
+      declaredSequence: "ESC [ = c",
+      events: feat.events,
+      writes: feat.writes,
+      status: "unsupported" as const,
+    }
+    const proved = proveRedCard(model, "device.tertiary-da", proofOpts)
+    expect(proved.applied).toEqual([])
+    expect(cardProofViolations(proved.model, "device.tertiary-da", proofOpts)).toEqual([])
+    expect(proved.model.steps.filter((s) => s.result === "fail").map((s) => s.code)).toEqual(["ESC [ = c"])
+  })
+
+  it("names the console menu on Windows paste steps (conhost run 001f00ef, #34529)", () => {
+    // Copied verbatim from conhost 10.0.26100.34029 run 001f00ef trace.
+    const exchange = {
+      status: "supported",
+      assertionType: "input_bytes",
+      storedReport: "\x1b[200~terminfo-paste-2368348e-c948-495a-8076-c7791051b40d\x1b[201~",
+      evidence: ["The terminal sent back 10 replies: ESC [ ?2004;2 $ y, ESC [ 1;1 R, a, ESC [ 1;1 R and 6 more."],
+      events: [
+        { kind: "query", sequence: "\x1b[?2004$p\x1b[c", reason: "reply", match: ["\x1b[?2004;2$y", "2"] },
+        { kind: "query", sequence: "\x1b[6n", reason: "reply", match: ["\x1b[1;1R", "1", "1"] },
+        { kind: "query", sequence: "", reason: "reply", match: ["a"] },
+        { kind: "write", sequence: "\x1b[?2004l" },
+        { kind: "query", sequence: "\x1b[6n", reason: "reply", match: ["\x1b[1;1R", "1", "1"] },
+        { kind: "query", sequence: "", reason: "reply", match: ["terminfo-paste-2368348e-c948-495a-8076-c7791051b40d"] },
+        { kind: "write", sequence: "\x1b[?2004h" },
+        { kind: "query", sequence: "\x1b[6n", reason: "reply", match: ["\x1b[1;1R", "1", "1"] },
+        {
+          kind: "query",
+          sequence: "",
+          reason: "reply",
+          match: ["\x1b[200~terminfo-paste-2368348e-c948-495a-8076-c7791051b40d\x1b[201~"],
+        },
+        { kind: "write", sequence: "\x1b[?2004l" },
+      ],
+      assertions: [
+        {
+          kind: "positive",
+          expected: "OS SendInput Edit > Paste paste of clipboard nonce as CSI 200~nonce201~ after plain-a delivery control",
+        },
+      ],
+    }
+    const model = buildCardModel({
+      status: "supported",
+      featureId: "extensions.clipboard-paste",
+      featureName: "Clipboard paste",
+      shortSubjectName: "Windows Console Host",
+      subjectKind: "app",
+      assertionType: "input_bytes",
+      declaredSequence: "",
+      expectedSentence: "",
+      traceEvidence: exchange.evidence,
+      exchange,
+    } as never)
+    expect(model.steps.at(-1)?.words).toBe("Paste the test text with the console’s own menu (Edit > Paste)")
+  })
+
+  it("publishes the six updated method texts without altering content/features.json (#34529)", () => {
+    const catalog = JSON.parse(readFileSync("content/features.json", "utf8")) as Record<string, { probe?: string }>
+    const shown = publicFeatures(catalog)
+    expect(shown["editing.sl"]?.probe).toContain("two characters inserted instead")
+    expect(shown["modes.alt-scroll-1007"]?.probe).toContain("outer terminal's log shows that it sent mouse reports")
+    expect(shown["modes.alt-scroll-1007"]?.probe).toContain("In GNU Screen the outer terminal makes the arrow keys itself.")
+    expect(shown["modes.utf8-mouse-1005"]?.probe).toContain("switch on the SGR form and then 1005")
+    expect(shown["device.xtgettcap"]?.probe).toContain("clipboard entry (Ms)")
+    expect(shown["modes.decsclm"]?.probe).toContain("At least twice as long in all three pairs is Supported.")
+    expect(shown["editing.decrqcra"]?.probe).toContain("Inside tmux and GNU Screen, silence is Unsupported")
   })
 })
