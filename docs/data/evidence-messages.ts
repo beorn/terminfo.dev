@@ -2048,14 +2048,22 @@ function warpWheelReading(stored: StoredEvidence): EvidenceFacts | undefined {
   const refuse = (what: string) => fail(stored, "app-state", what)
 
   if (stored.featureId === "scrollback.viewport-hold-output") {
+    // The whole bottom pictures may differ in Warp's scrollbar alone, which shrinks as lines arrive. The test compares
+    // the text area and stores no result unless it came back.
     const phases = read("phases")
     if (!Array.isArray(phases) || phases.length === 0) refuse("a wheel-hold reading with no phases")
     if (passed) {
       const ok =
         phases.map((phase) => at(phase, "phase")).join() === "ordinary,synchronized" &&
         phases.every((phase) => {
-          const [held, bottom] = [at(phase, "held"), at(phase, "bottom")]
-          return isDigest(held) && isDigest(bottom) && held !== bottom && at(phase, "restored") === bottom
+          const [held, bottom, restored] = [at(phase, "held"), at(phase, "bottom"), at(phase, "restored")]
+          const shifts = [at(phase, "shift"), at(phase, "controlShift")]
+          return (
+            [held, bottom, restored].every(isDigest) &&
+            held !== bottom &&
+            held !== restored &&
+            shifts.every((shift) => Number.isSafeInteger(shift) && (shift as number) > 0)
+          )
         })
       if (!ok) refuse("a wheel-hold Yes without both ordinary and synchronized phases held")
       return { kind: "app-state", read: "warp-wheel-hold", held: true }
@@ -2064,7 +2072,7 @@ function warpWheelReading(stored: StoredEvidence): EvidenceFacts | undefined {
     const phaseName = at(last, "phase")
     if (phaseName !== "ordinary" && phaseName !== "synchronized") refuse("a wheel-hold No without a valid phase")
     const bottom = at(last, "bottom")
-    if (!isDigest(bottom) || at(last, "restored") !== bottom) refuse("a wheel-hold No without a restored bottom")
+    if (!isDigest(bottom) || !isDigest(at(last, "restored"))) refuse("a wheel-hold No without a restored bottom")
     const snapped = at(last, "outcome") === "snapped"
     if (snapped) {
       const held = at(last, "held")

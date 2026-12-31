@@ -1641,6 +1641,7 @@ describe("Piece 70: cards for the five new picture tests (#34529)", () => {
     const holdExpected =
       "ordinary and synchronized output preserve the held view; snapping or following output does not"
     const holdWrites = ["abcd-g001", "abcd-o001"]
+    // Copied from Warp's run 53053762149: the two bottom pictures differ in the scrollbar alone.
     const holdYes = fullCard(
       "scrollback.viewport-hold-output",
       "supported",
@@ -1649,23 +1650,23 @@ describe("Piece 70: cards for the five new picture tests (#34529)", () => {
         phases: [
           {
             phase: "ordinary",
-            controlShift: 10,
-            before: digest("b1"),
-            bottom: digest("bot1"),
-            restored: digest("bot1"),
-            shift: 11,
-            held: digest("b1"),
-            reference: digest("r1"),
+            controlShift: 3,
+            before: "sha256:800eaaebacfd6e625ea7fff749d959e1e7c873dc714f5334a368310f65d730d6",
+            bottom: "sha256:70e32c5669f5a7b86a89fad5d84e2036a62409c73dc21e2fe2ebec5d53baaff2",
+            restored: "sha256:782abb42b320c9fe26b33d781e26a8e6b38788e8e4a119c8f1984ef858ca409d",
+            shift: 4,
+            held: "sha256:a3aae21556618e796c0194134fb646430a8a17b30430bc5416382bbd608c7dd7",
+            reference: "sha256:a32491dc71cd5b48d6ee05f3d1fbff6e0abdecce0d9672315f58086fe9ec4e6f",
           },
           {
             phase: "synchronized",
-            controlShift: 10,
-            before: digest("b2"),
-            bottom: digest("bot2"),
-            restored: digest("bot2"),
-            shift: 11,
-            held: digest("b2"),
-            reference: digest("r2"),
+            controlShift: 3,
+            before: "sha256:d6fa9febdcec428f5e3f6c5f535013b3e43f21c0e081d80d544663b0894a48f3",
+            bottom: "sha256:a1d64dffc1a4f66e04983273315538010c79aa9c100abb66d950ac3ec2abd480",
+            restored: "sha256:83bffdf38bcb6d84df0fec946b57639f164dc9a9d84c52b1ee9d130d395dce2c",
+            shift: 4,
+            held: "sha256:2ae406ee9cceba9615ff17f94d367bee55b7348c22d62d61890895512284222d",
+            reference: "sha256:cf29b9e1603a41fb8f51febc0f42ad51e21a307d0b3a997f8a2cd5980a6f0164",
           },
         ],
       },
