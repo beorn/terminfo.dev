@@ -813,7 +813,7 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     kind: "mux",
     check: /outer terminal's command record/,
     on: "no",
-    expected: "The multiplexer passes the pointer shape on",
+    expected: "The multiplexer passes the command on",
   },
   {
     test: "extensions.osc3008-context",

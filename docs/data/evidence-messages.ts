@@ -54,7 +54,7 @@ export type ScreenDetail =
   | { kind: "pointer"; unchanged: boolean }
   /** How long after the command the first picture was taken: a flash is over in about 100 ms. */
   | { kind: "flash"; firstSampleMs: number }
-  | { kind: "placeholder"; stayedBlank: boolean; refused: string | false }
+  | { kind: "placeholder"; same: boolean; ordinary: boolean; refused: string | false }
   | {
       kind: "bold-colour"
       /** What the bold sample showed after the set, beside plain text and a made-up command. */
@@ -1252,17 +1252,19 @@ function screenSpecializedDetail(
     const ordinary = isDigest(digests?.ordinary) ? digests.ordinary : undefined
     const reference = isDigest(digests?.reference) ? digests.reference : undefined
     if (withImage.length > 0 && withoutImage && blank) {
-      const stayedBlank = withImage.every((digest) => digest === blank) && withoutImage === blank
+      // Same with and without the image, whether the cells are blank or show the characters themselves.
+      const same = withImage.every((digest) => digest === withoutImage)
       const placement = isRecord(parsed) && isRecord(parsed.virtualPlacement) ? parsed.virtualPlacement : undefined
       const refused = refusalWords(placement?.match)
       return {
         region: isRecord(parsed)
           ? (readRegion((parsed as { region?: unknown }).region) ?? regionOf(stored))
           : regionOf(stored),
-        outcome: stayedBlank ? "unchanged" : "changed",
+        outcome: same ? "unchanged" : "changed",
         detail: {
           kind: "placeholder",
-          stayedBlank,
+          same,
+          ordinary: same && ordinary !== undefined && ordinary === reference && ordinary !== withoutImage,
           refused,
         },
       }
@@ -1970,12 +1972,14 @@ function screenDetailSentences(detail: ScreenDetail, region?: Region): string[] 
       // The outcome leads, like the pointer captures: a card's Received reads the first sentence. Both stored facts
       // are named: the terminal's refusal of the placement, and the cells that look the same with and without it.
       return [
-        detail.stayedBlank
+        detail.same
           ? detail.refused
             ? `The terminal answered “${detail.refused}”, and the cells look the same with and without the image.`
             : "The placeholder cells look the same with the image in place and without it."
           : "The placeholder cells changed when the image was placed.",
-        "Placed the image over the placeholder cells and compared the rectangle with the same cells without it.",
+        detail.ordinary
+          ? "Placed over those cells the ordinary way, the same image did show."
+          : "Placed the image over the placeholder cells and compared the rectangle with the same cells without it.",
       ]
     case "bold-colour":
       return [
