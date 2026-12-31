@@ -6,22 +6,51 @@
  * @consumer Real `runProbeBatch` caller -> `modes.color-scheme-reporting` -> `createDarwinColorSchemeSwitcher`.
  * @testonly none
  */
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { PassThrough } from "node:stream"
 import { afterEach, describe, expect, test, vi } from "vitest"
+import { finishCapture, type Checkpoint } from "./capture-core.ts"
 import { createDarwinColorSchemeSwitcher, type DarwinColorScheme } from "./darwin-input.ts"
 import * as terminalOwnership from "./owned-terminal.ts"
 import { runProbeBatch, scheduleAppProbes } from "./probes/unified.ts"
 
-// Stored Mac frame values from runs 52898376046 (cmux light, 94x36) and 52887884103 (VS Code dark, 133x39).
+// Stored Mac frame background colors from runs 52898376046 (cmux light) and 52887884103 (VS Code dark).
 const MAC_LIGHT_BG = "#feffff"
 const MAC_DARK_BG = "#191a1b"
-const MAC_LIGHT_WHOLE = "sha256:04bac4ddcbed11d9a64b3bb9cb7aa3449f7017aeacbe32751d37fefa95c65b00"
-const MAC_DARK_WHOLE = "sha256:f68eae2688e2a5bab2dab94750ccd17ee3422d4f57bb95a486c6700f8ebadf9a"
-const MAC_LIGHT_REF = "sha256:69e06cd28cb160651ffce21f8dd3bf02cc365f391204b8ab72eda90389659c75"
-const MAC_DARK_REF = "sha256:c9b372cbc9d8950e0c06e9ebadde4fbf7af29d051a49edbfcc504951a2349cdd"
+const PIXEL_GEOMETRY = { cellWidth: 8, cellHeight: 17, textWidth: 80, textHeight: 68 } as const
+const FRAME_WIDTH = 100
+const FRAME_HEIGHT = 100
+const TEXT_ORIGIN = {
+  origin: { x: 10, y: 20 },
+  basis: "calibrated-fixture",
+  basisKind: "calibrated-fixture",
+  pixelGeometry: PIXEL_GEOMETRY,
+}
+
+function hexRgb(hex: string): readonly [number, number, number] {
+  return [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)]
+}
+
+/** Synthesize a depth-8 RGBA window image: chrome bar (rows 0..9) in chromeHex, text area in textBgHex. */
+function makeWindowRgba(textBgHex: string, chromeHex: string): Uint8Array {
+  const rgba = new Uint8Array(FRAME_WIDTH * FRAME_HEIGHT * 4)
+  const [tr, tg, tb] = hexRgb(textBgHex)
+  const [cr, cg, cb] = hexRgb(chromeHex)
+  for (let y = 0; y < FRAME_HEIGHT; y++) {
+    const isChrome = y < 10
+    const [r, g, b] = isChrome ? [cr, cg, cb] : [tr, tg, tb]
+    for (let x = 0; x < FRAME_WIDTH; x++) {
+      const i = (y * FRAME_WIDTH + x) * 4
+      rgba[i] = r
+      rgba[i + 1] = g
+      rgba[i + 2] = b
+      rgba[i + 3] = 255
+    }
+  }
+  return rgba
+}
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -35,7 +64,8 @@ interface RealBatchScenario {
   readonly reportsWhenOn?: boolean
   readonly answers996?: boolean
   readonly textBackgrounds?: readonly [string, string, string, string]
-  readonly wholeDigests?: readonly [string, string, string, string]
+  readonly chromeColors?: readonly [string, string, string, string]
+  readonly uncalibrated?: boolean
   readonly failOnSwitchNumber?: number
   readonly failFromSwitchNumber?: number
 }
@@ -154,30 +184,35 @@ async function runThroughBatch(scenario: RealBatchScenario) {
   const ownedTerminal = {
     summary: JSON.stringify({ kind: "darwinHosted", app: scenario.appId }),
     geometrySource: "fixture" as const,
-    geometryAtGrant: { status: "measured" as const, rows: 36, cols: 94 },
-    readGeometry: async () => ({ status: "measured" as const, rows: 36, cols: 94 }),
+    geometryAtGrant: { status: "measured" as const, rows: 4, cols: 10 },
+    readGeometry: async () => ({ status: "measured" as const, rows: 4, cols: 10 }),
     verify: async () => {},
   } as unknown as terminalOwnership.OwnedTerminal
 
-  const capture = async (checkpoint: { role: "control" | "target"; label: string }) => {
+  const captureDir = join(receiptDir, "captures")
+  mkdirSync(captureDir, { recursive: true })
+  const capture = async (checkpoint: Checkpoint) => {
     const idx = captureIndex++
     const bg = scenario.textBackgrounds?.[idx] ?? (currentScheme === "dark" ? MAC_DARK_BG : MAC_LIGHT_BG)
-    const whole = scenario.wholeDigests?.[idx] ?? (currentScheme === "dark" ? MAC_DARK_WHOLE : MAC_LIGHT_WHOLE)
-    const ref = currentScheme === "dark" ? MAC_DARK_REF : MAC_LIGHT_REF
-    return {
-      frame: {
-        kind: "pixels" as const,
-        role: checkpoint.role,
-        label: checkpoint.label,
-        ref,
-        sourceRef: ref,
+    const chrome = scenario.chromeColors?.[idx] ?? (currentScheme === "dark" ? MAC_DARK_BG : MAC_LIGHT_BG)
+    const rgba = makeWindowRgba(bg, chrome)
+    const png = Buffer.from(`fixture-png:${bg}:${chrome}`)
+    return finishCapture({
+      directory: captureDir,
+      onRetained: () => {},
+      checkpoint,
+      source: {
+        width: FRAME_WIDTH,
+        height: FRAME_HEIGHT,
+        format: "png",
+        bytes: png,
         capturedAt: Date.now(),
-        pixelsDigest: whole,
-        regionDigest: `sha256:cell-${bg.slice(1)}`,
-        rendering: { background: bg, inkColour: bg, inkCount: 0, contrast: 0 },
       },
+      png,
+      origin: TEXT_ORIGIN,
       trace: { platform: "darwin", scale: 1 },
-    }
+      decoded: { width: FRAME_WIDTH, height: FRAME_HEIGHT, rgba },
+    })
   }
 
   try {
@@ -189,9 +224,14 @@ async function runThroughBatch(scenario: RealBatchScenario) {
       ownedTerminal,
       capture,
       captureKind: "pixels",
+      ...(!scenario.uncalibrated && {
+        prepareCapture: async ({ source }) => {
+          source.captureGeometry = { status: "measured", geometry: PIXEL_GEOMETRY }
+        },
+      }),
       darwinColorScheme: switcherResult.switcher,
     })
-    return { batch, helperLog, getCurrentScheme: () => currentScheme }
+    return { batch, helperLog, getCurrentScheme: () => currentScheme, getCaptureCount: () => captureIndex }
   } finally {
     if (previousReceipt === undefined) delete process.env.TERMINFO_DISPOSABLE_RECEIPT
     else process.env.TERMINFO_DISPOSABLE_RECEIPT = previousReceipt
@@ -297,7 +337,7 @@ describe("modes.color-scheme-reporting through real runProbeBatch on hosted macO
     })
   }, 25_000)
 
-  test("No by text area: no DECRPM and silent 996, but plain text-area background alternates cleanly", async () => {
+  test("No by text area: no DECRPM and silent 996, but plain text-area background alternates cleanly through real finishCapture", async () => {
     const { batch, getCurrentScheme } = await runThroughBatch({
       appId: "terminal-app",
       initialScheme: "light",
@@ -305,16 +345,16 @@ describe("modes.color-scheme-reporting through real runProbeBatch on hosted macO
       reportsWhenOn: false,
       answers996: false,
       textBackgrounds: [MAC_DARK_BG, MAC_LIGHT_BG, MAC_DARK_BG, MAC_LIGHT_BG],
-      wholeDigests: [MAC_DARK_WHOLE, MAC_LIGHT_WHOLE, MAC_DARK_WHOLE, MAC_LIGHT_WHOLE],
+      chromeColors: [MAC_DARK_BG, MAC_LIGHT_BG, MAC_DARK_BG, MAC_LIGHT_BG],
     })
     const row = batch.results.find((r) => r.featureId === "modes.color-scheme-reporting")
     expect(row?.status).toBe("unsupported")
-    expect(batch.screenshotRefs).toEqual(expect.arrayContaining([MAC_DARK_REF, MAC_LIGHT_REF]))
+    expect(batch.screenshotRefs.length).toBeGreaterThanOrEqual(2)
     expect(JSON.parse(batch.rawReplies["modes.color-scheme-reporting"] ?? "{}").captures).toHaveLength(4)
     expect(getCurrentScheme()).toBe("light")
   }, 25_000)
 
-  test("Only the frame changed = open with the exact fixed-text-colors reason", async () => {
+  test("Only the frame changed = open with the exact fixed-text-colors reason through real finishCapture", async () => {
     const { batch, getCurrentScheme } = await runThroughBatch({
       appId: "terminal-app",
       initialScheme: "light",
@@ -322,12 +362,12 @@ describe("modes.color-scheme-reporting through real runProbeBatch on hosted macO
       reportsWhenOn: false,
       answers996: false,
       textBackgrounds: [MAC_LIGHT_BG, MAC_LIGHT_BG, MAC_LIGHT_BG, MAC_LIGHT_BG],
-      wholeDigests: [MAC_DARK_WHOLE, MAC_LIGHT_WHOLE, MAC_DARK_WHOLE, MAC_LIGHT_WHOLE],
+      chromeColors: [MAC_DARK_BG, MAC_LIGHT_BG, MAC_DARK_BG, MAC_LIGHT_BG],
     })
     const row = batch.results.find((r) => r.featureId === "modes.color-scheme-reporting")
     expect(row?.status).toBe("probe-todo")
     expect(row?.reason).toBe("The app keeps its text colors when macOS switches")
-    expect(batch.screenshotRefs).toEqual(expect.arrayContaining([MAC_DARK_REF, MAC_LIGHT_REF]))
+    expect(batch.screenshotRefs.length).toBeGreaterThanOrEqual(2)
     expect(JSON.parse(batch.rawReplies["modes.color-scheme-reporting"] ?? "{}").captures).toHaveLength(4)
     expect(getCurrentScheme()).toBe("light")
   }, 25_000)
@@ -340,10 +380,25 @@ describe("modes.color-scheme-reporting through real runProbeBatch on hosted macO
       reportsWhenOn: false,
       answers996: false,
       textBackgrounds: [MAC_DARK_BG, MAC_LIGHT_BG, "#222324", MAC_LIGHT_BG],
-      wholeDigests: [MAC_DARK_WHOLE, MAC_LIGHT_WHOLE, MAC_DARK_WHOLE, MAC_LIGHT_WHOLE],
+      chromeColors: [MAC_DARK_BG, MAC_LIGHT_BG, MAC_DARK_BG, MAC_LIGHT_BG],
     })
     const row = batch.results.find((r) => r.featureId === "modes.color-scheme-reporting")
     expect(row?.status).toBe("probe-todo")
+    expect(getCurrentScheme()).toBe("light")
+  }, 25_000)
+
+  test("Without calibrated pixelGeometry, asks finishCapture for no cells at all and CSI ? 996 n still decides (#34529 12 b)", async () => {
+    const { batch, getCurrentScheme, getCaptureCount } = await runThroughBatch({
+      appId: "cmux",
+      initialScheme: "light",
+      decrpm: 0,
+      reportsWhenOn: false,
+      answers996: true,
+      uncalibrated: true,
+    })
+    const row = batch.results.find((r) => r.featureId === "modes.color-scheme-reporting")
+    expect(row?.status).toBe("unsupported")
+    expect(getCaptureCount()).toBe(0)
     expect(getCurrentScheme()).toBe("light")
   }, 25_000)
 

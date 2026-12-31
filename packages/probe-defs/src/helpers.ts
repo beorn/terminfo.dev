@@ -3670,7 +3670,9 @@ async function colorSchemeSwitch(
   readInjected: NonNullable<TermProbeSource["readInjected"]>,
 ): Promise<ProbeCallbackResult> {
   const value = (raw: string) => /\x1b\[\?997;([12])n/.exec(raw)?.[1]
-  const canCaptureTextArea = ctx.capture !== undefined && ctx.captureKind !== "text-cells"
+  const pixelGeometry = ctx.captureGeometry?.geometry
+  const canCaptureTextArea =
+    ctx.capture !== undefined && ctx.captureKind !== "text-cells" && pixelGeometry !== undefined
   const sampleCells = canCaptureTextArea ? { top: 2, left: 2, bottom: 3, right: 5 } : undefined
   const frames: ObservationFrame[] = []
   if (canCaptureTextArea) {
@@ -3683,11 +3685,12 @@ async function colorSchemeSwitch(
     let regionDigest: string | undefined
     let wholeDigest: string | undefined
     let frameRef: string | undefined
-    if (sampleCells && ctx.capture) {
+    if (sampleCells && pixelGeometry && ctx.capture) {
       const frame = await ctx.capture({
         role: "control",
         label: `modes.color-scheme-reporting: ${phase} (${scheme})`,
         cells: sampleCells,
+        pixelGeometry,
       })
       frames.push(frame)
       if (frame.kind === "pixels") {
