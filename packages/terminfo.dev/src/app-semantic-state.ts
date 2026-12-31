@@ -496,9 +496,9 @@ export const declarations: readonly AppSemanticCapability[] = [
     reason:
       "Untestable (no way): Ghostty 1.4.0 has no OSC 633 parser or corresponding stored command-line/Cwd reader. Read tag v1.4.0 src/terminal/osc.zig:485 and src/input/Binding.zig; opening a new tab is not this probe's Cwd reader.",
   })),
-  // #33529 (@chief 2026-11-11T15:18Z): no readback at ghostty's SHIPPED default, which is what every App run is
-  // launched at. The notification that carries the exit code needs three deviations from that default, and a
-  // launch naming a notification setting is refused as non-default, so that route can never grade this row.
+  // #33529 (@chief 2026-11-11T15:18Z): the notice that carries D's exit code needs settings that Ghostty doesn't ship
+  // with, so it never grades these rows. What D does as delivered is read from a line selection (#34529,
+  // ghostty-shell-marks.ts).
   ...["extensions.osc133-d", "extensions.semantic-prompts"].map((featureId) => ({
     kind: "term",
     id: "ghostty",
@@ -506,7 +506,7 @@ export const declarations: readonly AppSemanticCapability[] = [
     os: "linux",
     featureId,
     pending:
-      "This run did not record Ghostty command-finish notifications with notify-on-command-finish enabled or read the marks needed to decide the full prompt cycle.",
+      "This run could not select text around Ghostty's prompt marks, so neither the end mark nor the full prompt cycle was read.",
   })),
   {
     kind: "term",

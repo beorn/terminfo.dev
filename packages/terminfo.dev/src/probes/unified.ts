@@ -1976,7 +1976,7 @@ async function runProbeBatchInRun(
       !options.ownedTerminal?.muxAttachmentProof &&
       clipboard?.profile === "default" && verify && primary && primaryWindow &&
       primaryWindow.runId === options.captureRunId &&
-      /^extensions\.osc133-[abcp]$/.test(probe.id)
+      /^extensions\.(?:osc133-[abcdp]|semantic-prompts)$/.test(probe.id)
     ) {
       probeSource.readAppSemanticState = async (featureId, write) => {
         appSemanticRead = true

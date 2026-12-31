@@ -10,7 +10,54 @@ const cup = (row: number, col: number) => "\x1b[" + row + ";" + col + "H"
 // a triple click selects a line up to a change of semantic content in either direction.
 // Confirm the new phase on the right with another mark of the same kind. A boundary
 // alone cannot identify output, and even confirmed output cannot establish exit status.
+//
+// D ends the input: Terminal.zig:2266 sets the text after it back to output. After C nothing is left to change, so D
+// is sent as a shell does it when a prompt is aborted: A, B, D, without C. Its exit code shows only in a notice that is
+// off as delivered, so no reading here speaks about it.
+const MARKS: Readonly<Record<string, { start: readonly string[]; control: string }>> = {
+  A: { start: ["D;0"], control: "N" },
+  P: { start: ["D;0"], control: "N" },
+  B: { start: ["P"], control: "I" },
+  C: { start: ["B"], control: "D;0" },
+  D: { start: ["A", "B"], control: "C" },
+}
+const CYCLE = ["A", "B", "C", "D"] as const
+
+/** One mark's own row, or the whole cycle: Supported only when each of its four marks reads Supported in this run. */
 export async function readGhosttyMarks(
+  featureId: string,
+  window: { runId: string; display: string; windowId: string },
+  source: TermProbeSource,
+  write: (bytes: string) => void,
+  primary: ClipboardFixture,
+  verify: () => Promise<void>,
+): Promise<AppSemanticReading> {
+  const read = (mark: string) => readGhosttyMark(`extensions.osc133-${mark}`, window, source, write, primary, verify)
+  if (featureId !== "extensions.semantic-prompts")
+    return readGhosttyMark(featureId, window, source, write, primary, verify)
+  const readings: Extract<AppSemanticReading, { reader: "state" }>[] = []
+  for (const mark of CYCLE) {
+    const reading = await read(mark.toLowerCase())
+    if (reading.status !== "measured") return reading
+    if (reading.reader !== "state" || reading.target.after !== reading.target.expected) {
+      return { status: "unavailable", reason: `The cycle stays open: mark ${mark} showed no effect`, detail: reading }
+    }
+    readings.push(reading)
+  }
+  const all = <Key extends "unknown" | "handled" | "target">(key: Key, side: keyof (typeof readings)[number][Key]) =>
+    JSON.stringify(readings.map((reading) => reading[key][side]))
+  return {
+    status: "measured",
+    reader: "state",
+    runId: window.runId,
+    unknown: { before: all("unknown", "before"), after: all("unknown", "after") },
+    handled: { before: all("handled", "before"), after: all("handled", "after"), expected: all("handled", "expected") },
+    target: { before: all("target", "before"), after: all("target", "after"), expected: all("target", "expected") },
+    detail: { marks: CYCLE, readings: readings.map(({ detail }) => detail) },
+  }
+}
+
+async function readGhosttyMark(
   featureId: string,
   window: { runId: string; display: string; windowId: string },
   source: TermProbeSource,
@@ -21,10 +68,11 @@ export async function readGhosttyMarks(
   const { runId, display, windowId } = window
   const attempts: object[] = []
   const open = (reason: string): AppSemanticReading => ({ status: "unavailable", reason, detail: { window, attempts } })
-  const target = /^extensions\.osc133-([abcp])$/.exec(featureId)?.[1]?.toUpperCase()
+  const target = /^extensions\.osc133-([abcdp])$/.exec(featureId)?.[1]?.toUpperCase()
+  const marks = target === undefined ? undefined : MARKS[target]
   const geometry = source.captureGeometry?.geometry
   const { input, readInjected } = source
-  if (!target || !geometry || !input || !readInjected || !source.capture)
+  if (!target || !marks || !geometry || !input || !readInjected || !source.capture)
     return open("Missing Ghostty shell mark, calibrated pixels or mouse input")
   if (
     !/^:\d+$/.test(display) ||
@@ -86,8 +134,8 @@ export async function readGhosttyMarks(
   }
 
   const prompt = target === "A" || target === "P"
-  const start = prompt ? "D;0" : target === "B" ? "P" : "B"
-  const control = prompt ? "N" : target === "B" ? "I" : "D;0"
+  const start = marks.start.map(osc).join("")
+  const { control } = marks
   const key = runId.slice(0, 10) + target
   const anchor = "prior " + key
   let row = bottom - 8
@@ -107,7 +155,7 @@ export async function readGhosttyMarks(
       // A and N start a fresh line away from column one. Use identical cursor
       // moves in all four cases so a move by itself can never establish a cut.
       const at = (column: number, bytes: string) => (prompt ? "\r" + bytes + cup(row, column) : bytes)
-      write(cup(row, 1) + osc(start) + prefix + at(col, mark) + nonce + at(col + nonce.length, osc(control)) + tail)
+      write(cup(row, 1) + start + prefix + at(col, mark) + nonce + at(col + nonce.length, osc(control)) + tail)
       const selected = await select(row, col + 2, nonce)
       if (selected === null) return open("Missing exact mouse report or fresh Ghostty selection at row " + row)
       values.push(selected)
@@ -122,7 +170,7 @@ export async function readGhosttyMarks(
       unknown: { before: base, after: unknown },
       handled: { before: base, after: handled, expected },
       target: { before: base, after: actual, expected },
-      detail: { window, col, start, control, attempts: attempts.slice(-4) },
+      detail: { window, col, start: marks.start, control, attempts: attempts.slice(-4) },
     }
   }
   const first = await sample(6)
@@ -134,7 +182,7 @@ export async function readGhosttyMarks(
   if (after !== anchor) return open("Lost the preceding line during the shell mark comparison")
   return shellMarkReading({
     featureId,
-    effect: target === "C" ? "phase" : "position",
+    effect: target === "C" || target === "D" ? "phase" : "position",
     control: "mark",
     settings: "default",
     history: { before, after },

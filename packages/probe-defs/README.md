@@ -247,6 +247,12 @@ first title has to arrive again after the second one; a No needs the last title 
 Zellij and Herdr set the icon name with every title they pass on, also with one from OSC 2. The OSC 2 and push and pop
 rows are read this way in GNU Screen only, because it passes titles on without a setting.
 
+Ghostty's prompt marks are read by a triple click, which selects a line only up to a change of prompt, input or
+output (`ghostty-shell-marks.ts`). D is sent after A and B without C, as a shell does it for an aborted prompt: the text
+after it counts as output again. A missing effect leaves D open, because it says nothing about the exit code, and no
+result speaks about that code. `extensions.semantic-prompts` reads A, B, C and D in one run and is Supported only when
+each of them is.
+
 Herdr passes no links on as delivered: it opens them itself on Ctrl-click, with `xdg-open`. Its `extensions.osc8` run
 puts a recorder of that name on the client's `PATH` and clicks a visible address, a word inside OSC 8 and the same word
 without a link (`herdr-links.ts`).

@@ -34,7 +34,9 @@ export function shellMarkReading(input: {
   const { featureId, effect, control, settings, history, samples } = input
   const open = (reason: string): AppSemanticReading => ({ status: "unavailable", reason, detail: input })
   if (settings !== "default") return open(`This effect needs a setting changed: ${settings.required}`)
-  if (effects[featureId as keyof typeof effects] !== effect)
+  // D can also show by what the text after it counts as. That proves D, and its absence says nothing about D's exit code.
+  const endsInput = featureId === "extensions.osc133-d" && effect === "phase"
+  if (effects[featureId as keyof typeof effects] !== effect && !endsInput)
     return open("The reader did not measure this mark's effect")
   if (!history.before || history.before !== history.after) return open("Earlier history was not preserved")
   if (control !== "mark" && control !== "display") return open("No working control on the same display")
@@ -49,6 +51,8 @@ export function shellMarkReading(input: {
       return open("The working control did not produce the expected change")
     }
     if (!target.expected || target.before === target.expected) return open("The target was not a distinct new value")
+    if (endsInput && target.after !== target.expected)
+      return open("The text after D did not count as output, which says nothing about its exit code")
   }
   if (!a.runId || a.runId !== b.runId) return open("The two readings did not come from one run")
   if (a.target.expected === b.target.expected) return open("The two positions or values were the same")

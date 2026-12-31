@@ -10200,6 +10200,8 @@ const extensionDefinitions: ProbeDefinition[] = [
         })
       },
     ),
+    // Ghostty reads all four marks in this one row, about 10 s each.
+    wallMs: 90_000,
     libAssertionType: "buffer_state",
   },
 
