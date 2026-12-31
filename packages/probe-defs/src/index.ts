@@ -51,6 +51,7 @@ export type {
   CmuxNotificationFieldMatch,
   CmuxNotificationMatch,
   CmuxNotificationReading,
+  CmuxNotificationRetryReading,
   CmuxNotificationStepKey,
   CmuxNotificationStepReading,
   CmuxNotificationTextField,
@@ -418,9 +419,11 @@ export {
 } from "./mux-viewport-hold.ts"
 export {
   CMUX_DOC_OSC99_ONLY_NOTE,
+  CMUX_NOTIFICATION_COOLDOWN_MS,
   CMUX_NOTIFICATION_MIN_WAIT_MS,
   CMUX_NOTIFICATION_ORDER,
   CMUX_NOTIFICATION_PROBES,
+  CMUX_NOTIFICATION_RETRY_STEPS,
   gradeCmuxNotification,
 } from "./cmux-notifications.ts"
 export {

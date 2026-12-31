@@ -53,6 +53,7 @@ function validReading(
     macOsPromptDetected: false,
     order: ["7999", "99", "99-doc-3part", "99-doc-simple", "777", "9"],
     minWaitMs: 2000,
+    cooldownMs: 2000,
     longestArrivalMs: 120,
     requiredWaitMs: 2000,
     baselineCount: 0,
@@ -67,7 +68,7 @@ function validReading(
         matchedEntry: null,
         arrivalMs: null,
         waitedMs: 2000,
-        totalWaitedMs: 8170,
+        totalWaitedMs: 14170,
         otherNewEntries: 0,
       },
       "99": {
@@ -80,8 +81,21 @@ function validReading(
         matchedEntry: null,
         arrivalMs: null,
         waitedMs: 2000,
-        totalWaitedMs: 6170,
+        totalWaitedMs: 12170,
         otherNewEntries: 0,
+        retry: {
+          sequence: "\x1b]99;i=ti99-abc2:d=1:p=title;nonce-99-retry\x1b\\",
+          nonce: "nonce-99-retry",
+          cooldownWaitedMs: 2000,
+          positionAnswered: true,
+          beforeCount: 0,
+          afterCount: 0,
+          matchedEntry: null,
+          arrivalMs: null,
+          waitedMs: 2000,
+          totalWaitedMs: 10170,
+          otherNewEntries: 0,
+        },
       },
       "99-doc-3part": {
         selector: "99-doc-3part",
@@ -98,8 +112,26 @@ function validReading(
         matchedEntry: null,
         arrivalMs: null,
         waitedMs: 2000,
-        totalWaitedMs: 4170,
+        totalWaitedMs: 8170,
         otherNewEntries: 0,
+        retry: {
+          sequence:
+            "\x1b]99;i=ti99d3-def2;e=1;d=0;p=title:title-99d3-retry\x1b\\" +
+            "\x1b]99;i=ti99d3-def2;e=1;d=0;p=subtitle:sub-99d3-retry\x1b\\" +
+            "\x1b]99;i=ti99d3-def2;e=1;d=1;p=body:body-99d3-retry\x1b\\",
+          nonce: "body-99d3-retry",
+          titleNonce: "title-99d3-retry",
+          subtitleNonce: "sub-99d3-retry",
+          cooldownWaitedMs: 2000,
+          positionAnswered: true,
+          beforeCount: 0,
+          afterCount: 0,
+          matchedEntry: null,
+          arrivalMs: null,
+          waitedMs: 2000,
+          totalWaitedMs: 6170,
+          otherNewEntries: 0,
+        },
       },
       "99-doc-simple": {
         selector: "99-doc-simple",
@@ -111,8 +143,21 @@ function validReading(
         matchedEntry: null,
         arrivalMs: null,
         waitedMs: 2000,
-        totalWaitedMs: 2170,
+        totalWaitedMs: 4170,
         otherNewEntries: 0,
+        retry: {
+          sequence: "\x1b]99;i=ti99ds-ghi2;e=1;d=0:nonce-99ds-retry\x1b\\",
+          nonce: "nonce-99ds-retry",
+          cooldownWaitedMs: 2000,
+          positionAnswered: true,
+          beforeCount: 0,
+          afterCount: 0,
+          matchedEntry: null,
+          arrivalMs: null,
+          waitedMs: 2000,
+          totalWaitedMs: 2170,
+          otherNewEntries: 0,
+        },
       },
       "777": {
         selector: "777",
@@ -131,7 +176,8 @@ function validReading(
         },
         arrivalMs: 120,
         waitedMs: 120,
-        totalWaitedMs: 170,
+        totalWaitedMs: 2170,
+        postArrivalCooldownMs: 2000,
         otherNewEntries: 0,
       },
       "9": {
@@ -861,5 +907,244 @@ describe("Piece 38 cmux notifications through runProbeBatch (stored record + saf
     })
     expectOpenInBatch(wrongField, "extensions.notifications")
     expectOpenInBatch(wrongField, "extensions.osc99-kitty-notify")
+  })
+
+  test("run 52991972826 (777 at 597ms, 9 at 462ms) and run 53002625104 (777 at 345ms, 9 try 1 dropped at 483ms then arrives on try 2) both grade OSC 9 Supported", async () => {
+    const base = validReading()
+
+    // Run 52991972826 numbers: 777 arrives in 597ms (postArrivalCooldownMs=2000), 9 arrives on try 1 in 462ms (no retry)
+    const run5299 = await runCmuxBatch({
+      ...base,
+      longestArrivalMs: 597,
+      requiredWaitMs: 2000,
+      steps: {
+        ...base.steps,
+        "777": { ...base.steps["777"], arrivalMs: 597, waitedMs: 914, postArrivalCooldownMs: 2000 },
+        "9": { ...base.steps["9"], arrivalMs: 462, waitedMs: 462 },
+      },
+    })
+    expect(run5299.results.find((e) => e.featureId === "extensions.notifications")?.status).toBe("supported")
+    expect(run5299.results.find((e) => e.featureId === "extensions.osc777-notify")?.status).toBe("supported")
+    expect(run5299.results.find((e) => e.featureId === "extensions.osc99-kitty-notify")?.status).toBe("unsupported")
+
+    // Run 53002625104 pattern: 777 arrives in 345ms, 9 try 1 dropped (waitedMs=2476ms, matchedEntry=null),
+    // then after 2000ms quiet cooldown try 2 with fresh text arrives in 462ms -> MUST grade Supported (Yes)!
+    const run5300 = await runCmuxBatch({
+      ...base,
+      longestArrivalMs: 462,
+      requiredWaitMs: 2000,
+      steps: {
+        ...base.steps,
+        "777": { ...base.steps["777"], arrivalMs: 345, waitedMs: 483, postArrivalCooldownMs: 2000 },
+        "9": {
+          ...base.steps["9"],
+          matchedEntry: null,
+          arrivalMs: null,
+          waitedMs: 2476,
+          totalWaitedMs: 4938,
+          retry: {
+            sequence: "\x1b]9;nonce-9-retry\x07",
+            nonce: "nonce-9-retry",
+            cooldownWaitedMs: 2000,
+            positionAnswered: true,
+            beforeCount: 1,
+            afterCount: 1,
+            matchedEntry: {
+              id: "id-9-retry",
+              surfaceId: "surface-1",
+              isRead: false,
+              textMatch: { field: "body", exact: true },
+            },
+            arrivalMs: 462,
+            waitedMs: 462,
+            totalWaitedMs: 462,
+            otherNewEntries: 0,
+          },
+        },
+      },
+    })
+    expect(run5300.results.find((e) => e.featureId === "extensions.notifications")?.status).toBe("supported")
+    expect(run5300.observations.find((e) => e.featureId === "extensions.notifications")?.note).toContain("on retry")
+    expect(run5300.results.find((e) => e.featureId === "extensions.osc777-notify")?.status).toBe("supported")
+    expect(run5300.results.find((e) => e.featureId === "extensions.osc99-kitty-notify")?.status).toBe("unsupported")
+  })
+
+  test("OSC 9 grades Unsupported ONLY when both tries bring nothing after >= 2000ms cooldown AND 777 arrived", async () => {
+    const base = validReading()
+    const silentRetry9 = {
+      sequence: "\x1b]9;nonce-9-retry\x07",
+      nonce: "nonce-9-retry",
+      cooldownWaitedMs: 2000,
+      positionAnswered: true,
+      beforeCount: 1,
+      afterCount: 1,
+      matchedEntry: null,
+      arrivalMs: null,
+      waitedMs: 2000,
+      totalWaitedMs: 2000,
+      otherNewEntries: 0,
+    }
+    const bothSilentWith777 = await runCmuxBatch({
+      ...base,
+      steps: {
+        ...base.steps,
+        "9": {
+          ...base.steps["9"],
+          matchedEntry: null,
+          arrivalMs: null,
+          waitedMs: 2000,
+          totalWaitedMs: 6000,
+          retry: silentRetry9,
+        },
+      },
+    })
+    expect(bothSilentWith777.results.find((e) => e.featureId === "extensions.notifications")?.status).toBe(
+      "unsupported",
+    )
+
+    // Safeguard: both tries of OSC 9 silent with valid retry, but OSC 777 did NOT arrive -> Open (never No)
+    const silent777WithValidRetry9 = await runCmuxBatch({
+      ...base,
+      steps: {
+        ...base.steps,
+        "777": {
+          ...base.steps["777"],
+          matchedEntry: null,
+          arrivalMs: null,
+          waitedMs: 2000,
+          totalWaitedMs: 6000,
+        },
+        "9": {
+          ...base.steps["9"],
+          matchedEntry: null,
+          arrivalMs: null,
+          waitedMs: 2000,
+          totalWaitedMs: 6000,
+          retry: silentRetry9,
+        },
+      },
+    })
+    expectOpenInBatch(silent777WithValidRetry9, "extensions.notifications")
+    expectOpenInBatch(silent777WithValidRetry9, "extensions.osc99-kitty-notify")
+
+    // Safeguard: missing retry on silent 9 -> Open
+    const missingRetry9 = await runCmuxBatch({
+      ...base,
+      steps: {
+        ...base.steps,
+        "9": {
+          ...base.steps["9"],
+          matchedEntry: null,
+          arrivalMs: null,
+          waitedMs: 2000,
+          totalWaitedMs: 2000,
+        },
+      },
+    })
+    expectOpenInBatch(missingRetry9, "extensions.notifications")
+
+    // Safeguard: short cooldownWaitedMs (< 2000ms) on silent 9 retry -> Open
+    const shortCooldown9 = await runCmuxBatch({
+      ...base,
+      steps: {
+        ...base.steps,
+        "9": {
+          ...base.steps["9"],
+          matchedEntry: null,
+          arrivalMs: null,
+          waitedMs: 2000,
+          totalWaitedMs: 5000,
+          retry: { ...silentRetry9, cooldownWaitedMs: 900 },
+        },
+      },
+    })
+    expectOpenInBatch(shortCooldown9, "extensions.notifications")
+
+    // Safeguard: retry reuses try 1 nonce on silent 9 -> Open
+    const reusedNonce9 = await runCmuxBatch({
+      ...base,
+      steps: {
+        ...base.steps,
+        "9": {
+          ...base.steps["9"],
+          matchedEntry: null,
+          arrivalMs: null,
+          waitedMs: 2000,
+          totalWaitedMs: 6000,
+          retry: { ...silentRetry9, sequence: base.steps["9"].sequence, nonce: base.steps["9"].nonce },
+        },
+      },
+    })
+    expectOpenInBatch(reusedNonce9, "extensions.notifications")
+
+    // Safeguard: retry reuses try 1 nonce even when matched -> Open (never Yes)
+    const reusedNonceMatched9 = await runCmuxBatch({
+      ...base,
+      steps: {
+        ...base.steps,
+        "9": {
+          ...base.steps["9"],
+          matchedEntry: null,
+          arrivalMs: null,
+          waitedMs: 2000,
+          totalWaitedMs: 6000,
+          retry: {
+            ...silentRetry9,
+            sequence: base.steps["9"].sequence,
+            nonce: base.steps["9"].nonce,
+            matchedEntry: {
+              id: "id-9-reused",
+              surfaceId: "surface-1",
+              isRead: false,
+              textMatch: { field: "body", exact: true },
+            },
+            arrivalMs: 100,
+          },
+        },
+      },
+    })
+    expectOpenInBatch(reusedNonceMatched9, "extensions.notifications")
+
+    // Safeguard: otherNewEntries > 0 on silent 9 retry -> Open
+    const otherNewOnRetry9 = await runCmuxBatch({
+      ...base,
+      steps: {
+        ...base.steps,
+        "9": {
+          ...base.steps["9"],
+          matchedEntry: null,
+          arrivalMs: null,
+          waitedMs: 2000,
+          totalWaitedMs: 6000,
+          retry: { ...silentRetry9, otherNewEntries: 1 },
+        },
+      },
+    })
+    expectOpenInBatch(otherNewOnRetry9, "extensions.notifications")
+
+    // Safeguard: missing retry or reused notification id on silent OSC 99 -> Open
+    const missingRetry99 = await runCmuxBatch({
+      ...base,
+      steps: {
+        ...base.steps,
+        "99": { ...base.steps["99"], retry: undefined },
+      },
+    })
+    expectOpenInBatch(missingRetry99, "extensions.osc99-kitty-notify")
+
+    const reusedIdRetry99 = await runCmuxBatch({
+      ...base,
+      steps: {
+        ...base.steps,
+        "99": {
+          ...base.steps["99"],
+          retry: {
+            ...base.steps["99"].retry!,
+            sequence: "\x1b]99;i=ti99-abc:d=1:p=title;nonce-99-retry\x1b\\",
+          },
+        },
+      },
+    })
+    expectOpenInBatch(reusedIdRetry99, "extensions.osc99-kitty-notify")
   })
 })

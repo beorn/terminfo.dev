@@ -8,11 +8,14 @@
 import { randomUUID } from "node:crypto"
 import { spawnSync } from "node:child_process"
 import {
+  CMUX_NOTIFICATION_COOLDOWN_MS,
   CMUX_NOTIFICATION_MIN_WAIT_MS,
   CMUX_NOTIFICATION_ORDER,
+  CMUX_NOTIFICATION_RETRY_STEPS,
   type CmuxNotificationFieldMatch,
   type CmuxNotificationMatch,
   type CmuxNotificationReading,
+  type CmuxNotificationRetryReading,
   type CmuxNotificationStepKey,
   type CmuxNotificationStepReading,
   type CmuxNotificationTextField,
@@ -339,6 +342,7 @@ export interface LookAtCmuxNotificationsOptions {
   readonly sleep?: (ms: number) => Promise<void>
   readonly randomId?: () => string
   readonly minWaitMs?: number
+  readonly cooldownMs?: number
   readonly pollMs?: number
 }
 
@@ -358,6 +362,7 @@ export async function lookAtCmuxNotifications(
       }))
   const randomId = options.randomId ?? (() => randomUUID())
   const minWaitMs = Math.max(CMUX_NOTIFICATION_MIN_WAIT_MS, options.minWaitMs ?? CMUX_NOTIFICATION_MIN_WAIT_MS)
+  const cooldownMs = Math.max(CMUX_NOTIFICATION_COOLDOWN_MS, options.cooldownMs ?? CMUX_NOTIFICATION_COOLDOWN_MS)
   const pollMs = Math.max(10, options.pollMs ?? 50)
   const checkWindow = options.checkWindow ?? readMacOsNotificationWindowState
 
@@ -429,63 +434,63 @@ export async function lookAtCmuxNotifications(
     initialWindow.visibleWindows.filter((win) => win.onScreen !== false).map(visibleWindowKey),
   )
 
-  const nonce7999 = `terminfo-cmux-7999-${randomId()}`
-  const id99 = `ti99-${randomId().slice(0, 12)}`
-  const nonce99 = `terminfo-cmux-99-${randomId()}`
-  const id99Doc3 = `ti99d3-${randomId().slice(0, 12)}`
-  const nonce99Doc3Title = `terminfo-cmux-99d3t-${randomId()}`
-  const nonce99Doc3Subtitle = `terminfo-cmux-99d3s-${randomId()}`
-  const nonce99Doc3Body = `terminfo-cmux-99d3b-${randomId()}`
-  const id99DocSimple = `ti99ds-${randomId().slice(0, 12)}`
-  const nonce99DocSimple = `terminfo-cmux-99ds-${randomId()}`
-  const nonce777Title = `terminfo-cmux-777t-${randomId()}`
-  const nonce777Body = `terminfo-cmux-777b-${randomId()}`
-  const nonce9 = `terminfo-cmux-9-${randomId()}`
-
-  const plan: ReadonlyArray<{
+  const makeStepPayload = (
+    selector: CmuxNotificationStepKey,
+  ): {
     readonly selector: CmuxNotificationStepKey
     readonly sequence: string
     readonly nonce: string
     readonly titleNonce?: string
     readonly subtitleNonce?: string
     readonly nonces: readonly string[]
-  }> = [
-    { selector: "7999", sequence: `\x1b]7999;${nonce7999}\x07`, nonce: nonce7999, nonces: [nonce7999] },
-    // Full Kitty OSC 99 notification per Kitty docs (i=, d=1, p=title), not only p=?.
-    {
-      selector: "99",
-      sequence: `\x1b]99;i=${id99}:d=1:p=title;${nonce99}\x1b\\`,
-      nonce: nonce99,
-      nonces: [nonce99],
-    },
-    // Three-part OSC 99 form exactly as documented at https://cmux.com/docs/notifications.
-    {
-      selector: "99-doc-3part",
-      sequence:
-        `\x1b]99;i=${id99Doc3};e=1;d=0;p=title:${nonce99Doc3Title}\x1b\\` +
-        `\x1b]99;i=${id99Doc3};e=1;d=0;p=subtitle:${nonce99Doc3Subtitle}\x1b\\` +
-        `\x1b]99;i=${id99Doc3};e=1;d=1;p=body:${nonce99Doc3Body}\x1b\\`,
-      nonce: nonce99Doc3Body,
-      titleNonce: nonce99Doc3Title,
-      subtitleNonce: nonce99Doc3Subtitle,
-      nonces: [nonce99Doc3Title, nonce99Doc3Subtitle, nonce99Doc3Body],
-    },
-    // Simple OSC 99 form exactly as documented at https://cmux.com/docs/notifications.
-    {
-      selector: "99-doc-simple",
-      sequence: `\x1b]99;i=${id99DocSimple};e=1;d=0:${nonce99DocSimple}\x1b\\`,
-      nonce: nonce99DocSimple,
-      nonces: [nonce99DocSimple],
-    },
-    {
-      selector: "777",
-      sequence: `\x1b]777;notify;${nonce777Title};${nonce777Body}\x07`,
-      nonce: nonce777Body,
-      titleNonce: nonce777Title,
-      nonces: [nonce777Title, nonce777Body],
-    },
-    { selector: "9", sequence: `\x1b]9;${nonce9}\x07`, nonce: nonce9, nonces: [nonce9] },
-  ]
+  } => {
+    if (selector === "7999") {
+      const nonce = `terminfo-cmux-7999-${randomId()}`
+      return { selector, sequence: `\x1b]7999;${nonce}\x07`, nonce, nonces: [nonce] }
+    }
+    if (selector === "99") {
+      const id = `ti99-${randomId().slice(0, 12)}`
+      const nonce = `terminfo-cmux-99-${randomId()}`
+      return { selector, sequence: `\x1b]99;i=${id}:d=1:p=title;${nonce}\x1b\\`, nonce, nonces: [nonce] }
+    }
+    if (selector === "99-doc-3part") {
+      const id = `ti99d3-${randomId().slice(0, 12)}`
+      const titleNonce = `terminfo-cmux-99d3t-${randomId()}`
+      const subtitleNonce = `terminfo-cmux-99d3s-${randomId()}`
+      const nonce = `terminfo-cmux-99d3b-${randomId()}`
+      return {
+        selector,
+        sequence:
+          `\x1b]99;i=${id};e=1;d=0;p=title:${titleNonce}\x1b\\` +
+          `\x1b]99;i=${id};e=1;d=0;p=subtitle:${subtitleNonce}\x1b\\` +
+          `\x1b]99;i=${id};e=1;d=1;p=body:${nonce}\x1b\\`,
+        nonce,
+        titleNonce,
+        subtitleNonce,
+        nonces: [titleNonce, subtitleNonce, nonce],
+      }
+    }
+    if (selector === "99-doc-simple") {
+      const id = `ti99ds-${randomId().slice(0, 12)}`
+      const nonce = `terminfo-cmux-99ds-${randomId()}`
+      return { selector, sequence: `\x1b]99;i=${id};e=1;d=0:${nonce}\x1b\\`, nonce, nonces: [nonce] }
+    }
+    if (selector === "777") {
+      const titleNonce = `terminfo-cmux-777t-${randomId()}`
+      const nonce = `terminfo-cmux-777b-${randomId()}`
+      return {
+        selector,
+        sequence: `\x1b]777;notify;${titleNonce};${nonce}\x07`,
+        nonce,
+        titleNonce,
+        nonces: [titleNonce, nonce],
+      }
+    }
+    const nonce = `terminfo-cmux-9-${randomId()}`
+    return { selector, sequence: `\x1b]9;${nonce}\x07`, nonce, nonces: [nonce] }
+  }
+
+  const plan = CMUX_NOTIFICATION_ORDER.map((selector) => makeStepPayload(selector))
 
   let baselineCount = 0
   let longestArrivalMs = 0
@@ -502,6 +507,9 @@ export async function lookAtCmuxNotifications(
   const sentAtBySelector = new Map<CmuxNotificationStepKey, number>()
   const beforeIdsBySelector = new Map<CmuxNotificationStepKey, ReadonlySet<string>>()
   const otherNewBySelector = new Map<CmuxNotificationStepKey, Set<string>>()
+  const retrySentAtBySelector = new Map<CmuxNotificationStepKey, number>()
+  const retryBeforeIdsBySelector = new Map<CmuxNotificationStepKey, ReadonlySet<string>>()
+  const retryOtherNewBySelector = new Map<CmuxNotificationStepKey, Set<string>>()
   const stepMap: Partial<Record<CmuxNotificationStepKey, CmuxNotificationStepReading>> = {}
   const dismissedIds: string[] = []
   const cleanupErrors: string[] = []
@@ -514,31 +522,68 @@ export async function lookAtCmuxNotifications(
 
   /**
    * cmux keeps one entry per surface, so a later notification replaces an earlier one. Check every
-   * poll for late arrivals of earlier still-unmatched steps so a later command can never overwrite
-   * a late match before the end-of-run catch-up poll sees it.
+   * poll for late arrivals of earlier still-unmatched steps (both try 1 and retry) so a later command
+   * can never overwrite a late match before the end-of-run catch-up poll sees it.
    */
   const catchLateMatchesForEarlierSteps = (entries: readonly CmuxNotificationEntry[], observedAt: number) => {
     for (const key of executedOrder) {
       const existing = stepMap[key]
-      if (!existing || existing.matchedEntry !== null) continue
-      const sentAt = sentAtBySelector.get(key)
-      if (sentAt === undefined) continue
-      const late = findMatchingEntry(
-        entries,
-        key,
-        existing.nonce,
-        existing.titleNonce,
-        existing.subtitleNonce,
-        beforeIdsBySelector.get(key),
-      )
-      if (!late) continue
-      const lateArrivalMs = Math.max(0, observedAt - sentAt)
-      if (lateArrivalMs > longestArrivalMs) longestArrivalMs = lateArrivalMs
-      stepMap[key] = {
-        ...existing,
-        matchedEntry: toMatch(late, key, existing.nonce, existing.titleNonce, existing.subtitleNonce),
-        arrivalMs: lateArrivalMs,
-        totalWaitedMs: Math.max(existing.totalWaitedMs, lateArrivalMs),
+      if (!existing) continue
+      if (existing.matchedEntry === null) {
+        const sentAt = sentAtBySelector.get(key)
+        if (sentAt !== undefined) {
+          const late = findMatchingEntry(
+            entries,
+            key,
+            existing.nonce,
+            existing.titleNonce,
+            existing.subtitleNonce,
+            beforeIdsBySelector.get(key),
+          )
+          if (late) {
+            const lateArrivalMs = Math.max(0, observedAt - sentAt)
+            if (lateArrivalMs > longestArrivalMs) longestArrivalMs = lateArrivalMs
+            stepMap[key] = {
+              ...existing,
+              matchedEntry: toMatch(late, key, existing.nonce, existing.titleNonce, existing.subtitleNonce),
+              arrivalMs: lateArrivalMs,
+              totalWaitedMs: Math.max(existing.totalWaitedMs, lateArrivalMs),
+            }
+          }
+        }
+      }
+      const latest = stepMap[key]
+      if (latest?.retry && latest.retry.matchedEntry === null) {
+        const retrySentAt = retrySentAtBySelector.get(key)
+        if (retrySentAt !== undefined) {
+          const lateRetry = findMatchingEntry(
+            entries,
+            key,
+            latest.retry.nonce,
+            latest.retry.titleNonce,
+            latest.retry.subtitleNonce,
+            retryBeforeIdsBySelector.get(key),
+          )
+          if (lateRetry) {
+            const lateArrivalMs = Math.max(0, observedAt - retrySentAt)
+            if (lateArrivalMs > longestArrivalMs) longestArrivalMs = lateArrivalMs
+            stepMap[key] = {
+              ...latest,
+              retry: {
+                ...latest.retry,
+                matchedEntry: toMatch(
+                  lateRetry,
+                  key,
+                  latest.retry.nonce,
+                  latest.retry.titleNonce,
+                  latest.retry.subtitleNonce,
+                ),
+                arrivalMs: lateArrivalMs,
+                totalWaitedMs: Math.max(latest.retry.totalWaitedMs, lateArrivalMs),
+              },
+            }
+          }
+        }
       }
     }
   }
@@ -556,19 +601,45 @@ export async function lookAtCmuxNotifications(
     }
   }
 
+  const applyWindowCheck = (): boolean => {
+    const winCheck = checkFocusAndPrompt(baselineWindowKeys)
+    if (!winCheck.ok) {
+      focused = winCheck.focused
+      macOsPromptDetected = winCheck.promptOwner !== null
+      if (winCheck.promptOwner) promptOwner = winCheck.promptOwner
+      if (winCheck.unexpectedWindow) unexpectedWindow = winCheck.unexpectedWindow
+      return false
+    }
+    return true
+  }
+
+  /**
+   * Wait a quiet cooldown window (Ghostty rate-limits desktop notifications to 1s in
+   * manaflow-ai/ghostty@cb1ef7091 src/Surface.zig:8303-8308; we wait 2000ms = 1s + 1s reserve),
+   * polling window/focus state and checking for late arrivals throughout.
+   */
+  const waitQuietCooldown = async (durationMs: number): Promise<number> => {
+    const start = now()
+    if (durationMs <= 0) return 0
+    for (;;) {
+      if (!applyWindowCheck()) break
+      const elapsed = now() - start
+      if (elapsed >= durationMs) break
+      await sleep(Math.min(pollMs, durationMs - elapsed))
+      const polled = listNotifications()
+      catchLateMatchesForEarlierSteps(polled, now())
+    }
+    return Math.max(0, now() - start)
+  }
+
   try {
     const baseline = listNotifications()
     baselineCount = baseline.length
     for (const entry of baseline) seenBeforeCatchUp.add(entry.id)
-    for (const item of plan) {
-      const pre = checkFocusAndPrompt(baselineWindowKeys)
-      if (!pre.ok) {
-        focused = pre.focused
-        macOsPromptDetected = pre.promptOwner !== null
-        if (pre.promptOwner) promptOwner = pre.promptOwner
-        if (pre.unexpectedWindow) unexpectedWindow = pre.unexpectedWindow
-        break
-      }
+    for (let stepIndex = 0; stepIndex < plan.length; stepIndex += 1) {
+      const item = plan[stepIndex]!
+      const hasNextStep = stepIndex < plan.length - 1
+      if (!applyWindowCheck()) break
 
       const before = listNotifications()
       catchLateMatchesForEarlierSteps(before, now())
@@ -614,14 +685,7 @@ export async function lookAtCmuxNotifications(
       let matched = findMatchingEntry(after, item.selector, item.nonce, item.titleNonce, item.subtitleNonce, beforeIds)
       let arrivalMs: number | null = matched ? Math.max(0, now() - sentAt) : null
       while (!matched) {
-        const winCheck = checkFocusAndPrompt(baselineWindowKeys)
-        if (!winCheck.ok) {
-          focused = winCheck.focused
-          macOsPromptDetected = winCheck.promptOwner !== null
-          if (winCheck.promptOwner) promptOwner = winCheck.promptOwner
-          if (winCheck.unexpectedWindow) unexpectedWindow = winCheck.unexpectedWindow
-          break
-        }
+        if (!applyWindowCheck()) break
         const elapsedSinceConfirm = now() - confirmedAt
         const stepWaitBound = Math.max(minWaitMs, 3 * longestArrivalMs)
         if (elapsedSinceConfirm >= stepWaitBound) break
@@ -634,13 +698,7 @@ export async function lookAtCmuxNotifications(
       }
       // Also check window state right after an immediate arrival so a new non-cmux banner is never missed.
       if (focused && !macOsPromptDetected && unexpectedWindow === undefined) {
-        const postWin = checkFocusAndPrompt(baselineWindowKeys)
-        if (!postWin.ok) {
-          focused = postWin.focused
-          macOsPromptDetected = postWin.promptOwner !== null
-          if (postWin.promptOwner) promptOwner = postWin.promptOwner
-          if (postWin.unexpectedWindow) unexpectedWindow = postWin.unexpectedWindow
-        }
+        applyWindowCheck()
       }
       if (arrivalMs !== null && arrivalMs > longestArrivalMs) {
         longestArrivalMs = arrivalMs
@@ -662,12 +720,153 @@ export async function lookAtCmuxNotifications(
         otherNewEntries: stepOtherNew.size,
       }
       if (!focused || macOsPromptDetected || unexpectedWindow !== undefined) break
+
+      // If try 1 arrived, wait the quiet cooldown before sending the next command so Ghostty's 1s
+      // desktop notification rate limit cannot drop the next notification.
+      if (matched !== undefined) {
+        if (hasNextStep) {
+          const postArrivalCooldownMs = await waitQuietCooldown(cooldownMs)
+          stepMap[item.selector] = { ...stepMap[item.selector]!, postArrivalCooldownMs }
+          if (!focused || macOsPromptDetected || unexpectedWindow !== undefined) break
+        }
+        continue
+      }
+
+      // If a retryable step (9, 99, 99-doc-3part, 99-doc-simple) brought nothing on try 1, wait the
+      // same quiet cooldown and send ONCE more with a fresh made-up text (and fresh id for 99 forms).
+      if (CMUX_NOTIFICATION_RETRY_STEPS.has(item.selector)) {
+        const cooldownWaitedMs = await waitQuietCooldown(cooldownMs)
+        if (!focused || macOsPromptDetected || unexpectedWindow !== undefined) break
+        // If try 1 arrived late during the quiet cooldown, do not send a second try.
+        if (stepMap[item.selector]!.matchedEntry !== null) {
+          if (hasNextStep) {
+            const postArrivalCooldownMs = await waitQuietCooldown(cooldownMs)
+            stepMap[item.selector] = { ...stepMap[item.selector]!, postArrivalCooldownMs }
+            if (!focused || macOsPromptDetected || unexpectedWindow !== undefined) break
+          }
+          continue
+        }
+
+        const retryItem = makeStepPayload(item.selector)
+        const retryBefore = listNotifications()
+        catchLateMatchesForEarlierSteps(retryBefore, now())
+        for (const entry of retryBefore) seenBeforeCatchUp.add(entry.id)
+        if (stepMap[item.selector]!.matchedEntry !== null) {
+          if (hasNextStep) {
+            const postArrivalCooldownMs = await waitQuietCooldown(cooldownMs)
+            stepMap[item.selector] = { ...stepMap[item.selector]!, postArrivalCooldownMs }
+            if (!focused || macOsPromptDetected || unexpectedWindow !== undefined) break
+          }
+          continue
+        }
+        if (retryBefore.some((entry) => entryCarriesAnyNonce(entry, retryItem.nonces))) {
+          preExistingNonceError = `OSC ${item.selector} retry nonce was already present in notification.list before sending`
+          break
+        }
+        const retryBeforeIds = new Set(retryBefore.map((entry) => entry.id))
+        retryBeforeIdsBySelector.set(item.selector, retryBeforeIds)
+        const retryOtherNew = new Set<string>()
+        retryOtherNewBySelector.set(item.selector, retryOtherNew)
+        const retrySentAt = now()
+        retrySentAtBySelector.set(item.selector, retrySentAt)
+        sentSteps.push({ selector: item.selector, nonces: retryItem.nonces, beforeIds: retryBeforeIds })
+
+        const retryPositionAnswered = await options.sendAndConfirm(retryItem.sequence)
+        if (!retryPositionAnswered) {
+          stepMap[item.selector] = {
+            ...stepMap[item.selector]!,
+            retry: {
+              sequence: retryItem.sequence,
+              nonce: retryItem.nonce,
+              ...(retryItem.titleNonce !== undefined && { titleNonce: retryItem.titleNonce }),
+              ...(retryItem.subtitleNonce !== undefined && { subtitleNonce: retryItem.subtitleNonce }),
+              cooldownWaitedMs,
+              positionAnswered: false,
+              beforeCount: retryBefore.length,
+              afterCount: retryBefore.length,
+              matchedEntry: null,
+              arrivalMs: null,
+              waitedMs: Math.max(0, now() - retrySentAt),
+              totalWaitedMs: Math.max(0, now() - retrySentAt),
+              otherNewEntries: 0,
+            },
+          }
+          break
+        }
+
+        const retryConfirmedAt = now()
+        let retryAfter = listNotifications()
+        catchLateMatchesForEarlierSteps(retryAfter, now())
+        recordOtherNew(retryAfter, retryBeforeIds, retryOtherNew)
+        let retryMatched = findMatchingEntry(
+          retryAfter,
+          item.selector,
+          retryItem.nonce,
+          retryItem.titleNonce,
+          retryItem.subtitleNonce,
+          retryBeforeIds,
+        )
+        let retryArrivalMs: number | null = retryMatched ? Math.max(0, now() - retrySentAt) : null
+        while (!retryMatched) {
+          if (!applyWindowCheck()) break
+          const elapsedSinceConfirm = now() - retryConfirmedAt
+          const stepWaitBound = Math.max(minWaitMs, 3 * longestArrivalMs)
+          if (elapsedSinceConfirm >= stepWaitBound) break
+          await sleep(Math.min(pollMs, stepWaitBound - elapsedSinceConfirm))
+          retryAfter = listNotifications()
+          catchLateMatchesForEarlierSteps(retryAfter, now())
+          recordOtherNew(retryAfter, retryBeforeIds, retryOtherNew)
+          retryMatched = findMatchingEntry(
+            retryAfter,
+            item.selector,
+            retryItem.nonce,
+            retryItem.titleNonce,
+            retryItem.subtitleNonce,
+            retryBeforeIds,
+          )
+          if (retryMatched) retryArrivalMs = Math.max(0, now() - retrySentAt)
+        }
+        if (focused && !macOsPromptDetected && unexpectedWindow === undefined) {
+          applyWindowCheck()
+        }
+        if (retryArrivalMs !== null && retryArrivalMs > longestArrivalMs) {
+          longestArrivalMs = retryArrivalMs
+        }
+        const retryWaitedMs = Math.max(0, now() - retryConfirmedAt)
+        stepMap[item.selector] = {
+          ...stepMap[item.selector]!,
+          retry: {
+            sequence: retryItem.sequence,
+            nonce: retryItem.nonce,
+            ...(retryItem.titleNonce !== undefined && { titleNonce: retryItem.titleNonce }),
+            ...(retryItem.subtitleNonce !== undefined && { subtitleNonce: retryItem.subtitleNonce }),
+            cooldownWaitedMs,
+            positionAnswered: true,
+            beforeCount: retryBefore.length,
+            afterCount: retryAfter.length,
+            matchedEntry: retryMatched
+              ? toMatch(retryMatched, item.selector, retryItem.nonce, retryItem.titleNonce, retryItem.subtitleNonce)
+              : null,
+            arrivalMs: retryArrivalMs,
+            waitedMs: retryWaitedMs,
+            totalWaitedMs: retryWaitedMs,
+            otherNewEntries: retryOtherNew.size,
+          },
+        }
+        if (!focused || macOsPromptDetected || unexpectedWindow !== undefined) break
+
+        if (retryMatched !== undefined && hasNextStep) {
+          const postArrivalCooldownMs = await waitQuietCooldown(cooldownMs)
+          stepMap[item.selector] = { ...stepMap[item.selector]!, postArrivalCooldownMs }
+          if (!focused || macOsPromptDetected || unexpectedWindow !== undefined) break
+        }
+      }
     }
 
     const requiredWaitMs = Math.max(minWaitMs, 3 * longestArrivalMs)
 
-    // Ensure any earlier silent step also has at least `max(2000, 3 * longestArrivalMs)` total elapsed
-    // time since it was sent, then re-read notification.list once to catch any late arrival.
+    // Ensure any earlier silent step (try 1 or retry) also has at least `max(2000, 3 * longestArrivalMs)`
+    // total elapsed time since it was sent, then re-read notification.list once to catch any late arrival.
     if (
       focused &&
       !macOsPromptDetected &&
@@ -683,16 +882,14 @@ export async function lookAtCmuxNotifications(
             const rem = requiredWaitMs - (now() - sentAt)
             if (rem > maxRemaining) maxRemaining = rem
           }
+          const retrySentAt = retrySentAtBySelector.get(key)
+          if (step?.retry && step.retry.matchedEntry === null && retrySentAt !== undefined) {
+            const rem = requiredWaitMs - (now() - retrySentAt)
+            if (rem > maxRemaining) maxRemaining = rem
+          }
         }
         if (maxRemaining <= 0) break
-        const winCheck = checkFocusAndPrompt(baselineWindowKeys)
-        if (!winCheck.ok) {
-          focused = winCheck.focused
-          macOsPromptDetected = winCheck.promptOwner !== null
-          if (winCheck.promptOwner) promptOwner = winCheck.promptOwner
-          if (winCheck.unexpectedWindow) unexpectedWindow = winCheck.unexpectedWindow
-          break
-        }
+        if (!applyWindowCheck()) break
         await sleep(Math.min(pollMs, maxRemaining))
       }
       if (focused && !macOsPromptDetected && unexpectedWindow === undefined) {
@@ -713,11 +910,29 @@ export async function lookAtCmuxNotifications(
               stepOther.add(entry.id)
             }
           }
+          let nextRetry = step.retry
+          const retrySentAt = retrySentAtBySelector.get(key)
+          if (nextRetry && retrySentAt !== undefined) {
+            const retryTotalWaitedMs = Math.max(nextRetry.waitedMs, finalAt - retrySentAt)
+            const retryOther = retryOtherNewBySelector.get(key) ?? new Set<string>()
+            if (nextRetry.matchedEntry === null) {
+              for (const entry of lateOtherNew) {
+                retryOther.add(entry.id)
+              }
+            }
+            nextRetry = {
+              ...nextRetry,
+              afterCount: finalList.length,
+              totalWaitedMs: retryTotalWaitedMs,
+              otherNewEntries: retryOther.size,
+            }
+          }
           stepMap[key] = {
             ...step,
             afterCount: finalList.length,
             totalWaitedMs,
             otherNewEntries: stepOther.size,
+            ...(nextRetry !== undefined && { retry: nextRetry }),
           }
         }
       }
@@ -802,6 +1017,7 @@ export async function lookAtCmuxNotifications(
     ...(unexpectedWindow !== undefined && { unexpectedWindow }),
     order: executedOrder,
     minWaitMs,
+    cooldownMs,
     longestArrivalMs,
     requiredWaitMs,
     baselineCount,

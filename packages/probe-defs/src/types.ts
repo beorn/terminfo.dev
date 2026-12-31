@@ -2155,6 +2155,24 @@ export interface CmuxNotificationMatch {
   readonly subtitleMatch?: CmuxNotificationFieldMatch | null
 }
 
+/** Second attempt of a retryable cmux notification step (`9`, `99`, `99-doc-3part`, `99-doc-simple`) with fresh text (#34529). */
+export interface CmuxNotificationRetryReading {
+  readonly sequence: string
+  readonly nonce: string
+  readonly titleNonce?: string
+  readonly subtitleNonce?: string
+  readonly positionAnswered: boolean
+  readonly beforeCount: number
+  readonly afterCount: number
+  readonly matchedEntry: CmuxNotificationMatch | null
+  readonly arrivalMs: number | null
+  readonly waitedMs: number
+  readonly totalWaitedMs: number
+  readonly otherNewEntries: number
+  /** Quiet cooldown elapsed before this retry was sent. */
+  readonly cooldownWaitedMs: number
+}
+
 /** One step of the ordered cmux notification sequence (`7999 -> 99 -> 99-doc-3part -> 99-doc-simple -> 777 -> 9`). */
 export interface CmuxNotificationStepReading {
   readonly selector: CmuxNotificationStepKey
@@ -2171,6 +2189,10 @@ export interface CmuxNotificationStepReading {
   readonly totalWaitedMs: number
   /** Count of new notification entries appearing during this step that carried none of this run's sent nonces. */
   readonly otherNewEntries: number
+  /** Quiet cooldown elapsed after an entry arrived on this step before sending the next command. */
+  readonly postArrivalCooldownMs?: number
+  /** Present only when the first try of a retryable step brought nothing and a second try with fresh text was sent. */
+  readonly retry?: CmuxNotificationRetryReading
 }
 
 export interface CmuxUnexpectedWindow {
@@ -2201,6 +2223,7 @@ export type CmuxNotificationReading =
       readonly unexpectedWindow?: CmuxUnexpectedWindow
       readonly order: readonly CmuxNotificationStepKey[]
       readonly minWaitMs: number
+      readonly cooldownMs?: number
       readonly longestArrivalMs: number
       readonly requiredWaitMs: number
       readonly baselineCount: number
