@@ -133,6 +133,7 @@ export type EvidenceFacts =
   | { kind: "app-state"; read: "report"; code: string; listed: boolean; controlListed: boolean }
   | { kind: "app-state"; read: "cursor"; command: string; control: string; reports: number; unchanged: number }
   | { kind: "app-state"; read: "console-trace"; commands: number; editor?: readonly string[]; iterm2?: true }
+  | { kind: "app-state"; read: "own-trace"; bodies: readonly string[] }
   /** Clicks with Ctrl held on a word that carries the link, and on the same word without it (#34529). */
   | { kind: "app-state"; read: "link-clicks"; clicks: number; opened: boolean }
   /** macOS: clicks with Cmd held; a page of our own test noted each address that was opened (#34529). */
@@ -958,6 +959,7 @@ export const APP_STATE_READS: Readonly<Record<string, readonly AppStateRead[]>> 
   ],
   "extensions.osc7-cwd": [
     { read: "sequence", surface: "working directory", set: "paths", readings: "readings", after: "negative" },
+    outerLog("The OSC 7 command"),
   ],
   "erase.screen.scrollback": [
     {
@@ -990,10 +992,11 @@ export const APP_STATE_READS: Readonly<Record<string, readonly AppStateRead[]>> 
         ["after a known scroll command", "readings.afterCopyModeControl.viewportOffset?"],
       ],
     },
+    outerLog("The OSC 720 command"),
   ],
   "extensions.osc7577-silent": [{ read: "cursor", command: "OSC 7577 program-resume report" }],
   "extensions.osc88-silent": [{ read: "cursor", command: "OSC 88 resume command" }],
-  "extensions.osc8": [{ read: "links" }, { read: "link-clicks" }],
+  "extensions.osc8": [{ read: "links" }, { read: "link-clicks" }, outerLog("The OSC 8 command")],
   "extensions.osc9-progress": [{ read: "mux-progress" }, outerLog("The OSC 9;4 progress command")],
   // #34529: Zellij and Herdr, from the outer log. Other subjects keep their own evidence.
   "extensions.osc113-reset-pointer-fg": [outerLog("The OSC 113 command")],
@@ -1003,6 +1006,30 @@ export const APP_STATE_READS: Readonly<Record<string, readonly AppStateRead[]>> 
   "extensions.osc666-termprop": [outerLog("The OSC 666 command")],
   "extensions.osc710-font-normal": [outerLog("The OSC 710 command")],
   "extensions.osc3008-context": [outerLog("The OSC 3008 command")],
+  "extensions.osc133-a": [outerLog("The OSC 133;A command")],
+  "extensions.osc133-b": [outerLog("The OSC 133;B command")],
+  "extensions.osc133-c": [outerLog("The OSC 133;C command")],
+  "extensions.osc133-d": [outerLog("The OSC 133;D command")],
+  "extensions.osc133-p": [outerLog("The OSC 133;P command")],
+  "extensions.osc633-a": [outerLog("The OSC 633;A command")],
+  "extensions.osc633-b": [outerLog("The OSC 633;B command")],
+  "extensions.osc633-c": [outerLog("The OSC 633;C command")],
+  "extensions.osc633-d": [outerLog("The OSC 633;D command")],
+  "extensions.osc633-e": [outerLog("The OSC 633;E command")],
+  "extensions.osc633-p": [outerLog("The OSC 633;P command")],
+  // A whole set sends its first mark here; the test counts the others from their own rows of the same run.
+  "extensions.semantic-prompts": [outerLog("The OSC 133;A command")],
+  "extensions.osc-633-vscode": [outerLog("The OSC 633;A command")],
+  "extensions.osc12-cursor-color": [outerLog("The OSC 12 command")],
+  "extensions.osc52-read": [outerLog("The question for the clipboard")],
+  "extensions.osc555-flash": [outerLog("The OSC 555 command")],
+  "extensions.osc5522-clipboard": [outerLog("The OSC 5522 command")],
+  "editing.decrqcra": [outerLog("The checksum request")],
+  "modes.alt-scroll-1007": [outerLog("The command that turns the mode on")],
+  "modes.decsclm": [outerLog("The command that turns the mode on")],
+  "modes.focus-tracking": [outerLog("The command that turns the mode on")],
+  "modes.xtpushcolors": [outerLog("The command that saves the color")],
+  "modes.xtpopcolors": [outerLog("The command that brings the saved color back")],
   "extensions.osc7501-silent": [{ read: "cursor", command: "OSC 7501 program-status report" }],
   "modes.reverse-video": [{ read: "outer-reverse" }],
   "extensions.osc22-pointer": [
@@ -1790,6 +1817,27 @@ function consoleTrace(stored: StoredEvidence): EvidenceFacts | undefined {
   }
 }
 
+/**
+ * #34529: xterm's own trace, from the same source built with its trace option. It proves "not known" only when each of
+ * the test's commands and a made-up one are unrecognized with both endings, and the title command isn't.
+ */
+function ownTrace(stored: StoredEvidence): EvidenceFacts | undefined {
+  const commands = at(stored.callback, "commands")
+  if (at(stored.callback, "traceSha256") === undefined || !isRecord(commands)) return undefined
+  const both = (entry: unknown, verdict: string) => at(entry, "st") === verdict && at(entry, "bel") === verdict
+  const bodies = Object.keys(commands)
+  if (
+    stored.subjectId !== "xterm" ||
+    bodies.length === 0 ||
+    !bodies.every((body) => /^\d+(?:;[\x20-\x7e]*)?$/.test(body) && both(commands[body], "unrecognized")) ||
+    !both(at(stored.callback, "controls.osc2"), "known") ||
+    !both(at(stored.callback, "controls.madeUp7999"), "unrecognized")
+  ) {
+    fail(stored, "app-state", "xterm's own trace that doesn't prove the command unknown")
+  }
+  return { kind: "app-state", read: "own-trace", bodies }
+}
+
 /** What each multiplexer calls the setting that passes a program's title on; neither does it as delivered (#34529). */
 const TITLE_SETTINGS: Readonly<Record<string, string>> = { herdr: "window_title", tmux: "set-titles" }
 
@@ -1944,7 +1992,7 @@ function appState(stored: StoredEvidence): EvidenceFacts {
   if (selected) return selected
   const declared = declaredRead(stored)
   if (declared) return declaredFacts(stored, declared)
-  const trace = consoleTrace(stored)
+  const trace = consoleTrace(stored) ?? ownTrace(stored)
   if (trace) return trace
   const reader = at(stored.callback, "reader")
   if (reader === "state") {
@@ -2151,15 +2199,17 @@ export function evidenceFacts(stored: StoredEvidence): EvidenceFacts {
   const mac = macReading(stored)
   if (mac) return mac
   // A No from the app's own command log, also when the test had taken pictures before it asked the log.
-  const log = stored.status === "unsupported" ? consoleTrace(stored) : undefined
+  const log = stored.status === "unsupported" ? (consoleTrace(stored) ?? ownTrace(stored)) : undefined
   if (log) return log
   // App-state report/state logs (e.g. OSC 555 unhandled-command logs) stay app-state even if capture metadata sits alongside.
   const readerKind = at(stored.callback, "reader")
   if (readerKind === "report" || readerKind === "state") return appState(stored)
-  // A declared count can decide a buffer-state assertion even when setup also captured the screen.
+  // A declared count, or a command missing from the outer terminal's log, can decide a buffer-state assertion even
+  // when the test had also taken pictures.
   if (stored.assertionType === "buffer_state" && "captures" in stored.exchangeExtra) {
     const read = declaredRead(stored)
-    if (read?.read === "counts") return declaredFacts(stored, read)
+    const missing = read?.read === "outer-log" && at(stored.callback, "outerCommands.targetSent") === false
+    if (read?.read === "counts" || (missing && stored.status === "unsupported")) return declaredFacts(stored, read!)
   }
   if (stored.frameKinds.includes("text-cells")) {
     const result = screenResult(stored, "text-readback")
@@ -2632,6 +2682,12 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
       return [
         facts.iterm2 ? "Read iTerm2's own debug log." : "Read the editor's own log of the commands it doesn't know.",
         `It lists ${facts.editor.map((body) => `ESC ]${body} BEL`).join(" and ")} as ${facts.iterm2 ? "not supported" : "unknown"}, like a made-up command, but not one it knows.`,
+      ]
+    }
+    if (facts.read === "own-trace") {
+      return [
+        "Built xterm from the same source with its trace option on, and read the log it writes then.",
+        `It calls ${facts.bodies.map((body) => `ESC ]${body} BEL`).join(" and ")} an unrecognized code, like a made-up command, but not one it knows.`,
       ]
     }
     if (facts.read === "console-trace") {

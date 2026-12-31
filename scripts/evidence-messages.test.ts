@@ -19,9 +19,11 @@ import { createHash } from "node:crypto"
 import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { describe, expect, test } from "vitest"
+import { ALL_PROBES } from "@terminfo/probe-defs"
 import { runTraceFacts } from "@terminfo/run-parser"
 import { cropReadCellsFromDecoded, cropTerminalGridFromDecoded, decodePngBytes } from "../docs/data/crop-png.ts"
 import {
+  APP_STATE_READS,
   evidenceFacts,
   evidenceSentences,
   OBSERVED_SHAPES,
@@ -1010,6 +1012,65 @@ describe("rows decided from the outer terminal's command record (#33630)", () =>
       "Read the outer terminal's own log of the commands it got.",
       `The OSC 440 command did not reach it, but ${rest}.`,
     ])
+  })
+
+  // #34529: such a row without its reading stopped a site build once and gave "Checked the screen after the test." twice.
+  test("every test that asks the outer log has a reading for its card", () => {
+    const othersDecide = new Set([
+      "extensions.osc0-icon-title",
+      "extensions.osc1-icon",
+      "extensions.osc2-title",
+      "extensions.osc11-bg-color",
+      "device.xtwinops-22",
+      "device.xtwinops-23",
+    ])
+    const asks = ALL_PROBES.filter((probe) => probe.outerCommands !== undefined && !othersDecide.has(probe.id))
+    expect(asks.length).toBeGreaterThan(5)
+    const reads = (id: string) =>
+      APP_STATE_READS[id]?.some(({ read }) => read === "outer-log" || read === "outer-reverse")
+    expect(asks.map(({ id }) => id).filter((id) => !reads(id))).toEqual([])
+  })
+
+  test("a missing command is named even when the test had taken pictures first (Screen 5.0.3, run 517fea5382)", () => {
+    const stored = { ...record("modes.xtpushcolors"), subjectId: "screen", exchangeExtra: { captures: [] } }
+    ;(stored.callback as { outerCommands: Record<string, unknown> }).outerCommands.passedOn = "title"
+    expect(evidenceSentences("modes.xtpushcolors", evidenceFacts(stored))[1]).toBe(
+      "The command that saves the color did not reach it, but the text and the title sent after it did.",
+    )
+  })
+})
+
+describe("xterm's own trace (#34529)", () => {
+  const both = (verdict: string) => ({ st: verdict, bel: verdict })
+  const stored = (over: Record<string, unknown> = {}) =>
+    ({
+      ...{ runId: "r", featureId: "extensions.osc8", subjectKind: "term", subjectId: "xterm", os: "linux" },
+      ...{ status: "unsupported", assertionType: "buffer_state", frameKinds: [], writes: [], queries: [] },
+      ...{ exchangeExtra: {}, assertions: [{ kind: "negative", expected: "", observed: "{}" }] },
+      callback: {
+        traceSha256: "a".repeat(64),
+        controls: { osc2: both("known"), madeUp7999: both("unrecognized") },
+        commands: { "8;;": both("unrecognized") },
+        ...over,
+      },
+    }) as unknown as StoredEvidence
+
+  test("says what the trace calls the command", () => {
+    expect(evidenceSentences("extensions.osc8", evidenceFacts(stored()))).toEqual([
+      "Built xterm from the same source with its trace option on, and read the log it writes then.",
+      "It calls ESC ]8;; BEL an unrecognized code, like a made-up command, but not one it knows.",
+    ])
+  })
+
+  test("stops where the trace doesn't prove it", () => {
+    for (const over of [
+      { commands: {} },
+      { commands: { "8;;": { st: "unrecognized" } } },
+      { controls: { osc2: both("unrecognized"), madeUp7999: both("unrecognized") } },
+      { controls: { osc2: both("known"), madeUp7999: both("known") } },
+    ]) {
+      expect(() => evidenceFacts(stored(over))).toThrow(/doesn't prove the command unknown/)
+    }
   })
 })
 
