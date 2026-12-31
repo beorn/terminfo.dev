@@ -1487,6 +1487,81 @@ describe("an answer that comes after its question ran out of time", () => {
     expect(page.writes).toEqual([MARKER, ASK_POSITION, ASK_POSITION])
   })
 
+  it("retains optional-capture regex replies like bare OSC 7501 through recording and replay, while refusing malformed match arrays", async () => {
+    const callback = extensionsProbes.find((probe) => probe.id === "extensions.osc7501-query")?.term
+    if (!callback) throw new Error("Missing terminal callback for extensions.osc7501-query")
+    const queries: TTYQueryTrace[] = []
+    const events: TTYTraceEvent[] = []
+    let captured: CallLog | undefined
+    const body = () => callback({ queryWithSentinelOutcome, write: writeTTY } as TermProbeSource)
+    const result = await withTTYOperation(
+      () =>
+        withTTYQueryTrace(queries, events, body, {
+          onLog(log) {
+            captured = log
+          },
+        }),
+      {
+        write(sequence: string) {
+          if (sequence.startsWith("\x1b]7501;?\x1b\\")) {
+            reply("\x1b]7501;?\x1b\\\x1b[?1;2c")
+          } else if (sequence.startsWith("\x1b]7999;?\x1b\\")) {
+            reply("\x1b[?1;2c")
+          }
+          return true
+        },
+      } as unknown as NodeJS.WriteStream,
+    )
+    expect(result).toMatchObject({ pass: true, observation: { outcome: "supported", assertionType: "query_reply" } })
+    expect(queries).toHaveLength(2)
+    expect(queries[0]).toMatchObject({
+      sequence: "\x1b]7501;?\x1b\\\x1b[c",
+      reason: "reply",
+      raw: "\x1b]7501;?\x1b\\\x1b[?1;2c",
+      match: ["\x1b]7501;?\x1b\\", undefined],
+    })
+    expect(queries[1]).toMatchObject({
+      sequence: "\x1b]7999;?\x1b\\\x1b[c",
+      reason: "sentinel",
+      raw: "\x1b[?1;2c",
+      match: null,
+    })
+
+    const persisted = JSON.parse(JSON.stringify(captured)) as { calls: Array<{ path: string; value?: unknown }> }
+    const replayQueries: TTYQueryTrace[] = []
+    const replayed = await withTTYOperation(
+      () => withTTYQueryTrace(replayQueries, [], body, { mode: "replay", log: readCallLog(persisted) }),
+      {
+        write() {
+          throw new Error("OSC 7501 replay attempted native I/O")
+        },
+      } as unknown as NodeJS.WriteStream,
+    )
+    expect(replayed).toEqual(result)
+    expect(replayQueries).toEqual(queries)
+
+    // Corrupted match arrays (empty, non-string match[0], non-string/non-null entries) still refuse replay.
+    for (const badMatch of [
+      { kind: "array", values: [], entries: [] },
+      { kind: "array", values: [null], entries: [] },
+      { kind: "array", values: [123], entries: [] },
+      { kind: "array", values: ["\x1b]7501;?\x1b\\", { kind: "object", entries: [] }], entries: [] },
+    ]) {
+      const broken = JSON.parse(JSON.stringify(persisted)) as {
+        calls: Array<{ path: string; value?: { entries?: Array<[string, { entries?: Array<[string, unknown]> }]> } }>
+      }
+      const matchCall = broken.calls.find((call) => call.path === "context.matchResponse")!
+      const responseEntry = matchCall.value!.entries!.find(([k]) => k === "response")![1]
+      const matchEntry = responseEntry.entries!.find(([k]) => k === "match")!
+      matchEntry[1] = badMatch
+      await expect(
+        withTTYOperation(() => withTTYQueryTrace([], [], body, { mode: "replay", log: readCallLog(broken) }), {
+          write: () => true,
+        } as unknown as NodeJS.WriteStream),
+      ).rejects.toThrow("TTY call log contains an invalid query outcome")
+    }
+  })
+
   it("leaves no listener behind when the run ends with the answer still owed", async () => {
     const page = terminal("\x1b[2;3R")
     await withRunSignal(undefined, async () => {
