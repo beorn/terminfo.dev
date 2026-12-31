@@ -791,7 +791,7 @@ describe("titles, links and folders read on macOS (#34529)", () => {
 
 describe("light and dark, switched by the system (#34529)", () => {
   const [light, dark] = ["\x1b[?997;2n", "\x1b[?997;1n"]
-  const told = (status: string, reports: string[], answers: (string | null)[], grounds: string[]) => {
+  const told = (status: string, reports: string[], answers: (string | null)[], grounds: string[], before = ["c"]) => {
     const turn = (index: number) => ({
       ...{ report: reports[index], answer: answers[index] ?? undefined, textBackground: grounds[index] },
     })
@@ -803,7 +803,7 @@ describe("light and dark, switched by the system (#34529)", () => {
       callback: { snapshot: null, off: turn(0), on: [turn(1), turn(2)], offAgain: turn(3) },
     } as unknown as StoredEvidence
     const evidence = evidenceSentences(stored.featureId, evidenceFacts(stored))!
-    const codes = ["?2031 $ p", "c", "6 n", "?996 n", "?2031 h", "?996 n", "?996 n", "?2031 l", "?996 n"]
+    const codes = ["?2031 $ p", ...before, "6 n", "?996 n", "?2031 h", "?996 n", "?996 n", "?2031 l", "?996 n"]
     const model = {
       steps: codes.map((code, index) => ({ num: index + 1, words: code, code: `ESC [ ${code}` })),
       expected: { words: "" },
@@ -813,7 +813,7 @@ describe("light and dark, switched by the system (#34529)", () => {
     const shown = themeSwitchesAreShown(model, evidence)
     const card = runSentence(shown, stored.featureId, "term", evidence.join(" "), "CSI ? 997 ; 2 n after the switch")
     return {
-      ...{ saw: evidence[1], received: card.received?.words, code: shown.received?.code },
+      ...{ saw: evidence[1], received: card.received?.words, code: shown.received?.code ?? shown.received?.codeMuted },
       steps: shown.steps.map((step) => `${step.words}${step.result ? ` ${step.result}` : ""}`).join(" / "),
     }
   }
@@ -834,11 +834,19 @@ describe("light and dark, switched by the system (#34529)", () => {
     })
   })
 
+  it("keeps the question's own on and off at the top, and turns the mode on once for the switches", () => {
+    const { steps } = told("supported", ["", light, dark, ""], quiet, still, ["c", "?2031 h", "?2031 $ p", "?2031 l"])
+    expect(steps.split(" / ").slice(0, 7)).toEqual([
+      ...["?2031 $ p", "c", "?2031 h", "?2031 $ p", "?2031 l", "Switch the system to dark", "?2031 h"],
+    ])
+    expect(steps.match(/\?2031 [hl]/g)).toEqual(["?2031 h", "?2031 l", "?2031 h", "?2031 l"])
+  })
+
   it("says how the app showed that it followed, and never that it doesn't know the mode", () => {
     const byGround = told("unsupported", none, quiet, follows)
     expect(byGround.saw).toBe("No report came, although the app changed its own background each time.")
     expect(byGround.received).toBe("The terminal sends no report when the system switches")
-    expect(byGround.code).toBeUndefined()
+    expect(byGround.code).toBe("nothing")
     expect(byGround.steps).not.toContain("?996")
     const byAnswer = told("unsupported", none, ["1", "2", "1", "2"], still)
     expect(byAnswer.saw).toBe("No report came, although each time we asked, the app named the right theme.")

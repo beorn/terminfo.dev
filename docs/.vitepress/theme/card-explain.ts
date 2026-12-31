@@ -7181,7 +7181,9 @@ export function themeSwitchesAreShown(model: CardModel, evidence: readonly strin
   const asked = evidence.some((line) => line.includes("each time we asked"))
   const asks = model.steps.filter((step) => step.code === "ESC [ ?996 n")
   const first = model.steps.findIndex((step) => step.code === "ESC [ ?996 n" || step.code === "ESC [ 6 n")
-  const mode = (end: string) => model.steps.filter((step) => step.code === `ESC [ ?2031 ${end}`)
+  // The question before the switches may turn the mode on and off once itself; those steps stay up there.
+  const mode = (end: string) =>
+    model.steps.slice(Math.max(first, 0)).filter((step) => step.code === `ESC [ ?2031 ${end}`)
   const turn = (index: number, theme: "dark" | "light", report = ""): Omit<CardStepRow, "num">[] => [
     { words: `Switch the system to ${theme}${passed ? report : ""}`, code: "" },
     ...(asked && asks[index] ? [asks[index]] : []),
@@ -7198,7 +7200,7 @@ export function themeSwitchesAreShown(model: CardModel, evidence: readonly strin
   const judged = steps.findLastIndex((step) => step.words.startsWith("Switch the system to dark"))
   return {
     ...model,
-    ...(!passed && model.received && { received: { words: model.received.words } }),
+    ...(!passed && model.received && { received: { words: model.received.words, codeMuted: "nothing" as const } }),
     steps: steps.map((step, index) =>
       index === judged ? { ...step, underTest: true, result: passed ? ("pass" as const) : ("fail" as const) } : step,
     ),
