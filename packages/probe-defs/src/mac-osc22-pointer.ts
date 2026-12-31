@@ -69,8 +69,9 @@ export interface MacOsc22PointerReading {
   readonly crosshair2?: MacPointerShapeSnapshot
   readonly pointer1?: MacPointerShapeSnapshot
   readonly pointer2?: MacPointerShapeSnapshot
-  /** What an empty OSC 22 left, when the app ignores it and the normal shape had to be asked for by name. */
-  readonly emptyReset?: MacPointerShapeSnapshot
+  /** What an empty OSC 22 left, read twice, when the app ignores it and the normal shape was asked for by name. */
+  readonly emptyReset1?: MacPointerShapeSnapshot
+  readonly emptyReset2?: MacPointerShapeSnapshot
   readonly restoredBy?: "text" | "default"
   readonly restored1?: MacPointerShapeSnapshot
   readonly restored2?: MacPointerShapeSnapshot
@@ -123,7 +124,8 @@ function normalizeReading(raw: MacOsc22PointerReading): MacOsc22PointerReading {
     ...(raw.crosshair1 !== undefined && { crosshair1: normalizeSnapshot(raw.crosshair1) }),
     ...(raw.crosshair2 !== undefined && { crosshair2: normalizeSnapshot(raw.crosshair2) }),
     decrqmAnswered: raw.decrqmAnswered,
-    ...(raw.emptyReset !== undefined && { emptyReset: normalizeSnapshot(raw.emptyReset) }),
+    ...(raw.emptyReset1 !== undefined && { emptyReset1: normalizeSnapshot(raw.emptyReset1) }),
+    ...(raw.emptyReset2 !== undefined && { emptyReset2: normalizeSnapshot(raw.emptyReset2) }),
     ...(raw.restoredBy !== undefined && { restoredBy: raw.restoredBy }),
     ...(raw.initialWindow !== undefined && { initialWindow: normalizeSnapshot(raw.initialWindow) }),
     mouseModes: raw.mouseModes.map((entry) => ({ mode: entry.mode, reading: entry.reading })),
@@ -171,6 +173,26 @@ function validOwnedReading(
   if (requirePosition && snap.positionAnswered !== true) {
     return `${label}: terminal did not answer CSI 6 n after OSC 22 write`
   }
+  return undefined
+}
+
+/** The normal shape's own OSC 22 name, once two sound and equal readings show that an empty name left another shape. */
+function resetNameAfterEmpty(
+  empty1: MacPointerShapeSnapshot | undefined,
+  empty2: MacPointerShapeSnapshot | undefined,
+  baseline: MacPointerShapeSnapshot | undefined,
+): "text" | "default" | undefined {
+  if (
+    validOwnedReading("emptyReset1", empty1, true) !== undefined ||
+    validOwnedReading("emptyReset2", empty2, true) !== undefined ||
+    validOwnedReading("baseline2", baseline, false) !== undefined ||
+    empty1!.imageDigest !== empty2!.imageDigest ||
+    empty1!.imageDigest === baseline!.imageDigest
+  ) {
+    return undefined
+  }
+  if (baseline!.matchedStandard === "iBeam") return "text"
+  if (baseline!.matchedStandard === "arrow") return "default"
   return undefined
 }
 
@@ -274,6 +296,12 @@ export function gradeMacOsc22Pointer(rawReading: MacOsc22PointerReading): ProbeC
     return open("Open: OSC 22 pointer shape was not stable across two reads")
   }
 
+  if (reading.restoredBy !== undefined || reading.emptyReset1 || reading.emptyReset2) {
+    const name = resetNameAfterEmpty(reading.emptyReset1, reading.emptyReset2, reading.baseline2)
+    if (name === undefined || name !== reading.restoredBy) {
+      return open("Open: the readings after the empty OSC 22 don't justify the reset by name")
+    }
+  }
   if (reading.restored1!.imageDigest !== baselineDigest || reading.restored2!.imageDigest !== baselineDigest) {
     return open("Open: neither an empty OSC 22 nor the normal shape's name restored the exact baseline pointer shape")
   }
@@ -405,7 +433,8 @@ export async function macOsc22PointerResult(ctx: TermProbeSource): Promise<Probe
     crosshair2?: MacPointerShapeSnapshot
     pointer1?: MacPointerShapeSnapshot
     pointer2?: MacPointerShapeSnapshot
-    emptyReset?: MacPointerShapeSnapshot
+    emptyReset1?: MacPointerShapeSnapshot
+    emptyReset2?: MacPointerShapeSnapshot
     restoredBy?: "text" | "default"
     restored1?: MacPointerShapeSnapshot
     restored2?: MacPointerShapeSnapshot
@@ -585,16 +614,14 @@ export async function macOsc22PointerResult(ctx: TermProbeSource): Promise<Probe
           state.restored2 = { ...(await driver.readPointerShape()), positionAnswered: answered }
         }
         await restore("")
-        const normal = state.baseline2
-        if (
-          !state.moveError &&
-          state.restored2?.readable &&
-          normal?.readable &&
-          state.restored2.imageDigest !== normal.imageDigest
-        ) {
-          state.emptyReset = state.restored2
-          state.restoredBy = normal.matchedStandard === "arrow" ? "default" : "text"
-          await restore(state.restoredBy)
+        const name = state.moveError
+          ? undefined
+          : resetNameAfterEmpty(state.restored1, state.restored2, state.baseline2)
+        if (name !== undefined) {
+          state.emptyReset1 = state.restored1
+          state.emptyReset2 = state.restored2
+          state.restoredBy = name
+          await restore(name)
         }
 
         // 7. Post-target live-reader control (same owned-window control point as pre-target).

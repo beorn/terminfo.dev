@@ -18,6 +18,7 @@ import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { MacOsc22PointerReading, ProbeAssertion } from "@terminfo/probe-defs"
+import { gradeMacOsc22Pointer } from "../../probe-defs/src/mac-osc22-pointer.ts"
 import { parseObservation, validateCurrentAssertions } from "../../run-parser/src/observations.ts"
 import { createDarwinPointerShapeDriver } from "./darwin-input.ts"
 import * as disposableReceipt from "./disposable-receipt.ts"
@@ -76,7 +77,7 @@ interface PointerSimOpts {
   readonly failPreControlReturn?: boolean
   readonly freezePostControl?: boolean
   readonly failPostControlReturn?: boolean
-  readonly dropPositionAt?: "unknown" | "crosshair" | "pointer" | "restore"
+  readonly dropPositionAt?: "unknown" | "crosshair" | "pointer" | "restore" | "emptyReset"
   readonly unreadableAtRead?: number
   readonly loseFrontmostAtRead?: number
   readonly loseWindowInFrontAtRead?: number
@@ -101,6 +102,7 @@ async function runMacPointer(opts: PointerSimOpts = {}) {
   let currentY = Math.floor(frame.height * 0.75)
   let readIndex = 0
   let moveIndex = 0
+  let emptyResetSent = false
   let csi6nStage: "none" | "unknown" | "crosshair" | "pointer" | "restore" = "none"
   const helperCalls: string[][] = []
   const movedPoints: { x: number; y: number }[] = []
@@ -140,11 +142,14 @@ async function runMacPointer(opts: PointerSimOpts = {}) {
     } else if (/\x1b\]22;(?:text|default)?\x07/.test(text)) {
       const ignored = opts.failRestore || (opts.ignoresEmptyName && text.includes("\x1b]22;\x07"))
       osc22State = ignored ? "pointer" : "default"
+      emptyResetSent = text.includes("\x1b]22;\x07")
       csi6nStage = "restore"
     }
 
     if (text.includes("\x1b[6n")) {
-      if (opts.dropPositionAt !== csi6nStage) {
+      const dropped =
+        opts.dropPositionAt === csi6nStage || (opts.dropPositionAt === "emptyReset" && emptyResetSent)
+      if (!dropped) {
         queueMicrotask(() => process.stdin.emit("data", Buffer.from("\x1b[1;1R")))
       }
     } else if (text.includes("\x1b[c")) {
@@ -456,8 +461,47 @@ describe("Hosted macOS NSCursor.currentSystem probe for extensions.osc22-pointer
       parseFinishedResultThroughRunParser(run.batch, "supported")
       const reading = JSON.parse(run.assertions[0]!.observed) as MacOsc22PointerReading
       expect(reading.restoredBy).toBe(name)
-      expect(reading.emptyReset?.imageDigest).toBe(DIGEST_POINTER)
+      expect(reading.emptyReset1?.imageDigest).toBe(DIGEST_POINTER)
+      expect(reading.emptyReset2?.imageDigest).toBe(DIGEST_POINTER)
       expect(reading.restored2?.imageDigest).toBe(reading.baseline1?.imageDigest)
+      expect(gradeMacOsc22Pointer(reading).tests?.[0]?.status).toBe("supported")
+      const kept = { ...reading.emptyReset1!, imageDigest: DIGEST_UNKNOWN_DRIFT }
+      for (const change of [
+        { emptyReset1: kept },
+        { emptyReset1: undefined },
+        { emptyReset2: { ...reading.emptyReset2!, frontmostOwnedApp: false } },
+        { emptyReset2: { ...reading.emptyReset2!, positionAnswered: false } },
+        { restoredBy: undefined },
+        { restoredBy: name === "text" ? ("default" as const) : ("text" as const) },
+      ]) {
+        const replayed = gradeMacOsc22Pointer({ ...reading, ...change })
+        expect(replayed.tests?.[0]).toMatchObject({
+          status: "probe-todo",
+          reason: expect.stringContaining("don't justify the reset by name"),
+        })
+      }
+    }
+  })
+
+  it("asks for no shape by name after a broken or unstable reading of the empty reset", async () => {
+    const cmux = {
+      ...{ appId: "cmux", appVersion: "0.65.2", supportsCrosshair: true, supportsPointer: true },
+      ignoresEmptyName: true,
+    }
+    // Reads 11 and 12 are the two after the empty OSC 22.
+    for (const [change, reason] of [
+      [{ loseFrontmostAtRead: 11 }, "restored1: owned app is not frontmost"],
+      [{ loseWindowInFrontAtRead: 11 }, "restored1: owned window is not the front"],
+      [{ unreadableAtRead: 11 }, "restored1: pointer-shape reading is unknown"],
+      [{ loseFrontmostAtRead: 12 }, "restored2: owned app is not frontmost"],
+      [{ dropPositionAt: "emptyReset" }, "restored1: terminal did not answer CSI 6 n"],
+      [{ unstableAtRead: 11 }, "restored the exact baseline"],
+    ] as const) {
+      const run = await runMacPointer({ ...cmux, ...change })
+      expect(run.row?.status).toBe("probe-todo")
+      expect(run.row?.reason).toContain(reason)
+      expect(run.sentWrites.join("")).toContain("\x1b]22;\x07")
+      expect(run.sentWrites.join("")).not.toContain("\x1b]22;text\x07")
     }
   })
 
