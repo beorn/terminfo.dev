@@ -242,12 +242,13 @@ export const ALTSCREEN_TRUECOLOR_ON: ContextSupplement = {
  *
  * The rows read from the outer terminal's command record (MUX_OUTER_ROWS: the Kitty graphics query, OSC 701, 702, 776
  * and 7770) wait for the same title control, so this run decides them too (#44175 row 15, @cpo/term 25fbddeb). Under
- * the default config they stay open for want of a printed control, or read Untestable.
+ * the default config they stay open for want of a printed control, or read Untestable. The checksum request (DECRQCRA)
+ * is read from the bytes the outer terminal received, behind the same title (#34529, runs 256 and 257).
  */
 export const SET_TITLES_ON: ContextSupplement = {
   name: "set-titles-on",
   launcherArgs: ["--clipboard-profile", "default", "--mux-profile", "set-titles"],
-  featureIds: ["extensions.osc22-pointer", ...Object.keys(MUX_OUTER_ROWS)],
+  featureIds: ["extensions.osc22-pointer", "editing.decrqcra", ...Object.keys(MUX_OUTER_ROWS)],
   qualifier: "with set-titles on",
   config: { tmux: TMUX_SET_TITLES_CONFIG },
   notesDecided: true,

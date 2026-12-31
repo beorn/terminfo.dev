@@ -121,6 +121,8 @@ export type EvidenceFacts =
       controlArrived: boolean
       /** The setting this run turned on so that the title comes through, when it needed one. */
       titleSetting?: string
+      /** Read from the bytes the outer terminal received: it answers this command itself, so its log can't tell. */
+      fromBytes?: true
     }
   | {
       kind: "app-state"
@@ -1761,6 +1763,30 @@ function declaredFacts(stored: StoredEvidence, read: AppStateRead): EvidenceFact
     }
   }
   const sent = at(stored.callback, "outerCommands.targetSent")
+  // The checksum request (#34529): the title's own place in the stored bytes proves everything before it was read, and
+  // the same terminal, started directly, received this very command.
+  if (at(stored.callback, "outerCommands.findings.rawBytes") === true) {
+    const passed = at(stored.callback, "outerCommands.passedOn")
+    if (
+      sent !== false ||
+      at(stored.callback, "outerCommands.detail.exactTargetFound") !== false ||
+      at(stored.callback, "outerCommands.findings.titleAfterCommand") !== true ||
+      at(stored.callback, "outerCommands.detail.directControl.commandPresent") !== true ||
+      (passed !== "title" && passed !== "title-by-setting")
+    ) {
+      fail(stored, "app-state", "received bytes without the title behind the command, or without the direct control")
+    }
+    return {
+      kind: "app-state",
+      read: "outer-log",
+      command: read.command,
+      control: "the title sent after it",
+      ...(passed === "title-by-setting" && { titleSetting: titleSetting(stored) }),
+      sent: false,
+      controlArrived: true,
+      fromBytes: true,
+    }
+  }
   const nonce = at(stored.callback, "outerCommands.detail.nonce")
   const lines = at(stored.callback, "outerCommands.detail.unknown.lines")
   const controls = at(stored.callback, "outerCommands.detail.commands.control")
@@ -2697,7 +2723,9 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
     }
     if (facts.read === "outer-log") {
       return [
-        "Read the outer terminal's own log of the commands it got.",
+        facts.fromBytes
+          ? "Read every byte the outer terminal got."
+          : "Read the outer terminal's own log of the commands it got.",
         `${facts.command} ${facts.sent ? "reached it" : "did not reach it"}${
           facts.controlArrived
             ? `${facts.sent ? ", and" : ", but"} ${facts.control} did${facts.titleSetting ? `, with the multiplexer's ${facts.titleSetting} setting on` : ""}.`

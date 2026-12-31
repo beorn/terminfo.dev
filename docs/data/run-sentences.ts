@@ -219,6 +219,16 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
   },
   {
     test: "editing.decrqcra",
+    kind: "mux",
+    check: /raw-bytes control contains DECRQCRA/,
+    on: "no",
+    expected: "The multiplexer answers with a checksum",
+    expectedCode: null,
+    no: "The multiplexer neither answers this request nor passes it on",
+    step: /\* y$/,
+  },
+  {
+    test: "editing.decrqcra",
     when: /ESC P1!~([0-9A-F]{4}) ESC \\.*ESC P1!~\1 ESC \\/,
     expected: "The checksum changes by one when one letter changes",
     expectedCode: null,

@@ -1014,6 +1014,36 @@ describe("rows decided from the outer terminal's command record (#33630)", () =>
     ])
   })
 
+  test("the checksum request is read from the bytes the outer terminal got, never without its controls", () => {
+    const bytes = (over: object = {}, detail: object = {}) => {
+      const stored = { ...record("editing.decrqcra"), subjectId: "tmux" }
+      ;(stored.callback as { outerCommands: object }).outerCommands = {
+        targetSent: false,
+        passedOn: "title-by-setting",
+        findings: { rawBytes: true, directKittyControlVerified: true, titleAfterCommand: true, madeUp: false },
+        detail: { exactTargetFound: false, directControl: { commandPresent: true }, ...detail },
+        ...over,
+      }
+      return evidenceSentences("editing.decrqcra", evidenceFacts(stored))
+    }
+    expect(bytes()).toEqual([
+      "Read every byte the outer terminal got.",
+      "The checksum request did not reach it, but the title sent after it did, with the multiplexer's set-titles setting on.",
+    ])
+    expect(bytes({ passedOn: "title" })[1]).toBe(
+      "The checksum request did not reach it, but the title sent after it did.",
+    )
+    for (const [over, detail] of [
+      [{ targetSent: true }, {}],
+      [{ passedOn: "nothing" }, {}],
+      [{ findings: { rawBytes: true, titleAfterCommand: false } }, {}],
+      [{}, { exactTargetFound: true }],
+      [{}, { directControl: { commandPresent: false } }],
+    ] as const) {
+      expect(() => bytes(over, detail)).toThrow("without the title behind the command")
+    }
+  })
+
   // #34529: such a row without its reading stopped a site build once and gave "Checked the screen after the test." twice.
   test("every test that asks the outer log has a reading for its card", () => {
     const othersDecide = new Set([

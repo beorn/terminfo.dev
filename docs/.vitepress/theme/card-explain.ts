@@ -1188,6 +1188,8 @@ export function explainSentCommand(
   }
   const rectCksum = /^\x1b\[[0-9;]*\*y$/.exec(raw)
   if (rectCksum) return { words: "Ask for the rectangle’s checksum (DECRQCRA)", fallback: false }
+  // The same six numbers with an ending no terminal knows (MUX_CHECKSUM_MADE_UP).
+  if (raw === "\x1b[1;1;1;1;1;5*k") return { words: "Send an unknown command, to compare", fallback: false }
   const decic = /^\x1b\[(\d*)'([}~])$/.exec(raw)
   if (decic) {
     return {
