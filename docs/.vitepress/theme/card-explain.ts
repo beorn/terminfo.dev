@@ -7095,16 +7095,19 @@ export function consoleReportNamesItsFailure(model: CardModel, evidence: readonl
 }
 
 /**
- * #34529: VS Code and Cursor list the commands they don't know in a log of their own. The command was sent once more for
+ * #34529: VS Code, Cursor and iTerm2 list the commands they don't know in a log of their own. The command was sent once more for
  * that log, so the card shows it as it went out, not the question the test had asked before.
  */
 export function editorLogNamesItsFailure(model: CardModel, evidence: readonly string[] | undefined): CardModel {
   if (model.verdict?.tone !== "no" || !model.received) return model
-  const listed = (evidence ?? []).find((line) => /^It lists ESC \].* as unknown, like a made-up command/.test(line))
+  const listed = (evidence ?? []).find((line) =>
+    /^It lists ESC \].* as (?:unknown|not supported), like a made-up command/.test(line),
+  )
   const commands = [...(listed ?? "").matchAll(/ESC \][^]*? BEL/g)].map(([code]) => code)
   if (commands.length === 0) return model
   const several = commands.length > 1
-  const did = `The editor’s own log lists the ${several ? "commands" : "command"} as unknown`
+  const iterm2 = listed!.includes(" as not supported,")
+  const did = `${iterm2 ? "iTerm2’s own debug log" : "The editor’s own log"} lists the ${several ? "commands" : "command"} as ${iterm2 ? "not supported" : "unknown"}`
   const named = model.steps.length === 1 ? model.steps[0]!.words : "Send the command"
   return {
     ...model,
@@ -7115,7 +7118,10 @@ export function editorLogNamesItsFailure(model: CardModel, evidence: readonly st
       underTest: true,
       ...(index === 0 && { result: "fail" as const }),
     })),
-    expected: { ...model.expected, words: `The editor knows the ${several ? "commands" : "command"}` },
+    expected: {
+      ...model.expected,
+      words: `${iterm2 ? "iTerm2" : "The editor"} knows the ${several ? "commands" : "command"}`,
+    },
     received: { ...model.received, words: did },
     verdict: { tone: "no", text: `${did}.` },
     closing: `${did}.`,

@@ -135,6 +135,27 @@ describe("a row decided by the Windows console's own report (#34529)", () => {
     const pictures = { featureId: "extensions.osc555-flash", exchangeExtra: { captures: [] } }
     expect(sentences(flash, pictures)[1]).toMatch(/^It lists ESC \]555 BEL as unknown/)
     expect(() => sentences({ ...observed, source: "Other" })).toThrow("without words of its own")
+    // iTerm2 keeps such a log too, in its own words (run 53008731074).
+    const iterm2 = sentences(report([answer("176;terminfo-test", "FAIL")], { source: "iTerm2" }))
+    expect(iterm2.join(" ")).toBe(
+      "Read iTerm2's own debug log. It lists ESC ]176;terminfo-test BEL as not supported, like a made-up command, but not one it knows.",
+    )
+    const shown = card(
+      "extensions.osc176-app-id",
+      { ...stored, declaredSequence: "ESC ] 176 ; id ST" },
+      {
+        subjectKind: "app",
+        shortSubjectName: "iTerm2",
+        exchange: {
+          ...stored,
+          evidence: iterm2 as readonly string[],
+          assertions: [{ kind: "negative", expected: "" }],
+          withheldReply: false,
+        },
+      },
+    )
+    expect(shown.expected?.words).toBe("iTerm2 knows the command")
+    expect(shown.received?.words).toBe("iTerm2’s own debug log lists the command as not supported")
     expect(() => sentences(report([answer("22;\x1b", "FAIL")], { source: "Cursor" }))).toThrow("plain text")
   })
 

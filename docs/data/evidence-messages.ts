@@ -126,7 +126,7 @@ export type EvidenceFacts =
   | { kind: "app-state"; read: "state"; target: "unchanged" | "expected" | "other"; control: "worked" | "failed" }
   | { kind: "app-state"; read: "report"; code: string; listed: boolean; controlListed: boolean }
   | { kind: "app-state"; read: "cursor"; command: string; control: string; reports: number; unchanged: number }
-  | { kind: "app-state"; read: "console-trace"; commands: number; editor?: readonly string[] }
+  | { kind: "app-state"; read: "console-trace"; commands: number; editor?: readonly string[]; iterm2?: true }
   /** Clicks with Ctrl held on a word that carries the link, and on the same word without it (#34529). */
   | { kind: "app-state"; read: "link-clicks"; clicks: number; opened: boolean }
   /** macOS: clicks with Cmd held; a page of our own test noted each address that was opened (#34529). */
@@ -1747,7 +1747,7 @@ function consoleTrace(stored: StoredEvidence): EvidenceFacts | undefined {
     fail(stored, "app-state", "a console report that doesn't prove the command unhandled")
   }
   const source = at(stored.callback, "source")
-  if (source !== undefined && source !== "VS Code" && source !== "Cursor") {
+  if (source !== undefined && source !== "VS Code" && source !== "Cursor" && source !== "iTerm2") {
     fail(stored, "app-state", "a command report from an app without words of its own")
   }
   // The commands as they went out for the log, from the test's own fixed list. Anything else is not for the page.
@@ -1759,6 +1759,7 @@ function consoleTrace(stored: StoredEvidence): EvidenceFacts | undefined {
     read: "console-trace",
     commands: commands.length,
     ...(source !== undefined && { editor: bodies.filter(plain) }),
+    ...(source === "iTerm2" && { iterm2: true as const }),
   }
 }
 
@@ -2146,7 +2147,10 @@ export function evidenceFacts(stored: StoredEvidence): EvidenceFacts {
   if (stored.assertionType === "screenshot" || "captures" in stored.exchangeExtra) {
     return { kind: "screen", ...screenResult(stored, "screen") }
   }
-  if (stored.assertionType === "buffer_state") return appState(stored)
+  // Screen passes this question on, and the terminal around it answers with the color it was started with: the answer
+  // is what a reader wants to see, not the record of the terminal around it (#34529).
+  const passedOnAnswer = stored.featureId === "extensions.osc11-bg-color" && stored.queries.some(answered)
+  if (stored.assertionType === "buffer_state" && !passedOnAnswer) return appState(stored)
   // The replies of such a run belong to its own checks before and after the write.
   if (
     stored.assertionType === "clipboard" &&
@@ -2585,8 +2589,8 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
     }
     if (facts.read === "console-trace" && facts.editor) {
       return [
-        "Read the editor's own log of the commands it doesn't know.",
-        `It lists ${facts.editor.map((body) => `ESC ]${body} BEL`).join(" and ")} as unknown, like a made-up command, but not one it knows.`,
+        facts.iterm2 ? "Read iTerm2's own debug log." : "Read the editor's own log of the commands it doesn't know.",
+        `It lists ${facts.editor.map((body) => `ESC ]${body} BEL`).join(" and ")} as ${facts.iterm2 ? "not supported" : "unknown"}, like a made-up command, but not one it knows.`,
       ]
     }
     if (facts.read === "console-trace") {
