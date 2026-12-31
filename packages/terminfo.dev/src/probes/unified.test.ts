@@ -960,8 +960,8 @@ it.each([
   // #34529: Alacritty's own log answers what it doesn't know; OSC 8 and the two notification rows stay prepared.
   { kind: "term", id: "alacritty", version: "0.17.0", count: 3, feature: "extensions.osc8" },
   { kind: "term", id: "ghostty", version: "1.4.0", count: 16, feature: "extensions.osc8" },
-  // #44173 + #34529 Piece 54: xterm 414 measures its 22 OSC rows via trace control; only the 2 missing-bus notification declarations stay.
-  { kind: "term", id: "wezterm", version: "0-unstable-2026-12-10", count: 8, feature: "extensions.osc133-d" },
+  // #44173 + #34529 Piece 54 & Piece 56A: WezTerm 2026-12-10 reads OSC 133 via pane zones and xterm 414 via trace control; only the 2 missing-bus notification declarations stay.
+  { kind: "term", id: "wezterm", version: "0-unstable-2026-12-10", count: 2, feature: "extensions.notifications" },
   { kind: "term", id: "xterm", version: "414", count: 2, feature: "extensions.notifications" },
   { kind: "mux", id: "tmux", version: "3.8a", count: 8, feature: "extensions.osc633-e" },
 ] as const)(
