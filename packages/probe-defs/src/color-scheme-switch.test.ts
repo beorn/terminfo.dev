@@ -27,6 +27,10 @@ interface Terminal {
   readonly wholeDigests?: readonly [string, string, string, string]
   /** Omit calibrated captureGeometry even when a capture adapter is present (#34529 12 b). */
   readonly uncalibrated?: boolean
+  /** A multiplexer that answers itself, or that hands the question on to the terminal around it. */
+  readonly mux?: "answers" | "hands on"
+  /** No multiplexer: the terminal's own answer comes after its answer to the end marker. */
+  readonly late?: true
 }
 
 // Stored Mac frame values from runs 52898376046 (cmux light) and 52887884103 (VS Code dark).
@@ -45,6 +49,8 @@ async function run({
   textBackgrounds,
   wholeDigests,
   uncalibrated,
+  mux,
+  late,
 }: Terminal) {
   let mode = false
   let scheme: "light" | "dark" = "light"
@@ -75,9 +81,13 @@ async function run({
       if (decrpm === 0) return decrpmReplyPattern(2031).exec("\x1b[?2031;0$y")
       return decrpmReplyPattern(2031).exec(`\x1b[?2031;${mode ? 1 : 2}$y`)
     },
+    ...(mux && { insideMultiplexer: true, outerColorSchemeSetting: "Kitty: theme files" }),
     queryWithSentinelOutcome: async () => {
       if (!sees) return outcome("", true)
-      return outcome(code(scheme === "dark"))
+      return {
+        ...outcome(code(scheme === "dark")),
+        ...((mux === "hands on" || late) && { sentinel: { atMs: 1, graceMs: 0 } }),
+      }
     },
     switchColorScheme: async (next: "light" | "dark") => {
       scheme = next
@@ -176,12 +186,26 @@ test("a terminal that sees each switch via CSI ? 996 n and reports nothing is a 
   const { result, switches } = await run({})
   expect(switches).toEqual(["dark", "light", "dark", "light"])
   expect(result.observation).toMatchObject({ outcome: "unsupported" })
+  // Without a multiplexer a late answer is still the terminal's own.
+  expect((await run({ late: true })).result.observation).toMatchObject({ outcome: "unsupported" })
+})
+
+// @failure A multiplexer's row speaks of Kitty's theme files, or Kitty's own answer passes for the multiplexer's.
+test("a multiplexer that passes the switch on is a Yes, and only the record names the outer terminal's setting", async () => {
+  const { result } = await run({ reports: "with the mode", mux: "answers" })
+  expect(result.observation).toMatchObject({
+    outcome: "supported",
+    note: "The multiplexer tells the program when the terminal around it switches between light and dark.",
+  })
+  expect(JSON.parse(result.response!)).toMatchObject({ outerTerminalSetting: "Kitty: theme files" })
+  expect((await run({ mux: "answers" })).result.observation).toMatchObject({ outcome: "unsupported" })
 })
 
 test.each<[string, Terminal]>([
   ["the terminal's own answer never changed, so the switch may not have reached it", { sees: false }],
   ["it also reports while the mode is off", { reports: "always" }],
   ["it reports the wrong value", { reports: "wrong value" }],
+  ["the terminal around the multiplexer gave the answer", { mux: "hands on" }],
 ])("the row stays open when %s", async (_why, terminal) => {
   const { result, switches } = await run(terminal)
   expect(switches).toEqual(["dark", "light", "dark", "light"])

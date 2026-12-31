@@ -24,7 +24,7 @@ import {
 } from "./clipboard-config.ts"
 import { readScreenScrollback, resetScreenScrollback } from "./linux-screen-text.ts"
 import { readPaneMarks } from "./pane-shell-marks.ts"
-import { readHerdrOutput } from "./herdr-output.ts"
+import { herdrReadsMark, readHerdrOutput } from "./herdr-output.ts"
 import { mappedLibX11, readSelectionTaker, selectionOwnerIo, type SelectionTakerRead } from "./linux-selection-owner.ts"
 import { WEZTERM_LINUX_CLIPBOARD_READ_DEFAULTS } from "./wezterm-linux-reviewed.ts"
 
@@ -139,6 +139,8 @@ export interface ClipboardAdapter {
    * (#44175 B6). Absent where the mux exposes no such field (Screen, herdr, Zellij) or for a non-mux subject.
    */
   readMuxProgress?(): Promise<{ state: number; value: number | null } | null>
+  /** How tmux has recognized the terminal around it: its version answer and the features it gives it (#34529). */
+  readMuxClient?(): Promise<{ terminal: string; features: string[] } | null>
   withIconNameFixture?(
     write: (text: string) => void,
     work: (read: () => Promise<string | null>) => Promise<AppSemanticReading>,
@@ -667,6 +669,14 @@ export function muxProgressCommand(
   }
 }
 
+/** "ghostty 1.4.0|256,RGB,overline": tmux's client_termtype and client_termfeatures. An empty name is not recognized. */
+export const TMUX_CLIENT_FORMAT = "#{client_termtype}|#{client_termfeatures}"
+export function readTmuxClient(raw: string): { terminal: string; features: string[] } | null {
+  const [, terminal, features] = /^([^|\n]*)\|([^|\n]*)\n?$/.exec(raw) ?? []
+  if (!terminal || features === undefined) return null
+  return { terminal, features: features.split(",").filter(Boolean) }
+}
+
 /**
  * The line counts a herdr session reports for its own pane (#44175 12, @cpo-term): the same pair the tmux reader
  * takes from `#{history_size}` and `#{pane_height}`, read from herdr's JSON answer instead. `herdr --session <name>
@@ -787,7 +797,7 @@ export async function readOwnedPaneMarks(
         return action("read", id, "--source", "visible", "--format", "text")
       },
     }
-    if (featureId === "extensions.osc133-c" || featureId === "extensions.osc633-c") {
+    if (herdrReadsMark(featureId)) {
       const resize = paneWindow?.input?.resizeWindow
       const size = paneWindow?.readSystemSize
       if (!resize || !size) return { status: "unavailable", reason: "The owned pane has no resize control" }
@@ -2063,6 +2073,12 @@ export async function createLinuxClipboardAdapter(
         const raw = await command(progressCommand.file, progressCommand.args, env)
         await assertOwned()
         return readTmuxPaneProgress(raw)
+      },
+      async readMuxClient() {
+        await assertOwned()
+        const raw = await command(progressCommand.file, [...progressCommand.args.slice(0, -1), TMUX_CLIENT_FORMAT], env)
+        await assertOwned()
+        return readTmuxClient(raw)
       },
     }),
     ...(screenTarget && {

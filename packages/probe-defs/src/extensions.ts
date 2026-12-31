@@ -21,13 +21,26 @@ import { settledTitle, TITLE_SETTLE_REREADS } from "./title-settle.ts"
 import { programResumeProbes } from "./program-resume.ts"
 import { programStatusProbes } from "./program-status.ts"
 import {
+  MUX_BACKGROUND_ROW,
+  MUX_CLIPBOARD_READ_ROW,
+  MUX_CURSOR_COLOR_ROW,
+  MUX_OSC633E_ROW,
+  MUX_OSC720_ROW,
   MUX_OUTER_LOG_ROWS,
   MUX_OUTER_NO_READER,
   MUX_OUTER_ROWS,
+  muxBackgroundGrade,
+  muxClipboardReadGrade,
+  muxCursorColorGrade,
+  muxOsc633eGrade,
+  muxOsc720Grade,
   muxOuterProof,
+  waitingForOuterLog,
   withMuxOuterRows,
+  writeMuxOuterControls,
   writeMuxOuterRow,
 } from "./mux-outer-rows.ts"
+import { withMuxTitleRows } from "./mux-title-rows.ts"
 import {
   inputMechanism,
   KITTY_KEY_CHECKS,
@@ -1322,10 +1335,23 @@ function oscColorQueryProbe(id: string, oscCode: number, index?: number): ProbeD
         },
         oscCode === 12
           ? (ctx) => cursorColorQueryApp(ctx, querySeq, pattern, expected)
-          : async (ctx) => oscOutcomeResult(await ctx.queryWithSentinelOutcome(querySeq, pattern), expected, ctx),
+          : async (ctx) => {
+              const reply = await ctx.queryWithSentinelOutcome(querySeq, pattern)
+              // Handed on by the multiplexer and answered with the color this run gave the terminal around it: the log
+              // then shows whether the question got there (@cpo/term f649c457).
+              const handedOn = oscCode === 11 && ctx.outerCommandLog === true && passedOnReply(ctx, reply) !== null
+              const answered = /rgb:([0-9a-f/]+)/i.exec(replyFrame(reply) ?? "")?.[1]?.toLowerCase()
+              if (handedOn && ctx.outerBackground !== undefined && answered === ctx.outerBackground.toLowerCase()) {
+                writeMuxOuterControls(ctx)
+                return waitingForOuterLog(MUX_BACKGROUND_ROW, { reply: reply.raw, startedWith: ctx.outerBackground })
+              }
+              return oscOutcomeResult(reply, expected, ctx)
+            },
         "query_reply",
       ),
     ),
+    ...(oscCode === 11 && { outerCommands: { branch: MUX_BACKGROUND_ROW.branch, grade: muxBackgroundGrade } }),
+    ...(oscCode === 12 && { outerCommands: { branch: MUX_CURSOR_COLOR_ROW.branch, grade: muxCursorColorGrade } }),
     libAssertionType: "query_reply",
     // #44175 B2: this probe sets a colour after a silent first read, so the terminal must be disposable.
     ...(oscCode === 12
@@ -2328,8 +2354,12 @@ async function cursorColorQueryApp(
         "OSC 12 did not report the seeded colour, and this run did not observe the painted cursor",
         { initial: first.raw, set: after.raw },
       )
-      // Put back before the pictures, which ask for another colour: a kept seed can then not pass for an ignored set.
+      // Put back before the controls or pictures: a kept seed can then not pass for an ignored set.
       ctx.write("\x1b]112\x07")
+      if (after.reason === "sentinel" && ctx.outerCommandLog === true) {
+        writeMuxOuterControls(ctx)
+        return waitingForOuterLog(MUX_CURSOR_COLOR_ROW, { initial: first.raw, set: after.raw })
+      }
       return after.reason === "sentinel" ? cursorColorSetupAppCapture(ctx, open, "extensions.osc12-cursor-color") : open
     }
     return {
@@ -2388,21 +2418,30 @@ function regionDigests(result: ProbeCallbackResult | null): { seed?: string; aft
  * Supported, exactly `set` is Unsupported, anything else decides nothing. The caller has proved the set visible and
  * the made-up OSC inert, and passes only pictures its own controls accepted. `laterText` is the crop of cells
  * that stay empty until the reset is sent. Inside a multiplexer the terminal around
- * it can be the one that took the colour: undecided here.
+ * it can be the one that took the colour, so a colour that stays decides nothing there. A colour that goes is Supported
+ * for OSC 104, whoever put it back: `madeUp`, the sample behind a made-up command, still shows the set colour, and the
+ * last picture has the later text (@cpo/term 7522f0bd).
  */
 function resetPictureResult(
   ctx: Pick<TermProbeSource, "insideMultiplexer">,
   resetCode: number,
-  pictures: { before?: string | undefined; set?: string | undefined; after?: string | undefined },
+  pictures: {
+    before?: string | undefined
+    set?: string | undefined
+    after?: string | undefined
+    madeUp?: string | undefined
+  },
   laterText: { set: string | undefined; after: string | undefined },
   evidence: { response: string; screenshotRef: string | undefined; frames: ObservationFrame[] },
 ): ProbeCallbackResult | null {
   const { before, set, after } = pictures
-  if (ctx.insideMultiplexer || !before || !set || !after || before === set) return null
+  if (!before || !set || !after || before === set) return null
   if (after !== before && after !== set) return null
   const pass = after === before
   // An old picture that came late would look like a No. Text written behind the reset shows that this one is new.
-  if (!pass && (!laterText.set || !laterText.after || laterText.set === laterText.after)) return null
+  const fresh = laterText.set && laterText.after && laterText.set !== laterText.after
+  if (!pass && !fresh) return null
+  if (ctx.insideMultiplexer && !(pass && fresh && pictures.madeUp === set)) return null
   const note = pass
     ? `OSC ${resetCode} put the picture back to the one from before the colour was set`
     : `OSC ${resetCode} left the set colour in place: the picture after it is exactly the one with the colour set`
@@ -2559,6 +2598,19 @@ async function colorSetupAppCapture(
     // The reset rows decide from the sample painted again behind their reset, when that capture passed its own crop,
     // stability and made-up OSC controls.
     if (startsUntouched && id === `extensions.osc${resetCode}`) {
+      // Inside a multiplexer the set colour first has to outlast a made-up command in the reset's place.
+      const madeUp =
+        ctx.insideMultiplexer && palette
+          ? await captureRegionCallbackResult(
+              ctx,
+              id,
+              {
+                ...spec,
+                edit: `\x1b]${setCode};${index}rgb:12/34/56\x07\x1b]7104;${PALETTE_SAMPLE_INDEX}\x07${paint}`,
+              },
+              true,
+            )
+          : null
       const again = await paintAgain()
       const decided = resetPictureResult(
         ctx,
@@ -2567,15 +2619,16 @@ async function colorSetupAppCapture(
           before: regionDigests(control).seed,
           set: regionDigests(setup).after,
           after: again?.observation?.outcome === "unsupported" ? regionDigests(again).seed : undefined,
+          madeUp: regionDigests(madeUp).after,
         },
         {
           set: laterTextIn(picture(setup, "post-sequence target")),
           after: laterTextIn(picture(again, "pre-edit seed")),
         },
         {
-          response: JSON.stringify({ initial: fallback.response, control, setup, again }),
+          response: JSON.stringify({ initial: fallback.response, control, setup, ...(madeUp && { madeUp }), again }),
           screenshotRef: again?.observation?.screenshotRef,
-          frames: [control, setup, again].flatMap((result) => result?.observation?.frames ?? []),
+          frames: [control, setup, madeUp, again].flatMap((result) => result?.observation?.frames ?? []),
         },
       )
       if (decided) return decided
@@ -5101,6 +5154,17 @@ async function osc720ScrollUpTmux(ctx: TermProbeSource): Promise<ProbeCallbackRe
  *    ignores the wheel.
  */
 async function osc720ScrollUpApp(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
+  if (ctx.outerCommandLog === true) {
+    const rows = Number.isSafeInteger(ctx.rows) && ctx.rows >= 5 ? ctx.rows : 24
+    const mark = Math.min(Number.isSafeInteger(ctx.cols) && ctx.cols >= 5 ? ctx.cols : 40, 40)
+    ctx.write("\x1b[2J\x1b[H")
+    ctx.write(`${"H".repeat(mark)}\r\n`.repeat(rows + 2))
+    ctx.write("B".repeat(mark))
+    ctx.write(OSC720_SCROLL_UP)
+    const fence = await ctx.queryCursorPosition()
+    writeMuxOuterControls(ctx)
+    return waitingForOuterLog(MUX_OSC720_ROW, { command: OSC720_SCROLL_UP, fence })
+  }
   if (ctx.mux === "screen") {
     const reading = ctx.getScrollback ? await ctx.getScrollback() : null
     return notTestedResult(OSC720_SCREEN_OPEN, { reading })
@@ -7258,6 +7322,24 @@ async function liveClipboardProbe(
         }
       }
     }
+    // Zellij and Herdr: without an answer their log decides, and a No also needs a write that worked in this run.
+    const readsThroughMux =
+      kind === "read" && !mux && ctx.outerCommandLog === true && fixture.readProfile?.profile === "allow"
+    if (readsThroughMux) {
+      if (fixture.realKeyEvent) {
+        const refused = await realKeyEventBeforeWrite(ctx, fixture.realKeyEvent)
+        if (refused) return refused
+      }
+      const written = `terminfo-osc52-${sourceRandomUUID(ctx)}`
+      ctx.write(`\x1b]52;c;${btoa(written)}\x07`)
+      const startedAt = sourceNow(ctx)
+      while ((await fixture.readText()) !== written && sourceNow(ctx) - startedAt < deadlineMs) {
+        await new Promise<void>((resolve) => {
+          setTimeout(resolve, pollMs)
+        })
+      }
+      if ((await fixture.readText()) === written) ownWriteNonce = written
+    }
     const nonce = `terminfo-osc52-${sourceRandomUUID(ctx)}`
     await fixture.writeText(nonce)
     const settleOptions = { ownEarlierNonce: ownWriteNonce, deadlineMs, pollMs, now: () => sourceNow(ctx) }
@@ -7288,8 +7370,6 @@ async function liveClipboardProbe(
       const outcome = settled.outcome
       answer = outcome
       if (osc52Frame(outcome)) {
-        const passedOn = passedOnReply(ctx, outcome)
-        if (passedOn) return passedOn
         const result = clipboardQueryResult(outcome, nonce, settled)
         if (result.observation && muxContextNote) {
           result.observation = {
@@ -7366,9 +7446,8 @@ async function liveClipboardProbe(
     }
     const outcome = settled.outcome
     answer = outcome
-    // Zellij and herdr have no path of their own above, so the rule for a reply they hand on stands here as well.
-    const passedOn = passedOnReply(ctx, outcome)
-    if (passedOn) return passedOn
+    // An answer the terminal around a multiplexer gave counts here (@cpo/term ce0e07ec): the clipboard is the same one,
+    // and a write that is passed on counts too. Only questions about the program itself stay open.
     // @cto 2026-11-13 & #33200 (@cto 87076838): the control answered, and a DA1-fenced silence proves the terminal
     // processed the OSC 52 query without replying. A raw timeout without a DA1 fence cannot establish silence and
     // stays probe-todo. What a fenced silence MEANS depends on the configuration the run measured (@dev/16 peer 18:43:
@@ -7423,6 +7502,40 @@ async function liveClipboardProbe(
       if (fixture.readProfile?.profile === "deny-read") {
         const reason = `${writeLead}deny-read profile: refusal configured by this run; grades nothing about the default`
         return { pass: false, note: reason, tests: [{ id: "criterion", status: "probe-todo", reason }] }
+      }
+      if (readsThroughMux) {
+        if (ownWriteNonce === undefined) {
+          const reason =
+            "Open: writing to the clipboard didn't work in this run either, so a missing answer says nothing."
+          return {
+            pass: false,
+            response: outcome.raw,
+            note: reason,
+            tests: [{ id: "criterion", status: "probe-todo", reason }],
+          }
+        }
+        writeMuxOuterControls(ctx)
+        return {
+          pass: false,
+          response: outcome.raw,
+          criterionBranch: MUX_CLIPBOARD_READ_ROW.branch,
+          tests: [
+            {
+              id: "outer-command-record",
+              status: "probe-todo",
+              reason: `Waiting for the outer terminal's command record for ${MUX_CLIPBOARD_READ_ROW.label}.`,
+            },
+          ],
+        }
+      }
+      if (!mux && ctx.insideMultiplexer) {
+        const reason = `${writeLead}Open: no answer came back, and this run can't show whether the question left the multiplexer.`
+        return {
+          pass: false,
+          response: outcome.raw,
+          note: reason,
+          tests: [{ id: "criterion", status: "probe-todo", reason }],
+        }
       }
       const granting = fixture.readProfile !== undefined
       const posture = fixture.readDefault?.posture
@@ -10597,7 +10710,7 @@ const extensionDefinitions: ProbeDefinition[] = [
         })
       },
     ),
-    // Four cmux shell marks (40 triple-click + Cmd+C selections + 4 captures).
+    // Four cmux shell marks (40 triple-click + Cmd+C selections + 4 captures); Ghostty also reads all four marks here.
     wallMs: 210_000,
     libAssertionType: "buffer_state",
   },
@@ -10994,6 +11107,7 @@ const extensionDefinitions: ProbeDefinition[] = [
   {
     ...probe("extensions.osc52-read", headlessClipboardRead, (ctx) => liveClipboardProbe(ctx, "read"), "query_reply"),
     termNeedsGeometry: true,
+    outerCommands: { branch: MUX_CLIPBOARD_READ_ROW.branch, grade: muxClipboardReadGrade },
     libAssertionType: "query_reply",
     libHostRecipes: [{ recipe: "clipboard-load", query: "\x1b]52;c;?\x07", missing: ["clipboard-read-permission"] }],
   },
@@ -11199,7 +11313,7 @@ const extensionDefinitions: ProbeDefinition[] = [
         })
       },
     ),
-    // Three cmux 633 marks (30 triple-click + Cmd+C selections + 3 captures).
+    // Three cmux 633 marks (30 triple-click + Cmd+C selections + 3 captures); Herdr also reads three marks here.
     wallMs: 150_000,
     libAssertionType: "buffer_state",
   },
@@ -11407,14 +11521,22 @@ const extensionDefinitions: ProbeDefinition[] = [
           probeId: "extensions.osc633-e",
           selector: 633,
         }),
-      (ctx) =>
-        promptMarkAppResult(
+      async (ctx) => {
+        if (ctx.outerCommandLog === true) {
+          ctx.write(MUX_OSC633E_ROW.write)
+          const fence = await ctx.queryCursorPosition()
+          writeMuxOuterControls(ctx)
+          return waitingForOuterLog(MUX_OSC633E_ROW, { command: MUX_OSC633E_ROW.write, fence })
+        }
+        return promptMarkAppResult(
           ctx,
           "\x1b]633;E;ls -la;nonce123\x07",
           "OSC 633;E commandline-with-nonce mark registration",
           { id: "extensions.osc633-e", kind: "text" },
-        ),
+        )
+      },
     ),
+    outerCommands: { branch: MUX_OSC633E_ROW.branch, grade: muxOsc633eGrade },
     libAssertionType: "buffer_state",
   },
 
@@ -12124,9 +12246,13 @@ const extensionDefinitions: ProbeDefinition[] = [
       async (ctx) => {
         const id = sourceRandomUUID(ctx)
         const reply = await ctx.queryWithSentinelOutcome(`\x1b]99;i=${id}:p=?;\x1b\\`, osc99Reply(id))
-        if (reply.match) return passedOnReply(ctx, reply) ?? notificationQueryResult(reply, id)
+        // The answer of the terminal around a multiplexer says nothing about the multiplexer (@cpo/term cc77e2e1). A
+        // notification does: it either reaches the desktop through it or it doesn't.
+        const passedOn = reply.match === null ? null : passedOnReply(ctx, reply)
+        if (reply.match && !passedOn) return notificationQueryResult(reply, id)
         if (ctx.withNotificationObserver) return liveNotificationProbe(ctx, "99")
         if (ctx.readCmuxNotifications) return gradeCmuxNotification(await ctx.readCmuxNotifications(), "99")
+        if (passedOn) return passedOn
         // cmux keeps its notifications in its own list, which this row cannot read yet (README: OSC 9/99/777).
         if (ctx.backendName === "cmux") {
           return notTestedResult(
@@ -12362,6 +12488,7 @@ const extensionDefinitions: ProbeDefinition[] = [
         return unavailableScrollbackReading(error)
       }
     }),
+    outerCommands: { branch: MUX_OSC720_ROW.branch, grade: muxOsc720Grade },
     libAssertionType: "buffer_state",
     termNeedsGeometry: true,
   },
@@ -12437,6 +12564,7 @@ export const extensionsProbes: ProbeDefinition[] = extensionDefinitions
   .map(withConsoleFacts)
   .map(withMuxOuterRows(MUX_OUTER_ROWS, (ctx) => ctx.mux === "tmux" || ctx.mux === "screen"))
   .map(withMuxOuterRows(MUX_OUTER_LOG_ROWS, (ctx) => ctx.outerCommandLog === true))
+  .map(withMuxTitleRows)
 
 // Operator D2 / CTO Nov 5 11:16: these exact feeds and normalized codes were
 // measured on the audited real addon. Delivery effects and OSC52 read are not negatives.

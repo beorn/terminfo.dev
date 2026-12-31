@@ -50,14 +50,19 @@ export function muxPrintedControlWrite(nonce: string): string {
   return `\u001b[1;1H\u001b[2K\u001b[38;5;${color}m${name}\u001b[0m`
 }
 
-/** The row's target, then the printed text, then the title. Returns the title write. */
-export function writeMuxOuterRow(ctx: Pick<TermProbeSource, "randomUUID" | "write">, target: string): string {
+/** The printed text, then the title. Returns the title write. */
+export function writeMuxOuterControls(ctx: Pick<TermProbeSource, "randomUUID" | "write">): string {
   const nonce = muxTitleControlNonce(ctx)
   const title = muxTitleControlWrite(nonce)
-  ctx.write(target)
   ctx.write(muxPrintedControlWrite(nonce))
   ctx.write(title)
   return title
+}
+
+/** The row's target, then the two controls. Returns the title write. */
+export function writeMuxOuterRow(ctx: Pick<TermProbeSource, "randomUUID" | "write">, target: string): string {
+  ctx.write(target)
+  return writeMuxOuterControls(ctx)
 }
 
 export type MuxOuterRow = {
@@ -126,6 +131,11 @@ export const MUX_OUTER_LOG_ROWS: Readonly<Record<string, MuxOuterRow>> = {
     branch: "osc440-mux-outer-command",
     label: "OSC 440",
     write: "\u001b]440;bell.wav\u0007",
+  },
+  "extensions.osc555-flash": {
+    branch: "osc555-mux-outer-command",
+    label: "OSC 555",
+    write: "\u001b]555\u0007",
   },
   "extensions.osc666-termprop": {
     branch: "osc666-mux-outer-command",
@@ -238,7 +248,7 @@ export function muxReverseVideoGrade(read: OuterCommandRead, callback?: ProbeCal
   }
   const routes = [
     ...(found.held ? ["passed to the outer terminal"] : []),
-    ...(found.blankReversed ? ["Screen redraws the screen reversed"] : []),
+    ...(found.blankReversed ? ["the multiplexer redraws the screen reversed"] : []),
   ]
   const route = routes.join(" and ")
   const pixels = callback?.observation?.outcome
@@ -270,10 +280,10 @@ export function muxReverseVideoGrade(read: OuterCommandRead, callback?: ProbeCal
     return decided(
       false,
       found.drawnOnly
-        ? "Unsupported: Screen reverses drawn cells only; the blank cells stayed unreversed in the outer record and the pixels."
+        ? "Unsupported: the multiplexer reverses drawn cells only; the blank cells stayed unreversed in the outer record and the pixels."
         : found.lateSet
-          ? "Unsupported: Screen passed ESC[?5h to the outer terminal only after the next control, with the restore, so the screen was not reversed while it was read; the blank cells did not change."
-          : "Unsupported: Screen neither passed ESC[?5h to the outer terminal nor redrew the screen reversed; the blank cells did not change.",
+          ? "Unsupported: the multiplexer passed ESC[?5h to the outer terminal only after the next control, with the restore, so the screen was not reversed while it was read; the blank cells did not change."
+          : "Unsupported: the multiplexer neither passed ESC[?5h to the outer terminal nor redrew the screen reversed; the blank cells did not change.",
     )
   }
   if (!found.restored) {
@@ -323,9 +333,18 @@ function outerTrace(
  * target line is the criterion's Unsupported. A log without the controls is not tested. Other unmeasured reads are
  * probe-invalid with the reader's own reason.
  */
-export function muxOuterRowGrade(row: MuxOuterRow) {
-  return (read: OuterCommandRead): ProbeCallbackResult => {
-    const state = { outerCommands: read }
+export function muxOuterRowGrade(
+  row: MuxOuterRow,
+  words?: {
+    passedOn?: string
+    dropped: string
+    /** Why this record can't give a No yet; undefined when nothing speaks against one. */
+    unsettled?: (read: Extract<OuterCommandRead, { status: "measured" }>, seen: unknown) => string | undefined
+  },
+) {
+  return (read: OuterCommandRead, callback?: ProbeCallbackResult): ProbeCallbackResult => {
+    const seen: unknown = words?.unsettled && callback?.response ? JSON.parse(callback.response) : undefined
+    const state = { outerCommands: read, ...(seen !== undefined && { seen }) }
     const open = (status: "probe-todo" | "probe-invalid", reason: string): ProbeCallbackResult => ({
       pass: false,
       response: JSON.stringify(state),
@@ -341,24 +360,267 @@ export function muxOuterRowGrade(row: MuxOuterRow) {
     if (read.targetSent) {
       return open(
         "probe-todo",
-        `${row.label} reached the outer terminal (${outer}); whether the outer terminal applied it was not read.`,
+        words?.passedOn ??
+          `${row.label} reached the outer terminal (${outer}); whether the outer terminal applied it was not read.`,
       )
     }
     const trace = outerTrace(read)
     if (trace === undefined) {
       return open("probe-invalid", `${MUX_OUTER_NO_RECORD} The record carries no trace digest for this window.`)
     }
+    const unsettled = words?.unsettled?.(read, seen)
+    if (unsettled !== undefined) return open("probe-todo", unsettled)
     return {
       ...parserStateResult(
         false,
         `the outer terminal's command record shows ${muxOuterProof(read)}, and no ${row.label} line`,
         state,
-        `Unsupported: the multiplexer did not forward ${row.label}: the outer terminal's command record shows ${muxOuterProof(read)}, and no ${row.label} line in that invocation's window (${trace.lines} lines; trace sha256 ${trace.sha256}).`,
+        `${words?.dropped ?? `Unsupported: the multiplexer did not forward ${row.label}`}: the outer terminal's command record shows ${muxOuterProof(read)}, and no ${row.label} line in that invocation's window (${trace.lines} lines; trace sha256 ${trace.sha256}).`,
       ),
       criterionBranch: row.branch,
     }
   }
 }
+
+/**
+ * Reading the clipboard through Zellij or Herdr (@cpo/term ce0e07ec, #34529). An answer decides alone, also one the
+ * terminal around the multiplexer gave: a clipboard belongs to nobody in between. Without an answer the outer log
+ * decides, and only in a run whose Kitty allows reading and whose multiplexer has just written to the clipboard.
+ */
+export const MUX_CLIPBOARD_READ_ROW: MuxOuterRow = {
+  branch: "osc52-read-mux-outer-command",
+  label: "the question for the clipboard (OSC 52)",
+  write: "\u001b]52;c;?\u0007",
+}
+export const muxClipboardReadGrade = muxOuterRowGrade(MUX_CLIPBOARD_READ_ROW, {
+  passedOn:
+    "Open: the multiplexer passed the question for the clipboard on, but no answer came back to the program in this run.",
+  dropped: "The multiplexer lets a program write to the clipboard, but doesn't answer when it asks to read it",
+})
+
+/**
+ * Mode 1007 in a multiplexer whose wheel sends the same arrow keys with the mode off, on and off again. The log is read
+ * from the start of the run, because the multiplexer asks for mouse reports when it starts.
+ */
+export const MUX_ALT_SCROLL_ROW: MuxOuterRow = {
+  branch: "alt-scroll-1007-mux-outer-command",
+  label: "mode 1007",
+  write: "\u001b[?1007h",
+}
+export const muxAltScrollGrade = muxOuterRowGrade(MUX_ALT_SCROLL_ROW, {
+  passedOn: "Open: the multiplexer passed mode 1007 on, so the arrow keys may come from the terminal around it.",
+  dropped: "The wheel sends arrow keys here whether the mode is on or off",
+})
+
+/** The arm's own result while the outer log is still unread. */
+export function waitingForOuterLog(row: MuxOuterRow, seen: object): ProbeCallbackResult {
+  return {
+    pass: false,
+    response: JSON.stringify(seen),
+    criterionBranch: row.branch,
+    tests: [
+      {
+        id: "outer-command-record",
+        status: "probe-todo",
+        reason: `Waiting for the outer terminal's command record for ${row.label}.`,
+      },
+    ],
+  }
+}
+
+/**
+ * Focus reports through a multiplexer that never told the terminal around it that the program wants them (@cpo/term
+ * f649c457). The window really lost and regained the focus three times, and a mouse mode of the same program came through.
+ */
+export const MUX_FOCUS_ROW: MuxOuterRow = {
+  branch: "focus-1004-mux-outer-command",
+  label: "mode 1004",
+  write: "\u001b[?1004h",
+}
+export const muxFocusGrade = muxOuterRowGrade(MUX_FOCUS_ROW, {
+  passedOn: "Open: the multiplexer passed mode 1004 on, but no focus report came back to the program in this run.",
+  dropped: "The multiplexer doesn't pass the mode on, so the program gets no focus reports",
+  unsettled: (read) =>
+    read.findings?.mouse === true
+      ? undefined
+      : "The outer terminal's log doesn't show the mouse mode sent beside mode 1004, so a missing mode 1004 says nothing",
+})
+
+/**
+ * The color stack through a multiplexer. A palette color (OSC 4) may not get through at all, so the background (OSC 11)
+ * shows the effect: set after the push, it stays after the pop. Where the log shows that OSC 11 gets through, a No needs
+ * that picture too, or the multiplexer might keep a stack of its own (@cpo/term f649c457).
+ */
+export const MUX_COLOR_STACK_ROWS = {
+  push: {
+    branch: "color-stack-push-mux-outer-command",
+    label: "the push of the color stack (CSI # P)",
+    write: "\u001b[#P",
+  },
+  pop: {
+    branch: "color-stack-pop-mux-outer-command",
+    label: "the pop of the color stack (CSI # Q)",
+    write: "\u001b[#Q",
+  },
+} as const satisfies Record<string, MuxOuterRow>
+export const muxColorStackGrade = (operation: keyof typeof MUX_COLOR_STACK_ROWS) =>
+  muxOuterRowGrade(MUX_COLOR_STACK_ROWS[operation], {
+    dropped: "The multiplexer doesn't pass this command on",
+    unsettled(read, seen) {
+      const afterPop = (seen as { afterPop?: string } | undefined)?.afterPop
+      return read.findings?.color !== true || afterPop === "the color stays"
+        ? undefined
+        : `The multiplexer passes a background color on, but the pictures don't show that it stays after the pop (${afterPop ?? "no pictures"})`
+    },
+  })
+
+/** DECRQCRA through a multiplexer: no answer, although the multiplexer answered the end marker (@cpo/term f649c457). */
+export const MUX_CHECKSUM_ROW: MuxOuterRow = {
+  branch: "decrqcra-mux-outer-command",
+  label: "the checksum request (DECRQCRA)",
+  write: "\u001b[1;1;1;1;1;5*y",
+}
+/** A made-up request of the same form. The record names whether it got through; it decides nothing. */
+export const MUX_CHECKSUM_MADE_UP = "\u001b[1;1;1;1;1;5*k"
+export const muxChecksumGrade = muxOuterRowGrade(MUX_CHECKSUM_ROW, {
+  passedOn: "Open: the multiplexer passed the checksum request on, but no answer came back to the program in this run.",
+  dropped: "The multiplexer neither answers this request nor passes it on",
+  unsettled: () => undefined,
+})
+
+/**
+ * Asking for the background color where the terminal around the multiplexer answers. That answer is right: the pane shows
+ * that terminal's background. The callback has compared it with the color this terminal was started with; the log has to
+ * show the question (@cpo/term f649c457).
+ */
+export const MUX_BACKGROUND_ROW: MuxOuterRow = {
+  branch: "osc11-query-mux-outer-command",
+  label: "the question for the background color (OSC 11)",
+  write: "\u001b]11;?\u0007",
+}
+export function muxBackgroundGrade(read: OuterCommandRead, callback?: ProbeCallbackResult): ProbeCallbackResult {
+  const row = MUX_BACKGROUND_ROW
+  const seen: unknown = callback?.response ? JSON.parse(callback.response) : undefined
+  const state = { outerCommands: read, seen }
+  const open = (status: "probe-todo" | "probe-invalid", reason: string): ProbeCallbackResult => ({
+    pass: false,
+    response: JSON.stringify(state),
+    criterionBranch: row.branch,
+    tests: [{ id: "outer-command-record", status, reason }],
+  })
+  if (read.status !== "measured") {
+    if (read.noReader) return open("probe-todo", MUX_OUTER_NO_READER)
+    if (read.noPrintedControl) return open("probe-todo", read.reason)
+    return open("probe-invalid", `${MUX_OUTER_NO_RECORD} ${read.reason}`)
+  }
+  if (!read.targetSent) {
+    return open(
+      "probe-todo",
+      "An answer came, but the outer terminal's log doesn't show the question, so who answered is open.",
+    )
+  }
+  const note =
+    "The multiplexer passes the question on, and the terminal around it answers. The answer can arrive after the multiplexer's own answers."
+  return {
+    ...parserStateResult(true, "the color the terminal around the multiplexer was started with", state, note),
+    note,
+    criterionBranch: row.branch,
+  }
+}
+
+/**
+ * Cursor color (OSC 12) in a multiplexer that neither answers OSC 12 nor passes it on (#34529). Both queries got a
+ * fenced silence (DA1 answered behind them), and Kitty's log shows neither a query nor a set for OSC 12 while the
+ * controls arrived. Pinned to audited versions (Screen 5.0.3 ansi.c:1272; Zellij 0.46.1 grid.rs:5697-5699).
+ */
+export const MUX_CURSOR_COLOR_ROW: MuxOuterRow = {
+  branch: "osc12-cursor-color-mux-outer-command",
+  label: "OSC 12 (cursor color)",
+  write: "\u001b]12;rgb:12/34/56\u0007",
+}
+export const muxCursorColorGrade = muxOuterRowGrade(MUX_CURSOR_COLOR_ROW, {
+  passedOn:
+    "Open: the multiplexer passed OSC 12 on to the outer terminal; whether the cursor color changed was not read here.",
+  dropped: "The multiplexer neither answers OSC 12 nor passes it on",
+})
+
+/**
+ * Scrollback scroll-up (OSC 720) in a multiplexer whose source handles no OSC 720 and whose outer log shows it was not
+ * passed on (#34529). Requires a CPR answer behind OSC 720 to prove the multiplexer read everything before the controls.
+ * Pinned to audited versions (Screen 5.0.3 ansi.c:1272; Zellij 0.46.1 grid.rs:5499-5904).
+ */
+export const MUX_OSC720_ROW: MuxOuterRow = {
+  branch: "osc720-scroll-up-mux-outer-command",
+  label: "OSC 720",
+  write: "\u001b]720;3\u0007",
+}
+export const muxOsc720Grade = muxOuterRowGrade(MUX_OSC720_ROW, {
+  passedOn:
+    "Open: the multiplexer passed OSC 720 on to the outer terminal; whether the viewport scrolled was not read here.",
+  dropped: "The multiplexer neither scrolls the viewport on OSC 720 nor passes it on",
+  unsettled: (_read, seen) =>
+    (seen as { fence?: unknown } | undefined)?.fence
+      ? undefined
+      : "No cursor-position answer came back after OSC 720, so the multiplexer may not have read the command yet",
+})
+
+/**
+ * Commandline mark (OSC 633;E) in Herdr 0.9.5 (#34529): src/pane/osc.rs:284-643 has no 633 and vendored
+ * libghostty-vt/src/terminal/osc.zig:795-799 rejects every OSC 633 at byte '3'. Requires a CPR answer behind OSC 633;E.
+ */
+export const MUX_OSC633E_ROW: MuxOuterRow = {
+  branch: "osc633-e-mux-outer-command",
+  label: "OSC 633;E",
+  write: "\u001b]633;E;ls -la;nonce123\u0007",
+}
+export const muxOsc633eGrade = muxOuterRowGrade(MUX_OSC633E_ROW, {
+  passedOn:
+    "Open: the multiplexer passed OSC 633;E on to the outer terminal; whether it was applied was not read here.",
+  dropped: "The multiplexer does not pass OSC 633;E on",
+  unsettled: (_read, seen) =>
+    (seen as { fence?: unknown } | undefined)?.fence
+      ? undefined
+      : "No cursor-position answer came back after OSC 633;E, so the multiplexer may not have read the command yet",
+})
+
+/**
+ * Smooth scrolling (DEC mode 4, DECSCLM) in a multiplexer (#34529, @cpo/term 4f1311bf / 7422e370):
+ * A No requires equal times for 400 lines with mode 4 off and on, a CPR answer behind ESC[?4h, the outer log controls,
+ * and no `screen_set_mode 4 1` in Kitty's log. If the multiplexer names mode 4 in DECRPM (`claimed`), equal times give
+ * a No only for a version whose source was read (`SCROLL_MODE_READ`, e.g. Herdr 0.9.5); any other version stays open.
+ */
+export const MUX_SMOOTH_SCROLL_ROW: MuxOuterRow = {
+  branch: "decsclm-mux-outer-command",
+  label: "mode 4 (smooth scrolling)",
+  write: "\u001b[?4h",
+}
+export const muxSmoothScrollGrade = muxOuterRowGrade(MUX_SMOOTH_SCROLL_ROW, {
+  passedOn:
+    "Open: the multiplexer passed mode 4 (smooth scrolling) on to the outer terminal; whether the terminal scrolled smoothly was not read here.",
+  dropped: "The multiplexer neither slows scrolling with mode 4 on nor passes mode 4 on to the terminal around it",
+  unsettled: (_read, seen) => {
+    const data = seen as
+      | {
+          fence?: unknown
+          claimed?: boolean
+          documented?: string
+          pace?: { verdict?: string; pairs?: { off: number; on: number }[] }
+        }
+      | undefined
+    if (!data?.fence) {
+      return "No cursor-position answer came back after mode 4, so the multiplexer may not have read the command yet"
+    }
+    const verdict = data.pace?.verdict
+    const times = (data.pace?.pairs ?? []).map((pair) => `${pair.on} ms on, ${pair.off} ms off`).join("; ")
+    if (verdict !== "same") {
+      return `The time for 400 lines didn't settle whether mode 4 works (${times || "no pairs"})`
+    }
+    if (data.claimed && !data.documented) {
+      return `The multiplexer names mode 4, 400 lines took about as long with it on (${times}), and this version's source has not been read`
+    }
+    return undefined
+  },
+})
 
 /** A mux arm for one row: send the target, then the two shared controls, and let the collector read the outer record. */
 export function withMuxOuterRows(

@@ -22,6 +22,10 @@ type Run = {
   /** The record stops. Its first controls arrived before the command, so they don't show it. */
   recordStops?: number
   insideMultiplexer?: true
+  /** The terminal around the multiplexer answers the OSC 99 question, after the multiplexer's own answer to the marker. */
+  outerAnswers?: true
+  /** The run has no desktop of its own that could see a notification. */
+  unobserved?: true
 }
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
@@ -64,20 +68,35 @@ function terminal(run: Run) {
       await sleep(Math.min(run.reads, POSITION_LIMIT_MS))
       return run.reads <= POSITION_LIMIT_MS ? { row: 1, col: 1 } : null
     },
-    queryWithSentinelOutcome: async (): Promise<TerminalQueryOutcome> => ({
-      match: null,
-      reason: "sentinel",
-      raw: "\x1b[?62c",
-      rawBase64: btoa("\x1b[?62c"),
-    }),
+    queryWithSentinelOutcome: async (_question: string, pattern: RegExp): Promise<TerminalQueryOutcome> => {
+      const id = /i=([^:]+):p=\\\?/.exec(pattern.source)?.[1]
+      if (run.outerAnswers && id) {
+        const raw = `\x1b[?62c\x1b]99;i=${id}:p=?;p=title,body\x1b\\`
+        return {
+          match: pattern.exec(raw),
+          reason: "reply",
+          raw,
+          rawBase64: btoa(raw),
+          sentinel: { atMs: 0, graceMs: 250 },
+        }
+      }
+      return {
+        match: null,
+        reason: "sentinel",
+        raw: "\x1b[?62c",
+        rawBase64: btoa("\x1b[?62c"),
+      }
+    },
     input: {
       focusRoundTrip: async (work?: (readFocus: () => Promise<string>) => Promise<void>) => {
         await work?.(async () => "helper")
         return { ownedWindowId: "owned", helperWindowId: "helper", focusedWindowIds: ["owned", "helper", "owned"] }
       },
     },
-    withNotificationObserver: async (work: Parameters<NonNullable<TermProbeSource["withNotificationObserver"]>>[0]) =>
-      work(fixture),
+    ...(!run.unobserved && {
+      withNotificationObserver: async (work: Parameters<NonNullable<TermProbeSource["withNotificationObserver"]>>[0]) =>
+        work(fixture),
+    }),
   }
   return source as unknown as TermProbeSource
 }
@@ -131,4 +150,19 @@ test("inside a multiplexer the text says who had read the command", async () => 
   expect((await result(ROWS[0]!, { reads: 10, insideMultiplexer: true })).text).toContain(
     "after the multiplexer had read it",
   )
+})
+
+// @failure Kitty's answer to the OSC 99 question ends the row, so nobody looks whether Zellij delivers one (#34529).
+test("inside a multiplexer the notification decides OSC 99, not the outer terminal's answer", async () => {
+  const mux = { insideMultiplexer: true, outerAnswers: true, reads: 10 } as const
+  expect((await result(ROWS[2]!, { ...mux, notifies: 50 })).status).toBe("supported")
+  expect(await result(ROWS[2]!, mux)).toEqual({
+    status: "unsupported",
+    text: expect.stringContaining("after the multiplexer had read it"),
+  })
+  // With nobody watching the desktop, the outer terminal's answer still says nothing about the multiplexer.
+  const open = terminal({ ...mux, unobserved: true })
+  const graded = await extensionsProbes.find((definition) => definition.id === ROWS[2])!.term!(open)
+  expect(graded.observation).toBeUndefined()
+  expect(JSON.stringify(graded)).toContain("so it came from the terminal around it")
 })

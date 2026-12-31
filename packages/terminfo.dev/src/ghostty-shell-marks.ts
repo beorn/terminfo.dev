@@ -69,6 +69,20 @@ export async function readGhosttyMarks(
   primary: ClipboardFixture,
   verify: () => Promise<void>,
 ): Promise<AppSemanticReading> {
+  const read = (mark: string) => readGhosttyMark(`extensions.osc133-${mark}`, window, source, write, primary, verify)
+  if (featureId !== "extensions.semantic-prompts")
+    return readGhosttyMark(featureId, window, source, write, primary, verify)
+  return shellMarkSet(window.runId, CYCLE, "each works", (mark) => read(mark.toLowerCase()))
+}
+
+async function readGhosttyMark(
+  featureId: string,
+  window: { runId: string; display: string; windowId: string },
+  source: TermProbeSource,
+  write: (bytes: string) => void,
+  primary: ClipboardFixture,
+  verify: () => Promise<void>,
+): Promise<AppSemanticReading> {
   const { runId, display, windowId } = window
   const platform: GhosttySelectionPlatform = {
     label: "Ghostty",

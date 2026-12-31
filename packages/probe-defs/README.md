@@ -221,6 +221,10 @@ stop holding by itself.
 App neither draws the image nor refuses it: the same image, placed the ordinary way, was
 drawn.
 Two equal runs and the App's own documentation are checked before such a No is placed.
+An App may also scroll line by line without a pause, as xterm does, and no picture falls in between. When it says it
+knows `modes.decsclm` and the text jumped, the test times 400 lines three times with the mode off and on. At least twice
+as long with it on, every time, is Supported. Anything else stays open, with the times in the reason: a No against the
+App's own answer needs someone who has read its documentation.
 
 Silence under mode 1003 decides Unsupported only after the same row has seen the pointer
 move: with a button held, mode 1002 must report the movement. A click proves only the
@@ -231,7 +235,10 @@ run's own bus, and the test switches light and dark four times, the first and th
 the right report at both switches with the mode on and none at the other two. Unsupported also needs the terminal's own
 answer to `CSI ? 996 n` to follow every switch; otherwise nothing shows that the terminal saw them. Kitty follows the
 desktop only with a dark and a light theme file, so its run has both, records `dark-and-light-theme-files`, and names
-the files it found as its `nonDefaultSetting`.
+the files it found as its `nonDefaultSetting`. Ghostty follows the desktop as delivered. A multiplexer hears of the
+switch from the Kitty around it. The files are then Kitty's setting: the row's reply names them, the result doesn't, and
+an answer handed on by Kitty doesn't show that the multiplexer saw the switch. Kitty and Ghostty have
+the portal in their image; another app gets it with its own first run of the row.
 
 Whether a multiplexer passes a command on is read from the log of the Kitty around it (`mux-outer-rows.ts`). The test
 writes the command, then a text with a name used once, then a title of that name. A No needs the text in the log, one
@@ -239,9 +246,46 @@ command passed on the same way (the title), and no line that names the command. 
 through a setting that the launcher writes under Kitty, and tmux only in a run with `--mux-profile set-titles`; both
 results say so. If the text or the title is missing, the row stays open; so does a line that names the command.
 
+Some of these rows need more than the missing line. Focus reports (mode 1004) need a mouse mode of the same program in
+the log. In GNU Screen the terminal around it makes the wheel's arrow keys, so mode 1007 needs the row's own mouse mode
+switched on and off again there. The color stack needs the picture where a background color (OSC 11) gets through: set
+after the push, it has to stay after the pop, and the pane has to name it too. A checksum request (DECRQCRA) goes with a
+made-up one of the same form, and the record names whether that got through.
+
+The question for the background color is a Yes in a multiplexer when the terminal around it answers with the color this
+run started it with, and the log shows the question. The launcher gives Kitty that color of its own only in a run that
+selects nothing but `extensions.osc11-bg-color` and the two color stack rows, or some of these three.
+
+tmux hands overline and the palette number of an underline color only to a terminal it knows to take them
+(`tmux-client.ts`). A Yes needs the picture, tmux's own list of that terminal's features, a made-up number that changes
+nothing, and for the color a palette clearly different from the fixed colors tmux uses otherwise. No picture there
+gives a No.
+
+Smooth scrolling (mode 4) with about the same time for a long scroll is open when the app names the mode itself, except
+for the versions in `SCROLL_MODE_READ` (`helpers.ts`), whose source somebody has read.
+
+Titles and icon names have a reading of their own from that log (`mux-title-rows.ts`), and the multiplexer's own title
+query isn't asked for them. Each step gives a name used once: a first title, a made-up command, the command itself and a
+last title. OSC 0 needs the title and the icon name, OSC 1 the icon name with the title left alone. For push and pop the
+first title has to arrive again after the second one; a No needs the last title to arrive with nothing in between. tmux,
+Zellij and Herdr set the icon name with every title they pass on, also with one from OSC 2. The OSC 2 and push and pop
+rows are read this way in GNU Screen only, because it passes titles on without a setting.
+
+Ghostty's prompt marks are read by a triple click, which selects a line only up to a change of prompt, input or
+output (`ghostty-shell-marks.ts`). D is sent after A and B without C, as a shell does it for an aborted prompt: the text
+after it counts as output again. A missing effect leaves D open, because it says nothing about the exit code, and no
+result speaks about that code. `extensions.semantic-prompts` reads A, B, C and D in one run and is Supported only when
+each of them is.
+
 Herdr passes no links on as delivered: it opens them itself on Ctrl-click, with `xdg-open`. Its `extensions.osc8` run
 puts a recorder of that name on the client's `PATH` and clicks a visible address, a word inside OSC 8 and the same word
 without a link (`herdr-links.ts`).
+
+Herdr's shell marks show when the window changes size (`herdr-output.ts`): it clears a marked prompt, from the row where
+the prompt starts down to the cursor, and leaves output alone. OSC 133 C and D keep the text after them. A and P set the
+row it clears from; the column isn't tested, and P is measured before the run sends an A. B makes text after C count as
+input again. A No for OSC 633 needs the same OSC 133 mark to work at the same places in the same run.
+The whole OSC 133 cycle needs all four marks in one run; the OSC 633 set is a No when its A, C and D each do nothing.
 
 A No for `extensions.font-ligatures` needs a font with ligatures. Alacritty names it in
 its launch arguments. On Linux xterm gets JetBrains Mono only in a run of that test alone.
@@ -376,11 +420,19 @@ Default tmux needs a printed forwarding control through its own pane for OSC 701
 702, 776 and 7770. The absence of a forwarded title leaves these rows at PROBE TODO.
 
 A multiplexer answers the DA1 sentinel itself. Inside any multiplexer, a matched reply to
-an OSC colour query, a plain OSC query, the OSC 21, OSC 52 or OSC 99 query, the Kitty
+an OSC colour query, a plain OSC query, the OSC 21 or OSC 99 query, the Kitty
 graphics query or the Sixel geometry query that arrives after that DA1 answer was passed on
 and answered by the outer terminal, so the result stays at PROBE TODO. A colour reset or a
 colour-stack operation whose earlier colour returns in such a reply stays at PROBE TODO as
 well; a colour that stays changed is still Unsupported.
+An answer to the OSC 52 query counts in either order: the clipboard belongs to nobody in between, and a write that is
+passed on counts too. Without an answer, Zellij and Herdr are a No only when the same run saw their own write reach the
+clipboard, Kitty allowed reading, and Kitty's log shows the text and title sent afterwards but no question.
+Mode 1007 in Zellij: arrow keys that come whether the mode is on or off are a No only when Kitty's log, read from the
+start of the run, shows mouse reports switched on for the multiplexer and no mode 1007. OSC 104 inside a multiplexer can
+be a Yes from pictures, never a No.
+OSC 99 goes on after such a reply: the test sends a notification, and whether it reaches the run's own desktop
+through the multiplexer decides the row.
 `TermProbeSource.insideMultiplexer` carries the fact for all four multiplexers; `mux`
 names only tmux and Screen.
 
@@ -468,6 +520,8 @@ that read takes one complete DA1 answer out of the reply before reading it. The 
 [catalogue reader](../catalog/src/index.ts) currently
 refuses every declared silence rule until the suite manifest carries it to the collectors.
 For XTGETTCAP, a refused terminal name followed by silence on the color count stays To do.
+When both are refused, the row also asks for the clipboard entry, Ms. A proper value for it is Supported; without one
+the row stays To do.
 Both replies are retained. A valid color count still establishes support.
 Untestable still uses its separate declared-result path.
 

@@ -61,6 +61,7 @@ import {
   readOwnedPaneMarks,
   type ClipboardAdapter,
 } from "./linux-clipboard.ts"
+import { herdrReadsMark } from "./herdr-output.ts"
 import { readLinuxKittyScrollback } from "./linux-kitty-text.ts"
 import { ownedHistoryReceipt, ttyName } from "./owned-history-receipt.ts"
 import {
@@ -427,6 +428,7 @@ export interface OwnedTerminal {
   readonly readITermTabTitleState?: () => Promise<ITermTabTitleState>
   readonly titleRereads?: TermProbeSource["titleRereads"]
   readonly readMuxProgress?: TermProbeSource["readMuxProgress"]
+  readonly readMuxClient?: TermProbeSource["readMuxClient"]
   readonly readTermFeatures?: TermProbeSource["readTermFeatures"]
   readonly readProgramResumeToken?: TermProbeSource["readProgramResumeToken"]
   /**
@@ -1930,6 +1932,13 @@ async function readHostedGhosttySemanticCwd(input: {
   }
 }
 
+/** The mark and folder rows a Linux multiplexer's own pane can decide. Every other one goes to the reader for apps. */
+export function paneAnswersMark(mux: string, featureId: string): boolean {
+  if (mux === "zellij") return ITERM_PROMPT_FEATURES.has(featureId) || featureId === "extensions.osc7-cwd"
+  if (mux !== "herdr") return false
+  return featureId === "extensions.osc7-cwd" || featureId === "extensions.osc633-p" || herdrReadsMark(featureId)
+}
+
 /** The only path that registers a grant: platform validation, optional Linux fixture, then geometry. */
 export async function createOwnedTerminal(options: {
   captureRunId: string
@@ -2299,6 +2308,8 @@ export async function createOwnedTerminal(options: {
     // The mux's own stored OSC 9;4 progress (#44175 B6); only the tmux adapter installs one.
     const readMuxProgress =
       clipboard && "readMuxProgress" in clipboard ? clipboard.readMuxProgress?.bind(clipboard) : undefined
+    const readMuxClient =
+      clipboard && "readMuxClient" in clipboard ? clipboard.readMuxClient?.bind(clipboard) : undefined
     // A mux's own reader wins; foreign terminal variables never select an App reader.
     //
     // The app id is resolved in ONE place (@cto 8c084f05): the hosted Darwin arm's receipt already proved it from
@@ -2959,6 +2970,12 @@ export async function createOwnedTerminal(options: {
           return readMuxProgress()
         },
       }),
+      ...(readMuxClient && {
+        async readMuxClient() {
+          if (!verifiedTerminalOwners.has(owner)) throw new Error("Owned mux client read has no live bound capture")
+          return readMuxClient()
+        },
+      }),
       ...(readTerminalAppHistoryReading && { historyControl: () => historyControl }),
       ...(readScrollback && {
         async getScrollback() {
@@ -3295,13 +3312,7 @@ export async function createOwnedTerminal(options: {
             linux &&
             clipboard &&
             muxAttachmentProof?.platform === "linux" &&
-            ((muxAttachmentProof.mux === "zellij" &&
-              (ITERM_PROMPT_FEATURES.has(featureId) || featureId === "extensions.osc7-cwd")) ||
-              (muxAttachmentProof.mux === "herdr" &&
-                (featureId === "extensions.osc7-cwd" ||
-                  featureId === "extensions.osc633-p" ||
-                  featureId === "extensions.osc133-c" ||
-                  featureId === "extensions.osc633-c")))
+            paneAnswersMark(muxAttachmentProof.mux, featureId)
           ) {
             await owner.readGeometry()
             return readOwnedPaneMarks(

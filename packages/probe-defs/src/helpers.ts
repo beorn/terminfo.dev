@@ -34,6 +34,7 @@ import { raiseRefusedCapture } from "./refused-capture.ts"
 import { CALIBRATION_SOLID_PAINT } from "./calibrated-capture-geometry.ts"
 import { DECIDED_ON, decidedOn } from "./deciding-calls.ts"
 import { graphemeModeQualifier } from "./grapheme-mode-qualifier.ts"
+import { MUX_SMOOTH_SCROLL_ROW, waitingForOuterLog, writeMuxOuterControls } from "./mux-outer-rows.ts"
 import { sourceNow } from "./source-clock.ts"
 
 /** Translate a screen row into the absolute buffer retained by the library source. */
@@ -3682,6 +3683,52 @@ async function syncOutputHeldWindow(ctx: TermProbeSource, flushMs: number): Prom
   }
 }
 
+/**
+ * Apps and multiplexers that name mode 4 in their status answer, and whose own source was read for it (@cpo/term
+ * 086872f5, 7422e370). Only here do equal times make a No; any other version is open until somebody has read it.
+ */
+const SCROLL_MODE_READ: readonly { app: string; version: string; read: string }[] = [
+  {
+    app: "ghostty",
+    version: "1.4.0",
+    read: "v1.4.0 src/terminal/modes.zig:367 stores and reports slow_scroll, and nothing acts on it",
+  },
+  {
+    app: "herdr",
+    version: "0.9.5",
+    read: "v0.9.5 vendor/libghostty-vt/src/terminal/modes.zig:292 and stream_terminal.zig:1504-1516, 1563-1648 store and report slow_scroll, and nothing acts on it",
+  },
+]
+
+/** Lines in one write for the time measurement, and how much longer they must take with the mode on. */
+const PACE_LINES = 400
+const PACE = { slower: 2, same: 1.5, leastMs: 20 }
+
+/**
+ * Smooth scrolling without a pause between the lines (#34529, xterm 414): with mode 4 on it draws every line of a scroll
+ * by itself, too fast for a picture in between, and without it many lines in one jump. So the same long scroll takes
+ * longer with the mode on. Three pairs, each timed until the cursor question written after the lines is answered.
+ */
+async function scrollPace(ctx: TermProbeSource, off: string, on: string) {
+  const pairs: { off: number; on: number }[] = []
+  const time = async (mode: string) => {
+    ctx.write(mode)
+    if (!(await ctx.queryCursorPosition())) return undefined
+    const sent = sourceNow(ctx)
+    ctx.write("line\r\n".repeat(PACE_LINES))
+    return (await ctx.queryCursorPosition()) ? sourceNow(ctx) - sent : undefined
+  }
+  for (let pair = 0; pair < 3; pair++) {
+    const jump = await time(off)
+    const paced = await time(on)
+    if (jump === undefined || paced === undefined) return { pairs, verdict: "unclear" as const }
+    pairs.push({ off: jump, on: paced })
+  }
+  const slower = pairs.every((pair) => pair.on >= PACE.slower * pair.off && pair.on - pair.off >= PACE.leastMs)
+  const same = pairs.every((pair) => pair.on < PACE.same * pair.off || pair.on - pair.off < PACE.leastMs)
+  return { pairs, verdict: slower ? ("slower" as const) : same ? ("same" as const) : ("unclear" as const) }
+}
+
 /** Follow the same painted cell through a paced control and three pairs of nine-line scrolls. */
 async function scrollCadence(ctx: TermProbeSource, snapshot: DecrpmPs | null): Promise<ProbeCallbackResult> {
   const capture = ctx.capture
@@ -3692,7 +3739,8 @@ async function scrollCadence(ctx: TermProbeSource, snapshot: DecrpmPs | null): P
   let afterSet: DecrpmPs | null | undefined
   let sawMotion = false
   let focus: string | undefined
-  const evidence = () => JSON.stringify({ snapshot, afterSet, focus, samples })
+  let pace: Awaited<ReturnType<typeof scrollPace>> | undefined
+  const evidence = () => JSON.stringify({ snapshot, afterSet, focus, ...(pace && { pace }), samples })
   // Late or missing pictures cannot invalidate a permanent refusal. Even a single
   // intermediate position during a nine-line scroll, or a changed reply, contradicts it.
   const unresolved = (reason: string): ProbeCallbackResult => {
@@ -3704,6 +3752,52 @@ async function scrollCadence(ctx: TermProbeSource, snapshot: DecrpmPs | null): P
       note: reason,
       response: evidence(),
       tests: [{ id: "criterion", status: "probe-todo", reason }],
+    }
+  }
+  if (ctx.outerCommandLog === true && (ctx.mux || ctx.insideMultiplexer)) {
+    const off = "\x1b[?4l"
+    const on = "\x1b[?4h"
+    try {
+      ctx.write(on)
+      afterSet = await queryDecrpm(ctx, 4)
+      pace = await scrollPace(ctx, off, on)
+      ctx.write(on)
+      const fence = await ctx.queryCursorPosition()
+      writeMuxOuterControls(ctx)
+      const { pairs, verdict } = pace
+      const times = pairs.map((pair) => `${pair.on} ms on, ${pair.off} ms off`).join("; ")
+      if (verdict === "slower") {
+        const note = "With the mode on, the text moves one line at a time."
+        const observed = evidence()
+        return {
+          pass: true,
+          note: `${note} ${PACE_LINES} lines took ${times}`,
+          response: observed,
+          observation: { outcome: "supported", assertionType: "query_reply", note },
+          assertions: [
+            {
+              assertionType: "query_reply",
+              kind: "positive",
+              expected: `${PACE_LINES} lines take at least twice as long with mode 4 on, in all three pairs`,
+              observed,
+            },
+          ],
+        }
+      }
+      const claimed = [snapshot, afterSet].some((ps) => ps === 1 || ps === 2 || ps === 3)
+      const documented = claimed
+        ? SCROLL_MODE_READ.find(({ app, version }) => app === ctx.backendName && version === ctx.backendVersion)?.read
+        : undefined
+      return waitingForOuterLog(MUX_SMOOTH_SCROLL_ROW, {
+        snapshot,
+        afterSet,
+        claimed,
+        ...(documented && { documented }),
+        pace,
+        fence,
+      })
+    } finally {
+      ctx.write(off)
     }
   }
   if (!capture || ctx.captureKind === "text-cells" || !sentinel || !raster || ctx.mux || ctx.insideMultiplexer) {
@@ -3805,10 +3899,65 @@ async function scrollCadence(ctx: TermProbeSource, snapshot: DecrpmPs | null): P
     const unreached = smooth ? undefined : await keyMissesWindow(ctx)
     if (!smooth) focus = unreached ?? "a key reached the window"
     if (claimed && unreached) return unresolved(`The text jumped, but the status answer names mode 4; ${unreached}`)
+    if (claimed) {
+      pace = await scrollPace(ctx, off, on)
+      const { pairs, verdict } = pace
+      const times = pairs.map((pair) => `${pair.on} ms on, ${pair.off} ms off`).join("; ")
+      // A No against the app's own claim needs someone who has read its documentation (@cpo/term, Dec 30).
+      const documented =
+        verdict === "same" &&
+        SCROLL_MODE_READ.find(({ app, version }) => app === ctx.backendName && version === ctx.backendVersion)
+      if (documented) {
+        const note = `The text jumped, and ${PACE_LINES} lines took about as long with the mode on (${times}). The app names mode 4 without acting on it.`
+        const observed = JSON.stringify({ ...JSON.parse(evidence()), documented: documented.read })
+        return {
+          pass: false,
+          note,
+          response: observed,
+          observation: {
+            outcome: "unsupported",
+            assertionType: "screenshot",
+            frames,
+            screenshotRef: frames.find((frame) => frame.role === "target")?.ref,
+            note,
+          },
+          assertions: [
+            {
+              assertionType: "screenshot",
+              kind: "negative",
+              expected: "Only mode 4 shows intermediate motion, or takes longer for a long scroll",
+              observed,
+            },
+          ],
+        }
+      }
+      if (verdict !== "slower") {
+        const found =
+          verdict === "same" ? "took about as long with the mode on" : "didn't settle whether the mode works"
+        return unresolved(
+          `The text jumped, but the status answer names mode 4, and the time for ${PACE_LINES} lines ${found} (${times})`,
+        )
+      }
+      const note = "With the mode on, the text moves one line at a time."
+      const observed = evidence()
+      return {
+        pass: true,
+        note: `${note} ${PACE_LINES} lines took ${times}`,
+        response: observed,
+        observation: { outcome: "supported", assertionType: "query_reply", note },
+        assertions: [
+          {
+            assertionType: "query_reply",
+            kind: "positive",
+            expected: `${PACE_LINES} lines take at least twice as long with mode 4 on, in all three pairs`,
+            observed,
+          },
+        ],
+      }
+    }
     const note = smooth
       ? "Only with mode 4 on did all three scrolls show intermediate positions."
-      : "The text jumped, with the mode on just as without it. All nine lines moved within 250 ms in all three pairs." +
-        (claimed ? ` Yet ${CLAIM_WITHOUT_EFFECT}.` : "")
+      : "The text jumped, with the mode on just as without it. All nine lines moved within 250 ms in all three pairs."
     const observed = evidence()
     return {
       pass: smooth,
@@ -3887,9 +4036,11 @@ const COLOR_SCHEME_REPORT_MS = 2000
 /**
  * Mode 2031 on its effect (#34529): the desktop switches between light and dark, twice with the mode on, and once
  * before and once after that with it off. Yes needs both reports with the right value and none while the mode was off.
- * No needs a terminal that saw each switch — either its answer to `CSI ? 996 n` followed all four switches, or the
+ * No needs a terminal that saw each switch — either its own answer to `CSI ? 996 n` followed all four switches, or the
  * background of plain cells in the text area alternated cleanly (`dark1 === dark2`, `light1 === light2`,
  * `dark1 !== light1`) — and still reported nothing. Changing only the window frame proves nothing and stays open.
+ * A multiplexer is told of the switch by the terminal around it. An answer that came after its own answer to the end
+ * marker is that terminal's, so it doesn't show that the multiplexer saw the switch (@cpo/term, Dec 30).
  */
 async function colorSchemeSwitch(
   ctx: TermProbeSource,
@@ -3908,6 +4059,7 @@ async function colorSchemeSwitch(
   const turn = async (phase: string, scheme: "light" | "dark") => {
     const report = await readInjected(COLOR_SCHEME_REPLY, COLOR_SCHEME_REPORT_MS, () => switchTo(scheme))
     const answer = await ctx.queryWithSentinelOutcome(COLOR_SCHEME_QUERY, COLOR_SCHEME_REPLY)
+    const handedOn = ctx.insideMultiplexer && answer.match !== null && answer.sentinel !== undefined
     let textBackground: string | undefined
     let regionDigest: string | undefined
     let wholeDigest: string | undefined
@@ -3931,6 +4083,7 @@ async function colorSchemeSwitch(
       expected: scheme === "dark" ? "1" : "2",
       report: report.raw,
       answer: value(answer.raw),
+      ...(handedOn && { answeredBy: "the terminal around the multiplexer" }),
       ...(textBackground !== undefined ? { textBackground } : {}),
       ...(regionDigest !== undefined ? { regionDigest } : {}),
       ...(wholeDigest !== undefined ? { wholeDigest } : {}),
@@ -3952,12 +4105,15 @@ async function colorSchemeSwitch(
   } finally {
     if (canCaptureTextArea) ctx.write("\x1b[?25h")
   }
-  const seen = { ...state, off, on, offAgain }
+  const outer = ctx.insideMultiplexer ? ctx.outerColorSchemeSetting : undefined
+  const seen = { ...state, ...(outer && { outerTerminalSetting: outer }), off, on, offAgain }
   const response = JSON.stringify(seen)
   const quietOff = seen.off.report === "" && seen.offAgain.report === ""
   const reported = seen.on.every((step) => value(step.report) === step.expected)
   const silent = seen.on.every((step) => step.report === "")
-  const noticedBy996 = [seen.off, ...seen.on, seen.offAgain].every((step) => step.answer === step.expected)
+  const noticedBy996 = [seen.off, ...seen.on, seen.offAgain].every(
+    (step) => step.answer === step.expected && step.answeredBy === undefined,
+  )
   const darkBg1 = seen.off.textBackground
   const lightBg1 = seen.on[0]?.textBackground
   const darkBg2 = seen.on[1]?.textBackground
@@ -3988,7 +4144,9 @@ async function colorSchemeSwitch(
     )
   }
   const note = reported
-    ? "Reports each switch between light and dark while mode 2031 is on, and none while it is off"
+    ? ctx.insideMultiplexer
+      ? "The multiplexer tells the program when the terminal around it switches between light and dark."
+      : "Reports each switch between light and dark while mode 2031 is on, and none while it is off"
     : noticedBy996
       ? "Sees the switch between light and dark, but sends no report while mode 2031 is on"
       : "Changes its text-area background between light and dark, but sends no report while mode 2031 is on"

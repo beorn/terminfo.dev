@@ -513,8 +513,22 @@ mux_profile_config() {
       fi
       printf '%s\n' 'tmux: focus-events on; set-titles on; set-titles-string "#T"'
       ;;
+    clipboard-read)
+      if [[ "$mux" != zellij ]]; then
+        echo "mux profile $profile has no declared option on mux ${mux:-(none)}" >&2
+        return 2
+      fi
+      printf '%s\n' 'zellij: dangerously_enable_paste_buffer_read true'
+      ;;
     *) echo "Unknown mux profile $profile on mux ${mux:-(none)}" >&2; return 2 ;;
   esac
+}
+
+# The exact bytes Zellij starts with for PROFILE. clipboard-read (#34529): Zellij 0.46.1 answers a program that asks for
+# the clipboard only with this option, which its own sample config lists with "Default: false".
+zellij_config_content() {
+  printf 'show_startup_tips false\nshow_release_notes false\n'
+  if [[ "$1" == clipboard-read ]]; then printf 'dangerously_enable_paste_buffer_read true\n'; fi
 }
 
 # The exact bytes Screen starts with for PROFILE: the unchanged default line, then the profile's documented options
@@ -970,7 +984,7 @@ EOF
       unset TERM_PROGRAM TERM_PROGRAM_VERSION
       export XDG_CONFIG_HOME="$HOME/.config" ZELLIJ_SOCKET_DIR="$HOME/$mux_session-sockets" SHELL="$(command -v bash)"
       mkdir -m 700 "$ZELLIJ_SOCKET_DIR"
-      printf 'show_startup_tips false\nshow_release_notes false\n' > "$mux_config"
+      zellij_config_content "${TERMINFO_MUX_PROFILE:-default}" > "$mux_config"
       mkdir "$mux_output/zellij-config"
       ln -s "$mux_config" "$mux_output/zellij-config/config.kdl"
       mux_layout="$mux_output/mux-layout.kdl"
@@ -1089,6 +1103,15 @@ if [[ "${1:-}" == "--inside" ]]; then
       # the sequence and the terminal.
       if [[ -n "${TERMINFO_MUX_KIND:-}" || "${TERMINFO_DUMP_COMMANDS:-}" == 1 ]]; then
         target_launch_args+=(--dump-commands)
+      fi
+      # Who answers a question for the background color inside a multiplexer? A color of this run's own tells: only this
+      # Kitty has it. The color stack rows go with it, also when they run alone; any other selection keeps Kitty's black.
+      if [[ -n "${TERMINFO_MUX_KIND:-}" ]] && jq -e 'type == "array" and length > 0 and
+            all(IN("extensions.osc11-bg-color", "modes.xtpushcolors", "modes.xtpopcolors"))' \
+            <<<"${TERMINFO_PROBE_IDS:-null}" >/dev/null; then
+        target_launch_args+=(-o background=#102a43)
+        target_render_pin=background-102a43
+        export TERMINFO_OUTER_BACKGROUND=1010/2a2a/4343
       fi
       # kitty --version prints one line, "kitty 0.49.2 created by Kovid Goyal": the version is the
       # SECOND word, so the default last-word parse would read "Goyal" and refuse the run (27929 D1).
@@ -1557,6 +1580,12 @@ if [[ "${1:-}" == "--inside" ]]; then
       TERMINFO_NON_DEFAULT_SETTING=$(jq -c --arg files "$theme_files" '. + {launchEvidence: "\(.setting) = \($files)"}' \
         <<<"$TERMINFO_THEME_FILES_DECLARATION")
       export TERMINFO_NON_DEFAULT_SETTING
+      # Around a multiplexer the setting is Kitty's, not the multiplexer's: the row records it, its result doesn't.
+      if [[ -n "${TERMINFO_MUX_KIND:-}" ]]; then
+        TERMINFO_OUTER_COLOR_SCHEME_SETTING="Kitty: $(jq -r .launchEvidence <<<"$TERMINFO_NON_DEFAULT_SETTING")"
+        export TERMINFO_OUTER_COLOR_SCHEME_SETTING
+        unset TERMINFO_NON_DEFAULT_SETTING
+      fi
       target_launch_args=("${target_launch_args[@]:2}")
       target_render_pin=dark-and-light-theme-files
     fi

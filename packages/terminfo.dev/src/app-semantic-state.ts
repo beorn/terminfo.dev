@@ -17,15 +17,29 @@ import { createHash, randomUUID } from "node:crypto"
 import { readCallLog } from "viprobe"
 import { ANSI_REGEX } from "@silvery/ansi"
 import {
+  MUX_ALT_SCROLL_ROW,
+  MUX_BACKGROUND_ROW,
+  MUX_CHECKSUM_ROW,
+  MUX_CLIPBOARD_READ_ROW,
+  MUX_COLOR_STACK_ROWS,
+  MUX_CURSOR_COLOR_ROW,
+  MUX_FOCUS_ROW,
+  MUX_OSC633E_ROW,
+  MUX_OSC720_ROW,
   MUX_OUTER_LOG_ROWS,
+  MUX_SMOOTH_SCROLL_ROW,
   MUX_OUTER_UNDERLINE_COLOUR_ROWS,
   MUX_PRINTED_CONTROL_WRITE,
   MUX_TITLE_CONTROL_WRITE,
+  MUX_TITLE_ROWS,
+  MUX_TITLE_STEPS,
+  muxTitleStepName,
   settledTitle,
   sgrProbes,
   type AppSemanticReading,
   type LinuxMuxAttachmentProof,
   type MuxOuterRow,
+  type MuxTitleStep,
   type ProbeSubject,
   type TermProbeSource,
 } from "@terminfo/probe-defs"
@@ -197,14 +211,37 @@ export const declarations: readonly AppSemanticCapability[] = [
   // #34529: what each multiplexer passes on, read from Kitty's log. Herdr has no 9;4 here: it keeps the text of OSC 9
   // to recognize an agent's state (src/pane/osc.rs), so a missing line wouldn't say that it ignores the command.
   ...[
-    ...TMUX_LINUX_BUILDS.map(({ version }) => ({ id: "tmux", version, more: [] })),
-    { id: "screen", version: "5.0.3", more: [] },
+    ...TMUX_LINUX_BUILDS.map(({ version }) => ({ id: "tmux", version, more: ["editing.decrqcra", "modes.decsclm"] })),
+    {
+      id: "screen",
+      version: "5.0.3",
+      // Screen passes every title on without a setting, so its titles are read there too. Its own query stays unasked.
+      more: [
+        "extensions.osc9-progress",
+        "extensions.osc2-title",
+        "device.xtwinops-22",
+        "device.xtwinops-23",
+        "editing.decrqcra",
+        "extensions.osc11-bg-color",
+        "extensions.osc12-cursor-color",
+        "extensions.osc720-scroll-up",
+        "modes.alt-scroll-1007",
+        "modes.focus-tracking",
+        "modes.xtpushcolors",
+        "modes.xtpopcolors",
+      ],
+    },
     {
       id: "zellij",
       version: "0.46.1",
       more: [
         "extensions.osc22-pointer",
         "extensions.osc9-progress",
+        "extensions.osc12-cursor-color",
+        "extensions.osc720-scroll-up",
+        "modes.alt-scroll-1007",
+        "modes.decsclm",
+        "modes.reverse-video",
         "sgr.hidden",
         "sgr.overline",
         "sgr.underline.double",
@@ -215,6 +252,8 @@ export const declarations: readonly AppSemanticCapability[] = [
       version: "0.9.5",
       more: [
         "extensions.osc22-pointer",
+        "extensions.osc633-e",
+        "modes.decsclm",
         "sgr.hidden",
         "sgr.overline",
         "sgr.underline.color",
@@ -223,9 +262,13 @@ export const declarations: readonly AppSemanticCapability[] = [
       ],
     },
   ].flatMap(({ id, version, more }) =>
-    [...Object.keys(MUX_OUTER_LOG_ROWS).filter((featureId) => featureId !== "extensions.osc9-progress"), ...more].map(
-      (featureId) => ({ kind: "mux", id, version, os: "linux", featureId, outerCommands: true as const }),
-    ),
+    [
+      ...Object.keys(MUX_OUTER_LOG_ROWS).filter((featureId) => featureId !== "extensions.osc9-progress"),
+      "extensions.osc52-read",
+      "extensions.osc0-icon-title",
+      "extensions.osc1-icon",
+      ...more,
+    ].map((featureId) => ({ kind: "mux", id, version, os: "linux", featureId, outerCommands: true as const })),
   ),
   // 33630 (@cto 7cacdfb5): reverse video reads the outer record on Screen 5.0.3 only; tmux keeps its pixel branch.
   {
@@ -485,9 +528,9 @@ export const declarations: readonly AppSemanticCapability[] = [
     reason:
       "Untestable (no way): Ghostty 1.4.0 has no OSC 633 parser or corresponding stored command-line/Cwd reader. Read tag v1.4.0 src/terminal/osc.zig:485 and src/input/Binding.zig; opening a new tab is not this probe's Cwd reader.",
   })),
-  // #33529 (@chief 2026-11-11T15:18Z): no readback at ghostty's SHIPPED default, which is what every App run is
-  // launched at. The notification that carries the exit code needs three deviations from that default, and a
-  // launch naming a notification setting is refused as non-default, so that route can never grade this row.
+  // #33529 (@chief 2026-11-11T15:18Z): the notice that carries D's exit code needs settings that Ghostty doesn't ship
+  // with, so it never grades these rows. What D does as delivered is read from a line selection (#34529,
+  // ghostty-shell-marks.ts).
   ...["extensions.osc133-d", "extensions.semantic-prompts"].map((featureId) => ({
     kind: "term",
     id: "ghostty",
@@ -495,7 +538,7 @@ export const declarations: readonly AppSemanticCapability[] = [
     os: "linux",
     featureId,
     pending:
-      "This run did not record Ghostty command-finish notifications with notify-on-command-finish enabled or read the marks needed to decide the full prompt cycle.",
+      "This run could not select text around Ghostty's prompt marks, so neither the end mark nor the full prompt cycle was read.",
   })),
   {
     kind: "term",
@@ -773,24 +816,6 @@ export const declarations: readonly AppSemanticCapability[] = [
     reason:
       "Untestable (no way): GNU Screen 5.0.3 drops OSC 710 without storing, forwarding or reporting a font selection. Read the complete StringEnd OSC dispatch in ansi.c:1228-1311 in screen-5.0.3.tar.gz (SHA256 941c98ff): OSC 710 parses typ 710 and misses the accepted title/colour list (0, 1, 2, 11, 20, 39, 49, and 83 for commands) at :1272, so it reaches the non-title break at :1293-1294. Screen has no font state, log or readback, and the outer terminal cannot supply Screen's missing own font reading.",
   },
-  ...TMUX_LINUX_BUILDS.flatMap(({ version, sha256 }) => [
-    {
-      kind: "mux",
-      id: "tmux",
-      version,
-      os: "linux",
-      featureId: "extensions.osc0-icon-title",
-      reason: `Untestable (no way): a multiplexer has no icon name; the outer terminal's row applies. tmux ${version}. Read in tmux-${version}.tar.gz (SHA256 ${sha256}): input_exit_osc at input.c:2699 dispatches OSC 0 and OSC 2, and OSC 1 reaches the unknown-OSC default at input.c:2775-2777. That dispatch is not an icon name.`,
-    },
-    {
-      kind: "mux",
-      id: "tmux",
-      version,
-      os: "linux",
-      featureId: "extensions.osc1-icon",
-      reason: `Untestable (no way): a multiplexer has no icon name; the outer terminal's row applies. tmux ${version}. Read in tmux-${version}.tar.gz (SHA256 ${sha256}): input_exit_osc at input.c:2699 does not dispatch OSC 1, so it reaches the unknown-OSC default at input.c:2775-2777. That drop is not an icon name.`,
-    },
-  ]),
   {
     kind: "mux",
     id: "screen",
@@ -803,29 +828,11 @@ export const declarations: readonly AppSemanticCapability[] = [
   {
     kind: "mux",
     id: "screen",
-    version: "5.0.3",
-    os: "linux",
-    featureId: "extensions.osc0-icon-title",
-    reason:
-      "Untestable (no way): a multiplexer has no icon name; the outer terminal's row applies. GNU Screen 5.0.3. Read the StringEnd OSC dispatch in ansi.c:1228-1311 in screen-5.0.3.tar.gz (SHA256 941c98ff): OSC 0 is in the title/colour list at ansi.c:1272. That title is not an icon name.",
-  },
-  {
-    kind: "mux",
-    id: "screen",
     version: "5.0.2",
     os: "linux",
     featureId: "extensions.osc1-icon",
     reason:
       "Untestable (no way): a multiplexer has no icon name; the outer terminal's row applies. GNU Screen 5.0.2. Read the StringEnd OSC dispatch in ansi.c:1223-1312 in screen-5.0.2.tar.gz (SHA256 ca9a2c7e): OSC 1 is in the title/colour list at ansi.c:1267. That title is not an icon name.",
-  },
-  {
-    kind: "mux",
-    id: "screen",
-    version: "5.0.3",
-    os: "linux",
-    featureId: "extensions.osc1-icon",
-    reason:
-      "Untestable (no way): a multiplexer has no icon name; the outer terminal's row applies. GNU Screen 5.0.3. Read the StringEnd OSC dispatch in ansi.c:1228-1311 in screen-5.0.3.tar.gz (SHA256 941c98ff): OSC 1 is in the title/colour list at ansi.c:1272. That title is not an icon name.",
   },
   // #32889 step 1: tmux 3.8 and 3.8a carry no handler for any of these five codes, and the drop is the
   // unknown-OSC default in its own input parser. Read in tmux-3.8.tar.gz
@@ -1521,8 +1528,10 @@ type OuterCommandPlan = {
 type OuterCommandMatcher = {
   label: string
   artifact: string
-  /** `titleBySetting`: tmux, which passes a title on only with set-titles, off as delivered. */
-  plan(writes: readonly string[], titleBySetting: boolean): OuterCommandPlan
+  /** Read the log from the start of the run, for a state the multiplexer set before this row. */
+  fromStart?: true
+  /** `mux`: tmux passes a title on only with set-titles, and Screen takes no mouse reports for itself. */
+  plan(writes: readonly string[], mux: string | undefined): OuterCommandPlan
 }
 
 const sgrPaintMatcher: OuterCommandMatcher = {
@@ -1576,7 +1585,7 @@ const sgrPaintMatcher: OuterCommandMatcher = {
   },
 }
 
-/** The log can't show a gap: it lacks the printed text, or any command that this multiplexer passed on beside it. */
+/** The log can't show a gap: it lacks the printed text, any command passed on beside it, or a state the row needs. */
 class NoPrintedControl extends Error {}
 
 /** The run names its outer terminal, and this reader is not made for that terminal or its version. */
@@ -1595,6 +1604,14 @@ function controlTargetMatcher(spec: {
   target: { write: string; line?: string; match?: RegExp }
   otherForm?: RegExp
   artifact?: string
+  /**
+   * A gap counts only when the log shows who makes the wheel's arrow keys (mode 1007): the multiplexer, with mouse
+   * reports switched on in the outer terminal, or in Screen that terminal itself, with the row's own mouse mode switched
+   * on there and off again.
+   */
+  mouseReports?: true
+  /** Other lines the grade needs, by name: whether each came before the printed text. */
+  also?: Readonly<Record<string, RegExp>>
 }): OuterCommandMatcher {
   const { line: targetLine, match: targetPattern } = spec.target
   if (targetLine === undefined && targetPattern === undefined) {
@@ -1608,7 +1625,9 @@ function controlTargetMatcher(spec: {
   return {
     label: spec.label,
     artifact: spec.artifact ?? "mux-commands",
-    plan(writes, titleBySetting) {
+    ...(spec.mouseReports && { fromStart: true as const }),
+    plan(writes, mux) {
+      const titleBySetting = mux === "tmux"
       const [nonce, ...others] = names(writes, MUX_TITLE_CONTROL_WRITE)
       const [printed, ...otherTexts] = names(writes, MUX_PRINTED_CONTROL_WRITE)
       if (nonce === undefined || printed !== nonce || others.length + otherTexts.length > 0) {
@@ -1625,20 +1644,50 @@ function controlTargetMatcher(spec: {
         window: "deadline",
         scan(text) {
           const unknown: string[] = []
-          const seen: { control?: number; title?: number; titleBySetting?: number; target?: number } = {}
+          const seen: {
+            control?: number
+            title?: number
+            titleBySetting?: number
+            target?: number
+            mouse?: boolean
+            also?: Record<string, boolean>
+          } = {}
+          const mouse = new Set<string>()
+          let switched = false
+          const also = new Set<string>()
           for (const match of text.matchAll(/([^\n]*)\n/g)) {
             const line = match[1] ?? ""
             const titled = title.exec(line)
+            const [, off, mode] = /^screen_(re)?set_mode (1000|1002|1003) 1$/.exec(line) ?? []
+            if (mode !== undefined && seen.control === undefined) {
+              if (off) mouse.delete(mode)
+              else {
+                mouse.add(mode)
+                switched = true
+              }
+            }
+            if (seen.control === undefined) {
+              for (const [name, pattern] of Object.entries(spec.also ?? {})) if (pattern.test(line)) also.add(name)
+            }
             if (line.startsWith("draw ") && line.slice(5).trim() === nonce) seen.control ??= match.index
             else if (titled) {
               seen[titled[1] === undefined && !titleBySetting ? "title" : "titleBySetting"] ??= match.index
             } else if (isTargetLine(line)) seen.target ??= match.index
             else unknown.push(line)
           }
+          if (spec.mouseReports) seen.mouse = mux === "screen" ? switched && mouse.size === 0 : mouse.size > 0
+          if (spec.also) seen.also = Object.fromEntries(Object.keys(spec.also).map((name) => [name, also.has(name)]))
           return { commands: seen, start: seen.target ?? seen.control, unknown: named(unknown) }
         },
         decide(scan) {
-          const seen = scan.commands as { control?: number; title?: number; titleBySetting?: number; target?: number }
+          const seen = scan.commands as {
+            control?: number
+            title?: number
+            titleBySetting?: number
+            target?: number
+            mouse?: boolean
+            also?: Record<string, boolean>
+          }
           // A target passed on in another form (terminator, parameter, name) is not "did not send"
           // (@cto 18d11184). For an exact line the command word is its tokens before the value; a pattern row
           // names its own other form.
@@ -1661,10 +1710,18 @@ function controlTargetMatcher(spec: {
               `The outer terminal's log shows the text printed after ${spec.label}, but not the title sent with it, so a missing ${spec.label} says nothing`,
             )
           }
+          if (seen.target === undefined && seen.mouse === false) {
+            throw new NoPrintedControl(
+              mux === "screen"
+                ? "The outer terminal's log doesn't show the mouse mode switched on and off again before the wheel, so who made the arrow keys is open"
+                : "The outer terminal's log doesn't show that the multiplexer had mouse reports switched on, so the arrow keys may come from the terminal around it",
+            )
+          }
           return {
             target: targetLine ?? spec.label,
             targetSent: seen.target !== undefined,
             ...(passedOn && { passedOn }),
+            ...(seen.also && { findings: seen.also }),
           }
         },
       }
@@ -1693,9 +1750,11 @@ const reverseVideoMatcher: OuterCommandMatcher = {
     if (!writes.slice(0, at).some((value) => value.includes("\x1b[?5h"))) {
       throw new Error("Outer reverse-video trace has no ESC[?5h write before its control A")
     }
-    // kitty logs the whole title, as the other outer rows' control lines are matched (`set_title tdv-title-<hex>`).
-    const controlA = `set_title tdv-title-${a}`
-    const controlB = `set_title tdv-title-${b}`
+    // kitty logs the whole title; Zellij puts its session name in front, just like controlTargetMatcher.
+    const controlA = new RegExp(`^set_title (?:(\\S+: )?\\S+ \\| )?tdv-title-${a}$`)
+    const controlB = new RegExp(`^set_title (?:(\\S+: )?\\S+ \\| )?tdv-title-${b}$`)
+    const controlALabel = `set_title tdv-title-${a}`
+    const controlBLabel = `set_title tdv-title-${b}`
     return {
       nonce: `tdv-title-${a}`,
       window: "deadline",
@@ -1714,12 +1773,12 @@ const reverseVideoMatcher: OuterCommandMatcher = {
         let reverse = false
         for (const match of text.matchAll(/([^\n]*)\n/g)) {
           const line = match[1] ?? ""
-          if (line === controlA && seen.a === undefined) {
+          if (controlA.test(line) && seen.a === undefined) {
             seen.a = match.index
             seen.heldAtA = held
             continue
           }
-          if (line === controlB && seen.a !== undefined && seen.b === undefined) {
+          if (controlB.test(line) && seen.a !== undefined && seen.b === undefined) {
             seen.b = match.index
             continue
           }
@@ -1763,10 +1822,10 @@ const reverseVideoMatcher: OuterCommandMatcher = {
           lateSet: boolean
         }
         if (seen.a === undefined) {
-          throw new Error(`Outer command record has no forwarding control line: ${controlA}`)
+          throw new Error(`Outer command record has no forwarding control line: ${controlALabel}`)
         }
         if (seen.b === undefined) {
-          throw new Error(`Outer command record has control A but not the restore control B: ${controlB}`)
+          throw new Error(`Outer command record has control A but not the restore control B: ${controlBLabel}`)
         }
         return {
           target: "screen_set_mode 5",
@@ -1809,12 +1868,94 @@ const OUTER_LOG_LINES: Readonly<Record<string, RegExp>> = {
   "extensions.osc114-reset-pointer-bg": kittyNames("114"),
   "extensions.osc176-app-id": kittyNames("176"),
   "extensions.osc440-audio": kittyNames("440"),
+  "extensions.osc555-flash": kittyNames("555"),
   "extensions.osc666-termprop": kittyNames("666"),
   "extensions.osc710-font-normal": kittyNames("710"),
   "extensions.osc3008-context": /^osc_context /,
 }
 
+/**
+ * Titles and icon names, by step (#34529). GNU Screen writes each title three times (the name, an empty one, the name),
+ * so what came after the pop is what stands between the last line of the second title and the first of the last one.
+ */
+const titleStepsMatcher = (label: string): OuterCommandMatcher => ({
+  label,
+  artifact: "mux-outer-title",
+  plan(writes, mux) {
+    const titleBySetting = mux === "tmux"
+    const texts = writes.flatMap((value) => MUX_PRINTED_CONTROL_WRITE.exec(value)?.[1] ?? [])
+    const text = texts[0]
+    if (text === undefined || texts.length !== 1) throw new Error(`Outer ${label} trace needs one printed text`)
+    const nonce = text.slice(text.lastIndexOf("-") + 1)
+    const stepOf = new Map<string, MuxTitleStep>(MUX_TITLE_STEPS.map((step) => [muxTitleStepName(step, nonce), step]))
+    const second = muxTitleStepName("second", nonce)
+    if (!writes.some((value) => value.includes(second))) throw new Error(`Outer ${label} trace has no second name`)
+    type Event = { kind: "title" | "icon" | "stack" | "text"; step?: MuxTitleStep; bySetting?: boolean }
+    return {
+      nonce,
+      window: "deadline",
+      scan(log) {
+        const events: Event[] = []
+        const unknown: string[] = []
+        let start: number | undefined
+        for (const match of log.matchAll(/([^\n]*)\n/g)) {
+          const line = match[1] ?? ""
+          const set = /^set_(title|icon) (?:((?:\S+: )?\S+) \| )?(.*)$/.exec(line)
+          let event: Event | undefined
+          if (set) {
+            const step = stepOf.get(set[3] ?? "")
+            // Zellij puts its session's name in front, Herdr its host and its workspace (with a colon).
+            const bySetting = titleBySetting || set[2]?.includes(": ") === true
+            event = { kind: set[1] === "title" ? "title" : "icon", ...(step && { step }), bySetting }
+          } else if (line.startsWith("screen_manipulate_title_stack ")) event = { kind: "stack" }
+          else if (line.startsWith("draw ") && line.slice(5).trim() === text) event = { kind: "text" }
+          if (event === undefined || (event.kind !== "text" && event.step === undefined)) unknown.push(line)
+          if (event === undefined) continue
+          events.push(event)
+          if (event.step !== undefined) start ??= match.index
+        }
+        return { commands: events, start, unknown: named(unknown) }
+      },
+      decide(scan) {
+        const events = scan.commands as Event[]
+        const at = (kind: Event["kind"], step: MuxTitleStep) =>
+          events.findIndex((event) => event.kind === kind && event.step === step)
+        const firstAt = at("title", "first")
+        const secondAt = at("title", "second")
+        const lastAt = at("title", "last")
+        const lastSecond = events.findLastIndex((event) => event.kind === "title" && event.step === "second")
+        const afterSecond =
+          secondAt < 0
+            ? []
+            : events
+                .slice(lastSecond + 1, lastAt < 0 ? undefined : lastAt)
+                .filter((event) => event.kind === "title" || event.kind === "stack")
+        const restored = afterSecond.some((event) => event.step === "first")
+        const title = events.find((event) => event.kind === "title" && event.step !== undefined)
+        return {
+          target: label,
+          targetSent: secondAt >= 0 || at("icon", "second") >= 0,
+          findings: {
+            first: firstAt >= 0 && (secondAt < 0 || firstAt < secondAt),
+            made: events.some((event) => event.step === "made"),
+            title: secondAt >= 0,
+            icon: at("icon", "second") >= 0,
+            restored,
+            other: afterSecond.some((event) => event.step !== "first"),
+            closed: lastAt >= 0 && events.some((event) => event.kind === "text"),
+          },
+          ...(title && { passedOn: title.bySetting ? ("title-by-setting" as const) : ("title" as const) }),
+        }
+      },
+    }
+  },
+})
+
+/** Rows whose target is a question: it is asked, not only written, and belongs to the row's writes as well. */
+const ASKED_TARGETS = new Set(["extensions.osc52-read", "editing.decrqcra", "extensions.osc11-bg-color"])
+
 const outerCommandMatchers: Readonly<Record<string, OuterCommandMatcher>> = {
+  ...Object.fromEntries(Object.entries(MUX_TITLE_ROWS).map(([id, row]) => [id, titleStepsMatcher(row.label)])),
   ...Object.fromEntries(sgrProbes.map(({ id }) => [id, sgrPaintMatcher])),
   ...Object.fromEntries(
     Object.entries(MUX_OUTER_UNDERLINE_COLOUR_ROWS).map(([id, row]) => [
@@ -1832,6 +1973,70 @@ const outerCommandMatchers: Readonly<Record<string, OuterCommandMatcher>> = {
       ]
     }),
   ),
+  // Kitty 0.51.1 asked directly, run 6db37959: "clipboard_control 52 c;?". A write names its text instead of "?".
+  "extensions.osc52-read": controlTargetMatcher({
+    label: MUX_CLIPBOARD_READ_ROW.label,
+    target: { write: MUX_CLIPBOARD_READ_ROW.write, match: /^clipboard_control 52 [^;]*;\?$/ },
+    artifact: "mux-outer-row",
+  }),
+  // Kitty names a mode it is sent, known or not: "screen_set_mode 1003 1".
+  "modes.alt-scroll-1007": controlTargetMatcher({
+    label: MUX_ALT_SCROLL_ROW.label,
+    target: { write: MUX_ALT_SCROLL_ROW.write, match: /^screen_(?:re)?set_mode 1007 1$/ },
+    artifact: "mux-outer-row",
+    mouseReports: true,
+  }),
+  "modes.focus-tracking": controlTargetMatcher({
+    label: MUX_FOCUS_ROW.label,
+    target: { write: MUX_FOCUS_ROW.write, match: /^screen_(?:re)?set_mode 1004 1$/ },
+    artifact: "mux-outer-row",
+    also: { mouse: /^screen_set_mode 1000 1$/ },
+  }),
+  "modes.decsclm": controlTargetMatcher({
+    label: MUX_SMOOTH_SCROLL_ROW.label,
+    target: { write: MUX_SMOOTH_SCROLL_ROW.write, match: /^screen_(?:re)?set_mode 4 1$/ },
+    artifact: "mux-outer-row",
+  }),
+  // Kitty 0.51.1's parser, asked directly: "screen_push_colors 0" and "screen_pop_colors 0".
+  ...Object.fromEntries(
+    (["push", "pop"] as const).map((operation) => [
+      `modes.xt${operation}colors`,
+      controlTargetMatcher({
+        label: MUX_COLOR_STACK_ROWS[operation].label,
+        target: { write: MUX_COLOR_STACK_ROWS[operation].write, match: new RegExp(`^screen_${operation}_colors `) },
+        artifact: "mux-outer-row",
+        also: { color: /^set_dynamic_color 11 (?!\?$)/ },
+      }),
+    ]),
+  ),
+  // Kitty doesn't know the checksum request and names it as an error: "Unknown CSI code: 'y' with … end_modifier: '*'".
+  "editing.decrqcra": controlTargetMatcher({
+    label: MUX_CHECKSUM_ROW.label,
+    target: { write: MUX_CHECKSUM_ROW.write, match: /Unknown CSI code: 'y' with .*end_modifier: '\*'/ },
+    otherForm: /CSI code: 'y'/,
+    artifact: "mux-outer-row",
+    also: { madeUp: /Unknown CSI code: 'k' with .*end_modifier: '\*'/ },
+  }),
+  "extensions.osc11-bg-color": controlTargetMatcher({
+    label: MUX_BACKGROUND_ROW.label,
+    target: { write: MUX_BACKGROUND_ROW.write, line: "set_dynamic_color 11 ?" },
+    artifact: "mux-outer-row",
+  }),
+  "extensions.osc12-cursor-color": controlTargetMatcher({
+    label: MUX_CURSOR_COLOR_ROW.label,
+    target: { write: MUX_CURSOR_COLOR_ROW.write, match: /^set_dynamic_color 12 / },
+    artifact: "mux-outer-row",
+  }),
+  "extensions.osc720-scroll-up": controlTargetMatcher({
+    label: MUX_OSC720_ROW.label,
+    target: { write: MUX_OSC720_ROW.write, match: kittyNames("720") },
+    artifact: "mux-outer-row",
+  }),
+  "extensions.osc633-e": controlTargetMatcher({
+    label: MUX_OSC633E_ROW.label,
+    target: { write: MUX_OSC633E_ROW.write, match: kittyNames("633") },
+    artifact: "mux-outer-row",
+  }),
   "extensions.osc22-pointer": controlTargetMatcher({
     label: "OSC 22",
     target: { write: "\x1b]22;pointer\x1b\\", line: "set_dynamic_color 22 pointer" },
@@ -1965,7 +2170,8 @@ export function beginMuxSgrCommandRead(input: {
     if (!matcher) throw new Error(`No outer command matcher for ${input.featureId}`)
     const outer = { app: subject.outerTerminal, version: env.TERMINFO_TARGET_VERSION }
     const log = openAppCommandLog(capture)
-    const offset = log.mark()
+    const now = log.mark()
+    const offset = matcher.fromStart ? 0 : now
     return {
       status: "ready" as const,
       async read(callLog: string | undefined) {
@@ -1985,7 +2191,8 @@ export function beginMuxSgrCommandRead(input: {
           const writes: string[] = []
           readCallLog(JSON.parse(callLog), {
             onOperation(operation) {
-              if (operation.path !== "context.write") return
+              const asked = operation.path === "context.queryWithSentinelOutcome"
+              if (operation.path !== "context.write" && !(asked && ASKED_TARGETS.has(input.featureId))) return
               const text = operation.args[0]
               if (typeof text !== "string") {
                 throw new Error(`Outer ${matcher.label} trace contains a non-text context.write`)
@@ -1993,7 +2200,7 @@ export function beginMuxSgrCommandRead(input: {
               writes.push(text)
             },
           })
-          const plan = matcher.plan(writes, subject.id === "tmux")
+          const plan = matcher.plan(writes, subject.id)
           detail.nonce = plan.nonce
           const reading = await log.read(
             offset,

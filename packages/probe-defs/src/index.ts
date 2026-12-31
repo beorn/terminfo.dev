@@ -369,6 +369,17 @@ export {
 export {
   MUX_OUTER_DECRQ_UNREADABLE,
   MUX_OUTER_DECRQ_UNREADABLE_BRANCH,
+  MUX_ALT_SCROLL_ROW,
+  MUX_BACKGROUND_ROW,
+  MUX_CHECKSUM_MADE_UP,
+  MUX_CHECKSUM_ROW,
+  MUX_CLIPBOARD_READ_ROW,
+  MUX_COLOR_STACK_ROWS,
+  MUX_CURSOR_COLOR_ROW,
+  MUX_FOCUS_ROW,
+  MUX_OSC633E_ROW,
+  MUX_OSC720_ROW,
+  MUX_SMOOTH_SCROLL_ROW,
   MUX_OUTER_LOG_ROWS,
   MUX_OUTER_NO_RECORD,
   MUX_OUTER_ROWS,
@@ -386,6 +397,7 @@ export {
   type MuxOuterRow,
   type MuxReverseVideoFindings,
 } from "./mux-outer-rows.ts"
+export { MUX_TITLE_ROWS, MUX_TITLE_STEPS, muxTitleStepName, type MuxTitleStep } from "./mux-title-rows.ts"
 
 export { OSC22_CURRENT_QUERY, OSC22_SHAPE_REPLY } from "./extensions.ts"
 export { settledTitle } from "./title-settle.ts"

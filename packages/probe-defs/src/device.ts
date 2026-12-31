@@ -7,6 +7,7 @@ import type {
 } from "./types.ts"
 import { hasAuditedOscInterfaceAbsence } from "./extensions.ts"
 import { settledTitle } from "./title-settle.ts"
+import { withMuxTitleRows } from "./mux-title-rows.ts"
 import {
   REPLY_AFTER_SENTINEL_NOTE,
   probe,
@@ -452,8 +453,21 @@ function xtgettcapProbe(): ProbeDefinition {
     malformed: /\x1bP[01]\+r/,
     expected: "complete XTGETTCAP status 1 for Co with a hex-encoded decimal color count and ST",
   })
+  // Zellij 0.46.1 answers for this one name and refuses every other.
+  const clipboard = deviceQuery({
+    id: terminalName.id,
+    query: "\x1bP+q4d73\x1b\\",
+    valid: /\x1bP1\+r4d73=(?:[0-9a-f]{2})+\x1b\\/i,
+    refusal: /\x1bP0\+r\x1b\\/,
+    malformed: /\x1bP[01]\+r/,
+    expected: "complete XTGETTCAP status 1 for Ms with even-length hex value and ST",
+    note: () => "It answers for Ms (clipboard) and refuses TN (name) and Co (number of colors).",
+  })
   const supported = (result: ProbeCallbackResult) => result.observation?.outcome === "supported"
-  return deviceQueryFallback(terminalName, colors, supported, (first, second) => {
+  const replies = (result: ProbeCallbackResult) => JSON.parse(String(result.response)) as string[]
+  const bothRefused = (result: ProbeCallbackResult) =>
+    !supported(result) && replies(result).every((raw) => /\x1bP0\+r\x1b\\/.test(raw))
+  const nameOrColors = deviceQueryFallback(terminalName, colors, supported, (first, second) => {
     const firstInvalid = first.tests?.some(({ status }) => status === "probe-invalid") === true
     // A refused name is an answer. Silence on Co cannot turn it into silence on XTGETTCAP.
     const refusedThenSilent =
@@ -462,6 +476,15 @@ function xtgettcapProbe(): ProbeDefinition {
       supported(second) || (!firstInvalid && !refusedThenSilent && second.observation?.outcome !== "unsupported")
     return { ...(useSecond ? second : first), response: JSON.stringify([first.response, second.response]) }
   })
+  return deviceQueryFallback(
+    nameOrColors,
+    clipboard,
+    (result) => !bothRefused(result),
+    (first, third) => ({
+      ...(supported(third) ? third : first),
+      response: JSON.stringify([...replies(first), third.response]),
+    }),
+  )
 }
 
 const DECRQSS_SGR: DeviceReply = {
@@ -898,7 +921,7 @@ const windowTitleReply: DeviceReply = {
   expected: "CSI 21 t returns the exact window title set by OSC 2",
 }
 
-export const deviceProbes: ProbeDefinition[] = [
+const deviceDefinitions: ProbeDefinition[] = [
   deviceQuery({
     id: "device.primary-da",
     query: "\x1b[c",
@@ -1237,3 +1260,5 @@ export const deviceProbes: ProbeDefinition[] = [
     expected: "XTGETXRES returns a complete status-1 saveLines resource value",
   }),
 ]
+
+export const deviceProbes: ProbeDefinition[] = deviceDefinitions.map(withMuxTitleRows)

@@ -745,12 +745,12 @@ it.each([
   { kind: "term", id: "xterm", version: "412", count: 23, feature: "extensions.osc555-flash" },
   { kind: "term", id: "xterm", version: "412", count: 23, feature: "extensions.osc710-font-normal" },
   // #32889: tmux 3.8 drops OSC 176/3008/440/666/710 in its unknown-OSC parser path.
-  { kind: "mux", id: "tmux", version: "3.8", count: 10, feature: "extensions.osc176-app-id" },
-  { kind: "mux", id: "tmux", version: "3.8", count: 10, feature: "extensions.osc3008-context" },
-  { kind: "mux", id: "tmux", version: "3.8", count: 10, feature: "extensions.osc440-audio" },
-  { kind: "mux", id: "tmux", version: "3.8", count: 10, feature: "extensions.osc666-termprop" },
-  { kind: "mux", id: "tmux", version: "3.8", count: 10, feature: "extensions.osc710-font-normal" },
-  { kind: "mux", id: "tmux", version: "3.8", count: 10, feature: "extensions.osc633-e" },
+  { kind: "mux", id: "tmux", version: "3.8", count: 8, feature: "extensions.osc176-app-id" },
+  { kind: "mux", id: "tmux", version: "3.8", count: 8, feature: "extensions.osc3008-context" },
+  { kind: "mux", id: "tmux", version: "3.8", count: 8, feature: "extensions.osc440-audio" },
+  { kind: "mux", id: "tmux", version: "3.8", count: 8, feature: "extensions.osc666-termprop" },
+  { kind: "mux", id: "tmux", version: "3.8", count: 8, feature: "extensions.osc710-font-normal" },
+  { kind: "mux", id: "tmux", version: "3.8", count: 8, feature: "extensions.osc633-e" },
   // #32948: Linux App and mux OSC 8 hyperlink declarations. WezTerm's is no longer one: c0651cbe8 (33001)
   // reads its owned OSC 8 link spans, so its declarations drop to 8 and omit extensions.osc8 (33455).
   { kind: "mux", id: "screen", version: "5.0.2", count: 26, feature: "extensions.osc8" },
@@ -761,7 +761,7 @@ it.each([
   // #44173: the same rows for the next builds, each read again in its own source.
   { kind: "term", id: "wezterm", version: "0-unstable-2026-12-10", count: 8, feature: "extensions.osc133-d" },
   { kind: "term", id: "xterm", version: "414", count: 23, feature: "extensions.osc8" },
-  { kind: "mux", id: "tmux", version: "3.8a", count: 10, feature: "extensions.osc633-e" },
+  { kind: "mux", id: "tmux", version: "3.8a", count: 8, feature: "extensions.osc633-e" },
 ] as const)(
   "routes only the audited $id version through the canonical recorder",
   async ({ kind, id, version, count, feature }) => {

@@ -1962,6 +1962,8 @@ export type OuterCommandRead =
       outer: { app: string; version: string }
       /** What the multiplexer passed on after the target, besides drawing the printed text (#34529). */
       passedOn?: "title" | "title-by-setting"
+      /** A row whose grade needs more than `targetSent`: what its matcher saw, by name. */
+      findings?: Readonly<Record<string, boolean>>
       /** Custody of the retained window: the bytes this read kept, never the row's evidence by itself. */
       trace?: { sha256: string; lines: number; window: { offset: number; endOffset?: number } }
       detail: object
@@ -2237,6 +2239,10 @@ export interface TermProbeSource {
    * read. Absent on a run whose subject names no app.
    */
   readonly backendName?: string
+  /** That app's version, for a rule somebody checked in the source of exactly one version (#34529). */
+  readonly backendVersion?: string
+  /** The background color, as rgb:, that this run started the terminal around the multiplexer with (#34529). */
+  outerBackground?: string
   /** Same-session owned history. Absent when the terminal exposes no complete reading. */
   getScrollback?: () => Promise<TerminalScrollbackReading>
   /** Reset owned window history to empty at the run's configured capacity before baseline read (#32801, #32874). */
@@ -2251,6 +2257,8 @@ export interface TermProbeSource {
   /** A tmux pane's stored OSC 9;4 progress (`#{pane_pb_state}`/`#{pane_pb_progress}`, #44175 B6); null is a
    * measured unreadable report, absent means no reader. Only the mux that exposes these fields installs it. */
   readMuxProgress?: () => Promise<{ state: number; value: number | null } | null>
+  /** The terminal around a tmux as tmux has recognized it, and the features it gives it (#34529). Absent: no reader. */
+  readMuxClient?: () => Promise<{ terminal: string; features: string[] } | null>
   /** The size the system gives this terminal's device: the collector's stty read on an owned terminal, else the
    * size of the run's own output stream (#44175 row 5). Undefined or absent: not read. Writes nothing. */
   readSystemSize?: () => Promise<{ rows: number; cols: number } | undefined>
@@ -2416,6 +2424,8 @@ export interface TermProbeSource {
    * Absent on Linux so existing Linux DECRPM-gated behavior stays unchanged.
    */
   switchColorSchemeAlways?: boolean
+  /** In a multiplexer: the setting that lets the terminal around it follow that switch. Recorded, never a condition. */
+  outerColorSchemeSetting?: string
   /**
    * The ligature-capable font configured in the setup for `extensions.font-ligatures` (#34529), always recorded
    * in the row's evidence even on a Yes (where the pair itself proves ligatures without a shape check).

@@ -721,6 +721,9 @@ export const SCREEN_ALTSCREEN_TRUECOLOR_CONFIG = "screen: defscrollback 1000; al
  */
 export const TMUX_SET_TITLES_CONFIG = 'tmux: focus-events on; set-titles on; set-titles-string "#T"'
 
+/** Zellij with the option that lets a program in a pane read the clipboard (#34529); 0.46.1 ships it off. */
+export const ZELLIJ_CLIPBOARD_READ_CONFIG = "zellij: dangerously_enable_paste_buffer_read true"
+
 /**
  * Per recorded mux profile config, the mux it belongs to and the exact bytes the launcher starts that mux with
  * (`mux_config_content` in scripts/linux-container-run.sh; the launcher test keeps the two equal). A default run
@@ -736,6 +739,10 @@ export const MUX_PROFILE_CONFIG_FILES: Readonly<Record<string, { readonly mux: s
   [TMUX_SET_TITLES_CONFIG]: {
     mux: "tmux",
     content: 'set -g status-right ""\nset -g focus-events on\nset -g set-titles on\nset -g set-titles-string "#T"\n',
+  },
+  [ZELLIJ_CLIPBOARD_READ_CONFIG]: {
+    mux: "zellij",
+    content: "show_startup_tips false\nshow_release_notes false\ndangerously_enable_paste_buffer_read true\n",
   },
 }
 

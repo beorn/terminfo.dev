@@ -41,7 +41,7 @@ import {
   TRUECOLOR_ON,
   TMUX_SET_TITLES_CONFIG,
 } from "../docs/data/context-supplements.ts"
-import { MUX_PROFILE_CONFIG_FILES } from "../packages/terminfo.dev/src/disposable-receipt.ts"
+import { MUX_PROFILE_CONFIG_FILES, ZELLIJ_CLIPBOARD_READ_CONFIG } from "../packages/terminfo.dev/src/disposable-receipt.ts"
 
 const launcher = fileURLToPath(new URL("./linux-container-run.sh", import.meta.url))
 let dir: string
@@ -988,6 +988,48 @@ describe("direct outer command trace", () => {
 
   it("forwards the opt-in into the container", () => {
     expect(readFileSync(launcher, "utf8")).toMatch(/--env "TERMINFO_DUMP_COMMANDS=\$\{TERMINFO_DUMP_COMMANDS:-\}"/)
+  })
+})
+
+/** The background question inside a multiplexer needs a color only this run's Kitty has, and the color stack is read by
+ * the same color. A second run selects only the clean rows of the first, so any part of the three has to get it. */
+describe("outer background color of its own", () => {
+  const block = (() => {
+    const source = readFileSync(launcher, "utf8")
+    const match = source.match(
+      /if \[\[ -n "\$\{TERMINFO_MUX_KIND:-\}" \]\] && jq -e (?:(?!\n {6}fi\n)[\s\S])*TERMINFO_OUTER_BACKGROUND=[^\n]*\n {6}fi\n/,
+    )
+    if (!match) throw new Error("outer background block not found in scripts/linux-container-run.sh")
+    return match[0]
+  })()
+
+  function launch(ids: string[] | null, mux = "screen") {
+    const result = spawnSync(
+      "bash",
+      [
+        "-c",
+        `target_launch_args=(); ${block}printf '%s|' "\${target_launch_args[@]}" "\${TERMINFO_OUTER_BACKGROUND:-none}"`,
+      ],
+      { env: { ...process.env, TERMINFO_MUX_KIND: mux, TERMINFO_PROBE_IDS: ids ? JSON.stringify(ids) : "" } },
+    )
+    expect(String(result.stderr ?? "")).toBe("")
+    return String(result.stdout)
+  }
+
+  const question = "extensions.osc11-bg-color"
+  const stack = ["modes.xtpushcolors", "modes.xtpopcolors"]
+  const own = "-o|background=#102a43|1010/2a2a/4343|"
+
+  it.each([[[question, ...stack]], [[question]], [stack], [[stack[0]!]]])("gives Kitty the color for %j", (ids) => {
+    expect(launch(ids)).toBe(own)
+  })
+
+  it.each([[[question, "modes.focus-tracking"]], [[]], [null]])("keeps Kitty's own black for %j", (ids) => {
+    expect(launch(ids)).toMatch(/^\|?none\|$/)
+  })
+
+  it("keeps Kitty's own black without a multiplexer", () => {
+    expect(launch([question], "")).toMatch(/^\|?none\|$/)
   })
 })
 
@@ -2536,6 +2578,19 @@ describe("mux profile configs", () => {
     expect(readFileSync(launcher, "utf8")).toContain(
       'tmux_config_content "${TERMINFO_MUX_PROFILE:-default}" > "$mux_config"',
     )
+  })
+
+  // #34529: Zellij answers a program that asks for the clipboard only with an option that it ships off.
+  it("starts Zellij with exactly the declared bytes of its clipboard-read profile, and no other multiplexer", () => {
+    const content = (profile: string) =>
+      spawnSync("bash", ["-c", 'source "$1"; zellij_config_content "$2"', "_", launcher, profile], { encoding: "utf8" })
+    const declared = MUX_PROFILE_CONFIG_FILES[ZELLIJ_CLIPBOARD_READ_CONFIG]!
+    expect(muxProfileConfig("zellij", "clipboard-read")).toMatchObject({ status: 0, stdout: ZELLIJ_CLIPBOARD_READ_CONFIG })
+    expect(content("clipboard-read")).toMatchObject({ status: 0, stdout: declared.content })
+    expect(content("default").stdout).toBe("show_startup_tips false\nshow_release_notes false\n")
+    expect(declared.mux).toBe("zellij")
+    expect(muxProfileConfig("herdr", "clipboard-read").status).toBe(2)
+    expect(readFileSync(launcher, "utf8")).toContain('zellij_config_content "${TERMINFO_MUX_PROFILE:-default}" > "$mux_config"')
   })
 
   // #33995: tmux reads a bare option line as a command name, ignores it, and starts with set-titles off — which is

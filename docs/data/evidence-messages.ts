@@ -1998,12 +1998,12 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
     }
     if (facts.read === "outer-reverse") {
       const route = {
-        both: "Screen passed ESC[?5h on to it and redrew the screen reversed",
-        held: "Screen passed ESC[?5h on to it",
-        redrawn: "Screen redrew the screen reversed itself",
-        "drawn-only": "Screen reversed drawn cells only",
-        late: "Screen passed ESC[?5h on only after the next control, so not while the screen was read",
-        none: "Screen neither passed ESC[?5h on nor redrew the screen reversed",
+        both: "The multiplexer passed ESC[?5h on to it and redrew the screen reversed",
+        held: "The multiplexer passed ESC[?5h on to it",
+        redrawn: "The multiplexer redrew the screen reversed itself",
+        "drawn-only": "The multiplexer reversed drawn cells only",
+        late: "The multiplexer passed ESC[?5h on only after the next control, so not while the screen was read",
+        none: "The multiplexer neither passed ESC[?5h on nor redrew the screen reversed",
       }[facts.route]
       return [
         "Read the outer terminal's own log of the commands it got, and the colours of eight blank cells.",

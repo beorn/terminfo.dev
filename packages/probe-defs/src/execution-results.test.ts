@@ -935,7 +935,19 @@ it.each([
   ["jump", null, "unsupported"],
   ["jump at limit", 0, "unsupported"],
   // An app that claims mode 4 needs a key that arrives after the pictures (@failure it stayed open forever, #34529).
-  ["jump, key arrives", 2, "unsupported"],
+  // About the same time with the mode on is no No against the app's own claim (@failure it read No without its manual).
+  ["jump, key arrives", 2, "probe-todo"],
+  // Ghostty 1.4.0's source was read for this (@cpo/term 086872f5); no other version was.
+  ["jump, key arrives", 2, "unsupported", "ghostty 1.4.0"],
+  ["jump, key arrives", 2, "probe-todo", "ghostty 1.4.1"],
+  ["jump, each line drawn", 2, "supported", "ghostty 1.4.0"],
+  ["jump, times unclear", 2, "probe-todo", "ghostty 1.4.0"],
+  // xterm draws each line by itself with the mode on, without a pause a picture could catch (@failure it read No).
+  ["jump, each line drawn", 2, "supported"],
+  ["jump, times unclear", 2, "probe-todo"],
+  // Five times as long, but only by 8 ms: too little to tell from chance.
+  ["jump, tiny times", 2, "probe-todo"],
+  ["jump, no answer after the lines", 2, "probe-todo"],
   ["jump, key is lost", 2, "probe-todo"],
   ["jump", 2, "probe-todo"],
   ["mixed", 0, "probe-todo"],
@@ -947,73 +959,91 @@ it.each([
   ["no movement", 0, "probe-todo"],
   ["always smooth", 0, "probe-todo"],
   ["always smooth", 4, "probe-todo"],
-] as const)("measures DECSCLM scroll cadence (%s, report %s)", async (behavior, ps, expected) => {
-  let clock = 0
-  let smooth = false
-  let remaining = 0
-  let row = -1
-  let trials = 0
-  const source: Partial<TermProbeSource> = {
-    now: () => clock,
-    captureKind: "pixels",
-    captureGeometry: {
-      geometry: { cellWidth: 8, cellHeight: 16, textWidth: 640, textHeight: 384 },
-      source: "measured by complete raster calibration",
-      sentinel: { form: "basic", rgb: [181, 0, 181] },
-    },
-    queryWithSentinel: async (_, pattern) => {
-      const reported = behavior === "changed reply" && smooth ? 0 : ps === 2 && smooth ? 1 : ps
-      return reported === null ? null : pattern.exec(`\x1b[?4;${reported}$y`)
-    },
-    write: (text) => {
-      if (text.includes("\x1b[?4h")) smooth = true
-      if (text.includes("\x1b[?4l")) smooth = false
-      if (text.includes("\x1b[2J")) row = -1
-      if (text.includes("\x1b[45m ") && behavior !== "missing marker") row = 23
-      const lines = text.split("\n").length - 1
-      if (lines === 9 && smooth) trials++
-      if (behavior !== "no movement") remaining += lines
-    },
-    capture: async ({ role, label }) => {
-      clock += behavior === "late third" && trials === 3 ? 251 : behavior === "jump at limit" ? 250 : 100
-      const step =
-        (behavior === "always smooth" && label.endsWith(": scroll")) ||
-        (smooth && (behavior === "smooth" || (behavior === "mixed" && trials === 2)))
-          ? Math.min(3, remaining)
-          : remaining
-      row -= step
-      remaining -= step
-      const stale = behavior === "stale" || (behavior === "stale control" && label.includes("paced control"))
-      const capturedAt = stale ? clock - 101 : behavior === "invalid" ? NaN : clock
-      return {
-        kind: "pixels",
-        role,
-        label,
-        capturedAt,
-        ref: `frame:${clock}`,
-        located: row < 0 ? null : { box: { x: 2, y: 2 + 16 * row, width: 8, height: 16 }, pixels: 128 },
-      }
-    },
-  }
-  if (behavior !== "jump") {
-    let key = ""
-    source.input = { injectKey: async (text) => void (key = text), injectClick: async () => {} }
-    source.readInput = async (pattern, _timeoutMs, inject) => {
-      await inject?.()
-      return behavior === "jump, key is lost" ? null : pattern.exec(key)
+] as const)(
+  "measures DECSCLM scroll cadence (%s, report %s, %s, %s)",
+  async (behavior, ps, expected, app = "other 1") => {
+    let clock = 0
+    let smooth = false
+    let remaining = 0
+    let row = -1
+    let trials = 0
+    let longScrolls = 0
+    const source: Partial<TermProbeSource> = {
+      backendName: app.split(" ")[0],
+      backendVersion: app.split(" ")[1],
+      now: () => clock,
+      captureKind: "pixels",
+      captureGeometry: {
+        geometry: { cellWidth: 8, cellHeight: 16, textWidth: 640, textHeight: 384 },
+        source: "measured by complete raster calibration",
+        sentinel: { form: "basic", rgb: [181, 0, 181] },
+      },
+      queryWithSentinel: async (_, pattern) => {
+        const reported = behavior === "changed reply" && smooth ? 0 : ps === 2 && smooth ? 1 : ps
+        return reported === null ? null : pattern.exec(`\x1b[?4;${reported}$y`)
+      },
+      write: (text) => {
+        if (text.includes("\x1b[?4h")) smooth = true
+        if (text.includes("\x1b[?4l")) smooth = false
+        if (text.includes("\x1b[2J")) row = -1
+        if (text.includes("\x1b[45m ") && behavior !== "missing marker") row = 23
+        const lines = text.split("\n").length - 1
+        if (lines === 9 && smooth) trials++
+        if (lines > 100) {
+          longScrolls++
+          const drawn =
+            behavior === "jump, each line drawn" || (behavior === "jump, times unclear" && longScrolls === 2)
+          clock += behavior === "jump, tiny times" ? (smooth ? 10 : 2) : smooth && drawn ? 120 : 15
+        } else if (behavior !== "no movement") remaining += lines
+      },
+      queryCursorPosition: async () =>
+        behavior === "jump, no answer after the lines" && longScrolls > 0 ? null : { row: 24, col: 1 },
+      capture: async ({ role, label }) => {
+        clock += behavior === "late third" && trials === 3 ? 251 : behavior === "jump at limit" ? 250 : 100
+        const step =
+          (behavior === "always smooth" && label.endsWith(": scroll")) ||
+          (smooth && (behavior === "smooth" || (behavior === "mixed" && trials === 2)))
+            ? Math.min(3, remaining)
+            : remaining
+        row -= step
+        remaining -= step
+        const stale = behavior === "stale" || (behavior === "stale control" && label.includes("paced control"))
+        const capturedAt = stale ? clock - 101 : behavior === "invalid" ? NaN : clock
+        return {
+          kind: "pixels",
+          role,
+          label,
+          capturedAt,
+          ref: `frame:${clock}`,
+          located: row < 0 ? null : { box: { x: 2, y: 2 + 16 * row, width: 8, height: 16 }, pixels: 128 },
+        }
+      },
     }
-  }
-  const callback = await modesProbes.find((item) => item.id === "modes.decsclm")!.term!(source as TermProbeSource)
-  expect(callback.observation?.outcome ?? callback.tests?.[0]?.status).toBe(expected)
-  if (behavior === "jump, key arrives") expect(callback.note).toContain("the status answer names this command")
-  // The record names the focus whether or not the app claims the mode.
-  if (behavior === "jump at limit") expect(callback.response).toContain(`"focus":"a key reached the window"`)
-  if (behavior === "jump" && ps === 0) expect(callback.response).toContain(`"focus":"this run cannot press a key`)
-  if (behavior === "always smooth") expect(callback.note).toContain("trial 1, mode off")
-  if (expected !== "probe-todo" && ps !== 4) expect(trials).toBe(3)
-  if (expected === "unsupported" && ps === 4) expect(callback.observation?.assertionType).toBe("query_reply")
-  expect(smooth).toBe(false)
-})
+    if (behavior !== "jump") {
+      let key = ""
+      source.input = { injectKey: async (text) => void (key = text), injectClick: async () => {} }
+      source.readInput = async (pattern, _timeoutMs, inject) => {
+        await inject?.()
+        return behavior === "jump, key is lost" ? null : pattern.exec(key)
+      }
+    }
+    const callback = await modesProbes.find((item) => item.id === "modes.decsclm")!.term!(source as TermProbeSource)
+    expect(callback.observation?.outcome ?? callback.tests?.[0]?.status).toBe(expected)
+    if (behavior === "jump, key arrives" && expected === "unsupported")
+      expect(callback.response).toContain("src/terminal/modes.zig:367")
+    if (behavior === "jump, key arrives" && expected === "probe-todo")
+      expect(callback.tests?.[0]?.reason).toMatch(/names mode 4, .* about as long .*15 ms on, 15 ms off/)
+    if (behavior === "jump, each line drawn")
+      expect(callback.observation?.note).toBe("With the mode on, the text moves one line at a time.")
+    // The record names the focus whether or not the app claims the mode.
+    if (behavior === "jump at limit") expect(callback.response).toContain(`"focus":"a key reached the window"`)
+    if (behavior === "jump" && ps === 0) expect(callback.response).toContain(`"focus":"this run cannot press a key`)
+    if (behavior === "always smooth") expect(callback.note).toContain("trial 1, mode off")
+    if (expected !== "probe-todo" && ps !== 4) expect(trials).toBe(3)
+    if (expected === "unsupported" && ps === 4) expect(callback.observation?.assertionType).toBe("query_reply")
+    expect(smooth).toBe(false)
+  },
+)
 
 it("retains unusable cursor-style reply evidence without a pixel fallback", async () => {
   const writes: string[] = []
@@ -1388,15 +1418,21 @@ const record = (callback: ProbeCallbackResult, featureId = "sgr.bold") =>
     })),
   })
 
-it.each([
+const REFUSED = "\x1bP0+r\x1b\\"
+it.each<{ name: string; color: string; clipboard?: string; status: string }>([
   { name: "\x1bP0+r\x1b\\", color: "\x1b[?62c", status: "probe-todo" },
   { name: "\x1bP0+r\x1b\\", color: "\x1bP1+r436f=323536\x1b\\", status: "supported" },
+  // Zellij 0.46.1: Ms is asked only after both refusals, and its value decides.
+  { name: REFUSED, color: REFUSED, clipboard: "\x1bP1+r4d73=1b5d35323b\x1b\\", status: "supported" },
+  { name: REFUSED, color: REFUSED, clipboard: REFUSED, status: "probe-todo" },
+  { name: REFUSED, color: REFUSED, clipboard: "\x1b[?62c", status: "probe-todo" },
   { name: "\x1b[?62c", color: "\x1b[?62c", status: "unsupported" },
-])("records XTGETTCAP name and color replies as $status", async ({ name, color, status }) => {
+])("records XTGETTCAP name, color and clipboard replies as $status", async ({ name, color, clipboard, status }) => {
   const probe = deviceProbes.find(({ id }) => id === "device.xtgettcap")!
   const callback = await probe.term!({
     queryWithSentinelOutcome: async (query: string, pattern: RegExp) => {
-      const raw = query.includes("544e") ? name : color
+      const raw = query.includes("544e") ? name : query.includes("436f") ? color : clipboard
+      if (raw === undefined) throw new Error("asked for Ms although TN and Co were not both refused")
       const match = pattern.exec(raw)
       return {
         raw,
@@ -1406,7 +1442,7 @@ it.each([
       }
     },
   } as unknown as TermProbeSource)
-  expect(JSON.parse(callback.response!)).toEqual([name, color])
+  expect(JSON.parse(callback.response!)).toEqual([name, color, ...(clipboard === undefined ? [] : [clipboard])])
   expect(record(callback, probe.id).status).toBe(status)
 })
 

@@ -131,6 +131,7 @@ export function createTermProbeSource({
   captureGeometryRefusal,
   onWrite,
   backendName,
+  backendVersion,
 }: {
   onWrite?: (text: string) => void
   probe: ProbeDefinition
@@ -139,6 +140,7 @@ export function createTermProbeSource({
   captureGeometryRefusal?: string
   /** The run subject's own id, when it names an app; an app-only rule reads it from the source. */
   backendName?: string
+  backendVersion?: string
 }): TermProbeSource {
   const size = () => {
     if (probe.termNeedsGeometry !== true || !geometry) {
@@ -151,6 +153,7 @@ export function createTermProbeSource({
   return {
     kind: "live",
     ...(backendName !== undefined && { backendName }),
+    ...(backendVersion !== undefined && { backendVersion }),
     // #30932 S2: the live clock, unchanged; the source recorder keeps every value it returns.
     now: () => Date.now(),
     // #30932 AC1: live identifier draw; the source recorder keeps every value it returns.
@@ -1486,7 +1489,10 @@ async function runProbeBatchInRun(
       geometry: preGeometry?.status === "measured" ? preGeometry : undefined,
       utf8Decoding: readUtf8Decoding,
       captureGeometryRefusal: rowCaptureGeometryRefusal,
-      ...(options.subject?.kind === "term" && { backendName: options.subject.id }),
+      ...(options.subject?.kind === "term" && {
+        backendName: options.subject.id,
+        backendVersion: options.subject.version,
+      }),
     })
     if (ownsTerminal) {
       // The verified owner knows which rows its reader observes. Other rows retain their original term
@@ -1590,6 +1596,10 @@ async function runProbeBatchInRun(
     const readMuxProgress = ownsTerminal ? options.ownedTerminal?.readMuxProgress : undefined
     if (readMuxProgress && options.subject?.kind === "mux" && subjectMux === "tmux") {
       probeSource.readMuxProgress = () => withTTYOperation(readMuxProgress, out, verify)
+    }
+    const readMuxClient = ownsTerminal ? options.ownedTerminal?.readMuxClient : undefined
+    if (readMuxClient && options.subject?.kind === "mux" && subjectMux === "tmux") {
+      probeSource.readMuxClient = () => withTTYOperation(readMuxClient, out, verify)
     }
     // #44175 row 5: the size the system gives this terminal, for a row that compares a reply with it
     // (device.xtwinops-18). An owned terminal reads its verified output device; any other run reads the size of
@@ -1916,7 +1926,16 @@ async function runProbeBatchInRun(
     }
     // The launcher names this file only in a container whose own portal reads it (scripts/linux-container-run.sh).
     const colorSchemeFile = process.env.TERMINFO_COLOR_SCHEME_FILE
-    if (colorSchemeFile && verify && isDirectLinuxApp && probe.id === "modes.color-scheme-reporting") {
+    // A multiplexer hears of the switch from the Kitty around it, which follows the desktop by its theme files.
+    const schemeReachesMux = isVerifiedLinuxMux && options.subject?.outerTerminal === "kitty"
+    if (
+      colorSchemeFile &&
+      verify &&
+      (isDirectLinuxApp || schemeReachesMux) &&
+      probe.id === "modes.color-scheme-reporting"
+    ) {
+      const outerSetting = process.env.TERMINFO_OUTER_COLOR_SCHEME_SETTING
+      if (schemeReachesMux && outerSetting) probeSource.outerColorSchemeSetting = outerSetting
       probeSource.switchColorScheme = async (scheme) => {
         await verify()
         // Replaced whole, so the portal never reads half a file.
@@ -2212,7 +2231,7 @@ async function runProbeBatchInRun(
       primary &&
       primaryWindow &&
       primaryWindow.runId === options.captureRunId &&
-      /^extensions\.osc133-[abcp]$/.test(probe.id)
+      /^extensions\.(?:osc133-[abcdp]|semantic-prompts)$/.test(probe.id)
     ) {
       probeSource.readAppSemanticState = async (featureId, write) => {
         appSemanticRead = true
@@ -2380,6 +2399,9 @@ async function runProbeBatchInRun(
           })
         : undefined
     if (outerCommands?.status === "ready") probeSource.outerCommandLog = true
+    // The launcher starts Kitty with a background of its own when a multiplexer run asks for that color.
+    const outerBackground = process.env.TERMINFO_OUTER_BACKGROUND
+    if (outerBackground && outerCommands?.status === "ready") probeSource.outerBackground = outerBackground
     // 34693: this row's own held-viewport reader, after any renewal above and only on a settled grid; it reads
     // THIS source's viewport route and records into THIS row's captures.
     if (heldViewportReaderFor && !captureGeometryRefusal && probeSource.viewportScroll) {
@@ -2691,7 +2713,9 @@ async function runProbeBatchInRun(
         result = probe.outerCommands.grade(commands, result)
       }
       // Screen's query is a candidate reader, not an already qualified title surface (@cto32573).
-      // Preserve its failed controls as a named reader gap; never substitute the outer window.
+      // Preserve its failed controls as a named reader gap; never fill it from the outer window. The title rows that
+      // read the outer terminal's log are a reading of their own with their own branch, not a fallback for this one
+      // (@cpo/term, 2026-12-30).
       if (
         options.subject?.kind === "mux" &&
         options.subject.id === "screen" &&

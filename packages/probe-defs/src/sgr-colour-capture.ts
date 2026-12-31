@@ -171,6 +171,13 @@ export const UNDERLINE_INDEXED_PHASES: readonly SameRunPhase[] = [
   ]),
 ]
 
+/** Inside tmux, which rewrites what it draws: a made-up number must leave the plain underline as it is. */
+const UNDERLINE_MADE_UP: SameRunPhase = {
+  name: "E underline with made-up SGR 99",
+  sequence: "\x1b[4m\x1b[99m",
+  sample: UNDERLINE_SAMPLE,
+}
+
 export interface UnderlineIndexedDecision {
   status: "supported" | "unsupported" | "probe-todo"
   note: string
@@ -335,12 +342,18 @@ function underlineColourResult(
 
 /** The capture arm: null when this run has no owned pixel capture. */
 export async function underlineColourIndexedCaptureResult(ctx: TermProbeSource): Promise<ProbeCallbackResult | null> {
+  const tmux = ctx.mux === "tmux"
   return captureUnderlineColours(
     ctx,
     UNDERLINE_INDEXED_ID,
-    UNDERLINE_INDEXED_PHASES,
+    tmux ? [...UNDERLINE_INDEXED_PHASES, UNDERLINE_MADE_UP] : UNDERLINE_INDEXED_PHASES,
     underlineColourIndexedResult,
-    underlineColourIndexedDecision,
+    (digest) => {
+      const decision = underlineColourIndexedDecision(digest)
+      if (!tmux || digest(UNDERLINE_MADE_UP.name) === digest(UNDERLINE_PHASE.underline)) return decision
+      const note = `${colourEncoding(UNDERLINE_INDEXED_ID)}; ${UNDERLINE_INDEXED_ID}: made-up SGR 99 changed the underline, so its pictures say nothing`
+      return { ...decision, status: "probe-todo", note }
+    },
   )
 }
 

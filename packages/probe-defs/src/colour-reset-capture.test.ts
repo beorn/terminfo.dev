@@ -426,6 +426,36 @@ test("#44175: OSC 104 on the painted palette entry is judged the same way", asyn
   expect(works.result.tests).toEqual([expect.objectContaining({ status: "supported" })])
 })
 
+// @cpo/term 7522f0bd (#34529): whoever put the colour back, it is back. A colour that stays could be anybody's fault.
+test.each([
+  ["puts the colour back", true, (sent: string) => sent, true],
+  ["leaves the colour", false, (sent: string) => sent, false],
+  [
+    "also takes a made-up command for a reset",
+    true,
+    (sent: string) => sent.replaceAll("\x1b]7104;", "\x1b]104;"),
+    false,
+  ],
+] as const)("OSC 104 inside a multiplexer that %s", async (_name, works, hears, supported) => {
+  const model = conhostTerminal(false, works)
+  const { result } = await runTextRow(
+    PALETTE_ROW,
+    { ...model, write: (sent: string) => model.write(hears(sent)) } as never,
+    "",
+    true,
+  )
+  if (supported) expect(result.tests).toEqual([expect.objectContaining({ id: "reset", status: "supported" })])
+  else
+    expect([result.tests, result.notTested?.noObservable]).toEqual([
+      undefined,
+      expect.stringContaining("OSC 4 colour setup"),
+    ])
+  // Without text that came after the reset, the last picture could be an old one.
+  const old = conhostTerminal(false, works)
+  const stale = await runTextRow(PALETTE_ROW, { ...old, later: () => digest("later") } as never, "", true)
+  expect(stale.result.tests).toBeUndefined()
+})
+
 test.each([true, false])(
   "#44175: inside a multiplexer the pictures decide nothing (reset works: %s)",
   async (works) => {

@@ -51,6 +51,7 @@ import {
   sgrMouse1006,
   mouseTracking1000,
   focusTracking1004,
+  muxColorStack,
   utf8Mouse1005,
   keysReadMs,
 } from "./input.ts"
@@ -64,8 +65,16 @@ import {
 } from "./region-readback.ts"
 import { raiseRefusedCapture } from "./refused-capture.ts"
 import {
+  MUX_ALT_SCROLL_ROW,
   MUX_OUTER_REVERSE_VIDEO_ROW,
+  MUX_COLOR_STACK_ROWS,
+  MUX_FOCUS_ROW,
+  MUX_SMOOTH_SCROLL_ROW,
+  muxAltScrollGrade,
+  muxColorStackGrade,
+  muxFocusGrade,
   muxReverseVideoGrade,
+  muxSmoothScrollGrade,
   muxTitleControlNonce,
   muxTitleControlWrite,
 } from "./mux-outer-rows.ts"
@@ -2231,21 +2240,6 @@ export async function controlledWrapEffect(
     const setAgain = await readEffect(true)
     const observed = { decrpm, cols, home, control, reset, set, resetAgain, setAgain }
     const response = JSON.stringify(observed)
-    const atMargin = (position: typeof reset) =>
-      position?.row === 1 && (position.col === cols || position.col === cols + 1)
-    const wrapped = (position: typeof reset) => position?.row === 2 && position.col === 2
-    const bothWrapped = wrapped(set) && wrapped(setAgain)
-    const nextLineReport = (position: typeof reset) => bothWrapped && position?.row === 2 && position.col === 1
-    if (
-      [reset, set, resetAgain, setAgain].some(
-        (position) => !position || !(atMargin(position) || wrapped(position) || nextLineReport(position)),
-      )
-    ) {
-      return {
-        ...replyFailure("Auto-wrap effect cursor readings did not resolve to the qualified wrap/no-wrap positions"),
-        response,
-      }
-    }
     const samePosition = (left: typeof reset, right: typeof reset) =>
       left?.row === right?.row && left?.col === right?.col
     const disagreedStates = [
@@ -2255,6 +2249,24 @@ export async function controlledWrapEffect(
     if (disagreedStates.length > 0) {
       return {
         ...replyFailure(`Auto-wrap effect readings disagreed within the same state (${disagreedStates.join(" and ")})`),
+        response,
+      }
+    }
+    const wrapped = (position: typeof reset) => position?.row === 2 && position.col === 2
+    const bothWrapped = wrapped(set) && wrapped(setAgain)
+    // Zellij 0.46.1 (run 584e7058: 62 of 61) and xterm.js (VS Code / Cursor: 134 of 133) put the cursor one past the
+    // last column after a full line with auto-wrap off. That counts only when the same text wrapped both times with the
+    // mode on, so a terminal that never wraps and reports cols + 1 stays open instead of grading No.
+    const atMargin = (position: typeof reset) =>
+      position?.row === 1 && (position.col === cols || (bothWrapped && position.col === cols + 1))
+    const nextLineReport = (position: typeof reset) => bothWrapped && position?.row === 2 && position.col === 1
+    if (
+      [reset, set, resetAgain, setAgain].some(
+        (position) => !position || !(atMargin(position) || wrapped(position) || nextLineReport(position)),
+      )
+    ) {
+      return {
+        ...replyFailure("Auto-wrap effect cursor readings did not resolve to the qualified wrap/no-wrap positions"),
         response,
       }
     }
@@ -2474,10 +2486,11 @@ async function reverseVideoApp(ctx: TermProbeSource): Promise<ProbeCallbackResul
   if (refusal) return refusal
   const blankSample = " ".repeat(8)
   const plain = `\x1b[?5l\x1b[0m\x1b[2J\x1b[H${blankSample}`
-  // #33630 (@cto 7cacdfb5): on Screen the expected frame opens with title control A, ESC[?5l and control B, so the outer
-  // record ties Screen's handling of the target's ESC[?5h (before A) and of the restore (A to B) to this row's windows.
+  // #33630 (@cto 7cacdfb5) / #34529: on Screen and Zellij (when the outer command log is ready), the expected frame
+  // opens with title control A, ESC[?5l and control B, so the outer record ties handling of ESC[?5h (before A) and of
+  // the restore (A to B) to this row's windows.
   const outerControls =
-    ctx.mux === "screen"
+    ctx.mux === "screen" || ctx.outerCommandLog === true
       ? `${muxTitleControlWrite(muxTitleControlNonce(ctx))}\x1b[?5l${muxTitleControlWrite(muxTitleControlNonce(ctx))}`
       : ""
   const result = await captureRegionCallbackResult(ctx, "modes.reverse-video", {
@@ -2741,6 +2754,7 @@ const modeDefinitions: ProbeDefinition[] = [
   {
     ...decrpmModeProbe("modes.focus-tracking", 1004, headlessDecrpmArm(1004, "focusTracking")),
     term: focusTracking1004,
+    outerCommands: { branch: MUX_FOCUS_ROW.branch, grade: muxFocusGrade },
     termAssertionType: "input_bytes",
     termWrites: undefined,
     termNeedsDisposable: true,
@@ -3297,6 +3311,7 @@ const modeDefinitions: ProbeDefinition[] = [
   // ?1007 — alt-scroll: wheel-as-cursor-keys on alt-screen (decided-row move off DECRPM)
   {
     ...probe("modes.alt-scroll-1007", libraryAltScroll1007, altScroll1007, "input_bytes"),
+    outerCommands: { branch: MUX_ALT_SCROLL_ROW.branch, grade: muxAltScrollGrade },
     termNeedsDisposable: true,
     termNeedsGeometry: true,
     // Up to 21 wheel notches, about 1.6 s each on a hosted Mac.
@@ -3439,7 +3454,10 @@ const modeDefinitions: ProbeDefinition[] = [
   },
 
   // ?4 — DECSCLM needs presentation timing, not mode recognition or final parser state.
-  decrpmModeProbe("modes.decsclm", 4, headlessDecrpmArm(4, "smoothScroll", { requireReadback: true }), true),
+  {
+    ...decrpmModeProbe("modes.decsclm", 4, headlessDecrpmArm(4, "smoothScroll", { requireReadback: true }), true),
+    outerCommands: { branch: MUX_SMOOTH_SCROLL_ROW.branch, grade: muxSmoothScrollGrade },
+  },
 
   // Mode 2031 — color scheme reporting (dark/light mode notifications)
   // Adopted by: iTerm2, tmux 3.6, Contour, foot, kitty
@@ -3614,6 +3632,7 @@ const modeDefinitions: ProbeDefinition[] = [
       "modes.xtpushcolors",
       (ctx) => xtColorStackHeadless(ctx, "push"),
       async (ctx) => {
+        if (ctx.outerCommandLog === true) return muxColorStack(ctx, "push")
         if (ctx.capture) return xtColorStackCapture(ctx, "push")
         ctx.write("\x1b[#P")
         try {
@@ -3640,6 +3659,7 @@ const modeDefinitions: ProbeDefinition[] = [
         }
       },
     ),
+    outerCommands: { branch: MUX_COLOR_STACK_ROWS.push.branch, grade: muxColorStackGrade("push") },
     termNeedsGeometry: true,
     // 20 to 30 s on WezTerm, and on Ghostty for xtpushcolors and xtpushsgr. 34567: 66 captures at 1.158 s per capture
     // on the Nov 12 hosted image is 76 s, so 105 s is that with 20 percent headroom, rounded up to the next 15 s.
@@ -3654,6 +3674,7 @@ const modeDefinitions: ProbeDefinition[] = [
       "modes.xtpopcolors",
       (ctx) => xtColorStackHeadless(ctx, "pop"),
       async (ctx) => {
+        if (ctx.outerCommandLog === true) return muxColorStack(ctx, "pop")
         if (ctx.capture) return xtColorStackCapture(ctx, "pop")
         ctx.write("\x1b[#P")
         ctx.write("\x1b[#Q")
@@ -3677,6 +3698,7 @@ const modeDefinitions: ProbeDefinition[] = [
         }
       },
     ),
+    outerCommands: { branch: MUX_COLOR_STACK_ROWS.pop.branch, grade: muxColorStackGrade("pop") },
     termNeedsGeometry: true,
     // 20 to 30 s on WezTerm, and on Ghostty for xtpushcolors and xtpushsgr. 34567: 66 captures at 1.158 s per capture
     // on the Nov 12 hosted image is 76 s, so 105 s is that with 20 percent headroom, rounded up to the next 15 s.
