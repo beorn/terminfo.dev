@@ -992,6 +992,14 @@ export async function readMacOsc1(
                 ? { unreadableReason: minAfterA.unreadableReason ?? minAfterB.unreadableReason }
                 : {}),
             },
+            ...(driver.appId === "terminal-app" && tabAfterA.raw && tabAfterB.raw
+              ? {
+                  shownTitle: {
+                    afterA: (tabAfterA.raw as DarwinWindowStateSnapshot).axTitle ?? "",
+                    afterB: (tabAfterB.raw as DarwinWindowStateSnapshot).axTitle ?? "",
+                  },
+                }
+              : {}),
             ...(editorOnly
               ? {
                   outerWindowTitle: {

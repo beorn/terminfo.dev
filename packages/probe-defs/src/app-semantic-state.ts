@@ -224,7 +224,17 @@ export function gradeAppSemanticState(reading: AppSemanticReading): ProbeCallbac
     )
   }
   if (reading.reader === "mac-osc1") {
-    const { editorOnly, titleA, payloadB, unknown, windowTitle, tabTitle, minimizedTitle, outerWindowTitle } = reading
+    const {
+      editorOnly,
+      titleA,
+      payloadB,
+      unknown,
+      windowTitle,
+      tabTitle,
+      minimizedTitle,
+      shownTitle,
+      outerWindowTitle,
+    } = reading
     if (windowTitle.afterA !== titleA || unknown.after !== titleA) {
       return pending("OSC 1 controls (OSC 2 title A or made-up OSC 7999) failed in this row", true)
     }
@@ -261,6 +271,16 @@ export function gradeAppSemanticState(reading: AppSemanticReading): ProbeCallbac
     if (tabTitle.chromeChangedAfterB) {
       return pending(
         `Open: ${tabTitle.unreadableReason ?? "pixels outside the text area changed after OSC 1 payload B; inspect the pictures"}`,
+      )
+    }
+    if (shownTitle?.afterB.includes(payloadB)) {
+      if (shownTitle.afterB.includes(titleA) && minimizedTitle.matchedB && !tabTitle.matchedB) {
+        const card =
+          "The command's text appears beside the window title, in the title bar and in the name of the minimized window."
+        return parserStateResult(true, card, reading, card)
+      }
+      return pending(
+        "Open: OSC 1 payload B appeared in the title bar in a way this test doesn't know; inspect the values",
       )
     }
     if (windowTitle.afterB === titleA && (tabTitle.matchedB || minimizedTitle.matchedB)) {

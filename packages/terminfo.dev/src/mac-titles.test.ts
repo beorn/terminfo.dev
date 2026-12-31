@@ -158,6 +158,8 @@ async function runOsc1(options: {
   readonly behavior:
     | "tab-yes"
     | "minimized-yes"
+    | "title-bar-yes"
+    | "title-bar-only-B"
     | "both-yes"
     | "window-no-kind1"
     | "nowhere-no-kind2"
@@ -191,6 +193,7 @@ async function runOsc1(options: {
   let minimizeCalls = 0
   let unminimizeCalls = 0
   let clockMs = 0
+  let barTitle: string | undefined
   const eventLog: string[] = []
 
   const formatDock = (raw: string) => (compositeDockFormat ? `runner — ${raw} — -zsh — 120×30` : raw)
@@ -221,6 +224,12 @@ async function runOsc1(options: {
           itermInner = value
         } else if (behavior === "minimized-yes") {
           dockTitle = formatDock(value)
+        } else if (behavior === "title-bar-yes") {
+          // As Terminal 2.15 does it: the text goes beside the title, in the title bar and under the minimized window.
+          barTitle = `runner — ${title} — ${value} — bun — 120×30`
+          dockTitle = barTitle
+        } else if (behavior === "title-bar-only-B") {
+          barTitle = `runner — ${value} — bun — 120×30`
         } else if (behavior === "both-yes") {
           tab = value
           itermInner = value
@@ -241,7 +250,7 @@ async function runOsc1(options: {
   const windowControl: DarwinOsc1WindowControl = {
     inspectWindowState: async () => ({
       windowCount: 1,
-      axTitle: title,
+      axTitle: barTitle ?? title,
       minimized: false,
       tabGroupCount: hasTabBar ? 1 : 0,
       tabs: hasTabBar && tab !== null ? [{ role: "AXRadioButton", subrole: "AXTabButton", title: tab }] : [],
@@ -424,6 +433,15 @@ describe("hosted macOS OSC 1 icon-name reader (Piece 14 Commit 2)", () => {
     expect(termMinYes.result.observation?.note).toBe(
       "The command changes the name of the minimized window, not the window title.",
     )
+
+    const termBarYes = await runOsc1({ appId: "terminal-app", behavior: "title-bar-yes", compositeDockFormat: true })
+    expect(termBarYes.result.observation?.outcome).toBe("supported")
+    expect(termBarYes.result.observation?.note).toBe(
+      "The command's text appears beside the window title, in the title bar and in the name of the minimized window.",
+    )
+    const termBarOnly = await runOsc1({ appId: "terminal-app", behavior: "title-bar-only-B" })
+    expect(termBarOnly.result.tests?.[0]?.status).toBe("probe-todo")
+    expect(termBarOnly.result.tests?.[0]?.reason).toMatch(/appeared in the title bar/)
 
     const itermBothYes = await runOsc1({ appId: "iterm2", behavior: "both-yes" })
     expect(itermBothYes.result.observation?.outcome).toBe("supported")

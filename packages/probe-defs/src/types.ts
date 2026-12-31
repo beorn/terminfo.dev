@@ -2026,6 +2026,8 @@ export type AppSemanticReading =
         matchMode: "exact" | "substring" | "none"
         unreadableReason?: string
       }
+      /** The title bar of the open window as shown, where the app puts more into it than the title (Terminal.app). */
+      shownTitle?: { afterA: string; afterB: string }
       outerWindowTitle?: {
         afterA: string | null
         afterB: string | null
