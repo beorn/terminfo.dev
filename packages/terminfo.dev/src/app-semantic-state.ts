@@ -35,6 +35,7 @@ import {
   MUX_TITLE_CONTROL_WRITE,
   MUX_TITLE_ROWS,
   MUX_TITLE_STEPS,
+  REVIEWED_TERMINAL_APP_VERSIONS,
   muxTitleStepName,
   settledTitle,
   sgrProbes,
@@ -1011,36 +1012,33 @@ export const declarations: readonly AppSemanticCapability[] = [
     reason:
       "Untestable (no way): Ghostty 1.4.0 on macOS stores OSC 8 hyperlinks in core page state and no Mac surface reads a URI back. Read tag v1.4.0 (SHA256 d692bb9b, the source of the bundle version the hosted run records): src/terminal/osc.zig:447,1160 and src/terminal/osc/parsers/hyperlink.zig parse and store the link in page.hyperlink_set (src/terminal/Screen.zig:2199,2222), read internally only by Surface.osc8URI (src/Surface.zig:4603-4613) for the hover and open-url paths. The one Mac consumer is the click action, macos/Sources/Ghostty/Ghostty.App.swift:808 openURL routing the osc8 kind to openUntrustedURL (:860-883), and hover only sets dirty.hyperlink_hover (src/Surface.zig:1717). There is no readback: src/apprt/embedded.zig and macos/Sources contain zero occurrences of hyperlink, so no C API, Swift API, AppleScript property (macos/Ghostty.sdef:89-100) or Shortcuts intent (macos/Sources/Features/App Intents/GetTerminalDetailsIntent.swift:35-47) returns a URI, and hyperlink-emitting serialization is reached only from the snapshot serializers (src/terminal/snapshot/grid.zig:405,412, src/terminal/snapshot/screen.zig:2526, src/terminal/snapshot/page.zig:1140,1145,1242) which have no CLI state-dump verb. The instrument's link-metadata read has no macOS provider, and its plain term fallback cannot stand in: it writes the link, reads the cursor, and always returns probe-todo because cursor movement cannot verify OSC 8 link metadata or click behaviour (packages/probe-defs/src/extensions.ts:7395-7402).",
   },
-  // #34529 Piece 45 point 1 (@cpo/term Dec 31): Terminal.app 2.15 (470.2) on macOS. Exercised on macOS 26.6.2 build
-  // 25G83 (2026-11-18, TERMINAL_APP_215_INVENTORY); Terminal.sdef (SHA-256 efc515ecd1be) and MainMenu.nib compared
-  // unchanged on macOS 26.7.3 build 25G342 (executable SHA-256 dc8af3c42d67, CDHash arm64 7616c741d6e8 / x86_64
-  // bfb1cab192a8) on 2026-12-31 by @cpo/term. Accessibility tree walked only on 25G83; 176 and 3008 still need a
-  // hosted run selecting them so the declaration comes from a live run's record. OSC 133 P moved out to Point 2
-  // alongside 133 A and 633 A (View > Show Marks / Select Between Marks).
-  ...(
-    [
-      ["extensions.osc133-b", "an OSC 133 B prompt-end boundary"],
-      ["extensions.osc633-b", "an OSC 633 B prompt-end boundary"],
-      ["extensions.osc133-c", "an OSC 133 C output-start region"],
-      ["extensions.osc633-c", "an OSC 633 C output-start region"],
-      ["extensions.osc633-e", "an OSC 633 E recorded command line"],
-      ["extensions.osc176-app-id", "an application id (OSC 176)"],
-      ["extensions.osc3008-context", "a systemd context (OSC 3008)"],
-      ["extensions.osc666-termprop", "a terminal property (OSC 666)"],
-    ] as const
-  ).map(([featureId, effect]) => ({
-    kind: "term" as const,
-    id: "terminal-app",
-    version: "2.15",
-    os: "macos",
-    featureId,
-    reason: `Untestable (no way): Terminal.app 2.15 (470.2) on macOS exposes no reply, menu, scripting property, or accessibility attribute that reads back ${effect}. Its scripting dictionary and menus match across macOS 26.6.2 (25G83) and 26.7.3 (25G342), though the accessibility tree was walked only on 25G83.`,
-    reviewed: {
-      on: "2026-12-31",
-      build:
-        "Terminal.app 2.15 (470.2): exercised on macOS 26.6.2 build 25G83 (CDHash arm64 113489a0, x86_64 df446fa4, Terminal.sdef SHA-256 efc515ec); Terminal.sdef (efc515ecd1be) and MainMenu.nib compared unchanged on macOS 26.7.3 build 25G342 (executable SHA-256 dc8af3c42d67, CDHash arm64 7616c741d6e8 / x86_64 bfb1cab192a8) on 2026-12-31 by @cpo/term; accessibility tree walked only on 25G83",
-    },
-  })),
+  // #34529 Piece 45 point 1 & Piece 76 (@cpo/term Dec 31): Terminal.app reviewed versions live in one place
+  // (REVIEWED_TERMINAL_APP_VERSIONS in packages/probe-defs/src/terminal-app-prompt-marks.ts), shared with
+  // terminalAppCommandEndObservation. OSC 133 D and 633 D are deliberately NOT in `declarations` so every run
+  // still takes pictures and decides Untestable only when the same-run evidence holds. OSC 133 P moved out to
+  // Point 2 alongside 133 A and 633 A (View > Show Marks / Select Between Marks).
+  ...REVIEWED_TERMINAL_APP_VERSIONS.flatMap((reviewedVersion) =>
+    (
+      [
+        ["extensions.osc133-b", "an OSC 133 B prompt-end boundary"],
+        ["extensions.osc633-b", "an OSC 633 B prompt-end boundary"],
+        ["extensions.osc133-c", "an OSC 133 C output-start region"],
+        ["extensions.osc633-c", "an OSC 633 C output-start region"],
+        ["extensions.osc633-e", "an OSC 633 E recorded command line"],
+        ["extensions.osc176-app-id", "an application id (OSC 176)"],
+        ["extensions.osc3008-context", "a systemd context (OSC 3008)"],
+        ["extensions.osc666-termprop", "a terminal property (OSC 666)"],
+      ] as const
+    ).map(([featureId, effect]) => ({
+      kind: "term" as const,
+      id: "terminal-app",
+      version: reviewedVersion.version,
+      os: "macos",
+      featureId,
+      reason: `Untestable (no way): Terminal.app ${reviewedVersion.label} on macOS exposes no reply, menu, scripting property, or accessibility attribute that reads back ${effect}. ${reviewedVersion.surfaceSummary}`,
+      reviewed: reviewedVersion.reviewed,
+    })),
+  ),
   // 34882 (@chief 48acc556; inventory /hh/var/@dev11/34867-OSC8-READER-INVENTORY-2026-11-18.md, sha256 a62cf79d):
   // A per-cell link read decides it and replaces the row (WezTerm 20240203, 34646; iTerm2 3.7.9 now via readITermLinks).
   ...(

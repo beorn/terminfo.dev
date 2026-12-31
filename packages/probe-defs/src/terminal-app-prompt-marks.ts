@@ -16,7 +16,40 @@
  * - Yes: (a) & (d) show marks, (c) shows none, and (b) shows a mark at both rows -> Supported.
  * - Anything else stays open (`probe-todo`).
  */
+import { DECLARED_UNTESTABLE_TEST, HEADLESS_OBSERVABLE_REVIEW } from "./helpers.ts"
 import type { ObservationFrame, ProbeCallbackResult, TermProbeSource } from "./types.ts"
+
+export interface ReviewedTerminalAppVersion {
+  readonly version: string
+  /** Build label printed in the Untestable reason, e.g. `"2.15 (470.2)"`. */
+  readonly label: string
+  /** Summary of the reviewed scripting dictionary, menus, and accessibility tree. */
+  readonly surfaceSummary: string
+  readonly reviewed: {
+    readonly on: string
+    readonly build: string
+  }
+}
+
+/**
+ * Terminal.app versions whose scripting dictionary, menus, and accessibility tree were reviewed
+ * (#34529 Piece 45 & Piece 76). Shared in one place between the reviewed Untestable declarations in
+ * `packages/terminfo.dev/src/app-semantic-state.ts` and the in-run after-D decision below; a newer
+ * Terminal.app version stays out until reviewed.
+ */
+export const REVIEWED_TERMINAL_APP_VERSIONS: readonly ReviewedTerminalAppVersion[] = [
+  {
+    version: "2.15",
+    label: "2.15 (470.2)",
+    surfaceSummary:
+      "Its scripting dictionary and menus match across macOS 26.6.2 (25G83) and 26.7.3 (25G342), though the accessibility tree was walked only on 25G83.",
+    reviewed: {
+      on: "2026-12-31",
+      build:
+        "Terminal.app 2.15 (470.2): exercised on macOS 26.6.2 build 25G83 (CDHash arm64 113489a0, x86_64 df446fa4, Terminal.sdef SHA-256 efc515ec); Terminal.sdef (efc515ecd1be) and MainMenu.nib compared unchanged on macOS 26.7.3 build 25G342 (executable SHA-256 dc8af3c42d67, CDHash arm64 7616c741d6e8 / x86_64 bfb1cab192a8) on 2026-12-31 by @cpo/term; accessibility tree walked only on 25G83",
+    },
+  },
+]
 
 export const TERMINAL_APP_PROMPT_MARK_FEATURES: ReadonlySet<string> = new Set([
   "extensions.osc133-a",
@@ -240,9 +273,89 @@ const NO_TITLE = "\x1b]2;\x07"
 const TITLE_LOOKS = 3
 
 /**
- * What Terminal shows after D (#34529 Piece 66 point 3). The picture is the whole window, its title bar included, so
- * one picture covers marks, text and title. Two controls: Terminal's own mark key, and our own title last of all.
- * The row stays Open (`probe-todo`) in every case; a person looks at the pictures.
+ * Pure grader for Terminal.app's in-run after-D observation (#34529 Piece 66 & Piece 76).
+ *
+ * Returns Untestable ONLY if in this same run all three pairs (D;0, D;17, made-up Z) stayed unchanged with
+ * CSI 6 n answered, Terminal's own mark showed, our own title showed, the title came back, AND the running
+ * Terminal.app version is in `REVIEWED_TERMINAL_APP_VERSIONS`. Anything else stays Open (`probe-todo`), never
+ * Supported or Unsupported, and all picture references stay in the record.
+ */
+export function gradeTerminalAppCommandEnd(
+  reading: TerminalAppCommandEndReading,
+  subject: { readonly backendName?: string; readonly backendVersion?: string },
+  frames: readonly ObservationFrame[] = [],
+): ProbeCallbackResult {
+  const { ownMarkControl, titleControl, titleBack, afterZero, afterNonZero, afterUnknown } = reading
+  const same = (pair: TerminalAppMarkPair) =>
+    pair.beforeDigest !== undefined && pair.beforeDigest === pair.afterDigest && pair.cursorUnchanged
+  const changed = (pair: TerminalAppMarkPair | undefined) =>
+    pair?.beforeDigest !== undefined && pair.afterDigest !== undefined && pair.beforeDigest !== pair.afterDigest
+
+  const reviewed =
+    subject.backendName === "terminal-app"
+      ? REVIEWED_TERMINAL_APP_VERSIONS.find((entry) => entry.version === subject.backendVersion)
+      : undefined
+
+  if (
+    reviewed !== undefined &&
+    same(afterZero) &&
+    same(afterNonZero) &&
+    same(afterUnknown) &&
+    changed(ownMarkControl) &&
+    changed(titleControl) &&
+    titleBack
+  ) {
+    const effect =
+      reading.featureId === "extensions.osc633-d" ? "an OSC 633 D command-end mark" : "an OSC 133 D command-end mark"
+    const reason =
+      `Untestable (no way): Terminal.app ${reviewed.label} on macOS exposes no reply, menu, scripting property, or accessibility attribute that reads back ${effect}, ` +
+      `and the whole window with its title bar stayed unchanged in this run after D;0, D;17, and the made-up mark while Terminal's own mark and our own title showed and the title came back. ` +
+      reviewed.surfaceSummary
+    return {
+      pass: false,
+      note: reason,
+      response: JSON.stringify(reading),
+      criterionBranch: HEADLESS_OBSERVABLE_REVIEW,
+      tests: [{ id: DECLARED_UNTESTABLE_TEST, status: "untestable", reason }],
+      observation: {
+        outcome: "inconclusive",
+        reason: "insufficient-evidence",
+        assertionType: "screenshot",
+        frames: [...frames],
+        ...(afterNonZero.afterRef && { screenshotRef: afterNonZero.afterRef }),
+        note: reason,
+      },
+    }
+  }
+
+  const say = (is: boolean) => (is ? "unchanged" : "changed or not read")
+  const summary =
+    `Open (after-D observation), whole window with its title bar: ${say(same(afterZero))} after D;0, ` +
+    `${say(same(afterNonZero))} after D;17, ${say(same(afterUnknown))} after the made-up mark; ` +
+    `Terminal's own mark ${changed(ownMarkControl) ? "showed" : "wasn't seen"}, ` +
+    `our own title ${changed(titleControl) ? "showed" : "wasn't seen"}${titleBack ? "" : ", and the window didn't look as before afterwards"}`
+
+  return {
+    pass: false,
+    note: summary,
+    response: JSON.stringify(reading),
+    tests: [{ id: "criterion", status: "probe-todo", reason: summary }],
+    observation: {
+      outcome: "inconclusive",
+      reason: "insufficient-evidence",
+      assertionType: "screenshot",
+      frames: [...frames],
+      ...(afterNonZero.afterRef && { screenshotRef: afterNonZero.afterRef }),
+      note: summary,
+    },
+  }
+}
+
+/**
+ * What Terminal shows after D (#34529 Piece 66 point 3 & Piece 76). The picture is the whole window, its title bar
+ * included, so one picture covers marks, text and title. Two controls: Terminal's own mark key, and our own title
+ * last of all. Decides Untestable only when every same-run condition holds on a reviewed Terminal.app version;
+ * anything else stays Open (`probe-todo`), never Supported or Unsupported.
  */
 export async function terminalAppCommandEndObservation(
   ctx: TermProbeSource,
@@ -298,31 +411,11 @@ export async function terminalAppCommandEndObservation(
       afterUnknown,
     }
 
-    const same = (pair: TerminalAppMarkPair) =>
-      pair.beforeDigest !== undefined && pair.beforeDigest === pair.afterDigest && pair.cursorUnchanged
-    const changed = (pair: TerminalAppMarkPair | undefined) =>
-      pair?.beforeDigest !== undefined && pair.afterDigest !== undefined && pair.beforeDigest !== pair.afterDigest
-    const say = (is: boolean) => (is ? "unchanged" : "changed or not read")
-    const summary =
-      `Open (after-D observation), whole window with its title bar: ${say(same(afterZero))} after D;0, ` +
-      `${say(same(afterNonZero))} after D;17, ${say(same(afterUnknown))} after the made-up mark; ` +
-      `Terminal's own mark ${changed(ownMarkControl) ? "showed" : "wasn't seen"}, ` +
-      `our own title ${changed(titleControl) ? "showed" : "wasn't seen"}${titleBack ? "" : ", and the window didn't look as before afterwards"}`
-
-    return {
-      pass: false,
-      note: summary,
-      response: JSON.stringify(reading),
-      tests: [{ id: "criterion", status: "probe-todo", reason: summary }],
-      observation: {
-        outcome: "inconclusive",
-        reason: "insufficient-evidence",
-        assertionType: "screenshot",
-        frames,
-        ...(afterNonZero.afterRef && { screenshotRef: afterNonZero.afterRef }),
-        note: summary,
-      },
-    }
+    return gradeTerminalAppCommandEnd(
+      reading,
+      { backendName: ctx.backendName, backendVersion: ctx.backendVersion },
+      frames,
+    )
   } finally {
     try {
       ctx.write(NO_TITLE)
