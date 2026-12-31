@@ -288,7 +288,8 @@ test("a setting is turned on only for its own app and tests, and the collector g
   const between = (from: string, to: string) =>
     launch.slice(launch.indexOf(from), launch.indexOf(to, launch.indexOf(from)))
   const choose = between('SETTING_STORE=""', 'cat > "$COMMAND_PATH"')
-  const handOver = between("if [ -n '${SETTING_STORE:+set}' ]", "printf 'phase=entry")
+  const handOver = between("if [ -n '${SETTING_STORE:+set}' ]", "# Parse receipt custody")
+  expect(launch.indexOf("if [ -n '${SETTING_STORE:+set}' ]")).toBeGreaterThan(launch.indexOf("collector-ready"))
   const home = mkdtempSync(join(tmpdir(), "tf-run-setting-"))
   try {
     mkdirSync(join(home, ".config/ghostty"), { recursive: true })
@@ -305,11 +306,12 @@ test("a setting is turned on only for its own app and tests, and the collector g
         encoding: "utf8",
         env: { PATH: process.env.PATH, HOME: home, OUT: home, APPARATUS: home, ...env },
       })
-    const run = (setting: string, app: string, ids: string[] | null) =>
+    const run = (setting: string, app: string, ids: string[] | null, extraEnv: Record<string, string> = {}) =>
       bash(`${choose}\ncat <<SCRIPT\n${handOver}\nprintenv TERMINFO_NON_DEFAULT_SETTING || echo none\nSCRIPT\n`, {
         RUN_SETTING: setting,
         APP_ID: app,
         PROBE_IDS: JSON.stringify(ids),
+        ...extraEnv,
       })
     const read = ["extensions.osc52-read"]
     const erase = ["erase.screen.scrollback"]
@@ -501,10 +503,53 @@ test("a setting is turned on only for its own app and tests, and the collector g
     expect(run("warp-follow-system", "warp", [...colorScheme, "sgr.bold"]).stderr).toContain("launch refused")
     expect(run("warp-follow-system", "warp", null).stderr).toContain("launch refused")
     expect(run("warp-follow-unknown", "warp", colorScheme).stderr).toContain("launch refused")
+    // Terminal.app Basic profile switch (#34529 piece 30, GitHub-hosted Mac only)
+    const hostedEnv = { GITHUB_ACTIONS: "true", RUNNER_ENVIRONMENT: "github-hosted" }
+    const termLaunchFile = join(home, "terminal-launch.json")
+    writeFileSync(
+      termLaunchFile,
+      JSON.stringify({
+        appId: "terminal-app",
+        profileSetup: { requested: "Basic", before: "Clear Dark", after: "Basic", cols: 80, rows: 24 },
+      }),
+    )
+    const termBasic = run("terminal-app-profile-basic", "terminal-app", colorScheme, hostedEnv)
+    expect(termBasic.status, termBasic.stderr).toBe(0)
+    expect(parseNonDefaultSetting(JSON.parse(bash(termBasic.stdout).stdout), "run")).toMatchObject({
+      setting: "profile",
+      value: "Basic",
+      default: "off",
+      features: ["modes.color-scheme-reporting"],
+      launchEvidence: "before=Clear Dark, profile = Basic",
+    })
+    for (const bad of [
+      JSON.stringify({ appId: "terminal-app", profileSetup: { before: "Clear Dark", after: "Clear Dark" } }),
+      JSON.stringify({ appId: "terminal-app" }),
+    ]) {
+      writeFileSync(termLaunchFile, bad)
+      expect(() => parseNonDefaultSetting(JSON.parse(bash(termBasic.stdout, {}, "-u").stdout), "run")).toThrow(
+        /launchEvidence/,
+      )
+    }
+    expect(
+      run("terminal-app-profile-basic", "terminal-app", colorScheme, {
+        GITHUB_ACTIONS: "",
+        RUNNER_ENVIRONMENT: "self-hosted",
+      }).stderr,
+    ).toContain("launch refused")
+    expect(run("terminal-app-profile-basic", "warp", colorScheme, hostedEnv).stderr).toContain("launch refused")
+    expect(run("terminal-app-profile-basic", "terminal-app", [...colorScheme, "sgr.bold"], hostedEnv).stderr).toContain(
+      "launch refused",
+    )
+    expect(run("terminal-app-profile-basic", "terminal-app", null, hostedEnv).stderr).toContain("launch refused")
+    expect(run("terminal-app-profile-unknown", "terminal-app", colorScheme, hostedEnv).stderr).toContain(
+      "launch refused",
+    )
     for (const args of [
       ["", "warp", null],
       ["", "warp", colorScheme],
       ["", "com.microsoft.VSCode", colorScheme],
+      ["", "terminal-app", colorScheme],
       ["iterm2-clear-asks", "iterm2", erase],
     ] as const) {
       const plain = run(args[0], args[1], args[2] && [...args[2]])
@@ -2915,6 +2960,7 @@ test("the direct-binary arms launch under the TERM_FEATURES marker helper, which
   const runHostedTerm = (opts: {
     readonly hosted: boolean
     readonly runId?: string
+    readonly runSetting?: string
     readonly alreadyRunning?: boolean
     readonly openFails?: boolean
     readonly afterOpen?: ReadonlyArray<{
@@ -2925,26 +2971,37 @@ test("the direct-binary arms launch under the TERM_FEATURES marker helper, which
   }) => {
     const calls: Array<{ file: string; args: string[] }> = []
     let censusCalled = false
+    let observedProfileEnv: string | undefined
     let pgrepCount = 0
     const retained = new Map<string, string>()
+    const declared = JSON.parse(readFileSync(join(root, "packages/admin/src/non-default-settings.json"), "utf8"))
+    const env: Record<string, string | undefined> = {
+      APP_ID: "terminal-app",
+      APP_BUNDLE: "/System/Applications/Utilities/Terminal.app",
+      COMMAND_PATH: "/runner/collect.command",
+      RUNNER_TEMP: "/runner",
+      ...(opts.hosted
+        ? { GITHUB_ACTIONS: "true", RUNNER_ENVIRONMENT: "github-hosted" }
+        : { GITHUB_ACTIONS: "", RUNNER_ENVIRONMENT: "self-hosted" }),
+      ...(opts.runSetting ? { RUN_SETTING: opts.runSetting } : {}),
+      TERMINFO_LAUNCH_RUN_ID: opts.runId ?? MARKER,
+    }
     runInNewContext(`(() => {${termLaunch}\n})()`, {
       process: {
         cwd: () => root,
-        env: {
-          APP_ID: "terminal-app",
-          APP_BUNDLE: "/System/Applications/Utilities/Terminal.app",
-          COMMAND_PATH: "/runner/collect.command",
-          RUNNER_TEMP: "/runner",
-          ...(opts.hosted
-            ? { GITHUB_ACTIONS: "true", RUNNER_ENVIRONMENT: "github-hosted" }
-            : { GITHUB_ACTIONS: "", RUNNER_ENVIRONMENT: "self-hosted" }),
-          TERMINFO_LAUNCH_RUN_ID: opts.runId ?? MARKER,
-        },
+        env,
       },
       Bun: { sleepSync: () => {} },
       console: { log: () => {} },
       require: (id: string) => {
-        if (id === "node:fs") return { writeFileSync: (p: string, v: string) => retained.set(p, v) }
+        if (id === "node:fs")
+          return {
+            readFileSync: (p: string) => {
+              if (p.endsWith("/setting.json")) return JSON.stringify(declared["terminal-app-profile-basic"])
+              throw new Error(`Unexpected readFileSync: ${p}`)
+            },
+            writeFileSync: (p: string, v: string) => retained.set(p, v),
+          }
         if (id === "node:path") return { join }
         if (id === "node:child_process") {
           return {
@@ -2969,11 +3026,25 @@ test("the direct-binary arms launch under the TERM_FEATURES marker helper, which
           return {
             launchTerminalWindowCensus: () => {
               censusCalled = true
+              observedProfileEnv = env.TERMINFO_TERMINAL_PROFILE
               return {
                 terminalWindow: { provider: "terminal-app", windowId: 58, tty: "/dev/ttys004" },
                 beforeIds: [],
                 afterIds: [58],
                 newIds: [{ windowId: 58, tabCount: 1, tty: "/dev/ttys004" }],
+                initialProfile: "Clear Dark",
+                ...(observedProfileEnv
+                  ? {
+                      profileSetup: {
+                        requested: observedProfileEnv,
+                        before: "Clear Dark",
+                        after: observedProfileEnv,
+                        cols: 80,
+                        rows: 24,
+                        bounds: [100, 100, 750, 550],
+                      },
+                    }
+                  : {}),
               }
             },
           }
@@ -2981,10 +3052,27 @@ test("the direct-binary arms launch under the TERM_FEATURES marker helper, which
         throw new Error(`Unexpected require: ${id}`)
       },
     })
-    return { calls, censusCalled, retained }
+    return { calls, censusCalled, observedProfileEnv, retained }
   }
   const hostedOk = runHostedTerm({ hosted: true })
   expect(hostedOk.censusCalled).toBe(true)
+  expect(hostedOk.observedProfileEnv).toBeUndefined()
+  expect(JSON.parse(hostedOk.retained.get("/runner/measurement-artifacts/terminal-launch.json")!)).toMatchObject({
+    initialProfile: "Clear Dark",
+  })
+  expect(JSON.parse(hostedOk.retained.get("/runner/measurement-artifacts/terminal-launch.json")!)).not.toHaveProperty(
+    "profileSetup",
+  )
+  const hostedBasic = runHostedTerm({ hosted: true, runSetting: "terminal-app-profile-basic" })
+  expect(hostedBasic.censusCalled).toBe(true)
+  expect(hostedBasic.observedProfileEnv).toBe("Basic")
+  expect(JSON.parse(hostedBasic.retained.get("/runner/measurement-artifacts/terminal-launch.json")!)).toMatchObject({
+    initialProfile: "Clear Dark",
+    profileSetup: { requested: "Basic", before: "Clear Dark", after: "Basic", cols: 80, rows: 24 },
+  })
+  expect(() => runHostedTerm({ hosted: false, runId: "", runSetting: "terminal-app-profile-basic" })).toThrow(
+    /hosted GitHub macOS runners only; launch refused/u,
+  )
   expect(hostedOk.calls.slice(0, 2)).toEqual([
     { file: "/usr/bin/pgrep", args: ["-x", "Terminal"] },
     {

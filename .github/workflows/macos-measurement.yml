@@ -48,7 +48,7 @@ on:
         required: false
         default: false
       setting:
-        description: "Turn on one setting for the tests it names, and only for those (#34529): iterm2-clear-history, cmux-clipboard-read, com.microsoft.VSCode-text-blinking, cursor-text-blinking, com.microsoft.VSCode-font-ligatures, cursor-font-ligatures, iterm2-font-ligatures, warp-font-ligatures, com.microsoft.VSCode-follow-system or warp-follow-system from packages/admin/src/non-default-settings.json. iterm2-clear-asks turns nothing on; it leaves out our own refusal, so iTerm2 asks as delivered"
+        description: "Turn on one setting for the tests it names, and only for those (#34529): iterm2-clear-history, cmux-clipboard-read, com.microsoft.VSCode-text-blinking, cursor-text-blinking, com.microsoft.VSCode-font-ligatures, cursor-font-ligatures, iterm2-font-ligatures, warp-font-ligatures, com.microsoft.VSCode-follow-system, warp-follow-system or terminal-app-profile-basic from packages/admin/src/non-default-settings.json. iterm2-clear-asks turns nothing on; it leaves out our own refusal, so iTerm2 asks as delivered"
         type: string
         required: false
         default: ""
@@ -557,6 +557,13 @@ jobs:
               warp-font-ligatures|warp-follow-system) SETTING_STORE='cat "$HOME/.warp/settings.toml"' ;;
               com.microsoft.VSCode-text-blinking|com.microsoft.VSCode-font-ligatures|com.microsoft.VSCode-follow-system) SETTING_STORE="cat \"\$(jq -er '.run | \"\\(.directory)/vscode-\\(.id)/User/settings.json\"' \"$OUT/editor-launch.json\")\"" ;;
               cursor-text-blinking|cursor-font-ligatures) SETTING_STORE="cat \"\$(jq -er '.run | \"\\(.directory)/cursor-\\(.id)/User/settings.json\"' \"$OUT/editor-launch.json\")\"" ;;
+              terminal-app-profile-basic)
+                if [ "${GITHUB_ACTIONS:-}" != true ] || [ "${RUNNER_ENVIRONMENT:-}" != github-hosted ]; then
+                  echo "Setting $RUN_SETTING runs on hosted GitHub macOS runners only; launch refused" >&2
+                  exit 1
+                fi
+                SETTING_STORE="jq -er '.profileSetup | \"before=\" + .before + \", profile = \" + .after' \"$OUT/terminal-launch.json\""
+                ;;
               iterm2-clear-asks) ;; # the app as delivered: nothing is written, so nothing is read back
               *)
                 echo "Setting $RUN_SETTING has no way to switch it on here; launch refused" >&2
@@ -581,12 +588,6 @@ jobs:
           export TERMINFO_LIGATURE_FONT_FAMILY="${TERMINFO_LIGATURE_FONT_FAMILY:-}"
           export TERMINFO_LIGATURE_FONT_TTF="${TERMINFO_LIGATURE_FONT_TTF:-}"
           export TERMINFO_LIGATURE_FONT_SHA256="${TERMINFO_LIGATURE_FONT_SHA256:-}"
-          if [ -n '${SETTING_STORE:+set}' ]; then
-            setting_name="\$(jq -r .setting "$OUT/setting.json")"
-            setting_line="\$(${SETTING_STORE:-true} | grep -F "\$setting_name")"
-            TERMINFO_NON_DEFAULT_SETTING="\$(jq -c --arg line "\$setting_line" '. + {launchEvidence: \$line}' "$OUT/setting.json")"
-            export TERMINFO_NON_DEFAULT_SETTING
-          fi
           printf 'phase=entry utc=%s pid=%s tty=%s\n' "\$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "\$\$" "\$(tty)" >> "$OUT/collector.log"
           exec 2>> "$OUT/collector.log"
           attempts=0
@@ -596,6 +597,12 @@ jobs:
             sleep 1
           done
           printf 'phase=receipt-ready\n' >&2
+          if [ -n '${SETTING_STORE:+set}' ]; then
+            setting_name="\$(jq -r .setting "$OUT/setting.json")"
+            setting_line="\$(${SETTING_STORE:-true} | grep -F "\$setting_name")"
+            TERMINFO_NON_DEFAULT_SETTING="\$(jq -c --arg line "\$setting_line" '. + {launchEvidence: \$line}' "$OUT/setting.json")"
+            export TERMINFO_NON_DEFAULT_SETTING
+          fi
           # Parse receipt custody even when the editor already supplied a clean launch identity.
           # The receipt identifies this hosted job; the matching inherited pair identifies its child.
           hosted_run_id="\$(jq -er .runId "$OUT/host-measured.json")" || {
@@ -653,14 +660,23 @@ jobs:
               fi
               COMMAND_PATH="$COMMAND_PATH" TERMINFO_LAUNCH_RUN_ID="$TERMINAL_LAUNCH_RUN_ID" bun --eval "$(cat <<'HOSTED_TERMINAL_LAUNCH'
           const { spawnSync } = require("node:child_process");
-          const { writeFileSync } = require("node:fs");
+          const { readFileSync, writeFileSync } = require("node:fs");
           const { join } = require("node:path");
           const { launchTerminalWindowCensus } = require(process.cwd() + "/packages/admin/src/terminal-app-receipt.ts");
+          const out = join(process.env.RUNNER_TEMP, "measurement-artifacts");
+          const hosted = process.env.GITHUB_ACTIONS === "true" && process.env.RUNNER_ENVIRONMENT === "github-hosted";
+          if (process.env.RUN_SETTING === "terminal-app-profile-basic") {
+            if (!hosted) {
+              throw new Error("Setting terminal-app-profile-basic runs on hosted GitHub macOS runners only; launch refused");
+            }
+            const declared = JSON.parse(readFileSync(join(out, "setting.json"), "utf8"));
+            process.env.TERMINFO_TERMINAL_PROFILE = declared.value;
+          }
           // #34529 Piece 21, part a: on a GitHub-hosted throwaway runner only, cold-start Terminal.app with open --env
           // so its child inherits TERMINFO_TERM_FEATURES_LAUNCH and TERMINFO_RUN_ID without touching any app
           // setting. Refuse an already-running Terminal or an open --env failure by name (no fallback); on a
           // kept machine, the start stays as it is.
-          if (process.env.GITHUB_ACTIONS === "true" && process.env.RUNNER_ENVIRONMENT === "github-hosted") {
+          if (hosted) {
             const runId = process.env.TERMINFO_LAUNCH_RUN_ID ?? "";
             if (!/^[0-9a-f]{32}$/.test(runId)) throw new Error("Terminal.app clean-launch marker: no receipt run id");
             const existing = spawnSync("/usr/bin/pgrep", ["-x", "Terminal"], { encoding: "utf8", timeout: 5000 });
@@ -700,13 +716,12 @@ jobs:
           }
           // The owned-window launch replaces `open -a`: the window id and exact tab TTY are the close handle.
           // #33152 (@cto 5c2b1f65): the launch transaction census goes in the launch record.
-          // #34529 condition 3: when JetBrains Mono is installed for ligatures, launchTerminalWindowCensus reads
-          // TERMINFO_LIGATURE_FONT_POSTSCRIPT, sets font on this window, reads back font and size before collector-ready.
-          const { terminalWindow, beforeIds, afterIds, newIds, fontSetup } = launchTerminalWindowCensus(process.env.COMMAND_PATH);
+          // #34529 condition 3 & piece 30: when JetBrains Mono is installed for ligatures or Basic profile is set for
+          // light/dark, launchTerminalWindowCensus applies it to our window and reads back before collector-ready.
+          const { terminalWindow, beforeIds, afterIds, newIds, initialProfile, profileSetup, fontSetup } = launchTerminalWindowCensus(process.env.COMMAND_PATH);
           if (!terminalWindow || !terminalWindow.tty) throw new Error("Hosted Terminal launch resolved no owned window id and TTY");
-          const out = join(process.env.RUNNER_TEMP, "measurement-artifacts");
-          writeFileSync(join(out, "terminal-launch.json"), JSON.stringify({ appId: process.env.APP_ID, terminalWindow, beforeIds, afterIds, newIds, ...(fontSetup ? { fontSetup } : {}) }), { mode: 0o600 });
-          console.log(JSON.stringify({ terminalWindow, ...(fontSetup ? { fontSetup } : {}) }));
+          writeFileSync(join(out, "terminal-launch.json"), JSON.stringify({ appId: process.env.APP_ID, terminalWindow, beforeIds, afterIds, newIds, ...(initialProfile !== undefined ? { initialProfile } : {}), ...(profileSetup ? { profileSetup } : {}), ...(fontSetup ? { fontSetup } : {}) }), { mode: 0o600 });
+          console.log(JSON.stringify({ terminalWindow, ...(initialProfile !== undefined ? { initialProfile } : {}), ...(profileSetup ? { profileSetup } : {}), ...(fontSetup ? { fontSetup } : {}) }));
           HOSTED_TERMINAL_LAUNCH
           )" > "$OUT/launcher.log" 2>&1
               ;;

@@ -3,6 +3,7 @@
 import { createHash } from "node:crypto"
 import { existsSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
+import { sanitizeTerminalProfileName } from "./terminal-app-receipt.ts"
 
 export const LAUNCH_PROOF_KEY = "collector.windowLaunchProof"
 /** Shared with the local daemon path, where presence alone marks a finalised draft (serve.ts). */
@@ -142,6 +143,9 @@ export function finaliseTerminalWindowRecord(out: string): void {
     beforeIds,
     afterIds,
     newIds,
+    ...(typeof launch.value.initialProfile === "string"
+      ? { initialProfile: sanitizeTerminalProfileName(launch.value.initialProfile) }
+      : {}),
     owner: OWNER_RULE,
     source: LAUNCH_FILE,
     sha256: launch.sha256,

@@ -88,6 +88,18 @@ describe("finaliseTerminalWindowRecord", () => {
     expect(() => finaliseTerminalWindowRecord(artifacts({ launch: cold, disposal, run: RUN }))).not.toThrow()
   })
 
+  test("copies sanitized initialProfile into collector.windowLaunchProof for plain runs (#34529 piece 30)", () => {
+    for (const [raw, expected] of [
+      ["Clear Dark", "Clear Dark"],
+      ["Alice Custom Profile", "another profile"],
+    ] as const) {
+      const out = artifacts({ launch: { ...launch, initialProfile: raw }, disposal, run: RUN })
+      finaliseTerminalWindowRecord(out)
+      const run = JSON.parse(readFileSync(join(out, "run.json"), "utf8")) as { rawReplies: Record<string, string> }
+      expect(JSON.parse(run.rawReplies[LAUNCH_PROOF_KEY] ?? "")).toMatchObject({ initialProfile: expected })
+    }
+  })
+
   // Each refusal leaves run.json exactly as the collector wrote it.
   test.each([
     {

@@ -79,5 +79,11 @@
     "value": "true",
     "default": "off",
     "features": ["modes.color-scheme-reporting"]
+  },
+  "terminal-app-profile-basic": {
+    "setting": "profile",
+    "value": "Basic",
+    "default": "off",
+    "features": ["modes.color-scheme-reporting"]
   }
 }
