@@ -164,6 +164,9 @@ export interface MacLinkClickDriver {
   readonly minWaitAfterClickMs?: number
 }
 
+/** The target row is never the first one. */
+const PARKED = "\x1b[1;1H"
+
 export async function readMacLinks(
   featureId: string,
   runId: string,
@@ -380,7 +383,8 @@ export async function readMacLinks(
       const { bytes, text, wordCells } = step.render(col, row)
 
       // Clear the target row first so the before-write picture shows blank cells at wordCells.
-      write(`\x1b[${row};1H\x1b[2K`)
+      // The cursor waits in the first row for both pictures: drawn in the word's cells, it would count as a change.
+      write(`\x1b[${row};1H\x1b[2K${PARKED}`)
       if (!(await source.queryCursorPosition())) {
         return {
           ok: false,
@@ -428,7 +432,7 @@ export async function readMacLinks(
       const reportedMatch = /^\x1b\[<0;(\d+);(\d+)M\x1b\[<0;\1;\2m$/.exec(rawMouse)
       const reportedCell = reportedMatch ? { col: Number(reportedMatch[1]), row: Number(reportedMatch[2]) } : undefined
 
-      write(bytes)
+      write(`${bytes}${PARKED}`)
       if (!(await source.queryCursorPosition())) {
         return { ok: false, reading: unavailable(`Step ${step.name}: terminal did not answer cursor query`) }
       }

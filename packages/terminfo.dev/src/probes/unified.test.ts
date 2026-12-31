@@ -1220,6 +1220,49 @@ it.each([
   )
 })
 
+// cmux 0.65.2 opened both addresses in a pane beside the terminal; the row was then thrown out for its new size
+// (run 52933218059). Only a click aimed at a pictured word may keep its result.
+it.each([
+  ["with the word pictured under the pointer", { hoverRef: "sha256:1" }, "supported"],
+  ["without pictures", {}, "probe-invalid"],
+])("judges a link whose address opened beside a narrower terminal, %s", async (_name, step, status) => {
+  verifiedBatchFixture()
+  const id = "extensions.osc8"
+  const url = (name: string) => `http://127.0.0.1:4000/${name}`
+  let cols = 94
+  const read = vi.fn(async (): Promise<AppSemanticReading> => {
+    cols = 47
+    return {
+      ...{ status: "measured", reader: "link-click", runId: "a".repeat(32), bare: "", unknown: "", beside: "" },
+      target: { opened: url("target"), expected: url("target") },
+      visible: { opened: url("visible"), expected: url("visible") },
+      detail: { steps: [step] },
+    } as AppSemanticReading
+  })
+  const batch = await runProbeBatch({
+    ids: [id],
+    ownedTerminal: { ...geometryOwner(measured(36, 94), async () => measured(36, cols)), readAppSemanticState: read },
+  })
+  expect(read).toHaveBeenCalledOnce()
+  expect(batch.results.find((row) => row.featureId === id)?.status).toBe(status)
+  const { checks } = JSON.parse(batch.rawReplies["collector.geometry"]!) as {
+    checks: Array<{ featureId: string; widthChange?: object }>
+  }
+  expect(checks.find((check) => check.featureId === id)?.widthChange).toEqual(
+    status === "supported"
+      ? {
+          atStart: { rows: 36, cols: 94 },
+          beforeRow: { rows: 36, cols: 94 },
+          afterRow: { rows: 36, cols: 47 },
+          decidedByAnswersOnly: false,
+          decidedByOpenedAddresses: true,
+        }
+      : undefined,
+  )
+  const { run } = decodeCollectorDraft("cmux-links.json", JSON.stringify(asRun(batch)), manifest, sourceRevision)
+  expect(run.results.find((row) => row.featureId === id)?.status).toBe(status)
+})
+
 // @failure An owned App reader that writes only through its private writer (WezTerm OSC 7 uses the owned
 //   terminal's own output, never the publishable writer) yields an assertion with no rawReplyRef, so the daemon
 //   reader refuses the whole run: "extensions.osc7-cwd lacks bound positive assertion" (run 44133870892).

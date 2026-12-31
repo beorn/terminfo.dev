@@ -40,7 +40,9 @@ const FIVE_MAC_APPS: readonly [MacLinkAppId, string, 1 | 2][] = [
 /** Track rendered rows from CUP + EL2 writes so hit-testing and before/hover digests match drawn screen state. */
 function parseRenderedScreen(writes: readonly string[]): Map<number, Map<number, { ch: string; osc8?: string }>> {
   const screen = new Map<number, Map<number, { ch: string; osc8?: string }>>()
-  for (const chunk of writes) {
+  for (const written of writes) {
+    // Moving the cursor away afterwards draws nothing.
+    const chunk = written.replace(/\x1b\[1;1H$/, "")
     const clearOnly = /^\x1b\[(\d+);1H\x1b\[2K$/.exec(chunk)
     if (clearOnly) {
       screen.delete(Number(clearOnly[1]))
@@ -538,6 +540,10 @@ describe("hosted macOS OSC 8 Cmd-click reader (Piece 13)", () => {
       }
     ).detail
     expect(steps.map((s) => s.step)).toEqual(["bare", "unknown", "target", "beside", "visible"])
+    // Our own cursor stands in the first row whenever a picture is taken, never in the word's cells.
+    const drawn = cmux.writes.filter((text) => text.includes("\x1b[2K"))
+    expect(drawn).toHaveLength(10)
+    for (const text of drawn) expect(text.endsWith("\x1b[1;1H")).toBe(true)
     for (const { col, wordCells } of steps) {
       expect(wordCells.left).toBeGreaterThanOrEqual(1)
       expect(wordCells.right).toBeLessThan(94 / 2)

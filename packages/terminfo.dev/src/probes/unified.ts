@@ -938,6 +938,7 @@ async function runProbeBatchInRun(
       beforeRow: { rows: number; cols: number }
       afterRow?: { rows: number; cols: number }
       decidedByAnswersOnly: boolean
+      decidedByOpenedAddresses?: true
     }
   }> = []
   const unavailable = (error: unknown): GeometryMeasurement => ({
@@ -2838,7 +2839,24 @@ async function runProbeBatchInRun(
           } else if (widthChangeRecord && post?.status === "measured") {
             widthChangeRecord.afterRow = { rows: post.rows, cols: post.cols }
           }
-          const resizedFailure = resized && !answerOnlyResizeAllowed
+          // cmux opens an address in a pane beside the terminal (run 52933218059). The addresses our own server
+          // received decide this row, and each click aims at a word pictured just before it (#34529).
+          const openedBeside =
+            resized &&
+            probe.id === "extensions.osc8" &&
+            post?.status === "measured" &&
+            /"reader":"link-click"/.test(result.response ?? "") &&
+            /"hoverRef":/.test(result.response ?? "")
+          if (openedBeside && geometryCheck && preGeometry?.status === "measured") {
+            geometryCheck.widthChange = {
+              atStart: { rows: preGeometry.rows, cols: preGeometry.cols },
+              beforeRow: { rows: preGeometry.rows, cols: preGeometry.cols },
+              afterRow: { rows: post.rows, cols: post.cols },
+              decidedByAnswersOnly: false,
+              decidedByOpenedAddresses: true,
+            }
+          }
+          const resizedFailure = resized && !answerOnlyResizeAllowed && !openedBeside
           if (resizedFailure) {
             batch.rawReplies[`${probe.id}.callbackObservation`] = JSON.stringify(result.observation)
             callbackTests = [
