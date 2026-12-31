@@ -116,6 +116,8 @@ export const publicCommand = (id: string, sequence: string | undefined): string 
  * test's fingerprint: changing it there would drop every result measured before. The next test version takes these over.
  */
 const METHODS_CORRECTED: Readonly<Record<string, string>> = {
+  "cursor.reverse-wrap":
+    "We print a line that wraps, send backspaces and ask where the cursor is, first with reverse wrap (mode 45) on, then with it off. The newest test does the same over a real line break. Supported means the mode decides, in at least one of the two cases, whether the cursor goes back to the line before. Unsupported means Backspace does the same with the mode on and off.",
   "text.wide.emoji-flags":
     "We write the two characters that make the US flag. In an app we take pictures of the US and the Ukrainian flag, of two plain letters and of a wide character, then write over the second column of each. Supported means each flag is one drawing, two columns wide. Unsupported means its two letters stand side by side. In a library, one cell two columns wide is Supported. Two separate cells, any other width, or nothing drawn although a plain letter reads correctly, is Unsupported. If that letter can't be read, there is no result.",
   "modes.decsclm":
