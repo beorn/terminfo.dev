@@ -8,7 +8,14 @@
  * @testonly none
  */
 import { afterEach, describe, expect, test, vi } from "vitest"
-import { CMUX_DOC_OSC99_ONLY_NOTE, CMUX_NOTIFICATION_PROBES, type CmuxNotificationReading } from "@terminfo/probe-defs"
+import {
+  CMUX_DOC_OSC99_ONLY_NOTE,
+  CMUX_NOTIFICATION_PROBES,
+  CMUX_TITLE_BODY_OSC99_ONLY_NOTE,
+  type CmuxNotificationReading,
+  type ProbeAssertion,
+} from "@terminfo/probe-defs"
+import { parseObservation, validateCurrentAssertions } from "../../../run-parser/src/observations.ts"
 import type { CmuxConfigObservation } from "../cmux-owned-history.ts"
 import { lookAtCmuxNotifications } from "../cmux-notifications.ts"
 import * as terminalOwnership from "../owned-terminal.ts"
@@ -51,7 +58,7 @@ function validReading(
     configGuard: "unchanged",
     focused: true,
     macOsPromptDetected: false,
-    order: ["7999", "99", "99-doc-3part", "99-doc-simple", "777", "9"],
+    order: ["7999", "99", "99-title-body", "99-doc-3part", "99-doc-simple", "777", "9"],
     minWaitMs: 2000,
     cooldownMs: 2000,
     longestArrivalMs: 120,
@@ -68,7 +75,7 @@ function validReading(
         matchedEntry: null,
         arrivalMs: null,
         waitedMs: 2000,
-        totalWaitedMs: 14170,
+        totalWaitedMs: 18170,
         otherNewEntries: 0,
       },
       "99": {
@@ -81,11 +88,43 @@ function validReading(
         matchedEntry: null,
         arrivalMs: null,
         waitedMs: 2000,
-        totalWaitedMs: 12170,
+        totalWaitedMs: 16170,
         otherNewEntries: 0,
         retry: {
           sequence: "\x1b]99;i=ti99-abc2:d=1:p=title;nonce-99-retry\x1b\\",
           nonce: "nonce-99-retry",
+          cooldownWaitedMs: 2000,
+          positionAnswered: true,
+          beforeCount: 0,
+          afterCount: 0,
+          matchedEntry: null,
+          arrivalMs: null,
+          waitedMs: 2000,
+          totalWaitedMs: 14170,
+          otherNewEntries: 0,
+        },
+      },
+      "99-title-body": {
+        selector: "99-title-body",
+        sequence:
+          "\x1b]99;i=ti99tb-xyz:d=0:p=title;title-99tb\x1b\\" +
+          "\x1b]99;i=ti99tb-xyz:p=body;body-99tb\x1b\\",
+        nonce: "body-99tb",
+        titleNonce: "title-99tb",
+        positionAnswered: true,
+        beforeCount: 0,
+        afterCount: 0,
+        matchedEntry: null,
+        arrivalMs: null,
+        waitedMs: 2000,
+        totalWaitedMs: 12170,
+        otherNewEntries: 0,
+        retry: {
+          sequence:
+            "\x1b]99;i=ti99tb-xyz2:d=0:p=title;title-99tb-retry\x1b\\" +
+            "\x1b]99;i=ti99tb-xyz2:p=body;body-99tb-retry\x1b\\",
+          nonce: "body-99tb-retry",
+          titleNonce: "title-99tb-retry",
           cooldownWaitedMs: 2000,
           positionAnswered: true,
           beforeCount: 0,
@@ -933,6 +972,7 @@ describe("Piece 38 cmux notifications through runProbeBatch (stored record + saf
       ...base,
       longestArrivalMs: 462,
       requiredWaitMs: 2000,
+      dismissedIds: ["id-9-retry"],
       steps: {
         ...base.steps,
         "777": { ...base.steps["777"], arrivalMs: 345, waitedMs: 483, postArrivalCooldownMs: 2000 },
@@ -986,6 +1026,7 @@ describe("Piece 38 cmux notifications through runProbeBatch (stored record + saf
     }
     const bothSilentWith777 = await runCmuxBatch({
       ...base,
+      dismissedIds: ["id-777"],
       steps: {
         ...base.steps,
         "9": {
@@ -1001,6 +1042,8 @@ describe("Piece 38 cmux notifications through runProbeBatch (stored record + saf
     expect(bothSilentWith777.results.find((e) => e.featureId === "extensions.notifications")?.status).toBe(
       "unsupported",
     )
+    // OSC 99 requires BOTH OSC 9 and OSC 777 to arrive before deciding No
+    expectOpenInBatch(bothSilentWith777, "extensions.osc99-kitty-notify")
 
     // Safeguard: both tries of OSC 9 silent with valid retry, but OSC 777 did NOT arrive -> Open (never No)
     const silent777WithValidRetry9 = await runCmuxBatch({
@@ -1146,5 +1189,197 @@ describe("Piece 38 cmux notifications through runProbeBatch (stored record + saf
       },
     })
     expectOpenInBatch(reusedIdRetry99, "extensions.osc99-kitty-notify")
+  })
+
+  test("fourth OSC 99 form (99-title-body): Yes by this form alone, all four silent = No (both through parseObservation), half entry = Open, unmatched dismissed = Open", async () => {
+    const parseOsc99 = (
+      batch: Awaited<ReturnType<typeof runProbeBatch>>,
+      expectedOutcome: "supported" | "unsupported",
+    ) => {
+      const featureId = "extensions.osc99-kitty-notify"
+      const row = batch.results.find((e) => e.featureId === featureId)
+      expect(row?.status).toBe(expectedOutcome)
+      const assertions: ProbeAssertion[] = batch.assertions.filter((a) => a.featureId === featureId)
+      expect(assertions).toHaveLength(1)
+      const parsed = parseObservation(
+        {
+          featureId,
+          outcome: expectedOutcome,
+          assertionType: row!.assertionType,
+          rawReplyRef: row!.rawReplyRef,
+          ...(row!.note !== undefined && { note: row!.note }),
+        },
+        "cmux-notifications-batch.test",
+        new Set([featureId]),
+        batch.rawReplies,
+        assertions,
+        batch.screenshotRefs,
+        batch.textSnapshotRefs,
+        4,
+      )
+      expect(parsed.outcome).toBe(expectedOutcome)
+      expect(parsed.assertionType).toBe("notification")
+      expect(() =>
+        validateCurrentAssertions(assertions, batch.rawReplies, batch.results, "term", "cmux-notifications-batch.test"),
+      ).not.toThrow()
+    }
+
+    // 1) Yes by 99-title-body alone while title-only 99 was silent on both tries -> exact required note + passes parseObservation
+    const cfg: CmuxConfigObservation = { read: "present", sha256: "e".repeat(64) }
+    let clockMs = 1_000
+    let uuid = 1
+    let notifId = 1
+    const list: Array<{
+      id: string
+      workspace_id: string
+      surface_id: string
+      is_read: boolean
+      title: string
+      subtitle: string
+      body: string
+      created_at: string
+    }> = []
+    const replaceOnSurface = (entry: (typeof list)[number]) => {
+      for (let i = list.length - 1; i >= 0; i -= 1) {
+        if (list[i]!.surface_id === entry.surface_id) list.splice(i, 1)
+      }
+      list.push(entry)
+    }
+    const titleBodyOnlyReading = await lookAtCmuxNotifications({
+      executable: "/Applications/cmux.app/Contents/Resources/bin/cmux",
+      surface: "surface-1",
+      appPid: 5150,
+      configAtLaunch: cfg,
+      observeConfig: () => cfg,
+      checkWindow: () => ({
+        frontmostPid: 5150,
+        promptOwner: null,
+        visibleWindows: [{ owner: "cmux", ownerPid: 5150, windowNumber: 10, width: 900, height: 600 }],
+      }),
+      now: () => clockMs,
+      sleep: async (ms) => {
+        clockMs += ms
+      },
+      randomId: () => `tb-${uuid++}`,
+      pollMs: 50,
+      sendAndConfirm: async (seq) => {
+        const titleBody = /^\x1b\]99;i=([^:;]+):d=0:p=title;(.+?)\x1b\\\x1b\]99;i=\1:p=body;(.+?)\x1b\\$/.exec(seq)
+        if (titleBody) {
+          replaceOnSurface({
+            id: `n-${notifId++}`,
+            workspace_id: "ws-1",
+            surface_id: "surface-1",
+            is_read: false,
+            title: titleBody[2]!,
+            subtitle: "",
+            body: titleBody[3]!,
+            created_at: "2026-12-31T17:50:00Z",
+          })
+        } else if (seq.startsWith("\x1b]777;notify;")) {
+          const payload = seq.slice("\x1b]777;notify;".length, -1)
+          const sep = payload.indexOf(";")
+          replaceOnSurface({
+            id: `n-${notifId++}`,
+            workspace_id: "ws-1",
+            surface_id: "surface-1",
+            is_read: false,
+            title: payload.slice(0, sep),
+            subtitle: "",
+            body: payload.slice(sep + 1),
+            created_at: "2026-12-31T17:50:00Z",
+          })
+        } else if (seq.startsWith("\x1b]9;")) {
+          replaceOnSurface({
+            id: `n-${notifId++}`,
+            workspace_id: "ws-1",
+            surface_id: "surface-1",
+            is_read: false,
+            title: "",
+            subtitle: "",
+            body: seq.slice("\x1b]9;".length, -1),
+            created_at: "2026-12-31T17:50:00Z",
+          })
+        }
+        return true
+      },
+      spawn: (args) => {
+        if (args[0] === "list-notifications") return { status: 0, stdout: JSON.stringify(list), stderr: "" }
+        if (args[0] === "dismiss-notification") {
+          const idx = list.findIndex((e) => e.id === args[2])
+          if (idx >= 0) list.splice(idx, 1)
+          return { status: 0, stdout: "OK", stderr: "" }
+        }
+        return { status: 1, stdout: "", stderr: "bad" }
+      },
+    })
+    const yesBatch = await runCmuxBatch(titleBodyOnlyReading)
+    parseOsc99(yesBatch, "supported")
+    expect(yesBatch.observations.find((e) => e.featureId === "extensions.osc99-kitty-notify")?.note).toBe(
+      CMUX_TITLE_BODY_OSC99_ONLY_NOTE,
+    )
+
+    // 2) All four OSC 99 forms silent on both tries + both OSC 9 and OSC 777 arrived -> No, passes parseObservation
+    const base = validReading()
+    const noBatch = await runCmuxBatch(base)
+    parseOsc99(noBatch, "unsupported")
+
+    // 3) Half an entry on 99-title-body (only title or only body) -> Open (never Yes, never No)
+    const onlyTitleBatch = await runCmuxBatch({
+      ...base,
+      steps: {
+        ...base.steps,
+        "99-title-body": {
+          ...base.steps["99-title-body"],
+          matchedEntry: {
+            id: "id-tb-half-title",
+            surfaceId: "surface-1",
+            isRead: false,
+            titleMatch: { field: "title", exact: true },
+            textMatch: null,
+          },
+        },
+      },
+    })
+    expectOpenInBatch(onlyTitleBatch, "extensions.osc99-kitty-notify")
+
+    const onlyBodyBatch = await runCmuxBatch({
+      ...base,
+      steps: {
+        ...base.steps,
+        "99-title-body": {
+          ...base.steps["99-title-body"],
+          matchedEntry: {
+            id: "id-tb-half-body",
+            surfaceId: "surface-1",
+            isRead: false,
+            titleMatch: null,
+            textMatch: { field: "body", exact: true },
+          },
+        },
+      },
+    })
+    expectOpenInBatch(onlyBodyBatch, "extensions.osc99-kitty-notify")
+
+    // 4) A dismissed entry without a recorded match -> Open (never No)
+    const unmatchedDismissedBatch = await runCmuxBatch({
+      ...base,
+      dismissedIds: ["id-9", "id-unrecorded-late"],
+    })
+    expectOpenInBatch(unmatchedDismissedBatch, "extensions.osc99-kitty-notify")
+
+    // 5) Mismatched id between title and body chunks on 99-title-body -> Open
+    const mismatchedIdBatch = await runCmuxBatch({
+      ...base,
+      steps: {
+        ...base.steps,
+        "99-title-body": {
+          ...base.steps["99-title-body"],
+          sequence:
+            "\x1b]99;i=ti99tb-a:d=0:p=title;title-99tb\x1b\\" +
+            "\x1b]99;i=ti99tb-b:p=body;body-99tb\x1b\\",
+        },
+      },
+    })
+    expectOpenInBatch(mismatchedIdBatch, "extensions.osc99-kitty-notify")
   })
 })

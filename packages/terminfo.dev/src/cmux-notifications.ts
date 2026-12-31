@@ -235,7 +235,7 @@ function toMatch(
   titleNonce?: string,
   subtitleNonce?: string,
 ): CmuxNotificationMatch {
-  if (selector === "777") {
+  if (selector === "777" || selector === "99-title-body") {
     const titleNeedle = titleNonce ?? nonce
     return {
       id: entry.id,
@@ -274,7 +274,7 @@ function findMatchingEntry(
   excludeIds?: ReadonlySet<string>,
 ): CmuxNotificationEntry | undefined {
   const candidates = entries.filter((entry) => !excludeIds?.has(entry.id))
-  if (selector === "777") {
+  if (selector === "777" || selector === "99-title-body") {
     const titleNeedle = titleNonce ?? nonce
     return (
       candidates.find((entry) => entry.title === titleNeedle && entry.body === nonce) ??
@@ -452,6 +452,20 @@ export async function lookAtCmuxNotifications(
       const id = `ti99-${randomId().slice(0, 12)}`
       const nonce = `terminfo-cmux-99-${randomId()}`
       return { selector, sequence: `\x1b]99;i=${id}:d=1:p=title;${nonce}\x1b\\`, nonce, nonces: [nonce] }
+    }
+    if (selector === "99-title-body") {
+      const id = `ti99tb-${randomId().slice(0, 12)}`
+      const titleNonce = `terminfo-cmux-99tbt-${randomId()}`
+      const nonce = `terminfo-cmux-99tbb-${randomId()}`
+      return {
+        selector,
+        sequence:
+          `\x1b]99;i=${id}:d=0:p=title;${titleNonce}\x1b\\` +
+          `\x1b]99;i=${id}:p=body;${nonce}\x1b\\`,
+        nonce,
+        titleNonce,
+        nonces: [titleNonce, nonce],
+      }
     }
     if (selector === "99-doc-3part") {
       const id = `ti99d3-${randomId().slice(0, 12)}`
@@ -1024,6 +1038,7 @@ export async function lookAtCmuxNotifications(
     steps: {
       "7999": stepMap["7999"]!,
       "99": stepMap["99"]!,
+      "99-title-body": stepMap["99-title-body"]!,
       "99-doc-3part": stepMap["99-doc-3part"]!,
       "99-doc-simple": stepMap["99-doc-simple"]!,
       "777": stepMap["777"]!,
