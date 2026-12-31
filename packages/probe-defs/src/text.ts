@@ -434,11 +434,14 @@ async function flagDrawing(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
     const firstLetter = await lone("First letter", "A ")
     // Don't check the cursor for the lone U: in the Windows console it is two columns wide (#34529 Piece 19).
     const loneU = await lone("First regional indicator", "\u{1F1FA} ")
+    // Verify that the second regional indicator alone does not reach left into column 1 (guards the shaped branch).
+    const loneS = await lone("Second regional indicator S", " \u{1F1F8}")
+    const loneA = await lone("Second regional indicator A", " \u{1F1E6}")
     const letters = await draw("Two letters", "AB", "control")
     const wide = await draw("Wide character", "中", "control")
     const us = await draw("US flag", "\u{1F1FA}\u{1F1F8}", "target")
     const ua = await draw("UA flag", "\u{1F1FA}\u{1F1E6}", "target")
-    const evidence = { blank, firstLetter, loneU, letters, wide, us, ua }
+    const evidence = { blank, firstLetter, loneU, loneS, loneA, letters, wide, us, ua }
     const open = (reason: string) => notTestedResult(reason, evidence)
     const origin = frames[0]?.regionRectangle
     const sameCell = (rect: ObservationFrame["regionRectangle"], offset: number) =>
@@ -484,10 +487,17 @@ async function flagDrawing(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
     if (!fourColumns && (!visiblePair(us) || !visiblePair(ua) || us.before.right === ua.before.right))
       return open("Two distinct flag drawings spanning two columns were not visible")
     const joined = cleared(us) && cleared(ua) && us.before.left !== ua.before.left
+    const secondStaysRight =
+      loneS.left === blank.left &&
+      loneS.right !== blank.right &&
+      loneA.left === blank.left &&
+      loneA.right !== blank.right
     // Terminal.app on macOS draws each flag as one drawing across two columns (distinct left halves, neither equal to
-    // the lone U before), while storing two separate 1-column cells so overwriting col 2 leaves the lone U in both cells.
+    // the lone U before, and neither second letter leaking left into col 1), while storing two separate 1-column cells
+    // so overwriting col 2 leaves the lone U in both cells.
     const shaped =
       !fourColumns &&
+      secondStaysRight &&
       us.before.left !== ua.before.left &&
       us.before.left !== loneU.left &&
       ua.before.left !== loneU.left &&

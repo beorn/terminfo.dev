@@ -38,10 +38,10 @@ async function measure(fault: string) {
     cols: 60,
     captureGeometry: { geometry: { cellWidth: 10, cellHeight: 20, textWidth: 600, textHeight: 400 } },
     write: (bytes: string) => writes.push(bytes),
-    // Blank + firstLetter + loneU take 3 frames with no cursor query; letters/wide ask after frames 3 & 5, flags after 7 & 9.
+    // Blank + firstLetter + loneU + loneS + loneA take 5 frames with no cursor query; letters/wide ask after 5 & 7, flags after 9 & 11.
     queryCursorPosition: async () => ({
       row: 2,
-      col: count === 9 && fault === "width" ? 4 : count >= 7 && fault in fourColumns ? 7 : 5,
+      col: count === 11 && fault === "width" ? 4 : count >= 9 && fault in fourColumns ? 7 : 5,
     }),
     capture: async ({ role, label, cells, controlCells }: CaptureRequest) => {
       expect(cells).toEqual({ top: 2, left: 3, bottom: 2, right: 3 })
@@ -50,6 +50,8 @@ async function measure(fault: string) {
         "Empty pair": ["  "],
         "First letter": ["A "],
         "First regional indicator": ["U "],
+        "Second regional indicator S": [" S"],
+        "Second regional indicator A": [" A"],
         "Two letters": ["AB", fault === "letters" ? "  " : "A "],
         "Wide character": missingGlyph[fault] ?? ["LR", fault === "wide" ? "L " : "  "],
         "US flag": fourColumns[fault]?.[0] ?? (fault === "split" ? ["US", "U "] : ["12", "  "]),
@@ -66,7 +68,7 @@ async function measure(fault: string) {
       const name = label.split(",")[0] as keyof typeof pair
       const pixels = pair[name][label.includes(",") ? 1 : 0]!
       const left = { x: 22, y: 22, width: 10, height: 20 }
-      const shift = fault === "moved" && count === 8 ? 1 : 0
+      const shift = fault === "moved" && count === 10 ? 1 : 0
       count++
       return {
         role,
@@ -91,7 +93,7 @@ async function measure(fault: string) {
 test("two distinct, indivisible double-width drawings prove the flag, two separate letters refute it", async () => {
   const joined = await measure("joined")
   expect(joined.observation?.outcome).toBe("supported")
-  expect(joined.observation?.frames).toHaveLength(11)
+  expect(joined.observation?.frames).toHaveLength(13)
   expect((await measure("split")).observation?.outcome).toBe("unsupported")
 })
 // @failure A terminal that draws the two letters beside each other, each two columns wide, stayed open (#34529).
@@ -124,12 +126,16 @@ test.each([
 })
 
 // Real cell digests recorded from all six macOS apps in GitHub run 52887884103 (#34529 Piece 19).
+// Note: firstLetter, loneU, loneS, and loneA were not drawn on their own in run 52887884103; firstLetter and loneU
+// are taken from the state after overwriting (cmux/iTerm2 loneU is synthetic), and loneS/loneA are synthetic controls.
 type CellPair = readonly [left: string, right: string]
 interface RecordedMacApp {
   readonly cell: { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
   readonly blank: CellPair
   readonly firstLetter: CellPair
   readonly loneU: CellPair
+  readonly loneS?: CellPair
+  readonly loneA?: CellPair
   readonly letters: readonly [CellPair, CellPair]
   readonly wide: readonly [CellPair, CellPair]
   readonly us: readonly [CellPair, CellPair]
@@ -312,6 +318,8 @@ async function replayMac52887884103(app: RecordedMacApp) {
         "Empty pair": [app.blank],
         "First letter": [app.firstLetter],
         "First regional indicator": [app.loneU],
+        "Second regional indicator S": [app.loneS ?? [app.blank[0], "sha256:lone-s-right"]],
+        "Second regional indicator A": [app.loneA ?? [app.blank[0], "sha256:lone-a-right"]],
         "Two letters": app.letters,
         "Wide character": app.wide,
         "US flag": app.us,
@@ -376,6 +384,30 @@ test("bad cases per branch stay open (1 px diff in col 2 afterwards; flag equal 
   })
   expect(shapedEqLoneUBefore.observation?.outcome).not.toBe("supported")
   expect(shapedEqLoneUBefore.notTested).toBeDefined()
+
+  // Terminal.app branch: second letters reaching left into col 1 (loneS/loneA not blank on left) stays open, never Yes.
+  const secondLeaksLeftIntoCol1 = await replayMac52887884103({
+    ...MAC_52887884103["terminal-app"]!,
+    loneS: ["sha256:s-leaks-left-into-col1", "sha256:lone-s-right"],
+    loneA: ["sha256:a-leaks-left-into-col1", "sha256:lone-a-right"],
+  })
+  expect(secondLeaksLeftIntoCol1.observation?.outcome).not.toBe("supported")
+  expect(secondLeaksLeftIntoCol1.notTested).toBeDefined()
+  expect(secondLeaksLeftIntoCol1.assertions).toBeUndefined()
+
+  // Joined Yes and split No are unaffected even if loneS/loneA reach left into col 1.
+  const joinedIgnoresLeak = await replayMac52887884103({
+    ...MAC_52887884103.iterm2!,
+    loneS: ["sha256:s-leaks-left-into-col1", "sha256:lone-s-right"],
+    loneA: ["sha256:a-leaks-left-into-col1", "sha256:lone-a-right"],
+  })
+  expect(joinedIgnoresLeak.observation?.outcome).toBe("supported")
+  const splitIgnoresLeak = await replayMac52887884103({
+    ...MAC_52887884103.vscode!,
+    loneS: ["sha256:s-leaks-left-into-col1", "sha256:lone-s-right"],
+    loneA: ["sha256:a-leaks-left-into-col1", "sha256:lone-a-right"],
+  })
+  expect(splitIgnoresLeak.observation?.outcome).toBe("unsupported")
 
   // Controls: if overwriting AB col 2 left col 2 equal to B, stays open even if firstLetter matched.
   const unchangedAbCol2 = await replayMac52887884103({
