@@ -1755,7 +1755,12 @@ async function alternateScreenByPicture(ctx: TermProbeSource, id: string, inMult
     const alternate = await picture("alternate screen")
     ctx.write(ALT_SCREEN_RESET)
     const restored = await picture("main screen again")
-    return { main, alternate, restored, switches: main !== undefined && alternate !== main && restored === main }
+    return {
+      main,
+      alternate,
+      restored,
+      switches: main !== undefined && alternate !== undefined && alternate !== main && restored === main,
+    }
   } finally {
     ctx.write(ALT_SCREEN_SET)
   }
@@ -1823,8 +1828,22 @@ export async function altScroll1007(ctx: TermProbeSource): Promise<ProbeCallback
     // that terminal sent reports, and the arrows are the multiplexer's own (@cpo/term 7522f0bd).
     if (sent(reset) === sent(set) && sent(set) === sent(again) && arrows(set) && ctx.outerCommandLog === true) {
       const pictures = await alternateScreenByPicture(ctx, "modes.alt-scroll-1007", true)
-      const seen = { ...observed, ...(pictures && { pictures }) }
-      if (!pictures?.switches) {
+      // #34529 Piece 50 step 2 (@cpo/term): GNU Screen as delivered has no second screen, so all three pictures
+      // are present and equal; for Screen only, proceed to the outer log when that holds.
+      const screenSingleScreen =
+        ctx.mux === "screen" &&
+        pictures !== undefined &&
+        pictures.main !== undefined &&
+        pictures.alternate !== undefined &&
+        pictures.restored !== undefined &&
+        pictures.alternate === pictures.main &&
+        pictures.restored === pictures.main
+      const seen = {
+        ...observed,
+        ...(pictures && { pictures }),
+        ...(screenSingleScreen && { screenSingleScreen: true }),
+      }
+      if (!pictures?.switches && !screenSingleScreen) {
         return notTestedResult("The run could not verify that the wheel stimulus ran in the alternate screen", seen)
       }
       // The two controls belong on the main screen: leaving the alternate one could take them away undrawn.
