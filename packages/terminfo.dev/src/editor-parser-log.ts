@@ -61,6 +61,14 @@ export interface EditorParserLogKnown {
   readonly effect: boolean
 }
 
+export interface EditorParserLogEmptyUnknownSlot {
+  readonly id: number
+  readonly belStart: number
+  readonly belEnd: number
+  readonly stStart: number
+  readonly stEnd: number
+}
+
 export interface EditorParserLogLook {
   readonly app: EditorLogAppName
   readonly logSwitch?: readonly ["--log", "debug"]
@@ -72,6 +80,8 @@ export interface EditorParserLogLook {
   readonly entries?: readonly UnknownOscLogEntry[]
   /** Fence marker OSC numbers bounding each command's BEL and ST slots. */
   readonly slots?: readonly EditorParserLogSlot[]
+  /** Fence slot for the bare (no-content) made-up unknown OSC, sent whenever any target command has no content (e.g. OSC 555). */
+  readonly emptyUnknownSlot?: EditorParserLogEmptyUnknownSlot
   readonly unknownOscLineCount?: number
   /** Up to 2 redacted shapes of `Unknown OSC code:` lines when lines appeared but our final fence did not parse. */
   readonly shape?: readonly string[]
@@ -336,7 +346,7 @@ function uniformPayloadMatch(entries: readonly UnknownOscLogEntry[]): EditorLogP
 
 /** Convert an `EditorParserLogLook` into the shared `ParserTraceReading` graded by `gradeParserTrace`. */
 export function editorParserTraceReading(look: EditorParserLogLook, commands: readonly string[]): ParserTraceReading {
-  const { app, known, entries, slots, note } = look
+  const { app, known, entries, slots, emptyUnknownSlot, note } = look
   if (!known || !entries) {
     return { unavailable: `no parser log from ${app}: ${note ?? "nothing was read"}` }
   }
@@ -349,8 +359,45 @@ export function editorParserTraceReading(look: EditorParserLogLook, commands: re
   const f = (k: number) => fenceIdFor(markerBase, k)
   const knownBel = knownVerdictInSlot(slotBetween(entries, nonce, markerBase, f(0), f(1)))
   const knownSt = knownVerdictInSlot(slotBetween(entries, nonce, markerBase, f(1), f(2)))
-  const unknownBel = commandVerdictInSlot(slotBetween(entries, nonce, markerBase, f(2), f(3)), unknownId, nonce)
-  const unknownSt = commandVerdictInSlot(slotBetween(entries, nonce, markerBase, f(3), f(4)), unknownId, nonce)
+  const contentUnknownBel = commandVerdictInSlot(slotBetween(entries, nonce, markerBase, f(2), f(3)), unknownId, nonce)
+  const contentUnknownSt = commandVerdictInSlot(slotBetween(entries, nonce, markerBase, f(3), f(4)), unknownId, nonce)
+  // An empty-body command (no `;`, e.g. OSC 555) needs a made-up unknown command of the SAME empty form:
+  // a made-up command with content proves nothing about one without content (#34529, @cpo/term 3d2d7c10).
+  const needsEmptyUnknown = commands.some((body) => !body.includes(";"))
+  const needsContentUnknown = commands.some((body) => body.includes(";")) || !needsEmptyUnknown
+  const emptyUnknownBel = emptyUnknownSlot
+    ? commandVerdictInSlot(
+        slotBetween(entries, nonce, markerBase, emptyUnknownSlot.belStart, emptyUnknownSlot.belEnd),
+        emptyUnknownSlot.id,
+        "",
+      )
+    : undefined
+  const emptyUnknownSt = emptyUnknownSlot
+    ? commandVerdictInSlot(
+        slotBetween(entries, nonce, markerBase, emptyUnknownSlot.stStart, emptyUnknownSlot.stEnd),
+        emptyUnknownSlot.id,
+        "",
+      )
+    : undefined
+  const combineVerdict = (a: "OK" | "FAIL" | undefined, b: "OK" | "FAIL" | undefined): "OK" | "FAIL" | undefined =>
+    a === "FAIL" && b === "FAIL" ? "FAIL" : a === "OK" || b === "OK" ? "OK" : undefined
+  const unknownBody = needsEmptyUnknown
+    ? emptyUnknownSlot
+      ? String(emptyUnknownSlot.id)
+      : `${markerBase - 1}`
+    : `${unknownId};${nonce}`
+  const unknownBel =
+    needsEmptyUnknown && needsContentUnknown
+      ? combineVerdict(contentUnknownBel, emptyUnknownBel)
+      : needsEmptyUnknown
+        ? emptyUnknownBel
+        : contentUnknownBel
+  const unknownSt =
+    needsEmptyUnknown && needsContentUnknown
+      ? combineVerdict(contentUnknownSt, emptyUnknownSt)
+      : needsEmptyUnknown
+        ? emptyUnknownSt
+        : contentUnknownSt
   const byBody = new Map((slots ?? []).map((slot) => [slot.body, slot]))
   const gradedCommands: TracedCommand[] = commands.map((body) => {
     const slot = byBody.get(body)
@@ -378,7 +425,7 @@ export function editorParserTraceReading(look: EditorParserLogLook, commands: re
       effect: known.effect,
     },
     unknown: {
-      body: `${unknownId};${nonce}`,
+      body: unknownBody,
       ...(unknownBel && { bel: unknownBel }),
       ...(unknownSt && { st: unknownSt }),
     },
@@ -421,6 +468,8 @@ export async function lookAtEditorParserLog(options: {
   const { nonce, commands, send, queryColor200 } = options
   const markerBase = editorLogMarkerBase(nonce)
   const unknownId = markerBase
+  const hasEmptyCommand = commands.some((body) => !body.includes(";"))
+  const emptyUnknownId = markerBase - 1
   const originalRaw = await queryColor200("\x07")
   const original = normalizeRgb(originalRaw)
   const distinct = KNOWN_CANDIDATES.filter(([, canonical]) => canonical !== original)
@@ -431,6 +480,7 @@ export async function lookAtEditorParserLog(options: {
   let afterSt: string | undefined
   let restored: string | undefined
   const slots: EditorParserLogSlot[] = []
+  let emptyUnknownSlot: EditorParserLogEmptyUnknownSlot | undefined
   let fence = 0
   const emitFence = async (terminator: "\x07" | "\x1b\\") => {
     const id = fenceIdFor(markerBase, fence++)
@@ -450,12 +500,23 @@ export async function lookAtEditorParserLog(options: {
     await send(`\x1b]4;${KNOWN_COLOR_INDEX};${sentSt}\x1b\\`)
     afterSt = normalizeRgb(await queryColor200("\x1b\\"))
     await emitFence("\x1b\\")
-    // Slot 2: made-up unknown OSC with BEL.
+    // Slot 2: made-up unknown OSC with content, BEL.
     await send(`\x1b]${unknownId};${nonce}\x07`)
     await emitFence("\x07")
-    // Slot 3: made-up unknown OSC with ST.
+    // Slot 3: made-up unknown OSC with content, ST.
     await send(`\x1b]${unknownId};${nonce}\x1b\\`)
     let previous = await emitFence("\x1b\\")
+    // When any target command has no content (e.g. OSC 555), also test a bare made-up unknown OSC of the same form.
+    if (hasEmptyCommand) {
+      const belStart = previous
+      await send(`\x1b]${emptyUnknownId}\x07`)
+      const belEnd = await emitFence("\x07")
+      const stStart = belEnd
+      await send(`\x1b]${emptyUnknownId}\x1b\\`)
+      const stEnd = await emitFence("\x1b\\")
+      emptyUnknownSlot = { id: emptyUnknownId, belStart, belEnd, stStart, stEnd }
+      previous = stEnd
+    }
     // Target commands: BEL then ST, each closed by a unique numeric fence.
     for (const body of commands) {
       const belStart = previous
@@ -502,7 +563,7 @@ export async function lookAtEditorParserLog(options: {
   const startMarkerLabel = fenceLabelFor(nonce, markerBase, startMarkerId)
   const finalMarkerId = fenceIdFor(markerBase, fence - 1)
   const finalMarkerLabel = fenceLabelFor(nonce, markerBase, finalMarkerId)
-  const allowedIds = new Set<number>([4, unknownId])
+  const allowedIds = new Set<number>([4, unknownId, ...(hasEmptyCommand ? [emptyUnknownId] : [])])
   for (let k = 0; k < fence; k++) allowedIds.add(fenceIdFor(markerBase, k))
   for (const body of commands) {
     const parsed = parseOscBody(body)
@@ -553,6 +614,7 @@ export async function lookAtEditorParserLog(options: {
             known,
             entries: scoped,
             slots,
+            ...(emptyUnknownSlot && { emptyUnknownSlot }),
             unknownOscLineCount: parsed.unknownOscLineCount,
           }
         }
