@@ -67,7 +67,10 @@ function openResult(reason: string, reading: TerminalAppPromptMarkReading): Prob
 }
 
 /** Pure grader for Terminal.app's 4-step prompt-mark observation. */
-export function gradeTerminalAppPromptMark(reading: TerminalAppPromptMarkReading): ProbeCallbackResult {
+export function gradeTerminalAppPromptMark(
+  reading: TerminalAppPromptMarkReading,
+  frames: readonly ObservationFrame[] = [],
+): ProbeCallbackResult {
   const { ownStart, targetRow1, targetRow2, unknown, ownEnd } = reading
   const allPairs = [
     ["own-start", ownStart],
@@ -115,6 +118,7 @@ export function gradeTerminalAppPromptMark(reading: TerminalAppPromptMarkReading
       observation: {
         outcome: "unsupported",
         assertionType: "screenshot",
+        ...(frames.length > 0 && { frames: [...frames] }),
         ...(targetRow2.afterRef && { screenshotRef: targetRow2.afterRef }),
         note: TERMINAL_APP_NO_MARK_CARD,
       },
@@ -123,7 +127,7 @@ export function gradeTerminalAppPromptMark(reading: TerminalAppPromptMarkReading
           assertionType: "screenshot",
           kind: "negative",
           expected: `Prompt mark ${reading.featureId} appears at two rows just like Terminal's own mark`,
-          observed: TERMINAL_APP_NO_MARK_CARD,
+          observed: `${TERMINAL_APP_NO_MARK_CARD} Pictures after the command: ${targetRow1.afterRef}, ${targetRow2.afterRef}`,
         },
       ],
     }
@@ -139,6 +143,7 @@ export function gradeTerminalAppPromptMark(reading: TerminalAppPromptMarkReading
       observation: {
         outcome: "supported",
         assertionType: "screenshot",
+        ...(frames.length > 0 && { frames: [...frames] }),
         ...(targetRow2.afterRef && { screenshotRef: targetRow2.afterRef }),
         note,
       },
@@ -147,7 +152,7 @@ export function gradeTerminalAppPromptMark(reading: TerminalAppPromptMarkReading
           assertionType: "screenshot",
           kind: "positive",
           expected: `Prompt mark ${reading.featureId} appears at two rows while made-up mark leaves window unchanged`,
-          observed: note,
+          observed: `${note}. Pictures after the command: ${targetRow1.afterRef}, ${targetRow2.afterRef}`,
         },
       ],
     }
@@ -211,8 +216,15 @@ export async function terminalAppPromptMarkResult(
   fallback: () => Promise<ProbeCallbackResult>,
 ): Promise<ProbeCallbackResult> {
   const driver = ctx.terminalAppPromptMark
-  const capture = ctx.capture
-  if (!driver || !capture) return fallback()
+  const read = ctx.capture
+  if (!driver || !read) return fallback()
+  // A Yes or a No by pictures is stored only together with its pictures (run 53007782855).
+  const frames: ObservationFrame[] = []
+  const capture: typeof read = async (request) => {
+    const frame = await read(request)
+    frames.push(frame)
+    return frame
+  }
 
   ctx.write("\x1b[?25l")
   try {
@@ -236,17 +248,20 @@ export async function terminalAppPromptMarkResult(
       await driver.postMarkKey()
     })
 
-    return gradeTerminalAppPromptMark({
-      featureId: spec.id,
-      mark: spec.mark,
-      unknownMark: spec.unknownMark,
-      markKey: driver.markKey,
-      ownStart,
-      targetRow1,
-      targetRow2,
-      unknown,
-      ownEnd,
-    })
+    return gradeTerminalAppPromptMark(
+      {
+        featureId: spec.id,
+        mark: spec.mark,
+        unknownMark: spec.unknownMark,
+        markKey: driver.markKey,
+        ownStart,
+        targetRow1,
+        targetRow2,
+        unknown,
+        ownEnd,
+      },
+      frames,
+    )
   } finally {
     ctx.write("\x1b[2J\x1b[1;1H\x1b[?25h")
   }

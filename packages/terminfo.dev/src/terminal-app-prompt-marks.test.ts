@@ -9,8 +9,13 @@
  */
 import { createHash } from "node:crypto"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { TERMINAL_APP_NO_MARK_CARD, TERMINAL_APP_PROMPT_MARK_FEATURES, type ObservationFrame } from "@terminfo/probe-defs"
+import {
+  TERMINAL_APP_NO_MARK_CARD,
+  TERMINAL_APP_PROMPT_MARK_FEATURES,
+  type ObservationFrame,
+} from "@terminfo/probe-defs"
 import * as terminalOwnership from "./owned-terminal.ts"
+import { parseObservation } from "../../run-parser/src/observations.ts"
 import { runProbeBatch, type ProbeCapture } from "./probes/unified.ts"
 
 const OWNED_TERMINAL = {
@@ -96,7 +101,7 @@ async function runTerminalAppMarkProbe(featureId: string, opts: SimOptions = {})
       kind: "pixels",
       role,
       label,
-      capturedAt: Date.now(),
+      capturedAt: 1_798_000_000_000 + frameIdx,
       ref,
       ...(omitDigest ? {} : { pixelsDigest: digest(state) }),
     }
@@ -124,45 +129,83 @@ async function runTerminalAppMarkProbe(featureId: string, opts: SimOptions = {})
   }
 }
 
+/** What the run's own reader says to this row; a row it refuses costs the whole run (53007782855). */
+function readBack(batch: Awaited<ReturnType<typeof runProbeBatch>>, featureId: string) {
+  const observation = batch.observations.find((entry) => entry.featureId === featureId)
+  return parseObservation(
+    JSON.parse(JSON.stringify(observation)),
+    "test run",
+    new Set([featureId]),
+    batch.rawReplies,
+    JSON.parse(JSON.stringify(batch.assertions)),
+    batch.screenshotRefs,
+    [],
+  )
+}
+
 // @failure Terminal.app prompt-mark reader grades Yes/No without both own-mark controls, two distinct target rows, and silent Z control, or leaves cursor hidden.
 // @consumer serve.ts -> runProbeBatch -> extensions.ts -> terminalAppPromptMarkResult.
 describe("Terminal.app 2.15 prompt-mark visual reader (Piece 45 point 2)", () => {
   const features = [...TERMINAL_APP_PROMPT_MARK_FEATURES]
 
   it.each(features)("grades %s as unsupported with exact card when own marks show and OSC shows none", async (id) => {
-    const { row, writes } = await runTerminalAppMarkProbe(id)
+    const { batch, row, writes } = await runTerminalAppMarkProbe(id)
     expect(row).toMatchObject({
       status: "unsupported",
       reason: TERMINAL_APP_NO_MARK_CARD,
     })
+    expect(readBack(batch, id)).toMatchObject({ outcome: "unsupported" })
+    expect(readBack(batch, id).frames).toHaveLength(10)
     expect(writes.join("")).toContain("\x1b[?25l")
     expect(writes.join("")).toContain("\x1b[?25h")
   })
 
   it.each(features)("grades %s as supported when own marks and both target rows show and Z shows none", async (id) => {
-    const { row } = await runTerminalAppMarkProbe(id, { targetRow1Shows: true, targetRow2Shows: true })
+    const { batch, row } = await runTerminalAppMarkProbe(id, { targetRow1Shows: true, targetRow2Shows: true })
     expect(row?.status).toBe("supported")
+    expect(readBack(batch, id)).toMatchObject({ outcome: "supported" })
   })
 
   it("stays open when any safeguard fails (mutation check of every guard) and restores cursor on error", async () => {
     // Safeguard 1: opening own mark didn't show
-    expect((await runTerminalAppMarkProbe("extensions.osc133-a", { ownStartWorks: false })).row?.status).toBe("probe-todo")
+    expect((await runTerminalAppMarkProbe("extensions.osc133-a", { ownStartWorks: false })).row?.status).toBe(
+      "probe-todo",
+    )
     // Safeguard 2: closing own mark didn't show
-    expect((await runTerminalAppMarkProbe("extensions.osc133-a", { ownEndWorks: false })).row?.status).toBe("probe-todo")
+    expect((await runTerminalAppMarkProbe("extensions.osc133-a", { ownEndWorks: false })).row?.status).toBe(
+      "probe-todo",
+    )
     // Safeguard 3: made-up 133;Z changed window
-    expect((await runTerminalAppMarkProbe("extensions.osc133-a", { unknownShows: true })).row?.status).toBe("probe-todo")
+    expect((await runTerminalAppMarkProbe("extensions.osc133-a", { unknownShows: true })).row?.status).toBe(
+      "probe-todo",
+    )
     // Safeguard 4: made-up 633;Z changed window
-    expect((await runTerminalAppMarkProbe("extensions.osc633-a", { unknownShows: true })).row?.status).toBe("probe-todo")
+    expect((await runTerminalAppMarkProbe("extensions.osc633-a", { unknownShows: true })).row?.status).toBe(
+      "probe-todo",
+    )
     // Safeguard 5: mixed target rows (only row 1 changed)
-    expect((await runTerminalAppMarkProbe("extensions.osc133-a", { targetRow1Shows: true, targetRow2Shows: false })).row?.status).toBe("probe-todo")
+    expect(
+      (await runTerminalAppMarkProbe("extensions.osc133-a", { targetRow1Shows: true, targetRow2Shows: false })).row
+        ?.status,
+    ).toBe("probe-todo")
     // Safeguard 6: mixed target rows (only row 2 changed)
-    expect((await runTerminalAppMarkProbe("extensions.osc133-p", { targetRow1Shows: false, targetRow2Shows: true })).row?.status).toBe("probe-todo")
+    expect(
+      (await runTerminalAppMarkProbe("extensions.osc133-p", { targetRow1Shows: false, targetRow2Shows: true })).row
+        ?.status,
+    ).toBe("probe-todo")
     // Safeguard 7: cursor moved on target command
-    expect((await runTerminalAppMarkProbe("extensions.osc133-a", { moveCursorOnTarget1: true })).row?.status).toBe("probe-todo")
+    expect((await runTerminalAppMarkProbe("extensions.osc133-a", { moveCursorOnTarget1: true })).row?.status).toBe(
+      "probe-todo",
+    )
     // Safeguard 8: capture missing pixel digest
-    expect((await runTerminalAppMarkProbe("extensions.osc133-a", { dropPixelsDigestOn: "terminal-target-mark-1-after" })).row?.status).toBe("probe-todo")
+    expect(
+      (await runTerminalAppMarkProbe("extensions.osc133-a", { dropPixelsDigestOn: "terminal-target-mark-1-after" })).row
+        ?.status,
+    ).toBe("probe-todo")
     // Safeguard 9: cursor visibility restored even on capture throw
-    const errored = await runTerminalAppMarkProbe("extensions.osc133-a", { throwOnCaptureLabel: "terminal-target-mark-1-after" })
+    const errored = await runTerminalAppMarkProbe("extensions.osc133-a", {
+      throwOnCaptureLabel: "terminal-target-mark-1-after",
+    })
     expect(errored.writes.join("")).toContain("\x1b[?25h")
     expect(errored.row?.status).not.toBe("supported")
     expect(errored.row?.status).not.toBe("unsupported")

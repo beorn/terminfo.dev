@@ -74,7 +74,12 @@ export const RECORDED_SHARED_TREES: Readonly<Record<string, string | null>> = {
   "93248451adec7c250c1fc967baf10ab11d032b82": "936076a1588a519e4d9e2cd625b80b2d6a92cfe9",
 }
 
-export { parseObservationFrames, validateObservation, validateObservationOutcome } from "./observations.ts"
+export {
+  parseObservation,
+  parseObservationFrames,
+  validateObservation,
+  validateObservationOutcome,
+} from "./observations.ts"
 import { parseJsonStrict } from "./json.ts"
 import { COLLECTOR_RUNTIME_KEY, PROBE_DIGESTS_KEY, readCollectorRuntime, readProbeDigests } from "./harness-records.ts"
 export { parseJsonStrict, canonicalJson, FEATURE_ENTRY_PROSE_DENYLIST, boundFeatureEntry } from "./json.ts"

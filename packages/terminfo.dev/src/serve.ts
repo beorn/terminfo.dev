@@ -3094,6 +3094,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                   : undefined
               const result = await runProbeBatch({
                 ids: options.ids === undefined ? undefined : selectedIds,
+                askReader: true,
                 out,
                 ...(signal && { signal }),
                 captureRunId,

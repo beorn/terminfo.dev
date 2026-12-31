@@ -166,7 +166,10 @@ function readable(snap: MacProgressSurfaceSnapshot): string | undefined {
   return undefined
 }
 
-export function gradeMacOsc9Progress(rawReading: MacOsc9ProgressReading): ProbeCallbackResult {
+export function gradeMacOsc9Progress(
+  rawReading: MacOsc9ProgressReading,
+  frames: readonly ObservationFrame[] = [],
+): ProbeCallbackResult {
   // Normalize nested objects so viprobe replay (which sorts decoded keys) serializes identically.
   const reading: MacOsc9ProgressReading = {
     surfaces: [...rawReading.surfaces],
@@ -238,6 +241,7 @@ export function gradeMacOsc9Progress(rawReading: MacOsc9ProgressReading): ProbeC
       observation: {
         outcome: "supported",
         assertionType: "screenshot",
+        ...(frames.length > 0 && { frames: [...frames] }),
         ...(reading.normal50.windowRef && { screenshotRef: reading.normal50.windowRef }),
         note,
       },
@@ -246,7 +250,7 @@ export function gradeMacOsc9Progress(rawReading: MacOsc9ProgressReading): ProbeC
           assertionType: "screenshot",
           kind: "positive",
           expected: "OSC 9;4 changes window, tab bar, title bar, or Dock icon and clears on 9;4;0",
-          observed: note,
+          observed: `${note}. Window picture at 50 percent: ${reading.normal50.windowRef}`,
         },
       ],
     }
@@ -277,8 +281,15 @@ export async function macOsc9ProgressResult(
   fallback: () => Promise<ProbeCallbackResult>,
 ): Promise<ProbeCallbackResult> {
   const driver = ctx.macOsc9Progress
-  const capture = ctx.capture
-  if (!driver || !capture || ctx.captureKind === "text-cells") return fallback()
+  const read = ctx.capture
+  if (!driver || !read || ctx.captureKind === "text-cells") return fallback()
+  // A Yes by pictures is stored only together with its pictures.
+  const frames: ObservationFrame[] = []
+  const capture: typeof read = async (request) => {
+    const frame = await read(request)
+    frames.push(frame)
+    return frame
+  }
   const waitMs = driver.waitMs ?? defaultWaitMs
 
   const snap = async (
@@ -346,19 +357,22 @@ export async function macOsc9ProgressResult(
     const clearPos = await sendAndSettle("\x1b]9;4;0\x07")
     const cleared = await snap("target", "osc9-progress-clear", clearPos)
 
-    return gradeMacOsc9Progress({
-      surfaces: [...MAC_OSC9_PROGRESS_SURFACES],
-      settleAfterPositionMs: MAC_OSC9_DOCK_SETTLE_MS,
-      baseline,
-      baselineRepeat,
-      paintedChanged,
-      paintRestored,
-      unknown7999,
-      normal50,
-      error50,
-      indeterminate,
-      cleared,
-    })
+    return gradeMacOsc9Progress(
+      {
+        surfaces: [...MAC_OSC9_PROGRESS_SURFACES],
+        settleAfterPositionMs: MAC_OSC9_DOCK_SETTLE_MS,
+        baseline,
+        baselineRepeat,
+        paintedChanged,
+        paintRestored,
+        unknown7999,
+        normal50,
+        error50,
+        indeterminate,
+        cleared,
+      },
+      frames,
+    )
   } finally {
     // Also after a failed picture: no progress left standing, cursor back.
     ctx.write("\x1b]9;4;0\x07\x1b[2J\x1b[H\x1b[?25h")

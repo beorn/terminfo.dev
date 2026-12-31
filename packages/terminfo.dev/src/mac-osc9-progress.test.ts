@@ -16,6 +16,7 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import type { ObservationFrame } from "@terminfo/probe-defs"
 import { createDarwinProgressSurfaceReader } from "./darwin-input.ts"
 import * as terminalOwnership from "./owned-terminal.ts"
+import { parseObservation } from "../../run-parser/src/observations.ts"
 import { runProbeBatch, type ProbeCapture } from "./probes/unified.ts"
 
 const OWNED_TERMINAL = {
@@ -96,7 +97,7 @@ async function runOsc9Progress(opts: SimOpts = {}) {
       kind: "pixels",
       role,
       label,
-      capturedAt: Date.now(),
+      capturedAt: 1_798_000_000_000 + frameIdx,
       ref: digest(`frame:${frameIdx}:${label}:${state}`),
       pixelsDigest: digest(state),
     }
@@ -208,6 +209,20 @@ async function runOsc9Progress(opts: SimOpts = {}) {
   }
 }
 
+/** What the run's own reader says to this row; a row it refuses costs the whole run (53007782855). */
+function readBack(batch: Awaited<ReturnType<typeof runProbeBatch>>, featureId: string) {
+  const observation = batch.observations.find((entry) => entry.featureId === featureId)
+  return parseObservation(
+    JSON.parse(JSON.stringify(observation)),
+    "test run",
+    new Set([featureId]),
+    batch.rawReplies,
+    JSON.parse(JSON.stringify(batch.assertions)),
+    batch.screenshotRefs,
+    [],
+  )
+}
+
 // @failure Four-surface macOS OSC 9;4 probe leaks minimized titles/raw logs/dock PNGs, ignores Dock occlusion, or hides missing readings.
 // @consumer serve.ts -> runProbeBatch -> extensions.ts -> macOsc9ProgressResult.
 describe("Four-surface OSC 9;4 progress reader for Terminal.app and Warp (Piece 45 point 6 & @dev/43 repair 2)", () => {
@@ -283,6 +298,7 @@ describe("Four-surface OSC 9;4 progress reader for Terminal.app and Warp (Piece 
   it("waits until two baseline readings in a row agree, and compares with the second one", async () => {
     const rested = await runOsc9Progress({ baselineRestsAfter: 3, dockShowsOn: "9;4;1;50" })
     expect(rested.row?.status).toBe("supported")
+    expect(readBack(rested.batch, "extensions.osc9-progress")).toMatchObject({ outcome: "supported" })
     const calm = await runOsc9Progress({ baselineRestsAfter: 3 })
     expect(calm.row?.status).toBe("untestable")
     expect((await runOsc9Progress({ baselineRestsAfter: 9 })).row?.status).toBe("probe-todo")

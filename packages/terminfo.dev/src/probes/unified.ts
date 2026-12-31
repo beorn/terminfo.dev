@@ -113,7 +113,7 @@ import {
 import { bindReceiptToRun, readDisposableReceipt, type DisposableReceipt } from "../disposable-receipt.ts"
 import { beginMuxSgrCommandRead, hasOuterCommandMatcher, XTERM_LINUX_BUILDS } from "../app-semantic-state.ts"
 import { POINTER_OVER_OTHER_WINDOW, WINDOW_SIZE_LOST, type DarwinColorSchemeSwitcher } from "../darwin-input.ts"
-import { ROW_TIMING_KEY, rowTimingReply, type RowTiming } from "@terminfo/run-parser"
+import { parseObservation, ROW_TIMING_KEY, rowTimingReply, type RowTiming } from "@terminfo/run-parser"
 
 /**
  * Resolve the disposable-ownership receipt once per batch (27832 amendment 1). No receipt is
@@ -980,6 +980,8 @@ async function runProbeBatchInRun(
     }
     /** Exact-version App declarations selected by the collector; only unresolved callbacks use them. */
     appDeclarations?: Readonly<Record<string, string>>
+    /** On in every real collection: the run's own reader checks each finished row, and a row it refuses ends alone. */
+    askReader?: boolean
     draft?: Pick<RunDraft, "results"> & Partial<Pick<RunDraft, "subject">>
     onCheckpoint?: (batch: ProbeBatch) => void
     /**
@@ -2918,7 +2920,9 @@ async function runProbeBatchInRun(
         (part) => part?.assertionType !== undefined && !ASSERTION_TYPES.includes(part.assertionType),
       )
       if (strange) {
-        throw new Error(`${probe.id} names a kind of evidence the reader doesn't know: ${String(strange.assertionType)}`)
+        throw new Error(
+          `${probe.id} names a kind of evidence the reader doesn't know: ${String(strange.assertionType)}`,
+        )
       }
       const declaration = options.appDeclarations?.[probe.id]
       const onlyTodoTests = !result.tests?.some((test) => test.status !== "probe-todo")
@@ -3304,7 +3308,7 @@ async function runProbeBatchInRun(
       if (widthChangeRecord && geometryCheck?.post?.status === "measured" && widthChangeRecord.afterRow === undefined) {
         widthChangeRecord.afterRow = { rows: geometryCheck.post.rows, cols: geometryCheck.post.cols }
       }
-      const observation = batch.observations.find((entry) => entry.featureId === probe.id)
+      let observation = batch.observations.find((entry) => entry.featureId === probe.id)
       if (widthChangeRecord?.decidedByAnswersOnly && observation) {
         const startText = `${widthChangeRecord.atStart.rows}x${widthChangeRecord.atStart.cols}`
         const beforeText = `${widthChangeRecord.beforeRow.rows}x${widthChangeRecord.beforeRow.cols}`
@@ -3363,6 +3367,32 @@ async function runProbeBatchInRun(
         batch.rawReplies[`${probe.id}.trace`] = trace
       } else {
         batch.rawReplies[probe.id] = trace
+      }
+      // The run's own reader sees the finished row now. What it refuses at the end costs the whole run, so here it
+      // costs this row alone (#34529: run 53007782855 lost fourteen results to one row without its pictures).
+      if (options.askReader && observation) {
+        try {
+          parseObservation(
+            JSON.parse(JSON.stringify(observation)),
+            "finished row",
+            new Set([probe.id]),
+            batch.rawReplies,
+            JSON.parse(JSON.stringify(batch.assertions.filter((entry) => entry.featureId === probe.id))),
+            batch.screenshotRefs,
+            batch.textSnapshotRefs,
+          )
+        } catch (error) {
+          batch.observations = batch.observations.filter((entry) => entry.featureId !== probe.id)
+          batch.assertions = batch.assertions.filter((entry) => entry.featureId !== probe.id)
+          observation = undefined
+          callbackTests = undefined
+          criterionBranch = undefined
+          batch.ungradedDiagnostics[probe.id] = {
+            kind: "collector-error",
+            name: "RowRefusedByReader",
+            message: error instanceof Error ? error.message : String(error),
+          }
+        }
       }
       const index = batch.results.findIndex((result) => result.featureId === probe.id)
       if (index < 0) throw new Error(`Native callback ${probe.id} is outside the initialized catalogue`)
