@@ -539,9 +539,14 @@ export {
   WARP_SEMANTIC_PROMPTS_NOT_HANDLED,
 } from "./console-facts.ts"
 export {
+  REVIEWED_TERMINAL_APP_VERSIONS,
+  TERMINAL_APP_COMMAND_END_FEATURES,
   TERMINAL_APP_NO_MARK_CARD,
   TERMINAL_APP_PROMPT_MARK_FEATURES,
+  gradeTerminalAppCommandEnd,
   gradeTerminalAppPromptMark,
+  type ReviewedTerminalAppVersion,
+  type TerminalAppCommandEndReading,
 } from "./terminal-app-prompt-marks.ts"
 export {
   MAC_OSC9_PROGRESS_APPS,
