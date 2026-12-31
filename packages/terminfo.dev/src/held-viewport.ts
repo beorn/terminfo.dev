@@ -138,6 +138,9 @@ export const BLANK_ROW = "blank"
  * every bottom row and every held row nonblank and distinct, so the rows the hold reveals are history, never a
  * blank band from a grid that moved down. Only a rigid whole-row move up the history then yields a shift;
  * anything else (sideways, sub-cell, a changed origin, no move at all) yields a reason instead.
+ *
+ * The bottom view's first row alone may differ: the window's top edge can cut the tips off its letters (Terminal
+ * run 53027469470, six pixels). Then at least two other rows have to match exactly.
  */
 export function uniqueRowShift(bottom: readonly string[], held: readonly string[]): number | string {
   if (bottom.length !== held.length) return `bottom has ${bottom.length} rows, held has ${held.length}`
@@ -147,9 +150,9 @@ export function uniqueRowShift(bottom: readonly string[], held: readonly string[
   if (new Set(held).size !== held.length) return "the held rows are not all distinct"
   const shifts: number[] = []
   for (let shift = 1; shift < bottom.length; shift++) {
-    let every = true
-    for (let row = shift; row < held.length && every; row++) every = held[row] === bottom[row - shift]
-    if (every) shifts.push(shift)
+    const below = held.slice(shift + 1)
+    const every = below.every((row, index) => row === bottom[index + 1])
+    if (every && (held[shift] === bottom[0] || below.length >= 2)) shifts.push(shift)
   }
   if (held.every((row, index) => row === bottom[index])) return "the held crop equals the bottom reference"
   const [only, ...more] = shifts

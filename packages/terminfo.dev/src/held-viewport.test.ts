@@ -5,7 +5,7 @@
  * @testonly none
  */
 import { expect, test } from "vitest"
-import { createHeldViewportReader } from "./held-viewport.ts"
+import { createHeldViewportReader, uniqueRowShift } from "./held-viewport.ts"
 
 /** A bar shade per picture, drawn in the right column: 0 is no bar. `held` is the first line each held picture shows. */
 async function read(bars: number[], held: number[] = [], bottomFirst: number[] = []) {
@@ -69,4 +69,17 @@ test("a view that never rests, or a bottom that never comes back, stays open", a
   expect(moving.labels).toHaveLength(7)
   const lost = await read([], [], [2, 1, 1, 1, 1, 1, 1])
   expect(lost.result).toMatchObject({ status: "unavailable", reason: "reference-mismatch" })
+})
+
+test("the row at the window's top edge may be cut off, and no other row may", () => {
+  const lines = (first: number, count = 6) => Array.from({ length: count }, (_, n) => `line ${first + n}`)
+  const bottom = lines(10)
+  expect(uniqueRowShift(bottom, lines(7))).toBe(3)
+  expect(uniqueRowShift(["line 10, cut", ...bottom.slice(1)], lines(7))).toBe(3)
+  // Any other row that differs leaves no shift.
+  expect(uniqueRowShift(["line 10", "line 11, cut", ...bottom.slice(2)], lines(7))).toContain("0 whole-row shifts")
+  // With the cut row, one more matching row isn't enough.
+  expect(uniqueRowShift(["line 10, cut", ...bottom.slice(1)], lines(6))).toContain("0 whole-row shifts")
+  expect(uniqueRowShift(bottom, lines(5))).toBe(5)
+  expect(uniqueRowShift(bottom, lines(30))).toContain("0 whole-row shifts")
 })

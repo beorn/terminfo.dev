@@ -29,8 +29,6 @@
  */
 import { createHash } from "node:crypto"
 import { readFileSync, unlinkSync } from "node:fs"
-import { homedir } from "node:os"
-import { join } from "node:path"
 import {
   WARP_LOG_NOT_HANDLED,
   WARP_LOG_SWITCH,
@@ -92,7 +90,7 @@ export interface WarpParserLogLook {
   readonly app: "Warp"
   readonly nonce: string
   readonly logSwitch: typeof WARP_LOG_SWITCH | "not-enabled"
-  readonly logFile: "stderr" | "warp.log" | "absent"
+  readonly logFile: "stderr" | "absent"
   readonly positionAnswersOk: boolean
   readonly positionAnswerCount?: number
   readonly startFence?: WarpFenceMarker
@@ -103,6 +101,13 @@ export interface WarpParserLogLook {
   readonly entries?: readonly WarpAnsiLogEntry[]
   readonly matchedLineCount?: number
   readonly note?: string
+}
+
+/** Its words are fixed: they reach the collector's log, which is uploaded, so no path and no system message. */
+export class WarpLogLeftBehind extends Error {
+  constructor() {
+    super("Warp's private debug log couldn't be removed")
+  }
 }
 
 const MARKER_BASE_MIN = 60_000
@@ -236,11 +241,8 @@ function sliceBetweenFences(
  * keeping only unhandled OSC param tuples WE sent plus fixed `PromptMarker` enum strings.
  * If either fence is missing or out of order, returns no entries so every row stays Open.
  */
-export function extractWarpParserLogLook(
-  rawLog: string,
-  plan: WarpParserLogPlan,
-  logFile: "stderr" | "warp.log",
-): WarpParserLogLook {
+export function extractWarpParserLogLook(rawLog: string, plan: WarpParserLogPlan): WarpParserLogLook {
+  const logFile = "stderr"
   const { entries, matchedLineCount } = parseWarpAnsiLogEntries(rawLog)
   const startIdx = findFenceIndex(entries, plan.startFence, 0)
   const endIdx = startIdx >= 0 ? findFenceIndex(entries, plan.finalFence, startIdx + 1) : -1
@@ -303,8 +305,8 @@ export async function lookAtWarpParserLog(options: {
   readonly commands: readonly string[]
   readonly logSwitch: string | undefined
   readonly rawLogPath?: string
-  readonly homeLogPath?: string
-  readonly readLogs?: () => readonly { readonly logFile: "stderr" | "warp.log"; readonly content: string }[]
+  /** The run's own stderr file and nothing else; undefined while it doesn't exist yet. */
+  readonly readRawLog?: () => string | undefined
   readonly removeRawLog?: (path: string) => void
   readonly send: (output: string) => Promise<boolean>
   readonly waitMs?: number
@@ -317,11 +319,7 @@ export async function lookAtWarpParserLog(options: {
     try {
       removeRawLog(rawLogPath)
     } catch (error) {
-      if ((error as NodeJS.ErrnoException)?.code !== "ENOENT") {
-        throw new Error(
-          `Failed to delete Warp raw debug log ${rawLogPath}: ${error instanceof Error ? error.message : String(error)}`,
-        )
-      }
+      if ((error as NodeJS.ErrnoException)?.code !== "ENOENT") throw new WarpLogLeftBehind()
     }
   }
 
@@ -440,45 +438,43 @@ export async function lookAtWarpParserLog(options: {
       }
     }
 
-    const homeLogPath = options.homeLogPath ?? join(homedir(), "Library", "Logs", "warp.log")
-    const readCandidates = (): readonly { readonly logFile: "stderr" | "warp.log"; readonly content: string }[] => {
-      if (options.readLogs) return options.readLogs()
-      const found: { readonly logFile: "stderr" | "warp.log"; readonly content: string }[] = []
-      if (rawLogPath) {
+    const readRawLog =
+      options.readRawLog ??
+      (() => {
+        if (!rawLogPath) return undefined
         try {
-          found.push({ logFile: "stderr", content: readFileSync(rawLogPath, "utf8") })
-        } catch {
-          // Raw stderr log not created yet or unreadable on this tick.
+          return readFileSync(rawLogPath, "utf8")
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException)?.code === "ENOENT") return undefined
+          throw error
         }
-      }
-      if (homeLogPath) {
-        try {
-          found.push({ logFile: "warp.log", content: readFileSync(homeLogPath, "utf8") })
-        } catch {
-          // ~/Library/Logs/warp.log absent when CI logs to stderr.
-        }
-      }
-      return found
-    }
+      })
 
-    const waitMs = options.waitMs ?? DEFAULT_WAIT_MS
-    const pollMs = options.pollMs ?? DEFAULT_POLL_MS
-    const deadline = Date.now() + waitMs
-    let sawAnyFile: "stderr" | "warp.log" | undefined
+    const deadline = Date.now() + (options.waitMs ?? DEFAULT_WAIT_MS)
     let bestUnfenced: WarpParserLogLook | undefined
-
     while (true) {
-      const candidates = readCandidates()
-      for (const candidate of candidates) {
-        if (!sawAnyFile) sawAnyFile = candidate.logFile
-        const look = extractWarpParserLogLook(candidate.content, plan, candidate.logFile)
-        if (look.entries) return look
-        if (!bestUnfenced || (look.matchedLineCount ?? 0) > (bestUnfenced.matchedLineCount ?? 0)) {
-          bestUnfenced = look
+      let content: string | undefined
+      try {
+        content = readRawLog()
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException)?.code
+        return {
+          app: "Warp",
+          nonce,
+          logSwitch: WARP_LOG_SWITCH,
+          logFile: "absent",
+          positionAnswersOk,
+          positionAnswerCount,
+          note: `Warp's debug log couldn't be read (${/^E[A-Z]+$/.test(code ?? "") ? code : "unknown reason"})`,
         }
+      }
+      if (content !== undefined) {
+        const look = extractWarpParserLogLook(content, plan)
+        if (look.entries) return look
+        if (!bestUnfenced || (look.matchedLineCount ?? 0) > (bestUnfenced.matchedLineCount ?? 0)) bestUnfenced = look
       }
       if (Date.now() >= deadline) break
-      await new Promise((resolve) => setTimeout(resolve, pollMs))
+      await new Promise((resolve) => setTimeout(resolve, options.pollMs ?? DEFAULT_POLL_MS))
     }
 
     if (bestUnfenced) return bestUnfenced
@@ -486,7 +482,7 @@ export async function lookAtWarpParserLog(options: {
       app: "Warp",
       nonce,
       logSwitch: WARP_LOG_SWITCH,
-      logFile: sawAnyFile ?? "absent",
+      logFile: "absent",
       positionAnswersOk,
       positionAnswerCount,
       startFence,
@@ -556,7 +552,7 @@ function commandsEqual(left: readonly string[], right: readonly string[]): boole
 
 export interface WarpParserTraceReadingExtras {
   readonly logSwitch: typeof WARP_LOG_SWITCH
-  readonly logFile: "stderr" | "warp.log"
+  readonly logFile: "stderr"
   readonly controls: {
     readonly osc133A: {
       readonly bel?: "OK" | "FAIL"
@@ -739,6 +735,15 @@ export function warpParserTraceReading(
     tracedCommands = OSC633_VSCODE_REQUIRED.map(observeTarget)
   } else {
     tracedCommands = commands.map(observeTarget)
+    const [only] = tracedCommands
+    if (
+      tracedCommands.length === 1 &&
+      expectedPromptMarker(only!.body) &&
+      (only!.bel === "FAIL" || only!.st === "FAIL")
+    ) {
+      // Warp's source takes A, B and P, so a line that calls one unhandled contradicts it: never a No.
+      return fail(`Warp's own log calls OSC ${only!.body} unhandled, although its source takes it`)
+    }
   }
 
   return {

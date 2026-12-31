@@ -3776,7 +3776,7 @@ test("macos-measurement.yml gates Warp ANSI debug logging strictly and keeps its
             return [line.slice(0, idx), line.slice(idx + 1)]
           }),
       )
-      return fields as { SWITCH: string; DIR: string; PATH: string }
+      return { ...fields, stderr: res.stderr } as { SWITCH: string; DIR: string; PATH: string; stderr: string }
     }
 
     // Enabled for Warp with a Piece 62 row; raw path is outside $OUT and removed by the EXIT trap.
@@ -3791,6 +3791,16 @@ test("macos-measurement.yml gates Warp ANSI debug logging strictly and keeps its
     const stopped = runSetup("warp", JSON.stringify(["extensions.osc133-c"]), "exit 0", 1)
     expect(existsSync(stopped.PATH)).toBe(false)
     expect(existsSync(stopped.DIR)).toBe(false)
+
+    // A log that can't be removed fails the step even after a finished collection, and its path is printed nowhere.
+    const left = runSetup(
+      "warp",
+      JSON.stringify(["extensions.osc133-c"]),
+      'touch "$WARP_RAW_LOG_DIR/other"; collected=yes',
+      1,
+    )
+    expect(left.stderr).toContain("The private debug log could not be removed")
+    expect(left.stderr).not.toContain(left.DIR)
 
     // Disabled for Warp on OSC 7, unrelated rows, full suite, and other apps.
     for (const [appId, ids] of [

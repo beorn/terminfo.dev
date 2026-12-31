@@ -435,7 +435,11 @@ jobs:
           trap '
             code=$?
             # Warp raw debug log (#34529) lies outside $OUT and goes with the step, however it ends.
-            if [ -n "${WARP_RAW_LOG_DIR:-}" ]; then rm -f "$WARP_RAW_LOG_DIR/warp-stderr.log"; rmdir "$WARP_RAW_LOG_DIR"; fi >&2 || true
+            # If it stays, the step fails, also after a finished collection. No path is printed: this log can be opened.
+            if [ -n "${WARP_RAW_LOG_DIR:-}" ]; then
+              { rm -f "$WARP_RAW_LOG_DIR/warp-stderr.log"; rmdir "$WARP_RAW_LOG_DIR"; } 2>/dev/null || true
+              if [ -e "$WARP_RAW_LOG_DIR" ]; then collected=""; echo "The private debug log could not be removed" >&2; fi
+            fi
             [ -z "${collected-}" ] || exit 0
             for log in collector.log launcher.log; do tail -n 200 "$OUT/$log" | LC_ALL=C sed "s/^/$log: /" || true; done >&2
             exit $((code ? code : 1))

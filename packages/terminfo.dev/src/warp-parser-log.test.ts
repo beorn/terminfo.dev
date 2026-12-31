@@ -186,7 +186,6 @@ describe("Warp ANSI debug-log parsing and privacy", () => {
         commands: ALL_WARP_TARGETS,
         logSwitch: WARP_LOG_SWITCH,
         rawLogPath,
-        homeLogPath: join(dir, "absent-warp.log"),
         send: async (output) => {
           sent.push(output)
           writeFileSync(rawLogPath, simulateWarpOscLog(sent, { style: "stderr-color", injectPrivacyNoise: true }))
@@ -224,7 +223,6 @@ describe("Warp ANSI debug-log parsing and privacy", () => {
         commands: ["133;C"],
         logSwitch: WARP_LOG_SWITCH,
         rawLogPath,
-        homeLogPath: join(dir, "absent-warp.log"),
         send: async () => true,
         waitMs: 40,
         pollMs: 10,
@@ -239,15 +237,32 @@ describe("Warp ANSI debug-log parsing and privacy", () => {
           commands: ["133;C"],
           logSwitch: WARP_LOG_SWITCH,
           rawLogPath,
-          homeLogPath: join(dir, "absent-warp.log"),
           send: async () => true,
           removeRawLog: () => {
-            throw Object.assign(new Error("EACCES: permission denied"), { code: "EACCES" })
+            throw Object.assign(new Error(`EACCES: permission denied, unlink '${rawLogPath}'`), { code: "EACCES" })
           },
           waitMs: 20,
           pollMs: 10,
         }),
-      ).rejects.toThrow(/Failed to delete Warp raw debug log/)
+      ).rejects.toThrow(/^Warp's private debug log couldn't be removed$/)
+
+      // Another failure to read is named by its code alone, and is not taken for a log without our lines.
+      const unread = await lookAtWarpParserLog({
+        nonce: "nonce-unread",
+        commands: ["133;C"],
+        logSwitch: WARP_LOG_SWITCH,
+        rawLogPath,
+        readRawLog: () => {
+          throw Object.assign(new Error(`EACCES: permission denied, open '${rawLogPath}'`), { code: "EACCES" })
+        },
+        send: async () => true,
+        waitMs: 20,
+        pollMs: 10,
+      })
+      expect(unread.note).toBe("Warp's debug log couldn't be read (EACCES)")
+      expect(unread.entries).toBeUndefined()
+      expect(JSON.stringify(unread)).not.toContain(dir)
+      expect(warpParserTraceReading(unread, ["133;C"])).toMatchObject({ unavailable: expect.any(String) })
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
@@ -260,7 +275,6 @@ describe("Warp ANSI debug-log grading rules (Rules 1-5)", () => {
     opts?: Parameters<typeof simulateWarpOscLog>[1] & {
       readonly logSwitch?: string
       readonly failPositionAt?: number
-      readonly logFile?: "stderr" | "warp.log"
     },
   ): Promise<WarpParserLogLook> {
     const sent: string[] = []
@@ -274,7 +288,7 @@ describe("Warp ANSI debug-log grading rules (Rules 1-5)", () => {
         sent.push(output)
         return opts?.failPositionAt !== undefined ? count !== opts.failPositionAt : true
       },
-      readLogs: () => [{ logFile: opts?.logFile ?? "stderr", content: simulateWarpOscLog(sent, opts) }],
+      readRawLog: () => simulateWarpOscLog(sent, opts),
       waitMs: 100,
       pollMs: 10,
     })
@@ -285,7 +299,6 @@ describe("Warp ANSI debug-log grading rules (Rules 1-5)", () => {
     async (style) => {
       const look = await runSimulatedLook(ALL_WARP_TARGETS, {
         style,
-        logFile: style === "stderr-color" ? "stderr" : "warp.log",
         injectPrivacyNoise: true,
       })
 
@@ -407,6 +420,20 @@ describe("Warp ANSI debug-log grading rules (Rules 1-5)", () => {
     )
     expect(vscodeOpen.observation?.outcome ?? "open").toBe("open")
     expect(vscodeOpen.notTested).toBeDefined()
+  })
+
+  test.each(["133;A", "133;B", "133;P"])("OSC %s stays open even where the log calls it unhandled", async (body) => {
+    const look = await runSimulatedLook(["133;A", "133;B", "133;P", "133;C"])
+    const slot = look.slots!.find((one) => one.body === body)!
+    const inside = (fence: { id: number; label: string }) =>
+      look.entries!.findIndex((entry) => entry.kind === "unhandled" && entry.params[1] === fence.label)
+    // Warp's line for this command, turned into "unhandled" at both endings; the controls stay as they were.
+    const entries = [...look.entries!]
+    for (const start of [slot.belStart, slot.stStart])
+      entries[inside(start) + 1] = { kind: "unhandled", params: slot.params }
+    const graded = gradeParserTrace(warpParserTraceReading({ ...look, entries }, [body], { nonce: "nonce-grade-1" }))
+    expect(graded.observation?.outcome ?? "open").toBe("open")
+    expect(JSON.stringify(graded)).toContain("although its source takes it")
   })
 
   test("extractWarpParserLogLook stays Open when outer fences are reversed or missing", () => {

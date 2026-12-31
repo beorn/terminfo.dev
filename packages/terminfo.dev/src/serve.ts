@@ -2914,7 +2914,8 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                   })
                 checkpoint()
               } else if (options.ids && warpTraced.length > 0 && terminal.os === "macos") {
-                const { lookAtWarpParserLog, warpParserTraceReading } = await import("./warp-parser-log.ts")
+                const { lookAtWarpParserLog, warpParserTraceReading, WarpLogLeftBehind } =
+                  await import("./warp-parser-log.ts")
                 const expectedNonce = process.env.TERMINFO_RUN_ID ?? captureRunId
                 const logSwitch = process.env.TERMINFO_WARP_LOG_SWITCH
                 const rawLogPath = process.env.TERMINFO_WARP_RAW_LOG_PATH
@@ -2927,14 +2928,17 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                     const reply = await queryWithSentinelOutcome(`${output}\x1b[6n`, /\x1b\[\d+;\d+R/, 2000)
                     return Boolean(reply.match)
                   },
-                }).catch((error: unknown) => ({
-                  app: "Warp" as const,
-                  nonce: expectedNonce,
-                  logSwitch: "not-enabled" as const,
-                  logFile: "absent" as const,
-                  positionAnswersOk: false,
-                  note: String(error),
-                }))
+                }).catch((error: unknown) => {
+                  if (error instanceof WarpLogLeftBehind) throw error
+                  return {
+                    app: "Warp" as const,
+                    nonce: expectedNonce,
+                    logSwitch: "not-enabled" as const,
+                    logFile: "absent" as const,
+                    positionAnswersOk: false,
+                    note: "The look at Warp's debug log stopped before its end",
+                  }
+                })
                 draft.rawReplies["collector.warpParserLog"] = JSON.stringify(look)
                 readParserTrace = async (commands) => warpParserTraceReading(look, commands, { nonce: expectedNonce })
                 checkpoint()
