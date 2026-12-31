@@ -295,7 +295,10 @@ const altScreenSeparateScrollbackTerm = async (ctx: TermProbeSource): Promise<Pr
     try {
       await ctx.resetScrollback()
     } catch (error) {
-      return notTestedResult(`the history reset failed: ${error instanceof Error ? error.message : String(error)}`, state)
+      return notTestedResult(
+        `the history reset failed: ${error instanceof Error ? error.message : String(error)}`,
+        state,
+      )
     }
   }
   for (const line of altScreenSeed(rows)) ctx.write(`${line}\r\n`)
@@ -735,6 +738,11 @@ async function appHistoryReadings(
   if (!(await ctx.queryCursorPosition())) return replyFailure("No cursor reply to fence scrollback baseline output")
   const historyReset = ctx.resetScrollback ? await ctx.resetScrollback() : undefined
   const resetEvidence = historyReset !== undefined ? { historyReset } : {}
+  // Fill every visible row once without scrolling so readers that trim trailing empty lines
+  // (cmux, Terminal.app) already count the full screen at baseline before the no-overflow control (#34529).
+  for (let i = 0; i < ctx.rows - 1; i++) ctx.write("s\r\n")
+  ctx.write("s")
+  if (!(await ctx.queryCursorPosition())) return replyFailure("No cursor reply to fence scrollback baseline fill")
   const baseline = await read()
   if (!validSize(baseline.totalLines, 0)) {
     return notTestedResult("scrollback reader geometry differs from measured screen", {
@@ -780,6 +788,7 @@ async function appHistoryReadings(
       )
     }
   }
+  ctx.write("\x1b[H")
   for (let i = 0; i < ctx.rows - 1; i++) ctx.write("c\r\n")
   if (!(await ctx.queryCursorPosition())) return replyFailure("No cursor reply to fence no-overflow control")
   const control = await read()
