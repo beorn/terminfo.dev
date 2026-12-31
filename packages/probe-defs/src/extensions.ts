@@ -16,6 +16,7 @@ import { TERMINAL_APP_PROMPT_MARK_FEATURES, terminalAppPromptMarkResult } from "
 import { macOsc9ProgressResult } from "./mac-osc9-progress.ts"
 import { macOsc440AudioResult } from "./mac-osc440-audio.ts"
 import { macOsc5522WriteResult } from "./mac-osc5522-write.ts"
+import { macOsc22PointerResult } from "./mac-osc22-pointer.ts"
 import { createHash } from "node:crypto"
 import { frameDigests, OTHER_WINDOW_OPENED } from "./types.ts"
 import { withAppSemanticObservation } from "./app-semantic-state.ts"
@@ -12391,6 +12392,7 @@ const extensionDefinitions: ProbeDefinition[] = [
             criterionBranch: OSC22_MUX_OUTER_BRANCH,
           }
         }
+        if (ctx.macOsc22Pointer) return macOsc22PointerResult(ctx)
         if (ctx.capture && ctx.captureKind !== "text-cells") return osc22PointerAppCapture(ctx)
         const query = OSC22_CURRENT_QUERY
         // Ask the control first: without a passing control a silent shape query cannot say whether the app has no

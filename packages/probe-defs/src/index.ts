@@ -461,6 +461,13 @@ export {
   type MacOsc5522WriteDriver,
 } from "./mac-osc5522-write.ts"
 export {
+  MAC_OSC22_POINTER_SETTLE_MS,
+  gradeMacOsc22Pointer,
+  type MacPointerShapeSnapshot,
+  type MacOsc22PointerReading,
+  type MacOsc22PointerDriver,
+} from "./mac-osc22-pointer.ts"
+export {
   OSC7577_2048_BYTE_64_ARGV_REPORT,
   OSC7577_CUT_SHORT_REPORT,
   OSC7577_MUX_SENTINEL_TOKEN,
