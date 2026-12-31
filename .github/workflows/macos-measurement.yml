@@ -627,8 +627,10 @@ jobs:
               process.stdout.write(ids.some((id) => WARP_DEBUG_LOG_PROBES.includes(id)) ? "yes" : "no");
             ')"
             if [ "$warp_log_needed" = yes ]; then
-              WARP_RAW_LOG_DIR="$(mktemp -d "${TMPDIR:-/tmp}/terminfo-warp-log.XXXXXX")"
-              chmod 700 "$WARP_RAW_LOG_DIR"
+              WARP_RAW_LOG_DIR="$(mktemp -d "${TMPDIR:-/tmp}/terminfo-warp-log.XXXXXX" 2>/dev/null)" && chmod 700 "$WARP_RAW_LOG_DIR" 2>/dev/null || {
+                echo "The private debug log could not be set up" >&2
+                exit 1
+              }
               WARP_RAW_LOG_PATH="$WARP_RAW_LOG_DIR/warp-stderr.log"
               WARP_LOG_SWITCH="RUST_LOG=warp_terminal::model::ansi=debug"
             fi
@@ -1243,7 +1245,13 @@ jobs:
           writeFileSync(join(out, "warp-launch.json"), JSON.stringify({ name, configPath, commandPath: process.env.COMMAND_PATH, launchStart, ...(warpDebugLog ? { logSwitch: warpLogSwitch } : {}) }), { flag: "wx", mode: 0o600 });
           let child;
           if (warpDebugLog) {
-            const rawLogFd = openSync(warpRawLogPath, "wx", 0o600);
+            let rawLogFd;
+            try {
+              rawLogFd = openSync(warpRawLogPath, "wx", 0o600);
+            } catch {
+              console.error("The private debug log could not be opened");
+              process.exit(1);
+            }
             try {
               child = spawn(process.env.APP_BUNDLE + "/Contents/MacOS/stable", [uri], {
                 detached: true,

@@ -3802,6 +3802,44 @@ test("macos-measurement.yml gates Warp ANSI debug logging strictly and keeps its
     expect(left.stderr).toContain("The private debug log could not be removed")
     expect(left.stderr).not.toContain(left.DIR)
 
+    // The log's place can't be set up: the step stops with fixed words, without the system's own message and its path.
+    const nowhere = spawnSync(
+      "bash",
+      [
+        "-c",
+        [
+          "set -euo pipefail",
+          `cd ${JSON.stringify(root)}`,
+          `TMPDIR=${JSON.stringify(join(dir, "missing"))}`,
+          "APP_ID=warp",
+          `PROBE_IDS='["extensions.osc133-c"]'`,
+          setupBlock,
+          "echo went-on",
+        ].join("\n"),
+      ],
+      { encoding: "utf8" },
+    )
+    expect([nowhere.status, nowhere.stdout, nowhere.stderr.trim()]).toEqual([
+      1,
+      "",
+      "The private debug log could not be set up",
+    ])
+
+    // Nor can the launcher print it: opening the file fails with fixed words too.
+    const opening = collect.slice(
+      collect.indexOf("let rawLogFd;"),
+      collect.indexOf("child = spawn(", collect.indexOf("let rawLogFd;")),
+    )
+    const refused = spawnSync(
+      "bun",
+      [
+        "--eval",
+        `const { openSync } = require("node:fs"); const warpRawLogPath = ${JSON.stringify(join(dir, "missing", "warp-stderr.log"))}; ${opening.slice(0, opening.lastIndexOf("try {"))}`,
+      ],
+      { encoding: "utf8" },
+    )
+    expect([refused.status, refused.stderr.trim()]).toEqual([1, "The private debug log could not be opened"])
+
     // Disabled for Warp on OSC 7, unrelated rows, full suite, and other apps.
     for (const [appId, ids] of [
       ["warp", JSON.stringify(["extensions.osc7-cwd"])],

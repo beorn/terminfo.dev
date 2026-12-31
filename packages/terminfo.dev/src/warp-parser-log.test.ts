@@ -436,6 +436,25 @@ describe("Warp ANSI debug-log grading rules (Rules 1-5)", () => {
     expect(JSON.stringify(graded)).toContain("although its source takes it")
   })
 
+  test("the prompt set stays open where the log calls all four marks unhandled, although the control's A was taken", async () => {
+    const set = TRACED_COMMANDS["extensions.semantic-prompts"]!
+    const look = await runSimulatedLook([...set])
+    const entries = [...look.entries!]
+    for (const slot of look.slots!)
+      for (const start of [slot.belStart, slot.stStart]) {
+        const fence = entries.findIndex((entry) => entry.kind === "unhandled" && entry.params[1] === start.label)
+        entries[fence + 1] = { kind: "unhandled", params: slot.params }
+      }
+    // A replay of the stored look reads the same: nothing for the grader, so never a No.
+    const reading = warpParserTraceReading(JSON.parse(JSON.stringify({ ...look, entries })), set, {
+      nonce: "nonce-grade-1",
+    })
+    expect(reading.unavailable).toContain("A and B taken with both endings")
+    const graded = gradeParserTrace(reading)
+    expect(graded.observation?.outcome ?? "open").toBe("open")
+    expect(graded.notTested).toBeDefined()
+  })
+
   test("extractWarpParserLogLook stays Open when outer fences are reversed or missing", () => {
     const base = warpLogMarkerBase("nonce-rev")
     const startFence = { id: base + 1, label: "nonce-rev-m0" }

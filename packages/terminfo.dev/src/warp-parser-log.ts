@@ -722,14 +722,14 @@ export function warpParserTraceReading(
     const b = observeTarget("133;B")
     const c = observeTarget("133;C")
     const d = observeTarget("133;D;0")
-    const promptMarksTaken = a.bel === "OK" && a.st === "OK" && b.bel === "OK" && b.st === "OK"
-    if (promptMarksTaken) {
-      cardNote = WARP_SEMANTIC_PROMPTS_NOT_HANDLED
-      tracedCommands = [c, d]
-    } else {
-      // Without both A and B taken as prompt markers, keep semantic-prompts Open (never emit the Rule 3 sentence).
-      tracedCommands = [a, b, c, d]
+    if (![a, b].every(({ bel, st }) => bel === "OK" && st === "OK")) {
+      // Warp's source takes A and B: a log that doesn't show both taken can't answer for the set, whatever it says of C and D.
+      return fail(
+        "Warp's own log doesn't show OSC 133 A and B taken with both endings, so it decides nothing about the set",
+      )
     }
+    cardNote = WARP_SEMANTIC_PROMPTS_NOT_HANDLED
+    tracedCommands = [c, d]
   } else if (isOsc633Vscode) {
     // Rule 3: osc-633-vscode = No if 633 A, C and D are each unhandled in the same run.
     tracedCommands = OSC633_VSCODE_REQUIRED.map(observeTarget)
