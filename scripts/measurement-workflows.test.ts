@@ -1608,6 +1608,23 @@ test("the hosted terminal-app arm hands the collector command path to its child"
   }
 })
 
+// #34529 piece 31: Hack v3.003 is pinned by SHA-256 for Warp ligature runs only and extracted into $OUT/reference-fonts, never installed.
+test("hosted Mac ligature setup fetches pinned Hack v3.003 into $OUT/reference-fonts only for Warp, never into ~/Library/Fonts", () => {
+  const workflow = parse(readFileSync(join(root, ".github/workflows/macos-measurement.yml"), "utf8"))
+  const steps = workflow.jobs["measure-macos"].steps as { name?: string; run?: string }[]
+  const collect = steps.find((step) => step.name === "Launch, emit the receipt, and collect as the last mutating step")
+  const runScript = collect?.run ?? ""
+  expect(runScript).toContain('if [ "$APP_ID" = warp ]; then')
+  expect(runScript).toContain("https://github.com/source-foundry/Hack/releases/download/v3.003/Hack-v3.003-ttf.zip")
+  expect(runScript).toContain('HACK_ZIP_SHA="0c2604631b1f055041c68a0e09ae4801acab6c5072ba2db6a822f53c3f8290ac"')
+  expect(runScript).toContain('HACK_TTF_SHA="15f55cc0c85a2988d2b4b3a8cdb5d77fdfbaf319e1bb5309d725db9818fb7125"')
+  expect(runScript).toContain('unzip -oj "$HACK_ZIP" \'ttf/Hack-Regular.ttf\' -d "$OUT/reference-fonts"')
+  expect(runScript).toContain('TERMINFO_HACK_FONT_TTF="$OUT/reference-fonts/Hack-Regular.ttf"')
+  expect(runScript).toContain('export TERMINFO_HACK_FONT_TTF="${TERMINFO_HACK_FONT_TTF:-}"')
+  // Hack must never be extracted into $HOME/Library/Fonts.
+  expect(runScript).not.toMatch(/HACK_ZIP.*Library\/Fonts/u)
+})
+
 // The shared DMG caller verifies pinned archives before mounting them and preserves the Alacritty launch.
 test("shared hosted DMG caller rejects altered pinned bytes before install and preserves Alacritty arguments", async () => {
   const workflow = readFileSync(join(root, ".github/workflows/macos-measurement.yml"), "utf8")

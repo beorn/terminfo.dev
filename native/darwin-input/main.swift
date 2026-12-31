@@ -1776,7 +1776,7 @@ case "font-control":
         )
         return CTFontCreateWithFontDescriptor(desc, CTFontGetSize(base), nil)
     }
-    func rasterizeLine(_ font: CTFont, text: String, width: Int, height: Int) -> (glyphs: [Int], sha256: String, pixels: [UInt8]) {
+    func rasterizeLine(_ font: CTFont, text: String, width: Int, height: Int, smooth: Bool = false) -> (glyphs: [Int], sha256: String, pixels: [UInt8]) {
         let white = CGColor(gray: 1.0, alpha: 1.0)
         let attr = NSAttributedString(string: text, attributes: [
             kCTFontAttributeName as NSAttributedString.Key: font,
@@ -1810,7 +1810,8 @@ case "font-control":
             ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
             ctx.setAllowsAntialiasing(true)
             ctx.setShouldAntialias(true)
-            ctx.setShouldSmoothFonts(false)
+            ctx.setAllowsFontSmoothing(smooth)
+            ctx.setShouldSmoothFonts(smooth)
             let ascent = CTFontGetAscent(font)
             let descent = CTFontGetDescent(font)
             let baselineY = floor((CGFloat(height) - (ascent + descent)) / 2.0 + descent)
@@ -1868,14 +1869,18 @@ case "font-control":
     let fingerprint = "0gQ1&"
     func templateFor(_ descriptor: CTFontDescriptor) -> [String: Any] {
         let (font, pt) = fontAtCellWidth(descriptor, cellWidth: cellWidth)
-        let cells = fingerprint.map { ch in
-            maskBits(rasterizeLine(font, text: String(ch), width: cellWidth, height: cellHeight).pixels)
+        let thin = fingerprint.map { ch in
+            maskBits(rasterizeLine(font, text: String(ch), width: cellWidth, height: cellHeight, smooth: false).pixels)
+        }
+        let smoothed = fingerprint.map { ch in
+            maskBits(rasterizeLine(font, text: String(ch), width: cellWidth, height: cellHeight, smooth: true).pixels)
         }
         return [
             "postScriptName": CTFontCopyPostScriptName(font) as String,
             "familyName": CTFontCopyFamilyName(font) as String,
             "pointSize": Double((pt * 100).rounded() / 100),
-            "cells": cells,
+            "cells": thin,
+            "smoothedCells": smoothed,
         ]
     }
     var templates: [String: Any] = ["JetBrains Mono": templateFor(jbDesc)]

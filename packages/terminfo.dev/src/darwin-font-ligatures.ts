@@ -24,6 +24,18 @@ export const MACOS_LIGATURE_FONT = {
   fingerprint: "0gQ1&",
 } as const
 
+/** Pinned reference Hack TTF handed only to the helper on Warp runs, never installed (#34529 piece 31). */
+export const MACOS_HACK_REFERENCE_FONT = {
+  family: "Hack",
+  postScriptName: "Hack-Regular",
+  version: "3.003",
+  license: "MIT / Bitstream Vera",
+  zipUrl: "https://github.com/source-foundry/Hack/releases/download/v3.003/Hack-v3.003-ttf.zip",
+  zipSha256: "0c2604631b1f055041c68a0e09ae4801acab6c5072ba2db6a822f53c3f8290ac",
+  ttfRelativePath: "ttf/Hack-Regular.ttf",
+  ttfSha256: "15f55cc0c85a2988d2b4b3a8cdb5d77fdfbaf319e1bb5309d725db9818fb7125",
+} as const
+
 export const USUAL_MACOS_FONTS = ["Menlo", "SF Mono", "Monaco", "Hack"] as const
 
 /** Calibrated from stored Mac PNGs: Menlo-vs-Menlo (0.157) vs Hack-vs-Menlo (0.343) and SFMono-vs-Hack (0.384). */
@@ -37,10 +49,24 @@ export interface InkMask {
   readonly bits: Uint8Array
 }
 
+export interface FontVariantScore {
+  readonly thin: number
+  readonly smoothed?: number
+  readonly winner: "thin" | "smoothed"
+}
+
+export type FontTemplateEntry =
+  | readonly InkMask[]
+  | {
+      readonly thin: readonly InkMask[]
+      readonly smoothed?: readonly InkMask[]
+    }
+
 export interface FontMatchVerdict {
   readonly qualified: boolean
   readonly closestFont: string | null
   readonly distances: Record<string, number>
+  readonly variantDistances: Record<string, FontVariantScore>
   readonly perGlyphDistances: Record<string, number[]>
   readonly margin: number | null
   readonly reason: string
@@ -68,6 +94,7 @@ export interface CoreTextFontControl {
       readonly familyName: string
       readonly pointSize: number
       readonly cells: string[]
+      readonly smoothedCells?: string[]
     }
   >
   readonly missingCandidates: string[]
@@ -227,12 +254,14 @@ export function shiftedInkDistance(a: InkMask, b: InkMask, maxShift = 1): number
 
 /**
  * Compare the captured cells of "0gQ1&" against JetBrains Mono and every usual font template.
+ * Every font may provide both thin and smoothed variants (#34529 piece 31); the smaller distance counts
+ * and both distances plus the winning variant are recorded for every font.
  * Qualifies only when JetBrains Mono is <= maxSameFontDistance AND clearly closer (by >= minMargin)
  * than every usual font; all distances are always returned for the run record.
  */
 export function compareFontFingerprint(
   appCells: readonly InkMask[],
-  templates: Readonly<Record<string, readonly InkMask[]>>,
+  templates: Readonly<Record<string, FontTemplateEntry>>,
   options: {
     readonly targetFont?: string
     readonly requiredUsualFonts?: readonly string[]
@@ -244,15 +273,36 @@ export function compareFontFingerprint(
   const maxSameFontDistance = options.maxSameFontDistance ?? MAX_SAME_FONT_DISTANCE
   const minMargin = options.minMargin ?? MIN_FONT_MARGIN
   const distances: Record<string, number> = {}
+  const variantDistances: Record<string, FontVariantScore> = {}
   const perGlyphDistances: Record<string, number[]> = {}
-  for (const [fontName, fontCells] of Object.entries(templates)) {
+  const scoreCells = (fontName: string, variant: string, fontCells: readonly InkMask[]) => {
     if (fontCells.length !== appCells.length) {
-      throw new Error(`Template for ${fontName} has ${fontCells.length} cells; expected ${appCells.length}`)
+      throw new Error(
+        `Template for ${fontName} (${variant}) has ${fontCells.length} cells; expected ${appCells.length}`,
+      )
     }
     const perGlyph = appCells.map((cell, index) => shiftedInkDistance(cell, fontCells[index]!))
     const avg = Math.round((perGlyph.reduce((sum, d) => sum + d, 0) / perGlyph.length) * 1000) / 1000
-    perGlyphDistances[fontName] = perGlyph
-    distances[fontName] = avg
+    return { perGlyph, avg }
+  }
+  for (const [fontName, entry] of Object.entries(templates)) {
+    const thinCells = Array.isArray(entry) ? entry : (entry as { readonly thin: readonly InkMask[] }).thin
+    const smoothedCells = Array.isArray(entry)
+      ? undefined
+      : (entry as { readonly smoothed?: readonly InkMask[] }).smoothed
+    const thinScore = scoreCells(fontName, "thin", thinCells)
+    if (smoothedCells !== undefined) {
+      const smoothedScore = scoreCells(fontName, "smoothed", smoothedCells)
+      const winner = smoothedScore.avg < thinScore.avg ? "smoothed" : "thin"
+      const chosen = winner === "smoothed" ? smoothedScore : thinScore
+      perGlyphDistances[fontName] = chosen.perGlyph
+      distances[fontName] = chosen.avg
+      variantDistances[fontName] = { thin: thinScore.avg, smoothed: smoothedScore.avg, winner }
+    } else {
+      perGlyphDistances[fontName] = thinScore.perGlyph
+      distances[fontName] = thinScore.avg
+      variantDistances[fontName] = { thin: thinScore.avg, winner: "thin" }
+    }
   }
   const ranked = Object.entries(distances).sort((a, b) => a[1] - b[1])
   const closestFont = ranked[0]?.[0] ?? null
@@ -270,6 +320,7 @@ export function compareFontFingerprint(
       qualified: false,
       closestFont,
       distances,
+      variantDistances,
       perGlyphDistances,
       margin,
       reason: `Font in use not proven: missing ${targetFont} template (${summary})`,
@@ -280,6 +331,7 @@ export function compareFontFingerprint(
       qualified: false,
       closestFont,
       distances,
+      variantDistances,
       perGlyphDistances,
       margin,
       reason: `Font in use not proven: missing usual font template(s) ${missingRequired.join(", ") || "(none)"} (${summary})`,
@@ -290,6 +342,7 @@ export function compareFontFingerprint(
       qualified: false,
       closestFont,
       distances,
+      variantDistances,
       perGlyphDistances,
       margin,
       reason: `Font in use not proven: closest is ${closestFont}; ${targetFont} distance ${targetDist.toFixed(3)} exceeds limit ${maxSameFontDistance.toFixed(2)} (${summary})`,
@@ -300,6 +353,7 @@ export function compareFontFingerprint(
       qualified: false,
       closestFont,
       distances,
+      variantDistances,
       perGlyphDistances,
       margin,
       reason: `Font in use not proven: ${targetFont} (${targetDist.toFixed(3)}) is not clearly closer than ${nearestUsual[0]} (${nearestUsual[1].toFixed(3)}, margin ${(margin ?? 0).toFixed(3)} < ${minMargin.toFixed(2)}; ${summary})`,
@@ -309,6 +363,7 @@ export function compareFontFingerprint(
     qualified: true,
     closestFont,
     distances,
+    variantDistances,
     perGlyphDistances,
     margin,
     reason: `${targetFont} (${targetDist.toFixed(3)}) clearly closer than nearest usual font ${nearestUsual[0]} (${nearestUsual[1].toFixed(3)}, margin ${margin.toFixed(3)}; ${summary})`,
@@ -362,12 +417,9 @@ export function createDarwinFontLigatureVerifier(options: {
   const expectedSha256 = options.expectedSha256.toLowerCase()
   const runner: DarwinFontRunner =
     options.run ?? ((file, args) => execFileAsync(file, [...args], { timeout: 15_000, maxBuffer: 2 * 1024 * 1024 }))
-  const extraFontPaths =
-    options.extraFontPaths ??
-    [
-      "/Applications/Warp.app/Contents/Resources/Hack-Regular.ttf",
-      "/Applications/Warp.app/Contents/Resources/fonts/Hack-Regular.ttf",
-    ].filter((path) => existsSync(path))
+  const env = options.env ?? process.env
+  const hackTtfPath = options.appId === "warp" ? env.TERMINFO_HACK_FONT_TTF?.trim() : undefined
+  const extraFontPaths = options.extraFontPaths ?? (hackTtfPath && existsSync(hackTtfPath) ? [hackTtfPath] : [])
   const requiredUsualFonts =
     options.appId === "warp"
       ? (["Menlo", "SF Mono", "Monaco", "Hack"] as const)
@@ -391,9 +443,14 @@ export function createDarwinFontLigatureVerifier(options: {
         }
         const count = MACOS_LIGATURE_FONT.fingerprint.length
         const appCells = sliceCellInkMasks(rgba, stripWidth, cellWidth, cellHeight, count)
-        const templates: Record<string, InkMask[]> = {}
+        const templates: Record<string, FontTemplateEntry> = {}
         for (const [name, entry] of Object.entries(parsed.templates)) {
-          templates[name] = entry.cells.map((bits) => inkMaskFromString(bits, cellWidth, cellHeight))
+          templates[name] = {
+            thin: entry.cells.map((bits) => inkMaskFromString(bits, cellWidth, cellHeight)),
+            ...(entry.smoothedCells
+              ? { smoothed: entry.smoothedCells.map((bits) => inkMaskFromString(bits, cellWidth, cellHeight)) }
+              : {}),
+          }
         }
         const shapeMatch = compareFontFingerprint(appCells, templates, {
           targetFont: MACOS_LIGATURE_FONT.family,

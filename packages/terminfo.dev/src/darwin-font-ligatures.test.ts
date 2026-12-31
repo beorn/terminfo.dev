@@ -636,4 +636,156 @@ describe("extensions.font-ligatures through real runProbeBatch on hosted macOS (
     expect(row?.status).toBe("probe-todo")
     expect(row?.reason).toContain("CoreText did not shape")
   }, 25_000)
+
+  test("Piece 31: scores thin and smoothed equally for every font, records both + winner, and passes TERMINFO_HACK_FONT_TTF only for Warp", async () => {
+    const tempDir = mkdtempSync(join(tmpdir(), "piece31-hack-ref-"))
+    const hackFile = join(tempDir, "Hack-Regular.ttf")
+    writeFileSync(hackFile, "fixture-hack-ttf")
+    const jbThin = makePatternCells("menlo")
+    const jbSmoothed = makePatternCells("jetbrains")
+    const menloThin = makePatternCells("sfmono")
+    const menloSmoothed = makePatternCells("menlo")
+    const sfThin = makePatternCells("monaco")
+    const sfSmoothed = makePatternCells("sfmono")
+    const monacoThin = makePatternCells("sfmono")
+    const monacoSmoothed = makePatternCells("monaco")
+    const hackThin = makePatternCells("sfmono")
+    const hackSmoothed = makePatternCells("hack")
+    const helperJson = JSON.stringify({
+      ttfPath: "/fixture/JetBrainsMono-Regular.ttf",
+      sha256: "a".repeat(64),
+      family: "JetBrains Mono",
+      postScriptName: "JetBrainsMono-Regular",
+      sample: "!= -> => <= ==",
+      cellWidth: 8,
+      cellHeight: 16,
+      pointSize: 13.33,
+      ligaturesProven: true,
+      glyphsOn: [1, 2],
+      glyphsOff: [1, 2, 3],
+      bitmapShaOn: "on",
+      bitmapShaOff: "off",
+      fingerprint: "0gQ1&",
+      templates: {
+        "JetBrains Mono": {
+          postScriptName: "JetBrainsMono-Regular",
+          familyName: "JetBrains Mono",
+          pointSize: 13.33,
+          cells: jbThin,
+          smoothedCells: jbSmoothed,
+        },
+        Menlo: {
+          postScriptName: "Menlo-Regular",
+          familyName: "Menlo",
+          pointSize: 13.33,
+          cells: menloThin,
+          smoothedCells: menloSmoothed,
+        },
+        "SF Mono": {
+          postScriptName: "SFMono-Regular",
+          familyName: "SF Mono",
+          pointSize: 13.33,
+          cells: sfThin,
+          smoothedCells: sfSmoothed,
+        },
+        Monaco: {
+          postScriptName: "Monaco",
+          familyName: "Monaco",
+          pointSize: 13.33,
+          cells: monacoThin,
+          smoothedCells: monacoSmoothed,
+        },
+        Hack: {
+          postScriptName: "Hack-Regular",
+          familyName: "Hack",
+          pointSize: 13.33,
+          cells: hackThin,
+          smoothedCells: hackSmoothed,
+        },
+      },
+      missingCandidates: [],
+    })
+    try {
+      const warpArgs: string[][] = []
+      const warpVerifier = createDarwinFontLigatureVerifier({
+        helperPath: "/fixture/helper",
+        ttfPath: "/fixture/JetBrainsMono-Regular.ttf",
+        expectedSha256: "a".repeat(64),
+        appId: "warp",
+        platform: "darwin",
+        env: { GITHUB_ACTIONS: "true", RUNNER_ENVIRONMENT: "github-hosted", TERMINFO_HACK_FONT_TTF: hackFile },
+        run: async (_file, args) => {
+          warpArgs.push([...args])
+          return { stdout: helperJson, stderr: "" }
+        },
+      })
+      expect(warpVerifier.status).toBe("ready")
+      if (warpVerifier.status !== "ready") throw new Error("expected ready")
+      const jbResult = await warpVerifier.verifier.verify({
+        rgba: masksToRgbaStrip(jbSmoothed, 8, 16),
+        stripWidth: 40,
+        cellWidth: 8,
+        cellHeight: 16,
+      })
+      expect(warpArgs[0]).toEqual([
+        "font-control",
+        "/fixture/JetBrainsMono-Regular.ttf",
+        "a".repeat(64),
+        "8",
+        "16",
+        hackFile,
+      ])
+      expect(jbResult.qualified).toBe(true)
+      expect(jbResult.proof.shapeMatch.closestFont).toBe("JetBrains Mono")
+      expect(jbResult.proof.shapeMatch.variantDistances["JetBrains Mono"]).toMatchObject({
+        smoothed: 0,
+        winner: "smoothed",
+      })
+      expect(jbResult.proof.shapeMatch.variantDistances["JetBrains Mono"]!.thin).toBeGreaterThan(0.32)
+      // Every font carries both thin and smoothed distances plus its winning variant.
+      for (const name of ["JetBrains Mono", "Menlo", "SF Mono", "Monaco", "Hack"]) {
+        expect(jbResult.proof.shapeMatch.variantDistances[name]).toEqual({
+          thin: expect.any(Number),
+          smoothed: expect.any(Number),
+          winner: expect.stringMatching(/^(thin|smoothed)$/),
+        })
+      }
+      // Warp rendering Hack still fails as JetBrains Mono with Hack closest.
+      const hackResult = await warpVerifier.verifier.verify({
+        rgba: masksToRgbaStrip(hackSmoothed, 8, 16),
+        stripWidth: 40,
+        cellWidth: 8,
+        cellHeight: 16,
+      })
+      expect(hackResult.qualified).toBe(false)
+      expect(hackResult.proof.shapeMatch.closestFont).toBe("Hack")
+      expect(hackResult.proof.shapeMatch.variantDistances.Hack).toMatchObject({ smoothed: 0, winner: "smoothed" })
+
+      // Non-Warp apps never pass TERMINFO_HACK_FONT_TTF to the helper.
+      const vscodeArgs: string[][] = []
+      const vscodeVerifier = createDarwinFontLigatureVerifier({
+        helperPath: "/fixture/helper",
+        ttfPath: "/fixture/JetBrainsMono-Regular.ttf",
+        expectedSha256: "a".repeat(64),
+        appId: "com.microsoft.VSCode",
+        platform: "darwin",
+        env: { GITHUB_ACTIONS: "true", RUNNER_ENVIRONMENT: "github-hosted", TERMINFO_HACK_FONT_TTF: hackFile },
+        run: async (_file, args) => {
+          vscodeArgs.push([...args])
+          return { stdout: helperJson, stderr: "" }
+        },
+      })
+      expect(vscodeVerifier.status).toBe("ready")
+      if (vscodeVerifier.status !== "ready") throw new Error("expected ready")
+      await vscodeVerifier.verifier.verify({
+        rgba: masksToRgbaStrip(jbSmoothed, 8, 16),
+        stripWidth: 40,
+        cellWidth: 8,
+        cellHeight: 16,
+      })
+      expect(vscodeArgs[0]).toEqual(["font-control", "/fixture/JetBrainsMono-Regular.ttf", "a".repeat(64), "8", "16"])
+    } finally {
+      rmSync(tempDir, { recursive: true, force: true })
+    }
+  })
 })
