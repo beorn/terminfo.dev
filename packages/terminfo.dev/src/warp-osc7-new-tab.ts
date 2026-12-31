@@ -217,11 +217,21 @@ function isKnownShellProcess(entry: WarpProcessEntry): boolean {
   return KNOWN_SHELL_NAMES.has(baseCommName(entry.comm)) || KNOWN_SHELL_NAMES.has(baseCommName(argv0))
 }
 
-export function isLoginShellWithTty(entry: WarpProcessEntry, ownTty: string | undefined): boolean {
+/** Warp starts its shells as plain "bash", not as login shells, so our own new tab is known by its parent and terminal. */
+export function isShellOnAnotherTty(entry: WarpProcessEntry, ownTty: string | undefined): boolean {
   const tty = normalizeTty(entry.tty)
   if (!tty) return false
   if (ownTty !== undefined && tty === ownTty) return false
-  if (!isKnownShellProcess(entry)) return false
+  return isKnownShellProcess(entry) && !runsOneCommand(entry)
+}
+
+/** `bash -c …` runs one command and ends: never a tab, so never something to close. */
+function runsOneCommand(entry: WarpProcessEntry): boolean {
+  return /\s-[a-z]*c(?:\s|$)/.test(entry.args)
+}
+
+export function isLoginShellWithTty(entry: WarpProcessEntry, ownTty: string | undefined): boolean {
+  if (!isShellOnAnotherTty(entry, ownTty)) return false
   const argv0 = entry.args.trim().split(/\s+/)[0] ?? entry.comm
   const isLoginArgv0 = argv0.startsWith("-") || entry.comm.trim().startsWith("-")
   const hasLoginFlag = /\s(-l|--login)(?:\s|$)/.test(entry.args)
@@ -445,7 +455,7 @@ export async function readWarpNewTabOsc7(options: WarpNewTabOsc7Options): Promis
     if (
       current.ppid === shell.ppid &&
       normalizeTty(current.tty) === normalizeTty(shell.tty) &&
-      isLoginShellWithTty(current, ownTty) &&
+      isShellOnAnotherTty(current, ownTty) &&
       isWarpOwnedShellParent(current, byPid, warpPid)
     ) {
       return "same"
@@ -684,10 +694,16 @@ export async function readWarpNewTabOsc7(options: WarpNewTabOsc7Options): Promis
 
     const inspectNewShells = (list: readonly WarpProcessEntry[]) => {
       const byPid = new Map(list.map((entry) => [entry.pid, entry]))
-      const newShells = list.filter((entry) => !beforePids.has(entry.pid) && isLoginShellWithTty(entry, ownTty))
+      const newShells = list.filter((entry) => !beforePids.has(entry.pid) && isShellOnAnotherTty(entry, ownTty))
       const owned = newShells.filter((entry) => isWarpOwnedShellParent(entry, byPid, warpPid))
-      const foreign = newShells.filter((entry) => !isWarpOwnedShellParent(entry, byPid, warpPid))
-      return { owned, foreign }
+      // A starting shell runs short helper shells of its own; only a login shell elsewhere is somebody else's tab.
+      const foreign = newShells.filter(
+        (entry) => isLoginShellWithTty(entry, ownTty) && !isWarpOwnedShellParent(entry, byPid, warpPid),
+      )
+      const oneCommand = list.filter(
+        (entry) => !beforePids.has(entry.pid) && isKnownShellProcess(entry) && runsOneCommand(entry),
+      ).length
+      return { owned, foreign, oneCommand }
     }
 
     while (true) {
@@ -696,7 +712,7 @@ export async function readWarpNewTabOsc7(options: WarpNewTabOsc7Options): Promis
         steps.push({ phase, ourTabActive: true, outcome: "ps-failed-poll" })
         return { ok: false, status: "unavailable", reason: snap.reason }
       }
-      const { owned, foreign } = inspectNewShells(snap.list)
+      const { owned, foreign, oneCommand } = inspectNewShells(snap.list)
       if (foreign.length > 0) {
         steps.push({
           phase,
@@ -781,7 +797,7 @@ export async function readWarpNewTabOsc7(options: WarpNewTabOsc7Options): Promis
         break
       }
       if (now() - tAppearStart >= appearBudgetMs) {
-        steps.push({ phase, ourTabActive: true, outcome: "no-new-shell", appearBudgetMs })
+        steps.push({ phase, ourTabActive: true, outcome: "no-new-shell", appearBudgetMs, oneCommandShells: oneCommand })
         return {
           ok: false,
           status: "unavailable",
@@ -803,8 +819,7 @@ export async function readWarpNewTabOsc7(options: WarpNewTabOsc7Options): Promis
         appearMs,
         settleMs: settled.settleMs,
       })
-      const reason =
-        !settled.ok && !closed.stopRun ? `${settled.reason}; ${closed.reason}` : closed.reason
+      const reason = !settled.ok && !closed.stopRun ? `${settled.reason}; ${closed.reason}` : closed.reason
       return { ok: false, status: closed.status, reason }
     }
 
@@ -857,9 +872,7 @@ export async function readWarpNewTabOsc7(options: WarpNewTabOsc7Options): Promis
     const homeResolved = homeRaw
       ? safeRealpath(homeRaw, "user home folder")
       : { ok: false as const, reason: "User home folder is empty; home comparison is unknown" }
-    const cwdBeforeResolved = homeResolved.ok
-      ? safeRealpath(cwdBeforeRaw, "test program folder")
-      : undefined
+    const cwdBeforeResolved = homeResolved.ok ? safeRealpath(cwdBeforeRaw, "test program folder") : undefined
     const madeA = cwdBeforeResolved?.ok ? makeFolder("A") : undefined
     const madeB = madeA?.ok ? makeFolder("B") : undefined
 
@@ -930,7 +943,12 @@ export async function readWarpNewTabOsc7(options: WarpNewTabOsc7Options): Promis
               // 1. Control: new tab without sending any command -> start folder P (home = open).
               const controlStep = await runNewTabStep("control", controlAppearTimeoutMs, 0)
               if (!controlStep.ok) {
-                reading = { status: controlStep.status, reader: "warp-new-tab-osc7", reason: controlStep.reason, detail }
+                reading = {
+                  status: controlStep.status,
+                  reader: "warp-new-tab-osc7",
+                  reason: controlStep.reason,
+                  detail,
+                }
               } else if (controlStep.rawPath === homeReal) {
                 steps.push({
                   phase: "control",

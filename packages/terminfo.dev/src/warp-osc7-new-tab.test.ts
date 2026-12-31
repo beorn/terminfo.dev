@@ -36,6 +36,7 @@ import { runProbeBatch } from "./probes/unified.ts"
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url))
 const RUN_ID = "60b60b60b60b60b60b60b60b60b60b60"
 const WARP_PID = 4200
+const WARP_HOST_PID = 4205
 const OWN_SHELL_PID = 4201
 const OWN_COLLECTOR_PID = 4202
 const WARP_VERSION = "v0.2026.12.09.08.19.stable_01"
@@ -72,6 +73,8 @@ interface HarnessOptions {
     readonly folderB: string
   }) => string
   readonly viaLoginHost?: boolean
+  /** As run 53034883683 showed: plain "bash" under Warp's own second process, with a helper shell of its own while it starts. */
+  readonly plainBash?: boolean
   readonly spawnCount?: (tabIndex: number) => number
   readonly foreignParentOnTab?: number
   readonly failPsOnCall?: number
@@ -122,7 +125,18 @@ function createWarpTabHarness(opts: HarnessOptions = {}) {
       comm: "/Applications/Warp.app/Contents/MacOS/stable",
       args: "/Applications/Warp.app/Contents/MacOS/stable",
     },
-    { pid: OWN_SHELL_PID, ppid: WARP_PID, tty: "ttys001", comm: "-zsh", args: "-zsh" },
+    ...(opts.plainBash
+      ? [
+          {
+            pid: WARP_HOST_PID,
+            ppid: WARP_PID,
+            tty: "??",
+            comm: "/Applications/Warp.app/Contents/MacOS/stable",
+            args: "/Applications/Warp.app/Contents/MacOS/stable terminal-server",
+          },
+          { pid: OWN_SHELL_PID, ppid: WARP_HOST_PID, tty: "ttys001", comm: "bash", args: "bash" },
+        ]
+      : [{ pid: OWN_SHELL_PID, ppid: WARP_PID, tty: "ttys001", comm: "-zsh", args: "-zsh" }]),
     { pid: OWN_COLLECTOR_PID, ppid: OWN_SHELL_PID, tty: "ttys001", comm: "bun", args: "bun terminfo" },
     { pid: 9000, ppid: 1, tty: "??", comm: "/Applications/Other.app/Contents/MacOS/Other", args: "Other" },
   ]
@@ -241,14 +255,14 @@ function createWarpTabHarness(opts: HarnessOptions = {}) {
       for (let i = 0; i < count; i++) {
         const helperPid = opts.viaLoginHost ? nextPid++ : undefined
         const pid = nextPid++
-        const ppid = opts.foreignParentOnTab === idx ? 9000 : (helperPid ?? WARP_PID)
+        const ppid = opts.foreignParentOnTab === idx ? 9000 : (helperPid ?? (opts.plainBash ? WARP_HOST_PID : WARP_PID))
         liveTabs.push({
           pid,
           ...(helperPid !== undefined ? { helperPid } : {}),
           ppid,
           tty: `ttys0${nextTtyNum++}`,
-          comm: "-zsh",
-          args: "-zsh",
+          comm: opts.plainBash ? "bash" : "-zsh",
+          args: opts.plainBash ? "bash" : "-zsh",
           tabIndex: idx,
           appearAt: virtualNow + delay,
           osc7AtOpen: lastOsc7Path,
@@ -270,9 +284,7 @@ function createWarpTabHarness(opts: HarnessOptions = {}) {
       if (opts.failPsOnceAfterSighupOnTab !== undefined) {
         const target = liveTabs.find(
           (entry) =>
-            entry.tabIndex === opts.failPsOnceAfterSighupOnTab &&
-            entry.sighupReceived &&
-            !entry.failedPostSighupPsOnce,
+            entry.tabIndex === opts.failPsOnceAfterSighupOnTab && entry.sighupReceived && !entry.failedPostSighupPsOnce,
         )
         if (target) {
           target.failedPostSighupPsOnce = true
@@ -286,6 +298,10 @@ function createWarpTabHarness(opts: HarnessOptions = {}) {
           list.push({ pid: tab.helperPid, ppid: WARP_PID, tty: tab.tty, comm: "/usr/bin/login", args: "login -fp" })
         }
         list.push({ pid: tab.pid, ppid: tab.ppid, tty: tab.tty, comm: tab.comm, args: tab.args })
+        if (opts.plainBash && virtualNow - tab.appearAt < 500) {
+          list.push({ pid: tab.pid + 1000, ppid: tab.pid, tty: tab.tty, comm: "bash", args: "bash" })
+          list.push({ pid: tab.pid + 2000, ppid: WARP_HOST_PID, tty: tab.tty, comm: "bash", args: "bash -c uname" })
+        }
       }
       return list
     },
@@ -580,6 +596,23 @@ describe("Piece 60b: Warp extensions.osc7-cwd by new-tab shell cwd", () => {
     const { parsedObs, parsedRun } = await verifyThroughRunParser(subject, batch)
     expect(parsedObs.outcome).toBe("unsupported")
     expect(parsedRun.results?.find((r) => r.featureId === "extensions.osc7-cwd")?.status).toBe("unsupported")
+  })
+
+  it("finds and closes the plain bash that Warp starts under its own second process, with its helper shell beside it", async () => {
+    for (const yes of [true, false]) {
+      const h = createWarpTabHarness({
+        plainBash: true,
+        ownTabFolder: SECRET_START_FOLDER,
+        ...(!yes && { resolveTabCwd: () => SECRET_START_FOLDER }),
+      })
+      const { subject, batch, result } = await runBatchForWarp(h.driver)
+      expect(result.status).toBe(yes ? "supported" : "unsupported")
+      expect(h.sighupPids).toHaveLength(4)
+      expect(h.sighupPids.every((pid) => pid >= 5000 && pid < 6000)).toBe(true)
+      expect(h.stopReasons).toEqual([])
+      const { parsedObs } = await verifyThroughRunParser(subject, batch)
+      expect(parsedObs.outcome).toBe(yes ? "supported" : "unsupported")
+    }
   })
 
   it("Repair 1 & 2: stays Open (never No) if a dead tab stays in front after control OR if new tabs do not start in our tab's folder", async () => {
