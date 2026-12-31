@@ -392,8 +392,8 @@ describe("loadReopenedCells", () => {
   // libvterm's two clipboard reads were answered by our own code.
   // tmux's 132 columns and iTerm2's OSC 5522 rested on "always off" alone.
   // Warp’s drag row: only the first drag of a run ever reports its movement, so silence proves nothing.
-  // 97 = 3 multiplexer + 94 remeasured.
-  it("the committed file holds the 3 remaining multiplexer rows and 94 remeasured rows, all current (#34674 retired six tmux rows whose exit was met)", async () => {
+  // 95 = 3 multiplexer + 92 remeasured.
+  it("the committed file holds the 3 remaining multiplexer rows and 92 remeasured rows, all current (#34674 retired six tmux rows whose exit was met)", async () => {
     const content = join(import.meta.dirname, "..", "content")
     const { loadFeatures } = await import("@terminfo/catalog")
     const all = loadReopenedCells(content, loadFeatures(content))
@@ -502,7 +502,6 @@ describe("loadReopenedCells", () => {
       "term/com.microsoft.VSCode/macos/device.decrqss",
       "term/cursor/macos/device.decrqss",
       "term/wezterm/linux/extensions.reflow",
-      "term/warp/macos/input.xtest-wheel",
       "term/warp/macos/input.button-event-mouse",
       "mux/tmux/linux/modes.decsclm",
       "term/alacritty/linux/modes.decsclm",
@@ -524,7 +523,6 @@ describe("loadReopenedCells", () => {
       "lib/libvterm/linux/extensions.osc52-clipboard",
       "mux/tmux/linux/modes.deccolm",
       "term/iterm2/macos/extensions.osc5522-clipboard",
-      "term/conhost/windows/extensions.osc710-font-normal",
     ])
     const criterion = rows.filter((row) => row.exit.kind === "criterion-text")
     expect(criterion).toHaveLength(2)
@@ -608,7 +606,6 @@ describe("loadReopenedCells", () => {
       "com.microsoft.VSCode/device.decrqss",
       "cursor/device.decrqss",
       "wezterm/extensions.reflow",
-      "warp/input.xtest-wheel",
       "warp/input.button-event-mouse",
       "tmux/modes.decsclm",
       "alacritty/modes.decsclm",
@@ -630,7 +627,6 @@ describe("loadReopenedCells", () => {
       "libvterm/extensions.osc52-clipboard",
       "tmux/modes.deccolm",
       "iterm2/extensions.osc5522-clipboard",
-      "conhost/extensions.osc710-font-normal",
     ])
     for (const row of rows) {
       expect(publicReopenedReason(row), cellLabel(row)).not.toMatch(/@|\b[0-9a-f]{7,}\b|#\d|\b\d{5}\b/)

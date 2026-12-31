@@ -2391,31 +2391,6 @@
       "kind": "term",
       "id": "warp",
       "os": "macos",
-      "featureId": "input.xtest-wheel",
-      "graded": "supported",
-      "reason": "The report names a line five rows away from the pointer, and we don’t know yet whether the app or our test is off",
-      "reopenedOn": "2026-12-30",
-      "ruling": "@cpo/term 2026-12-30 (22d9f1e3-60ab-4052-8a0c-2c9100f806cd), issue 34529; @dev/11 and @dev/37 leave the cell open after reading the record",
-      "evidence": "the click before it reports 48;16, the wheel at the same pointer place 48;21 (run 52807371863); the same in run 52822861469",
-      "exit": {
-        "kind": "remeasured",
-        "suiteIds": ["2ce97085a45a", "f32695e2c37f"]
-      },
-      "witnesses": [
-        {
-          "runId": "dc0596148773e6074d1dc75c885a3256",
-          "assertionIndex": 1
-        },
-        {
-          "runId": "95654ce903cb9bbced1ae30fe5943ca2",
-          "assertionIndex": 4
-        }
-      ]
-    },
-    {
-      "kind": "term",
-      "id": "warp",
-      "os": "macos",
       "featureId": "input.button-event-mouse",
       "graded": "unsupported",
       "reason": "Our test can’t make this movement in Warp reliably",
@@ -3055,27 +3030,6 @@
         {
           "runId": "d153d57f0240394ad6e6c3a6632fd0e9",
           "assertionIndex": 21
-        }
-      ]
-    },
-    {
-      "kind": "term",
-      "id": "conhost",
-      "os": "windows",
-      "featureId": "extensions.osc710-font-normal",
-      "graded": "unsupported",
-      "reason": "Our run doesn’t show that the font it asked for was installed; it gets tested again",
-      "reopenedOn": "2026-12-30",
-      "ruling": "@cpo/term 2026-12-30, issue 34529; raised by @dev/4, read by @dev/37 (4136fe75)",
-      "evidence": "run 52831897863: the text kept its look, but nothing in the record names Courier New as installed",
-      "exit": {
-        "kind": "remeasured",
-        "suiteIds": ["f8b29ce9f50e"]
-      },
-      "witnesses": [
-        {
-          "runId": "7e695e57315f336e70c06f54e72d4671",
-          "assertionIndex": 0
         }
       ]
     }
