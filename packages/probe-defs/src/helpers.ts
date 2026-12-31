@@ -3674,7 +3674,6 @@ async function colorSchemeSwitch(
   const canCaptureTextArea =
     ctx.capture !== undefined && ctx.captureKind !== "text-cells" && pixelGeometry !== undefined
   const sampleCells = canCaptureTextArea ? { top: 2, left: 2, bottom: 3, right: 5 } : undefined
-  const frames: ObservationFrame[] = []
   if (canCaptureTextArea) {
     ctx.write("\x1b[0m\x1b[?25l\x1b[2J\x1b[H")
   }
@@ -3692,7 +3691,6 @@ async function colorSchemeSwitch(
         cells: sampleCells,
         pixelGeometry,
       })
-      frames.push(frame)
       if (frame.kind === "pixels") {
         textBackground = frame.rendering?.background
         regionDigest = frame.regionDigest
@@ -3774,7 +3772,8 @@ async function colorSchemeSwitch(
       outcome: reported ? "supported" : "unsupported",
       assertionType: "query_reply",
       note,
-      ...(frames.length > 0 ? { frames, screenshotRef: frames[0]!.ref } : {}),
+      // No frames here: a stored result judged by replies may not carry them, and one refused row costs the whole run
+      // (cmux, run 52933218059). Each switch names its picture in the response, and the run keeps every picture.
     },
     assertions: [
       {

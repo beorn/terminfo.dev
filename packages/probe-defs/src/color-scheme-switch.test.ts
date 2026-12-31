@@ -6,6 +6,7 @@
  * @testonly none: the terminal is a stand-in that is told of the switch the way the portal tells a real one.
  */
 import { expect, test } from "vitest"
+import { parseObservation } from "../../run-parser/src/observations.ts"
 import { decrpmModeProbe, decrpmReplyPattern } from "./helpers.ts"
 import type { TermProbeSource, TerminalQueryOutcome } from "./types.ts"
 
@@ -141,6 +142,30 @@ async function run({
   return { result, switches, captureRequests }
 }
 
+/** What the stored run keeps, through the check that refused cmux's row and with it the whole run 52933218059. */
+function storedOutcome(result: Awaited<ReturnType<typeof run>>["result"]) {
+  const featureId = "modes.color-scheme-reporting"
+  const assertions = result.assertions!.map((assertion) => ({ ...assertion, featureId, rawReplyRef: featureId }))
+  return parseObservation(
+    { ...result.observation, featureId, rawReplyRef: featureId },
+    "run",
+    new Set([featureId]),
+    { [featureId]: result.response! },
+    assertions as never,
+    [MAC_DARK_REF, MAC_LIGHT_REF],
+    [],
+  ).outcome
+}
+
+test("a report with the right value on hosted macOS is stored as a Yes, pictures and all", async () => {
+  const { result } = await run({
+    reports: "with the mode",
+    alwaysSwitch: true,
+    textBackgrounds: [MAC_DARK_BG, MAC_LIGHT_BG, MAC_DARK_BG, MAC_LIGHT_BG],
+  })
+  expect(storedOutcome(result)).toBe("supported")
+})
+
 test("a report with the right value at each switch, and none while the mode is off, is a Yes", async () => {
   const { result, switches } = await run({ reports: "with the mode" })
   expect(switches).toEqual(["dark", "light", "dark", "light"])
@@ -177,7 +202,14 @@ test.each<0 | null>([0, null])(
     })
     expect(switches).toEqual(["dark", "light", "dark", "light"])
     expect(result.observation?.outcome).toBe("unsupported")
-    expect(result.observation?.frames).toHaveLength(4)
+    expect(storedOutcome(result)).toBe("unsupported")
+    const { off, on, offAgain } = JSON.parse(result.response!)
+    expect([off, ...on, offAgain].map((step) => step.frameRef)).toEqual([
+      MAC_DARK_REF,
+      MAC_LIGHT_REF,
+      MAC_DARK_REF,
+      MAC_LIGHT_REF,
+    ])
   },
 )
 
