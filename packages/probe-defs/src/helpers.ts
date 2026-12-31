@@ -3625,6 +3625,8 @@ const COLOR_SCHEME_REPORT_MS = 2000
  * Mode 2031 on its effect (#34529): the desktop switches between light and dark, twice with the mode on, and once
  * before and once after that with it off. Yes needs both reports with the right value and none while the mode was off. No needs a terminal that sees each
  * switch, by its own answer to `CSI ? 996 n`, and still reports nothing. Everything else stays open.
+ * A multiplexer is told of the switch by the terminal around it. An answer that came after its own answer to the end
+ * marker is that terminal's, so it doesn't show that the multiplexer saw the switch (@cpo/term, Dec 30).
  */
 async function colorSchemeSwitch(
   ctx: TermProbeSource,
@@ -3636,7 +3638,14 @@ async function colorSchemeSwitch(
   const turn = async (scheme: "light" | "dark") => {
     const report = await readInjected(COLOR_SCHEME_REPLY, COLOR_SCHEME_REPORT_MS, () => switchTo(scheme))
     const answer = await ctx.queryWithSentinelOutcome(COLOR_SCHEME_QUERY, COLOR_SCHEME_REPLY)
-    return { scheme, expected: scheme === "dark" ? "1" : "2", report: report.raw, answer: value(answer.raw) }
+    const handedOn = ctx.insideMultiplexer && answer.match !== null && answer.sentinel !== undefined
+    return {
+      scheme,
+      expected: scheme === "dark" ? "1" : "2",
+      report: report.raw,
+      answer: value(answer.raw),
+      ...(handedOn && { answeredBy: "the terminal around the multiplexer" }),
+    }
   }
   const off = await turn("dark")
   const on: Awaited<ReturnType<typeof turn>>[] = []
@@ -3646,11 +3655,14 @@ async function colorSchemeSwitch(
   } finally {
     ctx.write("\x1b[?2031l")
   }
-  const seen = { ...state, off, on, offAgain: await turn("light") }
+  const outer = ctx.insideMultiplexer ? ctx.outerColorSchemeSetting : undefined
+  const seen = { ...state, ...(outer && { outerTerminalSetting: outer }), off, on, offAgain: await turn("light") }
   const response = JSON.stringify(seen)
   const quietOff = seen.off.report === "" && seen.offAgain.report === ""
   const reported = seen.on.every((step) => value(step.report) === step.expected)
-  const noticed = [seen.off, ...seen.on, seen.offAgain].every((step) => step.answer === step.expected)
+  const noticed = [seen.off, ...seen.on, seen.offAgain].every(
+    (step) => step.answer === step.expected && step.answeredBy === undefined,
+  )
   const silent = seen.on.every((step) => step.report === "")
   if (!quietOff || !(reported || (silent && noticed))) {
     return notTestedResult(
@@ -3663,7 +3675,9 @@ async function colorSchemeSwitch(
     )
   }
   const note = reported
-    ? "Reports each switch between light and dark while mode 2031 is on, and none while it is off"
+    ? ctx.insideMultiplexer
+      ? "The multiplexer tells the program when the terminal around it switches between light and dark."
+      : "Reports each switch between light and dark while mode 2031 is on, and none while it is off"
     : "Sees the switch between light and dark, but sends no report while mode 2031 is on"
   return {
     pass: reported,

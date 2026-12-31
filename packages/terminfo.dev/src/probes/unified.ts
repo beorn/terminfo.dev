@@ -1737,7 +1737,16 @@ async function runProbeBatchInRun(
     }
     // The launcher names this file only in a container whose own portal reads it (scripts/linux-container-run.sh).
     const colorSchemeFile = process.env.TERMINFO_COLOR_SCHEME_FILE
-    if (colorSchemeFile && verify && isDirectLinuxApp && probe.id === "modes.color-scheme-reporting") {
+    // A multiplexer hears of the switch from the Kitty around it, which follows the desktop by its theme files.
+    const schemeReachesMux = isVerifiedLinuxMux && options.subject?.outerTerminal === "kitty"
+    if (
+      colorSchemeFile &&
+      verify &&
+      (isDirectLinuxApp || schemeReachesMux) &&
+      probe.id === "modes.color-scheme-reporting"
+    ) {
+      const outerSetting = process.env.TERMINFO_OUTER_COLOR_SCHEME_SETTING
+      if (schemeReachesMux && outerSetting) probeSource.outerColorSchemeSetting = outerSetting
       probeSource.switchColorScheme = async (scheme) => {
         await verify()
         // Replaced whole, so the portal never reads half a file.

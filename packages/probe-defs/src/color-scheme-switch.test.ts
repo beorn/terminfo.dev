@@ -16,9 +16,11 @@ interface Terminal {
   readonly reports?: "with the mode" | "always" | "wrong value"
   /** Its answer to CSI ? 996 n follows the switch. */
   readonly sees?: boolean
+  /** A multiplexer that answers itself, or that hands the question on to the terminal around it. */
+  readonly mux?: "answers" | "hands on"
 }
 
-async function run({ reports, sees = true }: Terminal) {
+async function run({ reports, sees = true, mux }: Terminal) {
   let mode = false
   let scheme: "light" | "dark" = "light"
   const switches: string[] = []
@@ -38,7 +40,11 @@ async function run({ reports, sees = true }: Terminal) {
       if (text === "\x1b[?2031l") mode = false
     },
     queryWithSentinel: async () => decrpmReplyPattern(2031).exec(`\x1b[?2031;${mode ? 1 : 2}$y`),
-    queryWithSentinelOutcome: async () => outcome(code(sees && scheme === "dark")),
+    ...(mux && { insideMultiplexer: true, outerColorSchemeSetting: "Kitty: theme files" }),
+    queryWithSentinelOutcome: async () => ({
+      ...outcome(code(sees && scheme === "dark")),
+      ...(mux === "hands on" && { sentinel: { atMs: 1, graceMs: 0 } }),
+    }),
     switchColorScheme: async (next: "light" | "dark") => {
       scheme = next
       switches.push(next)
@@ -66,10 +72,22 @@ test("a terminal that sees each switch and reports nothing is a No", async () =>
   expect((await run({})).observation).toMatchObject({ outcome: "unsupported" })
 })
 
+// @failure A multiplexer's row speaks of Kitty's theme files, or Kitty's own answer passes for the multiplexer's.
+test("a multiplexer that passes the switch on is a Yes, and only the record names the outer terminal's setting", async () => {
+  const result = await run({ reports: "with the mode", mux: "answers" })
+  expect(result.observation).toMatchObject({
+    outcome: "supported",
+    note: "The multiplexer tells the program when the terminal around it switches between light and dark.",
+  })
+  expect(JSON.parse(result.response!)).toMatchObject({ outerTerminalSetting: "Kitty: theme files" })
+  expect((await run({ mux: "answers" })).observation).toMatchObject({ outcome: "unsupported" })
+})
+
 test.each<[string, Terminal]>([
   ["the terminal's own answer never changed, so the switch may not have reached it", { sees: false }],
   ["it also reports while the mode is off", { reports: "always" }],
   ["it reports the wrong value", { reports: "wrong value" }],
+  ["the terminal around the multiplexer gave the answer", { mux: "hands on" }],
 ])("the row stays open when %s", async (_why, terminal) => {
   const result = await run(terminal)
   expect(result.observation?.outcome).not.toBe("supported")

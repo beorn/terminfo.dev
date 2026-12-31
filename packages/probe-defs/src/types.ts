@@ -2190,6 +2190,8 @@ export interface TermProbeSource {
   ) => Promise<ProbeCallbackResult>
   /** Switches the desktop this run's terminal reads, never a person's own (#34529). Only modes.color-scheme-reporting. */
   switchColorScheme?: (scheme: "light" | "dark") => Promise<void>
+  /** In a multiplexer: the setting that lets the terminal around it follow that switch. Recorded, never a condition. */
+  outerColorSchemeSetting?: string
   /** Present only when an owned OS capture adapter is installed for this run. */
   capture?: (request: CaptureRequest) => Promise<ObservationFrame>
   /**

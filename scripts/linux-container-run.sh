@@ -1557,6 +1557,12 @@ if [[ "${1:-}" == "--inside" ]]; then
       TERMINFO_NON_DEFAULT_SETTING=$(jq -c --arg files "$theme_files" '. + {launchEvidence: "\(.setting) = \($files)"}' \
         <<<"$TERMINFO_THEME_FILES_DECLARATION")
       export TERMINFO_NON_DEFAULT_SETTING
+      # Around a multiplexer the setting is Kitty's, not the multiplexer's: the row records it, its result doesn't.
+      if [[ -n "${TERMINFO_MUX_KIND:-}" ]]; then
+        TERMINFO_OUTER_COLOR_SCHEME_SETTING="Kitty: $(jq -r .launchEvidence <<<"$TERMINFO_NON_DEFAULT_SETTING")"
+        export TERMINFO_OUTER_COLOR_SCHEME_SETTING
+        unset TERMINFO_NON_DEFAULT_SETTING
+      fi
       target_launch_args=("${target_launch_args[@]:2}")
       target_render_pin=dark-and-light-theme-files
     fi
