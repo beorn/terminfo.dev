@@ -2333,7 +2333,9 @@ async function runProbeBatchInRun(
         result = probe.outerCommands.grade(commands, result)
       }
       // Screen's query is a candidate reader, not an already qualified title surface (@cto32573).
-      // Preserve its failed controls as a named reader gap; never substitute the outer window.
+      // Preserve its failed controls as a named reader gap; never fill it from the outer window. The title rows that
+      // read the outer terminal's log are a reading of their own with their own branch, not a fallback for this one
+      // (@cpo/term, 2026-12-30).
       if (
         options.subject?.kind === "mux" &&
         options.subject.id === "screen" &&

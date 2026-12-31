@@ -240,6 +240,13 @@ command passed on the same way (the title), and no line that names the command. 
 through a setting that the launcher writes under Kitty, and tmux only in a run with `--mux-profile set-titles`; both
 results say so. If the text or the title is missing, the row stays open; so does a line that names the command.
 
+Titles and icon names have a reading of their own from that log (`mux-title-rows.ts`), and the multiplexer's own title
+query isn't asked for them. Each step gives a name used once: a first title, a made-up command, the command itself and a
+last title. OSC 0 needs the title and the icon name, OSC 1 the icon name with the title left alone. For push and pop the
+first title has to arrive again after the second one; a No needs the last title to arrive with nothing in between. tmux,
+Zellij and Herdr set the icon name with every title they pass on, also with one from OSC 2. The OSC 2 and push and pop
+rows are read this way in GNU Screen only, because it passes titles on without a setting.
+
 Herdr passes no links on as delivered: it opens them itself on Ctrl-click, with `xdg-open`. Its `extensions.osc8` run
 puts a recorder of that name on the client's `PATH` and clicks a visible address, a word inside OSC 8 and the same word
 without a link (`herdr-links.ts`).

@@ -377,6 +377,7 @@ export {
   type MuxOuterRow,
   type MuxReverseVideoFindings,
 } from "./mux-outer-rows.ts"
+export { MUX_TITLE_ROWS, MUX_TITLE_STEPS, muxTitleStepName, type MuxTitleStep } from "./mux-title-rows.ts"
 
 export { OSC22_CURRENT_QUERY, OSC22_SHAPE_REPLY } from "./extensions.ts"
 export { settledTitle } from "./title-settle.ts"

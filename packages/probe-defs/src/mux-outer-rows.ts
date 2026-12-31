@@ -127,6 +127,11 @@ export const MUX_OUTER_LOG_ROWS: Readonly<Record<string, MuxOuterRow>> = {
     label: "OSC 440",
     write: "\u001b]440;bell.wav\u0007",
   },
+  "extensions.osc555-flash": {
+    branch: "osc555-mux-outer-command",
+    label: "OSC 555",
+    write: "\u001b]555\u0007",
+  },
   "extensions.osc666-termprop": {
     branch: "osc666-mux-outer-command",
     label: "OSC 666",

@@ -7,6 +7,7 @@ import type {
 } from "./types.ts"
 import { hasAuditedOscInterfaceAbsence } from "./extensions.ts"
 import { settledTitle } from "./title-settle.ts"
+import { withMuxTitleRows } from "./mux-title-rows.ts"
 import {
   REPLY_AFTER_SENTINEL_NOTE,
   probe,
@@ -875,7 +876,7 @@ const windowTitleReply: DeviceReply = {
   expected: "CSI 21 t returns the exact window title set by OSC 2",
 }
 
-export const deviceProbes: ProbeDefinition[] = [
+const deviceDefinitions: ProbeDefinition[] = [
   deviceQuery({
     id: "device.primary-da",
     query: "\x1b[c",
@@ -1214,3 +1215,5 @@ export const deviceProbes: ProbeDefinition[] = [
     expected: "XTGETXRES returns a complete status-1 saveLines resource value",
   }),
 ]
+
+export const deviceProbes: ProbeDefinition[] = deviceDefinitions.map(withMuxTitleRows)

@@ -21,11 +21,15 @@ import {
   MUX_OUTER_UNDERLINE_COLOUR_ROWS,
   MUX_PRINTED_CONTROL_WRITE,
   MUX_TITLE_CONTROL_WRITE,
+  MUX_TITLE_ROWS,
+  MUX_TITLE_STEPS,
+  muxTitleStepName,
   settledTitle,
   sgrProbes,
   type AppSemanticReading,
   type LinuxMuxAttachmentProof,
   type MuxOuterRow,
+  type MuxTitleStep,
   type ProbeSubject,
   type TermProbeSource,
 } from "@terminfo/probe-defs"
@@ -197,7 +201,12 @@ export const declarations: readonly AppSemanticCapability[] = [
   // to recognize an agent's state (src/pane/osc.rs), so a missing line wouldn't say that it ignores the command.
   ...[
     ...TMUX_LINUX_BUILDS.map(({ version }) => ({ id: "tmux", version, more: [] })),
-    { id: "screen", version: "5.0.3", more: [] },
+    {
+      id: "screen",
+      version: "5.0.3",
+      // Screen passes every title on without a setting, so its titles are read there too. Its own query stays unasked.
+      more: ["extensions.osc9-progress", "extensions.osc2-title", "device.xtwinops-22", "device.xtwinops-23"],
+    },
     {
       id: "zellij",
       version: "0.46.1",
@@ -222,9 +231,12 @@ export const declarations: readonly AppSemanticCapability[] = [
       ],
     },
   ].flatMap(({ id, version, more }) =>
-    [...Object.keys(MUX_OUTER_LOG_ROWS).filter((featureId) => featureId !== "extensions.osc9-progress"), ...more].map(
-      (featureId) => ({ kind: "mux", id, version, os: "linux", featureId, outerCommands: true as const }),
-    ),
+    [
+      ...Object.keys(MUX_OUTER_LOG_ROWS).filter((featureId) => featureId !== "extensions.osc9-progress"),
+      "extensions.osc0-icon-title",
+      "extensions.osc1-icon",
+      ...more,
+    ].map((featureId) => ({ kind: "mux", id, version, os: "linux", featureId, outerCommands: true as const })),
   ),
   // 33630 (@cto 7cacdfb5): reverse video reads the outer record on Screen 5.0.3 only; tmux keeps its pixel branch.
   {
@@ -772,24 +784,6 @@ export const declarations: readonly AppSemanticCapability[] = [
     reason:
       "Untestable (no way): GNU Screen 5.0.3 drops OSC 710 without storing, forwarding or reporting a font selection. Read the complete StringEnd OSC dispatch in ansi.c:1228-1311 in screen-5.0.3.tar.gz (SHA256 941c98ff): OSC 710 parses typ 710 and misses the accepted title/colour list (0, 1, 2, 11, 20, 39, 49, and 83 for commands) at :1272, so it reaches the non-title break at :1293-1294. Screen has no font state, log or readback, and the outer terminal cannot supply Screen's missing own font reading.",
   },
-  ...TMUX_LINUX_BUILDS.flatMap(({ version, sha256 }) => [
-    {
-      kind: "mux",
-      id: "tmux",
-      version,
-      os: "linux",
-      featureId: "extensions.osc0-icon-title",
-      reason: `Untestable (no way): a multiplexer has no icon name; the outer terminal's row applies. tmux ${version}. Read in tmux-${version}.tar.gz (SHA256 ${sha256}): input_exit_osc at input.c:2699 dispatches OSC 0 and OSC 2, and OSC 1 reaches the unknown-OSC default at input.c:2775-2777. That dispatch is not an icon name.`,
-    },
-    {
-      kind: "mux",
-      id: "tmux",
-      version,
-      os: "linux",
-      featureId: "extensions.osc1-icon",
-      reason: `Untestable (no way): a multiplexer has no icon name; the outer terminal's row applies. tmux ${version}. Read in tmux-${version}.tar.gz (SHA256 ${sha256}): input_exit_osc at input.c:2699 does not dispatch OSC 1, so it reaches the unknown-OSC default at input.c:2775-2777. That drop is not an icon name.`,
-    },
-  ]),
   {
     kind: "mux",
     id: "screen",
@@ -802,29 +796,11 @@ export const declarations: readonly AppSemanticCapability[] = [
   {
     kind: "mux",
     id: "screen",
-    version: "5.0.3",
-    os: "linux",
-    featureId: "extensions.osc0-icon-title",
-    reason:
-      "Untestable (no way): a multiplexer has no icon name; the outer terminal's row applies. GNU Screen 5.0.3. Read the StringEnd OSC dispatch in ansi.c:1228-1311 in screen-5.0.3.tar.gz (SHA256 941c98ff): OSC 0 is in the title/colour list at ansi.c:1272. That title is not an icon name.",
-  },
-  {
-    kind: "mux",
-    id: "screen",
     version: "5.0.2",
     os: "linux",
     featureId: "extensions.osc1-icon",
     reason:
       "Untestable (no way): a multiplexer has no icon name; the outer terminal's row applies. GNU Screen 5.0.2. Read the StringEnd OSC dispatch in ansi.c:1223-1312 in screen-5.0.2.tar.gz (SHA256 ca9a2c7e): OSC 1 is in the title/colour list at ansi.c:1267. That title is not an icon name.",
-  },
-  {
-    kind: "mux",
-    id: "screen",
-    version: "5.0.3",
-    os: "linux",
-    featureId: "extensions.osc1-icon",
-    reason:
-      "Untestable (no way): a multiplexer has no icon name; the outer terminal's row applies. GNU Screen 5.0.3. Read the StringEnd OSC dispatch in ansi.c:1228-1311 in screen-5.0.3.tar.gz (SHA256 941c98ff): OSC 1 is in the title/colour list at ansi.c:1272. That title is not an icon name.",
   },
   // #32889 step 1: tmux 3.8 and 3.8a carry no handler for any of these five codes, and the drop is the
   // unknown-OSC default in its own input parser. Read in tmux-3.8.tar.gz
@@ -1800,12 +1776,90 @@ const OUTER_LOG_LINES: Readonly<Record<string, RegExp>> = {
   "extensions.osc114-reset-pointer-bg": kittyNames("114"),
   "extensions.osc176-app-id": kittyNames("176"),
   "extensions.osc440-audio": kittyNames("440"),
+  "extensions.osc555-flash": kittyNames("555"),
   "extensions.osc666-termprop": kittyNames("666"),
   "extensions.osc710-font-normal": kittyNames("710"),
   "extensions.osc3008-context": /^osc_context /,
 }
 
+/**
+ * Titles and icon names, by step (#34529). GNU Screen writes each title three times (the name, an empty one, the name),
+ * so what came after the pop is what stands between the last line of the second title and the first of the last one.
+ */
+const titleStepsMatcher = (label: string): OuterCommandMatcher => ({
+  label,
+  artifact: "mux-outer-title",
+  plan(writes, titleBySetting) {
+    const texts = writes.flatMap((value) => MUX_PRINTED_CONTROL_WRITE.exec(value)?.[1] ?? [])
+    const text = texts[0]
+    if (text === undefined || texts.length !== 1) throw new Error(`Outer ${label} trace needs one printed text`)
+    const nonce = text.slice(text.lastIndexOf("-") + 1)
+    const stepOf = new Map<string, MuxTitleStep>(MUX_TITLE_STEPS.map((step) => [muxTitleStepName(step, nonce), step]))
+    const second = muxTitleStepName("second", nonce)
+    if (!writes.some((value) => value.includes(second))) throw new Error(`Outer ${label} trace has no second name`)
+    type Event = { kind: "title" | "icon" | "stack" | "text"; step?: MuxTitleStep; bySetting?: boolean }
+    return {
+      nonce,
+      window: "deadline",
+      scan(log) {
+        const events: Event[] = []
+        const unknown: string[] = []
+        let start: number | undefined
+        for (const match of log.matchAll(/([^\n]*)\n/g)) {
+          const line = match[1] ?? ""
+          const set = /^set_(title|icon) (?:((?:\S+: )?\S+) \| )?(.*)$/.exec(line)
+          let event: Event | undefined
+          if (set) {
+            const step = stepOf.get(set[3] ?? "")
+            // Zellij puts its session's name in front, Herdr its host and its workspace (with a colon).
+            const bySetting = titleBySetting || set[2]?.includes(": ") === true
+            event = { kind: set[1] === "title" ? "title" : "icon", ...(step && { step }), bySetting }
+          } else if (line.startsWith("screen_manipulate_title_stack ")) event = { kind: "stack" }
+          else if (line.startsWith("draw ") && line.slice(5).trim() === text) event = { kind: "text" }
+          if (event === undefined || (event.kind !== "text" && event.step === undefined)) unknown.push(line)
+          if (event === undefined) continue
+          events.push(event)
+          if (event.step !== undefined) start ??= match.index
+        }
+        return { commands: events, start, unknown: named(unknown) }
+      },
+      decide(scan) {
+        const events = scan.commands as Event[]
+        const at = (kind: Event["kind"], step: MuxTitleStep) =>
+          events.findIndex((event) => event.kind === kind && event.step === step)
+        const firstAt = at("title", "first")
+        const secondAt = at("title", "second")
+        const lastAt = at("title", "last")
+        const lastSecond = events.findLastIndex((event) => event.kind === "title" && event.step === "second")
+        const afterSecond =
+          secondAt < 0
+            ? []
+            : events
+                .slice(lastSecond + 1, lastAt < 0 ? undefined : lastAt)
+                .filter((event) => event.kind === "title" || event.kind === "stack")
+        const restored = afterSecond.some((event) => event.step === "first")
+        const title = events.find((event) => event.kind === "title" && event.step !== undefined)
+        return {
+          target: label,
+          targetSent: secondAt >= 0 || at("icon", "second") >= 0,
+          findings: {
+            first: firstAt >= 0 && (secondAt < 0 || firstAt < secondAt),
+            made: events.some((event) => event.step === "made"),
+            title: secondAt >= 0,
+            icon: at("icon", "second") >= 0,
+            restored,
+            other: afterSecond.some((event) => event.step !== "first"),
+            closed: lastAt >= 0 && events.some((event) => event.kind === "text"),
+          },
+          ...(title && { passedOn: title.bySetting ? ("title-by-setting" as const) : ("title" as const) }),
+        }
+      },
+    }
+  },
+})
+
 const outerCommandMatchers: Readonly<Record<string, OuterCommandMatcher>> = {
+  ...Object.fromEntries(Object.entries(MUX_TITLE_ROWS).map(([id, row]) => [id, titleStepsMatcher(row.label)])),
   ...Object.fromEntries(sgrProbes.map(({ id }) => [id, sgrPaintMatcher])),
   ...Object.fromEntries(
     Object.entries(MUX_OUTER_UNDERLINE_COLOUR_ROWS).map(([id, row]) => [

@@ -192,7 +192,9 @@ The Linux owned adapter now exposes one optional public-title read through the e
 window receipt or mux attachment proof. The collector installs it only for the verified
 run/output owner and retains raw reads and read errors. Direct Apps use `xdotool
 getwindowname`; tmux reads its recorded session's pane title (`display-message -p '#{pane_title}'`);
-Screen's own query (`-Q title`) needs passing controls and never falls back to the outer window.
+Screen's own query (`-Q title`) needs passing controls and never falls back to the outer window. OSC 2 and the title
+push and pop on Screen 5.0.3 don't ask that query: they are read from the outer terminal's log, as a reading of their
+own whose record says so (@cpo/term, 2026-12-30).
 tmux's forwarding of the pane title to the outer window is what the `set-titles` mux profile
 is for (section above): in its placed run 23ecc74f the title reaches the outer terminal's record and decides
 `extensions.osc22-pointer`. The inert configuration found earlier was #33995.
