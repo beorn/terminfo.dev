@@ -764,7 +764,7 @@ export async function readMacLinks(
       // If nothing opened, check read-only whether this click created a NEW window or added a sheet ("asks first").
       if (opened === "") {
         const dialogsAfter = await driver.inspectDialogs().catch(() => undefined)
-        // A question nobody looked for (or unreadable AXWindows/AXSheets -> null) must never become a No.
+        // A question nobody looked for (or unreadable AXWindows/AXChildren/AXRole -> null) must never become a No.
         if (
           dialogsBefore === undefined ||
           dialogsAfter === undefined ||
