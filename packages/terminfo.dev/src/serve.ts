@@ -108,6 +108,8 @@ import { createLinuxCapture, type LiveExecutable } from "./linux-capture.ts"
 import {
   createDarwinCapture,
   DarwinCaptureProbeRefusalError,
+  createDarwinOsc555StreamDriver,
+  createDarwinSmoothScrollStreamDriver,
   runDarwinCaptureProbe,
   type DarwinInstallCensus,
 } from "./darwin-capture.ts"
@@ -3181,6 +3183,46 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                     })
                   : undefined
               const macOsc22Pointer = macOsc22PointerSetup?.status === "ready" ? macOsc22PointerSetup.driver : undefined
+              const macOsc555Stream =
+                kind === "darwinHosted" &&
+                !muxSubject &&
+                process.env.GITHUB_ACTIONS === "true" &&
+                process.env.RUNNER_ENVIRONMENT === "github-hosted" &&
+                captureDirectory !== undefined &&
+                darwinCaptureWindowId !== undefined &&
+                darwinInputHelperPath !== undefined &&
+                ownedTerminal?.appPid !== undefined &&
+                selectedIds.includes("extensions.osc555-flash")
+                  ? createDarwinOsc555StreamDriver({
+                      helperPath: darwinInputHelperPath,
+                      appPid: ownedTerminal.appPid,
+                      windowId: darwinCaptureWindowId,
+                      captureDirectory,
+                      onRetained,
+                    })
+                  : undefined
+              const macSmoothScrollStream =
+                kind === "darwinHosted" &&
+                !muxSubject &&
+                process.env.GITHUB_ACTIONS === "true" &&
+                process.env.RUNNER_ENVIRONMENT === "github-hosted" &&
+                captureDirectory !== undefined &&
+                darwinCaptureWindowId !== undefined &&
+                darwinInputHelperPath !== undefined &&
+                ownedTerminal?.appPid !== undefined &&
+                selectedIds.includes("modes.decsclm")
+                  ? createDarwinSmoothScrollStreamDriver({
+                      helperPath: darwinInputHelperPath,
+                      appPid: ownedTerminal.appPid,
+                      windowId: darwinCaptureWindowId,
+                      captureDirectory,
+                      onRetained,
+                      readGrid: async () => {
+                        const measured = await ownedTerminal?.readGeometry()
+                        return measured?.status === "measured" ? { rows: measured.rows, cols: measured.cols } : null
+                      },
+                    })
+                  : undefined
               const macOsc0 =
                 kind === "darwinHosted" &&
                 isMacTitleAppId(measuredTerminal.name) &&
@@ -3333,6 +3375,8 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                 ...(macOsc440Audio && { macOsc440Audio }),
                 ...(macOsc5522Write && { macOsc5522Write }),
                 ...(macOsc22Pointer && { macOsc22Pointer }),
+                ...(macOsc555Stream && { macOsc555Stream }),
+                ...(macSmoothScrollStream && { macSmoothScrollStream }),
                 ...(macOsc0 && { macOsc0 }),
                 ...(macOsc1 && { macOsc1 }),
                 ...(warpNewTabOsc7 && { warpNewTabOsc7 }),

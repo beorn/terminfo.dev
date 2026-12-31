@@ -2583,6 +2583,716 @@ func runCaptureProbe(pid: pid_t, target: Int, durationMs: Int, fps: Int, sentine
     exit(0)
 }
 
+func emitCaptureStreamRefusal(
+    targetWindowId: Int,
+    requestedFps: Int,
+    permission: Bool,
+    promptDetected: Bool = false,
+    streamStopped: Bool = false,
+    errorCode: Int? = nil,
+    preCensusMs: Double? = nil,
+    postCensusMs: Double? = nil,
+    frames: [[String: Any]] = [],
+    refusal: String
+) -> Never {
+    let payload: [String: Any] = [
+        "permission": permission,
+        "promptDetected": promptDetected,
+        "streamStopped": streamStopped,
+        "errorCode": errorCode.map { $0 as Any } ?? NSNull(),
+        "refusal": refusal,
+        "hostedOnly": true,
+        "targetWindowId": targetWindowId,
+        "requestedFps": requestedFps,
+        "elapsedMs": 0.0,
+        "preCensusMs": preCensusMs.map { roundTwo($0) as Any } ?? NSNull(),
+        "postCensusMs": postCensusMs.map { roundTwo($0) as Any } ?? NSNull(),
+        "stillSha256": NSNull(),
+        "beforeY": NSNull(),
+        "afterY": NSNull(),
+        "frameCount": frames.count,
+        "frames": frames,
+        "retained": [:],
+    ]
+    out(serialize(payload))
+    fflush(stdout)
+    exit(2)
+}
+
+@available(macOS 12.3, *)
+final class CaptureStreamCollector: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
+    struct StreamFrame {
+        let index: Int
+        let status: String
+        let displayMs: Double?
+        let receivedMs: Double
+        let sha256: String?
+        let width: Int?
+        let height: Int?
+        let markerY: Double?
+        let markerPixels: Int?
+    }
+
+    struct RetainedImage {
+        let frameIndex: Int
+        let pixelsSha256: String
+        let tMs: Double
+        let cgImage: CGImage
+    }
+
+    private let lock = NSLock()
+    private let startNs: UInt64
+    private let markerRgb: (UInt8, UInt8, UInt8)?
+    private let machNumer: UInt64
+    private let machDenom: UInt64
+    private var frames: [StreamFrame] = []
+    private var stoppedErrorCode: Int? = nil
+    private var firstCompleteSeen = false
+    private var phase: String = "init"
+    private var stillSha256: String? = nil
+    private var beforeY: Double? = nil
+    private var afterY: Double? = nil
+    private var retained: [String: RetainedImage] = [:]
+    private var saveFailure: String? = nil
+
+    init(startNs: UInt64, markerRgb: (UInt8, UInt8, UInt8)? = nil) {
+        self.startNs = startNs
+        self.markerRgb = markerRgb
+        var info = mach_timebase_info_data_t()
+        mach_timebase_info(&info)
+        self.machNumer = UInt64(max(1, info.numer))
+        self.machDenom = UInt64(max(1, info.denom))
+        super.init()
+    }
+
+    var errorCode: Int? {
+        lock.lock()
+        defer { lock.unlock() }
+        return stoppedErrorCode
+    }
+
+    var hasFirstComplete: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return firstCompleteSeen
+    }
+
+    func setPhase(_ next: String) {
+        lock.lock()
+        phase = next
+        lock.unlock()
+    }
+
+    func snapshot() -> (frames: [StreamFrame], stillSha256: String?, beforeY: Double?, afterY: Double?, retained: [String: RetainedImage], saveFailure: String?) {
+        lock.lock()
+        defer { lock.unlock() }
+        return (frames, stillSha256, beforeY, afterY, retained, saveFailure)
+    }
+
+    func stream(_ stream: SCStream, didStopWithError error: Error) {
+        let code = (error as NSError).code
+        lock.lock()
+        stoppedErrorCode = code
+        lock.unlock()
+    }
+
+    private func makeCGImageCopy(base: UnsafeRawPointer, width: Int, height: Int, bytesPerRow: Int) -> CGImage? {
+        let tightRowBytes = width * 4
+        var tightData = Data(count: tightRowBytes * height)
+        tightData.withUnsafeMutableBytes { dstBuf in
+            guard let dst = dstBuf.baseAddress else { return }
+            for y in 0..<height {
+                memcpy(dst.advanced(by: y * tightRowBytes), base.advanced(by: y * bytesPerRow), tightRowBytes)
+            }
+        }
+        guard let provider = CGDataProvider(data: tightData as CFData) else { return nil }
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        let bitmapInfo = CGBitmapInfo(rawValue: CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue)
+        return CGImage(
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bitsPerPixel: 32,
+            bytesPerRow: tightRowBytes,
+            space: colorSpace,
+            bitmapInfo: bitmapInfo,
+            provider: provider,
+            decode: nil,
+            shouldInterpolate: false,
+            intent: .defaultIntent
+        )
+    }
+
+    private func computeDisplayMs(_ attachments: [SCStreamFrameInfo: Any], nowNs: UInt64) -> Double? {
+        guard let rawDisplay = attachments[.displayTime] as? NSNumber else { return nil }
+        let raw = rawDisplay.uint64Value
+        guard raw > 0 else { return nil }
+        let ticksAsNs = (raw / machDenom) * machNumer + ((raw % machDenom) * machNumer) / machDenom
+        let upperBound = nowNs &+ 5_000_000_000
+        if raw >= startNs && raw <= upperBound {
+            return Double(raw - startNs) / 1_000_000.0
+        }
+        if ticksAsNs >= startNs && ticksAsNs <= upperBound {
+            return Double(ticksAsNs - startNs) / 1_000_000.0
+        }
+        return nil
+    }
+
+    func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
+        guard type == .screen else { return }
+        let nowNs = DispatchTime.now().uptimeNanoseconds
+        let receivedMs = Double(nowNs >= startNs ? nowNs - startNs : 0) / 1_000_000.0
+
+        guard CMSampleBufferIsValid(sampleBuffer),
+              let attachments = CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]],
+              let first = attachments.first,
+              let statusRaw = first[.status] as? Int,
+              let scStatus = SCFrameStatus(rawValue: statusRaw) else {
+            lock.lock()
+            let idx = frames.count
+            frames.append(StreamFrame(index: idx, status: "unknown", displayMs: nil, receivedMs: receivedMs, sha256: nil, width: nil, height: nil, markerY: nil, markerPixels: nil))
+            lock.unlock()
+            return
+        }
+
+        let displayMs = computeDisplayMs(first, nowNs: nowNs)
+        let tMs = displayMs ?? receivedMs
+
+        if scStatus != .complete {
+            let statusName: String
+            switch scStatus {
+            case .idle: statusName = "idle"
+            case .blank: statusName = "blank"
+            case .suspended: statusName = "suspended"
+            case .started: statusName = "started"
+            case .stopped: statusName = "stopped"
+            @unknown default: statusName = "unknown"
+            }
+            lock.lock()
+            let idx = frames.count
+            frames.append(StreamFrame(index: idx, status: statusName, displayMs: displayMs, receivedMs: receivedMs, sha256: nil, width: nil, height: nil, markerY: nil, markerPixels: nil))
+            lock.unlock()
+            return
+        }
+
+        guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else {
+            lock.lock()
+            let idx = frames.count
+            frames.append(StreamFrame(index: idx, status: "decode-failed", displayMs: displayMs, receivedMs: receivedMs, sha256: nil, width: nil, height: nil, markerY: nil, markerPixels: nil))
+            lock.unlock()
+            return
+        }
+
+        CVPixelBufferLockBaseAddress(pixelBuffer, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, .readOnly) }
+
+        let width = CVPixelBufferGetWidth(pixelBuffer)
+        let height = CVPixelBufferGetHeight(pixelBuffer)
+        let bytesPerRow = CVPixelBufferGetBytesPerRow(pixelBuffer)
+        guard width > 0, height > 0, bytesPerRow >= width * 4, let base = CVPixelBufferGetBaseAddress(pixelBuffer) else {
+            lock.lock()
+            let idx = frames.count
+            frames.append(StreamFrame(index: idx, status: "decode-failed", displayMs: displayMs, receivedMs: receivedMs, sha256: nil, width: nil, height: nil, markerY: nil, markerPixels: nil))
+            lock.unlock()
+            return
+        }
+
+        let tightRowBytes = width * 4
+        var hasher = SHA256()
+        for y in 0..<height {
+            let rowPtr = base.advanced(by: y * bytesPerRow)
+            hasher.update(bufferPointer: UnsafeRawBufferPointer(start: rowPtr, count: tightRowBytes))
+        }
+        let digestHex = hasher.finalize().map { String(format: "%02x", $0) }.joined()
+
+        var frameMarkerY: Double? = nil
+        var frameMarkerPixels: Int? = nil
+        if let targetRgb = markerRgb {
+            let ptr = base.assumingMemoryBound(to: UInt8.self)
+            let sr = Int(targetRgb.0)
+            let sg = Int(targetRgb.1)
+            let sb = Int(targetRgb.2)
+            var matched = 0
+            var minY = height
+            var maxY = -1
+            var y = 0
+            while y < height {
+                let row = ptr.advanced(by: y * bytesPerRow)
+                var x = 0
+                while x < width {
+                    let off = x * 4
+                    let b = Int(row[off])
+                    let g = Int(row[off + 1])
+                    let r = Int(row[off + 2])
+                    if abs(r - sr) <= 65 && abs(g - sg) <= 65 && abs(b - sb) <= 65 {
+                        matched += 1
+                        if y < minY { minY = y }
+                        if y > maxY { maxY = y }
+                    }
+                    x += 2
+                }
+                y += 1
+            }
+            frameMarkerPixels = matched
+            if matched >= 16 && minY <= maxY {
+                frameMarkerY = roundTwo((Double(minY) + Double(maxY)) / 2.0)
+            }
+        }
+
+        lock.lock()
+        let curPhase = phase
+        let curStill = stillSha256
+        let curBeforeY = beforeY
+        let curAfterY = afterY
+        let existingStill = retained["still"]
+        let existingBefore = retained["before"]
+        let existingAfter = retained["after"]
+        let wantStill = (curPhase == "still")
+        let needStillCopy = wantStill && (existingStill == nil || existingStill?.pixelsSha256 != digestHex)
+        let wantOwnFlash = (curPhase == "own-flash" && retained["own-flash"] == nil && curStill != nil && digestHex != curStill)
+        let wantOsc555 = (curPhase == "osc555" && retained["osc555"] == nil && curStill != nil && digestHex != curStill)
+        let wantBefore = (curPhase == "before" && frameMarkerY != nil)
+        let needBeforeCopy = wantBefore && (existingBefore == nil || existingBefore?.pixelsSha256 != digestHex)
+        let wantAfter = (curPhase == "after" && frameMarkerY != nil)
+        let needAfterCopy = wantAfter && (existingAfter == nil || existingAfter?.pixelsSha256 != digestHex)
+        let isBetween: Bool = {
+            guard let my = frameMarkerY, let by = curBeforeY, let ay = curAfterY else { return false }
+            let lo = min(by, ay) + 2.0
+            let hi = max(by, ay) - 2.0
+            return hi > lo && my > lo && my < hi
+        }()
+        let wantMidOn = (curPhase == "scroll-on" && retained["mid-on"] == nil && isBetween)
+        let wantMidOff = (curPhase == "scroll-off" && retained["mid-off"] == nil && isBetween)
+        lock.unlock()
+
+        var capturedImage: CGImage? = nil
+        if needStillCopy || wantOwnFlash || wantOsc555 || needBeforeCopy || needAfterCopy || wantMidOn || wantMidOff {
+            capturedImage = makeCGImageCopy(base: base, width: width, height: height, bytesPerRow: bytesPerRow)
+        }
+
+        lock.lock()
+        let idx = frames.count
+        firstCompleteSeen = true
+        frames.append(StreamFrame(
+            index: idx, status: "complete", displayMs: displayMs, receivedMs: receivedMs,
+            sha256: digestHex, width: width, height: height, markerY: frameMarkerY, markerPixels: frameMarkerPixels
+        ))
+        func storeSlot(_ slot: String) {
+            guard retained[slot] == nil else { return }
+            if let img = capturedImage {
+                retained[slot] = RetainedImage(frameIndex: idx, pixelsSha256: digestHex, tMs: tMs, cgImage: img)
+            } else if saveFailure == nil {
+                saveFailure = "failed to copy \(slot) frame into CGImage"
+            }
+        }
+        func storeReplaceSlot(_ slot: String) {
+            if let img = capturedImage {
+                retained[slot] = RetainedImage(frameIndex: idx, pixelsSha256: digestHex, tMs: tMs, cgImage: img)
+            } else if let existing = retained[slot], existing.pixelsSha256 == digestHex {
+                retained[slot] = RetainedImage(frameIndex: idx, pixelsSha256: digestHex, tMs: tMs, cgImage: existing.cgImage)
+            } else if saveFailure == nil {
+                saveFailure = "failed to copy \(slot) frame into CGImage"
+            }
+        }
+        if curPhase == "still" {
+            storeReplaceSlot("still")
+            if retained["still"]?.pixelsSha256 == digestHex {
+                stillSha256 = digestHex
+            }
+        } else if wantOwnFlash {
+            storeSlot("own-flash")
+        } else if wantOsc555 {
+            storeSlot("osc555")
+        } else if curPhase == "before" {
+            if let my = frameMarkerY {
+                storeReplaceSlot("before")
+                if retained["before"]?.pixelsSha256 == digestHex {
+                    beforeY = my
+                }
+            } else {
+                beforeY = nil
+                retained.removeValue(forKey: "before")
+            }
+        } else if curPhase == "after" {
+            if let my = frameMarkerY {
+                storeReplaceSlot("after")
+                if retained["after"]?.pixelsSha256 == digestHex {
+                    afterY = my
+                }
+            } else {
+                afterY = nil
+                retained.removeValue(forKey: "after")
+            }
+        } else if wantMidOn {
+            storeSlot("mid-on")
+        } else if wantMidOff {
+            storeSlot("mid-off")
+        }
+        lock.unlock()
+    }
+}
+
+/// Interactive single-window SCStream runner (#34529 Piece 64):
+/// Hosted GitHub Mac ONLY, hard stop on !CGPreflightScreenCaptureAccess() / -3801 / prompt / census failure.
+/// Hashes every complete frame in memory, records explicit .idle vs unknown/decode-failed frames, and writes
+/// ONLY the candidate proof PNGs (still, own-flash, osc555 if seen) into `--out-dir` on clean stop.
+func runCaptureStream(pid: pid_t, target: Int, fps: Int, outDir: String, maxDurationMs: Int, markerRgb: (UInt8, UInt8, UInt8)?) -> Never {
+    guard rentedMac else {
+        emitCaptureStreamRefusal(
+            targetWindowId: target, requestedFps: fps, permission: false,
+            refusal: "capture-stream runs only on a GitHub-hosted macOS runner"
+        )
+    }
+    guard #available(macOS 12.3, *) else {
+        emitCaptureStreamRefusal(
+            targetWindowId: target, requestedFps: fps, permission: false,
+            refusal: "ScreenCaptureKit requires macOS 12.3 or later"
+        )
+    }
+    let preflight = CGPreflightScreenCaptureAccess()
+    if !preflight {
+        emitCaptureStreamRefusal(
+            targetWindowId: target, requestedFps: fps, permission: false,
+            refusal: "CGPreflightScreenCaptureAccess returned false"
+        )
+    }
+    let pre = captureProbeCensus(pid, target)
+    if !pre.ok {
+        emitCaptureStreamRefusal(
+            targetWindowId: target, requestedFps: fps, permission: preflight,
+            promptDetected: pre.promptDetected, preCensusMs: pre.censusMs,
+            refusal: pre.refusal ?? "pre-census failed"
+        )
+    }
+    guard let preFrame = pre.frame else {
+        emitCaptureStreamRefusal(
+            targetWindowId: target, requestedFps: fps, permission: preflight,
+            preCensusMs: pre.censusMs, refusal: "pre-census returned no window frame"
+        )
+    }
+
+    final class ContentBox: @unchecked Sendable {
+        var content: SCShareableContent?
+        var errorCode: Int?
+    }
+    let contentBox = ContentBox()
+    let contentSem = DispatchSemaphore(value: 0)
+    SCShareableContent.getExcludingDesktopWindows(true, onScreenWindowsOnly: true) { content, error in
+        contentBox.content = content
+        if let err = error as NSError? { contentBox.errorCode = err.code }
+        contentSem.signal()
+    }
+    if contentSem.wait(timeout: .now() + .seconds(5)) == .timedOut {
+        emitCaptureStreamRefusal(
+            targetWindowId: target, requestedFps: fps, permission: preflight,
+            preCensusMs: pre.censusMs, refusal: "SCShareableContent timed out"
+        )
+    }
+    if let code = contentBox.errorCode {
+        let declined = code == -3801
+        emitCaptureStreamRefusal(
+            targetWindowId: target, requestedFps: fps, permission: declined ? false : preflight,
+            errorCode: code, preCensusMs: pre.censusMs,
+            refusal: declined ? "SCStreamError -3801 (permission declined)" : "SCShareableContent refused"
+        )
+    }
+    guard let scWindow = contentBox.content?.windows.first(where: {
+        Int($0.windowID) == target && $0.owningApplication?.processID == pid
+    }) else {
+        emitCaptureStreamRefusal(
+            targetWindowId: target, requestedFps: fps, permission: preflight,
+            preCensusMs: pre.censusMs, refusal: "owned window not listed by SCShareableContent"
+        )
+    }
+
+    let filter = SCContentFilter(desktopIndependentWindow: scWindow)
+    let config = SCStreamConfiguration()
+    config.pixelFormat = kCVPixelFormatType_32BGRA
+    config.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(fps))
+    config.showsCursor = false
+    config.queueDepth = 4
+    config.width = max(1, Int(preFrame.width.rounded()))
+    config.height = max(1, Int(preFrame.height.rounded()))
+
+    let startNs = DispatchTime.now().uptimeNanoseconds
+    let startedAtEpochMs = Date().timeIntervalSince1970 * 1000.0
+    let collector = CaptureStreamCollector(startNs: startNs, markerRgb: markerRgb)
+    let queue = DispatchQueue(label: "dev.terminfo.scstream.osc555", qos: .userInteractive)
+    let stream = SCStream(filter: filter, configuration: config, delegate: collector)
+
+    do {
+        try stream.addStreamOutput(collector, type: .screen, sampleHandlerQueue: queue)
+    } catch {
+        let code = (error as NSError).code
+        emitCaptureStreamRefusal(
+            targetWindowId: target, requestedFps: fps, permission: code == -3801 ? false : preflight,
+            errorCode: code, preCensusMs: pre.censusMs, refusal: "SCStream addStreamOutput refused"
+        )
+    }
+
+    final class ErrorBox: @unchecked Sendable { var code: Int? }
+    let startBox = ErrorBox()
+    let startSem = DispatchSemaphore(value: 0)
+    stream.startCapture { error in
+        if let err = error as NSError? { startBox.code = err.code }
+        startSem.signal()
+    }
+    if startSem.wait(timeout: .now() + .seconds(5)) == .timedOut {
+        emitCaptureStreamRefusal(
+            targetWindowId: target, requestedFps: fps, permission: preflight,
+            preCensusMs: pre.censusMs, refusal: "SCStream startCapture timed out"
+        )
+    }
+    if let code = startBox.code {
+        let declined = code == -3801
+        emitCaptureStreamRefusal(
+            targetWindowId: target, requestedFps: fps, permission: declined ? false : preflight,
+            errorCode: code, preCensusMs: pre.censusMs,
+            refusal: declined ? "SCStreamError -3801 (permission declined)" : "SCStream startCapture refused"
+        )
+    }
+
+    func stopCaptureChecked(_ activeStream: SCStream) -> (ok: Bool, errorCode: Int?, reason: String?) {
+        final class StopBox: @unchecked Sendable {
+            var errorCode: Int?
+            var hasError = false
+        }
+        let box = StopBox()
+        let sem = DispatchSemaphore(value: 0)
+        activeStream.stopCapture { error in
+            if let err = error as NSError? {
+                box.hasError = true
+                box.errorCode = err.code
+            }
+            sem.signal()
+        }
+        if sem.wait(timeout: .now() + .seconds(2)) == .timedOut {
+            return (false, nil, "SCStream stopCapture timed out")
+        }
+        if box.hasError {
+            return (false, box.errorCode, "SCStream stopCapture failed (code \(box.errorCode ?? -1))")
+        }
+        return (true, nil, nil)
+    }
+
+    let readyDeadlineNs = DispatchTime.now().uptimeNanoseconds + 10_000_000_000
+    var midCensusFailure: (promptDetected: Bool, refusal: String)? = nil
+    while !collector.hasFirstComplete && DispatchTime.now().uptimeNanoseconds < readyDeadlineNs {
+        if collector.errorCode != nil { break }
+        let check = captureProbeCensus(pid, target, expectedFrame: preFrame)
+        if !check.ok {
+            midCensusFailure = (check.promptDetected, check.refusal ?? "census check failed before first frame")
+            break
+        }
+        Thread.sleep(forTimeInterval: 0.02)
+    }
+    if midCensusFailure == nil && collector.errorCode == nil && collector.hasFirstComplete {
+        let readyCheck = captureProbeCensus(pid, target, expectedFrame: preFrame)
+        if !readyCheck.ok {
+            midCensusFailure = (readyCheck.promptDetected, readyCheck.refusal ?? "census check failed at first frame")
+        }
+    }
+    if midCensusFailure != nil || collector.errorCode != nil || !collector.hasFirstComplete {
+        let stopRes = stopCaptureChecked(stream)
+        let stopSuffix = stopRes.ok ? "" : "; \(stopRes.reason ?? "SCStream stopCapture failed")"
+        if let failure = midCensusFailure {
+            emitCaptureStreamRefusal(
+                targetWindowId: target, requestedFps: fps, permission: preflight,
+                promptDetected: failure.promptDetected, streamStopped: true,
+                errorCode: stopRes.errorCode, preCensusMs: pre.censusMs,
+                refusal: "\(failure.refusal)\(stopSuffix)"
+            )
+        }
+        if let streamErr = collector.errorCode {
+            let declined = streamErr == -3801
+            emitCaptureStreamRefusal(
+                targetWindowId: target, requestedFps: fps, permission: declined ? false : preflight,
+                streamStopped: true, errorCode: streamErr, preCensusMs: pre.censusMs,
+                refusal: (declined ? "SCStreamError -3801 (permission declined)" : "SCStream stopped before first frame") + stopSuffix
+            )
+        }
+        emitCaptureStreamRefusal(
+            targetWindowId: target, requestedFps: fps, permission: preflight,
+            streamStopped: true, errorCode: stopRes.errorCode, preCensusMs: pre.censusMs,
+            refusal: "SCStream delivered no complete frame within 10s\(stopSuffix)"
+        )
+    }
+
+    final class ControlState: @unchecked Sendable {
+        private let lock = NSLock()
+        private var stopFlag = false
+        func requestStop() {
+            lock.lock()
+            stopFlag = true
+            lock.unlock()
+        }
+        var shouldStop: Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            return stopFlag
+        }
+    }
+    let control = ControlState()
+    DispatchQueue.global(qos: .userInteractive).async {
+        while let rawLine = readLine(strippingNewline: true) {
+            let trimmed = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed == "stop" {
+                control.requestStop()
+                return
+            }
+            if trimmed.hasPrefix("mark ") {
+                let name = String(trimmed.dropFirst(5)).trimmingCharacters(in: .whitespaces)
+                collector.setPhase(name)
+            }
+        }
+        control.requestStop()
+    }
+
+    out(serialize([
+        "ready": true,
+        "startedAtEpochMs": roundTwo(startedAtEpochMs),
+    ]))
+    fflush(stdout)
+
+    let readyNs = DispatchTime.now().uptimeNanoseconds
+    let deadlineNs = readyNs + UInt64(maxDurationMs) * 1_000_000
+    var timedOut = false
+    while !control.shouldStop {
+        if DispatchTime.now().uptimeNanoseconds >= deadlineNs {
+            timedOut = true
+            break
+        }
+        if collector.errorCode != nil { break }
+        let check = captureProbeCensus(pid, target, expectedFrame: preFrame)
+        if !check.ok {
+            midCensusFailure = (check.promptDetected, check.refusal ?? "mid-run census check failed")
+            break
+        }
+        Thread.sleep(forTimeInterval: 0.025)
+    }
+
+    let stopRes = stopCaptureChecked(stream)
+    let stopSuffix = stopRes.ok ? "" : "; \(stopRes.reason ?? "SCStream stopCapture failed")"
+    let elapsedMs = Double(DispatchTime.now().uptimeNanoseconds - readyNs) / 1_000_000.0
+    let snap = collector.snapshot()
+    let framePayload: [[String: Any]] = snap.frames.map { item in
+        let tMs = item.displayMs ?? item.receivedMs
+        var entry: [String: Any] = [
+            "index": item.index,
+            "status": item.status,
+            "tMs": roundTwo(tMs),
+            "displayMs": item.displayMs.map { roundTwo($0) as Any } ?? NSNull(),
+            "receivedMs": roundTwo(item.receivedMs),
+            "sha256": item.sha256.map { $0 as Any } ?? NSNull(),
+        ]
+        if markerRgb != nil {
+            entry["markerY"] = item.markerY.map { roundTwo($0) as Any } ?? NSNull()
+            entry["markerPixels"] = item.markerPixels.map { $0 as Any } ?? NSNull()
+        }
+        return entry
+    }
+
+    if let failure = midCensusFailure {
+        emitCaptureStreamRefusal(
+            targetWindowId: target, requestedFps: fps, permission: preflight,
+            promptDetected: failure.promptDetected, streamStopped: true,
+            errorCode: stopRes.errorCode, preCensusMs: pre.censusMs, frames: framePayload,
+            refusal: "\(failure.refusal)\(stopSuffix)"
+        )
+    }
+    if let streamErr = collector.errorCode {
+        let declined = streamErr == -3801
+        emitCaptureStreamRefusal(
+            targetWindowId: target, requestedFps: fps, permission: declined ? false : preflight,
+            streamStopped: true, errorCode: streamErr, preCensusMs: pre.censusMs, frames: framePayload,
+            refusal: (declined ? "SCStreamError -3801 (permission declined)" : "SCStream stopped with error") + stopSuffix
+        )
+    }
+    if timedOut {
+        emitCaptureStreamRefusal(
+            targetWindowId: target, requestedFps: fps, permission: preflight,
+            streamStopped: true, errorCode: stopRes.errorCode, preCensusMs: pre.censusMs, frames: framePayload,
+            refusal: "capture-stream hit max-duration-ms \(maxDurationMs) without stop\(stopSuffix)"
+        )
+    }
+    if !stopRes.ok {
+        emitCaptureStreamRefusal(
+            targetWindowId: target, requestedFps: fps, permission: preflight,
+            streamStopped: true, errorCode: stopRes.errorCode, preCensusMs: pre.censusMs, frames: framePayload,
+            refusal: stopRes.reason ?? "SCStream stopCapture failed"
+        )
+    }
+    let post = captureProbeCensus(pid, target, expectedFrame: preFrame)
+    if !post.ok {
+        emitCaptureStreamRefusal(
+            targetWindowId: target, requestedFps: fps, permission: preflight,
+            promptDetected: post.promptDetected, streamStopped: true,
+            preCensusMs: pre.censusMs, postCensusMs: post.censusMs, frames: framePayload,
+            refusal: post.refusal ?? "post-census failed"
+        )
+    }
+    if let saveErr = snap.saveFailure {
+        emitCaptureStreamRefusal(
+            targetWindowId: target, requestedFps: fps, permission: preflight,
+            streamStopped: false, preCensusMs: pre.censusMs, postCensusMs: post.censusMs, frames: framePayload,
+            refusal: saveErr
+        )
+    }
+
+    var retainedPayload: [String: Any] = [:]
+    for (slot, img) in snap.retained {
+        let rep = NSBitmapImageRep(cgImage: img.cgImage)
+        guard let pngData = rep.representation(using: .png, properties: [:]) else {
+            emitCaptureStreamRefusal(
+                targetWindowId: target, requestedFps: fps, permission: preflight,
+                streamStopped: false, preCensusMs: pre.censusMs, postCensusMs: post.censusMs, frames: framePayload,
+                refusal: "failed to encode \(slot) PNG"
+            )
+        }
+        let pngPath = (outDir as NSString).appendingPathComponent("\(slot).png")
+        do {
+            try pngData.write(to: URL(fileURLWithPath: pngPath), options: .atomic)
+        } catch {
+            let writeErr = error as NSError
+            emitCaptureStreamRefusal(
+                targetWindowId: target, requestedFps: fps, permission: preflight,
+                streamStopped: false, errorCode: writeErr.code,
+                preCensusMs: pre.censusMs, postCensusMs: post.censusMs, frames: framePayload,
+                refusal: "failed to write \(slot) PNG (code \(writeErr.code))"
+            )
+        }
+        retainedPayload[slot] = [
+            "path": pngPath,
+            "pixelsSha256": img.pixelsSha256,
+            "frameIndex": img.frameIndex,
+            "tMs": roundTwo(img.tMs),
+        ]
+    }
+
+    let payload: [String: Any] = [
+        "permission": true,
+        "promptDetected": false,
+        "streamStopped": false,
+        "errorCode": NSNull(),
+        "refusal": NSNull(),
+        "hostedOnly": true,
+        "targetWindowId": target,
+        "requestedFps": fps,
+        "elapsedMs": roundTwo(elapsedMs),
+        "preCensusMs": roundTwo(pre.censusMs),
+        "postCensusMs": roundTwo(post.censusMs),
+        "stillSha256": snap.stillSha256.map { $0 as Any } ?? NSNull(),
+        "beforeY": snap.beforeY.map { roundTwo($0) as Any } ?? NSNull(),
+        "afterY": snap.afterY.map { roundTwo($0) as Any } ?? NSNull(),
+        "frameCount": snap.frames.count,
+        "frames": framePayload,
+        "retained": retainedPayload,
+    ]
+    out(serialize(payload))
+    fflush(stdout)
+    exit(0)
+}
+
 func windowId(_ raw: String, _ verb: String) -> Int {
     guard let target = Int(raw), target > 0 else {
         fail("\(verb) requires a positive window id; got \(raw)")
@@ -2765,6 +3475,53 @@ case "capture-probe":
         argIndex += 2
     }
     runCaptureProbe(pid: pid, target: target, durationMs: durationMs, fps: fps, sentinelRgb: sentinelRgb)
+case "capture-stream":
+    guard arguments.count >= 6 else {
+        fail("usage: darwin-input-helper capture-stream <pid> <window-id> --out-dir <abs-dir> [--fps <fps>] [--max-duration-ms <ms>] [--marker-rgb <r,g,b>]")
+    }
+    let pid = processId(arguments[2])
+    let target = windowId(arguments[3], "capture-stream")
+    var fps = 60
+    var maxDurationMs = 20_000
+    var outDir: String? = nil
+    var markerRgb: (UInt8, UInt8, UInt8)? = nil
+    var argIndex = 4
+    while argIndex < arguments.count {
+        let flag = arguments[argIndex]
+        guard argIndex + 1 < arguments.count else {
+            fail("capture-stream flag \(flag) requires a value")
+        }
+        let val = arguments[argIndex + 1]
+        if flag == "--out-dir" {
+            guard (val as NSString).isAbsolutePath else {
+                fail("capture-stream --out-dir must be an absolute path")
+            }
+            outDir = val
+        } else if flag == "--fps" {
+            guard let parsed = Int(val), parsed >= 1, parsed <= 120 else {
+                fail("capture-stream --fps must be 1..120; got \(val)")
+            }
+            fps = parsed
+        } else if flag == "--max-duration-ms" {
+            guard let parsed = Int(val), parsed >= 500, parsed <= 60_000 else {
+                fail("capture-stream --max-duration-ms must be 500..60000; got \(val)")
+            }
+            maxDurationMs = parsed
+        } else if flag == "--marker-rgb" {
+            let parts = val.split(separator: ",").compactMap { UInt8($0) }
+            guard parts.count == 3 else {
+                fail("capture-stream --marker-rgb must be R,G,B (0..255); got \(val)")
+            }
+            markerRgb = (parts[0], parts[1], parts[2])
+        } else {
+            fail("unknown capture-stream option: \(flag)")
+        }
+        argIndex += 2
+    }
+    guard let resolvedOutDir = outDir else {
+        fail("capture-stream requires --out-dir <abs-dir>")
+    }
+    runCaptureStream(pid: pid, target: target, fps: fps, outDir: resolvedOutDir, maxDurationMs: maxDurationMs, markerRgb: markerRgb)
 case "minimize":
     guard arguments.count == 4 || (arguments.count == 6 && arguments[4] == "--expect") else {
         fail("usage: darwin-input-helper minimize <pid> <window-id> [--expect <text>]")

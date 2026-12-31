@@ -35,6 +35,7 @@ import { CALIBRATION_SOLID_PAINT } from "./calibrated-capture-geometry.ts"
 import { DECIDED_ON, decidedOn } from "./deciding-calls.ts"
 import { graphemeModeQualifier } from "./grapheme-mode-qualifier.ts"
 import { MUX_SMOOTH_SCROLL_ROW, waitingForOuterLog, writeMuxOuterControls } from "./mux-outer-rows.ts"
+import { macSmoothScrollStreamResult } from "./mac-smooth-scroll-stream.ts"
 import { sourceNow } from "./source-clock.ts"
 
 /** Translate a screen row into the absolute buffer retained by the library source. */
@@ -3801,6 +3802,9 @@ async function scrollCadence(ctx: TermProbeSource, snapshot: DecrpmPs | null): P
       ctx.write(off)
     }
   }
+  if (ctx.macSmoothScrollStream && !ctx.mux && !ctx.insideMultiplexer) {
+    return macSmoothScrollStreamResult(ctx, snapshot, true)
+  }
   if (!capture || ctx.captureKind === "text-cells" || !sentinel || !raster || ctx.mux || ctx.insideMultiplexer) {
     return unresolved("Measuring scroll cadence needs calibrated pictures of the app's own window")
   }
@@ -4191,6 +4195,12 @@ export function decrpmModeProbe(
     lib: termlessFn && zeroReplyUndecided(termlessFn),
     async term(ctx) {
       if (!verifySet) return decrpmResult(await queryDecrpm(ctx, modeNum), modeNum)
+      if (modeNum === 4 && ctx.macSmoothScrollStream && !ctx.mux && !ctx.insideMultiplexer) {
+        const snapOutcome = await ctx.queryWithSentinelOutcome("\x1b[?4$p", decrpmReplyPattern(4, "private"))
+        const snapshot = decrpmPs(snapOutcome.match?.[1])
+        const snapshotEndAnswered = snapOutcome.reason === "reply" || snapOutcome.reason === "sentinel"
+        return macSmoothScrollStreamResult(ctx, snapshot, snapshotEndAnswered)
+      }
       const snapshot = await queryDecrpm(ctx, modeNum)
       if (modeNum === 4) return scrollCadence(ctx, snapshot)
       if (modeNum === 2026) {

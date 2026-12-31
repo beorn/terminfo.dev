@@ -14,6 +14,7 @@ import { OSC720_SCROLL_UP, heldOsc720, heldViewportReader } from "./held-viewpor
 import { warpPromptMarkAppResult, type WarpMarkKind } from "./warp-prompt-marks.ts"
 import { TERMINAL_APP_PROMPT_MARK_FEATURES, terminalAppPromptMarkResult } from "./terminal-app-prompt-marks.ts"
 import { macOsc9ProgressResult } from "./mac-osc9-progress.ts"
+import { macOsc555StreamResult } from "./mac-osc555-stream.ts"
 import { cmuxOsc9ProgressResult } from "./cmux-osc9-progress.ts"
 import { macOsc440AudioResult } from "./mac-osc440-audio.ts"
 import { macOsc5522WriteResult } from "./mac-osc5522-write.ts"
@@ -3222,12 +3223,19 @@ async function wholeWindowOscAppCapture(
 ): Promise<ProbeCallbackResult> {
   const id = kind === "progress" ? "extensions.osc9-progress" : "extensions.osc555-flash"
   if (kind === "progress" && ctx.macOsc9Progress) {
-    return macOsc9ProgressResult(ctx, () => wholeWindowOscAppCapture({ ...ctx, macOsc9Progress: undefined }, "progress"))
+    return macOsc9ProgressResult(ctx, () =>
+      wholeWindowOscAppCapture({ ...ctx, macOsc9Progress: undefined }, "progress"),
+    )
   }
   if (kind === "progress" && ctx.cmuxOsc9Progress) {
     return cmuxOsc9ProgressResult(ctx, () =>
       wholeWindowOscAppCapture({ ...ctx, cmuxOsc9Progress: undefined }, "progress"),
     )
+  }
+  // #34529 Piece 64 Commit 1: fast macOS ScreenCaptureKit stream for OSC 555.
+  // Never falls back to single-picture capture on stream failure.
+  if (kind === "flash" && ctx.macOsc555Stream) {
+    return macOsc555StreamResult(ctx)
   }
   const fallback: ProbeCallbackResult = {
     pass: false,
@@ -5943,7 +5951,10 @@ async function kittyPixelPrerequisite(ctx: TermProbeSource, row: KittyImageRow):
     const transferNegative = sentinelSilenceResult(transfer, "The RGB image transfer is acknowledged")
     const queryNegative = sentinelSilenceResult(query, "The canonical RGB graphics query is acknowledged")
     if (transferNegative?.observation && queryNegative?.observation) {
-      return { ...kittyDisplayWithoutTransmit(null, imageNumber), response: JSON.stringify({ imageNumber, transfer, query }) }
+      return {
+        ...kittyDisplayWithoutTransmit(null, imageNumber),
+        response: JSON.stringify({ imageNumber, transfer, query }),
+      }
     }
     // #34529 Piece 46 Step 2: if uppercase I= stays silent while lowercase a=q,i=31 answers OK, verify
     // client-chosen lowercase i= transmission so animation and unicode-placeholders can run their picture probes.
