@@ -1134,6 +1134,31 @@ export const declarations: readonly AppSemanticCapability[] = [
       build: "iTerm2 3.7.10, executable SHA-256 cd9f91eb8c5322a37f2a5f72d19f4aeffa7ef263175a2d126ef1a27ffa29f883",
     },
   })),
+  // #34529 Piece 45 point 8 (@cpo/term Dec 31): Warp v0.2026.12.09.08.19.stable_01 on macOS (closed-source;
+  // executable SHA-256 db9dd4b5349d8befcde377de0141c800b1b786b5fb0d18a59e5b05d083276941, Warp.dmg SHA-256
+  // 727a732973121f3d23c1c766b73418e5290ac00672eb95201cfbf087799d0c94) has no observable surface for OSC 176,
+  // 3008 or 666: no terminal reply, no window change, no default-launch parser log, write-only launch YAML,
+  // and warpctrl (warpdotdev/warp #12327, specs/warp-control-cli/PRODUCT.md) is off by default on Stable with
+  // no app-id, context or termprop read among its 84 default-authorized actions.
+  ...(
+    [
+      ["extensions.osc176-app-id", "an application id (OSC 176)"],
+      ["extensions.osc3008-context", "a systemd context (OSC 3008)"],
+      ["extensions.osc666-termprop", "a terminal property (OSC 666)"],
+    ] as const
+  ).map(([featureId, what]) => ({
+    kind: "term" as const,
+    id: "warp",
+    version: "v0.2026.12.09.08.19.stable_01",
+    os: "macos",
+    featureId,
+    reason: `Untestable (no way): Warp v0.2026.12.09.08.19.stable_01 on macOS (Warp.dmg SHA-256 727a73297312) offers no way to read back ${what}. It gives no reply, changes nothing on screen, writes no default parser log, and its launch config is write-only while warpctrl is off by default with no read for this state.`,
+    reviewed: {
+      on: "2026-12-31",
+      build:
+        "Warp v0.2026.12.09.08.19.stable_01, executable SHA-256 db9dd4b5349d8befcde377de0141c800b1b786b5fb0d18a59e5b05d083276941, Warp.dmg SHA-256 727a732973121f3d23c1c766b73418e5290ac00672eb95201cfbf087799d0c94",
+    },
+  })),
   // 34596 (REVISION 3): a no-setup reason, not a no-way one.
   ...["extensions.osc133-d", "extensions.semantic-prompts"].map((featureId) => ({
     kind: "term" as const,
