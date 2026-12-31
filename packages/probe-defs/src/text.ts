@@ -423,15 +423,22 @@ async function flagDrawing(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
     const after = await shot(label + ", column two overwritten", role)
     return { cursor, before, after }
   }
+  const lone = async (label: string, text: string) => {
+    ctx.write(home + "    " + home + text)
+    return shot(label, "control")
+  }
   beginCaptureLifecycle(ctx)
   try {
     ctx.write(home + "    ")
     const blank = await shot("Empty pair", "control")
+    const firstLetter = await lone("First letter", "A ")
+    // Don't check the cursor for the lone U: in the Windows console it is two columns wide (#34529 Piece 19).
+    const loneU = await lone("First regional indicator", "\u{1F1FA} ")
     const letters = await draw("Two letters", "AB", "control")
     const wide = await draw("Wide character", "中", "control")
     const us = await draw("US flag", "\u{1F1FA}\u{1F1F8}", "target")
     const ua = await draw("UA flag", "\u{1F1FA}\u{1F1E6}", "target")
-    const evidence = { blank, letters, wide, us, ua }
+    const evidence = { blank, firstLetter, loneU, letters, wide, us, ua }
     const open = (reason: string) => notTestedResult(reason, evidence)
     const origin = frames[0]?.regionRectangle
     const sameCell = (rect: ObservationFrame["regionRectangle"], offset: number) =>
@@ -455,10 +462,17 @@ async function flagDrawing(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
       pair.cursor?.row === 2 && pair.cursor.col === 5 && pair.before.left !== blank.left
     const visiblePair = (pair: typeof letters) => visibleStart(pair) && pair.before.right !== blank.right
     const cleared = (pair: typeof letters) => pair.after.left === blank.left && pair.after.right === blank.right
-    const split = (pair: typeof letters) => pair.after.left === pair.before.left && pair.after.right === blank.right
+    const matchesSingle = (pair: typeof letters, single: typeof blank) =>
+      single.left !== blank.left &&
+      pair.after.left === single.left &&
+      pair.after.right === single.right &&
+      pair.after.right !== pair.before.right
+    const splitLetters = letters.after.left === letters.before.left && matchesSingle(letters, firstLetter)
     // The wide character is one character when its first half disappears although only the second column was
     // overwritten. Its second half may be empty before that: without a Chinese font, Ghostty on Linux draws a narrow "?".
-    if (!visiblePair(letters) || !split(letters) || !visibleStart(wide) || !cleared(wide))
+    // Comparing "AB" after overwrite against a fresh "A " tolerates 0 pixels of error while handling 1 px font overhang
+    // from "A" into the empty second cell (Menlo on macOS iTerm2/Terminal.app, run 52887884103).
+    if (!visiblePair(letters) || !splitLetters || !visibleStart(wide) || !cleared(wide))
       return open("Overwriting the second column did not distinguish two letters from a wide character")
     // Four columns, and both flags begin with the same picture: their shared first letter stands there by itself
     // (classic Windows console, run 52824498125). The wide character took two columns on the same question. One flag
@@ -470,14 +484,25 @@ async function flagDrawing(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
     if (!fourColumns && (!visiblePair(us) || !visiblePair(ua) || us.before.right === ua.before.right))
       return open("Two distinct flag drawings spanning two columns were not visible")
     const joined = cleared(us) && cleared(ua) && us.before.left !== ua.before.left
-    const separate = fourColumns || (split(us) && split(ua) && us.before.left === ua.before.left)
-    if (!joined && !separate) return open("The two flag drawings did not agree on a single or split character")
+    // Terminal.app on macOS draws each flag as one drawing across two columns (distinct left halves, neither equal to
+    // the lone U before), while storing two separate 1-column cells so overwriting col 2 leaves the lone U in both cells.
+    const shaped =
+      !fourColumns &&
+      us.before.left !== ua.before.left &&
+      us.before.left !== loneU.left &&
+      ua.before.left !== loneU.left &&
+      matchesSingle(us, loneU) &&
+      matchesSingle(ua, loneU)
+    const splitFlag = (pair: typeof letters) => pair.after.left === pair.before.left && matchesSingle(pair, loneU)
+    const separate = fourColumns || (splitFlag(us) && splitFlag(ua) && us.before.left === ua.before.left)
+    const supported = joined || shaped
+    if (!supported && !separate) return open("The two flag drawings did not agree on a single or split character")
     const response = JSON.stringify(evidence)
     return {
-      pass: joined,
+      pass: supported,
       response,
       observation: {
-        outcome: joined ? "supported" : "unsupported",
+        outcome: supported ? "supported" : "unsupported",
         assertionType: "screenshot",
         frames,
         screenshotRef: us.before.ref,
@@ -485,8 +510,10 @@ async function flagDrawing(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
       assertions: [
         {
           assertionType: "screenshot",
-          kind: joined ? "positive" : "negative",
-          expected: "Each flag is a single drawing across two columns. Overwriting its second column clears both.",
+          kind: supported ? "positive" : "negative",
+          expected: shaped
+            ? "Each flag is one drawing across two columns. Overwriting its second column leaves the first letter."
+            : "Each flag is a single drawing across two columns. Overwriting its second column clears both.",
           observed: response,
         },
       ],
