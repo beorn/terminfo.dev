@@ -1383,7 +1383,7 @@ describe("Piece 77: pulled-picture limits (tBeforeMs/tAfterMs) for mode 2026 wit
 describe("Piece 79: Windows pulled-picture No rules (1-7) & 6-try self-check flash without changing Mac streams", () => {
   type PulledInput = Parameters<typeof gradeMacSyncOutputStream>[0]
 
-  // Stored frame times copied verbatim from run 53055755607
+  // Frame times and the moments of every write, both copied from the stored record of run 53055755607
   // (win32-conhost-53055755607-1/artifacts/7c1f8c8fac9bb22a035fbe4737b73fc6.draft.json):
   // [marker(0|1), tBeforeMs, tAfterMs]
   const RUN_53055755607_FRAMES: ReadonlyArray<readonly [0 | 1, number, number]> = [
@@ -1496,66 +1496,66 @@ describe("Piece 79: Windows pulled-picture No rules (1-7) & 6-try self-check fla
       ],
       snapshot: 0,
       snapshotEndAnswered: true,
-      blankStartMs: 0,
-      blankEndMs: 125,
-      probeSentMs: 360,
+      blankStartMs: 18,
+      blankEndMs: 126,
+      probeSentMs: 361,
       probePosAnswered: true,
-      probeEndMs: 1365,
-      probeClearSentMs: 1365,
+      probeEndMs: 1368,
+      probeClearSentMs: 1368,
       probeClearPosAnswered: true,
-      probeClearEndMs: 1540,
+      probeClearEndMs: 1543,
       frames,
       rounds: [
         {
           round: 1,
           heldFirst: false,
-          controlSentMs: 1541,
+          controlSentMs: 1544,
           controlPosAnswered: true,
-          controlEndMs: 1820,
-          controlClearSentMs: 1820,
+          controlEndMs: 1823,
+          controlClearSentMs: 1823,
           controlClearPosAnswered: true,
-          controlClearEndMs: 1990,
-          heldSentMs: 1991,
-          releaseSentMs: 2191,
+          controlClearEndMs: 1993,
+          heldSentMs: 1993,
+          releaseSentMs: 2227,
           releasePosAnswered: true,
-          releaseEndMs: 2478,
-          heldClearSentMs: 2478,
+          releaseEndMs: 2481,
+          heldClearSentMs: 2481,
           heldClearPosAnswered: true,
-          heldClearEndMs: 2635,
+          heldClearEndMs: 2638,
         },
         {
           round: 2,
           heldFirst: true,
-          heldSentMs: 2636,
-          releaseSentMs: 2836,
+          heldSentMs: 2639,
+          releaseSentMs: 2842,
           releasePosAnswered: true,
-          releaseEndMs: 3106,
-          heldClearSentMs: 3106,
+          releaseEndMs: 3108,
+          heldClearSentMs: 3108,
           heldClearPosAnswered: true,
-          heldClearEndMs: 3279,
-          controlSentMs: 3280,
+          heldClearEndMs: 3281,
+          controlSentMs: 3282,
           controlPosAnswered: true,
-          controlEndMs: 3548,
-          controlClearSentMs: 3548,
+          controlEndMs: 3550,
+          controlClearSentMs: 3550,
           controlClearPosAnswered: true,
-          controlClearEndMs: 3705,
+          controlClearEndMs: 3707,
         },
         {
           round: 3,
           heldFirst: false,
-          controlSentMs: 3706,
+          controlSentMs: 3708,
           controlPosAnswered: true,
-          controlEndMs: 3985,
-          controlClearSentMs: 3985,
+          controlEndMs: 3989,
+          controlClearSentMs: 3989,
           controlClearPosAnswered: true,
-          controlClearEndMs: 4160,
-          heldSentMs: 4161,
-          releaseSentMs: 4361,
+          controlClearEndMs: 4163,
+          heldSentMs: 4163,
+          releaseSentMs: 4384,
           releasePosAnswered: true,
-          releaseEndMs: 4632,
-          heldClearSentMs: 4632,
+          releaseEndMs: 4635,
+          heldClearSentMs: 4635,
           heldClearPosAnswered: true,
-          heldClearEndMs: 4795,
+          heldClearEndMs: 4793,
         },
       ],
       blankPicture: { ref: shaRef(BLANK_PNG), pixelsSha256: BLANK_SHA, tMs: 108.13, capturedAt: baseEpoch + 122 },
@@ -1566,7 +1566,7 @@ describe("Piece 79: Windows pulled-picture No rules (1-7) & 6-try self-check fla
     }
   }
 
-  test("run 53055755607 stored frames: 1 try Open with 'not read' (never 'over 1,000'); 2nd try caught gives No with worst-case 46.35 ms", () => {
+  test("run 53055755607 stored frames: 1 try Open with 'not read' (never 'over 1,000'); with an invented second try that catches the flash, No with worst case 60.44 ms", () => {
     const oneTry = gradeMacSyncOutputStream(buildRun53055755607Input())
     expect(oneTry.outcome).toBe("open")
     expect(oneTry.reason).toContain("50 ms self-check flash (after)")
@@ -1579,12 +1579,12 @@ describe("Piece 79: Windows pulled-picture No rules (1-7) & 6-try self-check fla
 
     const twoTries = gradeMacSyncOutputStream(buildRun53055755607Input({ secondTryCaught: true }))
     expect(twoTries.outcome).toBe("unsupported")
-    expect(twoTries.selfReleaseProbeMs).toBe(13.61)
-    expect(twoTries.reason).toContain("The paint appeared within 46.35 ms while synchronized output was on, in all three rounds.")
+    expect(twoTries.selfReleaseProbeMs).toBe(43.22)
+    expect(twoTries.reason).toContain("The paint appeared within 60.44 ms while synchronized output was on, in all three rounds.")
     // Rule 2: pauses stay in the record as numbers even though > 40 ms no longer blocks pulled-picture No.
     expect(twoTries.maxHeldGapMs).toBe(78.27)
     expect(twoTries.observedEvidence.maxFrameGapMs).toBe(89.99)
-    expect(twoTries.observedEvidence.worstAppearedMs).toBe(46.35)
+    expect(twoTries.observedEvidence.worstAppearedMs).toBe(60.44)
     expect(twoTries.observedEvidence.flashAfterTries).toEqual([
       expect.objectContaining({ tryNumber: 1, caught: false }),
       expect.objectContaining({ tryNumber: 2, caught: true }),
@@ -1615,26 +1615,27 @@ describe("Piece 79: Windows pulled-picture No rules (1-7) & 6-try self-check fla
       buildRun53055755607Input({
         secondTryCaught: true,
         overrideFrames: (frames) => {
-          // Turn frames[56..60] (round 1 held) into a single marker starting before 1991, rest blank.
-          frames[56] = { ...frames[56]!, tBeforeMs: 1989.5, tAfterMs: 2022.89, tMs: 2022.89 }
-          for (let i = 57; i <= 60; i += 1) {
+          // Round 3 held (paint at 4163, release at 4384): one marker picture begun before the paint, the rest blank.
+          frames[120] = { ...frames[120]!, tBeforeMs: 4162.8 }
+          for (let i = 121; i <= 126; i += 1) {
             frames[i] = { ...frames[i]!, tMs: frames[i]!.tBeforeMs!, sha256: BLANK_SHA, markerY: null, markerPixels: 0 }
           }
         },
       }),
     )
     expect(startedBeforePaint.outcome).toBe("open")
+    expect(startedBeforePaint.reason).toContain("round 3 recorded no whole picture showing the marker")
 
     // Rule 2 (first marker call ends at 101 ms in round 1):
     const markerAt101Ms = gradeMacSyncOutputStream(
       buildRun53055755607Input({
         secondTryCaught: true,
         overrideFrames: (frames) => {
-          // Make frames[56..58] blank; first marker in round 1 (heldSentMs=1991) ends at 2092 (+101 ms).
+          // Make frames[56..58] blank; first marker in round 1 (heldSentMs=1993) ends at 2094 (+101 ms).
           for (let i = 56; i <= 58; i += 1) {
             frames[i] = { ...frames[i]!, tMs: frames[i]!.tBeforeMs!, sha256: BLANK_SHA, markerY: null, markerPixels: 0 }
           }
-          frames[59] = { ...frames[59]!, tBeforeMs: 2080, tAfterMs: 2092, tMs: 2092 }
+          frames[59] = { ...frames[59]!, tBeforeMs: 2085, tAfterMs: 2094, tMs: 2094 }
         },
       }),
     )
@@ -1646,24 +1647,24 @@ describe("Piece 79: Windows pulled-picture No rules (1-7) & 6-try self-check fla
       buildRun53055755607Input({
         secondTryCaught: true,
         overrideFrames: (frames) => {
-          // Long hold probeSentMs=360: make frames[12..14] blank and frame[15] end at 461 (+101 ms).
+          // Long hold probeSentMs=361: make frames[12..14] blank and frame[15] end at 462 (+101 ms).
           for (let i = 12; i <= 14; i += 1) {
             frames[i] = { ...frames[i]!, tMs: frames[i]!.tBeforeMs!, sha256: BLANK_SHA, markerY: null, markerPixels: 0 }
           }
-          frames[15] = { ...frames[15]!, tBeforeMs: 445, tAfterMs: 461, tMs: 461 }
+          frames[15] = { ...frames[15]!, tBeforeMs: 445, tAfterMs: 462, tMs: 462 }
         },
       }),
     )
     expect(probeAt101Ms.outcome).toBe("open")
     expect(probeAt101Ms.reason).toContain("101 ms")
 
-    // Rule 3 (marker ONLY in the picture overlapping CSI ? 2026 l in round 1):
+    // Rule 3 (marker ONLY in the picture overlapping CSI ? 2026 l in round 3):
     const onlyOverlapRelease = gradeMacSyncOutputStream(
       buildRun53055755607Input({
         secondTryCaught: true,
         overrideFrames: (frames) => {
-          // Frames[56..60] all blank; frame[61] (2181.85..2223.82) overlaps releaseSentMs=2191 with marker.
-          for (let i = 56; i <= 60; i += 1) {
+          // Round 3 (paint at 4163, release at 4384): frames[120..125] blank; the stored frame[126] overlaps the release.
+          for (let i = 120; i <= 125; i += 1) {
             frames[i] = { ...frames[i]!, tMs: frames[i]!.tBeforeMs!, sha256: BLANK_SHA, markerY: null, markerPixels: 0 }
           }
         },

@@ -1315,7 +1315,7 @@ export function gradeMacSyncOutputStream(input: MacSyncOutputStreamInput): MacSy
     )
     return {
       outcome: "unsupported",
-      reason: `The paint appeared within ${worstAppearedMs} ms while synchronized output was on, in all three rounds. Long hold worst case ${probeWorstMs} ms (<= ${MAC_SYNC_OUTPUT_NO_MAX_MS} ms), matching the three controls (slowest ${slowestControlMs} ms), and the app does not name mode 2026. ${selfReleaseNote}`,
+      reason: `The paint appeared within ${worstAppearedMs} ms while synchronized output was on, in all three rounds. Long hold worst case ${probeWorstMs} ms (limit ${MAC_SYNC_OUTPUT_NO_MAX_MS} ms). The three controls without the mode showed it too (slowest ${slowestControlMs} ms), and the app does not name mode 2026.`,
       selfReleaseProbeMs,
       selfReleaseLabel,
       selfReleaseNote,
