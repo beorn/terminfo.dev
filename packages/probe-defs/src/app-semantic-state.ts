@@ -223,6 +223,72 @@ export function gradeAppSemanticState(reading: AppSemanticReading): ProbeCallbac
       true,
     )
   }
+  if (reading.reader === "mac-osc1") {
+    const { editorOnly, titleA, payloadB, unknown, windowTitle, tabTitle, minimizedTitle, outerWindowTitle } = reading
+    if (windowTitle.afterA !== titleA || unknown.after !== titleA) {
+      return pending("OSC 1 controls (OSC 2 title A or made-up OSC 7999) failed in this row", true)
+    }
+    if (editorOnly) {
+      if (outerWindowTitle?.unreadableReason) {
+        return pending(`Open: outer editor window title could not be read (${outerWindowTitle.unreadableReason})`)
+      }
+      if (minimizedTitle.unreadableReason) {
+        return pending(`Open: minimized window title could not be read (${minimizedTitle.unreadableReason})`)
+      }
+      if (outerWindowTitle?.matchedB) {
+        return pending("Open: OSC 1 payload B appeared in the editor's outer window title")
+      }
+      if (minimizedTitle.matchedB) {
+        return pending("Open: OSC 1 payload B appeared under the editor's minimized window")
+      }
+      if (windowTitle.afterB === payloadB) {
+        const card = "The command changes the terminal's title instead."
+        return parserStateResult(false, card, reading, card)
+      }
+      if (windowTitle.afterB === titleA) {
+        const card = "The command doesn't change the terminal's title, and the editor has no icon name."
+        return parserStateResult(false, card, reading, card)
+      }
+      return pending(
+        `OSC 1 changed the terminal's title to ${JSON.stringify(windowTitle.afterB)} instead of ${JSON.stringify(titleA)} or ${JSON.stringify(payloadB)}`,
+        true,
+      )
+    }
+    if (windowTitle.afterB === payloadB) {
+      const card = "The command changes the window title instead."
+      return parserStateResult(false, card, reading, card)
+    }
+    if (windowTitle.afterB === titleA && (tabTitle.matchedB || minimizedTitle.matchedB)) {
+      const where =
+        tabTitle.matchedB && minimizedTitle.matchedB
+          ? "the tab title and under the minimized window"
+          : tabTitle.matchedB
+            ? "the tab title"
+            : "under the minimized window"
+      const card = `OSC 1 set ${where} while leaving the window title unchanged.`
+      return parserStateResult(true, card, reading, card)
+    }
+    if (tabTitle.hasPlace && tabTitle.unreadableReason) {
+      return pending(`Open: tab title could not be read (${tabTitle.unreadableReason})`)
+    }
+    if (tabTitle.hasPlace && !tabTitle.matchedA) {
+      return pending("Open: tab title did not show OSC 2 title A in the same run")
+    }
+    if (minimizedTitle.unreadableReason) {
+      return pending(`Open: minimized window title could not be read (${minimizedTitle.unreadableReason})`)
+    }
+    if (!minimizedTitle.matchedA) {
+      return pending("Open: minimized window title did not show OSC 2 title A in the same run")
+    }
+    if (windowTitle.afterB === titleA) {
+      const card = "The command changes neither the window title, the tab nor the name of the minimized window."
+      return parserStateResult(false, card, reading, card)
+    }
+    return pending(
+      `OSC 1 changed the window title to ${JSON.stringify(windowTitle.afterB)} instead of ${JSON.stringify(titleA)} or ${JSON.stringify(payloadB)}`,
+      true,
+    )
+  }
   if (reading.reader === "link-click") {
     if (reading.bare !== "" || reading.unknown !== "" || reading.beside !== "") {
       return pending(

@@ -1982,6 +1982,40 @@ export type AppSemanticReading =
       detail: object
     }
   | {
+      status: "measured"
+      reader: "mac-osc1"
+      runId: string
+      editorOnly: boolean
+      titleA: string
+      payloadB: string
+      unknown: { code: string; after: string }
+      windowTitle: { afterA: string; afterB: string }
+      tabTitle: {
+        hasPlace: boolean
+        source: string
+        afterA: string | null
+        afterB: string | null
+        matchedA: boolean
+        matchedB: boolean
+        unreadableReason?: string
+      }
+      minimizedTitle: {
+        afterA: string | null
+        afterB: string | null
+        matchedA: boolean
+        matchedB: boolean
+        matchMode: "exact" | "substring" | "none"
+        unreadableReason?: string
+      }
+      outerWindowTitle?: {
+        afterA: string | null
+        afterB: string | null
+        matchedB: boolean
+        unreadableReason?: string
+      }
+      detail: object
+    }
+  | {
       status: "unavailable" | "invalid"
       reason: string
       detail?: object

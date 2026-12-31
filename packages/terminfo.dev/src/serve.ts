@@ -113,6 +113,7 @@ import {
   createDarwinColorSchemeSwitcher,
   createDarwinInput,
   createDarwinLinkClickDriver,
+  createDarwinOsc1WindowControl,
   type DarwinColorSchemeSwitcher,
   type DarwinInputOptions,
   DARWIN_INPUT_HELPER_ENV,
@@ -2825,6 +2826,31 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                       readTitle: ownedTerminal.readMacWindowTitle.bind(ownedTerminal),
                     }
                   : undefined
+              const macOsc1 =
+                kind === "darwinHosted" &&
+                isMacTitleAppId(measuredTerminal.name) &&
+                ownedTerminal?.readMacWindowTitle !== undefined &&
+                darwinCaptureWindowId !== undefined &&
+                darwinInputHelperPath !== undefined &&
+                ownedTerminal?.appPid !== undefined &&
+                selectedIds.includes("extensions.osc1-icon")
+                  ? {
+                      appId: measuredTerminal.name,
+                      readTitle: ownedTerminal.readMacWindowTitle.bind(ownedTerminal),
+                      ...(ownedTerminal.readMacOuterWindowTitle && {
+                        readOuterWindowTitle: ownedTerminal.readMacOuterWindowTitle.bind(ownedTerminal),
+                      }),
+                      ...(ownedTerminal.readITermTabTitleState && {
+                        readITermTabState: ownedTerminal.readITermTabTitleState.bind(ownedTerminal),
+                      }),
+                      windowControl: createDarwinOsc1WindowControl({
+                        helperPath: darwinInputHelperPath,
+                        appPid: ownedTerminal.appPid,
+                        windowId: darwinCaptureWindowId,
+                        log: (line) => process.stderr.write(`collector.input ${line}\n`),
+                      }),
+                    }
+                  : undefined
               const result = await runProbeBatch({
                 ids: options.ids === undefined ? undefined : selectedIds,
                 out,
@@ -2883,6 +2909,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                 ...(input && { input }),
                 ...(macLinkClick && { macLinkClick }),
                 ...(macOsc0 && { macOsc0 }),
+                ...(macOsc1 && { macOsc1 }),
                 ...(viewportScroll && { viewportScroll }),
                 ...(darwinColorScheme && { darwinColorScheme }),
                 ...(ownedTerminal && { ownedTerminal }),
