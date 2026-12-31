@@ -24,6 +24,8 @@ interface Terminal {
   readonly textBackgrounds?: readonly [string, string, string, string]
   /** Stored Mac whole-window digests per switch `[off(dark), on(light), on(dark), offAgain(light)]`. */
   readonly wholeDigests?: readonly [string, string, string, string]
+  /** Omit calibrated captureGeometry even when a capture adapter is present (#34529 12 b). */
+  readonly uncalibrated?: boolean
 }
 
 // Stored Mac frame values from runs 52898376046 (cmux light) and 52887884103 (VS Code dark).
@@ -34,12 +36,21 @@ const MAC_DARK_WHOLE = "sha256:f68eae2688e2a5bab2dab94750ccd17ee3422d4f57bb95a48
 const MAC_LIGHT_REF = "sha256:69e06cd28cb160651ffce21f8dd3bf02cc365f391204b8ab72eda90389659c75"
 const MAC_DARK_REF = "sha256:c9b372cbc9d8950e0c06e9ebadde4fbf7af29d051a49edbfcc504951a2349cdd"
 
-async function run({ reports, sees = true, decrpm = "normal", alwaysSwitch, textBackgrounds, wholeDigests }: Terminal) {
+async function run({
+  reports,
+  sees = true,
+  decrpm = "normal",
+  alwaysSwitch,
+  textBackgrounds,
+  wholeDigests,
+  uncalibrated,
+}: Terminal) {
   let mode = false
   let scheme: "light" | "dark" = "light"
   const switches: string[] = []
   let sent = ""
   let captureIndex = 0
+  const captureRequests: Array<{ cells?: unknown; pixelGeometry?: unknown }> = []
   const code = (dark: boolean) => `\x1b[?997;${dark ? 1 : 2}n`
   const outcome = (raw: string, withSentinel = false): TerminalQueryOutcome => {
     const full = withSentinel && raw === "" ? "\x1b[?62;c" : raw
@@ -83,7 +94,29 @@ async function run({ reports, sees = true, decrpm = "normal", alwaysSwitch, text
     ...(textBackgrounds || wholeDigests
       ? {
           captureKind: "pixels" as const,
-          capture: async ({ role, label }: { role: "control" | "target"; label: string }) => {
+          ...(!uncalibrated && {
+            captureGeometry: {
+              status: "measured" as const,
+              geometry: { cellWidth: 8, cellHeight: 17, textWidth: 752, textHeight: 612 },
+            },
+          }),
+          capture: async ({
+            role,
+            label,
+            cells,
+            pixelGeometry,
+          }: {
+            role: "control" | "target"
+            label: string
+            cells?: unknown
+            pixelGeometry?: unknown
+          }) => {
+            captureRequests.push({ cells, pixelGeometry })
+            if ((cells === undefined) !== (pixelGeometry === undefined)) {
+              throw new Error(
+                "Capture modes.color-scheme-reporting was asked for a cell-aligned digest without both cells and the terminal's pixel report",
+              )
+            }
             const idx = captureIndex++
             const bg = textBackgrounds?.[idx] ?? MAC_LIGHT_BG
             const whole = wholeDigests?.[idx] ?? (bg === MAC_DARK_BG ? MAC_DARK_WHOLE : MAC_LIGHT_WHOLE)
@@ -105,7 +138,7 @@ async function run({ reports, sees = true, decrpm = "normal", alwaysSwitch, text
   } as unknown as TermProbeSource
   const result = await term(ctx)
   expect(mode).toBe(false)
-  return { result, switches }
+  return { result, switches, captureRequests }
 }
 
 test("a report with the right value at each switch, and none while the mode is off, is a Yes", async () => {
@@ -177,4 +210,17 @@ test("when text-area background drifts without repeating dark1 === dark2, stays 
   })
   expect(switches).toEqual(["dark", "light", "dark", "light"])
   expect(result.observation).toBeUndefined()
+})
+
+test("without calibrated captureGeometry, asks for no cells and CSI ? 996 n still decides (#34529 12 b)", async () => {
+  const { result, switches, captureRequests } = await run({
+    decrpm: 0,
+    sees: true,
+    alwaysSwitch: true,
+    uncalibrated: true,
+    textBackgrounds: [MAC_DARK_BG, MAC_LIGHT_BG, MAC_DARK_BG, MAC_LIGHT_BG],
+  })
+  expect(switches).toEqual(["dark", "light", "dark", "light"])
+  expect(captureRequests).toEqual([])
+  expect(result.observation?.outcome).toBe("unsupported")
 })
