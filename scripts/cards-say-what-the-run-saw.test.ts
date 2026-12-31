@@ -2300,16 +2300,31 @@ describe("Piece 70: cards for the five new picture tests (#34529)", () => {
       })[1],
     ).toContain("jumped straight to the end")
 
-    // 10. osc104/osc111 wrapped again.response
-    const resetTriple = JSON.stringify({
-      region: { top: 3, left: 2, bottom: 3, right: 3 },
-      seed: digest("s"),
-      after: digest("e"),
-      expected: digest("e"),
+    // 10. OSC 104 as linux134-zellij stored it, OSC 111 as win-osc111 did
+    const pic = (seed: string, after: string) => ({
+      response: JSON.stringify({ seed: digest(seed), after: digest(after), expected: digest("reference") }),
     })
-    expect(
-      say("extensions.osc104-reset-palette", "supported", { again: { pass: true, response: resetTriple } })[0],
-    ).toContain("row 3, columns 2–3")
+    const zellij = {
+      control: pic("first", "first"),
+      setup: pic("first", "set"),
+      madeUp: pic("first", "set"),
+      again: pic("first", "first"),
+    }
+    expect(say("extensions.osc104-reset-palette", "supported", zellij)[1]).toBe(
+      "The reset brought the first picture back; the made-up command changed nothing.",
+    )
+    const conhost = { control: pic("first", "first"), setup: pic("first", "set"), again: pic("set", "set") }
+    expect(say("extensions.osc111-reset-bg", "unsupported", conhost)[1]).toBe(
+      "The new color was still there after the reset.",
+    )
+    for (const wrong of [
+      { ...zellij, madeUp: pic("first", "first") },
+      { ...zellij, again: pic("set", "set") },
+      conhost,
+    ])
+      expect(() => evidenceFacts(storedFor("extensions.osc104-reset-palette", "supported", wrong))).toThrow(
+        /color-reset/,
+      )
   })
 
   it("10. Piece 73 Commit 2: repeated step words disambiguated with plain names and hex (#34529)", () => {
@@ -2377,10 +2392,7 @@ describe("Piece 70: cards for the five new picture tests (#34529)", () => {
         "\x1b]7501;state=working:app=terminfo:progress=50\x1b\\",
         "\x1b]7501;state=blocked:kind=permission:app=terminfo\x07",
       ]),
-    ).toEqual([
-      "Send program status report: working, 50% (OSC 7501)",
-      "Send program status report: blocked (OSC 7501)",
-    ])
+    ).toEqual(["Send program status report: working, 50% (OSC 7501)", "Send program status report: blocked (OSC 7501)"])
     expect(
       wordsOf("extensions.osc7577-silent", [
         "\x1b]7577;pid=74877:time=1795543200:argv=bGF6eWdpdA==:cwd=L2hvbWUvdXNlci9zcmMvcHJvamVjdA==:mac=35cb909805c380336efd3689a125acc774a9dec8422a1d21492ebec06ca758e1\x1b\\",
@@ -2393,7 +2405,10 @@ describe("Piece 70: cards for the five new picture tests (#34529)", () => {
       "Send program resume report for “nvim” (OSC 7577)",
     ])
     expect(
-      wordsOf("extensions.osc3008-context", ["\x1b]3008;start=terminfo-probe;type=command\x1b\\", "\x1b]3008;end=terminfo-probe\x1b\\"]),
+      wordsOf("extensions.osc3008-context", [
+        "\x1b]3008;start=terminfo-probe;type=command\x1b\\",
+        "\x1b]3008;end=terminfo-probe\x1b\\",
+      ]),
     ).toEqual(["Start shell context (OSC 3008)", "End shell context (OSC 3008)"])
 
     // Colliding colors: plain name where one exists, hex #rrggbb otherwise, never raw rgb: codes
@@ -2413,10 +2428,9 @@ describe("Piece 70: cards for the five new picture tests (#34529)", () => {
       "Set palette color 1 to blue",
       "Set palette color 1 to green",
     ])
-    expect(wordsOf("extensions.osc30001-color-stack-push", ["\x1b]10;rgb:12/34/56\x07", "\x1b]10;rgb:aa/bb/cc\x07"])).toEqual([
-      "Set text color to #123456",
-      "Set text color to #aabbcc",
-    ])
+    expect(
+      wordsOf("extensions.osc30001-color-stack-push", ["\x1b]10;rgb:12/34/56\x07", "\x1b]10;rgb:aa/bb/cc\x07"]),
+    ).toEqual(["Set text color to #123456", "Set text color to #aabbcc"])
     // Single non-colliding color keeps its short label without adding a value
     expect(wordsOf("sgr.bg.standard", ["\x1b[41m"], "lib")).toEqual(["Set background color"])
 

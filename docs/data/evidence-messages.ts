@@ -201,6 +201,7 @@ export type EvidenceFacts =
   | { kind: "app-state"; read: "held-erase"; erased: boolean }
   | { kind: "app-state"; read: "held-osc720"; scrolled: boolean; lines?: number }
   | { kind: "app-state"; read: "wheel-erase" }
+  | { kind: "app-state"; read: "color-reset-pictures"; back: boolean; madeUp: boolean }
   | { kind: "app-state"; read: "counted-alt-screen"; before: number; after: number }
   /** Synchronized output basic cell-paint probe (with and without mode 2026) (#34529). */
   | { kind: "app-state"; read: "basic-sync-output"; held: boolean }
@@ -2591,20 +2592,24 @@ function bareRecordReading(stored: StoredEvidence): EvidenceFacts | undefined {
     }
   }
 
-  // 10. Color reset triple wrapped under callback.again.response / callback.control.response (osc104/110/111 supported).
-  if (
-    stored.status === "supported" &&
-    (stored.featureId === "extensions.osc104-reset-palette" ||
-      stored.featureId === "extensions.osc110-reset-fg" ||
-      stored.featureId === "extensions.osc111-reset-bg")
-  ) {
-    const again = isRecord(cb.again) ? parseEmbeddedJson(cb.again.response) : undefined
-    const control = isRecord(cb.control) ? parseEmbeddedJson(cb.control.response) : undefined
-    const read = isRecord(again) ? again : isRecord(control) ? control : undefined
-    if (isRecord(read) && isDigest(read.seed) && isDigest(read.after) && isDigest(read.expected)) {
-      const region = readRegion(read.region) ?? regionOf(stored)
-      if (read.after !== read.expected) refuse("color-reset supported picture that did not match expected")
-      return { kind: "screen", region, outcome: "expected" }
+  // 10. A color reset read by pictures: before the set, with it, after a made-up command, and after the reset.
+  if (/^extensions\.osc(?:104-reset-palette|110-reset-fg|111-reset-bg)$/.test(stored.featureId) && isRecord(cb.setup)) {
+    const picture = (part: string, name: string) => {
+      const read = isRecord(cb[part]) ? parseEmbeddedJson((cb[part] as Record<string, unknown>).response) : undefined
+      return at(read, name)
+    }
+    const [before, set, after, madeUp] = [
+      picture("control", "seed"),
+      picture("setup", "after"),
+      picture("again", "seed"),
+      picture("madeUp", "after"),
+    ]
+    if (isDigest(before) && isDigest(set) && isDigest(after)) {
+      const back = stored.status === "supported"
+      if (set === before || after !== (back ? before : set) || (madeUp !== undefined && madeUp !== set)) {
+        refuse("color-reset pictures that don't match the verdict")
+      }
+      return { kind: "app-state", read: "color-reset-pictures", back, madeUp: madeUp !== undefined }
     }
   }
 
@@ -3757,6 +3762,16 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
         facts.erased
           ? "Only the line written after ESC [ 3 J was there, so the older lines were erased."
           : "Scrolling up still showed the older lines from before ESC [ 3 J.",
+      ]
+    }
+    if (facts.read === "color-reset-pictures") {
+      return [
+        facts.madeUp
+          ? "Compared pictures of the same cells before the color was set, with it set, after a made-up command, and after the reset."
+          : "Compared pictures of the same cells before the color was set, with it set, and after the reset.",
+        facts.back
+          ? `The reset brought the first picture back${facts.madeUp ? "; the made-up command changed nothing" : ""}.`
+          : "The new color was still there after the reset.",
       ]
     }
     if (facts.read === "wheel-erase") {
