@@ -712,7 +712,7 @@ func inspectAppDialogs(_ pid: pid_t, _ target: Int) -> [String: Any] {
         let ownedFrame = ownedWindowFrame(pid, target)
         for win in axWindows {
             var sheetsRaw: CFTypeRef?
-            if AXUIElementCopyAttributeValue(win, kAXSheetsAttribute as CFString, &sheetsRaw) == .success,
+            if AXUIElementCopyAttributeValue(win, "AXSheets" as CFString, &sheetsRaw) == .success,
                let sheets = sheetsRaw as? [AXUIElement], !sheets.isEmpty {
                 sheetCount += sheets.count
                 for sheet in sheets { collectText(from: sheet, budget: &budget) }
