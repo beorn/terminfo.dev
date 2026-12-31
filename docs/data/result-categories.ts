@@ -211,6 +211,20 @@ export function noResultPlainSentence(reason: string): string | undefined {
   return noResultSentenceGroup(reason)?.text
 }
 
+/** What a blank cell publishes about its run: the day, and its group's plain sentence. */
+export interface NoResultDetail {
+  readonly at: string
+  readonly text?: string
+  /** The sentence says itself that nothing was tried, so the card names no day. */
+  readonly untried?: true
+}
+
+/** The sentence is chosen when the site is built, so the stored reason stays out of its data and scripts (#34529). */
+export function noResultDetailOf(reason: string, at: string): NoResultDetail {
+  const group = noResultSentenceGroup(reason)
+  return { at, ...(group && { text: group.text }), ...(group?.untried && { untried: true }) }
+}
+
 /**
  * The sentence a blank card shows, and never the stored text (#45920 A2, @cpo/term 25 Dec).
  *
@@ -230,30 +244,14 @@ export function blankResultSentence(
   if (detail === undefined) return noResultSentence(classId)
   const at = new Date(detail.at)
   const day = Number.isNaN(at.getTime()) ? undefined : cardDay.format(at)
-  const plain = noResultPlainSentence(detail.reason)
+  const plain = detail.text
   if (plain === undefined) {
     // The dated fallback is the unclear class's own words; every other class keeps its class sentence (#45920 D13).
     if (classId !== "unclear") return noResultSentence(classId)
     return day === undefined ? noResultSentence(classId) : `Tested on ${day}, but the result was unclear.`
   }
-  if (noResultSentenceGroup(detail.reason)?.untried) return plain
+  if (detail.untried) return plain
   return day === undefined ? `Tested. ${plain}` : `Tested on ${day}. ${plain}`
-}
-
-/**
- * The same blank cell's sentence with no day, for a mark that has one line of room (#45920 A4). It reads the stored
- * reason only to choose the group and prints only the group's plain sentence, or the class sentence when no group
- * fits; the stored text is never in it (@cto 760e9219).
- */
-export function blankResultPlainSentence(
-  version: PublicContextSummary | PublicRunMetadata | undefined,
-  featureId: string,
-): string | undefined {
-  if (!version || !("featureResults" in version) || version.featureResults[featureId]) return undefined
-  const classId = version.noResult?.[featureId] ?? "not-run"
-  const detail = version.noResultDetail?.[featureId]
-  if (detail === undefined) return noResultSentence(classId)
-  return noResultPlainSentence(detail.reason) ?? noResultSentence(classId)
 }
 
 const NOT_ALLOWED =

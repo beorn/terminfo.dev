@@ -385,6 +385,19 @@ describe("check-private-leak — public catalogue", () => {
     expect(scanPublicCatalogue(dist, PUBLIC)).toEqual([])
   })
 
+  it("lets a library's line leave out the App only rows, and no app's page", () => {
+    api(PUBLIC)
+    home("2 supported · 0 unsupported · 1 untestable · 0 no result yet")
+    const line = "1 supported · 1 unsupported · 0 untestable · 0 no result yet"
+    const appOnly = new Set(["sgr.bold"])
+    const wrongPages = () => scanPublicCatalogue(dist, PUBLIC, appOnly).map((v) => v.path)
+    writeFileSync(join(dist, "terminals", "lib.html"), `<p>${line}</p><button>1 App only</button>`)
+    expect(wrongPages()).toEqual([])
+    writeFileSync(join(dist, "terminals", "app.html"), `<p>${line}</p>`)
+    expect(wrongPages()).toEqual(["dist/terminals/app.html"])
+    expect(scanPublicCatalogue(dist, PUBLIC).map((v) => v.path)).toContain("dist/terminals/lib.html")
+  })
+
   it("refuses an environment id in the API's catalogIds or features, naming it", () => {
     api([...PUBLIC, "device.env-term"], PUBLIC)
     home("2 supported · 0 not supported · 1 without a clear result")
