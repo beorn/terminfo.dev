@@ -1797,7 +1797,8 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                     },
                   }),
                   mark: currentTTYTraceMark,
-                  timeoutMs: DEFAULT_TIMEOUT_MS,
+                  // One wheel turn takes Warp about 2.2 s each way (run 53047560961), so a look needs about 7 s.
+                  timeoutMs: heldRoute === WARP_WHEEL_VIEWPORT_ROUTE ? 15_000 : DEFAULT_TIMEOUT_MS,
                 })
             }
             /**
