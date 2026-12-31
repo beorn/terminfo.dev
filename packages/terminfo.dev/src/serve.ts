@@ -105,7 +105,13 @@ import {
   type ReverseScreenWitness,
 } from "./capture-calibration.ts"
 import { collectTextQualification, recordTextQualificationTests } from "./text-qualification.ts"
-import { encodeFramePng, getComparisonRegion, retain, type NamedTextOrigin } from "./capture-core.ts"
+import {
+  encodeFramePng,
+  getComparisonRegion,
+  retain,
+  type NamedTextOrigin,
+  type OriginResolver,
+} from "./capture-core.ts"
 import { createDarwinFontLigatureVerifier, type DarwinFontLigatureVerifier } from "./darwin-font-ligatures.ts"
 import { muxAttachmentConfigMatches, muxAttachmentVersionMatches } from "./disposable-receipt.ts"
 import { createLinuxInput } from "./linux-input.ts"
@@ -1498,6 +1504,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
           captureSeries = async (requests) => {
             if (requests.length === 0) return []
             const featureId = requests[0]!.checkpoint.featureId
+            let calibrated: Awaited<ReturnType<typeof calibrateCaptureOrigin>> | undefined
             for (const { checkpoint } of requests) {
               if (checkpoint.featureId !== "sgr.blink" && checkpoint.featureId !== "modes.synchronized-output") {
                 throw new Error(
@@ -1507,11 +1514,23 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
               if (checkpoint.featureId !== featureId) {
                 throw new Error(`Timed series capture cannot mix ${featureId} and ${checkpoint.featureId}`)
               }
+              const checked = assertCalibratedCaptureGeometry(textOrigin, checkpoint, platform)
+              if (checked) calibrated = checked
             }
             const first = requests[0]!.checkpoint
-            const calibrated = assertCalibratedCaptureGeometry(textOrigin, first, platform)
-            if (!calibrated) {
+            if (featureId === "sgr.blink" && !calibrated) {
               throw new Error(`${featureId} series capture requires calibrated capture geometry`)
+            }
+            if (!calibrated) {
+              // Whole-window series (modes.synchronized-output: locate + windowComparison, no cells/pixelGeometry)
+              // never demands a cell-aligned crop; pass calibrated textOrigin when present so finishCapture computes
+              // windowComparison.textArea / changedInsideTextArea, and fall back to a raw-capture guard otherwise.
+              const rawOrigin: NamedTextOrigin | OriginResolver =
+                textOrigin ??
+                (() => {
+                  throw new Error(`${platform} raw series capture cannot map cells without calibrated capture geometry`)
+                })
+              return seriesAdapter(requests, rawOrigin)
             }
             const sentinel = calibrated.sentinel
             const source = pixelSource

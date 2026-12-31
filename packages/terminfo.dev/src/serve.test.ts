@@ -2357,6 +2357,363 @@ describe("private finite daemon startup", () => {
     })
   })
 
+  // Piece 35c (#34529, real run 52989200552 VS Code): helpers.ts builds whole-window series requests
+  // (locate + windowComparison, neither cells nor pixelGeometry). Drive the real modes.synchronized-output
+  // probe through collectProbeRun -> serve.ts's captureSeries wrapper -> finishCapture so the real caller
+  // and real request shape are tested together (not a hand-written request).
+  it("runs modes.synchronized-output through serve.ts captureSeries with helpers.ts's whole-window requests and calibrated textArea", () => {
+    home = mkdtempSync(join(tmpdir(), "terminfo-serve-sync-series-"))
+    const script = `
+      import { mock } from "bun:test"
+      import { mkdirSync } from "node:fs"
+      Object.defineProperty(process, "platform", { value: "darwin" })
+      const tty = await import("./packages/terminfo.dev/src/tty.ts")
+      const owned = await import("./packages/terminfo.dev/src/owned-terminal.ts")
+      const receipt = await import("./packages/terminfo.dev/src/disposable-receipt.ts")
+      const captureCore = await import("./packages/terminfo.dev/src/capture-core.ts")
+      // Stored values from VS Code 1.151.0 run 52989200552: 39x133 grid, 7x14 cell, 931x546 at (73,76), sentinel [188,63,188].
+      const geometry = { status: "measured", rows: 39, cols: 133 }
+      const pixelGeometry = { cellWidth: 7, cellHeight: 14, textWidth: 931, textHeight: 546 }
+      const originPoint = { x: 73, y: 76 }
+      const sentinelRgb = [188, 63, 188]
+      const width = 1040
+      const height = 650
+      const makeRgba = (sentinelOn, chromeTick) => {
+        const rgba = Buffer.alloc(width * height * 4)
+        for (let i = 0; i < rgba.length; i += 4) {
+          rgba[i] = 24; rgba[i + 1] = 24; rgba[i + 2] = 24; rgba[i + 3] = 255
+        }
+        // Outside text area (chrome jitter at 5,5): must NOT break textArea comparison.
+        if (chromeTick) {
+          const ci = (5 * width + 5) * 4
+          rgba[ci] = 200; rgba[ci + 1] = 200; rgba[ci + 2] = 200
+        }
+        // Paint sentinel at cell (1,133): x = 73 + 132*7 = 997, y = 76.
+        if (sentinelOn) {
+          for (let dy = 0; dy < 14; dy++) {
+            for (let dx = 0; dx < 7; dx++) {
+              const pi = ((76 + dy) * width + (997 + dx)) * 4
+              rgba[pi] = sentinelRgb[0]; rgba[pi + 1] = sentinelRgb[1]; rgba[pi + 2] = sentinelRgb[2]
+            }
+          }
+        }
+        return rgba
+      }
+      let mode2026 = false
+      let painted = false
+      let heldDirty = false
+      let seriesCalls = 0
+      let shotIndex = 0
+      const realDateNow = Date.now.bind(Date)
+      let fakeNow = realDateNow()
+      Date.now = () => fakeNow
+      mock.module("./packages/terminfo.dev/src/detect.ts", () => ({
+        detectTerminal: () => ({ name: "com.microsoft.VSCode", version: "1.151.0", os: "macos", osVersion: "26.7.3" })
+      }))
+      mock.module("./packages/terminfo.dev/src/disposable-receipt.ts", () => ({ ...receipt,
+        readDisposableReceipt: () => undefined,
+      }))
+      mock.module("./packages/terminfo.dev/src/owned-terminal.ts", () => ({ ...owned,
+        ownedTerminalVerifiedFor: () => true,
+        ownedTerminalProcessBasisFor: () => ({ basis: "disposable", scope: "process" }),
+        createOwnedTerminal: async () => ({
+          geometryAtGrant: geometry,
+          geometrySource: "stty size fixture",
+          appPid: 4242,
+          hostedAppId: "com.microsoft.VSCode",
+          summary: JSON.stringify({ preflightIdentity: { pid: process.pid, startedAtEpochSeconds: 1792698257, launchRunId: "a".repeat(32) } }),
+          readGeometry: async () => geometry,
+          dispose: async () => {},
+        })
+      }))
+      mock.module("./packages/terminfo.dev/src/tty.ts", () => ({ ...tty,
+        withRawMode: async (callback) => callback(),
+        drainStdin: async () => {},
+        writeTTY: (bytes) => {
+          if (bytes.includes("[?2026h")) mode2026 = true
+          if (bytes.includes("[45m ")) {
+            if (mode2026) heldDirty = true
+            else painted = true
+          }
+          if (bytes.includes("[0m \\x1b8") || (bytes.includes("[0m ") && !bytes.includes("[45m "))) {
+            painted = false
+            heldDirty = false
+          }
+          if (bytes.includes("[?2026l")) {
+            mode2026 = false
+            if (heldDirty) { painted = true; heldDirty = false }
+          }
+        },
+        queryWithSentinelOutcome: async (sequence, pattern) => {
+          const raw = sequence.includes("[?2026$p") ? "\\x1b[?2026;2$y\\x1b[?1;2c"
+            : sequence.includes("[18t") ? "\\x1b[8;39;133t\\x1b[?1;2c"
+            : sequence.includes("[16t") ? "\\x1b[6;14;7t\\x1b[?1;2c"
+            : sequence.includes("[14t") ? "\\x1b[4;546;931t\\x1b[?1;2c"
+            : "\\x1b[?1;2c"
+          return { raw, rawBase64: Buffer.from(raw).toString("base64"), match: pattern.exec(raw), reason: "reply" }
+        },
+        queryWithSentinel: async (sequence, pattern) => {
+          const raw = sequence.includes("[?2026$p") ? "\\x1b[?2026;2$y\\x1b[?1;2c"
+            : sequence.includes("[18t") ? "\\x1b[8;39;133t\\x1b[?1;2c"
+            : "\\x1b[?1;2c"
+          return pattern.exec(raw)
+        },
+      }))
+      mock.module("./packages/terminfo.dev/src/darwin-capture.ts", () => ({
+        createDarwinCapture: async (directory) => {
+          mkdirSync(directory, { recursive: true })
+          const takeShot = async (checkpoint, origin, extraSource) => {
+            shotIndex++
+            const isHeld = checkpoint.label === "synchronized-output held"
+            const rgba = makeRgba(painted, isHeld)
+            const png = Buffer.from("fake-png-" + shotIndex)
+            const result = await captureCore.finishCapture({
+              directory,
+              onRetained: () => {},
+              checkpoint,
+              source: { bytes: png, format: "png", width, height, ...extraSource },
+              png,
+              decoded: { width, height, rgba },
+              origin,
+              trace: { platform: "darwin", series: Boolean(extraSource.captureStartedAt), shotIndex },
+            })
+            return { decoded: { width, height, rgba }, result }
+          }
+          return {
+            installCensus: { window: { id: 791, ownerPid: 4242, layer: 0, bounds: { x: 0, y: 0, width, height } }, observations: {}, ownedWindows: [], takenAt: "2026-12-31T15:23:52.000Z" },
+            capture: async (cp) => { throw new Error("unexpected cropped capture: " + cp.label) },
+            captureRaw: async (cp) => {
+              fakeNow += 50
+              return takeShot(cp, () => { throw new Error("raw capture cannot map cells") }, { capturedAt: fakeNow })
+            },
+            writesDuringSettle: false,
+            captureSeries: async (requests, origin, verifyEndOrigin) => {
+              seriesCalls++
+              const out = []
+              for (const req of requests) {
+                if (req.offsetMs > 0) fakeNow += req.offsetMs
+                req.beforeShot?.()
+                const captureStartedAt = fakeNow
+                fakeNow += 120
+                const capturedAt = fakeNow
+                const { result } = await takeShot(req.checkpoint, origin, { captureStartedAt, capturedAt })
+                out.push(result)
+              }
+              if (verifyEndOrigin) await verifyEndOrigin()
+              return out
+            },
+          }
+        }
+      }))
+      mock.module("./packages/terminfo.dev/src/capture-calibration.ts", () => ({
+        calibrateCaptureOrigin: async () => ({
+          origin: originPoint,
+          pixelGeometry,
+          basis: "measured by complete raster calibration",
+          sentinel: { form: "basic", rgb: sentinelRgb },
+          rasterBasis: "fixture 39x133 7x14 931x546 at 73,76",
+        })
+      }))
+      const unified = await import("./packages/terminfo.dev/src/probes/unified.ts")
+      globalThis.__TERMINFO_BUNDLED_SUITE__ = {
+        manifest: {
+          schemaVersion: 4,
+          catalogIds: Object.keys((await import("@terminfo/catalog")).loadFeatures(process.cwd() + "/content")).sort(),
+          probeHash: "a".repeat(12),
+          probes: { term: unified.ALL_PROBES.map((p) => p.id).sort() },
+        },
+        collectorRevision: "b".repeat(40),
+      }
+      const { collectProbeRun } = await import("./packages/terminfo.dev/src/serve.ts")
+      const run = await collectProbeRun({
+        ids: ["modes.synchronized-output"],
+      })
+      const row = run.results.find((entry) => entry.featureId === "modes.synchronized-output")
+      const heldFrames = (row?.frames ?? []).filter((f) => f.label === "synchronized-output held")
+      console.log("RESULT " + JSON.stringify({
+        seriesCalls,
+        status: row?.status,
+        reason: row?.reason,
+        frameCount: row?.frames?.length ?? 0,
+        heldComparisons: heldFrames.map((f) => f.windowComparison),
+      }))
+    `
+    const result = spawnSync(process.execPath, ["-e", script], {
+      cwd: packageRoot,
+      env: {
+        ...process.env,
+        HOME: home,
+        TERMINFO_CAPTURE_DIRECTORY: join(home, "captures"),
+        TERMINFO_DISPOSABLE_RECEIPT: "hardware-receipt-fixture",
+        TERMINFO_DARWIN_INPUT_HELPER: "",
+        TERMINFO_RUNTIME_PROVENANCE: "",
+        TERMINFO_CLIPBOARD_FIXTURE_RECEIPT: "",
+      },
+      encoding: "utf8",
+      timeout: 15_000,
+    })
+    const line = /RESULT (\{.*\})/.exec(result.stdout)?.[1]
+    if (!line) throw new Error(`sync series fixture printed no RESULT line; stderr: ${result.stderr}`)
+    const observed = JSON.parse(line) as {
+      seriesCalls: number
+      status: string
+      reason?: string
+      frameCount: number
+      heldComparisons: Array<{
+        textArea?: { x: number; y: number; width: number; height: number }
+        changedInsideTextArea?: number
+        changedOutsideTextArea?: number
+      }>
+    }
+    expect({ status: observed.status, reason: observed.reason, seriesCalls: observed.seriesCalls }).toEqual({
+      status: "supported",
+      reason: expect.any(String),
+      seriesCalls: 2,
+    })
+    expect(observed.frameCount).toBe(10)
+    expect(observed.heldComparisons).toHaveLength(2)
+    for (const cmp of observed.heldComparisons) {
+      expect(cmp.textArea).toEqual({ x: 73, y: 76, width: 931, height: 546 })
+      expect(cmp.changedInsideTextArea).toBe(0)
+      expect(cmp.changedOutsideTextArea).toBeGreaterThan(0)
+    }
+  })
+
+  // Piece 35c (#34529): sgr.blink's series stays as it is — still passes cells + pixelGeometry through
+  // serve.ts's captureSeries with calibrated origin and refuses uncropped/uncalibrated sgr.blink series.
+  it("keeps sgr.blink series calibration requirement unchanged through serve.ts captureSeries", () => {
+    home = mkdtempSync(join(tmpdir(), "terminfo-serve-blink-series-"))
+    const script = `
+      import { mock } from "bun:test"
+      import { mkdirSync } from "node:fs"
+      Object.defineProperty(process, "platform", { value: "darwin" })
+      const tty = await import("./packages/terminfo.dev/src/tty.ts")
+      const owned = await import("./packages/terminfo.dev/src/owned-terminal.ts")
+      const receipt = await import("./packages/terminfo.dev/src/disposable-receipt.ts")
+      const geometry = { status: "measured", rows: 39, cols: 133 }
+      const pixelGeometry = { cellWidth: 7, cellHeight: 14, textWidth: 931, textHeight: 546 }
+      const originPoint = { x: 73, y: 76 }
+      let sawOrigin = null
+      let sawVerifyEnd = false
+      let sawCells = false
+      let sawPixelGeometry = false
+      let rejectedUncropped = ""
+      mock.module("./packages/terminfo.dev/src/detect.ts", () => ({
+        detectTerminal: () => ({ name: "com.microsoft.VSCode", version: "1.151.0", os: "macos", osVersion: "26.7.3" })
+      }))
+      mock.module("./packages/terminfo.dev/src/disposable-receipt.ts", () => ({ ...receipt,
+        readDisposableReceipt: () => undefined,
+      }))
+      mock.module("./packages/terminfo.dev/src/owned-terminal.ts", () => ({ ...owned,
+        ownedTerminalVerifiedFor: () => true,
+        ownedTerminalProcessBasisFor: () => ({ basis: "disposable", scope: "process" }),
+        createOwnedTerminal: async () => ({
+          geometryAtGrant: geometry,
+          geometrySource: "stty size fixture",
+          appPid: 4242,
+          hostedAppId: "com.microsoft.VSCode",
+          summary: JSON.stringify({ preflightIdentity: { pid: process.pid, startedAtEpochSeconds: 1792698257, launchRunId: "a".repeat(32) } }),
+          readGeometry: async () => geometry,
+          dispose: async () => {},
+        })
+      }))
+      mock.module("./packages/terminfo.dev/src/tty.ts", () => ({ ...tty,
+        withRawMode: async (callback) => callback(),
+        drainStdin: async () => {},
+        writeTTY: () => {},
+        queryWithSentinelOutcome: async (sequence, pattern) => {
+          const raw = sequence.includes("[18t") ? "\\x1b[8;39;133t\\x1b[?1;2c"
+            : sequence.includes("[16t") ? "\\x1b[6;14;7t\\x1b[?1;2c"
+            : sequence.includes("[14t") ? "\\x1b[4;546;931t\\x1b[?1;2c"
+            : "\\x1b[?1;2c"
+          return { raw, rawBase64: Buffer.from(raw).toString("base64"), match: pattern.exec(raw), reason: "reply" }
+        },
+        queryWithSentinel: async (sequence, pattern) => pattern.exec(sequence.includes("[18t") ? "\\x1b[8;39;133t\\x1b[?1;2c" : "\\x1b[?1;2c"),
+      }))
+      mock.module("./packages/terminfo.dev/src/darwin-capture.ts", () => ({
+        createDarwinCapture: async (directory) => {
+          mkdirSync(directory, { recursive: true })
+          const makeFrame = (label, role) => ({
+            frame: { kind: "pixels", role, label, capturedAt: Date.now(), captureStartedAt: Date.now(), ref: "sha256:" + "a".repeat(64), pixelsDigest: "sha256:" + "a".repeat(64), regionDigest: "sha256:" + "b".repeat(64), controlRegionDigest: "sha256:" + "c".repeat(64) },
+            trace: { platform: "darwin" },
+          })
+          return {
+            installCensus: { window: { id: 791, ownerPid: 4242, layer: 0, bounds: { x: 0, y: 0, width: 1040, height: 650 } }, observations: {}, ownedWindows: [], takenAt: "2026-12-31T15:23:52.000Z" },
+            capture: async (cp) => makeFrame(cp.label, cp.role),
+            captureRaw: async (cp) => ({ decoded: { width: 1040, height: 650, rgba: Buffer.alloc(1040 * 650 * 4) }, result: makeFrame(cp.label, cp.role) }),
+            writesDuringSettle: false,
+            captureSeries: async (requests, origin, verifyEndOrigin) => {
+              sawOrigin = typeof origin === "object" && origin !== null ? origin.origin : typeof origin
+              sawVerifyEnd = typeof verifyEndOrigin === "function"
+              sawCells = requests.every((r) => r.checkpoint.cells !== undefined)
+              sawPixelGeometry = requests.every((r) => r.checkpoint.pixelGeometry !== undefined)
+              return requests.map((r) => makeFrame(r.checkpoint.label, r.checkpoint.role))
+            },
+          }
+        }
+      }))
+      mock.module("./packages/terminfo.dev/src/capture-calibration.ts", () => ({
+        calibrateCaptureOrigin: async () => ({
+          origin: originPoint,
+          pixelGeometry,
+          basis: "measured by complete raster calibration",
+          rasterBasis: "fixture 39x133 7x14 931x546 at 73,76",
+        })
+      }))
+      const unified = await import("./packages/terminfo.dev/src/probes/unified.ts")
+      const probeDefs = await import("@terminfo/probe-defs")
+      const origBlink = probeDefs.ALL_PROBES.find((p) => p.id === "sgr.blink")
+      const origTerm = origBlink.term
+      origBlink.term = async (ctx) => {
+        try {
+          await ctx.captureSeries([{ offsetMs: 0, request: { role: "target", label: "uncropped blink" } }])
+        } catch (err) {
+          rejectedUncropped = err instanceof Error ? err.message : String(err)
+        }
+        return origTerm(ctx)
+      }
+      globalThis.__TERMINFO_BUNDLED_SUITE__ = {
+        manifest: {
+          schemaVersion: 4,
+          catalogIds: Object.keys((await import("@terminfo/catalog")).loadFeatures(process.cwd() + "/content")).sort(),
+          probeHash: "a".repeat(12),
+          probes: { term: unified.ALL_PROBES.map((p) => p.id).sort() },
+        },
+        collectorRevision: "b".repeat(40),
+      }
+      const { collectProbeRun } = await import("./packages/terminfo.dev/src/serve.ts")
+      await collectProbeRun({ ids: ["sgr.blink"] })
+      console.log("RESULT " + JSON.stringify({ sawOrigin, sawVerifyEnd, sawCells, sawPixelGeometry, rejectedUncropped }))
+    `
+    const result = spawnSync(process.execPath, ["-e", script], {
+      cwd: packageRoot,
+      env: {
+        ...process.env,
+        HOME: home,
+        TERMINFO_CAPTURE_DIRECTORY: join(home, "captures"),
+        TERMINFO_DISPOSABLE_RECEIPT: "hardware-receipt-fixture",
+        TERMINFO_DARWIN_INPUT_HELPER: "",
+        TERMINFO_RUNTIME_PROVENANCE: "",
+        TERMINFO_CLIPBOARD_FIXTURE_RECEIPT: "",
+      },
+      encoding: "utf8",
+      timeout: 15_000,
+    })
+    const line = /RESULT (\{.*\})/.exec(result.stdout)?.[1]
+    if (!line) throw new Error(`blink series fixture printed no RESULT line; stderr: ${result.stderr}`)
+    const observed = JSON.parse(line) as {
+      sawOrigin: { x: number; y: number } | string | null
+      sawVerifyEnd: boolean
+      sawCells: boolean
+      sawPixelGeometry: boolean
+      rejectedUncropped: string
+    }
+    expect(observed.sawOrigin).toEqual({ x: 73, y: 76 })
+    expect(observed.sawCells).toBe(true)
+    expect(observed.sawPixelGeometry).toBe(true)
+    expect(observed.rejectedUncropped).toBe("sgr.blink series capture requires calibrated capture geometry")
+  })
+
   it("reports the same named capture refusal for the first and later probes when Darwin calibration fails", () => {
     home = mkdtempSync(join(tmpdir(), "terminfo-serve-calibration-"))
     const result = spawnSync(
@@ -2469,6 +2826,7 @@ describe("private finite daemon startup", () => {
       }))
       mock.module("./packages/terminfo.dev/src/owned-terminal.ts", () => ({ ...owned,
         ownedTerminalVerifiedFor: () => true,
+        ownedTerminalProcessBasisFor: () => true,
         createOwnedTerminal: async () => ({ geometryAtGrant: geometry, geometrySource: "fixture", appPid: 5705, hostedAppId: "terminal-app",
           summary: "{}", readGeometry: async () => geometry, dispose: async () => {} })
       }))
@@ -2584,6 +2942,7 @@ describe("private finite daemon startup", () => {
       }))
       mock.module("./packages/terminfo.dev/src/owned-terminal.ts", () => ({ ...owned,
         ownedTerminalVerifiedFor: () => true,
+        ownedTerminalProcessBasisFor: () => true,
         createOwnedTerminal: async () => ({ geometryAtGrant: geometry, geometrySource: "fixture", appPid: 42, hostedAppId: "alacritty",
           summary: "{}", readGeometry: async () => geometry, dispose: async () => {} })
       }))
@@ -2761,6 +3120,7 @@ describe("private finite daemon startup", () => {
       }))
       mock.module("./packages/terminfo.dev/src/owned-terminal.ts", () => ({ ...owned,
         ownedTerminalVerifiedFor: () => true,
+        ownedTerminalProcessBasisFor: () => true,
         createOwnedTerminal: async () => ({ geometryAtGrant: geometry, geometrySource: "fixture", appPid: 42, hostedAppId: "alacritty",
           summary: "{}", readGeometry: async () => geometry, dispose: async () => {} })
       }))
@@ -2886,6 +3246,7 @@ describe("private finite daemon startup", () => {
       }))
       mock.module("./packages/terminfo.dev/src/owned-terminal.ts", () => ({ ...owned,
         ownedTerminalVerifiedFor: () => true,
+        ownedTerminalProcessBasisFor: () => true,
         createOwnedTerminal: async () => ({ geometryAtGrant: geometry, geometrySource: "fixture", appPid: 5705, hostedAppId: "terminal-app",
           summary: "{}", readGeometry: async () => geometry, dispose: async () => {} })
       }))
@@ -4152,6 +4513,7 @@ describe("private finite daemon startup", () => {
       }))
       mock.module("./packages/terminfo.dev/src/owned-terminal.ts", () => ({ ...owned,
         ownedTerminalVerifiedFor: () => true,
+        ownedTerminalProcessBasisFor: () => true,
         createOwnedTerminal: async () => ({
           geometryAtGrant: { status: "measured", rows: 24, cols: 80 },
           readGeometry: async () => ({ status: "measured", rows: 24, cols: 80 }),
@@ -4424,6 +4786,7 @@ describe("private finite daemon startup", () => {
       }))
       mock.module("./packages/terminfo.dev/src/owned-terminal.ts", () => ({ ...owned,
         ownedTerminalVerifiedFor: () => true,
+        ownedTerminalProcessBasisFor: () => true,
         createOwnedTerminal: async () => ({
           geometryAtGrant: { status: "measured", rows: 24, cols: 80 },
           readGeometry: async () => ({ status: "measured", rows: 24, cols: 80 }),

@@ -735,7 +735,7 @@ export async function createDarwinCapture(
       checkpoint: Parameters<ProbeCapture>[0]
       beforeShot?: () => void
     }[],
-    origin: NamedTextOrigin,
+    origin: NamedTextOrigin | OriginResolver,
     verifyEndOrigin?: () => Promise<void>,
   ) => {
     for (const { checkpoint } of requests) {
