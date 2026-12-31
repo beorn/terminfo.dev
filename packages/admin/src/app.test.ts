@@ -23,7 +23,13 @@ import {
 import { homedir, tmpdir } from "node:os"
 import { join } from "node:path"
 import { runInNewContext } from "node:vm"
-import { EDITOR_LOG_TRACED_PROBES, launchEvidenceApplies, type AppLaunchReceipt } from "@terminfo/probe-defs"
+import {
+  EDITOR_LOG_TRACED_PROBES,
+  WARP_DEBUG_LOG_PROBES,
+  WARP_LOG_SWITCH,
+  launchEvidenceApplies,
+  type AppLaunchReceipt,
+} from "@terminfo/probe-defs"
 import {
   assertOwnedWindowAssertion,
   expectedAppVersion,
@@ -2895,6 +2901,62 @@ describe("editor debug log switch (#34529)", () => {
       else process.env.PROBE_IDS = previous
     }
   })
+})
+
+describe("Warp ANSI debug log switch (#34529 Piece 62)", () => {
+  const run = { id: "b".repeat(32), directory: "/private/run", scriptPath: "/private/run/serve.sh" }
+
+  test("omits RUST_LOG for Warp when no Piece 62 probe is selected (including OSC 7 and full suite)", () => {
+    const previous = process.env.PROBE_IDS
+    const prevRust = process.env.RUST_LOG
+    try {
+      delete process.env.PROBE_IDS
+      delete process.env.RUST_LOG
+      for (const probeIds of [undefined, ["sgr.bold"], ["extensions.osc7-cwd"]] as const) {
+        const prepared = prepareCliLaunch("warp", run, probeIds)
+        expect(prepared.env.RUST_LOG).toBeUndefined()
+        expect(prepared.env.TERMINFO_WARP_LOG_SWITCH).toBeUndefined()
+      }
+      process.env.PROBE_IDS = "null"
+      const fullSuite = prepareCliLaunch("warp", run)
+      expect(fullSuite.env.RUST_LOG).toBeUndefined()
+      expect(fullSuite.env.TERMINFO_WARP_LOG_SWITCH).toBeUndefined()
+    } finally {
+      if (previous === undefined) delete process.env.PROBE_IDS
+      else process.env.PROBE_IDS = previous
+      if (prevRust === undefined) delete process.env.RUST_LOG
+      else process.env.RUST_LOG = prevRust
+    }
+  })
+
+  test.each(WARP_DEBUG_LOG_PROBES)(
+    "sets RUST_LOG=warp_terminal::model::ansi=debug for Warp (and never other apps) when %s is selected",
+    (probeId) => {
+      const previous = process.env.PROBE_IDS
+      const prevRust = process.env.RUST_LOG
+      try {
+        delete process.env.PROBE_IDS
+        delete process.env.RUST_LOG
+        const viaArg = prepareCliLaunch("warp", run, [probeId])
+        expect(viaArg.env.RUST_LOG).toBe("warp_terminal::model::ansi=debug")
+        expect(viaArg.env.TERMINFO_WARP_LOG_SWITCH).toBe(WARP_LOG_SWITCH)
+
+        process.env.PROBE_IDS = JSON.stringify([probeId])
+        const viaEnv = prepareCliLaunch("warp", run)
+        expect(viaEnv.env.RUST_LOG).toBe("warp_terminal::model::ansi=debug")
+        expect(viaEnv.env.TERMINFO_WARP_LOG_SWITCH).toBe(WARP_LOG_SWITCH)
+
+        const alacritty = prepareCliLaunch("alacritty", run, [probeId])
+        expect(alacritty.env.RUST_LOG).toBeUndefined()
+        expect(alacritty.env.TERMINFO_WARP_LOG_SWITCH).toBeUndefined()
+      } finally {
+        if (previous === undefined) delete process.env.PROBE_IDS
+        else process.env.PROBE_IDS = previous
+        if (prevRust === undefined) delete process.env.RUST_LOG
+        else process.env.RUST_LOG = prevRust
+      }
+    },
+  )
 })
 
 describe("editor text-blinking non-default setting (#34529)", () => {

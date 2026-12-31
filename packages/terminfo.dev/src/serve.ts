@@ -41,6 +41,7 @@ import {
   recordCollectorAttempt,
   EDITOR_LOG_TRACED_PROBES,
   ITERM2_DEBUG_LOG_PROBES,
+  WARP_DEBUG_LOG_PROBES,
   CMUX_NOTIFICATION_PROBES,
   TERMINAL_APP_PROMPT_MARK_FEATURES,
   MAC_OSC9_PROGRESS_APPS,
@@ -65,6 +66,7 @@ import {
 import type { ConsoleTraceLook } from "./windows-console-trace.ts"
 import type { EditorLogAppId, EditorParserLogLook } from "./editor-parser-log.ts"
 import type { ITerm2ParserLogLook } from "./iterm2-parser-log.ts"
+import type { WarpParserLogLook } from "./warp-parser-log.ts"
 import { createCmuxOsc9ProgressDriver } from "./cmux-osc9-progress.ts"
 import { CLIPBOARD_READ_ALLOWED_KEY, clipboardConfigAgrees, parseXtermReadAllowedReply } from "./clipboard-config.ts"
 import { readThroughSentinel, SentinelPaintWiderThanCell } from "./sentinel-read.ts"
@@ -2815,6 +2817,16 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                       ),
                     ]
                   : []
+              const warpTraced =
+                ownedTerminal?.hostedAppId === "warp"
+                  ? [
+                      ...new Set(
+                        selectedIds
+                          .filter((id) => WARP_DEBUG_LOG_PROBES.includes(id))
+                          .flatMap((id) => TRACED_COMMANDS[id] ?? []),
+                      ),
+                    ]
+                  : []
               let readParserTrace: TermProbeSource["readParserTrace"]
               // Only the hosted receipt names this app id, so no machine that stays is ever traced.
               if (options.ids && traced.length > 0 && ownedTerminal?.hostedAppId === "conhost") {
@@ -2901,6 +2913,31 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                     ...(terminal.version && { appVersion: terminal.version }),
                   })
                 checkpoint()
+              } else if (options.ids && warpTraced.length > 0 && terminal.os === "macos") {
+                const { lookAtWarpParserLog, warpParserTraceReading } = await import("./warp-parser-log.ts")
+                const expectedNonce = process.env.TERMINFO_RUN_ID ?? captureRunId
+                const logSwitch = process.env.TERMINFO_WARP_LOG_SWITCH
+                const rawLogPath = process.env.TERMINFO_WARP_RAW_LOG_PATH
+                const look: WarpParserLogLook = await lookAtWarpParserLog({
+                  nonce: expectedNonce,
+                  commands: warpTraced,
+                  logSwitch,
+                  ...(rawLogPath && { rawLogPath }),
+                  send: async (output) => {
+                    const reply = await queryWithSentinelOutcome(`${output}\x1b[6n`, /\x1b\[\d+;\d+R/, 2000)
+                    return Boolean(reply.match)
+                  },
+                }).catch((error: unknown) => ({
+                  app: "Warp" as const,
+                  nonce: expectedNonce,
+                  logSwitch: "not-enabled" as const,
+                  logFile: "absent" as const,
+                  positionAnswersOk: false,
+                  note: String(error),
+                }))
+                draft.rawReplies["collector.warpParserLog"] = JSON.stringify(look)
+                readParserTrace = async (commands) => warpParserTraceReading(look, commands, { nonce: expectedNonce })
+                checkpoint()
               }
               let readCmuxNotifications: TermProbeSource["readCmuxNotifications"]
               if (
@@ -2955,8 +2992,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                 !muxSubject && terminal.os === "linux" && measuredTerminal.name === "xterm"
                   ? process.env.TERMINFO_TARGET_PRESET
                   : undefined
-              const xtermTraceCapture =
-                xtermBuildPreset === "trace" && process.env.TERMINFO_XTERM_TRACE_BUILD === "1"
+              const xtermTraceCapture = xtermBuildPreset === "trace" && process.env.TERMINFO_XTERM_TRACE_BUILD === "1"
               const xtermDeliveredBuild =
                 !muxSubject && terminal.os === "linux" && measuredTerminal.name === "xterm"
                   ? resolveEnvXtermDeliveredBuild(declarationVersion)
@@ -3135,8 +3171,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                       log: (line) => process.stderr.write(`collector.input ${line}\n`),
                     })
                   : undefined
-              const macOsc22Pointer =
-                macOsc22PointerSetup?.status === "ready" ? macOsc22PointerSetup.driver : undefined
+              const macOsc22Pointer = macOsc22PointerSetup?.status === "ready" ? macOsc22PointerSetup.driver : undefined
               const macOsc0 =
                 kind === "darwinHosted" &&
                 isMacTitleAppId(measuredTerminal.name) &&

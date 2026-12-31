@@ -2684,8 +2684,12 @@ test("Accessibility grant for the four open-started apps is written before the l
   // exact key that was written: a row under another client_type or indirect object cannot be mistaken for it.
   expect(grant.run).toContain("'kTCCServiceAccessibility','$bundle_id',0,2,4,1,X'$csreq_hex'")
   expect(grant.run).toContain("client_type=0 AND indirect_object_identifier='UNUSED';")
-  expect(grant.run).toContain('grant_a11y sudo sqlite3 -cmd ".timeout 10000" "/Library/Application Support/com.apple.TCC/TCC.db"')
-  expect(grant.run).toContain('grant_a11y sqlite3 -cmd ".timeout 10000" "$HOME/Library/Application Support/com.apple.TCC/TCC.db"')
+  expect(grant.run).toContain(
+    'grant_a11y sudo sqlite3 -cmd ".timeout 10000" "/Library/Application Support/com.apple.TCC/TCC.db"',
+  )
+  expect(grant.run).toContain(
+    'grant_a11y sqlite3 -cmd ".timeout 10000" "$HOME/Library/Application Support/com.apple.TCC/TCC.db"',
+  )
   // The same two variables gate it as gate the collector's own write, and they are read before anything is written.
   expect(grant.run).toContain('case "${RUNNER_ENVIRONMENT:-}:${GITHUB_ACTIONS:-}" in')
   expect(grant.run).toContain("github-hosted:true)")
@@ -2889,7 +2893,9 @@ test.each([
       const system = "/Library/Application Support/com.apple.TCC/TCC.db"
       const user = `${directory}/Library/Application Support/com.apple.TCC/TCC.db`
       const events = `'kTCCServiceAppleEvents','/opt/hca/hosted-compute-agent',1,2,4,1,NULL,NULL,0,'${bundleId}',X'${Buffer.from("csreq").toString("hex")}'`
-      expect(calls).toContain(`sudo sqlite3 -cmd .timeout 10000 ${system} INSERT OR REPLACE INTO access VALUES(${events}`)
+      expect(calls).toContain(
+        `sudo sqlite3 -cmd .timeout 10000 ${system} INSERT OR REPLACE INTO access VALUES(${events}`,
+      )
       const inserts = [...calls.matchAll(/INSERT OR REPLACE INTO access VALUES\(([^)]*)\)/gu)].map(
         (match) => (match[1] ?? "").split(",").length,
       )
@@ -3442,7 +3448,9 @@ test("the hosted Mac job writes the app's Accessibility row before the app start
   expect(install?.run, "the install step writes the app's Accessibility row").toContain(
     "a11y_row=\"'kTCCServiceAccessibility','$bundle_id',0,2,4,1,X'$csreq_hex'",
   )
-  expect(install?.run).toContain('grant_a11y sudo sqlite3 -cmd ".timeout 10000" "/Library/Application Support/com.apple.TCC/TCC.db"')
+  expect(install?.run).toContain(
+    'grant_a11y sudo sqlite3 -cmd ".timeout 10000" "/Library/Application Support/com.apple.TCC/TCC.db"',
+  )
   expect(install?.run).toContain("did not read back from")
   // The order is the evidence: the row is written before the launch step, not after it (run 51663893989).
   const order = steps.map((step) => step.name ?? "")
@@ -3718,3 +3726,75 @@ exit 0`,
     }
   },
 )
+
+// #34529 Piece 62: Warp's RUST_LOG=warp_terminal::model::ansi=debug switch is gated strictly on Warp runs
+// selecting a WARP_DEBUG_LOG_PROBES row, redirects Warp's stderr outside $OUT, and removes it on EXIT.
+test("macos-measurement.yml gates Warp ANSI debug logging strictly and keeps its raw stderr file outside $OUT", () => {
+  const workflow = parse(readFileSync(join(root, ".github/workflows/macos-measurement.yml"), "utf8"))
+  const steps = workflow.jobs["measure-macos"].steps as { name?: string; run?: string }[]
+  const collect = steps.find(
+    (step) => step.name === "Launch, emit the receipt, and collect as the last mutating step",
+  )!.run!
+
+  const setupStart = collect.indexOf("# #34529 Piece 62: enable Warp's own ANSI debug log")
+  const setupEnd = collect.indexOf('cat > "$COMMAND_PATH" <<SCRIPT', setupStart)
+  expect(setupStart).toBeGreaterThan(-1)
+  expect(setupEnd).toBeGreaterThan(setupStart)
+  const setupBlock = collect.slice(setupStart, setupEnd)
+
+  const dir = mkdtempSync(join(tmpdir(), "terminfo-warp-wf-test-"))
+  const outDir = join(dir, "out")
+  mkdirSync(outDir, { recursive: true })
+  try {
+    const runSetup = (appId: string, probeIds: string) => {
+      const script = [
+        "set -euo pipefail",
+        `cd ${JSON.stringify(root)}`,
+        `TMPDIR=${JSON.stringify(dir)}`,
+        `APP_ID=${JSON.stringify(appId)}`,
+        `PROBE_IDS=${JSON.stringify(probeIds)}`,
+        setupBlock,
+        'printf "SWITCH=%s\\nDIR=%s\\nPATH=%s\\n" "$WARP_LOG_SWITCH" "$WARP_RAW_LOG_DIR" "$WARP_RAW_LOG_PATH"',
+        'if [ -n "$WARP_RAW_LOG_PATH" ]; then printf "secret-raw-log\\n" > "$WARP_RAW_LOG_PATH"; fi',
+      ].join("\n")
+      const res = spawnSync("bash", ["-c", script], { encoding: "utf8" })
+      expect(res.status, res.stderr).toBe(0)
+      const fields = Object.fromEntries(
+        res.stdout
+          .trim()
+          .split("\n")
+          .map((line) => {
+            const idx = line.indexOf("=")
+            return [line.slice(0, idx), line.slice(idx + 1)]
+          }),
+      )
+      return fields as { SWITCH: string; DIR: string; PATH: string }
+    }
+
+    // Enabled for Warp with a Piece 62 row; raw path is outside $OUT and removed by the EXIT trap.
+    const enabled = runSetup("warp", JSON.stringify(["extensions.osc133-c"]))
+    expect(enabled.SWITCH).toBe("RUST_LOG=warp_terminal::model::ansi=debug")
+    expect(enabled.PATH).toMatch(/warp-stderr\.log$/)
+    expect(enabled.PATH.startsWith(outDir)).toBe(false)
+    expect(existsSync(enabled.PATH)).toBe(false)
+    expect(existsSync(enabled.DIR)).toBe(false)
+
+    // Disabled for Warp on OSC 7, unrelated rows, full suite, and other apps.
+    for (const [appId, ids] of [
+      ["warp", JSON.stringify(["extensions.osc7-cwd"])],
+      ["warp", JSON.stringify(["sgr.bold"])],
+      ["warp", "null"],
+      ["iterm2", JSON.stringify(["extensions.osc133-c"])],
+    ] as const) {
+      const disabled = runSetup(appId, ids)
+      expect(disabled.SWITCH, `${appId} ${ids}`).toBe("")
+      expect(disabled.PATH, `${appId} ${ids}`).toBe("")
+    }
+
+    // Verify HOSTED_WARP_START redirects stderr to rawLogFd (never inherit / $OUT/launcher.log) when enabled.
+    expect(collect).toContain('stdio: ["ignore", "ignore", rawLogFd]')
+    expect(collect).toContain('RUST_LOG: "warp_terminal::model::ansi=debug"')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

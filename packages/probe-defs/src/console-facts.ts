@@ -60,6 +60,9 @@ export const EDITOR_LOG_TRACED_PROBES: readonly string[] = [
 export const NOT_HANDLED = "The console itself reports this command as not handled."
 export const EDITOR_LOG_NOT_HANDLED = "The editor's own log lists the command as unknown."
 export const ITERM2_LOG_NOT_HANDLED = "iTerm2's own debug log lists the command as not supported."
+export const WARP_LOG_SWITCH = "RUST_LOG=warp_terminal::model::ansi=debug"
+export const WARP_LOG_NOT_HANDLED = `Warp's own debug log (${WARP_LOG_SWITCH}) lists the command as unhandled.`
+export const WARP_SEMANTIC_PROMPTS_NOT_HANDLED = `Warp reads the marks for the prompt, but not the ones for a command's output. Read from Warp's own debug log (${WARP_LOG_SWITCH}).`
 
 /** The macOS iTerm2 rows decided from iTerm2's own debug log (#34529 Piece 45 points 3 & 9b). */
 export const ITERM2_DEBUG_LOG_PROBES: readonly string[] = [
@@ -68,6 +71,30 @@ export const ITERM2_DEBUG_LOG_PROBES: readonly string[] = [
   "extensions.osc666-termprop",
   "extensions.osc777-notify",
   "extensions.osc3008-context",
+]
+
+/**
+ * The macOS Warp rows observed through Warp's own ANSI debug log (`RUST_LOG=warp_terminal::model::ansi=debug`,
+ * #34529 Piece 62). Excludes `extensions.osc7-cwd` because Warp's `osc_dispatch` has a `b"7"` arm of its own
+ * (`crates/warp_terminal/src/model/ansi/mod.rs:845-858`). `extensions.osc133-a`, `extensions.osc133-b`, and
+ * `extensions.osc133-p` stay Open when Warp logs `Received prompt marker` while recording what the log says.
+ */
+export const WARP_DEBUG_LOG_PROBES: readonly string[] = [
+  "extensions.osc133-a",
+  "extensions.osc133-b",
+  "extensions.osc133-c",
+  "extensions.osc133-d",
+  "extensions.osc133-p",
+  "extensions.semantic-prompts",
+  "extensions.osc633-a",
+  "extensions.osc633-b",
+  "extensions.osc633-c",
+  "extensions.osc633-d",
+  "extensions.osc633-e",
+  "extensions.osc633-p",
+  "extensions.osc-633-vscode",
+  "extensions.osc440-audio",
+  "extensions.osc555-flash",
 ]
 
 /**
