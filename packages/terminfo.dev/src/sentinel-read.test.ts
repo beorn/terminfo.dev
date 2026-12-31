@@ -136,3 +136,128 @@ test("keeps the read after the text moved up a pixel, when only the pair's lower
   const { result } = read(picture("sentinel-on-empty"), [TEXT_ROW], [TOO_EARLY], { x: 0, y: 1 })
   await expect(result).resolves.toMatchObject({ origin: { x: 0, y: 0 } })
 })
+
+/**
+ * Real picture geometry from iTerm2 3.7.10 run 52902383985 (#34529 Piece 11): 587x462 window,
+ * origin 5,35, cell 7x17, grid 25x80, magenta sentinel (192,64,190) on white (250,250,250).
+ * On the alternate screen iTerm2 extends col 1's background across the 5 px left margin (x=0..4),
+ * turning cell (3,1) into a 12x17 (204 px) box at 0,69 (and col 80 into the 5 px right margin).
+ */
+function makeAltScreenMarginFrame(paintedCells: readonly { row: number; col: number }[], extendMargins: boolean) {
+  const width = 587
+  const height = 462
+  const rgba = new Uint8Array(width * height * 4)
+  for (let i = 0; i < rgba.length; i += 4) {
+    rgba[i] = 250
+    rgba[i + 1] = 250
+    rgba[i + 2] = 250
+    rgba[i + 3] = 255
+  }
+  const paintRect = (x0: number, y0: number, w: number, h: number, rgb: readonly [number, number, number]) => {
+    for (let y = y0; y < y0 + h; y++) {
+      for (let x = x0; x < x0 + w; x++) {
+        rgba.set([rgb[0], rgb[1], rgb[2], 255], (y * width + x) * 4)
+      }
+    }
+  }
+  // Row 1 cols 1..7 carry "ALTONLY" ink so the chooser moves below row 1, just as in 52902383985.
+  paintRect(5, 35, 7 * 7, 17, [16, 16, 16])
+  for (const { row, col } of paintedCells) {
+    const x0 = 5 + (col - 1) * 7
+    const y0 = 35 + (row - 1) * 17
+    paintRect(x0, y0, 7, 17, [192, 64, 190])
+    if (extendMargins && col === 1) paintRect(0, y0, 5, 17, [192, 64, 190])
+    if (extendMargins && col === 80) paintRect(x0 + 7, y0, 5, 17, [192, 64, 190])
+  }
+  return { width, height, rgba }
+}
+
+function runAltScreenSentinel(
+  screenMode: "alternate-1049" | "alternate-47" | undefined,
+  extendMargins: boolean,
+  regions: readonly CaptureCells[] = [
+    { top: 1, left: 1, bottom: 1, right: 7 },
+    { top: 2, left: 1, bottom: 2, right: 1 },
+  ],
+) {
+  const writes: string[] = []
+  let painted: Array<{ row: number; col: number }> = []
+  const settled = {
+    origin: { x: 5, y: 35 },
+    basis: "calibrated",
+    pixelGeometry: { cellWidth: 7, cellHeight: 17, textWidth: 560, textHeight: 425 },
+    paintClasses: {
+      background: { anchor: [250, 250, 250] as const, members: new Set([0xfafafa]) },
+      sentinel: { anchor: [192, 64, 190] as const, members: new Set([0xc040be]) },
+    },
+    ...(screenMode ? { screenMode } : {}),
+  }
+  const result = readThroughSentinel({
+    source: {
+      rows: 25,
+      cols: 80,
+      write: (text: string) => {
+        writes.push(text)
+        const cells = [...text.matchAll(/\x1b\[(\d+);(\d+)H(?:\x1b\[0m)?\x1b\[45m /g)].map((m) => ({
+          row: Number(m[1]),
+          col: Number(m[2]),
+        }))
+        if (cells.length > 0) painted = cells
+        else painted = []
+      },
+    },
+    settled,
+    prePaint: async () => makeAltScreenMarginFrame([], false),
+    capture: async (resolve) =>
+      resolve({
+        frame: makeAltScreenMarginFrame(painted, extendMargins),
+        pixelGeometry: settled.pixelGeometry,
+      }),
+    label: "modes.alt-screen.enter: pre-edit seed — baseline",
+    sentinel: { form: "basic", rgb: [192, 64, 190] },
+    regions,
+    reading: settled.origin,
+    cell: { width: 7, height: 17 },
+    deadline: Date.now() + 200,
+  })
+  return { result, writes }
+}
+
+test("alternate screen sentinel stays off col 1 and col N (real 52902383985 12x17@0,69 fails without inset, passes with alternate screen)", async () => {
+  // Old chooser (primary-screen path, no inset) picks cells 2,2 and 3,1 -> col 1 bleeds 5 px left into 12x17 (204 px) at 0,69 -> RED.
+  const withoutInset = runAltScreenSentinel(undefined, true)
+  await expect(withoutInset.result).rejects.toThrow(
+    "the changed sentinel at cells 2,2 and 3,1 is not one painted pair: one box is 204 px in a 12x17 box, against a 7x17 cell at 0,69",
+  )
+
+  // Primary screen (without alt-screen margin bleed) keeps its existing col-1 choice unchanged.
+  const primary = runAltScreenSentinel(undefined, false)
+  await expect(primary.result).resolves.toMatchObject({ origin: { x: 5, y: 35 } })
+  expect(primary.writes[0]).toContain("\x1b[3;1H")
+
+  // New chooser on both alternate-1049 and alternate-47 stays off col 1 and col 80 -> GREEN even with margin bleed.
+  for (const mode of ["alternate-1049", "alternate-47"] as const) {
+    const alt = runAltScreenSentinel(mode, true)
+    await expect(alt.result).resolves.toMatchObject({ origin: { x: 5, y: 35 } })
+    const paintedCols = [...alt.writes[0]!.matchAll(/\x1b\[(\d+);(\d+)H(?:\x1b\[0m)?\x1b\[45m /g)].map((m) =>
+      Number(m[2]),
+    )
+    expect(paintedCols).toHaveLength(2)
+    for (const col of paintedCols) {
+      expect(col).toBeGreaterThanOrEqual(2)
+      expect(col).toBeLessThanOrEqual(79)
+    }
+
+    // Also stays off the last column (col 80) when regions sit on the right edge.
+    const rightEdge = runAltScreenSentinel(mode, true, [{ top: 1, left: 74, bottom: 1, right: 80 }])
+    await expect(rightEdge.result).resolves.toMatchObject({ origin: { x: 5, y: 35 } })
+    const rightCols = [...rightEdge.writes[0]!.matchAll(/\x1b\[(\d+);(\d+)H(?:\x1b\[0m)?\x1b\[45m /g)].map((m) =>
+      Number(m[2]),
+    )
+    expect(rightCols).toHaveLength(2)
+    for (const col of rightCols) {
+      expect(col).toBeGreaterThanOrEqual(2)
+      expect(col).toBeLessThanOrEqual(79)
+    }
+  }
+})

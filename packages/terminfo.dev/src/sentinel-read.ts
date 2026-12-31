@@ -294,6 +294,8 @@ export async function readThroughSentinel<T>(input: {
    * own drawing is never covered (@dev/15's 19-row diagnosis, 33981).
    */
   const chooseOrigin = input.chooseOrigin ?? input.reading
+  const isAlternateScreen =
+    input.settled?.screenMode === "alternate-1049" || input.settled?.screenMode === "alternate-47"
   const choose = (frame: CapturedFrame) => {
     try {
       return sentinelCellsInFrame({
@@ -305,6 +307,10 @@ export async function readThroughSentinel<T>(input: {
         grid,
         regions: input.regions,
         ...(input.avoid ? { avoid: [input.avoid] } : {}),
+        // Alternate-screen terminals (iTerm2 extendBackgroundColorIntoMargins) can extend col 1 / col N
+        // backgrounds into the side margins, turning a 7x17 cell into 12x17 (#34529). Keep every
+        // alternate-screen sentinel off the first and last column; primary screen stays unchanged.
+        ...(isAlternateScreen ? { insetColumns: 1 } : {}),
       })
     } catch (error) {
       if (

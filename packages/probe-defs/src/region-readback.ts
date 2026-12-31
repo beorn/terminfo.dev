@@ -957,9 +957,12 @@ export function sentinelCellsInFrame(input: {
   grid: { rows: number; cols: number }
   regions: readonly CaptureCells[]
   avoid?: readonly CaptureCells[]
+  /** Columns to stay clear of on the left and right edges (1 on alternate screens, #34529). */
+  insetColumns?: number
 }): { a: { row: number; col: number }; b: { row: number; col: number }; tier: WitnessTier } {
   const { rgba, width, height, reading, cell, grid } = input
   const avoid = input.avoid ?? []
+  const insetColumns = input.insetColumns ?? 0
   const pixels = (x: number, y: number): number => framePackedPixel(rgba, width, height, x, y)
   const background = frameBackground(rgba, width, height)
   /**
@@ -983,6 +986,8 @@ export function sentinelCellsInFrame(input: {
   const footprint = [...input.regions, ...avoid]
   const inGrid = (cellAt: { row: number; col: number }): boolean =>
     cellAt.row >= 1 && cellAt.col >= 1 && cellAt.row <= grid.rows && cellAt.col <= grid.cols
+  const inColumnBounds = (cellAt: { row: number; col: number }): boolean =>
+    cellAt.col > insetColumns && cellAt.col <= grid.cols - insetColumns
   const digested = (cellAt: { row: number; col: number }): boolean =>
     footprint.some(
       (region) =>
@@ -1001,7 +1006,7 @@ export function sentinelCellsInFrame(input: {
   }
   /** Tier 1 and 2: blank, and on no digested region, and the same for the cell the space lands in. */
   const regionFree = (cellAt: { row: number; col: number }): boolean =>
-    inGrid(cellAt) && !digested(cellAt) && spaceClear(cellAt) && blank(cellAt.row, cellAt.col)
+    inGrid(cellAt) && inColumnBounds(cellAt) && !digested(cellAt) && spaceClear(cellAt) && blank(cellAt.row, cellAt.col)
   const first = input.regions[0]
   // The band every compared region occupies, plus the avoid band where it overlaps the regions' rows:
   // "above" and "below" are asked of the WHOLE footprint, not of the first region, or a second region
