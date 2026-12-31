@@ -433,6 +433,64 @@ export async function readThroughSentinel<T>(input: {
           py >= y - CELL_EDGE_TOLERANCE_PX &&
           py < y + height + CELL_EDGE_TOLERANCE_PX,
       )
+    // #34529 Piece 40: a neighbouring cell that ALREADY had ink in `before` and whose own pixels did not
+    // change may repaint a faint edge overhang into the adjacent cell (Terminal.app runs 52982621521 and
+    // 52984321605: digit "4" at 3,1 reaches +0 px into 3,2 when the mark at 3,3 repaints beside it).
+    // Changes within CELL_EDGE_TOLERANCE_PX of such an unchanged inked neighbour do not count as new text.
+    const beforeBg = frameBackground(beforeProjected.rgba, beforeProjected.width, beforeProjected.height)
+    const unchangedInkedCache = new Map<string, boolean>()
+    const neighbourUnchangedWithInk = (row: number, col: number): boolean => {
+      if (row < 1 || row > grid.rows || col < 1 || col > grid.cols) return false
+      if ((row === a.row && col === a.col) || (row === b.row && col === b.col)) return false
+      const key = `${row},${col}`
+      const cached = unchangedInkedCache.get(key)
+      if (cached !== undefined) return cached
+      const { x, y, width, height } = cellRect({ row, col })
+      const x0 = Math.round(x)
+      const x1 = Math.round(x + width)
+      const y0 = Math.round(y)
+      const y1 = Math.round(y + height)
+      if (x0 < 0 || y0 < 0 || x1 > frame.width || y1 > frame.height) {
+        unchangedInkedCache.set(key, false)
+        return false
+      }
+      let hadInk = false
+      for (let py = y0; py < y1; py++) {
+        for (let px = x0; px < x1; px++) {
+          const at = (py * frame.width + px) * 4
+          if ([0, 1, 2].some((channel) => before.rgba[at + channel] !== frame.rgba[at + channel])) {
+            unchangedInkedCache.set(key, false)
+            return false
+          }
+          if (!hadInk) {
+            const packed =
+              ((beforeProjected.rgba[at] ?? 0) << 16) |
+              ((beforeProjected.rgba[at + 1] ?? 0) << 8) |
+              (beforeProjected.rgba[at + 2] ?? 0)
+            if (packed !== beforeBg) hadInk = true
+          }
+        }
+      }
+      unchangedInkedCache.set(key, hadInk)
+      return hadInk
+    }
+    const besideUnchangedInkedNeighbour = (
+      sideRow: number,
+      sideCol: number,
+      sideRect: { x: number; y: number; width: number; height: number },
+      px: number,
+      py: number,
+    ): boolean => {
+      const sx0 = Math.round(sideRect.x)
+      const sx1 = Math.round(sideRect.x + sideRect.width)
+      const sy0 = Math.round(sideRect.y)
+      const sy1 = Math.round(sideRect.y + sideRect.height)
+      if (px < sx0 + CELL_EDGE_TOLERANCE_PX && neighbourUnchangedWithInk(sideRow, sideCol - 1)) return true
+      if (px >= sx1 - CELL_EDGE_TOLERANCE_PX && neighbourUnchangedWithInk(sideRow, sideCol + 1)) return true
+      if (py < sy0 + CELL_EDGE_TOLERANCE_PX && neighbourUnchangedWithInk(sideRow - 1, sideCol)) return true
+      if (py >= sy1 - CELL_EDGE_TOLERANCE_PX && neighbourUnchangedWithInk(sideRow + 1, sideCol)) return true
+      return false
+    }
     const covered = [a, b].filter((cell) => {
       const { x, y, width, height } = cellRect(cell)
       const outside = (col: number) =>
@@ -440,15 +498,19 @@ export async function readThroughSentinel<T>(input: {
         col <= grid.cols &&
         !input.regions.some((r) => cell.row >= r.top && cell.row <= r.bottom && col >= r.left && col <= r.right)
       const sides = [
-        ...(outside(cell.col - 1) ? [{ from: x - width, to: x }] : []),
-        ...(outside(cell.col + 1) ? [{ from: x + width, to: x + 2 * width }] : []),
+        ...(outside(cell.col - 1) ? [{ col: cell.col - 1, from: x - width, to: x }] : []),
+        ...(outside(cell.col + 1) ? [{ col: cell.col + 1, from: x + width, to: x + 2 * width }] : []),
       ]
-      for (const { from, to } of sides) {
+      for (const { col: sideCol, from, to } of sides) {
+        const sideRect = { x: from, y, width, height }
         for (let py = Math.round(y); py < Math.min(frame.height, Math.round(y + height)); py++) {
           for (let px = Math.round(from); px < Math.min(frame.width, Math.round(to)); px++) {
             if (painted(px, py)) continue
             const at = (py * frame.width + px) * 4
-            if ([0, 1, 2].some((channel) => before.rgba[at + channel] !== frame.rgba[at + channel])) return true
+            if ([0, 1, 2].some((channel) => before.rgba[at + channel] !== frame.rgba[at + channel])) {
+              if (besideUnchangedInkedNeighbour(cell.row, sideCol, sideRect, px, py)) continue
+              return true
+            }
           }
         }
       }

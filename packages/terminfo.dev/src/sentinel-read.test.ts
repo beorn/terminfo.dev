@@ -497,3 +497,137 @@ test("modes.altscreen-1047 keeps second-screen sentinels off col 1 and col N acr
     expect(cell.col, `${cell.label} painted col ${cell.col} on alternate screen`).toBeLessThanOrEqual(79)
   }
 })
+
+/**
+ * #34529 Piece 40: Terminal.app runs 52982621521 and 52984321605 (erase.el-with-attrs).
+ * Counter digit "4" sits at cell 3,1 (ink already present in `before` and unchanged in `after`),
+ * sentinel lands at cell 3,3, and two faint overhang pixels of the digit appear at the left edge of
+ * cell 3,2 (+0,10 #222835 and +0,11 #2b313d on background #212734).
+ */
+function runEdgeOverhangCase(options: {
+  readonly digitInBefore: boolean
+  readonly digitChangedInAfter?: boolean
+  readonly extraPixelFurtherIn?: boolean
+}) {
+  const width = 160
+  const height = 96
+  const cellWidth = 8
+  const cellHeight = 16
+  const bg: readonly [number, number, number] = [0x21, 0x27, 0x34]
+  const sentinelRgb: readonly [number, number, number] = [0xc0, 0x40, 0xbe]
+  const inkRgb: readonly [number, number, number] = [0xee, 0xee, 0xee]
+  const blankFrame = () => {
+    const rgba = new Uint8Array(width * height * 4)
+    for (let i = 0; i < rgba.length; i += 4) rgba.set([bg[0], bg[1], bg[2], 255], i)
+    return { width, height, rgba }
+  }
+  const setPx = (frame: CapturedFrame, x: number, y: number, rgb: readonly [number, number, number]) => {
+    frame.rgba.set([rgb[0], rgb[1], rgb[2], 255], (y * width + x) * 4)
+  }
+  const paintCell = (frame: CapturedFrame, row: number, col: number, rgb: readonly [number, number, number]) => {
+    const x0 = (col - 1) * cellWidth
+    const y0 = (row - 1) * cellHeight
+    for (let y = y0; y < y0 + cellHeight; y++) {
+      for (let x = x0; x < x0 + cellWidth; x++) setPx(frame, x, y, rgb)
+    }
+  }
+  const paintDigitIn3_1 = (frame: CapturedFrame, rgb: readonly [number, number, number]) => {
+    // Ink inside cell 3,1 (x=0..7, y=32..47).
+    for (let y = 36; y < 44; y++) setPx(frame, 5, y, rgb)
+    for (let x = 2; x <= 6; x++) setPx(frame, x, 41, rgb)
+  }
+
+  // Regions cover rows 1..2 so the chooser picks row 3: with ink at 3,1, 3,2 is excluded by frameCellBlank,
+  // so sentinel cell `a` lands at 3,3 (and `b` at 4,4). When there is no digit in 3,1, also mark 3,1 via
+  // `avoid`? No — put the compared region on rows 1..2 and cols 1..2 of row 3? Keep cell 3,2 outside regions
+  // so refuseIfTextWasCovered inspects cell 3,2 beside cell 3,3!
+  // Put ink in 2,1..2,20 and compared region in rows 1..2; pass `avoid` on 3,1..3,2 so `a` ALWAYS lands at 3,3
+  // whether or not 3,1 carries a digit!
+  const before = blankFrame()
+  if (options.digitInBefore) paintDigitIn3_1(before, inkRgb)
+
+  let painted: Array<{ row: number; col: number }> = []
+  const makeAfter = () => {
+    const frame = blankFrame()
+    if (options.digitInBefore) {
+      paintDigitIn3_1(frame, inkRgb)
+      if (options.digitChangedInAfter) setPx(frame, 3, 38, [0xaa, 0xbb, 0xcc])
+    }
+    for (const cell of painted) paintCell(frame, cell.row, cell.col, sentinelRgb)
+    // Faint overhang pixels at left edge of cell 3,2 (x = 8, y = 32 + 10 and 32 + 11).
+    setPx(frame, cellWidth + 0, 2 * cellHeight + 10, [0x22, 0x28, 0x35])
+    setPx(frame, cellWidth + 0, 2 * cellHeight + 11, [0x2b, 0x31, 0x3d])
+    if (options.extraPixelFurtherIn) {
+      // One pixel further into cell 3,2 (+1,10 -> x = 9): beyond CELL_EDGE_TOLERANCE_PX = 1.
+      setPx(frame, cellWidth + 1, 2 * cellHeight + 10, [0x22, 0x28, 0x35])
+    }
+    return frame
+  }
+
+  const settled = {
+    origin: { x: 0, y: 0 },
+    basis: "calibrated",
+    pixelGeometry: { cellWidth, cellHeight, textWidth: width, textHeight: height },
+    paintClasses: {
+      background: { anchor: bg, members: new Set([(bg[0] << 16) | (bg[1] << 8) | bg[2]]) },
+      sentinel: {
+        anchor: sentinelRgb,
+        members: new Set([(sentinelRgb[0] << 16) | (sentinelRgb[1] << 8) | sentinelRgb[2]]),
+      },
+    },
+  }
+  const writes: string[] = []
+  const result = readThroughSentinel({
+    source: {
+      rows: 6,
+      cols: 20,
+      write: (text: string) => {
+        writes.push(text)
+        const cells = [...text.matchAll(/\x1b\[(\d+);(\d+)H(?:\x1b\[0m)?\x1b\[45m /g)].map((m) => ({
+          row: Number(m[1]),
+          col: Number(m[2]),
+        }))
+        painted = cells
+      },
+    },
+    settled,
+    prePaint: async () => before,
+    capture: async (resolve) => resolve({ frame: makeAfter(), pixelGeometry: settled.pixelGeometry }),
+    label: "erase.el-with-attrs: post-sequence target",
+    sentinel: { form: "basic", rgb: sentinelRgb },
+    regions: [{ top: 1, left: 1, bottom: 2, right: 20 }],
+    avoid: { top: 3, left: 1, bottom: 3, right: 2 },
+    reading: { x: 0, y: 0 },
+    cell: { width: cellWidth, height: cellHeight },
+    deadline: Date.now() + 200,
+  })
+  return { result, writes }
+}
+
+test("Piece 40: faint pixels within CELL_EDGE_TOLERANCE_PX of an unchanged inked neighbour pass; without ink, further in, or changed neighbour refuse", async () => {
+  // 1. Faint edge pixels (+0,10 and +0,11 in 3,2) beside unchanged digit "4" in 3,1 -> goes through.
+  const allowed = runEdgeOverhangCase({ digitInBefore: true })
+  await expect(allowed.result).resolves.toMatchObject({ origin: { x: 0, y: 0 } })
+  expect(allowed.writes[0]).toContain("\x1b[3;3H")
+
+  // 2. Exact same faint pixels in 3,2 WITHOUT a digit in 3,1 -> refuses.
+  const noDigit = runEdgeOverhangCase({ digitInBefore: false })
+  await expect(noDigit.result).rejects.toMatchObject({
+    name: "SentinelFrameMoved",
+    message: expect.stringContaining("cell 3,3 looked empty, but text appeared beside it"),
+  })
+
+  // 3. Same strip PLUS one pixel further into 3,2 (+1,10) -> refuses.
+  const furtherIn = runEdgeOverhangCase({ digitInBefore: true, extraPixelFurtherIn: true })
+  await expect(furtherIn.result).rejects.toMatchObject({
+    name: "SentinelFrameMoved",
+    message: expect.stringContaining("cell 3,3 looked empty, but text appeared beside it"),
+  })
+
+  // 4. Neighbouring digit in 3,1 itself changed -> refuses.
+  const digitChanged = runEdgeOverhangCase({ digitInBefore: true, digitChangedInAfter: true })
+  await expect(digitChanged.result).rejects.toMatchObject({
+    name: "SentinelFrameMoved",
+    message: expect.stringContaining("cell 3,3 looked empty, but text appeared beside it"),
+  })
+})
