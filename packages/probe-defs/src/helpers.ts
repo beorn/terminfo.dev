@@ -2824,14 +2824,24 @@ async function syncOutputRenderedHold(ctx: TermProbeSource, snapshot: DecrpmPs |
     capturedMs: number
     returnedMs: number
     located: CaptureLocated | null
+    windowComparison?: Extract<ObservationFrame, { kind?: "pixels" }>["windowComparison"]
   }[] = []
-  const evidence = { snapshot, cell, rgb: sentinel.rgb, form: sentinel.form, writes, reads }
+  const evidence: {
+    snapshot: DecrpmPs | null
+    cell: { row: number; col: number }
+    rgb: readonly [number, number, number]
+    form: typeof sentinel.form
+    controlLatencyMs?: number
+    controlLatencyBasis?: "capturedAt" | "returnedMs"
+    writes: typeof writes
+    reads: typeof reads
+  } = { snapshot, cell, rgb: sentinel.rgb, form: sentinel.form, writes, reads }
   const direct = !ctx.mux && !ctx.insideMultiplexer
   const claimed = direct && snapshot === 2
   let checkEarlyPaint = direct && (snapshot === null || snapshot === 0)
   type Read = { frame: ObservationFrame; requestedMs: number; returnedMs: number; located: CaptureLocated | null }
   type HoldMeasure =
-    | { kind: "held"; held: Read; control: Read; controlAt: number; heldAt: number }
+    | { kind: "held"; held: Read; control: Read; controlAt: number; heldAt: number; latency: number }
     | { kind: "not-held"; held: Read; control: Read; controlAt: number; heldAt: number }
     | { kind: "unresolved"; reason: string }
   const write = (phase: string, bytes: string) => {
@@ -2840,17 +2850,19 @@ async function syncOutputRenderedHold(ctx: TermProbeSource, snapshot: DecrpmPs |
     ctx.write(bytes)
     return atMs
   }
-  const read = async (phase: string): Promise<Read | string> => {
+  const read = async (phase: string, windowComparison?: { against?: string }): Promise<Read | string> => {
     const requestedMs = elapsed()
     const frame = await capture({
       role: phase === "held" ? "target" : "control",
       label: `synchronized-output ${phase}`,
       locate: { rgb: sentinel.rgb },
+      ...(windowComparison === undefined ? {} : { windowComparison }),
       ...(checkEarlyPaint && ctx.captureDuringSettle && (phase === "held" || phase === "control") && { settleMs: 0 }),
     })
     const returnedMs = elapsed()
     if (frame.located === undefined) return `the capture arm returned no located field for the ${phase} frame`
     frames.push(frame)
+    const pixelWindowComparison = frame.kind === "text-cells" ? undefined : frame.windowComparison
     reads.push({
       phase,
       ref: frame.ref,
@@ -2858,13 +2870,19 @@ async function syncOutputRenderedHold(ctx: TermProbeSource, snapshot: DecrpmPs |
       capturedMs: frame.capturedAt - start,
       returnedMs,
       located: frame.located,
+      ...(pixelWindowComparison === undefined ? {} : { windowComparison: pixelWindowComparison }),
     })
     return { frame, requestedMs, returnedMs, located: frame.located }
   }
   // Read until the colour is present (or absent), within SYNC_OUTPUT_PAINT_WAIT_MS of `since`.
-  const until = async (phase: string, present: boolean, since: number): Promise<Read | string> => {
+  const until = async (
+    phase: string,
+    present: boolean,
+    since: number,
+    windowComparison?: { against?: string },
+  ): Promise<Read | string> => {
     for (;;) {
-      const r = await read(phase)
+      const r = await read(phase, windowComparison)
       if (typeof r === "string" || (r.located !== null) === present) return r
       if (elapsed() - since >= SYNC_OUTPUT_PAINT_WAIT_MS) {
         return `the ${phase} frame did not ${present ? "show" : "clear"} the sentinel within ${SYNC_OUTPUT_PAINT_WAIT_MS} ms`
@@ -2888,20 +2906,31 @@ async function syncOutputRenderedHold(ctx: TermProbeSource, snapshot: DecrpmPs |
       const control = await until("control", true, controlAt)
       if (typeof control === "string") return { kind: "unresolved", reason: control }
       const clearedAt = write("control clear", blank)
-      const cleared = await until("control cleared", false, clearedAt)
+      const cleared = await until("control cleared", false, clearedAt, {})
       if (typeof cleared === "string") return { kind: "unresolved", reason: cleared }
       if (whole(cleared) === undefined) {
         return { kind: "unresolved", reason: "the cleared baseline frame carries no whole-frame digest" }
       }
       // The held phase lasts until a frame is requested strictly later after its write than the control took to
       // appear: a frame requested exactly at that latency does not meet the criterion, so the loop takes another
-      // (34938, @cto 2026-11-18).
-      const latency = control.returnedMs - controlAt
+      // (34938, @cto 2026-11-18). All three platform adapters (darwin, linux, windows) record `capturedAt`
+      // immediately after the picture is made (before post-capture restore/convert), so when `capturedAt` falls
+      // within `[start + requestedMs, start + returnedMs]` we use write-to-picture latency; otherwise we keep
+      // `returnedMs - controlAt` (#34529 Piece 17b).
+      const controlCapturedMs = capturedAfter(control, controlAt)
+      const controlReturnedMs = control.returnedMs - controlAt
+      const useCapturedAt =
+        control.frame.capturedAt >= start + control.requestedMs &&
+        control.frame.capturedAt <= start + control.returnedMs &&
+        controlCapturedMs >= 0
+      const latency = useCapturedAt ? controlCapturedMs : controlReturnedMs
+      evidence.controlLatencyMs = latency
+      evidence.controlLatencyBasis = useCapturedAt ? "capturedAt" : "returnedMs"
       const heldAt = write("held", `\x1b[?2026h${paint}`)
       let held: Read
       let count = 0
       do {
-        const r = await read("held")
+        const r = await read("held", { against: cleared.frame.ref })
         if (typeof r === "string") return { kind: "unresolved", reason: r }
         held = r
         count++
@@ -2911,7 +2940,13 @@ async function syncOutputRenderedHold(ctx: TermProbeSource, snapshot: DecrpmPs |
           }
           return { kind: "not-held", held, control, controlAt, heldAt }
         }
-        if (whole(held) !== whole(cleared)) {
+        const cmp = held.frame.kind === "text-cells" ? undefined : held.frame.windowComparison
+        const textAreaChecked =
+          cmp !== undefined &&
+          cmp.against === cleared.frame.ref &&
+          cmp.textArea !== undefined &&
+          cmp.changedInsideTextArea !== undefined
+        if (textAreaChecked ? cmp.changedInsideTextArea! > 0 : whole(held) !== whole(cleared)) {
           return { kind: "unresolved", reason: "a held frame differs from the cleared baseline" }
         }
       } while (count < 2 || held.requestedMs - heldAt <= latency)
@@ -2921,7 +2956,7 @@ async function syncOutputRenderedHold(ctx: TermProbeSource, snapshot: DecrpmPs |
       if (JSON.stringify(released.located) !== JSON.stringify(control.located)) {
         return { kind: "unresolved", reason: "the released paint does not have the control's footprint" }
       }
-      return { kind: "held", held, control, controlAt, heldAt }
+      return { kind: "held", held, control, controlAt, heldAt, latency }
     }
     measured = await measure()
     // An app that reports the mode is first read with ordinary pictures. They come too late for a missing hold, because
@@ -3026,10 +3061,10 @@ async function syncOutputRenderedHold(ctx: TermProbeSource, snapshot: DecrpmPs |
       response,
     )
   }
-  const { held, control, controlAt, heldAt } = measured
+  const { held, heldAt, latency } = measured
   const decrpmClause = snapshot === null ? " (no DECRPM 2026 reply; decided by same-run paint pair)" : ""
   const note =
-    `synchronized-output rendered hold observed${decrpmClause}: the no-set control painted ${control.returnedMs - controlAt} ms after its write, ` +
+    `synchronized-output rendered hold observed${decrpmClause}: the no-set control painted ${latency} ms after its write, ` +
     `the held paint stayed off screen for ${held.requestedMs - heldAt} ms, and DECRST 2026 released it with the control's footprint; ` +
     "tearing and scroll cadence unmeasured"
   const observed = JSON.stringify(response)
