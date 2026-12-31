@@ -841,7 +841,8 @@
   },
   "modes.altscreen-1047": {
     "app": [
-      "The test text is gone from the second screen"
+      "The test text is gone from the second screen",
+      "The test text is gone when we come back to the second screen"
     ],
     "lib": [
       "The test text is gone when we come back to the second screen"

@@ -923,6 +923,23 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     on: "no",
     step: /^ESC \[ \?1007 h/,
   },
+  // Apps read by pictures: the comparison that decides is made after leaving, with the first screen's text back.
+  {
+    test: "modes.alt-screen.enter",
+    kind: "term",
+    check: /primary-marker-restored/,
+    expected: "The first screen is back, without the second screen’s text",
+    yes: "The first screen is back, without the second screen’s text",
+    value: false,
+  },
+  {
+    test: "modes.altscreen-47",
+    kind: "term",
+    check: /primary-marker-restored/,
+    expected: "The original screen is back",
+    yes: "The original screen is back",
+    value: false,
+  },
   {
     test: "modes.altscreen-1047",
     check: /swaps and clears|primary-marker-restored/,
