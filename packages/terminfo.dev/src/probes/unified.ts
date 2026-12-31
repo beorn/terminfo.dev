@@ -947,6 +947,8 @@ async function runProbeBatchInRun(
     macOsc440Audio?: TermProbeSource["macOsc440Audio"]
     /** Hosted macOS OSC 5522 write probe driver for Terminal.app & iTerm2 (#34529 Piece 45 point 7). */
     macOsc5522Write?: TermProbeSource["macOsc5522Write"]
+    /** Hosted macOS `NSCursor.currentSystem` pointer-shape driver for `extensions.osc22-pointer` (#34529 Piece 46 Step 4). */
+    macOsc22Pointer?: TermProbeSource["macOsc22Pointer"]
     /**
      * 34753: the response that asked for this run is gone. Checked between rows and never allowed to
      * become a row's own collector-error, so a cancelled collection stops instead of finishing a batch
@@ -1701,6 +1703,14 @@ async function runProbeBatchInRun(
         probe.id === "extensions.osc5522-clipboard"
       ) {
         probeSource.macOsc5522Write = options.macOsc5522Write
+      }
+      if (
+        options.macOsc22Pointer &&
+        options.subject?.kind === "term" &&
+        options.subject.os === "macos" &&
+        probe.id === "extensions.osc22-pointer"
+      ) {
+        probeSource.macOsc22Pointer = options.macOsc22Pointer
       }
       const read = options.ownedTerminal?.getScrollback
       if (read) probeSource.getScrollback = () => withTTYOperation(read, out, verify)

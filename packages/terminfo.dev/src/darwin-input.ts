@@ -1697,3 +1697,152 @@ export function createDarwinOsc5522WriteDriver(options: {
     },
   }
 }
+
+export type DarwinPointerShapeDriverResult =
+  | { readonly status: "ready"; readonly driver: import("@terminfo/probe-defs").MacOsc22PointerDriver }
+  | { readonly status: "refused"; readonly reason: string }
+
+const POINTER_SHA256_RE = /^sha256:[0-9a-f]{64}$/
+
+function parseFinitePoint(raw: unknown): { readonly x: number; readonly y: number } | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null
+  const value = raw as Record<string, unknown>
+  if (typeof value.x !== "number" || !Number.isFinite(value.x)) return null
+  if (typeof value.y !== "number" || !Number.isFinite(value.y)) return null
+  return { x: value.x, y: value.y }
+}
+
+function parseFiniteFrame(
+  raw: unknown,
+): { readonly x: number; readonly y: number; readonly width: number; readonly height: number } | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null
+  const value = raw as Record<string, unknown>
+  if (
+    typeof value.x !== "number" ||
+    !Number.isFinite(value.x) ||
+    typeof value.y !== "number" ||
+    !Number.isFinite(value.y) ||
+    typeof value.width !== "number" ||
+    !Number.isFinite(value.width) ||
+    value.width <= 0 ||
+    typeof value.height !== "number" ||
+    !Number.isFinite(value.height) ||
+    value.height <= 0
+  ) {
+    return null
+  }
+  return { x: value.x, y: value.y, width: value.width, height: value.height }
+}
+
+/**
+ * Hosted macOS pointer-shape driver for `extensions.osc22-pointer` (#34529 Piece 46 Step 4):
+ * - refuses by name everywhere except a disposable GitHub-hosted macOS runner (`isHostedGitHubDarwin`),
+ * - reads `NSCursor.currentSystem` via `darwin-input-helper pointer-shape <pid> <window-id>` (zero PNGs),
+ * - moves ONLY inside our own window via `darwin-input-helper mouse move <pid> <window-id> plain <x> <y>` (no click, no key),
+ * - turns any missing/malformed helper field into `readable: false, imageDigest: null` (never `""` or `0`).
+ */
+export function createDarwinPointerShapeDriver(options: {
+  readonly helperPath?: string
+  readonly appPid: number
+  readonly windowId: number
+  readonly env?: NodeJS.ProcessEnv
+  readonly platform?: NodeJS.Platform
+  readonly log?: (line: string) => void
+  readonly run?: (helperPath: string, args: readonly string[]) => Promise<string>
+  readonly waitMs?: (ms: number) => Promise<void>
+}): DarwinPointerShapeDriverResult {
+  const env = options.env ?? process.env
+  const platform = options.platform ?? process.platform
+  if (!isHostedGitHubDarwin(env, platform)) {
+    return {
+      status: "refused",
+      reason:
+        "macOS pointer-shape reading and moving run only on a disposable GitHub-hosted macOS runner, never on a kept machine",
+    }
+  }
+  const helperPath = options.helperPath?.trim()
+  if (!helperPath) {
+    return {
+      status: "refused",
+      reason: "macOS pointer-shape reading requires the compiled darwin-input-helper",
+    }
+  }
+  const { appPid, windowId, log, waitMs } = options
+  const runHelper =
+    options.run ??
+    (async (file: string, args: readonly string[]) => {
+      return (await command(file, [...args])).toString("utf8").trim()
+    })
+
+  return {
+    status: "ready",
+    driver: {
+      async readPointerShape() {
+        const raw = await runHelper(helperPath, ["pointer-shape", String(appPid), String(windowId)])
+        const parsed = JSON.parse(raw) as Record<string, unknown>
+        const imageDigest =
+          typeof parsed.imageDigest === "string" && POINTER_SHA256_RE.test(parsed.imageDigest)
+            ? parsed.imageDigest
+            : null
+        const matchedStandard =
+          typeof parsed.matchedStandard === "string" && parsed.matchedStandard.length > 0
+            ? parsed.matchedStandard
+            : null
+        const width =
+          typeof parsed.width === "number" && Number.isInteger(parsed.width) && parsed.width > 0 ? parsed.width : null
+        const height =
+          typeof parsed.height === "number" && Number.isInteger(parsed.height) && parsed.height > 0
+            ? parsed.height
+            : null
+        const hotSpot = parseFinitePoint(parsed.hotSpot)
+        const windowFrame = parseFiniteFrame(parsed.windowFrame)
+        const pointer = parseFinitePoint(parsed.pointer)
+        const rawReadable = parsed.readable === true
+        const readable = rawReadable && imageDigest !== null
+        const reason =
+          typeof parsed.reason === "string" && parsed.reason.length > 0
+            ? parsed.reason
+            : !readable
+              ? rawReadable
+                ? "pointer-shape returned no valid sha256 imageDigest"
+                : "pointer-shape reading unavailable"
+              : undefined
+        const snap = {
+          readable,
+          ...(reason !== undefined && { reason }),
+          frontmostOwnedApp: parsed.frontmostOwnedApp === true,
+          ownedWindowInFront: parsed.ownedWindowInFront === true,
+          pointerInsideOwnedWindow: parsed.pointerInsideOwnedWindow === true,
+          width,
+          height,
+          hotSpot,
+          imageDigest,
+          matchedStandard,
+          windowFrame,
+          pointer,
+        }
+        log?.(
+          `pointer-shape readable=${String(snap.readable)} frontmost=${String(snap.frontmostOwnedApp)} ` +
+            `inFront=${String(snap.ownedWindowInFront)} inside=${String(snap.pointerInsideOwnedWindow)} ` +
+            `matchedStandard=${String(snap.matchedStandard)}`,
+        )
+        return snap
+      },
+      async movePointer(x: number, y: number) {
+        if (!Number.isFinite(x) || !Number.isFinite(y)) {
+          throw new Error(`macOS pointer move requires finite coordinates; got (${String(x)}, ${String(y)})`)
+        }
+        await runHelper(helperPath, [
+          "mouse",
+          "move",
+          String(appPid),
+          String(windowId),
+          "plain",
+          String(Math.round(x)),
+          String(Math.round(y)),
+        ])
+      },
+      ...(waitMs !== undefined && { waitMs }),
+    },
+  }
+}

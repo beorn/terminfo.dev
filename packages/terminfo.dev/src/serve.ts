@@ -136,6 +136,7 @@ import {
   createDarwinProgressSurfaceReader,
   createDarwinAudioOutputReader,
   createDarwinOsc5522WriteDriver,
+  createDarwinPointerShapeDriver,
   DarwinInputHelperBuildError,
   type DarwinColorSchemeSwitcher,
   type DarwinInputOptions,
@@ -3053,6 +3054,22 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                       log: (line) => process.stderr.write(`collector.input ${line}\n`),
                     })
                   : undefined
+              const macOsc22PointerSetup =
+                kind === "darwinHosted" &&
+                !muxSubject &&
+                darwinCaptureWindowId !== undefined &&
+                darwinInputHelperPath !== undefined &&
+                ownedTerminal?.appPid !== undefined &&
+                selectedIds.includes("extensions.osc22-pointer")
+                  ? createDarwinPointerShapeDriver({
+                      helperPath: darwinInputHelperPath,
+                      appPid: ownedTerminal.appPid,
+                      windowId: darwinCaptureWindowId,
+                      log: (line) => process.stderr.write(`collector.input ${line}\n`),
+                    })
+                  : undefined
+              const macOsc22Pointer =
+                macOsc22PointerSetup?.status === "ready" ? macOsc22PointerSetup.driver : undefined
               const macOsc0 =
                 kind === "darwinHosted" &&
                 isMacTitleAppId(measuredTerminal.name) &&
@@ -3175,6 +3192,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                 ...(macOsc9Progress && { macOsc9Progress }),
                 ...(macOsc440Audio && { macOsc440Audio }),
                 ...(macOsc5522Write && { macOsc5522Write }),
+                ...(macOsc22Pointer && { macOsc22Pointer }),
                 ...(macOsc0 && { macOsc0 }),
                 ...(macOsc1 && { macOsc1 }),
                 ...(viewportScroll && { viewportScroll }),

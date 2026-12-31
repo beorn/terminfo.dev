@@ -2656,6 +2656,28 @@ export interface TermProbeSource {
     }>
     readonly waitMs?: (ms: number) => Promise<void>
   }
+  /**
+   * #34529 Piece 46 Step 4: hosted macOS `NSCursor.currentSystem` pointer-shape driver for `extensions.osc22-pointer`
+   * (moving only inside our own window, zero PNGs, refused off a disposable GitHub-hosted Mac).
+   */
+  macOsc22Pointer?: {
+    readonly readPointerShape: () => Promise<{
+      readonly readable: boolean
+      readonly reason?: string
+      readonly frontmostOwnedApp: boolean
+      readonly ownedWindowInFront: boolean
+      readonly pointerInsideOwnedWindow: boolean
+      readonly width: number | null
+      readonly height: number | null
+      readonly hotSpot: { readonly x: number; readonly y: number } | null
+      readonly imageDigest: string | null
+      readonly matchedStandard: string | null
+      readonly windowFrame: { readonly x: number; readonly y: number; readonly width: number; readonly height: number } | null
+      readonly pointer: { readonly x: number; readonly y: number } | null
+    }>
+    readonly movePointer: (x: number, y: number) => Promise<void>
+    readonly waitMs?: (ms: number) => Promise<void>
+  }
   /** The owned synchronized-output route can attempt the hold-and-release comparison with captured pixels. */
   syncOutputRenderedHold?: true
   /**

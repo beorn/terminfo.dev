@@ -1040,6 +1040,161 @@ func waitCoreAudioSilent(intervalMs: Int, maxWaitMs: Int) -> [String: Any] {
     }
 }
 
+/// Render an `NSCursor` image to 8-bit sRGB RGBA pixels and SHA-256 `(width, height, hotSpot, rgba)`.
+@MainActor
+func rasterizeCursor(_ cursor: NSCursor) -> (width: Int, height: Int, hotSpotX: Double, hotSpotY: Double, digest: String)? {
+    let image = cursor.image
+    var proposed = NSRect(origin: .zero, size: image.size)
+    guard let cgImage = image.cgImage(forProposedRect: &proposed, context: nil, hints: nil) else {
+        return nil
+    }
+    let width = cgImage.width
+    let height = cgImage.height
+    guard width > 0, height > 0 else { return nil }
+    var rgba = [UInt8](repeating: 0, count: width * height * 4)
+    let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+    let bitmapInfo = CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
+    let drawn: Bool = rgba.withUnsafeMutableBytes { rawBuf in
+        guard let base = rawBuf.baseAddress,
+              let ctx = CGContext(
+                  data: base,
+                  width: width,
+                  height: height,
+                  bitsPerComponent: 8,
+                  bytesPerRow: width * 4,
+                  space: colorSpace,
+                  bitmapInfo: bitmapInfo
+              ) else {
+            return false
+        }
+        ctx.clear(CGRect(x: 0, y: 0, width: width, height: height))
+        ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
+        return true
+    }
+    guard drawn else { return nil }
+    let hotSpotX = Double(cursor.hotSpot.x)
+    let hotSpotY = Double(cursor.hotSpot.y)
+    var hasher = SHA256()
+    let header = "v1:\(width)x\(height)@\(String(format: "%.2f", hotSpotX)),\(String(format: "%.2f", hotSpotY)):"
+    hasher.update(data: Data(header.utf8))
+    hasher.update(data: Data(rgba))
+    let digest = "sha256:" + hasher.finalize().map { String(format: "%02x", $0) }.joined()
+    return (width, height, hotSpotX, hotSpotY, digest)
+}
+
+/// Read-only `NSCursor.currentSystem` shape snapshot for `extensions.osc22-pointer` (#34529 Piece 46 Step 4).
+/// Runs ONLY on a disposable GitHub-hosted Mac (`rentedMac`), never steals focus (`.prohibited`), saves zero PNGs,
+/// collects zero other-window data, and returns `readable: false, imageDigest: null` on any unreadable fact.
+@MainActor
+func readPointerShape(_ pid: pid_t, _ target: Int) -> [String: Any] {
+    guard rentedMac else {
+        fail("pointer-shape is only permitted on a GitHub-hosted Mac (#34529)")
+    }
+    let app = NSApplication.shared
+    app.setActivationPolicy(.prohibited)
+
+    let frontmostOwnedApp = (frontmostPid() == pid)
+    var ownedWindowInFront = false
+    if let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] {
+        for row in list {
+            let layer = (row[kCGWindowLayer as String] as? Int) ?? 0
+            if layer != 0 { continue }
+            let alpha = (row[kCGWindowAlpha as String] as? Double) ?? 1.0
+            if alpha <= 0 { continue }
+            let owner = (row[kCGWindowOwnerPID as String] as? Int) ?? -1
+            let number = (row[kCGWindowNumber as String] as? Int) ?? -1
+            ownedWindowInFront = (owner == Int(pid) && number == target)
+            break
+        }
+    }
+
+    let ownedFrame = ownedWindowFrame(pid, target)
+    let windowFrameObj: Any = ownedFrame.map {
+        [
+            "x": Double($0.origin.x),
+            "y": Double($0.origin.y),
+            "width": Double($0.width),
+            "height": Double($0.height),
+        ]
+    } ?? NSNull()
+
+    let pointerLocation = CGEvent(source: nil)?.location
+    let pointerInsideOwnedWindow: Bool = {
+        guard let ownedFrame, let pointerLocation else { return false }
+        return insideWindow(pointerLocation, ownedFrame)
+    }()
+    let pointerObj: Any = {
+        guard let ownedFrame, let pointerLocation else { return NSNull() }
+        return [
+            "x": Double(pointerLocation.x - ownedFrame.minX),
+            "y": Double(pointerLocation.y - ownedFrame.minY),
+        ]
+    }()
+
+    func unreadable(_ reason: String) -> [String: Any] {
+        return [
+            "readable": false,
+            "reason": reason,
+            "frontmostOwnedApp": frontmostOwnedApp,
+            "ownedWindowInFront": ownedWindowInFront,
+            "pointerInsideOwnedWindow": pointerInsideOwnedWindow,
+            "width": NSNull(),
+            "height": NSNull(),
+            "hotSpot": NSNull(),
+            "imageDigest": NSNull(),
+            "matchedStandard": NSNull(),
+            "windowFrame": windowFrameObj,
+            "pointer": pointerObj,
+        ]
+    }
+
+    guard ownedFrame != nil else {
+        return unreadable("owned window frame unreadable")
+    }
+    guard pointerLocation != nil else {
+        return unreadable("WindowServer returned no pointer location")
+    }
+    guard let cursor = NSCursor.currentSystem else {
+        return unreadable("NSCursor.currentSystem returned nil")
+    }
+    guard let rendered = rasterizeCursor(cursor) else {
+        return unreadable("NSCursor.currentSystem image could not be rasterized to RGBA8")
+    }
+
+    let standards: [(String, NSCursor)] = [
+        ("arrow", NSCursor.arrow),
+        ("iBeam", NSCursor.iBeam),
+        ("crosshair", NSCursor.crosshair),
+        ("pointingHand", NSCursor.pointingHand),
+        ("openHand", NSCursor.openHand),
+        ("closedHand", NSCursor.closedHand),
+        ("resizeLeftRight", NSCursor.resizeLeftRight),
+        ("resizeUpDown", NSCursor.resizeUpDown),
+        ("operationNotAllowed", NSCursor.operationNotAllowed),
+    ]
+    var matchedStandard: Any = NSNull()
+    for (name, standard) in standards {
+        if let standardRendered = rasterizeCursor(standard), standardRendered.digest == rendered.digest {
+            matchedStandard = name
+            break
+        }
+    }
+
+    return [
+        "readable": true,
+        "frontmostOwnedApp": frontmostOwnedApp,
+        "ownedWindowInFront": ownedWindowInFront,
+        "pointerInsideOwnedWindow": pointerInsideOwnedWindow,
+        "width": rendered.width,
+        "height": rendered.height,
+        "hotSpot": ["x": rendered.hotSpotX, "y": rendered.hotSpotY],
+        "imageDigest": rendered.digest,
+        "matchedStandard": matchedStandard,
+        "windowFrame": windowFrameObj,
+        "pointer": pointerObj,
+    ]
+}
+
 /// Minimize our own window via kAXMinimizedAttribute (rentedMac only) and read Dock AXMinimizedWindowDockItem titles.
 func minimizeOwnedWindow(_ pid: pid_t, _ target: Int) -> [String: Any] {
     guard rentedMac else { fail("window minimize is only permitted on a GitHub-hosted Mac (#34529)") }
@@ -2375,6 +2530,13 @@ case "dock-icon":
     requireTrust()
     let pid = processId(arguments[2])
     out(serialize(readDockAppIcon(pid)))
+case "pointer-shape":
+    guard arguments.count == 4 else { fail("usage: darwin-input-helper pointer-shape <pid> <window-id>") }
+    guard rentedMac else { fail("pointer-shape is only permitted on a GitHub-hosted Mac (#34529)") }
+    let pid = processId(arguments[2])
+    let target = windowId(arguments[3], "pointer-shape")
+    let payload: [String: Any] = MainActor.assumeIsolated { readPointerShape(pid, target) }
+    out(serialize(payload))
 case "audio-output-devices":
     guard arguments.count == 2 else { fail("usage: darwin-input-helper audio-output-devices") }
     out(serialize(coreAudioOutputSnapshot()))
