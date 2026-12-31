@@ -961,3 +961,41 @@ describe("shell marks read by a triple click say so (#34529)", () => {
     expect(selectedTextIsShown(model, ["Read the cursor."])).toBe(model)
   })
 })
+
+describe("a color that is right, but not to the last digit (#34529)", () => {
+  const say = (featureId: string, colorDecision: unknown, status = "supported") => {
+    const stored = {
+      ...{ runId: "r", featureId, subjectKind: "app", os: "macos", status, writes: [], callback: { colorDecision } },
+      ...{ frameKinds: ["pixels"], queries: [], exchangeExtra: {}, assertionType: "screenshot" },
+      ...{ assertions: [{ kind: "positive", expected: "", observed: "{}" }] },
+    } as unknown as StoredEvidence
+    return evidenceSentences(featureId, evidenceFacts(stored))
+  }
+  // iTerm2 3.7.10's images (run 52981003137) and Terminal 2.15's erased cells.
+  const images = {
+    ...{ ok: true, decidedBy: "nearest", found: { red: "#ff2500", blue: "#0533ff" } },
+    references: { first: "#ff0000", second: "#0000ff", seed: "#fafafa", defaultBackground: "#fafafa" },
+  }
+  const erased = {
+    ...{ ok: true, decidedBy: "nearest", found: "#68a46e" },
+    references: { setBackground: "#6caa71", defaultBackground: "#212734", defaultCommandAfter: "#212734" },
+  }
+
+  it("names the color it saw and the one it should be", () => {
+    for (const id of ["extensions.sixel", "extensions.iterm2-images"]) {
+      expect(say(id, images)).toEqual([
+        "Compared a red and a blue image with cells that have the same colors as their background.",
+        "The app draws image colors slightly differently: red as #ff2500 instead of #ff0000, blue as #0533ff instead of #0000ff.",
+      ])
+    }
+    expect(say("erase.el-with-attrs", erased)).toEqual([
+      "Compared the erased cells with cells written on the same background color.",
+      "The app draws erased cells in a slightly different shade, #68a46e instead of #6caa71.",
+    ])
+  })
+
+  it("stays out of an exact match, and stops when a color is missing", () => {
+    expect(say("extensions.sixel", { ...images, decidedBy: "exact" }).join(" ")).not.toContain("slightly")
+    expect(() => say("extensions.sixel", { ...images, found: { red: "#ff2500" } })).toThrow(/without its two colors/)
+  })
+})

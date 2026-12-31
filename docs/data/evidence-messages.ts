@@ -52,6 +52,7 @@ export type ScreenDetail =
   | { kind: "flags"; drawn: "character" | "picture" | "letters" }
   /** Light and dark, switched four times: a report with the mode on, or how the app showed that it followed (#34529). */
   | { kind: "theme-switch"; seen: "report" | "answer" | "background" }
+  | { kind: "nearest-color"; of: "images" | "erased"; pairs: readonly { found: string; reference: string }[] }
   | { kind: "scroll-up"; stayedAtBottom: boolean }
   | { kind: "animation"; elapsedMs: number; refused: string | false; samplesEqual: boolean }
   | { kind: "reflow"; fromCols: number; toCols: number; shrink: string; grow: string }
@@ -1435,11 +1436,32 @@ function themeSwitchScreen(stored: StoredEvidence): ScreenResult | undefined {
   return { outcome: passed ? "expected" : "changed", detail: { kind: "theme-switch", seen } }
 }
 
+/** A color that is right, but not to the last digit: the run names the one found and the one it is nearest to (#34529). */
+function nearestColorScreen(stored: StoredEvidence): ScreenResult | undefined {
+  const decision = at(stored.callback, "colorDecision")
+  if (at(decision, "decidedBy") !== "nearest" || stored.status !== "supported") return undefined
+  const [found, references] = [at(decision, "found"), at(decision, "references")]
+  const erased = stored.featureId === "erase.el-with-attrs"
+  const pairs = (
+    erased
+      ? [[found, at(references, "setBackground")]]
+      : [
+          [at(found, "red"), at(references, "first")],
+          [at(found, "blue"), at(references, "second")],
+        ]
+  ).map(([seen, reference]) => ({ found: String(seen), reference: String(reference) }))
+  if (!pairs.every((pair) => [pair.found, pair.reference].every((color) => /^#[0-9a-f]{6}$/.test(color)))) {
+    fail(stored, "screen", "a nearest color without its two colors")
+  }
+  return { outcome: "expected", detail: { kind: "nearest-color", of: erased ? "erased" : "images", pairs } }
+}
+
 function screenResult(stored: StoredEvidence, kind: "screen" | "text-readback"): ScreenResult {
   const captures = captureObjects(stored.callback)
   const resolved =
     ligatureScreen(stored, captures[0]) ??
     flagScreen(stored) ??
+    nearestColorScreen(stored) ??
     screenTripleOutcome(stored, captures) ??
     screenSamplesOutcome(stored, captures) ??
     screenSpecializedDetail(stored, captures[0])
@@ -2211,6 +2233,18 @@ function screenDetailSentences(detail: ScreenDetail, region?: Region): string[] 
         "Ligature cells matched isolated single-character controls.",
         "Every cell matched its isolated glyph with no ligature substitution.",
       ]
+    case "nearest-color": {
+      const [first, second] = detail.pairs.map(({ found, reference }) => `${found} instead of ${reference}`)
+      return detail.of === "erased"
+        ? [
+            "Compared the erased cells with cells written on the same background color.",
+            `The app draws erased cells in a slightly different shade, ${first}.`,
+          ]
+        : [
+            "Compared a red and a blue image with cells that have the same colors as their background.",
+            `The app draws image colors slightly differently: red as ${first}, blue as ${second}.`,
+          ]
+    }
     case "theme-switch":
       return [
         "Switched the system between light and dark four times, twice with the mode on, and listened after each switch.",
