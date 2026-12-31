@@ -20,6 +20,7 @@ const REFUSES_THE_STYLE: Readonly<Record<string, string>> = {
   vterm: "answers only the conformance level; refuses the text style",
   wezterm: "answers the scroll region; refuses the text style",
   tmux: "answers only the cursor shape; refuses the text style",
+  xtermjs: "answers the scroll region; gives the same answer for every text style",
 }
 
 /** Supported, but not quite as a reader expects, seen in the run itself: a brighter color (#45872), another last letter. */
