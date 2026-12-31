@@ -15,12 +15,16 @@ import {
 } from "./non-default-setting.ts"
 import { offByDefaultOf, profileNoteOf } from "./off-by-default.ts"
 
+const SAME_STYLE_ANSWER = "answers the scroll region; gives the same answer for every text style"
+
 /** Supported means one setting was answered; these refuse the one most programs ask for. Seen in each one's own run. */
 const REFUSES_THE_STYLE: Readonly<Record<string, string>> = {
   vterm: "answers only the conformance level; refuses the text style",
   wezterm: "answers the scroll region; refuses the text style",
   tmux: "answers only the cursor shape; refuses the text style",
-  xtermjs: "answers the scroll region; gives the same answer for every text style",
+  xtermjs: SAME_STYLE_ANSWER,
+  "com.microsoft.VSCode": SAME_STYLE_ANSWER,
+  cursor: SAME_STYLE_ANSWER,
 }
 
 /**

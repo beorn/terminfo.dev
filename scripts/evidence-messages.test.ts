@@ -1367,3 +1367,42 @@ test("the CSI u card gets the command that brought the answer, and only that rec
   expect(shape("flags=1")).toBe(false)
   expect(shape("not json")).toBe(false)
 })
+
+// @failure cmux's notification results stop the build, or a card says "the desktop" where the app's own list was read (#34529).
+describe("cmux's own list of notifications", () => {
+  const step = (nonce: string, arrived: boolean) => ({
+    sequence: `\x1b]${nonce}\x07`,
+    nonce,
+    matchedEntry: arrived ? { id: "1" } : null,
+  })
+  const record = (arrived: Readonly<Record<string, boolean>>) => ({
+    channel: "terminal-only",
+    requiredWaitMs: 2000,
+    order: ["7999", "99", "99-doc-3part", "777"],
+    steps: Object.fromEntries(
+      ["7999", "99", "99-doc-3part", "777"].map((key) => [key, step(`text-${key}`, arrived[key] === true)]),
+    ),
+  })
+  const said = (featureId: string, callback: unknown) =>
+    evidenceSentences(
+      featureId,
+      evidenceFacts({
+        featureId,
+        assertionType: "notification",
+        callback,
+        assertions: [],
+      } as unknown as StoredEvidence),
+    ).join(" ")
+
+  test("names the text that arrived, in whichever form it did", () => {
+    expect(said("extensions.osc99-kitty-notify", record({ "99-doc-3part": true }))).toBe(
+      'Sent a desktop notification with the text "text-99-doc-3part". The app added it to its own list of notifications within 2000 ms.',
+    )
+  })
+
+  test("a text that never arrived reads as such, and another command's arrival changes nothing", () => {
+    expect(said("extensions.osc99-kitty-notify", record({ "777": true }))).toBe(
+      "Sent a desktop notification with the text \"text-99\". The app's own list of notifications didn't show it within 2000 ms.",
+    )
+  })
+})

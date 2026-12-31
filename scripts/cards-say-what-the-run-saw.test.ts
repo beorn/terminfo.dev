@@ -607,7 +607,7 @@ describe("a multiplexer's row decided by what happened, not by a reply (#34529)"
       },
     } as never)
     expect(model.expected?.words).toBe("The link opens when it’s clicked with Ctrl held")
-    expect(model.received?.words).toBe("The link opened when it was clicked with Ctrl held")
+    expect(model.received?.words).toBe("The link opens when it’s clicked with Ctrl held")
     expect(model.steps.map((step) => step.words)).toEqual([
       ...["Print text", "Click it with Ctrl held"],
       ...["Start hyperlink", "Print text", "End hyperlink", "Click it with Ctrl held"],
@@ -706,9 +706,9 @@ describe("titles, links and folders read on macOS (#34529)", () => {
       },
       ...more,
     })
-    expect(card("osc8", ok, clicks("Cmd+click", "u/target"))).toBe("The link opened when it was clicked with Cmd held")
+    expect(card("osc8", ok, clicks("Cmd+click", "u/target"))).toBe("The link opens when it’s clicked with Cmd held")
     expect(card("osc8", ok, clicks("Cmd+double-click", "u/target"))).toBe(
-      "The link opened when it was double-clicked with Cmd held",
+      "The link opens when it’s double-clicked with Cmd held",
     )
     expect(card("osc8", no, clicks("Cmd+click", ""))).toBe("The link doesn’t open when it’s clicked with Cmd held")
     // cmux shows the address beside the text, and its run stores pictures too.
@@ -744,7 +744,7 @@ describe("titles, links and folders read on macOS (#34529)", () => {
       visible: undefined,
       detail: { gesture: { label: "Cmd+click" }, steps: [1, 2, 3, 4] },
     })
-    expect(card("osc8", ok, last)).toBe("The link opened when it was clicked with Cmd held")
+    expect(card("osc8", ok, last)).toBe("The link opens when it’s clicked with Cmd held")
     expect(say("osc8", ok, last)[0]).toMatch(/^Clicked 4 places with Cmd held/)
     const four = [link("a-beside"), text, end, { ...text, code: "plain-word" }, link("a-target"), text, end]
     const shown = linkClicksAreShown({ steps: four } as never, "extensions.osc8", say("osc8", ok, last)).steps

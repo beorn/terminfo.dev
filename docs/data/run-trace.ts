@@ -32,6 +32,7 @@ import {
 } from "./crop-png.ts"
 import type { TraceCaptureImage, TraceCaptures } from "./evidence-reader.ts"
 import {
+  cmuxNotificationSteps,
   evidenceFacts,
   evidenceSentences,
   OBSERVED_SHAPES,
@@ -1177,7 +1178,7 @@ function traceRecord(
   const untestableCause =
     result.status === "untestable" ? classifyUntestableCause(featureId, version.subject.kind, result.reason) : undefined
   const callback = storedRecord(raw.rawReplies, `${featureId}.callbackResponse`, where)
-  const folderCommands = macFolderCommands(callback)
+  const folderCommands = macFolderCommands(callback) ?? cmuxNotificationCommands(featureId, callback)
   const reportValue =
     callback !== null && typeof callback === "object" && "report" in callback
       ? (callback as { report?: unknown }).report
@@ -1230,6 +1231,14 @@ export function macFolderCommands(callback: unknown): string[] | undefined {
       typeof sent === "string" ? /^OSC (\d+;file:\/\/<host>\/run-owned\/[\w-]+)$/.exec(sent)?.[1] : undefined
     return command === undefined ? [] : [`\x1b]${command}\x07`]
   })
+}
+
+/** cmux's notification test sends from its own reader, so its commands stand in the reading: a made-up one, then ours. */
+function cmuxNotificationCommands(featureId: string, callback: unknown): string[] | undefined {
+  const steps = cmuxNotificationSteps(featureId, callback)
+  if (steps === undefined) return undefined
+  const madeUp = (callback as { steps?: { "7999"?: { sequence?: unknown } } }).steps?.["7999"]
+  return [madeUp, ...steps].flatMap((step) => (typeof step?.sequence === "string" ? [step.sequence] : []))
 }
 
 type TraceVersion = Pick<SelectedVersion, "runId" | "sha256" | "measuredAt" | "identity"> & {
