@@ -322,8 +322,16 @@ export function selectAppProbes(
  * columns and raises iTerm2's resize-consent banner over rows 1–3, #39042), then
  * `editing.decrqcra` (covers pixels on iTerm2, #31741), and modal probes last
  * (`extensions.iterm2-images` raises "Allow Terminal-Initiated Display?" on default-config
- * iTerm2 3.7.9 and blocks PTY replies, #37678 run 5ed559c9). iTerm2 also asks before a clipboard read, and nothing
- * closes that question: the two rows that read run after everything else there (run 52863145511).
+ * iTerm2 3.7.9 and blocks PTY replies, #37678 run 5ed559c9). On iTerm2 only, the three text-colour
+ * rows (`extensions.osc110-reset-fg`, `extensions.osc30001-color-stack-push`,
+ * `extensions.osc30101-color-stack-pop`) run AFTER `orderedConsent` and before the two clipboard
+ * rows that ask: iTerm2 3.7.10 widens the grid from 80 to 81 columns on OSC 10 text-colour writes,
+ * so `extensions.iterm2-images` must take its pictures first on the settled 80-column grid, while an
+ * unanswered modal leaves those three query rows open rather than No (#34529 Piece 23). Every other
+ * app keeps the three text-colour rows before `silent` and `orderedConsent` so a terminal that
+ * ignores OSC 110 cannot colour earlier picture rows (#44175). iTerm2 also asks before a clipboard
+ * read, and nothing closes that question: the two rows that read run after everything else there
+ * (run 52863145511).
  */
 export function scheduleAppProbes<T extends { readonly id: string }>(
   requested: readonly T[],
@@ -382,8 +390,25 @@ export function scheduleAppProbes<T extends { readonly id: string }>(
   const silent = clipboard.filter((probe) => !asks.includes(probe))
   const schemeSwitch = body.filter((probe) => probe.id === "modes.color-scheme-reporting")
   const mainBody = body.filter((probe) => !textColour.includes(probe.id) && probe.id !== "modes.color-scheme-reporting")
-  return [...mainBody, ...schemeSwitch, ...coloured, ...silent, ...orderedConsent, ...asks]
+  return app === "iterm2"
+    ? [...mainBody, ...schemeSwitch, ...silent, ...orderedConsent, ...coloured, ...asks]
+    : [...mainBody, ...schemeSwitch, ...coloured, ...silent, ...orderedConsent, ...asks]
 }
+
+// #34529 Piece 23: these eight colour probes declare termNeedsGeometry only for their silent/fallback
+// pixel-capture paths. When the terminal answers their OSC colour queries (taking zero pictures),
+// none of their answers depends on column width; if a row falls back to pictures after a size change,
+// the width refusal still stands unchanged.
+const ANSWER_ONLY_COLOUR_GEOMETRY_PROBES = new Set([
+  "extensions.osc5-special-color",
+  "extensions.osc12-cursor-color",
+  "extensions.osc104-reset-palette",
+  "extensions.osc110-reset-fg",
+  "extensions.osc111-reset-bg",
+  "extensions.osc112-reset-cursor",
+  "extensions.osc30001-color-stack-push",
+  "extensions.osc30101-color-stack-pop",
+])
 
 /**
  * Reference served-capture cadence (ms) that declared `probe.wallMs` budgets were sized against
@@ -908,6 +933,12 @@ async function runProbeBatchInRun(
     pre?: GeometryMeasurement
     post?: GeometryMeasurement
     diagnostic?: string
+    widthChange?: {
+      atStart: { rows: number; cols: number }
+      beforeRow: { rows: number; cols: number }
+      afterRow?: { rows: number; cols: number }
+      decidedByAnswersOnly: boolean
+    }
   }> = []
   const unavailable = (error: unknown): GeometryMeasurement => ({
     status: "unavailable",
@@ -1340,6 +1371,16 @@ async function runProbeBatchInRun(
     // grid may execute - a query row grades from the same conflicting grid a capture row would paint
     // (@cto 34672 rows-only finding; cursor.position-report never calls capture).
     let rowsOnlyConflict = false
+    const isAnswerOnlyColourProbe = ANSWER_ONLY_COLOUR_GEOMETRY_PROBES.has(probe.id)
+    let answerOnlyWidthDriftDiagnostic: string | undefined
+    let widthChangeRecord:
+      | {
+          atStart: { rows: number; cols: number }
+          beforeRow: { rows: number; cols: number }
+          afterRow?: { rows: number; cols: number }
+          decidedByAnswersOnly: boolean
+        }
+      | undefined
     if (probe.termNeedsGeometry) {
       geometryCheck = { featureId: probe.id }
       geometryChecks.push(geometryCheck)
@@ -1350,6 +1391,12 @@ async function runProbeBatchInRun(
         geometryCheck.pre = preGeometry
       }
       const corroboration = options.geometryCorroboration
+      const widthDriftFromStart =
+        ownsTerminal &&
+        grant?.status === "measured" &&
+        preGeometry?.status === "measured" &&
+        corroboration?.status === "agree" &&
+        (corroboration.rows !== preGeometry.rows || corroboration.cols !== preGeometry.cols)
       const diagnostic = !ownsTerminal
         ? "No verified owned terminal for geometry read"
         : grant?.status !== "measured"
@@ -1368,12 +1415,28 @@ async function runProbeBatchInRun(
                 : undefined
               : corroboration?.status === "conflict"
                 ? `CSI 18t geometry ${corroboration.rows}x${corroboration.cols} conflicts with stty ${preGeometry.rows}x${preGeometry.cols}`
-                : corroboration?.status === "agree" &&
-                    (corroboration.rows !== preGeometry.rows || corroboration.cols !== preGeometry.cols)
+                : widthDriftFromStart
                   ? `Pre-callback stty geometry ${preGeometry.rows}x${preGeometry.cols} differs from CSI 18t ${corroboration.rows}x${corroboration.cols}`
                   : undefined
       if (diagnostic === undefined && corroboration?.status === "conflict-rows-only") rowsOnlyConflict = true
-      if (diagnostic) {
+      if (
+        diagnostic &&
+        isAnswerOnlyColourProbe &&
+        widthDriftFromStart &&
+        corroboration?.status === "agree" &&
+        preGeometry?.status === "measured"
+      ) {
+        // #34529 Piece 23: admit these eight colour probes when only the grid size changed after
+        // startup, recording both widths and withholding pixel capture so a fallback to pictures
+        // still refuses identically to today.
+        answerOnlyWidthDriftDiagnostic = diagnostic
+        widthChangeRecord = {
+          atStart: { rows: corroboration.rows, cols: corroboration.cols },
+          beforeRow: { rows: preGeometry.rows, cols: preGeometry.cols },
+          decidedByAnswersOnly: true,
+        }
+        geometryCheck.widthChange = widthChangeRecord
+      } else if (diagnostic) {
         geometryCheck.diagnostic = diagnostic
 
         batch.rawReplies[probe.id] = JSON.stringify({ writes: [], queries, events })
@@ -1394,6 +1457,8 @@ async function runProbeBatchInRun(
         continue
       }
     }
+    const rowCaptureGeometryRefusal = captureGeometryRefusal ?? answerOnlyWidthDriftDiagnostic
+    let geometryRefusedOnFallback = false
     let rowSentRis = false
     // The refusal paths below retain "this row sent no bytes" as a fact, so they read a counter the row's
     // own source feeds rather than asserting an empty list (@dev/11 peer on 34677).
@@ -1410,7 +1475,7 @@ async function runProbeBatchInRun(
       probe,
       geometry: preGeometry?.status === "measured" ? preGeometry : undefined,
       utf8Decoding: readUtf8Decoding,
-      captureGeometryRefusal,
+      captureGeometryRefusal: rowCaptureGeometryRefusal,
       ...(options.subject?.kind === "term" && { backendName: options.subject.id }),
     })
     if (ownsTerminal) {
@@ -1995,8 +2060,10 @@ async function runProbeBatchInRun(
           (imageSubject.id === "ghostty" && imageSubject.version === "1.4.0") ||
           (imageSubject.id === "alacritty" && imageSubject.version === "0.17.0")))
     let onCaptureAttempted: ((captureKind: "pixels" | "text-cells") => void) | undefined
-    const captureEligible =
+    const captureWouldBeEligible =
       pointerImageEligible && captureAdapterEligible(probe, attemptCaptureKind, captureGeometryRefusal)
+    const captureEligible =
+      pointerImageEligible && captureAdapterEligible(probe, attemptCaptureKind, rowCaptureGeometryRefusal)
     if (capture && captureEligible) {
       // One served path for both kinds. The caller measurement starts at the served entry, BEFORE
       // withTTYOperation, or the queue and verification interval before the adapter disappears
@@ -2086,7 +2153,7 @@ async function runProbeBatchInRun(
         }
       }
     }
-    if (options.prepareCapture && !capturePrepared) {
+    if (options.prepareCapture && !capturePrepared && !answerOnlyWidthDriftDiagnostic) {
       const calibrationId =
         capturePreparations === 0
           ? "collector.captureCalibration"
@@ -2692,7 +2759,17 @@ async function runProbeBatchInRun(
         if (result.response !== undefined) {
           batch.rawReplies[`${probe.id}.callbackResponse`] = result.response
         }
-        if (claimsMeasurement(result)) {
+        if (
+          answerOnlyWidthDriftDiagnostic !== undefined &&
+          capture &&
+          captureWouldBeEligible &&
+          attemptCaptureKind !== "text-cells" &&
+          !claimsMeasurement(result)
+        ) {
+          geometryRefusedOnFallback = true
+          if (widthChangeRecord) widthChangeRecord.decidedByAnswersOnly = false
+          if (geometryCheck) geometryCheck.diagnostic = answerOnlyWidthDriftDiagnostic
+        } else if (claimsMeasurement(result)) {
           batch.ungradedDiagnostics[probe.id] = {
             kind: "collector-error",
             name: "Error",
@@ -2711,6 +2788,17 @@ async function runProbeBatchInRun(
         if (result.response !== undefined) {
           batch.rawReplies[`${probe.id}.callbackResponse`] = result.response
         }
+        if (
+          answerOnlyWidthDriftDiagnostic !== undefined &&
+          capture &&
+          captureWouldBeEligible &&
+          attemptCaptureKind !== "text-cells" &&
+          result.observation.outcome === "inconclusive"
+        ) {
+          geometryRefusedOnFallback = true
+          if (widthChangeRecord) widthChangeRecord.decidedByAnswersOnly = false
+          if (geometryCheck) geometryCheck.diagnostic = answerOnlyWidthDriftDiagnostic
+        } else {
         const rawReplyRef =
           result.observation.assertionType === "process_environment" && result.response !== undefined
             ? `${probe.id}.callbackResponse`
@@ -2728,7 +2816,27 @@ async function runProbeBatchInRun(
         const resized =
           preGeometry?.status === "measured" &&
           (post?.status !== "measured" || post.rows !== preGeometry.rows || post.cols !== preGeometry.cols)
-        if (resized) {
+        const answerOnlyResizeAllowed =
+          resized && isAnswerOnlyColourProbe && !captureAttempted && post?.status === "measured"
+        if (answerOnlyResizeAllowed && geometryCheck && preGeometry?.status === "measured") {
+          const startSize =
+            options.geometryCorroboration?.status === "agree"
+              ? { rows: options.geometryCorroboration.rows, cols: options.geometryCorroboration.cols }
+              : options.ownedTerminal?.geometryAtGrant?.status === "measured"
+                ? { rows: options.ownedTerminal.geometryAtGrant.rows, cols: options.ownedTerminal.geometryAtGrant.cols }
+                : { rows: preGeometry.rows, cols: preGeometry.cols }
+          widthChangeRecord = {
+            atStart: startSize,
+            beforeRow: { rows: preGeometry.rows, cols: preGeometry.cols },
+            afterRow: { rows: post.rows, cols: post.cols },
+            decidedByAnswersOnly: true,
+          }
+          geometryCheck.widthChange = widthChangeRecord
+        } else if (widthChangeRecord && post?.status === "measured") {
+          widthChangeRecord.afterRow = { rows: post.rows, cols: post.cols }
+        }
+        const resizedFailure = resized && !answerOnlyResizeAllowed
+        if (resizedFailure) {
           batch.rawReplies[`${probe.id}.callbackObservation`] = JSON.stringify(result.observation)
           callbackTests = [
             {
@@ -2796,7 +2904,7 @@ async function runProbeBatchInRun(
                 reason: "insufficient-evidence" as const,
                 note: colourDisagreement,
               }),
-          ...(resized
+          ...(resizedFailure
             ? {
                 outcome: "inconclusive" as const,
                 reason: "insufficient-evidence" as const,
@@ -2811,12 +2919,13 @@ async function runProbeBatchInRun(
               probe.id,
               // A resized row is re-labelled resized-capture, so neither a branch's witness (#33054) nor the calls that
               // decided it (#48558) stand for it any longer.
-              resized
+              resizedFailure
                 ? { ...assertion, note: `${assertion.note ? `${assertion.note}; ` : ""}Geometry resized during probe` }
                 : { ...assertion, ...(witness && { witness }), ...(decidingCalls && { decidingCalls }) },
               rawReplyRef,
             ),
           )
+        }
         }
       } else if (
         result.tests?.length &&
@@ -2855,6 +2964,15 @@ async function runProbeBatchInRun(
         throw error
       }
       const rawMessage = error instanceof Error ? error.message : String(error)
+      if (
+        answerOnlyWidthDriftDiagnostic !== undefined &&
+        name === "FrameUnavailable" &&
+        rawMessage.includes(answerOnlyWidthDriftDiagnostic)
+      ) {
+        geometryRefusedOnFallback = true
+        if (widthChangeRecord) widthChangeRecord.decidedByAnswersOnly = false
+        if (geometryCheck) geometryCheck.diagnostic = answerOnlyWidthDriftDiagnostic
+      } else {
       // #37678 (@cto 564eb98e condition 3): default-config iTerm2 3.7+ gates OSC 1337 inline images behind
       // a modal confirmation sheet ("Allow Terminal-Initiated Display?") that dims the window over the grid
       // (evidence: codimac run 5ed559c9 diag/last.png). Name the prompt as the cause beside the pixel symptom.
@@ -2913,8 +3031,24 @@ async function runProbeBatchInRun(
             : {}),
         }
       }
+      }
     } finally {
+      if (widthChangeRecord && geometryCheck?.post?.status === "measured" && widthChangeRecord.afterRow === undefined) {
+        widthChangeRecord.afterRow = { rows: geometryCheck.post.rows, cols: geometryCheck.post.cols }
+      }
       const observation = batch.observations.find((entry) => entry.featureId === probe.id)
+      if (widthChangeRecord?.decidedByAnswersOnly && observation) {
+        const startText = `${widthChangeRecord.atStart.rows}x${widthChangeRecord.atStart.cols}`
+        const beforeText = `${widthChangeRecord.beforeRow.rows}x${widthChangeRecord.beforeRow.cols}`
+        const afterText = widthChangeRecord.afterRow
+          ? `${widthChangeRecord.afterRow.rows}x${widthChangeRecord.afterRow.cols}`
+          : undefined
+        const widthNote =
+          startText !== beforeText
+            ? `grid size changed from ${startText} at start to ${beforeText} before row; decided from replies without pictures`
+            : `grid size changed from ${startText} at start to ${afterText ?? beforeText} after row; decided from replies without pictures`
+        observation.note = `${observation.note ? `${observation.note}; ` : ""}${widthNote}`
+      }
       if (probe.termNeedsDisposable && !disposable && processOwnerBasis && observation) {
         observation.note = `${observation.note ? `${observation.note}; ` : ""}${processOwnerBasis.basis}`
       }
@@ -2948,6 +3082,7 @@ async function runProbeBatchInRun(
         ...(titleReads.length ? { titleReads } : {}),
         ...(captureAttempted ? { captures } : {}),
         ...(activeWallBudget.source !== "declared" ? { wallBudget: activeWallBudget } : {}),
+        ...(widthChangeRecord ? { widthChange: widthChangeRecord } : {}),
         ...(callbackEvidence !== undefined ? { evidence: callbackEvidence } : {}),
       })
       if (probe.id === "device.primary-da" || probe.id === "device.secondary-da" || probe.id === "device.xtversion") {
@@ -2962,6 +3097,17 @@ async function runProbeBatchInRun(
       }
       const index = batch.results.findIndex((result) => result.featureId === probe.id)
       if (index < 0) throw new Error(`Native callback ${probe.id} is outside the initialized catalogue`)
+      if (geometryRefusedOnFallback && answerOnlyWidthDriftDiagnostic !== undefined) {
+        callbackTests = [
+          {
+            id: "geometry",
+            status: "probe-invalid",
+            attempt,
+            reason: answerOnlyWidthDriftDiagnostic,
+            rawReplyRef: probe.id,
+          },
+        ]
+      }
       const diagnostic = batch.ungradedDiagnostics[probe.id]
       const recordInput = {
         featureId: probe.id,
@@ -2978,7 +3124,11 @@ async function runProbeBatchInRun(
         rawReplyRef: probe.id,
         criterionBranch,
         hostGap: callbackHostGap,
-        ...(wallFired ? { harnessOutcome: "probe-exceeded" as const } : {}),
+        ...(geometryRefusedOnFallback
+          ? { harnessOutcome: "geometry-refused" as const }
+          : wallFired
+            ? { harnessOutcome: "probe-exceeded" as const }
+            : {}),
       }
       const recorded = recordExecutedProbe(recordInput)
       const read =

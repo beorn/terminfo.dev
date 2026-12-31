@@ -5627,20 +5627,34 @@ it("#44175: the text-colour rows run after every other picture row, before the c
   ])
 })
 
-it("reads iTerm2's clipboard after everything else, also in an order of the caller's own", () => {
+it("reads iTerm2's clipboard after everything else, and runs iTerm2's text-colour rows after orderedConsent (#34529 Piece 23)", () => {
   const order = (app?: string, ids?: string[]) => selectAppProbes(ids, app).selected.map((probe) => probe.id)
-  expect(order("iterm2").slice(-6)).toEqual([
+  expect(order("iterm2").slice(-9)).toEqual([
     "extensions.osc52-write",
     "modes.deccolm",
     "editing.decrqcra",
     "extensions.iterm2-images",
+    "extensions.osc110-reset-fg",
+    "extensions.osc30001-color-stack-push",
+    "extensions.osc30101-color-stack-pop",
     "extensions.osc52-clipboard",
     "extensions.osc52-read",
   ])
   expect(order("iterm2").toSorted()).toEqual(order().toSorted())
   expect(order("ghostty")).toEqual(order())
-  const own = ["extensions.osc52-read", "extensions.iterm2-images", "sgr.bold"]
-  expect(order("iterm2", own)).toEqual(["sgr.bold", "extensions.iterm2-images", "extensions.osc52-read"])
+  const own = ["extensions.osc52-read", "extensions.osc110-reset-fg", "extensions.iterm2-images", "sgr.bold"]
+  expect(order("iterm2", own)).toEqual([
+    "sgr.bold",
+    "extensions.iterm2-images",
+    "extensions.osc110-reset-fg",
+    "extensions.osc52-read",
+  ])
+  expect(order("ghostty", own)).toEqual([
+    "sgr.bold",
+    "extensions.osc110-reset-fg",
+    "extensions.osc52-read",
+    "extensions.iterm2-images",
+  ])
 })
 
 it("#44175: a text colour left behind refuses every later picture by name, and rows without pictures go on", async () => {
@@ -10915,5 +10929,280 @@ describe("a row after an answer that came too late", () => {
     const { batch, row } = await run(["cursor.move.back", "device.primary-da"])
     expect(row("device.primary-da").status).toBe("supported")
     expect(batch.rawReplies["device.primary-da"]).toBe("\x1b[?62;4c")
+  })
+})
+
+describe("#34529 Piece 23: answer-only colour rows, iTerm2 order, and legacy startup key", () => {
+  const agree25x80 = {
+    status: "agree" as const,
+    rows: 25,
+    cols: 80,
+    query: {
+      sequence: "\x1b[18t" as const,
+      outbound: "\x1b[18t\x1b[c" as const,
+      reason: "reply" as const,
+      raw: "\x1b[8;25;80t\x1b[?64;1;2;4c",
+      rawBase64: Buffer.from("\x1b[8;25;80t\x1b[?64;1;2;4c").toString("base64"),
+    },
+  }
+
+  function installDisposableReceipt(hostedMac = false) {
+    const directory = mkdtempSync(join(tmpdir(), "terminfo-piece23-"))
+    receiptDirectories.push(directory)
+    const path = join(directory, "host-measured.json")
+    writeFileSync(path, JSON.stringify(hostedMac ? hostedLaunchReceipt() : validContainerReceipt()))
+    process.env.TERMINFO_DISPOSABLE_RECEIPT = path
+  }
+
+  function colourAnsweringTerminal(options: { onFirstOsc10Set?: () => void } = {}) {
+    let fg = "rgb:1010/1010/1010"
+    let bg = "rgb:0000/0000/0000"
+    let cursor = "rgb:2020/2020/2020"
+    let palette0 = "rgb:3030/3030/3030"
+    let sawFirstOsc10Set = false
+    const to16 = (rgb: string) =>
+      rgb.replace(/^rgb:([0-9a-f]{2})\/([0-9a-f]{2})\/([0-9a-f]{2})$/i, (_, r, g, b) => `rgb:${r}${r}/${g}${g}/${b}${b}`)
+    process.stdout.write = ((chunk: string | Uint8Array) => {
+      const text = Buffer.from(chunk).toString("utf8")
+      const set10 = /^\x1b\]10;(rgb:[^\x07\x1b]+)\x07$/.exec(text)
+      if (set10) {
+        fg = to16(set10[1]!)
+        if (!sawFirstOsc10Set) {
+          sawFirstOsc10Set = true
+          options.onFirstOsc10Set?.()
+        }
+        return true
+      }
+      if (text === "\x1b]110\x07") {
+        fg = "rgb:1010/1010/1010"
+        return true
+      }
+      const set11 = /^\x1b\]11;(rgb:[^\x07\x1b]+)\x07$/.exec(text)
+      if (set11) {
+        bg = to16(set11[1]!)
+        return true
+      }
+      if (text === "\x1b]111\x07") {
+        bg = "rgb:0000/0000/0000"
+        return true
+      }
+      const set12 = /^\x1b\]12;(rgb:[^\x07\x1b]+)\x07$/.exec(text)
+      if (set12) {
+        cursor = to16(set12[1]!)
+        return true
+      }
+      if (text === "\x1b]112\x07") {
+        cursor = "rgb:2020/2020/2020"
+        return true
+      }
+      const set4 = /^\x1b\]4;0;(rgb:[^\x07\x1b]+)\x07$/.exec(text)
+      if (set4) {
+        palette0 = to16(set4[1]!)
+        return true
+      }
+      if (text === "\x1b]104;0\x07") {
+        palette0 = "rgb:3030/3030/3030"
+        return true
+      }
+      if (text === "\x1b]10;?\x07\x1b[c") {
+        process.stdin.emit("data", Buffer.from(`\x1b]10;${fg}\x1b\\\x1b[?64;1;2;4c`))
+      } else if (text === "\x1b]11;?\x07\x1b[c") {
+        process.stdin.emit("data", Buffer.from(`\x1b]11;${bg}\x1b\\\x1b[?64;1;2;4c`))
+      } else if (text === "\x1b]12;?\x07\x1b[c") {
+        process.stdin.emit("data", Buffer.from(`\x1b]12;${cursor}\x1b\\\x1b[?64;1;2;4c`))
+      } else if (text === "\x1b]4;0;?\x07\x1b[c") {
+        process.stdin.emit("data", Buffer.from(`\x1b]4;0;${palette0}\x1b\\\x1b[?64;1;2;4c`))
+      } else if (text === "\x1b]5;0;?\x07\x1b[c") {
+        process.stdin.emit("data", Buffer.from(`\x1b]5;0;rgb:4040/4040/4040\x1b\\\x1b[?64;1;2;4c`))
+      }
+      return true
+    }) as typeof process.stdout.write
+  }
+
+  it("grades all eight colour rows by answers after a 25x80 -> 25x81 width change and records both widths", async () => {
+    verifiedBatchFixture()
+    installDisposableReceipt()
+    let currentCols = 80
+    colourAnsweringTerminal({
+      onFirstOsc10Set: () => {
+        currentCols = 81
+      },
+    })
+    const capture = vi.fn()
+    const eightIds = [
+      "extensions.osc110-reset-fg",
+      "extensions.osc30001-color-stack-push",
+      "extensions.osc30101-color-stack-pop",
+      "extensions.osc104-reset-palette",
+      "extensions.osc111-reset-bg",
+      "extensions.osc112-reset-cursor",
+      "extensions.osc12-cursor-color",
+      "extensions.osc5-special-color",
+    ]
+    const batch = await runProbeBatch({
+      ids: eightIds,
+      subject: { kind: "term", id: "kitty", os: "linux" },
+      ownedTerminal: geometryOwner(measured(25, 80, darwinGeometrySource), async () =>
+        measured(25, currentCols, darwinGeometrySource),
+      ),
+      geometryCorroboration: agree25x80,
+      capture,
+    })
+    expect(capture).not.toHaveBeenCalled()
+    const statusOf = (id: string) => batch.results.find((r) => r.featureId === id)?.status
+    expect(statusOf("extensions.osc110-reset-fg")).toBe("supported")
+    expect(statusOf("extensions.osc30001-color-stack-push")).toBe("unsupported")
+    expect(statusOf("extensions.osc30101-color-stack-pop")).toBe("unsupported")
+    expect(statusOf("extensions.osc104-reset-palette")).toBe("supported")
+    expect(statusOf("extensions.osc111-reset-bg")).toBe("supported")
+    expect(statusOf("extensions.osc112-reset-cursor")).toBe("supported")
+    expect(statusOf("extensions.osc12-cursor-color")).toBe("supported")
+    expect(statusOf("extensions.osc5-special-color")).toBe("supported")
+
+    const geom = JSON.parse(batch.rawReplies["collector.geometry"]!) as {
+      checks: Array<{
+        featureId: string
+        pre?: { rows: number; cols: number }
+        post?: { rows: number; cols: number }
+        widthChange?: {
+          atStart: { rows: number; cols: number }
+          beforeRow: { rows: number; cols: number }
+          afterRow?: { rows: number; cols: number }
+          decidedByAnswersOnly: boolean
+        }
+      }>
+    }
+    // osc110 started at 25x80 and finished at 25x81 during its own OSC 10 write.
+    const osc110Check = geom.checks.find((c) => c.featureId === "extensions.osc110-reset-fg")
+    expect(osc110Check?.widthChange).toEqual({
+      atStart: { rows: 25, cols: 80 },
+      beforeRow: { rows: 25, cols: 80 },
+      afterRow: { rows: 25, cols: 81 },
+      decidedByAnswersOnly: true,
+    })
+    // osc30001 started after the jump (at 25x81) and names both startup 25x80 and pre-row 25x81.
+    const osc30001Check = geom.checks.find((c) => c.featureId === "extensions.osc30001-color-stack-push")
+    expect(osc30001Check?.widthChange).toEqual({
+      atStart: { rows: 25, cols: 80 },
+      beforeRow: { rows: 25, cols: 81 },
+      afterRow: { rows: 25, cols: 81 },
+      decidedByAnswersOnly: true,
+    })
+    const osc30001Trace = JSON.parse(batch.rawReplies["extensions.osc30001-color-stack-push"]!) as {
+      widthChange?: unknown
+    }
+    expect(osc30001Trace.widthChange).toEqual(osc30001Check?.widthChange)
+    const osc30001Obs = batch.observations.find((o) => o.featureId === "extensions.osc30001-color-stack-push")
+    expect(osc30001Obs?.note).toContain("25x80")
+    expect(osc30001Obs?.note).toContain("25x81")
+
+    const decoded = decodeCollectorDraft("piece23-answers.json", JSON.stringify(asRun(batch)), manifest, sourceRevision)
+    expect(decoded.run.results.find((r) => r.featureId === "extensions.osc110-reset-fg")?.status).toBe("supported")
+    expect(decoded.run.results.find((r) => r.featureId === "extensions.osc30001-color-stack-push")?.status).toBe(
+      "unsupported",
+    )
+  })
+
+  it("refuses any of the eight rows when width changed AND no colour answer comes (picture fallback), never Yes or No", async () => {
+    verifiedBatchFixture()
+    installDisposableReceipt()
+    // Terminal answers only DA1 sentinel (silent on every OSC colour query), forcing picture fallback.
+    process.stdout.write = ((chunk: string | Uint8Array) => {
+      const text = Buffer.from(chunk).toString("utf8")
+      if (text.endsWith("\x1b[c")) {
+        process.stdin.emit("data", Buffer.from("\x1b[?64;1;2;4c"))
+      }
+      return true
+    }) as typeof process.stdout.write
+    const capture = vi.fn()
+    const ids = [
+      "extensions.osc5-special-color",
+      "extensions.osc12-cursor-color",
+      "extensions.osc104-reset-palette",
+      "extensions.osc110-reset-fg",
+      "extensions.osc111-reset-bg",
+      "extensions.osc112-reset-cursor",
+      "extensions.osc30001-color-stack-push",
+      "extensions.osc30101-color-stack-pop",
+      "extensions.iterm2-images",
+    ]
+    const batch = await runProbeBatch({
+      ids,
+      subject: { kind: "term", id: "kitty", os: "linux" },
+      ownedTerminal: geometryOwner(measured(25, 80, darwinGeometrySource), async () =>
+        measured(25, 81, darwinGeometrySource),
+      ),
+      geometryCorroboration: agree25x80,
+      capture,
+    })
+    expect(capture).not.toHaveBeenCalled()
+    for (const id of ids) {
+      const row = batch.results.find((r) => r.featureId === id)!
+      expect(row.status, id).toBe("probe-invalid")
+      expect(row.harnessOutcome, id).toBe("geometry-refused")
+      expect(row.reason, id).toContain("25x81")
+      expect(row.reason, id).toContain("25x80")
+      expect(["supported", "unsupported"]).not.toContain(row.status)
+    }
+    const geom = JSON.parse(batch.rawReplies["collector.geometry"]!) as {
+      checks: Array<{ featureId: string; diagnostic?: string; widthChange?: { decidedByAnswersOnly: boolean } }>
+    }
+    for (const id of ids.slice(0, 8)) {
+      const check = geom.checks.find((c) => c.featureId === id)
+      expect(check?.diagnostic, id).toContain("25x81")
+      expect(check?.widthChange?.decidedByAnswersOnly, id).toBe(false)
+    }
+  })
+
+  it("leaves osc110, osc30001, and osc30101 open (never No) when a modal dialog blocks all answers", async () => {
+    verifiedBatchFixture()
+    installDisposableReceipt(true)
+    // Complete silence (no OSC reply, no DA1) as when iTerm2's modal sheet blocks PTY replies.
+    process.stdout.write = (() => true) as typeof process.stdout.write
+    vi.useFakeTimers()
+    try {
+      const promise = runProbeBatch({
+        ids: ["extensions.osc110-reset-fg", "extensions.osc30001-color-stack-push", "extensions.osc30101-color-stack-pop"],
+        subject: { kind: "term", id: "iterm2", os: "macos" },
+        ownedTerminal: geometryOwner(measured(25, 80, darwinGeometrySource), async () =>
+          measured(25, 80, darwinGeometrySource),
+        ),
+        geometryCorroboration: agree25x80,
+      })
+      await vi.runAllTimersAsync()
+      const batch = await promise
+      for (const id of [
+        "extensions.osc110-reset-fg",
+        "extensions.osc30001-color-stack-push",
+        "extensions.osc30101-color-stack-pop",
+      ]) {
+        const row = batch.results.find((r) => r.featureId === id)!
+        expect(["probe-todo", "probe-invalid"], id).toContain(row.status)
+        expect(["supported", "unsupported"], id).not.toContain(row.status)
+      }
+      expect(batch.observations.filter((o) => o.outcome === "supported" || o.outcome === "unsupported")).toEqual([])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("keeps older stored runs carrying collector.iterm2Osc10Startup readable", async () => {
+    verifiedBatchFixture()
+    process.stdout.write = ((chunk: string | Uint8Array) => {
+      if (Buffer.from(chunk).toString("utf8").endsWith("\x1b[c")) {
+        process.stdin.emit("data", Buffer.from("\x1b[?64;1;2;4c"))
+      }
+      return true
+    }) as typeof process.stdout.write
+    const batch = await runProbeBatch({ ids: ["device.primary-da"] })
+    const stored = asRun(batch)
+    stored.rawReplies["collector.iterm2Osc10Startup"] = JSON.stringify({
+      status: "settled",
+      wrote: true,
+      sizeBefore: { rows: 25, cols: 80 },
+      sizeAfter: { rows: 25, cols: 80 },
+    })
+    const decoded = decodeCollectorDraft("legacy-iterm2-startup.json", JSON.stringify(stored), manifest, sourceRevision)
+    expect(decoded.run.rawReplies["collector.iterm2Osc10Startup"]).toContain('"settled"')
   })
 })
