@@ -686,6 +686,25 @@ export async function createWindowsCapture(
     assertOwned("window census")
   }
   let comparedTitle = false
+  /** The visible caption of this run's own window. Only the classic console has a second title to compare it with. */
+  const readTitle = () => {
+    const assertWindow = consoleHwnd === undefined ? () => void assertOwned("window census") : assertConsole
+    assertWindow()
+    const caption = winOs.windowTitle(target.hwnd)
+    const internal = comparedTitle || consoleHwnd === undefined ? undefined : readInternalTitle()
+    assertWindow()
+    if (internal !== undefined) {
+      // Identify a window decoration without copying private title text into the job log.
+      const prefixLength = internal && caption.endsWith(internal) ? caption.length - internal.length : "unknown"
+      process.stderr.write(
+        `Windows caption hwnd=${windowId} matches console title=${caption === internal} prefixLength=${prefixLength}\n`,
+      )
+      comparedTitle = true
+    }
+    // The probes restore the starting caption with OSC 2, so only plain title text can be returned.
+    if (/[\x00-\x1f\x7f-\x9f]/u.test(caption)) throw new Error("Windows caption contains a control character")
+    return caption
+  }
   const consoleWindow =
     consoleHwnd === undefined
       ? undefined
@@ -696,29 +715,13 @@ export async function createWindowsCapture(
           resized(size: { readonly width: number; readonly height: number }) {
             client = { width: size.width, height: size.height }
           },
-          readTitle() {
-            assertConsole()
-            const caption = winOs.windowTitle(target.hwnd)
-            const internal = comparedTitle ? undefined : readInternalTitle()
-            assertConsole()
-            if (internal !== undefined) {
-              // Identify a window decoration without copying private title text into the job log.
-              const prefixLength = internal && caption.endsWith(internal) ? caption.length - internal.length : "unknown"
-              process.stderr.write(
-                `Windows caption hwnd=${windowId} matches console title=${caption === internal} prefixLength=${prefixLength}\n`,
-              )
-              comparedTitle = true
-            }
-            // The probes restore the starting caption with OSC 2, so only plain title text can be returned.
-            if (/[\x00-\x1f\x7f-\x9f]/u.test(caption)) throw new Error("Windows caption contains a control character")
-            return caption
-          },
         }
 
   return {
     capture,
     captureRaw,
     windowId,
+    readTitle,
     consoleWindow,
     writesDuringSettle: false,
   }

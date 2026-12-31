@@ -46,6 +46,8 @@ export type {
   TerminalScrollbackReset,
   TermFeaturesReading,
   ProgramResumeTokenReading,
+  ParserTraceReading,
+  TracedCommand,
   AppSemanticReading,
   RenderedWidthResult,
   TerminalQueryOutcome,
@@ -376,7 +378,9 @@ export {
   type MuxReverseVideoFindings,
 } from "./mux-outer-rows.ts"
 
-export { OSC22_CURRENT_QUERY, OSC22_SHAPE_REPLY, settledTitle } from "./extensions.ts"
+export { OSC22_CURRENT_QUERY, OSC22_SHAPE_REPLY } from "./extensions.ts"
+export { settledTitle } from "./title-settle.ts"
+export { BACKGROUND_NOT_CALIBRATED, ONE_WINDOW_TITLE, TRACED_COMMANDS } from "./console-facts.ts"
 export {
   OSC7577_2048_BYTE_64_ARGV_REPORT,
   OSC7577_CUT_SHORT_REPORT,

@@ -393,7 +393,8 @@ export async function proveDrag(
     terminal.write("\x1b[?1003h\x1b[?1006h")
     await applied(terminal)
     const { raw } = await terminal.readInjected(/\x1b\[<0;\d+;\d+m$/, 2000, () => injectDrag(1, to))
-    const report = /^(?:\x1b\[<35;\d+;\d+M)*\x1b\[<0;(\d+);(\d+)M(?:\x1b\[<32;\d+;\d+M)+\x1b\[<0;(\d+);(\d+)m$/.exec(
+    // The classic console ends a movement without a button in m, like a release.
+    const report = /^(?:\x1b\[<35;\d+;\d+[Mm])*\x1b\[<0;(\d+);(\d+)M(?:\x1b\[<32;\d+;\d+M)+\x1b\[<0;(\d+);(\d+)m$/.exec(
       raw,
     )
     if (!report)

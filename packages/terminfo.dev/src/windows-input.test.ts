@@ -5,6 +5,7 @@
  * @testonly none
  */
 import { createHash, randomUUID } from "node:crypto"
+import { isDeepStrictEqual } from "node:util"
 import { expect, test } from "vitest"
 import { ALL_PROBES, type TermProbeSource } from "@terminfo/probe-defs"
 import { viewportScrollRoute, WINDOW_SIZE_LOST } from "./darwin-input.ts"
@@ -28,7 +29,7 @@ test("only an explicit selection of supported console actions can install input"
   expect(conhostInputSelection([])).toBeUndefined()
   expect(conhostInputSelection(["input.xtest-key", "sgr.bold"])).toBeUndefined()
   expect(conhostInputSelection(["input.xtest-key", "input.future"])).toBeUndefined()
-  expect(conhostInputSelection(["input.button-event-mouse"])).toBeUndefined()
+  expect(conhostInputSelection(["input.button-event-mouse"])).toBe("pointer")
   expect(conhostInputSelection(["scrollback.total-lines", "input.xtest-key"])).toBeUndefined()
   expect(conhostInputSelection(["scrollback.future"])).toBeUndefined()
   expect(conhostInputSelection(["erase.screen.scrollback", "scrollback.total-lines"])).toBe("scroll")
@@ -686,6 +687,48 @@ test.each(["short", "throw", "covered", "failed release"])("console click stops 
   expect(attempts).toEqual(fault === "covered" ? [[2, 4]] : [[2, 4], [4]])
 })
 
+test.each([1, 2, null])("a drag of which only %s of three events went in lets the button go", async (inserted) => {
+  const { options, lost } = consoleFixture()
+  const { mechanism } = createWindowsInputMechanism(options)
+  let point = { x: 50, y: 70 }
+  options.os.cursor = () => point
+  await mechanism.moveTo(30, 40, { dragged: false, verifyPointer: true })
+  const attempts: number[][] = []
+  options.os.sendInput = (events) => {
+    attempts.push(events.map((event) => event.flags))
+    if (attempts.length > 1) return events.length
+    if (inserted !== 1) point = { x: 80, y: 70 }
+    if (inserted === null) throw new Error("SendInput threw")
+    return inserted
+  }
+  await expect(mechanism.drag!({ x: 30, y: 40 }, { x: 60, y: 40 })).rejects.toThrow(/released 1 of 1/)
+  expect(attempts).toEqual([[2, 0xc001, 4], [4]])
+  expect(lost.signal.aborted).toBe(true)
+})
+
+test.each(["start", "end"])("a drag stops when the pointer isn't at its %s", async (which) => {
+  const { options, posted, lost } = consoleFixture()
+  const { mechanism } = createWindowsInputMechanism(options)
+  let point = { x: 50, y: 70 }
+  options.os.cursor = () => point
+  await mechanism.moveTo(30, 40, { dragged: false, verifyPointer: true })
+  // Before the press the pointer has left the start; or everything went in, and it stands at the start all the same.
+  if (which === "start") point = { x: 65, y: 70 }
+  await expect(mechanism.drag!({ x: 30, y: 40 }, { x: 60, y: 40 })).rejects.toThrow(/pointer/)
+  expect(posted).toHaveLength(which === "start" ? 1 : 4)
+  expect(lost.signal.aborted).toBe(true)
+})
+
+test("a drag to a point that another window covers is never begun", async () => {
+  const { options, posted, lost } = consoleFixture()
+  const { mechanism } = createWindowsInputMechanism(options)
+  await mechanism.moveTo(30, 40, { dragged: false, verifyPointer: true })
+  options.os.windowAt = ({ x }) => (x === 80 ? 456n : options.consoleWindow.hwnd)
+  await expect(mechanism.drag!({ x: 30, y: 40 }, { x: 60, y: 40 })).rejects.toThrow(/another window covers/)
+  expect(posted).toHaveLength(1)
+  expect(lost.signal.aborted).toBe(true)
+})
+
 test.each([null, "zz", "noise", "z"])("the console requires its own raw z echo, got %j", async (echo) => {
   const { options, posted } = consoleFixture()
   const installed = installWindowsInput({
@@ -717,6 +760,10 @@ const pointerOutcomes = [
   "wrong cell",
   "covered",
   "covered during move",
+  "drag without movement",
+  "drag in one cell",
+  "drag that moves without the button",
+  "drag whose movement ends in m",
 ]
 test.each(pointerOutcomes)("console pointer proof: %s", async (outcome) => {
   const { options, state, posted, lost } = consoleFixture()
@@ -724,8 +771,8 @@ test.each(pointerOutcomes)("console pointer proof: %s", async (outcome) => {
   const send = options.os.sendInput
   options.os.cursor = () => point
   options.os.sendInput = (events) => {
-    const event = events[0]
-    if (event?.kind === "mouse" && event.flags & 1) {
+    const event = events.find((sent) => sent.kind === "mouse" && (sent.flags & 1) !== 0)
+    if (event?.kind === "mouse") {
       point = { x: Math.round((event.dx * 1279) / 65535), y: Math.round((event.dy * 719) / 65535) }
     }
     return send(events)
@@ -756,6 +803,14 @@ test.each(pointerOutcomes)("console pointer proof: %s", async (outcome) => {
     outcome === "wrong return cell" ? "\x1b[<35;25;8ma" : `\x1b[<35;51;19${final}a`,
     outcome === "motion while off" ? "\x1b[<35;25;8ma" : "a",
   ]
+  // The pointer goes to the start first, and the console reports that move without a button.
+  const held = outcome === "drag that moves without the button" ? "35;57;19M" : "32;57;19M"
+  const dragReport =
+    `\x1b[<35;51;19${final}\x1b[<0;51;19M` +
+    (outcome === "drag without movement"
+      ? ""
+      : `\x1b[<${outcome === "drag whose movement ends in m" ? held.replace("M", "m") : held}`) +
+    `\x1b[<0;${outcome === "drag in one cell" ? 51 : 57};19m`
   const fact = prove(
     {
       write: (text) => {
@@ -767,7 +822,12 @@ test.each(pointerOutcomes)("console pointer proof: %s", async (outcome) => {
       queryCursorPosition: async () => ({ row: 1, col: 1 }),
       readInjected: async (_pattern, _timeout, post) => {
         await post()
-        const raw = reports.shift() ?? ""
+        // Press, move and release in one post: only a drag looks like that.
+        const dragged = isDeepStrictEqual(
+          posted.slice(-3).map(({ flags }) => flags),
+          [2, 0xc001, 4],
+        )
+        const raw = dragged ? dragReport : (reports.shift() ?? "")
         return { match: null, reason: "reply", raw, rawBase64: btoa(raw) }
       },
     },
@@ -782,8 +842,15 @@ test.each(pointerOutcomes)("console pointer proof: %s", async (outcome) => {
   }
   const proof = await fact
   const count = posted.length
-  await expect(input.injectDrag!(1)).rejects.toThrow(/drag/)
-  expect(posted).toHaveLength(count)
+  const drags = outcome !== "wrong cell" && !outcome.startsWith("drag ")
+  if (drags) {
+    expect(proof).toContain("drags proved")
+    await input.injectDrag!(1)
+    expect(posted.splice(count).map(({ flags }) => flags)).toEqual([0xc001, 2, 0xc001, 4])
+  } else {
+    await expect(input.injectDrag!(1)).rejects.toThrow(outcome === "wrong cell" ? /arrived in cell/ : /drags refused/)
+    expect(posted).toHaveLength(count)
+  }
   if (outcome === "wrong cell") {
     expect(proof).toMatch(/arrived in cell/)
     await expect(input.injectClick(4)).rejects.toThrow(/arrived in cell/)
@@ -793,7 +860,7 @@ test.each(pointerOutcomes)("console pointer proof: %s", async (outcome) => {
   }
   expect(proof).toContain("clicks proved")
   await input.injectClick(4)
-  const moves = outcome === "both" || outcome === "lowercase motion"
+  const moves = outcome === "both" || outcome === "lowercase motion" || outcome.startsWith("drag ")
   if (moves) {
     expect(reports).toEqual([])
     expect(proof).toContain("moves proved")

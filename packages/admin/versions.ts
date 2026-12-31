@@ -83,6 +83,7 @@ const ADAPTER_SOURCE_PATHS = [
   "packages/terminfo.dev/src/windows-input.ts",
   "packages/terminfo.dev/src/windows-user32.ts",
   "packages/terminfo.dev/src/windows-clipboard.ts",
+  "packages/terminfo.dev/src/windows-console-trace.ts",
   "packages/terminfo.dev/src/windows-fonts.ts",
   "packages/terminfo.dev/src/windows-wezterm-text.ts",
   "packages/terminfo.dev/src/disposable-receipt.ts",

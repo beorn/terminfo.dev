@@ -3147,6 +3147,9 @@ describe("private finite daemon startup", () => {
       { arm: "windowsHosted", app: "alacritty", route: "pixels", retained: true, pid: false },
       { arm: "windowsHosted", app: "windows-terminal", route: "pixels", retained: true, pid: true },
       { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true },
+      { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true, input: "traced" },
+      { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true, input: "traced-silent" },
+      { arm: "windowsHosted", app: "alacritty", route: "pixels", retained: true, pid: true, input: "traced" },
       { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true, input: "covered" },
       { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true, input: "detached" },
       { arm: "windowsHosted", app: "conhost", route: "pixels", retained: true, pid: true, input: "vt-off" },
@@ -3236,6 +3239,22 @@ describe("private finite daemon startup", () => {
       else process.env.TERMINFO_ANIMATION_EFFECTS_FOUND = String(!still)
       const animationEffects = { ...(!stuck && { found: !still }), measured: !stuck, caretBlinkMs }
       const vtDrift = process.env.FIXTURE_INPUT === "vt-drift"
+      // A command nothing can read back: the console's own trace is looked at, and no other app's.
+      const traced = process.env.FIXTURE_INPUT.startsWith("traced")
+      const traceSilent = process.env.FIXTURE_INPUT === "traced-silent"
+      const traceLooks = []
+      if (traced) {
+        const trace = await import("./packages/terminfo.dev/src/windows-console-trace.ts")
+        mock.module("./packages/terminfo.dev/src/windows-console-trace.ts", () => ({ ...trace,
+          lookAtConsoleTrace: async ({ send, readTitle, ...look }) => {
+            traceLooks.push(look)
+            await send("traced-output")
+            const verdicts = [["2;t", true], ["7779;n", false], ["133;A", false]]
+            return { steps: {}, note: "fixture", known: { nonce: "n", sent: "t", title: "t" }, shown: await readTitle(),
+              sequences: verdicts.flatMap(([body, handled]) => ["\x07", "\x1b\\\\"].map((end) => ({ pid: 1, handled, text: "]" + body + end }))) }
+          },
+        }))
+      }
       let driftPath
       const consoleClicks = process.env.FIXTURE_INPUT === "clicks"
       const consoleScroll = process.env.FIXTURE_INPUT === "scroll"
@@ -3318,7 +3337,8 @@ describe("private finite daemon startup", () => {
           // The factory seam delegates only a supplied production dependency; this mock cannot
           // manufacture the serve-to-capture bridge that the regression asserts.
           ...(arm === "process" && { readTitle: options.readDarwinTitle }),
-          ...(app === "conhost" && { consoleWindow: String(0x301cc), readTitle: options.windowsHosted.readConsoleCaption }),
+          ...(arm === "windowsHosted" && { readTitle: options.windowsHosted.readCaption }),
+          ...(app === "conhost" && { consoleWindow: String(0x301cc) }),
           ...(app === "conhost" && { clipboard: ownedClipboard(options.windowsHosted.ownedConsole) }),
           ...(consoleScroll && { viewportKeys: { route: "scroll fixture", keys: { pageUp: "SB_PAGEUP" } } }),
           geometryAtGrant: { status: "measured", rows: 24, cols: 80 },
@@ -3352,6 +3372,10 @@ describe("private finite daemon startup", () => {
         withRawMode: async callback => callback(), drainStdin: async () => { drains++ },
         queryOutcome: async () => ({ reason: "reply", match: ["\\x1b[1;1R", "1", "1"], raw: "\\x1b[1;1R", rawBase64: "" }),
         queryWithSentinelOutcome: async (sequence, pattern) => {
+          if (sequence.startsWith("traced-output")) {
+            const raw = traceSilent ? "" : "\\x1b[1;1R"
+            return { raw, rawBase64: Buffer.from(raw).toString("base64"), match: pattern.exec(raw), reason: raw ? "match" : "timeout" }
+          }
           const raw = sequence === "\\x1b[18t" ? "\\x1b[8;24;80t"
             : sequence === "\\x1b[16t" ? "\\x1b[6;17;8t"
             : sequence === "\\x1b[14t" ? "\\x1b[4;408;640t"
@@ -3475,8 +3499,9 @@ describe("private finite daemon startup", () => {
           await options.assertTerminalOwned?.()
           return {
             windowId: "0x301cc",
+            readTitle: () => app + " caption",
             ...(app === "conhost" && { consoleWindow: {
-              hwnd: options.consoleHwnd, ownerPid: 7991, readTitle: () => "console caption",
+              hwnd: options.consoleHwnd, ownerPid: 7991,
               resized: size => { announced = size.width },
               assertOwned() { if (detached && stopConsole?.signal.aborted) throw new Error("console detached") },
             }}),
@@ -3507,7 +3532,12 @@ describe("private finite daemon startup", () => {
           capture = options.capture
           captureKind = options.captureKind ?? "absent"
           if (app === "conhost") {
-            assert.equal(await options.ownedTerminal.readTitle(), "console caption")
+            assert.equal(await options.ownedTerminal.readTitle(), "conhost caption")
+            // The batch gets the look's verdicts, or the reason why there are none.
+            assert.deepEqual(await options.readParserTrace?.(["133;A"]), !traced ? undefined
+              : traceSilent ? { unavailable: "no trace of the console's parser: Error: the console did not answer after the traced commands" }
+              : { known: { body: "2;t", bel: "OK", st: "OK", effect: true }, unknown: { body: "7779;n", bel: "FAIL", st: "FAIL" },
+                  commands: [{ body: "133;A", bel: "FAIL", st: "FAIL" }] })
             assert.deepEqual(JSON.parse(options.draft.rawReplies["collector.consoleInputMode"] ?? "{}").animationEffects, blink ? animationEffects : undefined)
             const resizes = covered || vtDrift || consoleClicks || (blink && !unblinking)
             assert.deepEqual(options.input, resizes ? { ...fixtureInput, resizeWindow: resizeConsole } : consoleClipboard ? fixtureInput : undefined)
@@ -3604,6 +3634,10 @@ describe("private finite daemon startup", () => {
             assert.equal(captureKind, "absent", "Mac route must not install text-cells")
             await assert.rejects(options.capture({ role: "witness", label: "route fixture" }), /pixel frame fixture/)
           }
+          if (arm === "windowsHosted" && app !== "conhost") {
+            const { readTitle } = options.ownedTerminal
+            assert.equal(readTitle && await readTitle(), app === "windows-terminal" ? "windows-terminal caption" : undefined)
+          }
           if (app === "windows-terminal" && route === "pixels") {
             // #45872: the same run reads claimed rows as text, and keeps the window's picture beside each target read.
             const control = await options.textCellsCapture({ featureId: "text.overwrite", role: "control", label: "route fixture" })
@@ -3658,7 +3692,7 @@ describe("private finite daemon startup", () => {
                 : { flag: "--run", value: launchRunId } },
               tty: "/dev/ttys004", intendedVersion: "1.4.0"
             } })
-          : collectProbeRun({ ids: refusedNames ?? [consoleClipboard ? "extensions.clipboard-paste" : consoleScroll || otherBuild ? "scrollback.total-lines" : consoleClicks || vtOff ? "input.xtest-click" : blink ? "sgr.blink" : consoleKeys ? "input.xtest-key" : "device.xtversion"] })
+          : collectProbeRun({ ids: traced ? ["extensions.osc133-a", "device.xtversion"] : refusedNames ?? [consoleClipboard ? "extensions.clipboard-paste" : consoleScroll || otherBuild ? "scrollback.total-lines" : consoleClicks || vtOff ? "input.xtest-click" : blink ? "sgr.blink" : consoleKeys ? "input.xtest-key" : "device.xtversion"] })
       if (vtDrift) {
         await assert.rejects(collect(), /VT input changed/)
         assert.equal(modeReads, 2)
@@ -3707,6 +3741,15 @@ describe("private finite daemon startup", () => {
         assert.match(run.rawReplies["collector.inputInstall"], /VT input is off/)
       }
       if (blink) assert.deepEqual(JSON.parse(run.rawReplies["collector.consoleInputMode"]), { start: 520, end: 520, animationEffects })
+      if (traced && app === "conhost") {
+        assert.equal(traceLooks.length, 1)
+        assert.deepEqual(traceLooks[0].commands, ["133;A"])
+        assert.equal(traceLooks[0].nonce, run.runId)
+        assert.equal(JSON.parse(run.rawReplies["collector.consoleTrace"]).note, traceSilent ? "Error: the console did not answer after the traced commands" : "fixture")
+      } else {
+        assert.deepEqual(traceLooks, [])
+        assert.equal(run.rawReplies["collector.consoleTrace"], undefined)
+      }
       if (arm === "process") await assert.rejects(nativeTitle(), /no installed capture owner/)
       if (app === "terminal-app" && retained && arm !== "process") {
         assert.match(run.rawReplies["collector.windowDisposal"], arm === "darwinHosted" ? /pending the hosted workflow's/ : /pending launcher/)

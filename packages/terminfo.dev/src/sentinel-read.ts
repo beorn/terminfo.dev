@@ -1,4 +1,5 @@
 import {
+  BACKGROUND_NOT_CALIBRATED,
   CALIBRATION_SOLID_PAINT,
   CELL_EDGE_TOLERANCE_PX,
   sentinelCellsInFrame,
@@ -52,7 +53,7 @@ function projectCalibratedBackground(
   if (inferred !== anchorPacked) {
     const inferredRgb: [number, number, number] = [(inferred >> 16) & 0xff, (inferred >> 8) & 0xff, inferred & 0xff]
     throw new Error(
-      `${label ? `${label}: ` : ""}projected frame modal background (${inferredRgb.join(",")}) differs from calibrated background anchor (${background.anchor.join(",")}); refusing to select or verify blank sentinel cells against an unobserved dominant colour`,
+      `${label ? `${label}: ` : ""}projected frame modal background (${inferredRgb.join(",")}) ${BACKGROUND_NOT_CALIBRATED} (${background.anchor.join(",")}); refusing to select or verify blank sentinel cells against an unobserved dominant colour`,
     )
   }
   return { width: frame.width, height: frame.height, rgba }

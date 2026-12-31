@@ -1946,6 +1946,23 @@ export type AppSemanticReading =
     }
   | { status: "unavailable" | "invalid"; reason: string; detail?: object }
 
+/** One OSC command in the console parser's trace: its verdict when it ended with BEL and with ESC \. Absent: not there. */
+export type TracedCommand = {
+  readonly body: string
+  readonly bel?: "OK" | "FAIL"
+  readonly st?: "OK" | "FAIL"
+}
+
+/** What the classic console's own parser reported about a row's commands and about the trace's two controls (#34529). */
+export type ParserTraceReading =
+  | { readonly unavailable: string }
+  | {
+      /** The known command, and whether its effect was read back as well. */
+      readonly known: TracedCommand & { readonly effect: boolean }
+      readonly unknown: TracedCommand
+      readonly commands: readonly TracedCommand[]
+    }
+
 /** Same-session terminal report. Unreported fields are absent, never inferred. */
 export type TerminalScrollbackReading = Readonly<{
   totalLines: number
@@ -2024,6 +2041,10 @@ export interface TermProbeSource {
    * own OSC 2 controls qualify it.
    */
   readTitleAbsenceDecides?: boolean
+  /** Set where the system gives a window one title and no icon name: the document that says so (Windows, #34529). */
+  oneWindowTitle?: string
+  /** The console parser's trace of this run, taken before the tests, for these commands. */
+  readParserTrace?: (commands: readonly string[]) => Promise<ParserTraceReading>
   /** One allowlisted export, qualified by the fresh launch and this child's run/PID/TTY. */
   readTermFeatures?: () => Promise<TermFeaturesReading>
   /** OSC7577_TOKEN from the same child read as TERM_FEATURES; never carries the token itself. */

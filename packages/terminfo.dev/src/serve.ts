@@ -39,6 +39,7 @@ import {
   recordCollectionFailure,
   recordCollectorSelection,
   recordCollectorAttempt,
+  TRACED_COMMANDS,
   collectorIds,
   resolveProbeIds,
   type ProbeSuiteManifest,
@@ -54,6 +55,7 @@ import {
   LINUX_GHOSTTY_1_4_VIEWPORT_ROUTE,
   LINUX_KITTY_HOLD_ROUTE,
 } from "@terminfo/probe-defs"
+import type { ConsoleTraceLook } from "./windows-console-trace.ts"
 import { CLIPBOARD_READ_ALLOWED_KEY, clipboardConfigAgrees, parseXtermReadAllowedReply } from "./clipboard-config.ts"
 import { readThroughSentinel, SentinelPaintWiderThanCell } from "./sentinel-read.ts"
 import { createPrePaintMeter, withPrePaintReading } from "./pre-paint-meter.ts"
@@ -1961,6 +1963,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
     let ownedConsole: OwnedConsole | undefined
     const consoleStop = consoleSelection ? new AbortController() : undefined
     let consoleCapture: Awaited<ReturnType<typeof createWindowsCapture>> | undefined
+    let windowsTitle: (() => string) | undefined
     const installWindowsHostedInput = async (terminal: OwnedTerminal): Promise<InputFixture | undefined> => {
       const record = (fact: string, screen: boolean) => {
         inputInstallFact = fact
@@ -2113,6 +2116,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
         },
         onRetained,
       })
+      windowsTitle = windowsCapture.readTitle
       if (windowsCapture.consoleWindow) consoleCapture = windowsCapture
       installPixelCapture(windowsCapture, undefined, undefined, windowsCapture.windowId)
     }
@@ -2301,10 +2305,10 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
           windowsHosted: {
             receiptPath: hostedReceipt,
             ...(captureDirectory &&
-              terminal.name === "conhost" && {
-                async readConsoleCaption() {
-                  if (!consoleCapture?.consoleWindow) throw new Error("Windows title read has no owned console window")
-                  return consoleCapture.consoleWindow.readTitle()
+              ["conhost", "windows-terminal"].includes(terminal.name) && {
+                async readCaption() {
+                  if (!windowsTitle) throw new Error("Windows title read has no owned window")
+                  return windowsTitle()
                 },
               }),
             ...(consoleSelection === "clipboard" && {
@@ -2559,6 +2563,27 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
               // row is handed an adapter that can only throw: every probe takes its own no-capture branch,
               // names the refusal in its row, and the suite completes (28785). Only a timeout aborts.
               if (preflightPixelCapture) await preflightPixelCapture()
+              const { lookAtConsoleTrace, parserTraceReading } = await import("./windows-console-trace.ts")
+              const traced = [...new Set(selectedIds.flatMap((id) => TRACED_COMMANDS[id] ?? []))]
+              let readParserTrace: TermProbeSource["readParserTrace"]
+              // Only the hosted receipt names this app id, so no machine that stays is ever traced.
+              if (options.ids && traced.length > 0 && ownedTerminal?.hostedAppId === "conhost") {
+                const { readTitle } = ownedTerminal
+                // What goes wrong in the look is recorded, the tests still run, and no result comes from it.
+                const look: ConsoleTraceLook = await lookAtConsoleTrace({
+                  nonce: captureRunId,
+                  commands: traced,
+                  readTitle: async () => readTitle?.(),
+                  // The console answers in order, so a reply says that it has read everything before the question.
+                  send: async (output) => {
+                    const reply = await queryWithSentinelOutcome(`${output}\x1b[6n`, /\x1b\[\d+;\d+R/, 2000)
+                    if (!reply.match) throw new Error("the console did not answer after the traced commands")
+                  },
+                }).catch((error: unknown) => ({ steps: {}, note: String(error) }))
+                draft.rawReplies["collector.consoleTrace"] = JSON.stringify(look)
+                readParserTrace = async (commands) => parserTraceReading(look, commands)
+                checkpoint()
+              }
               const sessionBus = terminal.os === "linux" ? readSessionBus() : undefined
               const fontVersion =
                 declarationVersion ?? declaredAppVersion(measuredTerminal.version, process.env.TERMINFO_TARGET_VERSION)
@@ -2639,6 +2664,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                 ...(input && { input }),
                 ...(viewportScroll && { viewportScroll }),
                 ...(ownedTerminal && { ownedTerminal }),
+                ...(readParserTrace && { readParserTrace }),
                 ...(ownedTerminal?.observeWrite && { onWrite: ownedTerminal.observeWrite.bind(ownedTerminal) }),
                 ...(geometryCorroboration && { geometryCorroboration }),
                 ...(prepareCapture && { prepareCapture }),

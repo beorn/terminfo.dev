@@ -34,6 +34,7 @@ import { setTimeout as sleep } from "node:timers/promises"
 import {
   createInjectedInput,
   provePointer,
+  proveDrag,
   proveMove,
   type PointerTerminal,
   type PointerGrid,
@@ -261,11 +262,12 @@ export function owedReleases(events: readonly Win32InputEvent[], inserted: numbe
   const owed: Win32InputEvent[] = []
   events.forEach((event, index) => {
     if (event.kind === "mouse" && event.flags === MOUSEEVENTF_LEFTDOWN && index < limit) {
-      // A standalone press belongs to the drag sequence. Only a two-event click owes a release here.
-      const up = events[index + 1]
-      if (up?.kind === "mouse" && up.flags === MOUSEEVENTF_LEFTUP && (inserted === null || index + 1 >= limit)) {
-        owed.unshift(up)
-      }
+      // A press posted alone is released by its own later post. A click or a whole drag brings its release along.
+      const at = events.findIndex(
+        (later, position) => position > index && later.kind === "mouse" && later.flags === MOUSEEVENTF_LEFTUP,
+      )
+      const up = events[at]
+      if (up && (inserted === null || at >= limit)) owed.unshift(up)
     }
     if (event.kind !== "key" || (event.flags & KEYEVENTF_KEYUP) !== 0 || (inserted !== null && index >= limit)) return
     const releasedAt = events.findIndex(
@@ -452,7 +454,8 @@ export function createWindowsInputMechanism(options: WindowsInputOptions): {
   const binding: WindowsInputBinding = { pid, topLevel: bound.topLevel, control: bound.control, evidence }
 
   let buttonHeld = false
-  let destination: { x: number; y: number } | undefined
+  /** Where the pointer may be: the place of the last move, or both ends of a drag while it is posted. */
+  let destinations: { x: number; y: number }[] = []
 
   /** Every check a post needs, read fresh; returns the control's frame in physical screen pixels. */
   const target = (pointer: boolean) => checkedWindow(() => verifiedFrame(pointer))
@@ -567,7 +570,7 @@ export function createWindowsInputMechanism(options: WindowsInputOptions): {
     }
     if (
       options.consoleWindow &&
-      (!destination || Math.abs(cursor.x - destination.x) > 1 || Math.abs(cursor.y - destination.y) > 1)
+      !destinations.some(({ x, y }) => Math.abs(cursor.x - x) <= 1 && Math.abs(cursor.y - y) <= 1)
     ) {
       throw new WindowsInputRefused(`${verb} refused: the pointer is no longer at the intended console position`)
     }
@@ -581,6 +584,20 @@ export function createWindowsInputMechanism(options: WindowsInputOptions): {
         throw new WindowsInputRefused(`another window covers the console at ${point.x},${point.y}`)
       }
     })
+  }
+
+  /** The move to a point of the input area, checked to be the bound window's; nothing is posted yet. */
+  function moveInto(x: number, y: number): { point: { x: number; y: number }; event: Win32InputEvent } {
+    const frame = target(true)
+    if (x < 0 || y < 0 || x >= frame.width || y >= frame.height) {
+      throw new WindowsInputRefused(
+        `pointer ${x},${y} is outside the ${windowKind} input area ${frame.width}x${frame.height}; nothing was sent`,
+      )
+    }
+    const point = { x: frame.x + x, y: frame.y + y }
+    checkWindowAt(point)
+    const flags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK
+    return { point, event: { kind: "mouse", ...toAbsolute(point, os.virtualScreen()), mouseData: 0, flags } }
   }
 
   /** A held primary button is let go before a refusal, so a failed drag leaves no button down. */
@@ -614,29 +631,10 @@ export function createWindowsInputMechanism(options: WindowsInputOptions): {
     moveTo: (x, y, moveOptions) =>
       later(() =>
         releasingHeld(() => {
-          const frame = target(true)
-          if (x < 0 || y < 0 || x >= frame.width || y >= frame.height) {
-            throw new WindowsInputRefused(
-              `pointer ${x},${y} is outside the ${windowKind} input area ${frame.width}x${frame.height}; nothing was sent`,
-            )
-          }
-          const point = { x: frame.x + x, y: frame.y + y }
-          checkWindowAt(point)
-          const { dx, dy } = toAbsolute(point, os.virtualScreen())
-          insert(
-            [
-              {
-                kind: "mouse",
-                dx,
-                dy,
-                mouseData: 0,
-                flags: MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK,
-              },
-            ],
-            moveOptions.dragged ? "a dragged pointer move" : "a pointer move",
-          )
+          const { point, event } = moveInto(x, y)
+          insert([event], moveOptions.dragged ? "a dragged pointer move" : "a pointer move")
           if (options.consoleWindow) {
-            destination = point
+            destinations = [point]
             pointerInside(target(true), "a pointer move")
           } else if (moveOptions.verifyPointer) {
             const cursor = os.cursor()
@@ -692,6 +690,19 @@ export function createWindowsInputMechanism(options: WindowsInputOptions): {
         target(false)
         insert(events, `key ${JSON.stringify(keys)}`)
       }),
+    // Press, move and release go in as one post, so nothing can come between them and no button stays down.
+    ...(options.consoleWindow && {
+      drag: (_from: { x: number; y: number }, to: { x: number; y: number }) =>
+        later(() => {
+          const { point, event } = moveInto(to.x, to.y)
+          pointerInside(target(true), "a drag")
+          const button = (flags: number): Win32InputEvent => ({ kind: "mouse", dx: 0, dy: 0, mouseData: 0, flags })
+          destinations.push(point)
+          insert([button(MOUSEEVENTF_LEFTDOWN), event, button(MOUSEEVENTF_LEFTUP)], "a primary drag")
+          destinations = [point]
+          pointerInside(target(true), "a drag")
+        }),
+    }),
   }
   return { mechanism, binding }
 }
@@ -810,7 +821,6 @@ export const WINDOWS_INPUT_SELF_TEST_KEYSYM = "z"
 export const WINDOWS_INPUT_ENV = "TERMINFO_WINDOWS_INPUT"
 
 // The only list of console tests that may use input: the workflow passes on its switches and names no test.
-// Held buttons need their own evidence before they can join it.
 const consoleKeys = new Set([
   "input.xtest-key",
   "input.csi-u",
@@ -824,6 +834,7 @@ const consoleKeys = new Set([
   "sgr.blink",
 ])
 const consolePointer = new Set([
+  "input.button-event-mouse",
   "input.kitty-click-events",
   "input.pixel-mouse",
   "input.urxvt-mouse",
@@ -1108,6 +1119,7 @@ export async function installWindowsInput(options: WindowsInputInstallOptions): 
   const proving = createWindowsInput(mechanism)
   let clickRefusal: string | undefined = "this run has not proved a click"
   let moveRefusal: string | undefined = "this run has not proved a move"
+  let dragRefusal: string | undefined = "this run has not proved a drag"
   options.pointer(async (terminal, grid) => {
     let clicks: string
     try {
@@ -1118,15 +1130,23 @@ export async function installWindowsInput(options: WindowsInputInstallOptions): 
       return clickRefusal
     }
     clickRefusal = undefined
+    let moves: string
     try {
-      const moves = await proveMove(proving, terminal, grid, "conhost")
+      moves = `moves proved: ${await proveMove(proving, terminal, grid, "conhost")}`
       moveRefusal = undefined
-      return `clicks proved: ${clicks}; moves proved: ${moves}`
     } catch (error) {
       consoleWindow.lost.signal.throwIfAborted()
-      moveRefusal = `moves refused: ${String(error)}`
-      return `clicks proved: ${clicks}; ${moveRefusal}`
+      moves = moveRefusal = `moves refused: ${String(error)}`
     }
+    let drags: string
+    try {
+      drags = `drags proved: ${await proveDrag(proving, terminal, grid)}`
+      dragRefusal = undefined
+    } catch (error) {
+      consoleWindow.lost.signal.throwIfAborted()
+      drags = dragRefusal = `drags refused: ${String(error)}`
+    }
+    return `clicks proved: ${clicks}; ${moves}; ${drags}`
   })
   const refuse = (reason: string): never => {
     throw new WindowsInputRefused(`${POINTER_NOT_QUALIFIED}: ${reason}`)
@@ -1143,8 +1163,10 @@ export async function installWindowsInput(options: WindowsInputInstallOptions): 
       if (!proving.injectMove) return refuse("no console pointer movement")
       return proving.injectMove(x, y)
     },
-    async injectDrag() {
-      return refuse("a drag needs a single post for press and release")
+    async injectDrag(button) {
+      if (clickRefusal) return refuse(clickRefusal)
+      if (dragRefusal) return refuse(dragRefusal)
+      return proving.injectDrag!(button)
     },
   }
 }
