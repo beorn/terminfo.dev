@@ -1955,10 +1955,14 @@ export type TracedCommand = {
   readonly st?: "OK" | "FAIL"
 }
 
-/** What the classic console's own parser reported about a row's commands and about the trace's two controls (#34529). */
+/** What a terminal's own parser trace or log reported about a row's commands and its two controls (#34529). */
 export type ParserTraceReading =
   | { readonly unavailable: string }
   | {
+      /** Human-facing name of the traced terminal ("VS Code", "Cursor"); absent for the classic Windows console. */
+      readonly source?: string
+      /** Card sentence when a command is unsupported; absent uses the classic console's sentence. */
+      readonly cardNote?: string
       /** The known command, and whether its effect was read back as well. */
       readonly known: TracedCommand & { readonly effect: boolean }
       readonly unknown: TracedCommand

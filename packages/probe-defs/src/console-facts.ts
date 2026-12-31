@@ -45,7 +45,18 @@ export const TRACED_COMMANDS: Readonly<Record<string, readonly string[]>> = {
   "extensions.osc9-progress": ["9;4;0"],
 }
 
+/** The six macOS editor rows decided from VS Code's and Cursor's own parser log (#34529). */
+export const EDITOR_LOG_TRACED_PROBES: readonly string[] = [
+  "extensions.osc22-pointer",
+  "extensions.osc176-app-id",
+  "extensions.osc440-audio",
+  "extensions.osc666-termprop",
+  "extensions.osc777-notify",
+  "extensions.osc3008-context",
+]
+
 export const NOT_HANDLED = "The console itself reports this command as not handled."
+export const EDITOR_LOG_NOT_HANDLED = "The editor's own log lists the command as unknown."
 
 /**
  * Only a FAIL decides, and only as Unsupported: OK says that the parser called something, not that anything follows.
@@ -54,22 +65,27 @@ export const NOT_HANDLED = "The console itself reports this command as not handl
 export function gradeParserTrace(reading: ParserTraceReading): ProbeCallbackResult {
   const open = (reason: string) => notTestedResult(`Open: ${reason}`, reading)
   if ("unavailable" in reading) return open(reading.unavailable)
-  const { known, unknown, commands } = reading
+  const { source, cardNote, known, unknown, commands } = reading
+  const subject = source ?? "the console"
+  const record = source ? `${source}'s own log` : "the console's trace"
   const both = (command: (typeof commands)[number], verdict: "OK" | "FAIL") =>
     command.bel === verdict && command.st === verdict
   if (!both(known, "OK") || !known.effect) {
-    return open(`the console's trace doesn't show its known command ${known.body} as handled and in effect`)
+    return open(`${record} doesn't show its known command ${known.body} as handled and in effect`)
   }
   if (!both(unknown, "FAIL")) {
-    return open("the console's trace doesn't report a made-up command as not handled, so it can't decide this one")
+    return open(`${record} doesn't report a made-up command as not handled, so it can't decide this one`)
   }
-  if (commands.length === 0) return open("the console was sent no command of this row")
+  if (commands.length === 0) return open(`${subject} was sent no command of this row`)
   for (const { body, bel, st } of commands) {
-    if (!bel || !st) return open(`the console's trace lacks OSC ${body}`)
-    if (bel !== st) return open(`the console's trace says ${bel} for OSC ${body} with BEL and ${st} with ESC \\`)
-    if (bel === "OK") return open(`the console handles OSC ${body}, which doesn't show that it has an effect`)
+    if (!bel || !st) return open(`${record} lacks OSC ${body}`)
+    if (bel !== st) return open(`${record} says ${bel} for OSC ${body} with BEL and ${st} with ESC \\`)
+    if (bel === "OK") return open(`${subject} handles OSC ${body}, which doesn't show that it has an effect`)
   }
-  return parserStateResult(false, "The console's parser reports the command as handled", reading, NOT_HANDLED)
+  const expected = source
+    ? `${source}'s own log does not list the command as unknown`
+    : "The console's parser reports the command as handled"
+  return parserStateResult(false, expected, reading, cardNote ?? NOT_HANDLED)
 }
 
 const TITLE_A = "terminfo-title-a"
@@ -167,8 +183,9 @@ export function withConsoleFacts(definition: ProbeDefinition): ProbeDefinition {
       if (reportsDecidedOutcome(own) && !supported) return own
       const { reading, traced, notHandled } = await trace()
       if (!notHandled) return supported || "unavailable" in reading ? own : traced
+      const reporter = "unavailable" in reading ? "the console" : (reading.source ?? "the console")
       return supported
-        ? notTestedResult("Open: this run saw the command work, but the console reports it as not handled", {
+        ? notTestedResult(`Open: this run saw the command work, but ${reporter} reports it as not handled`, {
             own: own.response,
             reading,
           })

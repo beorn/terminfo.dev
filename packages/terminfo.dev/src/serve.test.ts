@@ -3201,6 +3201,16 @@ describe("private finite daemon startup", () => {
       { arm: "darwinHosted", app: "iterm2", route: "pixels", retained: true, pid: true },
       { arm: "darwinHosted", app: "cursor", route: "pixels", retained: true, pid: true },
       { arm: "darwinHosted", app: "com.microsoft.VSCode", route: "pixels", retained: true, pid: true },
+      {
+        arm: "darwinHosted",
+        app: "com.microsoft.VSCode",
+        route: "pixels",
+        retained: true,
+        pid: true,
+        input: "editor-traced",
+      },
+      { arm: "darwinHosted", app: "cursor", route: "pixels", retained: true, pid: true, input: "editor-traced" },
+      { arm: "darwinHosted", app: "iterm2", route: "pixels", retained: true, pid: true, input: "editor-traced" },
       { arm: "darwinHosted", app: "terminal-app", route: "pixels", retained: true, pid: true },
       { arm: "terminalApp", app: "terminal-app", route: "pixels", retained: true, pid: true },
       {
@@ -3246,8 +3256,10 @@ describe("private finite daemon startup", () => {
       const vtDrift = process.env.FIXTURE_INPUT === "vt-drift"
       // A command nothing can read back: the console's own trace is looked at, and no other app's.
       const traced = process.env.FIXTURE_INPUT.startsWith("traced")
+      const editorTraced = process.env.FIXTURE_INPUT === "editor-traced"
       const traceSilent = process.env.FIXTURE_INPUT === "traced-silent"
       const traceLooks = []
+      const editorLooks = []
       if (traced) {
         const trace = await import("./packages/terminfo.dev/src/windows-console-trace.ts")
         mock.module("./packages/terminfo.dev/src/windows-console-trace.ts", () => ({ ...trace,
@@ -3257,6 +3269,39 @@ describe("private finite daemon startup", () => {
             const verdicts = [["2;t", true], ["7779;n", false], ["133;A", false]]
             return { steps: {}, note: "fixture", known: { nonce: "n", sent: "t", title: "t" }, shown: await readTitle(),
               sequences: verdicts.flatMap(([body, handled]) => ["\x07", "\x1b\\\\"].map((end) => ({ pid: 1, handled, text: "]" + body + end }))) }
+          },
+        }))
+      }
+      if (editorTraced) {
+        process.env.TERMINFO_EDITOR_LOG_LEVEL = "debug"
+        const editorLog = await import("./packages/terminfo.dev/src/editor-parser-log.ts")
+        mock.module("./packages/terminfo.dev/src/editor-parser-log.ts", () => ({ ...editorLog,
+          lookAtEditorParserLog: async ({ send, queryColor200, ...look }) => {
+            editorLooks.push(look)
+            await send("traced-output")
+            const seenColor = await queryColor200("\x07")
+            assert.equal(seenColor, "rgb:1111/2222/3333")
+            return {
+              app: editorLog.editorDisplayName(look.appId),
+              logSwitch: ["--log", "debug"],
+              logLevel: "debug",
+              logFile: "terminal.log",
+              known: { nonce: "n", index: 200, original: "rgb:0000/0000/0000", sentBel: "rgb:11/22/33", afterBel: "rgb:1111/2222/3333", sentSt: "rgb:44/55/66", afterSt: "rgb:4444/5555/6666", restored: "rgb:0000/0000/0000", effect: true },
+              entries: [
+                { identifier: 7779, data: "n-m0", completed: true },
+                { identifier: 7779, data: "n-m1", completed: true },
+                { identifier: 7779, data: "n-m2", completed: true },
+                { identifier: 7779, data: "n", completed: true },
+                { identifier: 7779, data: "n-m3", completed: true },
+                { identifier: 7779, data: "n", completed: true },
+                { identifier: 7779, data: "n-m4", completed: true },
+                { identifier: 22, data: "pointer", completed: true },
+                { identifier: 7779, data: "n-m5", completed: true },
+                { identifier: 22, data: "pointer", completed: true },
+                { identifier: 7779, data: "n-m6", completed: true },
+              ],
+              slots: [{ body: "22;pointer", belStart: "n-m4", belEnd: "n-m5", stStart: "n-m5", stEnd: "n-m6" }],
+            }
           },
         }))
       }
@@ -3382,6 +3427,10 @@ describe("private finite daemon startup", () => {
           if (sequence.startsWith("traced-output")) {
             const raw = traceSilent ? "" : "\\x1b[1;1R"
             return { raw, rawBase64: Buffer.from(raw).toString("base64"), match: pattern.exec(raw), reason: raw ? "match" : "timeout" }
+          }
+          if (sequence.startsWith("\\x1b]4;200;?")) {
+            const raw = "\\x1b]4;200;rgb:1111/2222/3333\\x1b\\\\"
+            return { raw, rawBase64: Buffer.from(raw).toString("base64"), match: pattern.exec(raw), reason: "reply" }
           }
           const raw = sequence === "\\x1b[18t" ? "\\x1b[8;24;80t"
             : sequence === "\\x1b[16t" ? "\\x1b[6;17;8t"
@@ -3548,6 +3597,18 @@ describe("private finite daemon startup", () => {
         runProbeBatch: async options => {
           capture = options.capture
           captureKind = options.captureKind ?? "absent"
+          if (editorTraced && (app === "com.microsoft.VSCode" || app === "cursor")) {
+            const expectedSource = app === "com.microsoft.VSCode" ? "VS Code" : "Cursor"
+            assert.deepEqual(await options.readParserTrace?.(["22;pointer"]), {
+              source: expectedSource,
+              cardNote: "The editor's own log lists the command as unknown.",
+              known: { body: "4;200;rgb:11/22/33", bel: "OK", st: "OK", effect: true },
+              unknown: { body: "7779;n", bel: "FAIL", st: "FAIL" },
+              commands: [{ body: "22;pointer", bel: "FAIL", st: "FAIL" }],
+            })
+          } else if (app !== "conhost") {
+            assert.equal(options.readParserTrace, undefined)
+          }
           if (app === "conhost") {
             assert.equal(await options.ownedTerminal.readTitle(), "conhost caption")
             // The batch gets the look's verdicts, or the reason why there are none.
@@ -3709,7 +3770,7 @@ describe("private finite daemon startup", () => {
                 : { flag: "--run", value: launchRunId } },
               tty: "/dev/ttys004", intendedVersion: "1.4.0"
             } })
-          : collectProbeRun({ ids: traced ? ["extensions.osc133-a", "device.xtversion"] : refusedNames ?? [consoleClipboard ? "extensions.clipboard-paste" : consoleScroll || otherBuild ? "scrollback.total-lines" : consoleClicks || vtOff ? "input.xtest-click" : blink ? "sgr.blink" : consoleKeys ? "input.xtest-key" : "device.xtversion"] })
+          : collectProbeRun({ ids: editorTraced ? ["extensions.osc22-pointer", "device.xtversion"] : traced ? ["extensions.osc133-a", "device.xtversion"] : refusedNames ?? [consoleClipboard ? "extensions.clipboard-paste" : consoleScroll || otherBuild ? "scrollback.total-lines" : consoleClicks || vtOff ? "input.xtest-click" : blink ? "sgr.blink" : consoleKeys ? "input.xtest-key" : "device.xtversion"] })
       if (vtDrift) {
         await assert.rejects(collect(), /VT input changed/)
         assert.equal(modeReads, 2)
@@ -3766,6 +3827,18 @@ describe("private finite daemon startup", () => {
       } else {
         assert.deepEqual(traceLooks, [])
         assert.equal(run.rawReplies["collector.consoleTrace"], undefined)
+      }
+      if (editorTraced && (app === "com.microsoft.VSCode" || app === "cursor")) {
+        assert.equal(editorLooks.length, 1)
+        assert.deepEqual(editorLooks[0].commands, ["22;pointer"])
+        assert.equal(editorLooks[0].nonce, run.runId)
+        const saved = JSON.parse(run.rawReplies["collector.editorParserLog"])
+        assert.deepEqual(saved.logSwitch, ["--log", "debug"])
+        assert.equal(saved.logLevel, "debug")
+        assert.equal(saved.app, app === "com.microsoft.VSCode" ? "VS Code" : "Cursor")
+      } else {
+        assert.deepEqual(editorLooks, [])
+        assert.equal(run.rawReplies["collector.editorParserLog"], undefined)
       }
       if (arm === "process") await assert.rejects(nativeTitle(), /no installed capture owner/)
       if (app === "terminal-app" && retained && arm !== "process") {

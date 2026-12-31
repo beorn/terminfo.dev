@@ -17,7 +17,7 @@ import { closeSync, existsSync, mkdirSync, openSync, readFileSync, realpathSync,
 import { createHash } from "node:crypto"
 import { execFileSync, spawn, spawnSync, type ChildProcess } from "node:child_process"
 import { once } from "node:events"
-import type { NonDefaultSettingDeclaration } from "@terminfo/probe-defs"
+import { EDITOR_LOG_TRACED_PROBES, type NonDefaultSettingDeclaration } from "@terminfo/probe-defs"
 import NON_DEFAULT_SETTINGS from "./non-default-settings.json" with { type: "json" }
 import { dirname, isAbsolute, join } from "node:path"
 import {
@@ -755,8 +755,31 @@ export interface PreparedCliLaunch {
   marker: ProcessMarker
 }
 
+const EDITOR_LOG_PROBES = new Set(EDITOR_LOG_TRACED_PROBES)
+
+function parseWorkflowProbeIds(raw: string | undefined): readonly string[] | undefined {
+  if (raw === undefined || raw === "" || raw === "null") return undefined
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch (cause) {
+    throw new Error(`Invalid PROBE_IDS JSON: ${cause instanceof Error ? cause.message : String(cause)}`, { cause })
+  }
+  if (!Array.isArray(parsed) || !parsed.every((item): item is string => typeof item === "string")) {
+    throw new Error("Invalid PROBE_IDS: expected a JSON array of probe ID strings")
+  }
+  return parsed
+}
+
+/** Only enable `--log debug` for VS Code / Cursor when the run explicitly includes one of the six log-traced rows. */
+function needsEditorDebugLog(appId: string, probeIds?: readonly string[]): boolean {
+  if (appId !== "cursor" && appId !== "com.microsoft.VSCode") return false
+  const ids = probeIds ?? parseWorkflowProbeIds(process.env.PROBE_IDS)
+  return ids !== undefined && ids.some((id) => EDITOR_LOG_PROBES.has(id))
+}
+
 /** Prepare the existing CLI recipe without writing the caller's command or starting a daemon. */
-export function prepareCliLaunch(appId: string, run: Run): PreparedCliLaunch {
+export function prepareCliLaunch(appId: string, run: Run, probeIds?: readonly string[]): PreparedCliLaunch {
   const app = APPS.find((candidate) => candidate.id === appId)
   if (!app?.cliLaunch) {
     throw new Error(
@@ -766,6 +789,7 @@ export function prepareCliLaunch(appId: string, run: Run): PreparedCliLaunch {
     )
   }
   const recipe = app.cliLaunch
+  const editorDebugLog = needsEditorDebugLog(app.id, probeIds)
   const marker = runScopedMarker({
     appName: app.name,
     runId: run.id,
@@ -778,6 +802,7 @@ export function prepareCliLaunch(appId: string, run: Run): PreparedCliLaunch {
     ...recipe.env,
     TERMINFO_RUN_ID: run.id,
     TERMINFO_TERM_FEATURES_LAUNCH: run.id,
+    ...(editorDebugLog && { TERMINFO_EDITOR_LOG_LEVEL: "debug" }),
   }
   if (recipe.nonDefaultSetting) {
     // The collector records this as the run's nonDefaultSetting; the run-parser checks launchEvidence applies it.
@@ -794,9 +819,10 @@ export function prepareCliLaunch(appId: string, run: Run): PreparedCliLaunch {
   delete env.TERM_FEATURES
   // #38699: likewise OSC7577_TOKEN; the spec forbids passing on a token, so only this terminal's own may answer.
   delete env.OSC7577_TOKEN
+  const args = recipe.args(run.scriptPath, marker.value)
   return {
     spawnPath: recipe.spawnPath,
-    args: recipe.args(run.scriptPath, marker.value),
+    args: editorDebugLog ? [...args, "--log", "debug"] : args,
     env,
     recipeEnvKeys: Object.keys(recipe.env ?? {}),
     identityPath: join(run.directory, "owner-tty.txt"),
@@ -945,7 +971,12 @@ function writeServeScript(app: AppDef, run: Run, mode: "probe" | "hand-read"): s
   return identityPath
 }
 
-function launchWithServe(app: AppDef, run: Run, mode: "probe" | "hand-read" = "probe"): AppLaunch {
+function launchWithServe(
+  app: AppDef,
+  run: Run,
+  mode: "probe" | "hand-read" = "probe",
+  probeIds?: readonly string[],
+): AppLaunch {
   const identityPath = writeServeScript(app, run, mode)
 
   if (app.cliLaunch) {
@@ -965,7 +996,7 @@ function launchWithServe(app: AppDef, run: Run, mode: "probe" | "hand-read" = "p
             }),
           )
         : undefined
-    const prepared = prepareCliLaunch(app.id, run)
+    const prepared = prepareCliLaunch(app.id, run, probeIds)
     const launched = launchPreparedCli(prepared, mode === "hand-read" ? run.directory : undefined)
     return iterm2 === undefined ? launched : { ...launched, iterm2 }
   }
@@ -1815,7 +1846,7 @@ async function runApp(
         ? await launchOwnedCmux(app, run, mode)
         : app.id === "rex"
           ? await launchOwnedRex(app, run, mode)
-          : launchWithServe(app, run, mode)
+          : launchWithServe(app, run, mode, opts.probeIds)
     if (app.id === "warp" && launch.proc !== null) {
       // ChildProcess reports an exec failure asynchronously. Attach before yielding so the fixture
       // still reaches this run's cleanup and the failed child is never treated as a live owner.

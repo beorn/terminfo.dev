@@ -39,6 +39,7 @@ import {
   recordCollectionFailure,
   recordCollectorSelection,
   recordCollectorAttempt,
+  EDITOR_LOG_TRACED_PROBES,
   TRACED_COMMANDS,
   collectorIds,
   resolveProbeIds,
@@ -56,6 +57,7 @@ import {
   LINUX_KITTY_HOLD_ROUTE,
 } from "@terminfo/probe-defs"
 import type { ConsoleTraceLook } from "./windows-console-trace.ts"
+import type { EditorLogAppId, EditorParserLogLook } from "./editor-parser-log.ts"
 import { CLIPBOARD_READ_ALLOWED_KEY, clipboardConfigAgrees, parseXtermReadAllowedReply } from "./clipboard-config.ts"
 import { readThroughSentinel, SentinelPaintWiderThanCell } from "./sentinel-read.ts"
 import { createPrePaintMeter, withPrePaintReading } from "./pre-paint-meter.ts"
@@ -2569,6 +2571,19 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
               if (preflightPixelCapture) await preflightPixelCapture()
               const { lookAtConsoleTrace, parserTraceReading } = await import("./windows-console-trace.ts")
               const traced = [...new Set(selectedIds.flatMap((id) => TRACED_COMMANDS[id] ?? []))]
+              const editorAppId: EditorLogAppId | undefined =
+                ownedTerminal?.hostedAppId === "com.microsoft.VSCode" || ownedTerminal?.hostedAppId === "cursor"
+                  ? ownedTerminal.hostedAppId
+                  : undefined
+              const editorTraced = editorAppId
+                ? [
+                    ...new Set(
+                      selectedIds
+                        .filter((id) => EDITOR_LOG_TRACED_PROBES.includes(id))
+                        .flatMap((id) => TRACED_COMMANDS[id] ?? []),
+                    ),
+                  ]
+                : []
               let readParserTrace: TermProbeSource["readParserTrace"]
               // Only the hosted receipt names this app id, so no machine that stays is ever traced.
               if (options.ids && traced.length > 0 && ownedTerminal?.hostedAppId === "conhost") {
@@ -2586,6 +2601,41 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                 }).catch((error: unknown) => ({ steps: {}, note: String(error) }))
                 draft.rawReplies["collector.consoleTrace"] = JSON.stringify(look)
                 readParserTrace = async (commands) => parserTraceReading(look, commands)
+                checkpoint()
+              } else if (options.ids && editorTraced.length > 0 && terminal.os === "macos" && editorAppId) {
+                const { editorDisplayName, editorParserTraceReading, lookAtEditorParserLog } =
+                  await import("./editor-parser-log.ts")
+                const logLevel = process.env.TERMINFO_EDITOR_LOG_LEVEL
+                const look: EditorParserLogLook = await lookAtEditorParserLog({
+                  appId: editorAppId,
+                  nonce: captureRunId,
+                  commands: editorTraced,
+                  editorRunDirectory: process.env.TERMINFO_EDITOR_RUN_DIRECTORY,
+                  launchRunId: process.env.TERMINFO_RUN_ID,
+                  logLevel,
+                  send: async (output) => {
+                    const reply = await queryWithSentinelOutcome(`${output}\x1b[6n`, /\x1b\[\d+;\d+R/, 2000)
+                    if (!reply.match) {
+                      throw new Error(`${editorDisplayName(editorAppId)} did not answer after the traced commands`)
+                    }
+                  },
+                  queryColor200: async (terminator) => {
+                    const reply = await queryWithSentinelOutcome(
+                      `\x1b]4;200;?${terminator}`,
+                      /\x1b\]4;200;(rgb:[0-9a-f]{1,4}\/[0-9a-f]{1,4}\/[0-9a-f]{1,4})(?:\x07|\x1b\\)/i,
+                      2000,
+                    )
+                    return reply.match?.[1]
+                  },
+                }).catch((error: unknown) => ({
+                  app: editorDisplayName(editorAppId),
+                  ...(logLevel === "debug" && { logSwitch: ["--log", "debug"] as const }),
+                  logLevel: logLevel === "debug" ? ("debug" as const) : ("not-enabled" as const),
+                  logFile: "absent" as const,
+                  note: String(error),
+                }))
+                draft.rawReplies["collector.editorParserLog"] = JSON.stringify(look)
+                readParserTrace = async (commands) => editorParserTraceReading(look, commands)
                 checkpoint()
               }
               const sessionBus = terminal.os === "linux" ? readSessionBus() : undefined
