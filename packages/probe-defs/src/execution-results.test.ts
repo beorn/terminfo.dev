@@ -409,56 +409,111 @@ it.each([
   expect(result.observation?.note?.includes("Termless adapter") ?? false).toBe(supplied)
 })
 
-it.each([
-  ["bold", "SGR", "supported"],
-  ["reset before bold", "SGR", "supported"],
-  ["reset after bold", "DECSTBM", "supported"],
-  ["fixed plain", "DECSTBM", "supported"],
-  ["fixed bold", "DECSTBM", "supported"],
-  ["colour index 1", "DECSTBM", "supported"],
-  ["conformance only", "", "inconclusive"],
-  ["cursor only", "DECSCUSR", "supported"],
-  ["fixed cursor", "", "inconclusive"],
-  ["fixed margins", "", "inconclusive"],
-  ["refusal", "", "unsupported"],
-] as const)("library DECRQSS names the deciding setting (%s)", (mode, selector, outcome) => {
-  const read = deviceProbes.find((probe) => probe.id === "device.decrqss")!.lib!
+it.each(
+  (["lib", "term"] as const).flatMap((arm) =>
+    (
+      [
+        ["bold", "SGR", "supported"],
+        ["reset before bold", "SGR", "supported"],
+        ["reset after bold", "DECSTBM", "supported"],
+        ["fixed plain", "DECSTBM", "supported"],
+        ["fixed bold", "DECSTBM", "supported"],
+        ["colour index 1", "DECSTBM", "supported"],
+        ["conformance only", "", "inconclusive"],
+        ["cursor only", "DECSCUSR", "supported"],
+        ["fixed cursor", "", "inconclusive"],
+        ["fixed margins", "", "inconclusive"],
+        ["fixed 0m only", "", "inconclusive"],
+        ["refusal", "", "unsupported"],
+      ] as const
+    ).map(([mode, selector, outcome]) => [arm, mode, selector, outcome] as const),
+  ),
+)("%s DECRQSS names the deciding setting (%s)", async (arm, mode, selector, outcome) => {
+  const probeDef = deviceProbes.find((probe) => probe.id === "device.decrqss")!
   const refused = "\x1bP0$r\x1b\\"
   const reply = (setting: string) => "\x1bP1$r" + setting + "\x1b\\"
   let bold = false
   let margins = "1;24r"
   let cursor = "2 q"
-  const result = read({
-    feed(text: string) {
-      if (text.includes("\x1b[0m")) bold = false
-      if (text.includes("\x1b[1m")) bold = true
-      if (text.includes("\x1b[3;6r")) margins = "3;6r"
-      if (text.includes("\x1b[r")) margins = "1;24r"
-      if (text.includes("\x1b[6 q")) cursor = "6 q"
-      if (text.includes("\x1b[0 q")) cursor = "2 q"
-    },
-    feedCapture(text: string) {
-      if (mode === "refusal") return refused
-      if (mode === "cursor only" || mode === "fixed cursor") {
-        return text === "\x1bP$q q\x1b\\" ? reply(mode === "cursor only" ? cursor : "2 q") : refused
-      }
-      if (mode === "conformance only") return text === '\x1bP$q"p\x1b\\' ? reply('62;1"p') : refused
-      if (text === "\x1bP$qr\x1b\\") return reply(mode === "fixed margins" ? "1;24r" : margins)
-      if (text !== "\x1bP$qm\x1b\\") return refused
-      if (mode === "colour index 1") return reply(bold ? "38;5;1m" : "0m")
-      if (mode === "reset before bold") return reply(bold ? "0;22;1m" : "m")
-      if (mode === "reset after bold") return reply(bold ? "1;0m" : "m")
-      return reply(mode === "fixed bold" || (mode === "bold" && bold) ? "0;1m" : "0m")
-    },
-  } as LibProbeSource)
+  const apply = (text: string) => {
+    if (text.includes("\x1b[0m")) bold = false
+    if (text.includes("\x1b[1m")) bold = true
+    if (text.includes("\x1b[3;6r")) margins = "3;6r"
+    if (text.includes("\x1b[r")) margins = "1;24r"
+    if (text.includes("\x1b[6 q")) cursor = "6 q"
+    if (text.includes("\x1b[0 q")) cursor = "2 q"
+  }
+  const answerFor = (text: string) => {
+    if (mode === "refusal") return refused
+    if (mode === "fixed 0m only") return text === "\x1bP$qm\x1b\\" ? reply("0m") : refused
+    if (mode === "cursor only" || mode === "fixed cursor") {
+      return text === "\x1bP$q q\x1b\\" ? reply(mode === "cursor only" ? cursor : "2 q") : refused
+    }
+    if (mode === "conformance only") return text === '\x1bP$q"p\x1b\\' ? reply('62;1"p') : refused
+    if (text === "\x1bP$qr\x1b\\") return reply(mode === "fixed margins" ? "1;24r" : margins)
+    if (text !== "\x1bP$qm\x1b\\") return refused
+    if (mode === "colour index 1") return reply(bold ? "38;5;1m" : "0m")
+    if (mode === "reset before bold") return reply(bold ? "0;22;1m" : "m")
+    if (mode === "reset after bold") return reply(bold ? "1;0m" : "m")
+    return reply(mode === "fixed bold" || (mode === "bold" && bold) ? "0;1m" : "0m")
+  }
+  const result =
+    arm === "lib"
+      ? probeDef.lib!({
+          feed: apply,
+          feedCapture: answerFor,
+        } as LibProbeSource)
+      : await probeDef.term!({
+          write: apply,
+          queryWithSentinelOutcome: async (sequence: string, pattern: RegExp) => {
+            const raw = answerFor(sequence)
+            return {
+              raw,
+              rawBase64: Buffer.from(raw).toString("base64"),
+              match: pattern.exec(raw),
+              reason: "reply",
+            }
+          },
+        } as unknown as TermProbeSource)
   expect({ bold, margins, cursor }).toEqual({ bold: false, margins: "1;24r", cursor: "2 q" })
   expect(result.observation?.outcome).toBe(outcome)
   if (selector) expect(result.observation?.note).toContain(selector + " reported")
+  if (mode === "fixed plain") {
+    expect(result.observation?.note).toContain("SGR did not track bold")
+    expect(result.observation?.note).toContain("DECSTBM reported rows 3 to 6")
+  }
   if (selector === "SGR") expect(result.assertions?.[0]?.observed).toBe(reply(mode === "bold" ? "0;1m" : "0;22;1m"))
   if (selector === "DECSTBM") expect(result.assertions?.[0]?.observed).toBe(reply("3;6r"))
   if (mode === "conformance only") {
     expect(result.response).toContain(refused + refused + reply('62;1"p'))
     expect(result.observation?.note).toContain("DECSCL")
+  }
+})
+
+it("app DECRQSS restores every setting on query error and drops termWrites", async () => {
+  const probeDef = deviceProbes.find((probe) => probe.id === "device.decrqss")!
+  expect(probeDef.termWrites).toBeUndefined()
+  expect(probeDef.termNeedsDisposable).toBeUndefined()
+
+  for (const [failOn, expectedRestore] of [
+    ["\x1bP$qm\x1b\\", "\x1b[0m"],
+    ["\x1bP$qr\x1b\\", "\x1b[r"],
+    ["\x1bP$q q\x1b\\", "\x1b[0 q"],
+  ] as const) {
+    const writes: string[] = []
+    await expect(
+      probeDef.term!({
+        write(sequence: string) {
+          writes.push(sequence)
+        },
+        queryWithSentinelOutcome: async (sequence: string, pattern: RegExp) => {
+          if (sequence === failOn) throw new Error(`boom on ${sequence}`)
+          const raw = "\x1bP0$r\x1b\\"
+          return { raw, rawBase64: Buffer.from(raw).toString("base64"), match: pattern.exec(raw), reason: "reply" }
+        },
+      } as unknown as TermProbeSource),
+    ).rejects.toThrow("boom")
+    expect(writes.at(-1)).toBe(expectedRestore)
   }
 })
 
