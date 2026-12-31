@@ -651,31 +651,75 @@ func inspectWindowState(_ pid: pid_t, _ target: Int, includeDockMinimized: Bool 
             } else {
                 windowUnreadableReason = "AXChildren unreadable (AXError \(childrenStatus.rawValue))"
             }
-            var budget = 128
+            var budget = 256
+            var tabsUnreadableReason: String? = nil
             func walkTabs(_ node: AXUIElement, insideTabGroup: Bool) {
-                if budget <= 0 { return }
+                if tabsUnreadableReason != nil { return }
+                if budget <= 0 {
+                    tabsUnreadableReason = "AX tab tree walk exceeded node budget"
+                    return
+                }
                 budget -= 1
-                let role = axString(node, kAXRoleAttribute) ?? ""
-                let subrole = axString(node, kAXSubroleAttribute) ?? ""
+                var roleRaw: CFTypeRef?
+                let roleStatus = AXUIElementCopyAttributeValue(node, kAXRoleAttribute as CFString, &roleRaw)
+                guard roleStatus == .success, let role = roleRaw as? String else {
+                    tabsUnreadableReason = "AX child role unreadable (AXError \(roleStatus.rawValue))"
+                    return
+                }
+                var subroleRaw: CFTypeRef?
+                let subroleStatus = AXUIElementCopyAttributeValue(node, kAXSubroleAttribute as CFString, &subroleRaw)
+                let subrole: String
+                if subroleStatus == .success, let s = subroleRaw as? String {
+                    subrole = s
+                } else if subroleStatus == .attributeUnsupported || subroleStatus == .noValue {
+                    subrole = ""
+                } else {
+                    tabsUnreadableReason = "AX child subrole unreadable (AXError \(subroleStatus.rawValue))"
+                    return
+                }
                 let isGroup = role == "AXTabGroup"
                 if isGroup { tabGroupCount += 1 }
                 if insideTabGroup && (role == "AXTab" || role == "AXRadioButton" || subrole == "AXTabButton") {
                     var entry: [String: Any] = ["role": role, "subrole": subrole]
-                    if let t = axString(node, kAXTitleAttribute) { entry["title"] = t }
-                    if let v = axString(node, kAXValueAttribute) { entry["value"] = v }
-                    if let d = axString(node, kAXDescriptionAttribute) { entry["description"] = d }
+                    for (attr, key) in [
+                        (kAXTitleAttribute, "title"),
+                        (kAXValueAttribute, "value"),
+                        (kAXDescriptionAttribute, "description"),
+                    ] {
+                        var valRaw: CFTypeRef?
+                        let attrStatus = AXUIElementCopyAttributeValue(node, attr as CFString, &valRaw)
+                        if attrStatus == .success, let text = valRaw as? String {
+                            entry[key] = text
+                        } else if attrStatus != .attributeUnsupported && attrStatus != .noValue {
+                            tabsUnreadableReason = "AX tab \(key) unreadable (AXError \(attrStatus.rawValue))"
+                            return
+                        }
+                    }
                     tabs.append(entry)
                 }
                 var childrenRaw: CFTypeRef?
-                if AXUIElementCopyAttributeValue(node, kAXChildrenAttribute as CFString, &childrenRaw) == .success,
-                   let children = childrenRaw as? [AXUIElement] {
-                    for child in children {
-                        if budget <= 0 { break }
-                        walkTabs(child, insideTabGroup: insideTabGroup || isGroup)
+                let childStatus = AXUIElementCopyAttributeValue(node, kAXChildrenAttribute as CFString, &childrenRaw)
+                if childStatus == .success {
+                    guard let children = childrenRaw as? [AXUIElement] else {
+                        tabsUnreadableReason = "AX child AXChildren returned non-element list"
+                        return
                     }
+                    for child in children {
+                        walkTabs(child, insideTabGroup: insideTabGroup || isGroup)
+                        if tabsUnreadableReason != nil { return }
+                    }
+                } else if childStatus != .attributeUnsupported && childStatus != .noValue {
+                    tabsUnreadableReason = "AX child AXChildren unreadable (AXError \(childStatus.rawValue))"
+                    return
                 }
             }
             walkTabs(win, insideTabGroup: false)
+            if let reason = tabsUnreadableReason {
+                windowReadable = false
+                if windowUnreadableReason == nil {
+                    windowUnreadableReason = reason
+                }
+            }
         } else if windowUnreadableReason == nil {
             windowUnreadableReason = "owned window not matched in AXWindows"
         }
@@ -688,7 +732,7 @@ func inspectWindowState(_ pid: pid_t, _ target: Int, includeDockMinimized: Bool 
         "axTitle": axTitle,
         "minimized": minimized,
         "tabGroupCount": tabGroupCount,
-        "tabs": tabs,
+        "tabs": windowReadable ? tabs : NSNull(),
     ]
     if let windowUnreadableReason {
         result["windowUnreadableReason"] = windowUnreadableReason
@@ -2135,28 +2179,59 @@ func runCaptureProbe(pid: pid_t, target: Int, durationMs: Int, fps: Int, sentine
         )
     }
 
+    func stopCaptureChecked(_ activeStream: SCStream) -> (ok: Bool, errorCode: Int?, reason: String?) {
+        final class StopBox: @unchecked Sendable {
+            var errorCode: Int?
+            var hasError = false
+        }
+        let box = StopBox()
+        let sem = DispatchSemaphore(value: 0)
+        activeStream.stopCapture { error in
+            if let err = error as NSError? {
+                box.hasError = true
+                box.errorCode = err.code
+            }
+            sem.signal()
+        }
+        if sem.wait(timeout: .now() + .seconds(2)) == .timedOut {
+            return (false, nil, "SCStream stopCapture timed out")
+        }
+        if box.hasError {
+            return (false, box.errorCode, "SCStream stopCapture failed (code \(box.errorCode ?? -1))")
+        }
+        return (true, nil, nil)
+    }
+
     // Wait up to 10s for the first complete frame before signalling ready so the caller never writes ahead of capture.
+    // Any failed census check (owner, overlap, geometry, window list, or prompt) stops the stream immediately —
+    // even if the first frame arrives at the exact same moment.
     let readyDeadlineNs = DispatchTime.now().uptimeNanoseconds + 10_000_000_000
-    var midPromptDetected = false
+    var midCensusFailure: (promptDetected: Bool, refusal: String)? = nil
     while !collector.hasFirstFrame && DispatchTime.now().uptimeNanoseconds < readyDeadlineNs {
         if collector.errorCode != nil { break }
         let check = captureProbeCensus(pid, target, expectedFrame: preFrame)
-        if check.promptDetected {
-            midPromptDetected = true
+        if !check.ok {
+            midCensusFailure = (check.promptDetected, check.refusal ?? "census check failed before first frame")
             break
         }
         Thread.sleep(forTimeInterval: 0.02)
     }
+    if midCensusFailure == nil && collector.errorCode == nil && collector.hasFirstFrame {
+        let readyCheck = captureProbeCensus(pid, target, expectedFrame: preFrame)
+        if !readyCheck.ok {
+            midCensusFailure = (readyCheck.promptDetected, readyCheck.refusal ?? "census check failed at first frame")
+        }
+    }
 
-    if !collector.hasFirstFrame {
-        let stopEarlySem = DispatchSemaphore(value: 0)
-        stream.stopCapture { _ in stopEarlySem.signal() }
-        _ = stopEarlySem.wait(timeout: .now() + .seconds(2))
-        if midPromptDetected {
+    if midCensusFailure != nil || collector.errorCode != nil || !collector.hasFirstFrame {
+        let stopRes = stopCaptureChecked(stream)
+        let stopSuffix = stopRes.ok ? "" : "; \(stopRes.reason ?? "SCStream stopCapture failed")"
+        if let failure = midCensusFailure {
             emitCaptureProbeRefusal(
                 targetWindowId: target, durationMs: durationMs, requestedFps: fps,
-                permission: preflight, promptDetected: true, preCensusMs: pre.censusMs,
-                refusal: "macOS prompt window appeared before first frame; stopped without pressing anything"
+                permission: preflight, promptDetected: failure.promptDetected,
+                errorCode: stopRes.errorCode, preCensusMs: pre.censusMs,
+                refusal: "\(failure.refusal)\(stopSuffix)"
             )
         }
         if let streamErr = collector.errorCode {
@@ -2164,13 +2239,13 @@ func runCaptureProbe(pid: pid_t, target: Int, durationMs: Int, fps: Int, sentine
             emitCaptureProbeRefusal(
                 targetWindowId: target, durationMs: durationMs, requestedFps: fps,
                 permission: declined ? false : preflight, errorCode: streamErr, preCensusMs: pre.censusMs,
-                refusal: declined ? "SCStreamError -3801 (permission declined)" : "SCStream stopped before first frame"
+                refusal: (declined ? "SCStreamError -3801 (permission declined)" : "SCStream stopped before first frame") + stopSuffix
             )
         }
         emitCaptureProbeRefusal(
             targetWindowId: target, durationMs: durationMs, requestedFps: fps,
-            permission: preflight, preCensusMs: pre.censusMs,
-            refusal: "SCStream delivered no complete frame within 10s"
+            permission: preflight, errorCode: stopRes.errorCode, preCensusMs: pre.censusMs,
+            refusal: "SCStream delivered no complete frame within 10s\(stopSuffix)"
         )
     }
 
@@ -2186,28 +2261,25 @@ func runCaptureProbe(pid: pid_t, target: Int, durationMs: Int, fps: Int, sentine
     while DispatchTime.now().uptimeNanoseconds < deadlineNs {
         if collector.errorCode != nil { break }
         let check = captureProbeCensus(pid, target, expectedFrame: preFrame)
-        if check.promptDetected {
-            midPromptDetected = true
+        if !check.ok {
+            midCensusFailure = (check.promptDetected, check.refusal ?? "mid-run census check failed")
             break
         }
         Thread.sleep(forTimeInterval: 0.05)
     }
 
-    let stopSem = DispatchSemaphore(value: 0)
-    stream.stopCapture { _ in
-        stopSem.signal()
-    }
-    _ = stopSem.wait(timeout: .now() + .seconds(2))
+    let stopRes = stopCaptureChecked(stream)
+    let stopSuffix = stopRes.ok ? "" : "; \(stopRes.reason ?? "SCStream stopCapture failed")"
 
     let elapsedMs = Double(DispatchTime.now().uptimeNanoseconds - readyNs) / 1_000_000.0
     let frames = collector.snapshotFrames()
 
-    if midPromptDetected {
+    if let failure = midCensusFailure {
         emitCaptureProbeRefusal(
             targetWindowId: target, durationMs: durationMs, requestedFps: fps,
-            permission: preflight, promptDetected: true,
-            preCensusMs: pre.censusMs, frameCount: frames.count,
-            refusal: "macOS prompt window appeared during capture-probe; stopped without pressing anything"
+            permission: preflight, promptDetected: failure.promptDetected,
+            errorCode: stopRes.errorCode, preCensusMs: pre.censusMs, frameCount: frames.count,
+            refusal: "\(failure.refusal)\(stopSuffix)"
         )
     }
     if let streamErr = collector.errorCode {
@@ -2216,7 +2288,15 @@ func runCaptureProbe(pid: pid_t, target: Int, durationMs: Int, fps: Int, sentine
             targetWindowId: target, durationMs: durationMs, requestedFps: fps,
             permission: declined ? false : preflight,
             errorCode: streamErr, preCensusMs: pre.censusMs, frameCount: frames.count,
-            refusal: declined ? "SCStreamError -3801 (permission declined)" : "SCStream stopped with error"
+            refusal: (declined ? "SCStreamError -3801 (permission declined)" : "SCStream stopped with error") + stopSuffix
+        )
+    }
+    if !stopRes.ok {
+        emitCaptureProbeRefusal(
+            targetWindowId: target, durationMs: durationMs, requestedFps: fps,
+            permission: preflight, errorCode: stopRes.errorCode,
+            preCensusMs: pre.censusMs, frameCount: frames.count,
+            refusal: stopRes.reason ?? "SCStream stopCapture failed"
         )
     }
 

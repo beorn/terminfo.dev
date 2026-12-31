@@ -5072,42 +5072,45 @@ describe("private finite daemon startup", () => {
                 ...opts,
                 epochNow: () => epoch,
                 sleep: async (ms) => { epoch += ms },
-                runHelper: async (_p, _a, _t, onReady) => {
-                  if (mode === "refused") {
+                runHelper: (_p, _a, _t, onReady) => ({
+                  cancel: () => {},
+                  result: (async () => {
+                    if (mode === "refused") {
+                      return {
+                        status: 2,
+                        stdout: JSON.stringify({
+                          permission: false, promptDetected: false, errorCode: -3801,
+                          refusal: "SCStreamError -3801 (permission declined)", hostedOnly: true,
+                          targetWindowId: opts.windowId, durationMs: 1500, requestedFps: 60,
+                          elapsedMs: 0, preCensusMs: null, postCensusMs: null, frameCount: 0,
+                          achievedFps: 0, gapsMs: null, frameTimings: [],
+                        }),
+                        stderr: "",
+                      }
+                    }
+                    const helperZero = 50_400
+                    epoch = 50_420
+                    onReady({ ready: true, startedAtEpochMs: helperZero })
+                    const frames = [{ displayMs: 15, receivedMs: 20, sentinelPixels: 0 }]
+                    for (let i = 0; i < 10; i += 1) {
+                      const w = 120 + i * 100
+                      frames.push({ displayMs: w + 25, receivedMs: w + 30, sentinelPixels: 48 })
+                      frames.push({ displayMs: w + 60, receivedMs: w + 64, sentinelPixels: 0 })
+                    }
                     return {
-                      status: 2,
+                      status: 0,
                       stdout: JSON.stringify({
-                        permission: false, promptDetected: false, errorCode: -3801,
-                        refusal: "SCStreamError -3801 (permission declined)", hostedOnly: true,
-                        targetWindowId: opts.windowId, durationMs: 1500, requestedFps: 60,
-                        elapsedMs: 0, preCensusMs: null, postCensusMs: null, frameCount: 0,
-                        achievedFps: 0, gapsMs: null, frameTimings: [],
+                        permission: true, promptDetected: false, errorCode: null, refusal: null,
+                        hostedOnly: true, targetWindowId: opts.windowId, durationMs: 1500,
+                        requestedFps: 60, elapsedMs: 1501, preCensusMs: 1.2, postCensusMs: 1.1,
+                        frameCount: 90, achievedFps: 59.96,
+                        gapsMs: { min: 16, p50: 16.7, p95: 17.1, max: 18 },
+                        frameTimings: frames,
                       }),
                       stderr: "",
                     }
-                  }
-                  const helperZero = 50_400
-                  epoch = 50_420
-                  onReady({ ready: true, startedAtEpochMs: helperZero })
-                  const frames = [{ displayMs: 15, receivedMs: 20, sentinelPixels: 0 }]
-                  for (let i = 0; i < 10; i += 1) {
-                    const w = 120 + i * 100
-                    frames.push({ displayMs: w + 25, receivedMs: w + 30, sentinelPixels: 48 })
-                    frames.push({ displayMs: w + 60, receivedMs: w + 64, sentinelPixels: 0 })
-                  }
-                  return {
-                    status: 0,
-                    stdout: JSON.stringify({
-                      permission: true, promptDetected: false, errorCode: null, refusal: null,
-                      hostedOnly: true, targetWindowId: opts.windowId, durationMs: 1500,
-                      requestedFps: 60, elapsedMs: 1501, preCensusMs: 1.2, postCensusMs: 1.1,
-                      frameCount: 90, achievedFps: 59.96,
-                      gapsMs: { min: 16, p50: 16.7, p95: 17.1, max: 18 },
-                      frameTimings: frames,
-                    }),
-                    stderr: "",
-                  }
-                },
+                  })(),
+                }),
               })
             },
           }))

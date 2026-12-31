@@ -1364,7 +1364,8 @@ export interface DarwinWindowStateSnapshot {
   readonly axTitle: string | null
   readonly minimized: boolean | null
   readonly tabGroupCount: number
-  readonly tabs: readonly DarwinWindowTabEntry[]
+  /** `null` when any Accessibility child in the window's tab walk was unreadable (unknown for the whole list). */
+  readonly tabs: readonly DarwinWindowTabEntry[] | null
   readonly dockReadable: boolean
   readonly dockMinimized: readonly string[]
 }
@@ -1574,10 +1575,14 @@ export function createDarwinProgressSurfaceReader(options: {
       }
       const statusEqualToStart = baselineStatusCaptured ? statusSha === baselineStatusSha : true
 
-      const windowReadable = winState.windowReadable === true
+      const tabsReadable = Array.isArray(winState.tabs)
+      const windowReadable = winState.windowReadable === true && tabsReadable
       const windowMissingReason = windowReadable
         ? undefined
-        : (winState.windowUnreadableReason ?? "owned window Accessibility state unreadable")
+        : (winState.windowUnreadableReason ??
+          (!tabsReadable
+            ? "window Accessibility tab list unreadable (tabs is null)"
+            : "owned window Accessibility state unreadable"))
 
       log?.(
         `progress-surface label=${label} windowReadable=${String(windowReadable)} dockReadable=${String(dock.readable)} dockFound=${String(dock.found)} ` +

@@ -37,7 +37,7 @@ interface SimOpts {
   readonly appId?: "terminal-app" | "warp"
   readonly dockShowsOn?: "9;4;1;50" | "9;4;2;50" | "9;4;3" | "9;7999"
   readonly windowShowsOn?: "9;4;1;50" | "9;7999"
-  readonly windowUnreadableOn?: "baseline" | "9;4;1;50" | "omitted"
+  readonly windowUnreadableOn?: "baseline" | "9;4;1;50" | "omitted" | "unreadable-child" | "null-tabs-despite-readable"
   readonly clearFails?: boolean
   readonly dockUnreadable?: boolean
   readonly dockOccluded?: boolean
@@ -120,6 +120,29 @@ async function runOsc9Progress(opts: SimOpts = {}) {
             minimized: null,
             tabGroupCount: 0,
             tabs: [],
+          })
+        }
+        if (opts.windowUnreadableOn === "unreadable-child" && progressState === "9;4;1;50") {
+          // One unreadable AX child among readable ones makes the whole tab list null and windowReadable false.
+          return JSON.stringify({
+            windowCount: 1,
+            windowReadable: false,
+            windowUnreadableReason: "AX child role unreadable (AXError -25204)",
+            axTitle: appId === "terminal-app" ? "Terminal — bash" : "Warp",
+            minimized: false,
+            tabGroupCount: 1,
+            tabs: null,
+          })
+        }
+        if (opts.windowUnreadableOn === "null-tabs-despite-readable") {
+          // Defense in depth: even if windowReadable were true, tabs: null (unknown list) MUST keep the reading Open.
+          return JSON.stringify({
+            windowCount: 1,
+            windowReadable: true,
+            axTitle: appId === "terminal-app" ? "Terminal — bash" : "Warp",
+            minimized: false,
+            tabGroupCount: 1,
+            tabs: null,
           })
         }
         const unreadableNow =
@@ -293,6 +316,16 @@ describe("Four-surface OSC 9;4 progress reader for Terminal.app and Warp (Piece 
 
     const omittedReadable = await runOsc9Progress({ appId: "warp", windowUnreadableOn: "omitted" })
     expect(omittedReadable.row?.status).toBe("probe-todo")
+  })
+
+  it("treats one unreadable AX child among readable ones (tabs: null) as Open, NEVER Untestable or Supported (@dev/43 repair 3)", async () => {
+    const unreadableChild = await runOsc9Progress({ appId: "terminal-app", windowUnreadableOn: "unreadable-child" })
+    expect(unreadableChild.row?.status).toBe("probe-todo")
+    expect(unreadableChild.row?.reason).toContain("AX child role unreadable (AXError -25204)")
+
+    const nullTabs = await runOsc9Progress({ appId: "warp", windowUnreadableOn: "null-tabs-despite-readable" })
+    expect(nullTabs.row?.status).toBe("probe-todo")
+    expect(nullTabs.row?.reason).toContain("tabs is null")
   })
 
   it("waits until two baseline readings in a row agree, and compares with the second one", async () => {

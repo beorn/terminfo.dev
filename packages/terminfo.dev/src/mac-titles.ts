@@ -357,6 +357,7 @@ export interface MacOsc1Driver {
 }
 
 function tabStringsFromSnapshot(snapshot: DarwinWindowStateSnapshot): string[] {
+  if (!Array.isArray(snapshot.tabs)) return []
   const seen = new Set<string>()
   const out: string[] = []
   for (const tab of snapshot.tabs) {
@@ -554,6 +555,16 @@ export async function readMacOsc1(
         values: [],
         summary: null,
         unreadableReason: `window-state failed at ${phase}: ${error instanceof Error ? error.message : String(error)}`,
+      }
+    }
+    if (!Array.isArray(snap.tabs)) {
+      return {
+        hasPlace: true,
+        source: `darwin-input AX (${snap.windowCount} window(s), tab list unreadable)`,
+        values: [],
+        summary: null,
+        unreadableReason: snap.windowUnreadableReason ?? "window Accessibility tab list unreadable (tabs is null)",
+        raw: snap,
       }
     }
     const tabStrings = tabStringsFromSnapshot(snap)

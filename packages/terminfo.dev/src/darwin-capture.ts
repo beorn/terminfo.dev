@@ -900,7 +900,9 @@ export interface DarwinCaptureProbeSummary {
   readonly cut: "scstream-cut0"
   readonly hostedOnly: true
   readonly permission: boolean
-  readonly promptDetected: boolean
+  readonly promptDetected: boolean | null
+  /** Confirmed helper process state: "stopped" only after the helper actually closed; "unknown" if still alive after cancel. */
+  readonly helperState: "stopped" | "unknown"
   readonly errorCode: number | null
   readonly refusal: string | null
   readonly targetWindowId: number
@@ -923,17 +925,23 @@ export interface DarwinCaptureProbeSummary {
   readonly probeResultsEmitted: 0
 }
 
+export interface DarwinCaptureProbeHelperResult {
+  readonly status: number | null
+  readonly stdout: string
+  readonly stderr: string
+}
+
+export interface DarwinCaptureProbeHandle {
+  readonly result: Promise<DarwinCaptureProbeHelperResult>
+  readonly cancel: () => void
+}
+
 export type DarwinCaptureProbeRunner = (
   helperPath: string,
   args: readonly string[],
   timeoutMs: number,
   onReady: (ready: DarwinCaptureProbeReadyEvent) => void,
-) => Promise<{
-  readonly status: number | null
-  readonly stdout: string
-  readonly stderr: string
-  readonly kill?: () => void
-}>
+) => DarwinCaptureProbeHandle
 
 export interface DarwinCaptureProbeOptions {
   readonly helperPath: string
@@ -944,6 +952,8 @@ export interface DarwinCaptureProbeOptions {
   readonly durationMs?: number
   readonly fps?: number
   readonly readyTimeoutMs?: number
+  /** How long to wait after `cancel()` for confirmed helper close (defaults to 2000 ms). */
+  readonly closeTimeoutMs?: number
   readonly sentinelRgb?: readonly [number, number, number]
   readonly sentinelCycles?: number
   readonly sentinelIntervalMs?: number
@@ -966,6 +976,7 @@ export class DarwinCaptureProbeRefusalError extends Error {
 }
 
 export const DARWIN_CAPTURE_PROBE_READY_TIMEOUT_MS = 10_000
+export const DARWIN_CAPTURE_PROBE_CLOSE_TIMEOUT_MS = 2_000
 export const DARWIN_CAPTURE_PROBE_MIN_SAMPLE_RATIO = 0.8
 
 function roundTwo(value: number): number {
@@ -1101,24 +1112,19 @@ function defaultRunCaptureProbeHelper(
   args: readonly string[],
   timeoutMs: number,
   onReady: (ready: DarwinCaptureProbeReadyEvent) => void,
-): Promise<{
-  readonly status: number | null
-  readonly stdout: string
-  readonly stderr: string
-  readonly kill: () => void
-}> {
+): DarwinCaptureProbeHandle {
   const child = spawn(helperPath, [...args], {
     stdio: ["ignore", "pipe", "pipe"],
     timeout: timeoutMs,
   })
-  const kill = () => {
+  const cancel = () => {
     try {
       child.kill("SIGKILL")
     } catch {
       // Child already exited.
     }
   }
-  return new Promise((resolve, reject) => {
+  const result = new Promise<DarwinCaptureProbeHelperResult>((resolve, reject) => {
     let stdout = ""
     let stderr = ""
     let partial = ""
@@ -1151,9 +1157,40 @@ function defaultRunCaptureProbeHelper(
           onReady(ready)
         }
       }
-      resolve({ status, stdout, stderr, kill })
+      resolve({ status, stdout, stderr })
     })
   })
+  return { result, cancel }
+}
+
+/**
+ * Cancel a live helper immediately and wait up to `closeTimeoutMs` for its confirmed close.
+ * Returns `true` only once the helper's `result` promise actually settles; returns `false` if it is still running.
+ */
+async function cancelAndConfirmClose(
+  helper: DarwinCaptureProbeHandle,
+  closeTimeoutMs: number,
+): Promise<boolean> {
+  try {
+    helper.cancel()
+  } catch {
+    // Best-effort cancel; confirmed close still depends on `helper.result` settling.
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    const settled = await Promise.race([
+      helper.result.then(
+        () => true as const,
+        () => true as const,
+      ),
+      new Promise<false>((resolve) => {
+        timer = setTimeout(() => resolve(false), closeTimeoutMs)
+      }),
+    ])
+    return settled
+  } finally {
+    if (timer !== undefined) clearTimeout(timer)
+  }
 }
 
 /**
@@ -1287,6 +1324,7 @@ export async function runDarwinCaptureProbe(options: DarwinCaptureProbeOptions):
   const durationMs = options.durationMs ?? 1_500
   const fps = options.fps ?? 60
   const readyTimeoutMs = options.readyTimeoutMs ?? DARWIN_CAPTURE_PROBE_READY_TIMEOUT_MS
+  const closeTimeoutMs = options.closeTimeoutMs ?? DARWIN_CAPTURE_PROBE_CLOSE_TIMEOUT_MS
   if (!Number.isSafeInteger(durationMs) || durationMs < 100 || durationMs > 10_000) {
     throw new Error(`capture-probe durationMs must be 100..10000; got ${String(durationMs)}`)
   }
@@ -1330,13 +1368,13 @@ export async function runDarwinCaptureProbe(options: DarwinCaptureProbeOptions):
     }
   })
 
-  const helperPromise = runHelper(options.helperPath, args, durationMs + readyTimeoutMs + 10_000, resolveReady)
+  const helper = runHelper(options.helperPath, args, durationMs + readyTimeoutMs + 10_000, resolveReady)
 
   // Wait for either the helper's `{"ready":true,"startedAtEpochMs":...}` line, early exit, or the 10 s timeout.
   let readyTimer: ReturnType<typeof setTimeout> | undefined
   const readyOutcome = await Promise.race([
     readyPromise.then((event) => ({ kind: "ready" as const, event })),
-    helperPromise.then((result) => ({ kind: "exited" as const, result })),
+    helper.result.then((result) => ({ kind: "exited" as const, result })),
     new Promise<{ readonly kind: "timeout" }>((resolve) => {
       readyTimer = setTimeout(() => resolve({ kind: "timeout" }), readyTimeoutMs)
     }),
@@ -1344,12 +1382,19 @@ export async function runDarwinCaptureProbe(options: DarwinCaptureProbeOptions):
   if (readyTimer !== undefined) clearTimeout(readyTimer)
 
   if (readyOutcome.kind === "timeout") {
-    const refusal = `capture-probe emitted no ready line within ${readyTimeoutMs}ms`
+    // Cancel immediately from the start handle and wait up to `closeTimeoutMs` for confirmed close.
+    // Only a confirmed close reports helperState="stopped"; an unclosed helper reports "unknown", never "stopped".
+    const confirmedClosed = await cancelAndConfirmClose(helper, closeTimeoutMs)
+    const helperState: "stopped" | "unknown" = confirmedClosed ? "stopped" : "unknown"
+    const refusal = confirmedClosed
+      ? `capture-probe emitted no ready line within ${readyTimeoutMs}ms; helper cancelled and confirmed closed`
+      : `capture-probe emitted no ready line within ${readyTimeoutMs}ms; helper close not confirmed after cancel (state unknown)`
     const summary: DarwinCaptureProbeSummary = {
       cut: "scstream-cut0",
       hostedOnly: true,
       permission: false,
-      promptDetected: false,
+      promptDetected: null,
+      helperState,
       errorCode: null,
       refusal,
       targetWindowId: options.windowId,
@@ -1371,8 +1416,6 @@ export async function runDarwinCaptureProbe(options: DarwinCaptureProbeOptions):
       probeResultsEmitted: 0,
     }
     persistSummary(summary)
-    // Kill helper once it settles if it is still running; do not block waiting on a wedged helper.
-    void helperPromise.then((res) => res.kill?.()).catch(() => {})
     throw new DarwinCaptureProbeRefusalError(`capture-probe hard stop: ${refusal}`, summary)
   }
 
@@ -1381,6 +1424,7 @@ export async function runDarwinCaptureProbe(options: DarwinCaptureProbeOptions):
     const toggle = options.writeSentinel
     const helperEpochZero = readyOutcome.event.startedAtEpochMs
     const readyWallAt = epochNow()
+    let sentinelThrew = false
     try {
       for (let cycle = 0; cycle < sentinelCycles; cycle += 1) {
         const targetOffset = (cycle + 1) * sentinelIntervalMs
@@ -1392,16 +1436,22 @@ export async function runDarwinCaptureProbe(options: DarwinCaptureProbeOptions):
         await sleep(Math.max(10, Math.floor(sentinelIntervalMs / 2)))
         await toggle(cycle, false)
       }
+    } catch (error) {
+      sentinelThrew = true
+      throw error
     } finally {
       try {
         await toggle(sentinelCycles, false)
       } catch {
         // Best-effort clear of sentinel cell if the caller's stream closed.
       }
+      if (sentinelThrew) {
+        await cancelAndConfirmClose(helper, closeTimeoutMs)
+      }
     }
   }
 
-  const helperResult = readyOutcome.kind === "exited" ? readyOutcome.result : await helperPromise
+  const helperResult = readyOutcome.kind === "exited" ? readyOutcome.result : await helper.result
 
   let parsed: DarwinCaptureProbeHelperOutput
   try {
@@ -1414,7 +1464,8 @@ export async function runDarwinCaptureProbe(options: DarwinCaptureProbeOptions):
       cut: "scstream-cut0",
       hostedOnly: true,
       permission: false,
-      promptDetected: false,
+      promptDetected: null,
+      helperState: "stopped",
       errorCode: null,
       refusal,
       targetWindowId: options.windowId,
@@ -1445,6 +1496,7 @@ export async function runDarwinCaptureProbe(options: DarwinCaptureProbeOptions):
     hostedOnly: true,
     permission: parsed.permission,
     promptDetected: parsed.promptDetected,
+    helperState: "stopped",
     errorCode: parsed.errorCode,
     refusal: parsed.refusal,
     targetWindowId: parsed.targetWindowId,
