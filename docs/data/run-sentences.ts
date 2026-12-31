@@ -573,6 +573,15 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     no: "None of the three is marked",
   },
   {
+    test: "extensions.osc1-icon",
+    check: /^OSC 1 leaves the window title alone$/,
+    on: "no",
+    expected: "The window title stays as it is",
+    expectedCode: null,
+    expectedNote: "Read after the command",
+    no: "The command changes the window title instead",
+  },
+  {
     test: "extensions.osc0-icon-title",
     kind: "lib",
     check: /^OSC 0 sets the icon name and the window title$/,

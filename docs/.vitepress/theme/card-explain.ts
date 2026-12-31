@@ -7059,6 +7059,26 @@ export function muxForwardingNamesItsFailure(
   }
 }
 
+/**
+ * #34529: the classic Windows console reports on each command it got. Those rows were decided from that report alone,
+ * so the card says what the console said, not that a mark or a notification is missing: nobody looked for one.
+ */
+export function consoleReportNamesItsFailure(model: CardModel, evidence: readonly string[] | undefined): CardModel {
+  if (model.verdict?.tone !== "no" || !model.received) return model
+  const said = /^It reported (this command|all \d+ commands of this test) as not handled\b/
+  const [, which] = (evidence ?? []).map((line) => said.exec(line)).find(Boolean) ?? []
+  if (!which) return model
+  const command = which === "this command" ? "the command" : "the commands"
+  const did = `The console says it doesn’t handle ${command}`
+  return {
+    ...model,
+    expected: { ...model.expected, words: `The console handles ${command}` },
+    received: { ...model.received, words: did },
+    verdict: { tone: "no", text: `${did}.` },
+    closing: `${did}.`,
+  }
+}
+
 const MUX_QUERY_FORWARDED: ReadonlySet<string> = new Set([
   "extensions.osc701-locale",
   "extensions.osc702-version",
@@ -9586,6 +9606,7 @@ export function buildCardModel(input: BuildCardInput): CardModel {
         input.shortSubjectName,
       ),
     (m) => muxForwardingNamesItsFailure(m, input.featureId, input.exchange?.evidence, input.subjectKind),
+    (m) => consoleReportNamesItsFailure(m, input.exchange?.evidence),
     (m) => notificationNamesItsDelivery(m, input.assertionType, input.exchange?.evidence),
     (m) => columnSwitchNamesItsWidth(m, input.featureId),
     (m) => osc66NamesItsAnsweredRead(m, input.featureId, input.exchange?.assertions?.[0]?.expected),

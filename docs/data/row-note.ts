@@ -25,6 +25,7 @@ const REFUSES_THE_STYLE: Readonly<Record<string, string>> = {
 /** Supported, but not quite as a reader expects, seen in the run itself: a brighter color (#45872), another last letter. */
 const LOOKS_DIFFERENT: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   "sgr.bold": { conhost: "bold is drawn brighter, not thicker" },
+  "extensions.osc0-icon-title": { conhost: "Windows has one title per window and no icon name" },
   "modes.mouse-all": { conhost: "moves without a button end in a small m, like a release" },
   // Three runs, the same window and point each time: the click says row 16, the wheel row 21 (@dev/37, #34529).
   "input.xtest-wheel": { warp: "the wheel names a row five lower than a click at the same spot" },

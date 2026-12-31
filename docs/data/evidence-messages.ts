@@ -119,6 +119,7 @@ export type EvidenceFacts =
   | { kind: "app-state"; read: "state"; target: "unchanged" | "expected" | "other"; control: "worked" | "failed" }
   | { kind: "app-state"; read: "report"; code: string; listed: boolean; controlListed: boolean }
   | { kind: "app-state"; read: "cursor"; command: string; control: string; reports: number; unchanged: number }
+  | { kind: "app-state"; read: "console-trace"; commands: number }
   | { kind: "notification"; text: CardValue; delivered: boolean; deadlineMs: number }
   | { kind: "untestable"; sent: number; answered: number; reasonCode?: string }
   | { kind: "library-state"; state: CardValue | { block: true } }
@@ -863,6 +864,16 @@ const ICON_AND_TITLE_STORED: AppStateRead = {
     ["the window title after the restore", "restored"],
   ],
 }
+/** #34529: newer Windows runs read the title after a known command, a made-up one and the command under test. */
+const TITLE_BESIDE_CONTROLS: AppStateRead = {
+  read: "readings",
+  surface: "window title",
+  readings: [
+    ["after OSC 2", "control"],
+    ["after a made-up command", "unknown"],
+    ["after the command under test", "title"],
+  ],
+}
 const TITLE_STACK: AppStateRead = {
   read: "readings",
   surface: "window title",
@@ -887,8 +898,8 @@ const outerLog = (command: string): AppStateRead => ({
 })
 
 export const APP_STATE_READS: Readonly<Record<string, readonly AppStateRead[]>> = {
-  "extensions.osc0-icon-title": [ICON_AND_TITLE, ICON_AND_TITLE_STORED],
-  "extensions.osc1-icon": [ICON_AND_TITLE],
+  "extensions.osc0-icon-title": [ICON_AND_TITLE, TITLE_BESIDE_CONTROLS, ICON_AND_TITLE_STORED],
+  "extensions.osc1-icon": [ICON_AND_TITLE, TITLE_BESIDE_CONTROLS],
   "device.xtwinops-22": [TITLE_STACK],
   "device.xtwinops-23": [TITLE_STACK],
   "extensions.osc2-title": [
@@ -1566,9 +1577,31 @@ function declaredFacts(stored: StoredEvidence, read: AppStateRead): EvidenceFact
   }
 }
 
+/**
+ * #34529: the Windows console's own report on each command. It proves "not handled" only when every form of the command
+ * came back FAIL, a known command came back OK with its effect seen, and a made-up one came back FAIL.
+ */
+function consoleTrace(stored: StoredEvidence): EvidenceFacts | undefined {
+  const commands = at(stored.callback, "commands")
+  if (!Array.isArray(commands) || at(stored.callback, "known.effect") === undefined) return undefined
+  const both = (entry: unknown, answer: string) => at(entry, "bel") === answer && at(entry, "st") === answer
+  if (
+    commands.length === 0 ||
+    !commands.every((entry) => both(entry, "FAIL")) ||
+    !both(at(stored.callback, "known"), "OK") ||
+    at(stored.callback, "known.effect") !== true ||
+    !both(at(stored.callback, "unknown"), "FAIL")
+  ) {
+    fail(stored, "app-state", "a console report that doesn't prove the command unhandled")
+  }
+  return { kind: "app-state", read: "console-trace", commands: commands.length }
+}
+
 function appState(stored: StoredEvidence): EvidenceFacts {
   const declared = declaredRead(stored)
   if (declared) return declaredFacts(stored, declared)
+  const trace = consoleTrace(stored)
+  if (trace) return trace
   const reader = at(stored.callback, "reader")
   if (reader === "state") {
     const [before, after, expected] = ["before", "after", "expected"].map((key) => at(stored.callback, `target.${key}`))
@@ -2050,6 +2083,12 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
             ? `${facts.sent ? ", and" : ", but"} ${facts.control} did${facts.titleBySetting ? ", with the multiplexer's window_title setting on" : ""}.`
             : "."
         }`,
+      ]
+    }
+    if (facts.read === "console-trace") {
+      return [
+        "Read the console's own report on each command it got.",
+        `It reported ${facts.commands === 1 ? "this command" : `all ${facts.commands} commands of this test`} as not handled, like a made-up one, and a known command as handled.`,
       ]
     }
     if (facts.read === "cursor") {
