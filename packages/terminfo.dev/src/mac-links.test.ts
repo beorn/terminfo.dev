@@ -19,7 +19,7 @@ import {
   type MacLinkClickDriver,
   type MacLinkDialogCheck,
 } from "./mac-links.ts"
-import { runProbeBatch } from "./probes/unified.ts"
+import { runProbeBatch, selectAppProbes } from "./probes/unified.ts"
 
 const FIVE_MAC_APPS: readonly [MacLinkAppId, string, 1 | 2][] = [
   ["cmux", "0.65.2", 1],
@@ -82,6 +82,7 @@ interface HarnessOptions {
   readonly asksFirstQuestion?: string
   readonly preExistingWindows?: readonly Record<string, unknown>[]
   readonly browserRequestsFavicon?: boolean
+  readonly dialogLookFails?: boolean
   readonly selftestStalls?: boolean
   readonly selftestDelayMs?: number
 }
@@ -99,6 +100,7 @@ async function runOsc8ProbeThroughRealCaller(options: HarnessOptions) {
     asksFirstQuestion,
     preExistingWindows = [],
     browserRequestsFavicon = false,
+    dialogLookFails = false,
     selftestStalls = false,
     selftestDelayMs = 20,
   } = options
@@ -178,8 +180,9 @@ async function runOsc8ProbeThroughRealCaller(options: HarnessOptions) {
         await hitLoopback(rendered.visibleUrl)
       }
     },
-    inspectDialogs: async (): Promise<MacLinkDialogCheck> =>
-      dialogOpen
+    inspectDialogs: async (): Promise<MacLinkDialogCheck> => {
+      if (dialogLookFails) throw new Error("no Accessibility answer")
+      return dialogOpen
         ? {
             frontmostPid: 4242,
             otherWindows: [...preExistingWindows, { id: 901, x: 100, y: 100, width: 320, height: 140 }],
@@ -191,7 +194,8 @@ async function runOsc8ProbeThroughRealCaller(options: HarnessOptions) {
             otherWindows: [...preExistingWindows],
             sheets: 0,
             question: preExistingWindows.length > 0 ? "Pre-existing helper window" : null,
-          },
+          }
+    },
     captureDialog: async () => {
       dialogScreenshots++
       return "artifacts/dialog-asks-first.png"
@@ -419,6 +423,20 @@ describe("hosted macOS OSC 8 Cmd-click reader (Piece 13)", () => {
     expect(asks.result.tests?.[0]?.reason).toContain("Asks first")
     expect(asks.result.tests?.[0]?.reason).toContain(question)
     expect(asks.dialogScreenshots).toBe(1)
+  })
+
+  test("the links run after every other row, because the browser then stays in front", () => {
+    const asked = ["extensions.osc8", "modes.deccolm", "extensions.osc52-clipboard", "modes.auto-wrap"]
+    const order = (opensBrowser: boolean) =>
+      selectAppProbes(asked, "cmux", opensBrowser).selected.map((probe) => probe.id)
+    expect(order(true).at(-1)).toBe("extensions.osc8")
+    expect(order(false)[0]).toBe("extensions.osc8")
+  })
+
+  test("a look for a question that fails leaves the row open, never a No", async () => {
+    const blind = await runOsc8ProbeThroughRealCaller({ appId: "cmux", supportsOsc8: false, dialogLookFails: true })
+    expect(blind.result.observation).toBeUndefined()
+    expect(blind.result.tests?.[0]?.reason).toContain("couldn't check whether the app asks first")
   })
 
   test("if Safari stays in front before a click or self-test stalls, the row stays open without clicking Safari", async () => {

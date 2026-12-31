@@ -2794,15 +2794,8 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                       log: (line) => process.stderr.write(`collector.input ${line}\n`),
                     })
                   : undefined
-              // Run extensions.osc8 last when hosted Mac link clicking is active so Safari never disturbs earlier rows (#34529).
-              const runIds =
-                options.ids === undefined
-                  ? undefined
-                  : macLinkClick !== undefined
-                    ? [...selectedIds.filter((id) => id !== "extensions.osc8"), "extensions.osc8"]
-                    : selectedIds
               const result = await runProbeBatch({
-                ids: runIds,
+                ids: options.ids === undefined ? undefined : selectedIds,
                 out,
                 ...(signal && { signal }),
                 captureRunId,

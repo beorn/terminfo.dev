@@ -369,9 +369,12 @@ export async function readMacLinks(
       steps.push({ step: step.name, col, row, text, gesture: gesture.label, opened })
 
       // If nothing opened, check read-only whether this click created a NEW window or added a sheet ("asks first").
-      if (opened === "" && dialogsBefore !== undefined) {
+      if (opened === "") {
         const dialogsAfter = await driver.inspectDialogs().catch(() => undefined)
-        if (dialogsAfter !== undefined) {
+        // A question nobody looked for must never become a No.
+        if (dialogsBefore === undefined || dialogsAfter === undefined) {
+          return { ok: false, reading: unavailable(`Step ${step.name}: couldn't check whether the app asks first`) }
+        } else {
           const beforeIds = otherWindowIds(dialogsBefore)
           const newWindows = dialogsAfter.otherWindows.filter(
             (row) => typeof row.id !== "number" || !beforeIds.has(row.id),

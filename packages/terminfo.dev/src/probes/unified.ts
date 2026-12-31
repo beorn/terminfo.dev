@@ -284,6 +284,7 @@ export interface GeometryCorroboration {
 export function selectAppProbes(
   ids?: string[],
   app?: string,
+  opensBrowser = false,
 ): { expected: ProbeDefinition[]; selected: ProbeDefinition[] } {
   const expected = PROBE_DEFS.filter((probe) => probe.term !== null)
   const resolved = resolveProbeIds(ids ?? expected.map((probe) => probe.id))
@@ -297,7 +298,7 @@ export function selectAppProbes(
   const requested = ids ? resolved.probes.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id)) : resolved.probes
   return {
     expected,
-    selected: scheduleAppProbes(requested, app),
+    selected: scheduleAppProbes(requested, app, opensBrowser),
   }
 }
 
@@ -314,7 +315,20 @@ export function selectAppProbes(
  * iTerm2 3.7.9 and blocks PTY replies, #37678 run 5ed559c9). iTerm2 also asks before a clipboard read, and nothing
  * closes that question: the two rows that read run after everything else there (run 52863145511).
  */
-export function scheduleAppProbes<T extends { readonly id: string }>(requested: readonly T[], app?: string): T[] {
+export function scheduleAppProbes<T extends { readonly id: string }>(
+  requested: readonly T[],
+  app?: string,
+  opensBrowser = false,
+): T[] {
+  if (opensBrowser) {
+    // A link opened on a Mac leaves the browser in front, so that row runs after every other one (#34529).
+    const links = (probe: T) => probe.id === "extensions.osc8"
+    const others = scheduleAppProbes(
+      requested.filter((probe) => !links(probe)),
+      app,
+    )
+    return [...others, ...requested.filter(links)]
+  }
   const asksForClipboard = app === "iterm2" ? ["extensions.osc52-read", "extensions.osc52-clipboard"] : []
   const consentOrder = ["modes.deccolm", "editing.decrqcra", "extensions.iterm2-images"] as const
   const textColour = [
@@ -815,7 +829,7 @@ async function runProbeBatchInRun(
   } = {},
 ): Promise<ProbeBatch> {
   const out = options.out ?? process.stdout
-  const { expected, selected } = selectAppProbes(options.ids, options.subject?.id)
+  const { expected, selected } = selectAppProbes(options.ids, options.subject?.id, options.macLinkClick !== undefined)
   // #39690: wall-stopped rows' timing, re-serialized into collector.rowTiming whenever a row hits its wall.
   const rowTiming = new Map<string, RowTiming>()
   // #39689: host capture timing measured earlier in this batch, separated by capture kind so fast
