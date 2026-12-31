@@ -1335,8 +1335,18 @@ func unminimizeOwnedWindow(_ pid: pid_t, _ target: Int) -> [String: Any] {
 }
 
 /// Read-only Accessibility + WindowServer inspection for sheets or confirmation dialogs belonging to `pid`
-/// without pressing anything (#34529).
-func inspectAppDialogs(_ pid: pid_t, _ target: Int, countsOnly: Bool = false) -> [String: Any] {
+/// without pressing anything (#34529, Piece 57).
+/// Another window of the same app is excluded from `otherWindowsCount` and `hasQuestion` ONLY when ALL hold:
+/// (a) its CG window number is in `initialOtherWindowIds` (stored once when the run took over its own window),
+/// (b) its `AXSubrole` reads as `"AXStandardWindow"`,
+/// (c) its children are readable and it has zero `AXSheet` children,
+/// (d) our owned window is in front and has focus (`frontmostOwnedApp && focusedOwnedWindow && ownedWindowInFront`).
+func inspectAppDialogs(
+    _ pid: pid_t,
+    _ target: Int,
+    countsOnly: Bool = false,
+    initialOtherWindowIds: Set<Int> = []
+) -> [String: Any] {
     let appWindowRows = windowRows(pid)
     let otherWindows = appWindowRows.filter { $0["id"] != target }
     let ownedWindowExists = appWindowRows.contains { $0["id"] == target }
@@ -1375,6 +1385,7 @@ func inspectAppDialogs(_ pid: pid_t, _ target: Int, countsOnly: Bool = false) ->
     let app = AXUIElementCreateApplication(pid)
     var budget = 64
     var focusedOwnedWindow = false
+    var focusedOwnedElement: AXUIElement? = nil
     let ownedFrame = ownedWindowFrame(pid, target)
     if let ownedFrame {
         var focusedRaw: CFTypeRef?
@@ -1383,6 +1394,7 @@ func inspectAppDialogs(_ pid: pid_t, _ target: Int, countsOnly: Bool = false) ->
             let focusedElement = unsafeBitCast(focusedWin, to: AXUIElement.self)
             if let focusedFrame = elementFrame(focusedElement), sameWindow(focusedFrame, ownedFrame) {
                 focusedOwnedWindow = true
+                focusedOwnedElement = focusedElement
             }
         }
     }
@@ -1399,6 +1411,9 @@ func inspectAppDialogs(_ pid: pid_t, _ target: Int, countsOnly: Bool = false) ->
             break
         }
     }
+    let ownedReadyForExclusion = frontmostOwnedApp && focusedOwnedWindow && ownedWindowInFront
+    var excludedIds = Set<Int>()
+    var matchedOwnedByFrame = false
     // macOS AXWindow has no "AXSheets" attribute (querying it always returns -25205 kAXErrorAttributeUnsupported);
     // modal sheets appear as direct window children in kAXChildrenAttribute with kAXRoleAttribute == "AXSheet".
     var windowsRaw: CFTypeRef?
@@ -1408,6 +1423,8 @@ func inspectAppDialogs(_ pid: pid_t, _ target: Int, countsOnly: Bool = false) ->
         var totalSheets = 0
         var allChildrenReadable = true
         for win in axWindows {
+            var winSheets = 0
+            var winChildrenReadable = true
             var childrenRaw: CFTypeRef?
             if AXUIElementCopyAttributeValue(win, kAXChildrenAttribute as CFString, &childrenRaw) == .success,
                let children = childrenRaw as? [AXUIElement] {
@@ -1416,17 +1433,50 @@ func inspectAppDialogs(_ pid: pid_t, _ target: Int, countsOnly: Bool = false) ->
                     if AXUIElementCopyAttributeValue(child, kAXRoleAttribute as CFString, &roleRaw) == .success,
                        let role = roleRaw as? String {
                         if role == "AXSheet" {
+                            winSheets += 1
                             totalSheets += 1
                             collectText(from: child, budget: &budget)
                         }
                     } else {
+                        winChildrenReadable = false
                         allChildrenReadable = false
                     }
                 }
             } else {
+                winChildrenReadable = false
                 allChildrenReadable = false
             }
-            if let ownedFrame, let frame = elementFrame(win), !sameWindow(frame, ownedFrame) {
+            let frame = elementFrame(win)
+            let isOwnedAxWindow: Bool = {
+                if let focusedOwnedElement {
+                    return CFEqual(win, focusedOwnedElement)
+                }
+                if !matchedOwnedByFrame, let ownedFrame, let frame, sameWindow(frame, ownedFrame) {
+                    matchedOwnedByFrame = true
+                    return true
+                }
+                return false
+            }()
+            if isOwnedAxWindow { continue }
+            var excludedStartWindow = false
+            if ownedReadyForExclusion && !initialOtherWindowIds.isEmpty && winChildrenReadable && winSheets == 0,
+               let frame,
+               axString(win, kAXSubroleAttribute) == "AXStandardWindow" {
+                let matchingOther = otherWindows.filter { row in
+                    guard let x = row["x"], let y = row["y"], let w = row["width"], let h = row["height"] else {
+                        return false
+                    }
+                    return sameWindow(frame, CGRect(x: x, y: y, width: w, height: h))
+                }
+                if matchingOther.count == 1,
+                   let matchId = matchingOther[0]["id"],
+                   initialOtherWindowIds.contains(matchId),
+                   !excludedIds.contains(matchId) {
+                    excludedIds.insert(matchId)
+                    excludedStartWindow = true
+                }
+            }
+            if !excludedStartWindow {
                 collectText(from: win, budget: &budget)
             }
         }
@@ -1434,17 +1484,22 @@ func inspectAppDialogs(_ pid: pid_t, _ target: Int, countsOnly: Bool = false) ->
             sheetCount = totalSheets
         }
     }
+    let remainingOtherWindows = otherWindows.filter { row in
+        guard let id = row["id"] else { return true }
+        return !excludedIds.contains(id)
+    }
     let joined = texts.joined(separator: " | ")
     let sheetsValue: Any = sheetCount ?? NSNull()
     if countsOnly {
-        // #34529 @dev/43 repair 3 + unknown-vs-0 repair: counts and booleans ONLY — never emit question text or
+        // #34529 @dev/43 repair 3 + unknown-vs-0 + Piece 57: counts and booleans ONLY — never emit question text or
         // window titles, and never report 0 when AXWindows/AXChildren/AXRole could not be read (emit null instead).
         let hasQuestionValue: Any = (sheetCount == nil && joined.isEmpty) ? NSNull() : !joined.isEmpty
         return [
             "frontmostOwnedApp": frontmostOwnedApp,
             "focusedOwnedWindow": focusedOwnedWindow,
             "ownedWindowInFront": ownedWindowInFront,
-            "otherWindowsCount": otherWindows.count,
+            "otherWindowsCount": remainingOtherWindows.count,
+            "excludedOtherWindowsCount": excludedIds.count,
             "sheets": sheetsValue,
             "hasQuestion": hasQuestionValue,
         ]
@@ -1455,7 +1510,8 @@ func inspectAppDialogs(_ pid: pid_t, _ target: Int, countsOnly: Bool = false) ->
         "frontmostOwnedApp": frontmostOwnedApp,
         "focusedOwnedWindow": focusedOwnedWindow,
         "ownedWindowInFront": ownedWindowInFront,
-        "otherWindows": otherWindows,
+        "otherWindows": remainingOtherWindows,
+        "excludedOtherWindowsCount": excludedIds.count,
         "sheets": sheetsValue,
         "question": question,
     ]
@@ -2597,14 +2653,37 @@ case "windows":
     let pid = processId(arguments[2])
     out(serialize(windowRows(pid)))
 case "dialogs":
-    let countsOnly = arguments.count == 5 && arguments[4] == "--counts-only"
-    guard arguments.count == 4 || countsOnly else {
-        fail("usage: darwin-input-helper dialogs <pid> <window-id> [--counts-only]")
+    guard arguments.count >= 4 else {
+        fail("usage: darwin-input-helper dialogs <pid> <window-id> [--counts-only] [--initial-other-windows <id1,id2,...>]")
+    }
+    var countsOnly = false
+    var initialOtherWindowIds = Set<Int>()
+    var argIdx = 4
+    while argIdx < arguments.count {
+        let flag = arguments[argIdx]
+        if flag == "--counts-only" {
+            countsOnly = true
+            argIdx += 1
+        } else if flag == "--initial-other-windows" {
+            guard argIdx + 1 < arguments.count else {
+                fail("dialogs --initial-other-windows requires a comma-separated list of positive window IDs")
+            }
+            for part in arguments[argIdx + 1].split(separator: ",") {
+                guard let id = Int(part), id > 0 else {
+                    fail("dialogs --initial-other-windows contains invalid window ID: \(part)")
+                }
+                initialOtherWindowIds.insert(id)
+            }
+            argIdx += 2
+        } else {
+            fail("usage: darwin-input-helper dialogs <pid> <window-id> [--counts-only] [--initial-other-windows <id1,id2,...>]")
+        }
     }
     requireTrust()
     let pid = processId(arguments[2])
     let target = windowId(arguments[3], "dialogs")
-    out(serialize(inspectAppDialogs(pid, target, countsOnly: countsOnly)))
+    initialOtherWindowIds.remove(target)
+    out(serialize(inspectAppDialogs(pid, target, countsOnly: countsOnly, initialOtherWindowIds: initialOtherWindowIds)))
 case "window-state":
     let ownOnly = arguments.count == 5 && arguments[4] == "--own-only"
     guard arguments.count == 4 || ownOnly else {
