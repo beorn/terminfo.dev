@@ -21,11 +21,34 @@ let photographed: string[] = []
 let duringPicture = () => {}
 let directory = ""
 let refusesImage = false
+/** Optional 1-based screencapture shot number that fails during a series. */
+let failShotNumber: number | undefined
+/** Foreign window placed ahead of (or behind) ours in CG z-order. */
+let foreign:
+  | {
+      id: number
+      ownerPid: number
+      x: number
+      y: number
+      width: number
+      height: number
+      inFront: boolean
+      layer?: number
+    }
+  | undefined
+/** Number of osascript census calls and convertCapture calls observed. */
+let censusCalls = 0
+let convertCalls = 0
 /** A second window of the same program. */
 let second: { id: number; width: number; height: number; onscreen: boolean } | undefined
 
 const { finishCapture } = vi.hoisted(() => ({
-  finishCapture: vi.fn(async ({ trace }: { trace: unknown }) => ({ trace })),
+  finishCapture: vi.fn(
+    async ({ trace, source }: { trace: unknown; source?: { captureStartedAt?: number; capturedAt?: number } }) => ({
+      frame: { captureStartedAt: source?.captureStartedAt, capturedAt: source?.capturedAt },
+      trace,
+    }),
+  ),
 }))
 
 vi.mock("./capture-core.ts", async (original) => ({
@@ -40,7 +63,7 @@ vi.mock("./capture-core.ts", async (original) => ({
   ) => {
     if (file.endsWith("screencapture")) {
       photographed.push(args[args.indexOf("-l") + 1]!)
-      if (refusesImage && args.includes("-l")) {
+      if ((refusesImage || failShotNumber === photographed.length) && args.includes("-l")) {
         stderr?.(Buffer.from("could not create image from window"))
         throw new Error("exit 1")
       }
@@ -48,6 +71,7 @@ vi.mock("./capture-core.ts", async (original) => ({
       duringPicture()
       return Buffer.alloc(0)
     }
+    censusCalls += 1
     const { id, ownerPid, ...bounds } = onScreen
     const row = { id, ownerPid, layer: 0, bounds, alpha: 1, onscreen: true, namePresent: true, name: "run" }
     const other = second && {
@@ -57,17 +81,38 @@ vi.mock("./capture-core.ts", async (original) => ({
       onscreen: second.onscreen,
       name: null,
     }
-    return Buffer.from(JSON.stringify({ rows: other ? [row, other] : [row], innerMs: 1 }))
+    const foreignRow = foreign && {
+      id: foreign.id,
+      ownerPid: foreign.ownerPid,
+      identityOnly: true,
+      layer: foreign.layer ?? 0,
+      bounds: { x: foreign.x, y: foreign.y, width: foreign.width, height: foreign.height },
+      alpha: 1,
+      onscreen: true,
+    }
+    const rows: unknown[] = []
+    if (foreignRow && foreign!.inFront) rows.push(foreignRow)
+    rows.push(row)
+    if (other) rows.push(other)
+    if (foreignRow && !foreign!.inFront) rows.push(foreignRow)
+    return Buffer.from(JSON.stringify({ rows, innerMs: 1 }))
   },
-  convertCapture: async () => ({
-    png: Buffer.from("png"),
-    frame: { width: onScreen.width, height: onScreen.height, rgba: Buffer.alloc(0) },
-  }),
+  convertCapture: async () => {
+    convertCalls += 1
+    return {
+      png: Buffer.from("png"),
+      frame: { width: onScreen.width, height: onScreen.height, rgba: Buffer.alloc(0) },
+    }
+  },
   finishCapture,
 }))
 
 beforeEach(() => {
   refusesImage = false
+  failShotNumber = undefined
+  foreign = undefined
+  censusCalls = 0
+  convertCalls = 0
   second = undefined
   onScreen = own
   photographed = []
@@ -161,4 +206,96 @@ test("a second window that was there from the start is no question", async () =>
   await expect(
     capture.captureRaw({ featureId: "extensions.osc52-read", role: "target", label: "fixture", noOtherWindow: true }),
   ).resolves.toBeDefined()
+})
+
+const blinkSeriesRequests = (count = 16) =>
+  Array.from({ length: count }, (_, index) => ({
+    offsetMs: 0,
+    checkpoint: { featureId: "sgr.blink", role: "target" as const, label: `sgr.blink sample ${index}` },
+  }))
+const seriesOrigin = { origin: { x: 10, y: 20 }, basis: "calibrated test origin" }
+
+test("blink series checks the window once before and once after, converts at the end, and stamps both start and end times", async () => {
+  const capture = await install()
+  censusCalls = 0
+  convertCalls = 0
+  let convertsDuringShots = 0
+  duringPicture = () => {
+    convertsDuringShots += convertCalls
+  }
+  const results = await capture.captureSeries(blinkSeriesRequests(16), seriesOrigin)
+  expect(results).toHaveLength(16)
+  expect(photographed).toHaveLength(16)
+  expect(censusCalls).toBe(2)
+  expect(convertsDuringShots).toBe(0)
+  expect(convertCalls).toBe(16)
+  for (const item of results) {
+    const frame = item.frame as { captureStartedAt?: number; capturedAt?: number }
+    expect(frame.captureStartedAt).toBeTypeOf("number")
+    expect(frame.capturedAt).toBeTypeOf("number")
+    expect(frame.captureStartedAt!).toBeLessThanOrEqual(frame.capturedAt!)
+  }
+})
+
+test("blink series gives no result when the window moved during the series", async () => {
+  const capture = await install()
+  duringPicture = () => {
+    if (photographed.length === 8) onScreen = { ...own, x: own.x + 12 }
+  }
+  await expect(capture.captureSeries(blinkSeriesRequests(16), seriesOrigin)).rejects.toThrow(
+    "identity or bounds changed during capture",
+  )
+  expect(finishCapture).not.toHaveBeenCalled()
+})
+
+test("blink series gives no result when a foreign window sits overlapping in front at the end", async () => {
+  const capture = await install()
+  duringPicture = () => {
+    if (photographed.length === 16) {
+      foreign = { id: 901, ownerPid: 99, x: 50, y: 50, width: 200, height: 200, inFront: true }
+    }
+  }
+  await expect(capture.captureSeries(blinkSeriesRequests(16), seriesOrigin)).rejects.toThrow(
+    "foreign window 901 (PID 99, layer 0) overlaps owned window 791 in front during restore confirmation",
+  )
+  expect(finishCapture).not.toHaveBeenCalled()
+})
+
+test("blink series rejects a modal dialog in front (layer 8) and ignores system chrome (layer 24)", async () => {
+  const capture = await install()
+  foreign = { id: 904, ownerPid: 99, x: 50, y: 50, width: 200, height: 200, inFront: true, layer: 8 }
+  await expect(capture.captureSeries(blinkSeriesRequests(4), seriesOrigin)).rejects.toThrow(
+    "foreign window 904 (PID 99, layer 8) overlaps owned window 791 in front during window census",
+  )
+  expect(finishCapture).not.toHaveBeenCalled()
+  foreign = { id: 905, ownerPid: 99, x: 0, y: 0, width: 560, height: 31, inFront: true, layer: 24 }
+  await expect(capture.captureSeries(blinkSeriesRequests(4), seriesOrigin)).resolves.toHaveLength(4)
+})
+
+test("blink series ignores a foreign window behind ours or non-overlapping in front", async () => {
+  const capture = await install()
+  foreign = { id: 902, ownerPid: 99, x: 50, y: 50, width: 200, height: 200, inFront: false }
+  await expect(capture.captureSeries(blinkSeriesRequests(4), seriesOrigin)).resolves.toHaveLength(4)
+  foreign = { id: 903, ownerPid: 99, x: 900, y: 900, width: 200, height: 200, inFront: true }
+  await expect(capture.captureSeries(blinkSeriesRequests(4), seriesOrigin)).resolves.toHaveLength(4)
+})
+
+test("blink series gives no result when one of the 16 pictures fails (never a shorter series)", async () => {
+  const capture = await install()
+  failShotNumber = 7
+  await expect(capture.captureSeries(blinkSeriesRequests(16), seriesOrigin)).rejects.toThrow(
+    "no screen region is taken in its place",
+  )
+  expect(photographed).toHaveLength(7)
+  expect(finishCapture).not.toHaveBeenCalled()
+})
+
+test("blink series gives no result when the closing sentinel origin check fails", async () => {
+  const capture = await install()
+  await expect(
+    capture.captureSeries(blinkSeriesRequests(4), seriesOrigin, async () => {
+      throw new Error("sgr.blink series text origin moved")
+    }),
+  ).rejects.toThrow("sgr.blink series text origin moved")
+  expect(finishCapture).not.toHaveBeenCalled()
 })

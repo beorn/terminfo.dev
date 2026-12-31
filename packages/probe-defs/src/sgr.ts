@@ -126,6 +126,10 @@ export interface BlinkWitness {
   halfPeriodMs?: number
   /** A 50%-duty period of the declared class these capture times leave unseen at some phase (blink-coverage.ts). */
   uncoveredPeriodMs?: number
+  /** When both start and end times of each capture are recorded (#34529), any period missed by the start times. */
+  uncoveredStartPeriodMs?: number
+  /** When both start and end times of each capture are recorded (#34529), any period missed by the end times. */
+  uncoveredEndPeriodMs?: number
 }
 
 export type BlinkSeriesVerdict =
@@ -150,10 +154,13 @@ export type BlinkSeriesVerdict =
 export function blinkSeriesDecision(input: {
   styled: readonly string[]
   plain: readonly string[]
+  /** End time of each capture (after screencapture). */
   capturedAt: readonly number[]
+  /** Optional start time of each capture (before screencapture, #34529). When present, a negative needs coverage on BOTH. */
+  captureStartedAt?: readonly number[]
   focusQualified: boolean
 }): BlinkSeriesVerdict {
-  const { styled, plain, capturedAt, focusQualified } = input
+  const { styled, plain, capturedAt, captureStartedAt, focusQualified } = input
   const gaps: number[] = []
   const transitionAt: number[] = []
   for (let index = 1; index < capturedAt.length; index++) {
@@ -184,17 +191,38 @@ export function blinkSeriesDecision(input: {
   if (fade) {
     return focusQualified ? { kind: "supported", witness } : { kind: "open", reason: "fade-focus", witness }
   }
-  if (styled.length < BLINK_MIN_FRAMES || witness.spanMs < BLINK_MIN_SPAN_MS) {
+  const startFirst = captureStartedAt?.[0]
+  const startLast = captureStartedAt?.at(-1)
+  const startSpanMs =
+    captureStartedAt === undefined
+      ? undefined
+      : captureStartedAt.length === styled.length && startFirst !== undefined && startLast !== undefined
+        ? startLast - startFirst
+        : -1
+  if (
+    styled.length < BLINK_MIN_FRAMES ||
+    witness.spanMs < BLINK_MIN_SPAN_MS ||
+    (startSpanMs !== undefined && startSpanMs < BLINK_MIN_SPAN_MS)
+  ) {
     return { kind: "open", reason: "capture-too-slow", witness }
   }
   // A bounded gap does not establish phase coverage: samples whose phases lock to a period see one state
   // throughout (#34549). A negative needs every member of the declared class to show a return.
-  const uncovered = uncoveredBlinkPeriod(capturedAt)
-  if (uncovered !== undefined) {
+  // When both start and end times of each capture are recorded (#34529, @cpo/term 994b9426), the picture
+  // may have been taken anywhere inside [captureStartedAt, capturedAt], so coverage must hold on BOTH.
+  const uncoveredEnd = uncoveredBlinkPeriod(capturedAt)
+  const uncoveredStart = captureStartedAt !== undefined ? uncoveredBlinkPeriod(captureStartedAt) : undefined
+  if (uncoveredEnd !== undefined || uncoveredStart !== undefined) {
+    const firstUncovered = uncoveredEnd ?? uncoveredStart!
     return {
       kind: "open",
       reason: "phase-uncovered",
-      witness: { ...witness, uncoveredPeriodMs: Math.round(uncovered * 1000) / 1000 },
+      witness: {
+        ...witness,
+        uncoveredPeriodMs: Math.round(firstUncovered * 1000) / 1000,
+        ...(uncoveredStart !== undefined ? { uncoveredStartPeriodMs: Math.round(uncoveredStart * 1000) / 1000 } : {}),
+        ...(uncoveredEnd !== undefined ? { uncoveredEndPeriodMs: Math.round(uncoveredEnd * 1000) / 1000 } : {}),
+      },
     }
   }
   if (transitionAt.length <= 1) return { kind: "negative-decidable", witness }
@@ -302,19 +330,49 @@ async function blinkCapture(
   }> = []
   // #30932 S2: the schedule reads the source's clock, so the recorder keeps it and a replay asks for the same samples.
   const start = sourceNow(ctx)
-  for (const offsetMs of BLINK_SAMPLE_OFFSETS_MS) {
-    const wait = start + offsetMs - sourceNow(ctx)
-    if (wait > 0) await kittyWait(wait)
-    const invokedMs = sourceNow(ctx) - start
-    const styled = await shoot(
-      "target",
-      `sgr.blink styled text, sample requested at +${String(offsetMs)} ms`,
-      styledCells,
-      plainCells,
-      [paintCells],
+  if (ctx.captureSeries && geometry && !ctx.mux && !ctx.insideMultiplexer) {
+    const seriesFrames = await ctx.captureSeries(
+      BLINK_SAMPLE_OFFSETS_MS.map((offsetMs) => ({
+        offsetMs,
+        request: {
+          role: "target" as const,
+          label: `sgr.blink styled text, sample requested at +${String(offsetMs)} ms`,
+          cells: styledCells,
+          controlCells: plainCells,
+          keepClear: [paintCells],
+          pixelGeometry: geometry,
+        },
+      })),
     )
-    const plain = geometry ? plainFrameOf(styled, `Plain line, sample requested at +${String(offsetMs)} ms`) : undefined
-    samples.push({ offsetMs, invokedMs, styled, ...(plain ? { plain } : {}) })
+    if (seriesFrames.length !== BLINK_SAMPLE_OFFSETS_MS.length) {
+      throw new Error(
+        `sgr.blink: series capture returned ${String(seriesFrames.length)} frames; expected ${String(BLINK_SAMPLE_OFFSETS_MS.length)}`,
+      )
+    }
+    for (let index = 0; index < BLINK_SAMPLE_OFFSETS_MS.length; index++) {
+      const offsetMs = BLINK_SAMPLE_OFFSETS_MS[index]!
+      const styled = seriesFrames[index]!
+      const plain = plainFrameOf(styled, `Plain line, sample requested at +${String(offsetMs)} ms`)
+      const invokedMs = styled.captureStartedAt !== undefined ? styled.captureStartedAt - start : offsetMs
+      samples.push({ offsetMs, invokedMs, styled, ...(plain ? { plain } : {}) })
+    }
+  } else {
+    for (const offsetMs of BLINK_SAMPLE_OFFSETS_MS) {
+      const wait = start + offsetMs - sourceNow(ctx)
+      if (wait > 0) await kittyWait(wait)
+      const invokedMs = sourceNow(ctx) - start
+      const styled = await shoot(
+        "target",
+        `sgr.blink styled text, sample requested at +${String(offsetMs)} ms`,
+        styledCells,
+        plainCells,
+        [paintCells],
+      )
+      const plain = geometry
+        ? plainFrameOf(styled, `Plain line, sample requested at +${String(offsetMs)} ms`)
+        : undefined
+      samples.push({ offsetMs, invokedMs, styled, ...(plain ? { plain } : {}) })
+    }
   }
   if (ctx.input?.focusRoundTrip) {
     try {
@@ -345,6 +403,7 @@ async function blinkCapture(
   const timing = samples.map(({ offsetMs, invokedMs, styled, plain }) => ({
     requestedOffsetMs: offsetMs,
     invokedMs,
+    ...(styled.captureStartedAt !== undefined ? { styledCaptureStartedAt: styled.captureStartedAt } : {}),
     styledCapturedAt: styled.capturedAt,
     ...(plain ? { plainCapturedAt: plain.capturedAt } : {}),
   }))
@@ -445,10 +504,16 @@ async function blinkCapture(
   }
   const styledDigests = styled.filter((digest): digest is string => digest !== undefined)
   const plainDigests = plain.filter((digest): digest is string => digest !== undefined)
+  const startTimes = timing.map((entry) => entry.styledCaptureStartedAt)
+  const hasStartTimes = startTimes.some((time) => time !== undefined)
+  if (hasStartTimes && startTimes.some((time) => time === undefined)) {
+    return inconclusive("Blink series frames must carry both start and end capture times on every sample", observed)
+  }
   const decision = blinkSeriesDecision({
     styled: styledDigests,
     plain: plainDigests,
     capturedAt: timing.map((entry) => entry.styledCapturedAt),
+    ...(hasStartTimes ? { captureStartedAt: startTimes as number[] } : {}),
     focusQualified,
   })
   const witness = decision.witness

@@ -62,6 +62,8 @@ export interface DarwinWindowCensus {
   selected: DarwinOwnedWindow
   /** Every layer-0 window the app owns, largest first, the selected one included. */
   ownedWindows: DarwinOwnedWindow[]
+  /** Foreign visible windows listed ahead of the selected window in CG z-order whose bounds overlap it (#34529). */
+  frontForeignWindows: readonly DarwinWindow[]
 }
 
 /** The census the adapter measured when it was installed, before any pre-flight query: the existing
@@ -88,6 +90,14 @@ interface DarwinIdentityOnly {
   id: number
   ownerPid: number
   identityOnly: true
+  layer?: number | null
+  bounds?: DarwinWindow["bounds"] | null
+  alpha?: number | null
+  onscreen?: boolean | null
+}
+
+function boundsOverlap(a: DarwinWindow["bounds"], b: DarwinWindow["bounds"]): boolean {
+  return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
 }
 
 const SCREENCAPTURE = "/usr/sbin/screencapture"
@@ -110,7 +120,14 @@ export function censusDarwinWindows(
   if (!Number.isSafeInteger(appPid) || appPid < 2 || !Array.isArray(rows)) {
     throw new Error("Darwin owned window census requires a measured app PID and window list")
   }
-  const census = rows.flatMap((row: unknown): DarwinCensusRow[] => {
+  const foreignCandidates: Array<{
+    index: number
+    window: DarwinWindow
+    alpha: number | null
+    onscreen: boolean | null
+  }> = []
+  const rowIndexById = new Map<number, number>()
+  const census = rows.flatMap((row: unknown, rowIndex: number): DarwinCensusRow[] => {
     if (!row || typeof row !== "object" || Array.isArray(row)) {
       throw new Error("Darwin owned window census contains a non-object row")
     }
@@ -124,6 +141,30 @@ export function censusDarwinWindows(
         throw new Error(
           `Darwin census identity-only row matches an owned or claimed window: ${JSON.stringify(identity)}`,
         )
+      }
+      const fBounds = value.bounds
+      if (fBounds && typeof fBounds === "object" && !Array.isArray(fBounds)) {
+        const box = fBounds as Record<string, unknown>
+        if (
+          typeof box.x === "number" &&
+          typeof box.y === "number" &&
+          typeof box.width === "number" &&
+          typeof box.height === "number" &&
+          box.width > 0 &&
+          box.height > 0
+        ) {
+          foreignCandidates.push({
+            index: rowIndex,
+            window: {
+              id: value.id,
+              ownerPid: value.ownerPid,
+              layer: typeof value.layer === "number" ? value.layer : 0,
+              bounds: { x: box.x, y: box.y, width: box.width, height: box.height },
+            },
+            alpha: typeof value.alpha === "number" ? value.alpha : null,
+            onscreen: typeof value.onscreen === "boolean" ? value.onscreen : null,
+          })
+        }
       }
       return []
     }
@@ -142,6 +183,20 @@ export function censusDarwinWindows(
       typeof box.height !== "number"
     ) {
       throw new Error("Darwin owned window census contains malformed identity or point bounds")
+    }
+    rowIndexById.set(value.id, rowIndex)
+    if (value.ownerPid !== appPid && box.width > 0 && box.height > 0) {
+      foreignCandidates.push({
+        index: rowIndex,
+        window: {
+          id: value.id,
+          ownerPid: value.ownerPid,
+          layer: value.layer,
+          bounds: { x: box.x, y: box.y, width: box.width, height: box.height },
+        },
+        alpha: typeof value.alpha === "number" ? value.alpha : null,
+        onscreen: typeof value.onscreen === "boolean" ? value.onscreen : null,
+      })
     }
     return [
       {
@@ -256,7 +311,23 @@ export function censusDarwinWindows(
       ? selected
       : { ...row, disposition: passedOver(row) ?? (expected === undefined ? "smaller" : "rival") },
   )
-  return { selected, ownedWindows }
+  const selectedIndex = rowIndexById.get(window.id) ?? Infinity
+  // CGWindowListCopyWindowInfo lists windows front-to-back: a visible foreign window earlier in the
+  // list whose bounds overlap ours sits in front of our window. Restrict to layers [0, 20) (below
+  // kCGDockWindowLevel = 20) so normal, floating, and modal/alert windows reject while macOS system
+  // chrome (Dock, MenuBar, Status items) cannot false-fail a run.
+  const frontForeignWindows = foreignCandidates
+    .filter(
+      (candidate) =>
+        candidate.index < selectedIndex &&
+        candidate.window.layer >= 0 &&
+        candidate.window.layer < 20 &&
+        candidate.onscreen === true &&
+        (candidate.alpha === null || candidate.alpha > 0) &&
+        boundsOverlap(candidate.window.bounds, window.bounds),
+    )
+    .map((candidate) => candidate.window)
+  return { selected, ownedWindows, frontForeignWindows }
 }
 
 export function requireDarwinScale(window: DarwinWindow, pixels: { width: number; height: number }): void {
@@ -286,12 +357,17 @@ function bounds(dict) {
 function onscreen(dict) { var v = value(dict, 'kCGWindowIsOnscreen'); return v === true || v === 1; }
 var raw = $.CGWindowListCopyWindowInfo($.kCGWindowListOptionAll | $.kCGWindowListExcludeDesktopElements, $.kCGNullWindowID);
 if (!raw) throw new Error('CGWindowListCopyWindowInfo returned null');
-var rows = [], count = $.CFArrayGetCount(raw);
+var rows = [], count = $.CFArrayGetCount(raw), seenTarget = false;
 for (var i = 0; i < count; i++) {
   var w = ObjC.castRefToObject($.CFArrayGetValueAtIndex(raw, i));
   var id = value(w, 'kCGWindowNumber'), ownerPid = value(w, 'kCGWindowOwnerPID');
+  if (scope !== null && id === scope.expectedWindowId) seenTarget = true;
   if (scope !== null && ownerPid !== scope.appPid && id !== scope.expectedWindowId) {
-    rows.push({ id: id, ownerPid: ownerPid, identityOnly: true });
+    if (scope.checkFront === true && !seenTarget) {
+      rows.push({ id: id, ownerPid: ownerPid, identityOnly: true, layer: value(w, 'kCGWindowLayer'), bounds: bounds(w), alpha: value(w, 'kCGWindowAlpha'), onscreen: onscreen(w) });
+    } else {
+      rows.push({ id: id, ownerPid: ownerPid, identityOnly: true });
+    }
     continue;
   }
   var nameRef = w.objectForKey('kCGWindowName');
@@ -362,6 +438,7 @@ export async function createDarwinCapture(
     step: "window census" | "restore confirmation",
     windowId: number | undefined = targetWindowId,
     titleToken?: string,
+    checkFront = false,
   ) => {
     const measured: unknown = JSON.parse(
       (
@@ -371,7 +448,7 @@ export async function createDarwinCapture(
             "-l",
             "JavaScript",
             "-e",
-            `var scope = ${JSON.stringify({ appPid, expectedWindowId: windowId ?? null })};\n${CENSUS}`,
+            `var scope = ${JSON.stringify({ appPid, expectedWindowId: windowId ?? null, ...(checkFront && { checkFront: true }) })};\n${CENSUS}`,
           ],
           undefined,
           Date.now() + DARWIN_CENSUS_TIMEOUT_MS,
@@ -392,7 +469,13 @@ export async function createDarwinCapture(
     ) {
       throw new Error("Darwin census returned invalid inner elapsed time")
     }
-    const { selected, ownedWindows } = censusDarwinWindows(measured.rows, appPid, windowId, windowSelection, titleToken)
+    const { selected, ownedWindows, frontForeignWindows } = censusDarwinWindows(
+      measured.rows,
+      appPid,
+      windowId,
+      windowSelection,
+      titleToken,
+    )
     const { window, alpha, onscreen, sharingState, memoryUsage, name } = selected
     return {
       window,
@@ -402,6 +485,7 @@ export async function createDarwinCapture(
       observations: { sharingState, memoryUsage, alpha, onscreen },
       // Every owned layer-0 window and why only one was the target: the proof the frame shows the terminal (30685).
       ownedWindows,
+      frontForeignWindows,
     }
   }
   const initialCensus = async () => {
@@ -420,7 +504,12 @@ export async function createDarwinCapture(
   }
   const installed = await initialCensus()
   if (windowTitleToken !== undefined) targetWindowId = installed.window.id
-  const { name: _installedName, innerMs: _installedInnerMs, ...installedCensus } = installed
+  const {
+    name: _installedName,
+    innerMs: _installedInnerMs,
+    frontForeignWindows: _installedFront,
+    ...installedCensus
+  } = installed
   const installCensus: DarwinInstallCensus = {
     ...installedCensus,
     takenAt: new Date().toISOString(),
@@ -428,10 +517,20 @@ export async function createDarwinCapture(
   let { window } = installed
   await converterIdentity()
   mkdirSync(directory, { recursive: true, mode: 0o700 })
-  const assertOwned = async (step: "window census" | "restore confirmation", windowId?: number) => {
-    const current = await census(step, windowId)
+  const assertOwned = async (
+    step: "window census" | "restore confirmation",
+    windowId?: number,
+    options?: { checkFront?: boolean },
+  ) => {
+    const current = await census(step, windowId, undefined, options?.checkFront === true)
     if (JSON.stringify(current.window) !== JSON.stringify(window)) {
       throw new Error(`Darwin owned window ${window.id} identity or bounds changed during capture`)
+    }
+    if (options?.checkFront && current.frontForeignWindows.length > 0) {
+      const [front] = current.frontForeignWindows
+      throw new Error(
+        `Darwin capture refused: foreign window ${front!.id} (PID ${front!.ownerPid}, layer ${front!.layer}) overlaps owned window ${window.id} in front during ${step}`,
+      )
     }
     return current
   }
@@ -456,6 +555,63 @@ export async function createDarwinCapture(
       cause: cause instanceof Error ? { name: cause.name, message: cause.message } : { message: String(cause) },
     }
   }
+  const runWindowCapture = async (args: string[], deadline?: number): Promise<ScreencaptureAttempt> => {
+    const outputPath = join(directory, `capture-${randomBytes(16).toString("hex")}.png`)
+    const attempt: ScreencaptureAttempt = {
+      file: SCREENCAPTURE,
+      args: [...args, outputPath],
+      outputPath,
+      stdout: undefined,
+      stderr: Buffer.alloc(0),
+    }
+    try {
+      // #35043: never hand the image a deadline the census has already spent. The census owns its own
+      // budget (#34892) and may use all of it, so the caller's paint deadline can be in the past by the
+      // time this spawns; the image step takes its own budget from this moment, and a caller whose
+      // deadline is further out still bounds it.
+      const imageDeadline = Math.max(deadline ?? 0, Date.now() + DARWIN_IMAGE_TIMEOUT_MS)
+      attempt.stdout = await command(
+        attempt.file,
+        attempt.args,
+        undefined,
+        imageDeadline,
+        (output) => {
+          attempt.stderr = output
+        },
+        undefined,
+        { step: "window image", budgetMs: DARWIN_IMAGE_TIMEOUT_MS },
+      )
+      attempt.bytes = readFileSync(outputPath)
+    } catch (cause) {
+      attempt.cause = cause
+    } finally {
+      try {
+        unlinkSync(outputPath)
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error
+      }
+    }
+    return attempt
+  }
+  const failWindowCapture = (
+    preCapture: Awaited<ReturnType<typeof assertOwned>>,
+    summary: string,
+    attempt: ScreencaptureAttempt,
+  ): never => {
+    const captureContext = {
+      measuredAppPid: appPid,
+      selectedWindow: { ...window, ...installed.observations },
+      preCaptureWindow: { ...preCapture.window, ...preCapture.observations },
+      ownedWindows: preCapture.ownedWindows,
+    }
+    const cause = attempt.cause
+    const error = new Error(`${summary}: ${JSON.stringify({ captureContext, ...describe(attempt) })}`, { cause })
+    error.name = attempt.stdout === undefined ? "DarwinCaptureCommandFailed" : "DarwinCaptureOutputMissing"
+    if (cause instanceof Error && "captureCommand" in cause) {
+      Object.assign(error, { captureCommand: cause.captureCommand })
+    }
+    throw error
+  }
   const acquire = async (
     { featureId, noOtherWindow }: Pick<Parameters<ProbeCapture>[0], "featureId" | "noOtherWindow">,
     deadline?: number,
@@ -465,59 +621,9 @@ export async function createDarwinCapture(
     const windowId = noOtherWindow ? window.id : undefined
     const preCapture = await assertOwned("window census", windowId)
     const censusMs = Math.round(performance.now() - censusStart)
-    const run = async (args: string[]): Promise<ScreencaptureAttempt> => {
-      const outputPath = join(directory, `capture-${randomBytes(16).toString("hex")}.png`)
-      const attempt: ScreencaptureAttempt = {
-        file: SCREENCAPTURE,
-        args: [...args, outputPath],
-        outputPath,
-        stdout: undefined,
-        stderr: Buffer.alloc(0),
-      }
-      try {
-        // #35043: never hand the image a deadline the census has already spent. The census owns its own
-        // budget (#34892) and may use all of it, so the caller's paint deadline can be in the past by the
-        // time this spawns; the image step takes its own budget from this moment, and a caller whose
-        // deadline is further out still bounds it.
-        const imageDeadline = Math.max(deadline ?? 0, Date.now() + DARWIN_IMAGE_TIMEOUT_MS)
-        attempt.stdout = await command(
-          attempt.file,
-          attempt.args,
-          undefined,
-          imageDeadline,
-          (output) => {
-            attempt.stderr = output
-          },
-          undefined,
-          { step: "window image", budgetMs: DARWIN_IMAGE_TIMEOUT_MS },
-        )
-        attempt.bytes = readFileSync(outputPath)
-      } catch (cause) {
-        attempt.cause = cause
-      } finally {
-        try {
-          unlinkSync(outputPath)
-        } catch (error) {
-          if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error
-        }
-      }
-      return attempt
-    }
-    const fail = (summary: string, attempt: ScreencaptureAttempt): never => {
-      const captureContext = {
-        measuredAppPid: appPid,
-        selectedWindow: { ...window, ...installed.observations },
-        preCaptureWindow: { ...preCapture.window, ...preCapture.observations },
-        ownedWindows: preCapture.ownedWindows,
-      }
-      const cause = attempt.cause
-      const error = new Error(`${summary}: ${JSON.stringify({ captureContext, ...describe(attempt) })}`, { cause })
-      error.name = attempt.stdout === undefined ? "DarwinCaptureCommandFailed" : "DarwinCaptureOutputMissing"
-      if (cause instanceof Error && "captureCommand" in cause) {
-        Object.assign(error, { captureCommand: cause.captureCommand })
-      }
-      throw error
-    }
+    const run = (args: string[]) => runWindowCapture(args, deadline)
+    const fail = (summary: string, attempt: ScreencaptureAttempt): never =>
+      failWindowCapture(preCapture, summary, attempt)
     if (noOtherWindow) {
       const visible = ({ disposition }: DarwinOwnedWindow) =>
         disposition !== "offscreen" && disposition !== "transparent"
@@ -614,6 +720,119 @@ export async function createDarwinCapture(
     })
     return { decoded, result }
   }
+  /**
+   * Timed series capture for `sgr.blink` (#34529, @cpo/term 994b9426): checks the owned window once
+   * before and once after the whole series (and converts every PNG at the end) so screencapture runs
+   * at its own pace without 2× osascript + magick between frames.
+   *
+   * All-or-nothing: if any single shot fails, or the window moved/resized, or a foreign window sits
+   * in front before or after, or the closing sentinel check fails, the whole series throws and never
+   * returns a shorter series.
+   */
+  const captureSeries = async (
+    requests: readonly { offsetMs: number; checkpoint: Parameters<ProbeCapture>[0] }[],
+    origin: NamedTextOrigin,
+    verifyEndOrigin?: () => Promise<void>,
+  ) => {
+    for (const { checkpoint } of requests) {
+      if (checkpoint.duringSettle !== undefined) throw duringSettleRefused(checkpoint.label)
+      if (checkpoint.settleMs !== undefined) throw settleMsRefused(checkpoint.label)
+    }
+    if (requests.length === 0) return []
+    // screencapture -l reads our own window's picture, so a window that flashes up in between can't change it.
+    const censusStart = performance.now()
+    const preCapture = await assertOwned("window census", window.id, { checkFront: true })
+    const censusMs = Math.round(performance.now() - censusStart)
+    const shots: Array<{
+      checkpoint: Parameters<ProbeCapture>[0]
+      bytes: Buffer
+      captureStartedAt: number
+      capturedAt: number
+      imageMs: number
+      captureCommand: string[]
+    }> = []
+    const seriesStart = performance.now()
+    for (const { offsetMs, checkpoint } of requests) {
+      const waitMs = Math.round(seriesStart + offsetMs - performance.now())
+      if (waitMs > 0) await Bun.sleep(waitMs)
+      const captureStartedAt = Date.now()
+      const imageStart = performance.now()
+      const producing = await runWindowCapture(windowArgs)
+      const imageMs = Math.round(performance.now() - imageStart)
+      const capturedAt = Date.now()
+      const refused = producing.stdout === undefined && producing.stderr.toString().includes(WINDOW_IMAGE_REFUSAL)
+      const bytes =
+        producing.bytes ??
+        failWindowCapture(
+          preCapture,
+          refused
+            ? "Darwin window server refused the image of the selected window, and no screen region is taken in its place"
+            : "Darwin screenshot capture failed",
+          producing,
+        )
+      shots.push({
+        checkpoint,
+        bytes,
+        captureStartedAt,
+        capturedAt,
+        imageMs,
+        captureCommand: [producing.file, ...producing.args.slice(0, -1)],
+      })
+    }
+    // screencapture -l reads our own window's picture, so a window that flashes up in between can't change it.
+    const restoreStart = performance.now()
+    const postCapture = await assertOwned("restore confirmation", window.id, { checkFront: true })
+    const restoreMs = Math.round(performance.now() - restoreStart)
+    if (verifyEndOrigin) await verifyEndOrigin()
+    const results: Awaited<ReturnType<ProbeCapture>>[] = []
+    for (const shot of shots) {
+      const convertStart = performance.now()
+      const { png, frame: decoded } = await convertCapture({
+        bytes: shot.bytes,
+        format: "png",
+        retain: "original",
+        featureId: shot.checkpoint.featureId,
+      })
+      const convertMs = Math.round(performance.now() - convertStart)
+      requireDarwinScale(window, decoded)
+      const trace = {
+        platform: "darwin",
+        window,
+        ownedWindows: preCapture.ownedWindows,
+        measuredAppPid: appPid,
+        scale: 1,
+        series: true,
+        censusMs,
+        censusInnerMs: preCapture.innerMs,
+        imageMs: shot.imageMs,
+        restoreMs,
+        restoreInnerMs: postCapture.innerMs,
+        convertMs,
+        captureCommand: shot.captureCommand,
+      }
+      const source = {
+        bytes: shot.bytes,
+        format: "png" as const,
+        width: decoded.width,
+        height: decoded.height,
+        captureStartedAt: shot.captureStartedAt,
+        capturedAt: shot.capturedAt,
+      }
+      results.push(
+        await finishCapture({
+          directory,
+          onRetained,
+          checkpoint: shot.checkpoint,
+          source,
+          png,
+          decoded,
+          origin,
+          trace,
+        }),
+      )
+    }
+    return results
+  }
   const readTitle = async (): Promise<string> => {
     const current = await assertOwned("window census")
     if (!current.name.present) throw new Error("Darwin owned window title is unavailable: window name key withheld")
@@ -622,7 +841,7 @@ export async function createDarwinCapture(
     }
     return current.name.value
   }
-  return { capture, captureRaw, installCensus, readTitle, ownResize, writesDuringSettle: false }
+  return { capture, captureRaw, captureSeries, installCensus, readTitle, ownResize, writesDuringSettle: false }
 }
 
 /**

@@ -9,7 +9,9 @@
  *   schedule, so the series decision is exported for these replay cases alone
  */
 import { expect, test } from "vitest"
-import { blinkSeriesDecision } from "./sgr.ts"
+import { createCallLog, readCallLog, withCallLog } from "../../viprobe/src/index.ts"
+import { blinkSeriesDecision, sgrProbes } from "./sgr.ts"
+import type { ObservationFrame, TermProbeSource } from "./types.ts"
 
 /**
  * The six stored series, distilled from content/probes-apps records: styled regionDigest slices
@@ -286,4 +288,335 @@ test.each(RETAINED_GAPS)("retained flat run $run covers the declared class", ({ 
   })
   expect(verdict.witness.uncoveredPeriodMs).toBeUndefined()
   expect(verdict.kind).toBe("negative-decidable")
+})
+
+// #34529 Piece 10 (@cpo/term 994b9426): the five open Mac apps from ops-52887884103, with their
+// actual stored capturedAt offsets and per-frame screencapture durations (imageMs).
+// Warp, iTerm2, VS Code and Cursor all hit `phase-uncovered`; cmux's 15431 ms recorded span had
+// enough jitter to pass phase coverage on paper, yet exceeded the 15000 ms input-age limit and
+// missed focus. With series capture every one finishes in ~7.5-7.7 s with both start and end
+// timestamps covering 600..3000 ms.
+const MAC_52887884103 = [
+  {
+    app: "warp",
+    recordedPhaseUncoveredMs: 616.432,
+    offsets: [0, 551, 1124, 1793, 2385, 2935, 3493, 4025, 4722, 5437, 6140, 6938, 7693, 8340, 8912, 9474],
+    imageMs: [82, 85, 109, 78, 121, 73, 102, 108, 128, 102, 107, 124, 100, 100, 81, 93],
+  },
+  {
+    app: "iterm2",
+    recordedPhaseUncoveredMs: 665.085,
+    offsets: [0, 706, 1396, 2087, 2801, 3617, 4374, 5062, 5764, 6467, 7152, 7861, 8546, 9272, 9948, 10638],
+    imageMs: [112, 105, 110, 113, 120, 136, 117, 117, 112, 112, 106, 114, 109, 112, 104, 114],
+  },
+  {
+    app: "com.microsoft.VSCode",
+    recordedPhaseUncoveredMs: 806.976,
+    offsets: [0, 849, 1645, 2596, 3409, 4275, 5193, 6036, 6865, 7711, 8621, 9521, 10347, 11179, 11991, 12910],
+    imageMs: [110, 124, 117, 144, 132, 128, 125, 124, 137, 131, 147, 121, 114, 127, 137, 147],
+  },
+  {
+    app: "cursor",
+    recordedPhaseUncoveredMs: 687.056,
+    offsets: [0, 1248, 2412, 3993, 5192, 6537, 8127, 9385, 10877, 12324, 13676, 15181, 16694, 18121, 19585, 20843],
+    imageMs: [159, 177, 151, 239, 189, 201, 289, 175, 211, 243, 197, 259, 215, 231, 211, 183],
+  },
+  {
+    app: "cmux",
+    recordedPhaseUncoveredMs: undefined,
+    offsets: [0, 940, 1982, 3124, 4419, 5497, 6574, 7789, 9023, 10191, 11080, 11898, 12721, 13614, 14474, 15431],
+    imageMs: [143, 139, 153, 184, 193, 186, 151, 200, 170, 206, 127, 125, 148, 142, 141, 150],
+  },
+] as const
+
+const BLINK_REQUESTED_OFFSETS = timesOf([470, 510, 478, 510, 483, 509, 486, 510, 492, 508, 510, 509, 510, 507, 508])
+
+function simulateMacSeries(imageMs: readonly number[]) {
+  const captureStartedAt: number[] = []
+  const capturedAt: number[] = []
+  let now = 0
+  for (let index = 0; index < BLINK_REQUESTED_OFFSETS.length; index++) {
+    const requested = BLINK_REQUESTED_OFFSETS[index]!
+    if (now < requested) now = requested
+    captureStartedAt.push(now)
+    now += imageMs[index]!
+    capturedAt.push(now)
+  }
+  return { captureStartedAt, capturedAt }
+}
+
+test.each(MAC_52887884103)(
+  "stored Mac run 52887884103 $app matches its recorded behavior and decides with series start+end times",
+  ({ recordedPhaseUncoveredMs, offsets, imageMs }) => {
+    const oldVerdict = blinkSeriesDecision({
+      styled: offsets.map(() => "a"),
+      plain: STEADY,
+      capturedAt: offsets,
+      focusQualified: true,
+    })
+    if (recordedPhaseUncoveredMs !== undefined) {
+      expect(oldVerdict).toMatchObject({
+        kind: "open",
+        reason: "phase-uncovered",
+        witness: { uncoveredPeriodMs: recordedPhaseUncoveredMs },
+      })
+    } else {
+      expect(oldVerdict.kind).toBe("negative-decidable")
+      expect(oldVerdict.witness.spanMs).toBeGreaterThan(15_000)
+    }
+
+    const { captureStartedAt, capturedAt } = simulateMacSeries(imageMs)
+    const seriesVerdict = blinkSeriesDecision({
+      styled: capturedAt.map(() => "a"),
+      plain: STEADY,
+      captureStartedAt,
+      capturedAt,
+      focusQualified: true,
+    })
+    expect(seriesVerdict.witness.uncoveredPeriodMs).toBeUndefined()
+    expect(seriesVerdict.witness.spanMs).toBeLessThan(10_000)
+    expect(seriesVerdict.kind).toBe("negative-decidable")
+  },
+)
+
+test("a text that blinks every 600 ms is seen as blinking across all phases in the Mac series", () => {
+  // Use the slowest app's screencapture durations (Cursor, 151..289 ms).
+  const { captureStartedAt, capturedAt } = simulateMacSeries(MAC_52887884103[3].imageMs)
+  for (let phase = 0; phase < 600; phase += 25) {
+    // Sample at the midpoint of each [captureStartedAt, capturedAt] window for a 600 ms 50%-duty blink.
+    const styled = captureStartedAt.map((start, i) => {
+      const sampleAt = Math.floor((start + capturedAt[i]!) / 2)
+      return Math.floor((sampleAt + phase) / 300) % 2 === 0 ? "on" : "off"
+    })
+    const verdict = blinkSeriesDecision({
+      styled,
+      plain: STEADY,
+      captureStartedAt,
+      capturedAt,
+      focusQualified: false,
+    })
+    expect(verdict.kind, `phase ${phase} ms`).toBe("supported")
+  }
+})
+
+test("a flat series is a No only when BOTH start times and end times cover 600..3000 ms", () => {
+  const covered = timesOf(RETAINED_GAPS[0].gaps)
+  const locked = PHASE_LOCKED[0].capturedAt
+  // Both covered -> negative-decidable
+  expect(
+    blinkSeriesDecision({
+      styled: covered.map(() => "a"),
+      plain: STEADY,
+      captureStartedAt: covered,
+      capturedAt: covered.map((t) => t + 120),
+      focusQualified: true,
+    }).kind,
+  ).toBe("negative-decidable")
+  // Start times covered, end times phase-locked -> open
+  const badEnd = blinkSeriesDecision({
+    styled: covered.map(() => "a"),
+    plain: STEADY,
+    captureStartedAt: covered,
+    capturedAt: locked,
+    focusQualified: true,
+  })
+  expect(badEnd).toMatchObject({ kind: "open", reason: "phase-uncovered" })
+  expect(badEnd.witness.uncoveredEndPeriodMs).toBeTypeOf("number")
+  expect(badEnd.witness.uncoveredStartPeriodMs).toBeUndefined()
+  // End times covered, start times phase-locked -> open
+  const badStart = blinkSeriesDecision({
+    styled: covered.map(() => "a"),
+    plain: STEADY,
+    captureStartedAt: locked,
+    capturedAt: covered,
+    focusQualified: true,
+  })
+  expect(badStart).toMatchObject({ kind: "open", reason: "phase-uncovered" })
+  expect(badStart.witness.uncoveredStartPeriodMs).toBeTypeOf("number")
+  expect(badStart.witness.uncoveredEndPeriodMs).toBeUndefined()
+  // Start times span shorter than 6000 ms -> open (capture-too-slow)
+  expect(
+    blinkSeriesDecision({
+      styled: covered.map(() => "a"),
+      plain: STEADY,
+      captureStartedAt: covered.map((_, i) => i * 350),
+      capturedAt: covered,
+      focusQualified: true,
+    }),
+  ).toMatchObject({ kind: "open", reason: "capture-too-slow" })
+})
+
+const sgrBlinkProbe = sgrProbes.find((probe) => probe.id === "sgr.blink")!
+
+function makeBlinkSeriesSource(buildSeries: () => ObservationFrame[]): TermProbeSource {
+  let captureIndex = 0
+  const pixelGeometry = { cellWidth: 10, cellHeight: 20, cols: 80, rows: 24 }
+  const rect = { x: 20, y: 60, width: 50, height: 20 }
+  const plainRect = { x: 20, y: 20, width: 50, height: 20 }
+  return {
+    write: () => {},
+    query: async () => "",
+    queryWithSentinelOutcome: async () => ({ reason: "timeout" as const, raw: "" }),
+    now: () => 10_000,
+    rows: 24,
+    cols: 80,
+    captureGeometry: { geometry: pixelGeometry },
+    input: {
+      focusRoundTrip: async () => ({
+        ownedWindowId: "win-1",
+        helperWindowId: "win-2",
+        focusedWindowIds: ["win-1", "win-2", "win-1"] as [string, string, string],
+      }),
+      injectKey: async () => {},
+    },
+    readInput: async (_pattern, _timeoutMs, trigger) => {
+      await trigger?.()
+      return ["a"] as unknown as RegExpMatchArray
+    },
+    capture: async (request) => {
+      captureIndex += 1
+      const isRepaintAfter = request.label.includes("Third-region handled repaint")
+      return {
+        kind: "pixels",
+        role: request.role,
+        label: request.label,
+        ref: `shot-${captureIndex}.png`,
+        capturedAt: isRepaintAfter ? 20_000 : 10_100 + captureIndex * 10,
+        regionDigest: isRepaintAfter ? "sha256:repainted" : "sha256:plain",
+        regionRectangle: rect,
+        ...(request.controlCells ? { controlRegionDigest: "sha256:plain", controlRegionRectangle: plainRect } : {}),
+      }
+    },
+    captureSeries: async () => buildSeries(),
+  }
+}
+
+test("sgr.blink probe uses captureSeries: 600 ms blink -> supported, flat with dual coverage -> unsupported, bad start coverage -> open, short series -> throws", async () => {
+  const { captureStartedAt, capturedAt } = simulateMacSeries(MAC_52887884103[3].imageMs)
+  const rect = { x: 20, y: 60, width: 50, height: 20 }
+  const plainRect = { x: 20, y: 20, width: 50, height: 20 }
+  const makeFrames = (
+    starts: readonly number[],
+    ends: readonly number[],
+    styledAt: (index: number) => string,
+  ): ObservationFrame[] =>
+    starts.map((s, i) => ({
+      kind: "pixels" as const,
+      role: "target" as const,
+      label: `sgr.blink sample ${i}`,
+      ref: `series-${i}.png`,
+      captureStartedAt: 10_200 + s,
+      capturedAt: 10_200 + ends[i]!,
+      regionDigest: styledAt(i),
+      regionRectangle: rect,
+      controlRegionDigest: "sha256:plain",
+      controlRegionRectangle: plainRect,
+    }))
+
+  // 1. 600 ms blinking text -> supported
+  const blinkResult = await sgrBlinkProbe.term!(
+    makeBlinkSeriesSource(() =>
+      makeFrames(captureStartedAt, capturedAt, (i) =>
+        Math.floor((captureStartedAt[i]! + capturedAt[i]!) / 2 / 300) % 2 === 0 ? "sha256:on" : "sha256:off",
+      ),
+    ),
+  )
+  expect(blinkResult.pass).toBe(true)
+  expect(blinkResult.observation?.outcome).toBe("supported")
+
+  // 2. Flat series with both start & end coverage -> unsupported (No)
+  const flatResult = await sgrBlinkProbe.term!(
+    makeBlinkSeriesSource(() => makeFrames(captureStartedAt, capturedAt, () => "sha256:plain")),
+  )
+  expect(flatResult.pass).toBe(false)
+  expect(flatResult.observation?.outcome).toBe("unsupported")
+
+  // 3. Flat series with phase-locked start times -> stays open (inconclusive)
+  const badStartResult = await sgrBlinkProbe.term!(
+    makeBlinkSeriesSource(() => makeFrames(PHASE_LOCKED[0].capturedAt, capturedAt, () => "sha256:plain")),
+  )
+  expect(badStartResult.pass).toBe(false)
+  expect(badStartResult.observation?.outcome).toBe("inconclusive")
+
+  // 4. Shorter series (15 of 16) -> throws (all-or-nothing, never grades a shorter series)
+  await expect(
+    sgrBlinkProbe.term!(
+      makeBlinkSeriesSource(() =>
+        makeFrames(captureStartedAt.slice(0, 15), capturedAt.slice(0, 15), () => "sha256:plain"),
+      ),
+    ),
+  ).rejects.toThrow("series capture returned 15 frames; expected 16")
+})
+
+test("sgr.blink captureSeries records through withCallLog and replays with identical grade and start/end times", async () => {
+  const { captureStartedAt, capturedAt } = simulateMacSeries(MAC_52887884103[3].imageMs)
+  const rect = { x: 20, y: 60, width: 50, height: 20 }
+  const plainRect = { x: 20, y: 20, width: 50, height: 20 }
+  const makeFrames = (styledAt: (index: number) => string): ObservationFrame[] =>
+    captureStartedAt.map((s, i) => ({
+      kind: "pixels" as const,
+      role: "target" as const,
+      label: `sgr.blink sample ${i}`,
+      ref: `series-${i}.png`,
+      captureStartedAt: 10_200 + s,
+      capturedAt: 10_200 + capturedAt[i]!,
+      regionDigest: styledAt(i),
+      regionRectangle: rect,
+      controlRegionDigest: "sha256:plain",
+      controlRegionRectangle: plainRect,
+    }))
+
+  const cases = [
+    {
+      name: "blinking",
+      expectedOutcome: "supported",
+      frames: () =>
+        makeFrames((i) =>
+          Math.floor((captureStartedAt[i]! + capturedAt[i]!) / 2 / 300) % 2 === 0 ? "sha256:on" : "sha256:off",
+        ),
+    },
+    {
+      name: "flat-no",
+      expectedOutcome: "unsupported",
+      frames: () => makeFrames(() => "sha256:plain"),
+    },
+  ] as const
+
+  for (const entry of cases) {
+    const log = createCallLog()
+    const live = withCallLog(makeBlinkSeriesSource(entry.frames), { mode: "record", log })
+    const liveResult = await sgrBlinkProbe.term!(live.context)
+    live.finish()
+
+    const serialized = JSON.stringify(log)
+    expect(serialized, entry.name).toContain('"captureSeries"')
+    const replay = withCallLog<TermProbeSource>(null, {
+      mode: "replay",
+      log: readCallLog(JSON.parse(serialized)),
+    })
+    const replayedResult = await sgrBlinkProbe.term!(replay.context)
+    replay.finish()
+
+    expect(liveResult.observation?.outcome, entry.name).toBe(entry.expectedOutcome)
+    expect(replayedResult.pass, entry.name).toBe(liveResult.pass)
+    expect(replayedResult.observation?.outcome, entry.name).toBe(liveResult.observation?.outcome)
+    expect(JSON.parse(replayedResult.response!), entry.name).toEqual(JSON.parse(liveResult.response!))
+
+    const liveFrames = liveResult.observation?.frames?.filter((f) => f.role === "target") ?? []
+    const replayedFrames = replayedResult.observation?.frames?.filter((f) => f.role === "target") ?? []
+    expect(
+      replayedFrames.map((f) => [f.captureStartedAt, f.capturedAt]),
+      entry.name,
+    ).toEqual(liveFrames.map((f) => [f.captureStartedAt, f.capturedAt]))
+    const seriesFrames = replayedFrames.slice(0, 16)
+    expect(seriesFrames, entry.name).toHaveLength(16)
+    expect(
+      seriesFrames.map((f) => f.captureStartedAt),
+      entry.name,
+    ).toEqual(captureStartedAt.map((s) => 10_200 + s))
+    expect(
+      seriesFrames.map((f) => f.capturedAt),
+      entry.name,
+    ).toEqual(capturedAt.map((e) => 10_200 + e))
+  }
 })
