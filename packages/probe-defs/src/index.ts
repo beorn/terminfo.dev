@@ -373,6 +373,7 @@ export {
 }
 
 export {
+  HERDR_OSC9_PROGRESS_SOURCE_NOTE,
   MUX_OUTER_DECRQ_UNREADABLE,
   MUX_OUTER_DECRQ_UNREADABLE_BRANCH,
   MUX_ALT_SCROLL_ROW,
@@ -394,6 +395,7 @@ export {
   MUX_OUTER_ROW_CONTROL_WRITE,
   MUX_PRINTED_CONTROL_WRITE,
   MUX_TITLE_CONTROL_WRITE,
+  muxOsc9ProgressGrade,
   muxOuterRowGrade,
   muxReverseVideoGrade,
   muxTitleControlNonce,

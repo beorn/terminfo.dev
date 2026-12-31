@@ -2492,6 +2492,11 @@ export interface TermProbeSource {
   switchColorSchemeAlways?: boolean
   /** Stored direct outer-terminal control run proving Kitty animation playback for mux runs (#34529 Piece 43 Step 3). */
   outerKittyAnimationControl?: OuterKittyAnimationControl
+  /**
+   * Installed only on Herdr's `extensions.osc9-progress` run (#34529 Piece 43 Step 6): requires whole-window
+   * capture unchanged + same-run OSC 52 clipboard control and printed marker in Kitty's outer log.
+   */
+  herdrProgressOuterCheck?: true
   /** Stored direct WezTerm control run proving red and blue images for mux image rows (#34529 Piece 43 Step 1). */
   outerImageControl?: OuterImageControlRun
   /** In a multiplexer: the setting that lets the terminal around it follow that switch. Recorded, never a condition. */

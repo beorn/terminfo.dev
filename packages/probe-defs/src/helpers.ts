@@ -2839,8 +2839,10 @@ async function syncOutputRenderedHold(ctx: TermProbeSource, snapshot: DecrpmPs |
     reads: typeof reads
   } = { snapshot, cell, rgb: sentinel.rgb, form: sentinel.form, writes, reads }
   const direct = !ctx.mux && !ctx.insideMultiplexer
-  const claimed = direct && snapshot === 2
-  let checkEarlyPaint = direct && (snapshot === null || snapshot === 0)
+  const seriesCapture = ctx.mux === "screen" ? undefined : ctx.captureSeries
+  const allowEarlyPaintNo = direct || Boolean(seriesCapture)
+  const claimed = allowEarlyPaintNo && snapshot === 2
+  let checkEarlyPaint = allowEarlyPaintNo && (snapshot === null || snapshot === 0)
   type Read = { frame: ObservationFrame; requestedMs: number; returnedMs: number; located: CaptureLocated | null }
   type HoldMeasure =
     | { kind: "held"; held: Read; control: Read; controlAt: number; heldAt: number; latency: number }
@@ -2892,7 +2894,6 @@ async function syncOutputRenderedHold(ctx: TermProbeSource, snapshot: DecrpmPs |
     }
   }
   const whole = (r: Read) => frameDigests(r.frame).whole
-  const seriesCapture = direct ? ctx.captureSeries : undefined
   let seriesFailed = false
   let measured: HoldMeasure
   const earlyPaintMs: number[] = []
