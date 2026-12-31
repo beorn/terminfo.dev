@@ -15,6 +15,7 @@ import {
   closeOwnedTerminalWindow,
   createTerminalAppTabTitleReader,
   dismissTerminalAppCloseSheet,
+  forceCloseTerminalAppWindow,
   parseKittyIdentity,
   readTerminalAppTabTitle,
   recordedOwnerTty,
@@ -1215,6 +1216,206 @@ describe("37257 Terminal.app close sheet", () => {
     expect(result.remaining).toBe(0)
     expect(result.rounds[0]?.dismissal.status).toBe("no-window")
     expect(result.forced).toEqual({ status: "pressed", tabs: 0 })
+  })
+
+  test("three windows, ours closes at activate() and a neighbour moves to its slot: no call reaches the neighbour", () => {
+    const touched: string[] = []
+    const keystrokes: string[] = []
+    const makeWindow = (id: number, tabsCount = 1) => ({
+      id: () => id,
+      get tabs() {
+        touched.push(`tabs:${id}`)
+        return { length: tabsCount }
+      },
+      index: {
+        set: (value: number) => {
+          touched.push(`index.set:${id}:${value}`)
+        },
+      },
+      close: () => {
+        touched.push(`close:${id}`)
+      },
+    })
+    const windows = [makeWindow(10), makeWindow(36, 0), makeWindow(20)]
+    const reply = forceCloseTerminalAppWindow(36, (script, argv) => ({
+      status: 0,
+      stderr: "",
+      stdout: String(
+        runInNewContext(`${script}\nrun(argv)`, {
+          argv,
+          Application: (name: string) => {
+            if (name === "System Events") {
+              return {
+                keystroke: (key: string) => {
+                  keystrokes.push(key)
+                },
+              }
+            }
+            return {
+              running: () => true,
+              frontmost: () => true,
+              windows,
+              activate: () => {
+                // Owned window 36 closes on activate; neighbour 20 shifts into index 1.
+                windows.splice(1, 1)
+              },
+            }
+          },
+        }),
+      ),
+    }))
+    expect(reply.status).toBe("absent")
+    expect(touched).toEqual(["tabs:36"])
+    expect(keystrokes).toEqual([])
+  })
+
+  test.each([
+    ["-1719", "Error: Invalid index. (-1719)"],
+    ["-1728", "Error: Can't get object. (-1728)"],
+  ])("force-close catches gone code %s as absent without pressing Cmd-W", (code, message) => {
+    const keystrokes: string[] = []
+    const windows = [
+      { id: () => 10, tabs: { length: 1 }, index: { set: () => {} } },
+      {
+        id: () => 36,
+        tabs: { length: 0 },
+        index: {
+          set: () => {
+            throw new Error(message)
+          },
+        },
+      },
+    ]
+    const reply = forceCloseTerminalAppWindow(36, (script, argv) => ({
+      status: 0,
+      stderr: "",
+      stdout: String(
+        runInNewContext(`${script}\nrun(argv)`, {
+          argv,
+          Application: (name: string) =>
+            name === "System Events"
+              ? { keystroke: (k: string) => keystrokes.push(k) }
+              : { running: () => true, frontmost: () => true, windows, activate: () => {} },
+        }),
+      ),
+    }))
+    expect(reply.status).toBe("absent")
+    if (reply.status === "absent") expect(reply.reason).toContain(code)
+    expect(keystrokes).toEqual([])
+  })
+
+  test("force-close leaves non-gone errors (e.g. -1743) as errors with their text", () => {
+    const windows = [
+      {
+        id: () => 36,
+        tabs: { length: 0 },
+        index: {
+          set: () => {
+            throw new Error("Error: Not authorized to send Apple events to Terminal. (-1743)")
+          },
+        },
+      },
+    ]
+    expect(() =>
+      forceCloseTerminalAppWindow(36, (script, argv) => {
+        try {
+          const out = runInNewContext(`${script}\nrun(argv)`, {
+            argv,
+            Application: () => ({ running: () => true, frontmost: () => true, windows, activate: () => {} }),
+          })
+          return { status: 0, stderr: "", stdout: String(out) }
+        } catch (error) {
+          return { status: 1, stderr: String(error), stdout: "" }
+        }
+      }),
+    ).toThrow(/-1743/)
+  })
+
+  test("re-counts by id before force-close and skips force-close when the window is already gone", () => {
+    let windows = 1
+    let forceCalls = 0
+    vi.mocked(spawnSync).mockReset()
+    vi.mocked(spawnSync).mockImplementation(((command: string, args?: readonly string[]) => {
+      if (command === "sleep") return ok("")
+      if (args?.[0] === "-e") return ok("1\n")
+      const script = String(args?.[3] ?? "")
+      if (script.includes("System Events")) {
+        forceCalls += 1
+        return ok(JSON.stringify({ status: "pressed", tabs: 0 }))
+      }
+      if (script.includes("AXSheet")) {
+        // Window finished closing during the sheet check.
+        windows = 0
+        return ok(JSON.stringify({ status: "no-window", candidates: 0, sheets: 0, pressed: 0 }))
+      }
+      if (script.includes("windows[w].close()")) return ok("1")
+      return ok(String(windows))
+    }) as never)
+    const result = JSON.parse(String(closeOwnedTerminalWindow(window))) as {
+      remaining: number
+      forced?: unknown
+      rounds: { remainingBeforeForce?: number }[]
+    }
+    expect(forceCalls).toBe(0)
+    expect(result.forced).toBeUndefined()
+    expect(result.remaining).toBe(0)
+    expect(result.rounds[0]?.remainingBeforeForce).toBe(0)
+  })
+
+  test("absent from force-close never counts as closed while the window-list count stays 1", () => {
+    vi.mocked(spawnSync).mockReset()
+    vi.mocked(spawnSync).mockImplementation(((command: string, args?: readonly string[]) => {
+      if (command === "sleep") return ok("")
+      if (args?.[0] === "-e") return ok("1\n")
+      const script = String(args?.[3] ?? "")
+      if (script.includes("System Events")) {
+        return ok(JSON.stringify({ status: "absent", reason: "owned window gone (-1719)" }))
+      }
+      if (script.includes("AXSheet")) {
+        return ok(JSON.stringify({ status: "no-sheet", candidates: 1, sheets: 0, pressed: 0 }))
+      }
+      if (script.includes("windows[w].close()")) return ok("1")
+      return ok("1")
+    }) as never)
+    let caught: (Error & { captureCommand?: { rounds?: unknown[] } }) | undefined
+    try {
+      closeOwnedTerminalWindow(window)
+    } catch (error) {
+      caught = error as Error & { captureCommand?: { rounds?: unknown[] } }
+    }
+    expect(caught?.name).toBe("CaptureRestoreFailed")
+    expect(caught?.message).toContain("left the window id listed")
+    expect(caught?.captureCommand?.rounds?.length).toBeGreaterThan(0)
+  })
+
+  test("a force-close failure preserves trace with rounds[] on CaptureRestoreFailed", () => {
+    vi.mocked(spawnSync).mockReset()
+    vi.mocked(spawnSync).mockImplementation(((command: string, args?: readonly string[]) => {
+      if (command === "sleep") return ok("")
+      if (args?.[0] === "-e") return ok("1\n")
+      const script = String(args?.[3] ?? "")
+      if (script.includes("System Events")) {
+        return {
+          status: 1,
+          stdout: "",
+          stderr: "execution error: Error: Not authorized (-1743)",
+        } as ReturnType<typeof spawnSync>
+      }
+      if (script.includes("AXSheet")) {
+        return ok(JSON.stringify({ status: "no-sheet", candidates: 1, sheets: 0, pressed: 0 }))
+      }
+      if (script.includes("windows[w].close()")) return ok("1")
+      return ok("1")
+    }) as never)
+    let caught: (Error & { captureCommand?: { rounds?: unknown[] } }) | undefined
+    try {
+      closeOwnedTerminalWindow(window)
+    } catch (error) {
+      caught = error as Error & { captureCommand?: { rounds?: unknown[] } }
+    }
+    expect(caught?.name).toBe("CaptureRestoreFailed")
+    expect(caught?.message).toContain("-1743")
+    expect(caught?.captureCommand?.rounds).toHaveLength(1)
   })
 })
 
