@@ -413,7 +413,7 @@ describe("loadReopenedCells", () => {
       "com.microsoft.VSCode/macos": 7,
       "ghostty/linux": 21,
       "ghostty/macos": 15,
-      "kitty/linux": 8,
+      "kitty/linux": 6,
       "terminal-app/macos": 4,
       "warp/macos": 1,
       "wezterm/linux": 8,

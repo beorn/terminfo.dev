@@ -3056,11 +3056,9 @@
       ],
       "features": {
         "extensions.osc133-a": "823f67b3ccaa872a72a44313abb10f26",
-        "extensions.osc133-b": "9b85b93a6a282eafc5a3ec0ea42f0b3a",
         "extensions.osc133-c": "823f67b3ccaa872a72a44313abb10f26",
         "extensions.osc133-d": "823f67b3ccaa872a72a44313abb10f26",
         "extensions.osc133-p": "9b85b93a6a282eafc5a3ec0ea42f0b3a",
-        "extensions.osc3008-context": "9b85b93a6a282eafc5a3ec0ea42f0b3a",
         "extensions.osc8": "9116c33b31028ce459d54f3614ad867f",
         "extensions.semantic-prompts": "823f67b3ccaa872a72a44313abb10f26"
       }
