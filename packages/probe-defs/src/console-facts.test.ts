@@ -8,6 +8,7 @@
 import { describe, expect, test } from "vitest"
 import {
   BACKGROUND_NOT_CALIBRATED,
+  EDITOR_LOG_NOT_HANDLED,
   gradeParserTrace,
   NOT_HANDLED,
   ONE_WINDOW_TITLE,
@@ -49,6 +50,37 @@ test.each(openReadings)("stays open when %s", (_name, reading, reason) => {
   const result = gradeParserTrace(reading)
   expect(outcome(result)).toBe("open")
   expect(result.note).toMatch(reason)
+})
+
+test("a command an editor's own log lists as unknown is Unsupported with the editor card sentence, and wrong controls stay open", async () => {
+  const editorGood: Read = {
+    source: "VS Code",
+    cardNote: EDITOR_LOG_NOT_HANDLED,
+    known: { body: "4;200;rgb:11/22/33", bel: "OK", st: "OK", effect: true },
+    unknown: { body: "7779;n", bel: "FAIL", st: "FAIL" },
+    commands: [{ body: "22;pointer", bel: "FAIL", st: "FAIL" }],
+  }
+  const unsupported = gradeParserTrace(editorGood)
+  expect(outcome(unsupported)).toBe("unsupported")
+  expect(unsupported.note).toBe("The editor's own log lists the command as unknown.")
+
+  const badKnown = gradeParserTrace({ ...editorGood, known: { ...editorGood.known, effect: false } })
+  expect(outcome(badKnown)).toBe("open")
+  expect(badKnown.note).toMatch(/VS Code's own log doesn't show its known command/)
+
+  const badUnknown = gradeParserTrace({ ...editorGood, unknown: { body: "7779;n", bel: "OK", st: "OK" } })
+  expect(outcome(badUnknown)).toBe("open")
+  expect(badUnknown.note).toMatch(/VS Code's own log doesn't report a made-up command/)
+
+  const row = {
+    id: "extensions.osc22-pointer",
+    term: async () => parserStateResult(true, "effect", {}),
+  } as unknown as ProbeDefinition
+  const conflict = await withConsoleFacts(row).term!({
+    readParserTrace: async () => ({ ...editorGood, source: "Cursor" }),
+  } as unknown as TermProbeSource)
+  expect(outcome(conflict)).toBe("open")
+  expect(conflict.note).toMatch(/Cursor reports it as not handled/)
 })
 
 describe("beside the row's own test", () => {

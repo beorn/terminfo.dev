@@ -325,6 +325,14 @@ as handled (and Windows then shows that title) and a made-up command as not hand
 whose effect the run saw stays open against such a report. A picture refused because its background isn't the
 calibrated one says nothing either way, so the trace decides that row too.
 
+On macOS, hosted VS Code and Cursor runs that include any of the six log-traced OSC rows (`EDITOR_LOG_TRACED_PROBES`)
+pass `--log debug` (which only changes what the editor writes to its own `terminal.log` and counts as delivered) and
+use the same `gradeParserTrace` rules through [`editor-parser-log.ts`](../terminfo.dev/src/editor-parser-log.ts). Each
+command is sent with BEL and with `ESC \`, bracketed by unique `7779;<nonce>-m<k>` fence markers; the known control
+sets palette index 200 with OSC 4 (verified by readback for both endings and restored with OSC 104) while the made-up
+`7779;<nonce>` control must be logged as unknown for both endings. Only parsed unknown-OSC entries between this test's
+own fence markers for sent OSC numbers are retained in `collector.editorParserLog`, with no host paths.
+
 A window on Windows has one title and no icon name. There OSC 0 is Supported when it sets the title. OSC 1 is
 Unsupported when it changes the title; if it leaves the title alone, the row is open until the trace decides.
 
