@@ -434,6 +434,8 @@ jobs:
           # The name in front also keeps a line that starts with "::" from running as a workflow command.
           trap '
             code=$?
+            # Warp raw debug log (#34529) lies outside $OUT and goes with the step, however it ends.
+            if [ -n "${WARP_RAW_LOG_DIR:-}" ]; then rm -f "$WARP_RAW_LOG_DIR/warp-stderr.log"; rmdir "$WARP_RAW_LOG_DIR"; fi >&2 || true
             [ -z "${collected-}" ] || exit 0
             for log in collector.log launcher.log; do tail -n 200 "$OUT/$log" | LC_ALL=C sed "s/^/$log: /" || true; done >&2
             exit $((code ? code : 1))
@@ -608,20 +610,11 @@ jobs:
           fi
           # #34529 Piece 62: enable Warp's own ANSI debug log (`RUST_LOG=warp_terminal::model::ansi=debug`)
           # ONLY when this Warp run explicitly selects a `WARP_DEBUG_LOG_PROBES` row. The raw stderr file lives
-          # in a private 0700 directory outside `$OUT`, is never copied to `$OUT`, never printed, and never uploaded,
-          # and is removed on EXIT even if the collector never completes.
+          # in a private 0700 directory outside `$OUT`, is never copied to `$OUT`, never printed, and never uploaded.
+          # The step's own EXIT trap above removes it: a second trap here would replace that one.
           WARP_RAW_LOG_DIR=""
           WARP_RAW_LOG_PATH=""
           WARP_LOG_SWITCH=""
-          cleanup_warp_raw_log() {
-            if [ -n "${WARP_RAW_LOG_PATH:-}" ] && { [ -e "$WARP_RAW_LOG_PATH" ] || [ -L "$WARP_RAW_LOG_PATH" ]; }; then
-              rm -f "$WARP_RAW_LOG_PATH" || true
-            fi
-            if [ -n "${WARP_RAW_LOG_DIR:-}" ] && [ -d "$WARP_RAW_LOG_DIR" ]; then
-              rmdir "$WARP_RAW_LOG_DIR" 2>/dev/null || true
-            fi
-          }
-          trap cleanup_warp_raw_log EXIT
           if [ "$APP_ID" = warp ] && [ -n "${PROBE_IDS:-}" ] && [ "$PROBE_IDS" != null ]; then
             warp_log_needed="$(PROBE_IDS="$PROBE_IDS" bun --eval '
               const { WARP_DEBUG_LOG_PROBES } = require(process.cwd() + "/packages/probe-defs/src/console-facts.ts");

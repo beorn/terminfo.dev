@@ -3741,24 +3741,32 @@ test("macos-measurement.yml gates Warp ANSI debug logging strictly and keeps its
   expect(setupStart).toBeGreaterThan(-1)
   expect(setupEnd).toBeGreaterThan(setupStart)
   const setupBlock = collect.slice(setupStart, setupEnd)
+  // One EXIT trap for the whole step: a second would replace the one that fails a stopped run and prints its logs.
+  expect(collect.match(/^trap .*/gm)).toEqual(["trap '"])
+  const trapStart = collect.indexOf("trap '")
+  const trapBlock = collect.slice(trapStart, collect.indexOf("' EXIT", trapStart) + "' EXIT".length)
 
   const dir = mkdtempSync(join(tmpdir(), "terminfo-warp-wf-test-"))
   const outDir = join(dir, "out")
   mkdirSync(outDir, { recursive: true })
   try {
-    const runSetup = (appId: string, probeIds: string) => {
+    const runSetup = (appId: string, probeIds: string, ending = "collected=yes", exit = 0) => {
       const script = [
         "set -euo pipefail",
         `cd ${JSON.stringify(root)}`,
         `TMPDIR=${JSON.stringify(dir)}`,
+        `OUT=${JSON.stringify(outDir)}`,
+        trapBlock,
         `APP_ID=${JSON.stringify(appId)}`,
         `PROBE_IDS=${JSON.stringify(probeIds)}`,
         setupBlock,
         'printf "SWITCH=%s\\nDIR=%s\\nPATH=%s\\n" "$WARP_LOG_SWITCH" "$WARP_RAW_LOG_DIR" "$WARP_RAW_LOG_PATH"',
         'if [ -n "$WARP_RAW_LOG_PATH" ]; then printf "secret-raw-log\\n" > "$WARP_RAW_LOG_PATH"; fi',
+        ending,
       ].join("\n")
       const res = spawnSync("bash", ["-c", script], { encoding: "utf8" })
-      expect(res.status, res.stderr).toBe(0)
+      expect(res.status, res.stderr).toBe(exit)
+      expect(res.stdout + res.stderr).not.toContain("secret-raw-log")
       const fields = Object.fromEntries(
         res.stdout
           .trim()
@@ -3778,6 +3786,11 @@ test("macos-measurement.yml gates Warp ANSI debug logging strictly and keeps its
     expect(enabled.PATH.startsWith(outDir)).toBe(false)
     expect(existsSync(enabled.PATH)).toBe(false)
     expect(existsSync(enabled.DIR)).toBe(false)
+
+    // A run that stops before it collected still fails, and leaves no raw log either.
+    const stopped = runSetup("warp", JSON.stringify(["extensions.osc133-c"]), "exit 0", 1)
+    expect(existsSync(stopped.PATH)).toBe(false)
+    expect(existsSync(stopped.DIR)).toBe(false)
 
     // Disabled for Warp on OSC 7, unrelated rows, full suite, and other apps.
     for (const [appId, ids] of [
