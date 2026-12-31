@@ -95,7 +95,7 @@ import {
 } from "../owned-terminal.ts"
 import { bindReceiptToRun, readDisposableReceipt, type DisposableReceipt } from "../disposable-receipt.ts"
 import { beginMuxSgrCommandRead, hasOuterCommandMatcher, XTERM_LINUX_BUILDS } from "../app-semantic-state.ts"
-import { POINTER_OVER_OTHER_WINDOW, WINDOW_SIZE_LOST } from "../darwin-input.ts"
+import { POINTER_OVER_OTHER_WINDOW, WINDOW_SIZE_LOST, type DarwinColorSchemeSwitcher } from "../darwin-input.ts"
 import { ROW_TIMING_KEY, rowTimingReply, type RowTiming } from "@terminfo/run-parser"
 
 /**
@@ -341,7 +341,9 @@ export function scheduleAppProbes<T extends { readonly id: string }>(requested: 
   const coloured = body.filter((probe) => textColour.includes(probe.id))
   const asks = clipboard.filter((probe) => asksForClipboard.includes(probe.id))
   const silent = clipboard.filter((probe) => !asks.includes(probe))
-  return [...body.filter((probe) => !textColour.includes(probe.id)), ...coloured, ...silent, ...orderedConsent, ...asks]
+  const schemeLast = body.filter((probe) => probe.id === "modes.color-scheme-reporting")
+  const mainBody = body.filter((probe) => !textColour.includes(probe.id) && probe.id !== "modes.color-scheme-reporting")
+  return [...mainBody, ...coloured, ...silent, ...orderedConsent, ...asks, ...schemeLast]
 }
 
 /**
@@ -775,6 +777,8 @@ async function runProbeBatchInRun(
     }
     /** The subject owner's viewport route (34313); only the history rows read it, never the public input fixture. */
     viewportScroll?: ViewportScroll
+    /** Hosted disposable macOS Light/Dark appearance switcher (#34529); only `modes.color-scheme-reporting`. */
+    darwinColorScheme?: DarwinColorSchemeSwitcher
     ownedTerminal?: OwnedTerminal
     /** The classic console's own trace, read before the batch (#34529). */
     readParserTrace?: TermProbeSource["readParserTrace"]
@@ -1772,6 +1776,24 @@ async function runProbeBatchInRun(
         renameSync(`${colorSchemeFile}.next`, colorSchemeFile)
       }
     }
+    const darwinColorScheme =
+      options.darwinColorScheme &&
+      ownsTerminal &&
+      Boolean(disposable) &&
+      !isVerifiedLinuxMux &&
+      options.subject?.kind === "term" &&
+      options.subject.os === "macos" &&
+      probe.id === "modes.color-scheme-reporting"
+        ? options.darwinColorScheme
+        : undefined
+    let initialDarwinColorScheme: "light" | "dark" | undefined
+    if (darwinColorScheme) {
+      probeSource.switchColorScheme = async (scheme) => {
+        await verify?.()
+        await darwinColorScheme.switchTo(scheme)
+      }
+      probeSource.switchColorSchemeAlways = true
+    }
     const notificationReceiptPath = process.env.TERMINFO_NOTIFICATION_FIXTURE_RECEIPT
     if (
       notificationReceiptPath &&
@@ -2173,6 +2195,9 @@ async function runProbeBatchInRun(
       /** Set when the wall could not return a held viewport; thrown outside the per-probe catch (34645). */
       let viewportNotSettled: ViewportReturnRefused | undefined
       try {
+        if (darwinColorScheme) {
+          initialDarwinColorScheme = await darwinColorScheme.read()
+        }
         // A probe may declare its own wall (default 30s). It starts at its declared wall so non-capturing
         // probes and pre-capture hangs never loosen; on its first capture attempt it upgrades once using
         // this host's measured capture cadence (#39689).
@@ -2326,6 +2351,20 @@ async function runProbeBatchInRun(
           }
         } else throw error
       } finally {
+        if (darwinColorScheme && initialDarwinColorScheme !== undefined) {
+          const restored = await darwinColorScheme.switchTo(initialDarwinColorScheme)
+          const readBack = await darwinColorScheme.read()
+          batch.rawReplies["collector.darwinColorSchemeRestore"] = JSON.stringify({
+            initial: initialDarwinColorScheme,
+            restored,
+            readBack,
+          })
+          if (restored !== initialDarwinColorScheme || readBack !== initialDarwinColorScheme) {
+            throw new Error(
+              `macOS appearance failed to restore to ${initialDarwinColorScheme} (restored=${restored}, readBack=${readBack})`,
+            )
+          }
+        }
         sourceSession.finish()
         // An abandoned log is not complete. Stringifying it throws
         // "call log recording has not completed" and replaces the probe-todo (#33047).

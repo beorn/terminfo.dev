@@ -1160,6 +1160,54 @@ case "mouse":
     default:
         fail("unknown mouse operation: \(operation)")
     }
+case "color-scheme":
+    guard arguments.count >= 3 else {
+        fail("usage: darwin-input-helper color-scheme <get|set> [light|dark]")
+    }
+    guard let skyLight = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", RTLD_LAZY) else {
+        fail("macOS SkyLight.framework could not be opened for appearance switching")
+    }
+    guard let getSym = dlsym(skyLight, "SLSGetAppearanceThemeLegacy") else {
+        fail("macOS SkyLight symbol SLSGetAppearanceThemeLegacy is unavailable")
+    }
+    typealias SLSGetTheme = @convention(c) () -> Bool
+    let getAppearance = unsafeBitCast(getSym, to: SLSGetTheme.self)
+    switch arguments[2] {
+    case "get":
+        guard arguments.count == 3 else {
+            fail("usage: darwin-input-helper color-scheme get")
+        }
+        out("scheme=\(getAppearance() ? "dark" : "light")")
+    case "set":
+        guard arguments.count == 4, arguments[3] == "light" || arguments[3] == "dark" else {
+            fail("usage: darwin-input-helper color-scheme set <light|dark>")
+        }
+        guard let setSym = dlsym(skyLight, "SLSSetAppearanceThemeNotifying") else {
+            fail("macOS SkyLight symbol SLSSetAppearanceThemeNotifying is unavailable")
+        }
+        typealias SLSSetThemeNotifying = @convention(c) (Bool, Bool) -> Void
+        let setAppearanceNotifying = unsafeBitCast(setSym, to: SLSSetThemeNotifying.self)
+        let targetDark = arguments[3] == "dark"
+        setAppearanceNotifying(targetDark, true)
+        if let transitionClass = NSClassFromString("NSGlobalPreferenceTransition") as? NSObject.Type {
+            let transitionSel = NSSelectorFromString("transition")
+            let postSel = NSSelectorFromString("postChangeNotification:completionHandler:")
+            if transitionClass.responds(to: transitionSel),
+               let transition = transitionClass.perform(transitionSel)?.takeUnretainedValue() as? NSObject,
+               transition.responds(to: postSel) {
+                let done: @convention(block) () -> Void = {}
+                _ = transition.perform(postSel, with: nil, with: done)
+            }
+        }
+        Thread.sleep(forTimeInterval: 0.15)
+        let actualDark = getAppearance()
+        guard actualDark == targetDark else {
+            fail("macOS appearance stayed \(actualDark ? "dark" : "light") after requesting \(arguments[3])")
+        }
+        out("scheme=\(actualDark ? "dark" : "light")")
+    default:
+        fail("unknown color-scheme operation: \(arguments[2])")
+    }
 default:
     fail("unknown command: \(arguments[1])")
 }
