@@ -465,11 +465,11 @@ describe("a second launch finds the setup it was started like", () => {
   const allowed =
     "/bin/kitty --config NONE --listen-on unix:/out/kitty-bb.sock -o clipboard_control=read-clipboard bun index.js"
 
-  it("takes the launch that differs only by the one setting", () => {
+  test("takes the launch that differs only by the one setting", () => {
     expect(isSameLaunchBut(launch(plain), launch(allowed))).toBe(true)
   })
 
-  it("refuses a launch with another setting of its own, or without one of the shared ones", () => {
+  test("refuses a launch with another setting of its own, or without one of the shared ones", () => {
     const bare = plain.replace("--config NONE ", "")
     const scrollbar = plain.replace(" bun", " -o scrollbar=never bun")
     for (const other of [bare, scrollbar, allowed]) {
