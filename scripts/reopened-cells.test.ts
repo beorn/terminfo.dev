@@ -7,10 +7,10 @@
  * @consumer projectResults and publicResults, the one selection every site page, census and script reads (33164).
  * @testonly none
  */
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs"
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { parseRun } from "@terminfo/run-parser"
 import type { ProbeResult, ProbeSuiteManifest } from "@terminfo/probe-defs"
 import { initializeRunDraft } from "@terminfo/probe-defs"
@@ -282,23 +282,24 @@ describe("a row withdraws only answers to the question it names (#44175)", () =>
 
   it("lets the first run of a suite be placed before that suite's file exists (#48382)", async () => {
     const dir = mkdtempSync(join(tmpdir(), "first-of-suite-"))
-    for (const name of ["probes-apps", "probes-libs", "probes-mux", "suites"]) mkdirSync(join(dir, name))
-    for (const name of ["raw-replies", "artifacts"]) symlinkSync(join(CONTENT_DIR, name), join(dir, name))
-    for (const name of ["features.json", "terminals.json"]) copyFileSync(join(CONTENT_DIR, name), join(dir, name))
-    writeFileSync(join(dir, "archived-exclusions.json"), JSON.stringify({ archivedExclusions: [] }))
-    writeFileSync(join(dir, "reopened-cells.json"), JSON.stringify({ rows: [row()] }))
-    for (const [id, file] of files) {
-      copyFileSync(join(CONTENT_DIR, "probes-mux", file), join(dir, "probes-mux", file))
-      const suiteFile = join("suites", `${byId(id).probeHash}.json`)
-      copyFileSync(join(CONTENT_DIR, suiteFile), join(dir, suiteFile))
-    }
-    const { probeHash } = byId(NEW_RUN)
-    derived.manifest = readSuiteManifestFile(join(CONTENT_DIR, "suites", `${probeHash}.json`), probeHash!)
     try {
+      for (const name of ["probes-apps", "probes-libs", "probes-mux", "suites"]) mkdirSync(join(dir, name))
+      for (const name of ["raw-replies", "artifacts"]) symlinkSync(join(CONTENT_DIR, name), join(dir, name))
+      for (const name of ["features.json", "terminals.json"]) copyFileSync(join(CONTENT_DIR, name), join(dir, name))
+      writeFileSync(join(dir, "archived-exclusions.json"), JSON.stringify({ archivedExclusions: [] }))
+      writeFileSync(join(dir, "reopened-cells.json"), JSON.stringify({ rows: [row()] }))
+      for (const [id, file] of files) {
+        copyFileSync(join(CONTENT_DIR, "probes-mux", file), join(dir, "probes-mux", file))
+        const suiteFile = join("suites", `${byId(id).probeHash}.json`)
+        copyFileSync(join(CONTENT_DIR, suiteFile), join(dir, suiteFile))
+      }
+      const { probeHash } = byId(NEW_RUN)
+      derived.manifest = readSuiteManifestFile(join(CONTENT_DIR, "suites", `${probeHash}.json`), probeHash!)
       const report = await placementDowngrades(byId(NEW_RUN), dir)
       expect(report.after).toContain("zellij")
     } finally {
       derived.manifest = undefined
+      rmSync(dir, { recursive: true, force: true })
     }
   })
 
@@ -316,8 +317,13 @@ describe("a row withdraws only answers to the question it names (#44175)", () =>
 })
 
 describe("loadReopenedCells", () => {
+  const dirs: string[] = []
+  afterEach(() => {
+    while (dirs.length > 0) rmSync(dirs.pop()!, { recursive: true, force: true })
+  })
   const write = (rows: unknown[]): string => {
     const dir = mkdtempSync(join(tmpdir(), "reopened-"))
+    dirs.push(dir)
     writeFileSync(join(dir, "reopened-cells.json"), JSON.stringify({ rows }))
     return dir
   }
