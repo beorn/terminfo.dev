@@ -1255,7 +1255,12 @@ export function explainSentCommand(
     // Two questions with the same words, and only the first is answered by the example beside them (page review of Dec 28).
     const hex = /^\x1bP\+Q((?:[0-9a-f]{2})+)/i.exec(raw)?.[1]
     const name = hex?.replace(/../g, (two) => String.fromCharCode(Number.parseInt(two, 16)))
-    const words = name && /^[\w.*]+$/.test(name) ? `Ask for the xterm setting “${name}”` : "Ask for an xterm setting"
+    const words =
+      name === "terminfoNoSuchXres"
+        ? "Ask for a made-up xterm setting, to compare"
+        : name && /^[\w.*]+$/.test(name)
+          ? `Ask for the xterm setting “${name}”`
+          : "Ask for an xterm setting"
     return { words, fallback: false }
   }
 
@@ -1303,7 +1308,9 @@ export function explainSentCommand(
           ? "Ask for the pointer shape"
           : arg === "terminfo-unknown-shape"
             ? MADE_UP_SHAPE_WORDS
-            : "Set pointer shape",
+            : arg === ""
+              ? "Reset pointer shape"
+              : `Set pointer shape to “${arg}”`,
         fallback: false,
       }
     if (code === "50") return { words: arg === "?" ? "Ask font name" : "Set font name", fallback: false }
@@ -8832,8 +8839,20 @@ function marksTheRoundItShows(
   }
 }
 
-/** A green card's mark on the try that decided (decidingTry); a red card gets its mark in proveRedCard. */
+/** A green card's mark on the try that decided (decidingTry); XTGETXRES red cards mark their real setting questions. */
 function theDecidingTryIsMarked(model: CardModel, featureId: string): CardModel {
+  if (featureId === "device.xtgetxres" && model.verdict?.tone === "no") {
+    const failed = decidingTry(model.steps, featureId, "fail")
+    if (failed.length > 0) {
+      return {
+        ...model,
+        steps: model.steps.map((step, i) => {
+          const { result: _result, ...plain } = step
+          return failed.includes(i) ? { ...plain, result: "fail" as const } : plain
+        }),
+      }
+    }
+  }
   const marked = model.steps.findIndex((step) => step.underTest && step.result === "pass")
   const [at] = marked < 0 ? [] : decidingTry(model.steps, featureId, "pass")
   if (at === undefined || at === marked || model.steps[marked]!.code !== model.steps[at]!.code) return model
@@ -9165,7 +9184,7 @@ function theAnsweredQuestionIsMarked(model: CardModel, featureId: string): CardM
   if (featureId === "extensions.osc22-pointer" && model.verdict?.tone === "no") {
     // The ✕ says which command failed, and that is never the made-up shape, which has to change nothing.
     const madeUp = model.steps.findIndex((step) => step.result && step.words === MADE_UP_SHAPE_WORDS)
-    const real = model.steps.findIndex((step) => step.words === "Set pointer shape")
+    const real = model.steps.findIndex((step) => step.words.startsWith("Set pointer shape"))
     if (madeUp < 0 || real < 0) return model
     const { result, underTest, ...plain } = model.steps[madeUp]!
     const marked = { ...model.steps[real]!, result, ...(underTest ? { underTest } : {}) }
@@ -9178,7 +9197,7 @@ function theAnsweredQuestionIsMarked(model: CardModel, featureId: string): CardM
     const shape =
       /^“(.+)”$/.exec(model.received?.value ?? "")?.[1] ?? /\]22;([\w-]+)/.exec(model.received?.code ?? "")?.[1]
     const set = model.steps.findIndex((step) =>
-      shape === undefined ? step.words === "Set pointer shape" : step.code?.startsWith(`ESC ]22;${shape} `),
+      shape === undefined ? step.words.startsWith("Set pointer shape") : step.code?.startsWith(`ESC ]22;${shape} `),
     )
     if (set < 0) return model
     const at = model.steps[set + 1]?.words.startsWith("Ask for the pointer shape") ? set + 1 : set

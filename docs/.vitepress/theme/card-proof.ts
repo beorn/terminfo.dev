@@ -195,6 +195,27 @@ const READ_STEPS: readonly ReadStep[] = [
       "a library answers the mode question before the command, after it and after switching it off; the second answer is " +
       "the one the card shows (@cpo/term 29 Dec, second reading by feature, #45888)",
   },
+  {
+    feature: "extensions.osc5522-clipboard",
+    step: "ESC ]5522;type=wdata ESC \\",
+    why:
+      "the write closes at the final empty wdata chunk, after which CSI c answered with no OSC 5522 reply and the " +
+      "clipboard still held the control text (mac45-terminal-clipboard, #34529)",
+  },
+  {
+    feature: "extensions.osc9-progress",
+    step: "ESC ]9;4;1;50 BEL",
+    why:
+      "the run tries normal 50 %, error 50 %, indeterminate, and clear; none drew a progress bar, so the first progress " +
+      "command carries the mark (mac49-cmux-progress, #34529)",
+  },
+  {
+    feature: "editing.decrqcra",
+    step: "ESC [ 1;1;1;1;1;5 * y",
+    why:
+      "the checksum request is followed by a made-up command and a window title to prove outer byte capture worked; the " +
+      "request itself is what neither answered nor passed on (linux254-screen, linux256-tmux, #34529)",
+  },
 ]
 
 const readStepFor = (featureId: string, subject: string | undefined, model: CardModel): number[] => {
@@ -322,7 +343,13 @@ const ALL_FAILED: Readonly<Record<string, string>> = {
 
 export function decidingTry(steps: readonly CardStepRow[], featureId: string, mark: "pass" | "fail"): number[] {
   const failed = mark === "fail" ? ALL_FAILED[featureId] : undefined
-  if (failed) return steps.flatMap((step, i) => (step.code.startsWith(failed) ? [i] : []))
+  if (failed) {
+    return steps.flatMap((step, i) =>
+      step.code.startsWith(failed) && !(featureId === "device.xtgetxres" && step.words.includes("made-up"))
+        ? [i]
+        : [],
+    )
+  }
   if (featureId !== "modes.deccolm") return []
   const allowed = steps.findIndex((step) => /\?40 h$/.test(step.code))
   const on = steps.findIndex((step, i) => allowed >= 0 && i > allowed && /\?3 h$/.test(step.code))
