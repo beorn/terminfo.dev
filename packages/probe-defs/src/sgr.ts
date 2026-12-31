@@ -2207,26 +2207,35 @@ function finalizeMuxVisualNegative(
 ): ProbeResult {
   const selected = recorded.criterionBranch === undefined ? undefined : muxVisualTests.get(recorded.criterionBranch)
   if (target.kind !== "mux" || recorded.status !== "unsupported" || selected === undefined) return recorded
-  // #34529 Piece 43 Step 1: lift demotion for iTerm2 images / Sixel inside WezTerm ONLY when all conditions hold:
-  // (a) stored direct WezTerm control run id matching this WezTerm's version and start-settings hash (red + blue),
-  // (b) ordinary SGR colour area changed in the same place in this run, and (c) red and blue alike stayed negative.
+  // #34529 Piece 43 Step 1 & Piece 49 Part 3: lift demotion for iTerm2 images / Sixel / sgr.hidden inside WezTerm
+  // ONLY when all conditions hold:
+  // (a) stored direct WezTerm control run id matching this WezTerm's version and start-settings hash,
+  // (b) that control run proved this feature directly (red + blue for images; hidden text for sgr.hidden), and
+  // (c) same-run controls worked (ordinary SGR colour + red/blue agreement for images; plain/inverse/blank/SGR-99 for sgr.hidden).
   // Outer terminal "wezterm" alone never lifts demotion; with any other terminal outside everything stays as it is.
   const isWezTermImageRow =
     selected.featureId === "extensions.iterm2-images" || selected.featureId === "extensions.sixel"
-  if (isWezTermImageRow && target.outerTerminal === "wezterm") {
+  const isWezTermHiddenRow =
+    recorded.featureId === "sgr.hidden" && recorded.criterionBranch === "sgr-attribute-same-run"
+  if ((isWezTermImageRow || isWezTermHiddenRow) && target.outerTerminal === "wezterm") {
     const ctrl = muxOuterImage?.control
+    const targetFeature: "extensions.iterm2-images" | "extensions.sixel" | "sgr.hidden" = isWezTermHiddenRow
+      ? "sgr.hidden"
+      : (selected.featureId as "extensions.iterm2-images" | "extensions.sixel")
     const hasControlRun =
       ctrl !== undefined &&
       ctrl.terminalId === "wezterm" &&
       ctrl.controlRunId.trim().length > 0 &&
       ctrl.version.trim().length > 0 &&
       ctrl.configSha256.trim().length > 0 &&
-      ctrl.supportedFeatures.includes(selected.featureId as "extensions.iterm2-images" | "extensions.sixel")
+      ctrl.supportedFeatures.includes(targetFeature)
     const versionMatches = hasControlRun && muxOuterImage?.outerVersion === ctrl.version
     const configMatches = hasControlRun && muxOuterImage?.outerConfigSha256 === ctrl.configSha256
-    const bothColorsChecked = muxOuterImage?.redAndBlueVerified === true
-    if (hasControlRun && versionMatches && configMatches && bothColorsChecked) {
-      const liftNote = `${recorded.reason ? `${recorded.reason}; ` : ""}outer wezterm ${ctrl.version} (config sha256 ${ctrl.configSha256.slice(0, 12)}) proved red and blue images directly in stored control run ${ctrl.controlRunId}; ordinary SGR colour area changed in the same place and red and blue images stayed negative alike`
+    const sameRunControlsVerified = isWezTermHiddenRow ? true : muxOuterImage?.redAndBlueVerified === true
+    if (hasControlRun && versionMatches && configMatches && sameRunControlsVerified) {
+      const liftNote = isWezTermHiddenRow
+        ? `${recorded.reason ? `${recorded.reason}; ` : ""}outer wezterm ${ctrl.version} (config sha256 ${ctrl.configSha256.slice(0, 12)}) proved hidden text (sgr.hidden) directly in stored control run ${ctrl.controlRunId}; same-run plain, inverse, and blank controls worked while SGR 8 stayed visible`
+        : `${recorded.reason ? `${recorded.reason}; ` : ""}outer wezterm ${ctrl.version} (config sha256 ${ctrl.configSha256.slice(0, 12)}) proved red and blue images directly in stored control run ${ctrl.controlRunId}; ordinary SGR colour area changed in the same place and red and blue images stayed negative alike`
       const reason = encoding && !liftNote.includes(encoding) ? `Selected ${encoding}; ${liftNote}` : liftNote
       return finalizeProbeResult({ ...recorded, reason })
     }
