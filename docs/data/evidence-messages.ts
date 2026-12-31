@@ -147,7 +147,7 @@ export type EvidenceFacts =
   /** macOS: what the Mac's own sound output did after the app's bell and after the command (#34529). */
   | { kind: "app-state"; read: "mac-sound"; played: boolean }
   /** macOS: the shape of the mouse pointer over our window, asked from the system (#34529). */
-  | { kind: "app-state"; read: "mac-pointer"; changed: boolean; both: boolean }
+  | { kind: "app-state"; read: "mac-pointer"; changed: boolean; both: boolean; resetName?: "text" | "default" }
   /** Shell marks read by a triple click, which selects only text of the same kind (Ghostty, cmux; #34529). */
   | { kind: "app-state"; read: "selected-text"; protocol: string; marks: number; cut: boolean }
   /** The clipboard after a write that changed nothing: still the text the run had put there itself. */
@@ -1894,7 +1894,15 @@ function macReading(stored: StoredEvidence): EvidenceFacts | undefined {
     ) {
       refuse("pointer shapes whose controls or result don't fit")
     }
-    return { kind: "app-state", read: "mac-pointer", changed: passed, both: pointer !== normal }
+    const resetName = read("restoredBy")
+    if (resetName !== undefined && resetName !== "text" && resetName !== "default") refuse("a reset by an unknown name")
+    return {
+      kind: "app-state",
+      read: "mac-pointer",
+      changed: passed,
+      both: pointer !== normal,
+      ...(resetName !== undefined && { resetName: resetName as "text" | "default" }),
+    }
   }
   if (reader === "mac-osc0") {
     const [second, after, wanted] = [read("controls.second"), read("target.after"), read("target.expected")]
@@ -2732,7 +2740,7 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
       return [
         `Asked macOS for the shape of the mouse pointer over the window after a made-up name, ${facts.both || !facts.changed ? "“crosshair” and “pointer”" : "“crosshair”"}, and the reset.`,
         facts.changed
-          ? `${facts.both ? "Both names gave a new shape" : "The name “crosshair” gave a new shape"}, and the reset brought the first one back; the made-up name changed nothing.`
+          ? `${facts.both ? "Both names gave a new shape" : "The name “crosshair” gave a new shape"}, and ${facts.resetName ? `the name “${facts.resetName}”` : "the reset"} brought the first one back; the made-up name changed nothing.`
           : "It stayed the same each time, though it did change where the app itself uses another shape.",
       ]
     }

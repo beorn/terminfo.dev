@@ -1111,7 +1111,9 @@ describe("the mouse pointer's shape on the Mac (#34529)", () => {
     expect(second(stored("supported", "c", "a"))).toBe(
       "The name “crosshair” gave a new shape, and the reset brought the first one back; the made-up name changed nothing.",
     )
-    expect(second(stored("supported", "c", "d"))).toMatch(/^Both names gave a new shape/)
+    expect(second(stored("supported", "c", "d", { restoredBy: "text" }))).toBe(
+      "Both names gave a new shape, and the name “text” brought the first one back; the made-up name changed nothing.",
+    )
     expect(second(stored("unsupported", "a", "a"))).toBe(
       "It stayed the same each time, though it did change where the app itself uses another shape.",
     )
