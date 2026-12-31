@@ -381,6 +381,8 @@ graphics query or the Sixel geometry query that arrives after that DA1 answer wa
 and answered by the outer terminal, so the result stays at PROBE TODO. A colour reset or a
 colour-stack operation whose earlier colour returns in such a reply stays at PROBE TODO as
 well; a colour that stays changed is still Unsupported.
+OSC 99 goes on after such a reply: the test sends a notification, and whether it reaches the run's own desktop
+through the multiplexer decides the row.
 `TermProbeSource.insideMultiplexer` carries the fact for all four multiplexers; `mux`
 names only tmux and Screen.
 

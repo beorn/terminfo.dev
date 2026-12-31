@@ -11698,8 +11698,12 @@ const extensionDefinitions: ProbeDefinition[] = [
       async (ctx) => {
         const id = sourceRandomUUID(ctx)
         const reply = await ctx.queryWithSentinelOutcome(`\x1b]99;i=${id}:p=?;\x1b\\`, osc99Reply(id))
-        if (reply.match) return passedOnReply(ctx, reply) ?? notificationQueryResult(reply, id)
+        // The answer of the terminal around a multiplexer says nothing about the multiplexer (@cpo/term cc77e2e1). A
+        // notification does: it either reaches the desktop through it or it doesn't.
+        const passedOn = reply.match === null ? null : passedOnReply(ctx, reply)
+        if (reply.match && !passedOn) return notificationQueryResult(reply, id)
         if (ctx.withNotificationObserver) return liveNotificationProbe(ctx, "99")
+        if (passedOn) return passedOn
         // cmux keeps its notifications in its own list, which this row cannot read yet (README: OSC 9/99/777).
         if (ctx.backendName === "cmux") {
           return notTestedResult(
