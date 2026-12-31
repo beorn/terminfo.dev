@@ -57,6 +57,15 @@ const LOOKS_DIFFERENT: Readonly<Record<string, Readonly<Record<string, string>>>
   "input.xtest-wheel": { warp: "the wheel names a row five lower than a click at the same spot" },
 }
 
+/** What a green result leaves out, in the run's own words: the run writes it only where it is so (#34529). */
+const LEFT_OUT =
+  /^(?:(?:iTerm2 marks whole lines|Herdr works with whole rows here); )?the column wasn't tested\.$|^mode 47 empties the second screen too, so we can't tell which command did it here\.$/i
+
+function leftOutNote(status: string | undefined, reason: string | undefined): string | undefined {
+  if (status !== "supported" || !reason || !LEFT_OUT.test(reason)) return undefined
+  return reason.replace(/^(The|Mode)\b/, (word) => word.toLowerCase()).slice(0, -1)
+}
+
 export interface NotedRun {
   readonly subject?: { readonly kind: string; readonly id?: string | null }
   readonly nonDefaultSetting?: RunNonDefaultSetting
@@ -86,6 +95,7 @@ export function supportNote(input: {
       : undefined) ??
     (status === "supported" ? LOOKS_DIFFERENT[featureId]?.[run?.subject?.id ?? ""] : undefined) ??
     outerDependentNote(run?.subject?.kind, featureId, status, run?.subject?.id) ??
+    leftOutNote(status, result?.reason) ??
     filledSupportNote(status, result?.supplement)
   )
 }

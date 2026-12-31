@@ -73,6 +73,26 @@ describe("the condition of a Supported result", () => {
   const note = (kind: string, id: string, featureId: string, status = "supported") =>
     supportNote({ run: { subject: { kind, id } }, featureId, status, result: { status } })
 
+  it("says beside a green result what the run left out, in the run's own words (#34529)", () => {
+    const said = (status: string, reason: string) =>
+      supportNote({
+        run: { subject: { kind: "term", id: "vs-code" } },
+        featureId: "extensions.osc133-a",
+        status,
+        result: { status, reason },
+      })
+    expect(said("supported", "The column wasn't tested.")).toBe("the column wasn't tested")
+    expect(said("supported", "iTerm2 marks whole lines; the column wasn't tested.")).toBe(
+      "iTerm2 marks whole lines; the column wasn't tested",
+    )
+    expect(
+      said("supported", "Mode 47 empties the second screen too, so we can't tell which command did it here."),
+    ).toBe("mode 47 empties the second screen too, so we can't tell which command did it here")
+    // A red result, and any other reason, says nothing here.
+    expect(said("unsupported", "The column wasn't tested.")).toBeUndefined()
+    expect(said("supported", "The mark is stored. The column wasn't tested.")).toBeUndefined()
+  })
+
   it("names the setting the run turned on", () => {
     const run = { subject: { kind: "term", id: "wezterm" }, nonDefaultSetting: keyboard }
     const featureId = "extensions.kitty-keyboard"
