@@ -880,10 +880,13 @@ it.each([
   ["jump", null, "unsupported"],
   ["jump at limit", 0, "unsupported"],
   // An app that claims mode 4 needs a key that arrives after the pictures (@failure it stayed open forever, #34529).
-  ["jump, key arrives", 2, "unsupported"],
+  // About the same time with the mode on is no No against the app's own claim (@failure it read No without its manual).
+  ["jump, key arrives", 2, "probe-todo"],
   // xterm draws each line by itself with the mode on, without a pause a picture could catch (@failure it read No).
   ["jump, each line drawn", 2, "supported"],
   ["jump, times unclear", 2, "probe-todo"],
+  // Five times as long, but only by 8 ms: too little to tell from chance.
+  ["jump, tiny times", 2, "probe-todo"],
   ["jump, no answer after the lines", 2, "probe-todo"],
   ["jump, key is lost", 2, "probe-todo"],
   ["jump", 2, "probe-todo"],
@@ -925,7 +928,7 @@ it.each([
       if (lines > 100) {
         longScrolls++
         const drawn = behavior === "jump, each line drawn" || (behavior === "jump, times unclear" && longScrolls === 2)
-        clock += smooth && drawn ? 120 : 15
+        clock += behavior === "jump, tiny times" ? (smooth ? 10 : 2) : smooth && drawn ? 120 : 15
       } else if (behavior !== "no movement") remaining += lines
     },
     queryCursorPosition: async () =>
@@ -961,7 +964,8 @@ it.each([
   }
   const callback = await modesProbes.find((item) => item.id === "modes.decsclm")!.term!(source as TermProbeSource)
   expect(callback.observation?.outcome ?? callback.tests?.[0]?.status).toBe(expected)
-  if (behavior === "jump, key arrives") expect(callback.note).toContain("the status answer names this command")
+  if (behavior === "jump, key arrives")
+    expect(callback.tests?.[0]?.reason).toMatch(/names mode 4, .* about as long .*15 ms on, 15 ms off/)
   if (behavior === "jump, each line drawn")
     expect(callback.observation?.note).toBe("With the mode on, the text moves one line at a time.")
   // The record names the focus whether or not the app claims the mode.

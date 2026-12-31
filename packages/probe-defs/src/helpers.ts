@@ -3576,33 +3576,35 @@ async function scrollCadence(ctx: TermProbeSource, snapshot: DecrpmPs | null): P
       pace = await scrollPace(ctx, off, on)
       const { pairs, verdict } = pace
       const times = pairs.map((pair) => `${pair.on} ms on, ${pair.off} ms off`).join("; ")
-      if (verdict === "unclear")
+      // A No against the app's own claim needs someone who has read its documentation, which a test can't know
+      // (@cpo/term, Dec 30).
+      if (verdict !== "slower") {
+        const found =
+          verdict === "same" ? "took about as long with the mode on" : "didn't settle whether the mode works"
         return unresolved(
-          `The text jumped, but the time for ${PACE_LINES} lines didn't settle whether the mode works (${times})`,
+          `The text jumped, but the status answer names mode 4, and the time for ${PACE_LINES} lines ${found} (${times})`,
         )
-      if (verdict === "slower") {
-        const note = "With the mode on, the text moves one line at a time."
-        const observed = evidence()
-        return {
-          pass: true,
-          note: `${note} ${PACE_LINES} lines took ${times}`,
-          response: observed,
-          observation: { outcome: "supported", assertionType: "query_reply", note },
-          assertions: [
-            {
-              assertionType: "query_reply",
-              kind: "positive",
-              expected: `${PACE_LINES} lines take at least twice as long with mode 4 on, in all three pairs`,
-              observed,
-            },
-          ],
-        }
+      }
+      const note = "With the mode on, the text moves one line at a time."
+      const observed = evidence()
+      return {
+        pass: true,
+        note: `${note} ${PACE_LINES} lines took ${times}`,
+        response: observed,
+        observation: { outcome: "supported", assertionType: "query_reply", note },
+        assertions: [
+          {
+            assertionType: "query_reply",
+            kind: "positive",
+            expected: `${PACE_LINES} lines take at least twice as long with mode 4 on, in all three pairs`,
+            observed,
+          },
+        ],
       }
     }
     const note = smooth
       ? "Only with mode 4 on did all three scrolls show intermediate positions."
-      : "The text jumped, with the mode on just as without it. All nine lines moved within 250 ms in all three pairs." +
-        (claimed ? ` Yet ${CLAIM_WITHOUT_EFFECT}.` : "")
+      : "The text jumped, with the mode on just as without it. All nine lines moved within 250 ms in all three pairs."
     const observed = evidence()
     return {
       pass: smooth,

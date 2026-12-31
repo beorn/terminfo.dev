@@ -18,9 +18,11 @@ interface Terminal {
   readonly sees?: boolean
   /** A multiplexer that answers itself, or that hands the question on to the terminal around it. */
   readonly mux?: "answers" | "hands on"
+  /** No multiplexer: the terminal's own answer comes after its answer to the end marker. */
+  readonly late?: true
 }
 
-async function run({ reports, sees = true, mux }: Terminal) {
+async function run({ reports, sees = true, mux, late }: Terminal) {
   let mode = false
   let scheme: "light" | "dark" = "light"
   const switches: string[] = []
@@ -43,7 +45,7 @@ async function run({ reports, sees = true, mux }: Terminal) {
     ...(mux && { insideMultiplexer: true, outerColorSchemeSetting: "Kitty: theme files" }),
     queryWithSentinelOutcome: async () => ({
       ...outcome(code(sees && scheme === "dark")),
-      ...(mux === "hands on" && { sentinel: { atMs: 1, graceMs: 0 } }),
+      ...((mux === "hands on" || late) && { sentinel: { atMs: 1, graceMs: 0 } }),
     }),
     switchColorScheme: async (next: "light" | "dark") => {
       scheme = next
@@ -70,6 +72,8 @@ test("a report with the right value at each switch, and none while the mode is o
 
 test("a terminal that sees each switch and reports nothing is a No", async () => {
   expect((await run({})).observation).toMatchObject({ outcome: "unsupported" })
+  // Without a multiplexer a late answer is still the terminal's own.
+  expect((await run({ late: true })).observation).toMatchObject({ outcome: "unsupported" })
 })
 
 // @failure A multiplexer's row speaks of Kitty's theme files, or Kitty's own answer passes for the multiplexer's.

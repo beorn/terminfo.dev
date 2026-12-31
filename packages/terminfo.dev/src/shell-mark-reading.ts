@@ -56,6 +56,8 @@ export function shellMarkReading(input: {
     // OSC 633 D is compared with OSC 133 D as its control, so its missing effect is about this effect alone.
     if (featureId === "extensions.osc133-d" && endsInput && target.after !== target.expected)
       return open("The text after D did not count as output, which says nothing about its exit code")
+    if (featureId === "extensions.osc133-b" && startsInput && target.after !== target.expected)
+      return open("The text after B did not count as input, which says nothing about its column")
   }
   if (!a.runId || a.runId !== b.runId) return open("The two readings did not come from one run")
   if (a.target.expected === b.target.expected) return open("The two positions or values were the same")

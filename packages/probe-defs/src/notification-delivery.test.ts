@@ -24,6 +24,8 @@ type Run = {
   insideMultiplexer?: true
   /** The terminal around the multiplexer answers the OSC 99 question, after the multiplexer's own answer to the marker. */
   outerAnswers?: true
+  /** The run has no desktop of its own that could see a notification. */
+  unobserved?: true
 }
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
@@ -91,8 +93,10 @@ function terminal(run: Run) {
         return { ownedWindowId: "owned", helperWindowId: "helper", focusedWindowIds: ["owned", "helper", "owned"] }
       },
     },
-    withNotificationObserver: async (work: Parameters<NonNullable<TermProbeSource["withNotificationObserver"]>>[0]) =>
-      work(fixture),
+    ...(!run.unobserved && {
+      withNotificationObserver: async (work: Parameters<NonNullable<TermProbeSource["withNotificationObserver"]>>[0]) =>
+        work(fixture),
+    }),
   }
   return source as unknown as TermProbeSource
 }
@@ -156,4 +160,9 @@ test("inside a multiplexer the notification decides OSC 99, not the outer termin
     status: "unsupported",
     text: expect.stringContaining("after the multiplexer had read it"),
   })
+  // With nobody watching the desktop, the outer terminal's answer still says nothing about the multiplexer.
+  const open = terminal({ ...mux, unobserved: true })
+  const graded = await extensionsProbes.find((definition) => definition.id === ROWS[2])!.term!(open)
+  expect(graded.observation).toBeUndefined()
+  expect(JSON.stringify(graded)).toContain("so it came from the terminal around it")
 })

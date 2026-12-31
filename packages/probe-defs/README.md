@@ -223,7 +223,8 @@ drawn.
 Two equal runs and the App's own documentation are checked before such a No is placed.
 An App may also scroll line by line without a pause, as xterm does, and no picture falls in between. When it says it
 knows `modes.decsclm` and the text jumped, the test times 400 lines three times with the mode off and on. At least twice
-as long with it on, every time, is Supported; about the same time leaves the No; anything between stays open.
+as long with it on, every time, is Supported. Anything else stays open, with the times in the reason: a No against the
+App's own answer needs someone who has read its documentation.
 
 Silence under mode 1003 decides Unsupported only after the same row has seen the pointer
 move: with a button held, mode 1002 must report the movement. A click proves only the
