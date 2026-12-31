@@ -790,10 +790,18 @@ export async function readMacOsc1(
             } else if (diffATo7999.changedPixels > 0) {
               chromeMatchedA = false
               chromeUnreadableReason = `pixels outside the text area changed after made-up OSC 7999 (${diffATo7999.changedPixels} px; ${chromeAfterA.ref} vs ${chromeAfter7999.ref})`
+            } else if (chromeSteps["after-7999"]?.lastChangeMs != null) {
+              // A change that went away again by the last picture still means that this place doesn't hold still.
+              chromeMatchedA = false
+              chromeUnreadableReason = `the area outside the text changed for a moment after made-up OSC 7999 (at ${chromeSteps["after-7999"].lastChangeMs} ms)`
             } else if (diffAToB.changedPixels > 0) {
               chromeMatchedA = true
               chromeChangedAfterB = true
               chromeUnreadableReason = `pixels outside the text area changed after OSC 1 payload B (${diffAToB.changedPixels} px; inspect ${chromeAfterA.ref} vs ${chromeAfterB.ref})`
+            } else if (chromeSteps["after-B"]?.lastChangeMs != null) {
+              chromeMatchedA = true
+              chromeChangedAfterB = true
+              chromeUnreadableReason = `the area outside the text changed for a moment after OSC 1 payload B (at ${chromeSteps["after-B"].lastChangeMs} ms; inspect the pictures)`
             } else {
               chromeMatchedA = true
               chromeUnreadableReason = undefined

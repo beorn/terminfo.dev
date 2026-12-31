@@ -708,8 +708,11 @@ describe("hosted macOS OSC 1 quiet-time chrome settling through runProbeBatch", 
     readonly sidebarDelayMs: number
     readonly osc1ChangesSidebar: boolean
     readonly neverAtRest?: boolean
+    /** After this command the sidebar shows another text for one second and then the old one again. */
+    readonly flashAfter?: 1 | 7999
   }) {
-    const { sidebarDelayMs, osc1ChangesSidebar, neverAtRest = false } = options
+    const { sidebarDelayMs, osc1ChangesSidebar, neverAtRest = false, flashAfter } = options
+    let flashFrom: number | undefined
     let clockMs = 0
     let shotSeq = 0
     let windowTitle = "initial-shell"
@@ -741,6 +744,8 @@ describe("hosted macOS OSC 1 quiet-time chrome settling through runProbeBatch", 
           } else {
             pendingSidebar = { value, readyAt: clockMs + sidebarDelayMs }
           }
+        } else if (code === flashAfter) {
+          flashFrom = clockMs + 1_000
         } else if (code === 1 && osc1ChangesSidebar) {
           if (sidebarDelayMs === 0) {
             sidebarTitle = value
@@ -799,7 +804,8 @@ describe("hosted macOS OSC 1 quiet-time chrome settling through runProbeBatch", 
             const textArea = { x: 2, y: 2, width: 6, height: 4 }
             const rgba = new Uint8Array(width * height * 4)
             const topColor = colorForText(topBarTitle)
-            const sideColor = neverAtRest ? ((shotSeq * 7) % 250) + 1 : colorForText(sidebarTitle)
+            const flashing = flashFrom !== undefined && clockMs >= flashFrom && clockMs < flashFrom + 1_000
+            const sideColor = neverAtRest ? ((shotSeq * 7) % 250) + 1 : colorForText(flashing ? "flash" : sidebarTitle)
             // Vary inside-text-area pixels on every shot so each shot has a distinct ref while outside pixels stay steady.
             const insideColor = (shotSeq * 13) % 255
             for (let py = 0; py < height; py++) {
@@ -941,6 +947,15 @@ describe("hosted macOS OSC 1 quiet-time chrome settling through runProbeBatch", 
     expect(chromePictures.steps["before-A"]?.settled).toBe(false)
     expect(chromePictures.steps["before-A"]?.pictures).toBe(CHROME_MAX_SETTLE_MS / CHROME_POLL_MS + 1)
     expect(chromePictures.steps["after-A"]).toBeUndefined()
+  })
+
+  test("(e) a text that shows for a moment and goes away again -> open, never No", async () => {
+    const afterB = await runLateSidebarBatch({ sidebarDelayMs: 0, osc1ChangesSidebar: false, flashAfter: 1 })
+    expect(afterB.result.status).toBe("probe-todo")
+    expect(afterB.result.reason).toMatch(/for a moment after OSC 1 payload B/)
+    const after7999 = await runLateSidebarBatch({ sidebarDelayMs: 0, osc1ChangesSidebar: false, flashAfter: 7999 })
+    expect(after7999.result.status).toBe("probe-todo")
+    expect(after7999.result.reason).toMatch(/for a moment after made-up OSC 7999/)
   })
 
   test("(d) sidebar follows at once -> 3 s quiet time, same verdict as before", async () => {
