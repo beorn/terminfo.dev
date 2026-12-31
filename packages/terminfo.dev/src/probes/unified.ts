@@ -96,7 +96,7 @@ import {
 } from "../owned-terminal.ts"
 import { bindReceiptToRun, readDisposableReceipt, type DisposableReceipt } from "../disposable-receipt.ts"
 import { beginMuxSgrCommandRead, hasOuterCommandMatcher, XTERM_LINUX_BUILDS } from "../app-semantic-state.ts"
-import { POINTER_OVER_OTHER_WINDOW, WINDOW_SIZE_LOST } from "../darwin-input.ts"
+import { POINTER_OVER_OTHER_WINDOW, WINDOW_SIZE_LOST, type DarwinColorSchemeSwitcher } from "../darwin-input.ts"
 import { ROW_TIMING_KEY, rowTimingReply, type RowTiming } from "@terminfo/run-parser"
 
 /**
@@ -304,6 +304,9 @@ export function selectAppProbes(
 
 /**
  * OSC633 P can pin the pane cwd until it closes, so it follows cwd and prompt observations.
+ * `modes.color-scheme-reporting` runs at the end of `mainBody`, before the text-colour probes and any modal
+ * prompts, so `refuseLaterCaptures` and consent sheets do not disable its text-area picture proof while its
+ * `finally` restores the initial macOS appearance before later rows run (#34529).
  * The text-colour probes run after every other probe of the body: a terminal that ignores OSC 110 keeps their
  * colour, and then no later picture counts (`refuseLaterCaptures`, #44175).
  * OSC 52 stays after the other probes so a clipboard write does not disturb them. Consent
@@ -356,7 +359,9 @@ export function scheduleAppProbes<T extends { readonly id: string }>(
   const coloured = body.filter((probe) => textColour.includes(probe.id))
   const asks = clipboard.filter((probe) => asksForClipboard.includes(probe.id))
   const silent = clipboard.filter((probe) => !asks.includes(probe))
-  return [...body.filter((probe) => !textColour.includes(probe.id)), ...coloured, ...silent, ...orderedConsent, ...asks]
+  const schemeSwitch = body.filter((probe) => probe.id === "modes.color-scheme-reporting")
+  const mainBody = body.filter((probe) => !textColour.includes(probe.id) && probe.id !== "modes.color-scheme-reporting")
+  return [...mainBody, ...schemeSwitch, ...coloured, ...silent, ...orderedConsent, ...asks]
 }
 
 /**
@@ -792,6 +797,8 @@ async function runProbeBatchInRun(
     macLinkClick?: MacLinkClickDriver
     /** The subject owner's viewport route (34313); only the history rows read it, never the public input fixture. */
     viewportScroll?: ViewportScroll
+    /** Hosted disposable macOS Light/Dark appearance switcher (#34529); only `modes.color-scheme-reporting`. */
+    darwinColorScheme?: DarwinColorSchemeSwitcher
     ownedTerminal?: OwnedTerminal
     /** The classic console's own trace, read before the batch (#34529). */
     readParserTrace?: TermProbeSource["readParserTrace"]
@@ -1789,6 +1796,32 @@ async function runProbeBatchInRun(
         renameSync(`${colorSchemeFile}.next`, colorSchemeFile)
       }
     }
+    const darwinColorScheme =
+      options.darwinColorScheme &&
+      ownsTerminal &&
+      Boolean(disposable) &&
+      !isVerifiedLinuxMux &&
+      options.subject?.kind === "term" &&
+      options.subject.os === "macos" &&
+      probe.id === "modes.color-scheme-reporting"
+        ? options.darwinColorScheme
+        : undefined
+    let initialDarwinColorScheme: "light" | "dark" | undefined
+    let darwinColorSchemeSwitched = false
+    let firstDarwinSwitchError: unknown
+    if (darwinColorScheme) {
+      probeSource.switchColorScheme = async (scheme) => {
+        await verify?.()
+        try {
+          await darwinColorScheme.switchTo(scheme)
+          darwinColorSchemeSwitched = true
+        } catch (error) {
+          if (!darwinColorSchemeSwitched) firstDarwinSwitchError = error
+          throw error
+        }
+      }
+      probeSource.switchColorSchemeAlways = true
+    }
     const notificationReceiptPath = process.env.TERMINFO_NOTIFICATION_FIXTURE_RECEIPT
     if (
       notificationReceiptPath &&
@@ -2197,6 +2230,14 @@ async function runProbeBatchInRun(
       /** Set when the wall could not return a held viewport; thrown outside the per-probe catch (34645). */
       let viewportNotSettled: ViewportReturnRefused | undefined
       try {
+        if (darwinColorScheme) {
+          try {
+            initialDarwinColorScheme = await darwinColorScheme.read()
+          } catch (error) {
+            firstDarwinSwitchError = error
+            throw error
+          }
+        }
         // A probe may declare its own wall (default 30s). It starts at its declared wall so non-capturing
         // probes and pre-capture hangs never loosen; on its first capture attempt it upgrades once using
         // this host's measured capture cadence (#39689).
@@ -2348,8 +2389,50 @@ async function runProbeBatchInRun(
               noObservable: `Screen: screen -Q title is unavailable: ${error instanceof Error ? error.message : String(error)}`,
             },
           }
+        } else if (darwinColorScheme && !darwinColorSchemeSwitched && error === firstDarwinSwitchError) {
+          result = {
+            pass: false,
+            notTested: {
+              reason: "no-semantic-observable",
+              noObservable: `macOS appearance switch unavailable: ${error instanceof Error ? error.message : String(error)}`,
+            },
+          }
         } else throw error
       } finally {
+        let darwinRestoreRefused: Error | undefined
+        if (darwinColorScheme && initialDarwinColorScheme !== undefined) {
+          try {
+            const beforeRestore = await darwinColorScheme.read()
+            if (beforeRestore === initialDarwinColorScheme) {
+              batch.rawReplies["collector.darwinColorSchemeRestore"] = JSON.stringify({
+                initial: initialDarwinColorScheme,
+                beforeRestore,
+                restored: beforeRestore,
+                readBack: beforeRestore,
+                switched: false,
+              })
+            } else {
+              const restored = await darwinColorScheme.switchTo(initialDarwinColorScheme)
+              const readBack = await darwinColorScheme.read()
+              batch.rawReplies["collector.darwinColorSchemeRestore"] = JSON.stringify({
+                initial: initialDarwinColorScheme,
+                beforeRestore,
+                restored,
+                readBack,
+                switched: true,
+              })
+              if (restored !== initialDarwinColorScheme || readBack !== initialDarwinColorScheme) {
+                throw new Error(
+                  `macOS appearance failed to restore to ${initialDarwinColorScheme} (restored=${restored}, readBack=${readBack})`,
+                )
+              }
+            }
+          } catch (restoreError) {
+            const refused = restoreError instanceof Error ? restoreError : new Error(String(restoreError))
+            refused.name = "MutationRestoreRefused"
+            darwinRestoreRefused = refused
+          }
+        }
         sourceSession.finish()
         // An abandoned log is not complete. Stringifying it throws
         // "call log recording has not completed" and replaces the probe-todo (#33047).
@@ -2360,6 +2443,7 @@ async function runProbeBatchInRun(
         // The wall ends the callback's hold on the terminal, not the measurement: the geometry
         // after it is what the timed-out row is judged against (#33431).
         if (geometryCheck) geometryCheck.post = await readGeometry()
+        if (darwinRestoreRefused) throw darwinRestoreRefused
       }
       // Outside the per-probe catch: the run stops here, with this row's evidence retained, and nothing
       // after it is graded on a window that may still be held.

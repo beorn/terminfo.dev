@@ -3623,8 +3623,10 @@ const COLOR_SCHEME_REPORT_MS = 2000
 
 /**
  * Mode 2031 on its effect (#34529): the desktop switches between light and dark, twice with the mode on, and once
- * before and once after that with it off. Yes needs both reports with the right value and none while the mode was off. No needs a terminal that sees each
- * switch, by its own answer to `CSI ? 996 n`, and still reports nothing. Everything else stays open.
+ * before and once after that with it off. Yes needs both reports with the right value and none while the mode was off.
+ * No needs a terminal that saw each switch — either its answer to `CSI ? 996 n` followed all four switches, or the
+ * background of plain cells in the text area alternated cleanly (`dark1 === dark2`, `light1 === light2`,
+ * `dark1 !== light1`) — and still reported nothing. Changing only the window frame proves nothing and stays open.
  */
 async function colorSchemeSwitch(
   ctx: TermProbeSource,
@@ -3633,43 +3635,109 @@ async function colorSchemeSwitch(
   readInjected: NonNullable<TermProbeSource["readInjected"]>,
 ): Promise<ProbeCallbackResult> {
   const value = (raw: string) => /\x1b\[\?997;([12])n/.exec(raw)?.[1]
-  const turn = async (scheme: "light" | "dark") => {
+  const canCaptureTextArea = ctx.capture !== undefined && ctx.captureKind !== "text-cells"
+  const sampleCells = canCaptureTextArea ? { top: 2, left: 2, bottom: 3, right: 5 } : undefined
+  const frames: ObservationFrame[] = []
+  if (canCaptureTextArea) {
+    ctx.write("\x1b[0m\x1b[?25l\x1b[2J\x1b[H")
+  }
+  const turn = async (phase: string, scheme: "light" | "dark") => {
     const report = await readInjected(COLOR_SCHEME_REPLY, COLOR_SCHEME_REPORT_MS, () => switchTo(scheme))
     const answer = await ctx.queryWithSentinelOutcome(COLOR_SCHEME_QUERY, COLOR_SCHEME_REPLY)
-    return { scheme, expected: scheme === "dark" ? "1" : "2", report: report.raw, answer: value(answer.raw) }
+    let textBackground: string | undefined
+    let regionDigest: string | undefined
+    let wholeDigest: string | undefined
+    let frameRef: string | undefined
+    if (sampleCells && ctx.capture) {
+      const frame = await ctx.capture({
+        role: "control",
+        label: `modes.color-scheme-reporting: ${phase} (${scheme})`,
+        cells: sampleCells,
+      })
+      frames.push(frame)
+      if (frame.kind === "pixels") {
+        textBackground = frame.rendering?.background
+        regionDigest = frame.regionDigest
+        wholeDigest = frameDigests(frame).whole
+        frameRef = frame.ref
+      }
+    }
+    return {
+      scheme,
+      expected: scheme === "dark" ? "1" : "2",
+      report: report.raw,
+      answer: value(answer.raw),
+      ...(textBackground !== undefined ? { textBackground } : {}),
+      ...(regionDigest !== undefined ? { regionDigest } : {}),
+      ...(wholeDigest !== undefined ? { wholeDigest } : {}),
+      ...(frameRef !== undefined ? { frameRef } : {}),
+    }
   }
-  const off = await turn("dark")
+  let off: Awaited<ReturnType<typeof turn>>
   const on: Awaited<ReturnType<typeof turn>>[] = []
+  let offAgain: Awaited<ReturnType<typeof turn>>
   try {
-    ctx.write("\x1b[?2031h")
-    on.push(await turn("light"), await turn("dark"))
+    off = await turn("off-before", "dark")
+    try {
+      ctx.write("\x1b[?2031h")
+      on.push(await turn("on-light", "light"), await turn("on-dark", "dark"))
+    } finally {
+      ctx.write("\x1b[?2031l")
+    }
+    offAgain = await turn("off-after", "light")
   } finally {
-    ctx.write("\x1b[?2031l")
+    if (canCaptureTextArea) ctx.write("\x1b[?25h")
   }
-  const seen = { ...state, off, on, offAgain: await turn("light") }
+  const seen = { ...state, off, on, offAgain }
   const response = JSON.stringify(seen)
   const quietOff = seen.off.report === "" && seen.offAgain.report === ""
   const reported = seen.on.every((step) => value(step.report) === step.expected)
-  const noticed = [seen.off, ...seen.on, seen.offAgain].every((step) => step.answer === step.expected)
   const silent = seen.on.every((step) => step.report === "")
+  const noticedBy996 = [seen.off, ...seen.on, seen.offAgain].every((step) => step.answer === step.expected)
+  const darkBg1 = seen.off.textBackground
+  const lightBg1 = seen.on[0]?.textBackground
+  const darkBg2 = seen.on[1]?.textBackground
+  const lightBg2 = seen.offAgain.textBackground
+  const noticedByTextArea =
+    darkBg1 !== undefined &&
+    lightBg1 !== undefined &&
+    darkBg1 === darkBg2 &&
+    lightBg1 === lightBg2 &&
+    darkBg1 !== lightBg1
+  const textAreaFixed = darkBg1 !== undefined && darkBg1 === lightBg1 && darkBg1 === darkBg2 && darkBg1 === lightBg2
+  const wholeWindowChanged =
+    seen.off.wholeDigest !== undefined &&
+    [seen.on[0]?.wholeDigest, seen.on[1]?.wholeDigest, seen.offAgain.wholeDigest].some(
+      (digest) => digest !== undefined && digest !== seen.off.wholeDigest,
+    )
+  const noticed = noticedBy996 || noticedByTextArea
   if (!quietOff || !(reported || (silent && noticed))) {
     return notTestedResult(
       !quietOff
         ? "The terminal sent something at a light or dark switch while mode 2031 was off"
-        : silent
-          ? "No report after a light or dark switch, and the terminal's own answer doesn't show that it saw the switch"
-          : "The reports after a light or dark switch don't match the switches",
+        : silent && textAreaFixed && wholeWindowChanged
+          ? "The app keeps its text colors when macOS switches"
+          : silent
+            ? "No report after a light or dark switch, and neither CSI ? 996 n nor the text-area background showed that the terminal saw the switch"
+            : "The reports after a light or dark switch don't match the switches",
       seen,
     )
   }
   const note = reported
     ? "Reports each switch between light and dark while mode 2031 is on, and none while it is off"
-    : "Sees the switch between light and dark, but sends no report while mode 2031 is on"
+    : noticedBy996
+      ? "Sees the switch between light and dark, but sends no report while mode 2031 is on"
+      : "Changes its text-area background between light and dark, but sends no report while mode 2031 is on"
   return {
     pass: reported,
     response,
     note,
-    observation: { outcome: reported ? "supported" : "unsupported", assertionType: "query_reply", note },
+    observation: {
+      outcome: reported ? "supported" : "unsupported",
+      assertionType: "query_reply",
+      note,
+      ...(frames.length > 0 ? { frames, screenshotRef: frames[0]!.ref } : {}),
+    },
     assertions: [
       {
         assertionType: "query_reply",
@@ -3731,12 +3799,20 @@ export function decrpmModeProbe(
         snapshot,
         ...(snapshot === 2 ? { afterSet: ps } : {}),
       }
+      // On hosted macOS (`switchColorSchemeAlways`), always switch regardless of what the app answered to DECRPM 2031
+      // (including Ps 0 + silence on CSI ? 996 n and no DECRPM reply). On Linux (`switchColorSchemeAlways` absent),
+      // keep existing DECRPM-gated behavior unchanged (#34529).
+      if (
+        modeNum === 2031 &&
+        ctx.switchColorScheme &&
+        ctx.readInjected &&
+        (ctx.switchColorSchemeAlways || (snapshot === 2 && ps === 1))
+      ) {
+        return colorSchemeSwitch(ctx, state, ctx.switchColorScheme, ctx.readInjected)
+      }
       // "Mode not recognized" (Ps 0) never decides alone for the color scheme reporting extension: its own second
       // question decides with it (#44175, @cpo/term 895a76bf, @cto 301a89be).
       if (modeNum === 2031 && ps === 0) return colorSchemeAbsence(ctx, ps, state)
-      if (modeNum === 2031 && snapshot === 2 && ps === 1 && ctx.switchColorScheme && ctx.readInjected) {
-        return colorSchemeSwitch(ctx, state, ctx.switchColorScheme, ctx.readInjected)
-      }
       if (ps === null) {
         return {
           pass: false,

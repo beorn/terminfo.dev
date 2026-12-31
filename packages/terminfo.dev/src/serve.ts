@@ -110,8 +110,10 @@ import { muxAttachmentConfigMatches, muxAttachmentVersionMatches } from "./dispo
 import { createLinuxInput } from "./linux-input.ts"
 import {
   buildDarwinInputHelper,
+  createDarwinColorSchemeSwitcher,
   createDarwinInput,
   createDarwinLinkClickDriver,
+  type DarwinColorSchemeSwitcher,
   type DarwinInputOptions,
   DARWIN_INPUT_HELPER_ENV,
   DARWIN_INPUT_SIGNING_IDENTITY_ENV,
@@ -1361,8 +1363,15 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
           // Its preflight and post-resize raster witnesses bound this crop without painting in it.
           const listensForMuxReflow =
             checkpoint.featureId === "extensions.reflow" && (muxSubject?.id === "tmux" || muxSubject?.id === "screen")
+          // #34529: modes.color-scheme-reporting switches macOS light/dark, so its plain-cell background may
+          // legitimately differ from calibration's background and must not paint sentinels or refuse on mismatch.
+          const readsThemeSwitchArea = checkpoint.featureId === "modes.color-scheme-reporting"
           const wouldAnchor =
-            !listensForMuxReflow && sentinel !== undefined && source !== undefined && regions.length > 0
+            !listensForMuxReflow &&
+            !readsThemeSwitchArea &&
+            sentinel !== undefined &&
+            source !== undefined &&
+            regions.length > 0
           if (sentinelUnusable && wouldAnchor) sentinelFallbackRows.add(checkpoint.featureId)
           if (sentinelUnusable || !wouldAnchor) {
             return adapter.capture(served, alternate ? settled : calibrated)
@@ -1944,6 +1953,8 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
           if (process.stdin.isTTY && process.stdin.readableFlowing === true) process.stdin.pause()
         }
       }
+    let darwinColorScheme: DarwinColorSchemeSwitcher | undefined
+    let darwinColorSchemeRefusal: string | undefined
     const installDarwinInput = async (
       terminal: OwnedTerminal,
       owned: { windowId?: number; windowTty?: string },
@@ -1986,6 +1997,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
           )
           return helper.path
         })
+        if (helperPath) darwinInputHelperPath = helperPath
         // #30723 (@cpo/term, runs L, M, N and O): the collector writes no Accessibility row on any route. Every one
         // of those runs recorded `databases=[]` here — the write never landed — and `accessibility=true` before the
         // app started, because the job's grant step writes the measured app's row before it launches it, which is
@@ -2026,7 +2038,6 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
           },
         })
         disposeDarwinInputHelper = helper?.dispose
-        darwinInputHelperPath = helperPath
         return { input: installed }
       } catch (error) {
         helper?.dispose()
@@ -2394,6 +2405,14 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
           "keysOnly",
         )
         if ("input" in installed) input = installed.input
+        if (!muxSubject && selectedIds.includes("modes.color-scheme-reporting")) {
+          const switcherResult = createDarwinColorSchemeSwitcher({ helperPath: darwinInputHelperPath })
+          if (switcherResult.status === "ready") {
+            darwinColorScheme = switcherResult.switcher
+          } else {
+            darwinColorSchemeRefusal = switcherResult.reason
+          }
+        }
         if (viewportKeys !== undefined) {
           viewportScroll = viewportScrollRoute(
             viewportKeys,
@@ -2523,6 +2542,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
         ids: selectedIds,
       })
       if (iterm2Osc10StartupEvidence) draft.rawReplies[ITERM2_OSC10_STARTUP_KEY] = iterm2Osc10StartupEvidence
+      if (darwinColorSchemeRefusal) draft.rawReplies["collector.darwinColorSchemeRefusal"] = darwinColorSchemeRefusal
       // #45040: from here a wall that cuts the run off keeps what it measured, because the checkpoint
       // already carries the measured identity the finalizer needs (the client fills the app's version).
       checkpointMeasuredIdentity(
@@ -2852,6 +2872,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                 ...(input && { input }),
                 ...(macLinkClick && { macLinkClick }),
                 ...(viewportScroll && { viewportScroll }),
+                ...(darwinColorScheme && { darwinColorScheme }),
                 ...(ownedTerminal && { ownedTerminal }),
                 ...(readParserTrace && { readParserTrace }),
                 ...(ownedTerminal?.observeWrite && { onWrite: ownedTerminal.observeWrite.bind(ownedTerminal) }),

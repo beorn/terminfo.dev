@@ -1,4 +1,4 @@
-import { execFileSync, spawn } from "node:child_process"
+import { execFile, execFileSync, spawn } from "node:child_process"
 import { createHash, randomUUID } from "node:crypto"
 import {
   chmodSync,
@@ -1118,5 +1118,90 @@ export function createDarwinLinkClickDriver(options: {
       await command("/usr/bin/open", [url])
     },
     ...(captureDialog && { captureDialog }),
+  }
+}
+
+export type DarwinColorScheme = "light" | "dark"
+
+export interface DarwinColorSchemeSwitcher {
+  read(): Promise<DarwinColorScheme>
+  switchTo(scheme: DarwinColorScheme): Promise<DarwinColorScheme>
+}
+
+export type DarwinColorSchemeSwitcherResult =
+  | { readonly status: "ready"; readonly switcher: DarwinColorSchemeSwitcher }
+  | { readonly status: "refused"; readonly reason: string }
+
+/** Hosted disposable GitHub macOS runner check (#34529): color-scheme switching is refused anywhere else. */
+export function isHostedGitHubDarwin(
+  env: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
+): boolean {
+  return platform === "darwin" && env.GITHUB_ACTIONS === "true" && env.RUNNER_ENVIRONMENT === "github-hosted"
+}
+
+function parseColorSchemeOutput(stdout: string, verb: string): DarwinColorScheme {
+  const match = /^scheme=(light|dark)$/m.exec(stdout)
+  if (!match) {
+    throw new Error(`darwin-input-helper color-scheme ${verb} returned unexpected output: ${JSON.stringify(stdout)}`)
+  }
+  return match[1] as DarwinColorScheme
+}
+
+/**
+ * Create the macOS Light/Dark appearance switcher backed by `darwin-input-helper color-scheme` (#34529).
+ * Refuses by name everywhere except a disposable GitHub-hosted macOS runner (never runs on codimac or a kept Mac).
+ */
+export function createDarwinColorSchemeSwitcher(options: {
+  readonly helperPath?: string
+  readonly env?: NodeJS.ProcessEnv
+  readonly platform?: NodeJS.Platform
+  readonly run?: (helperPath: string, args: readonly string[]) => Promise<{ stdout: string; stderr: string }>
+}): DarwinColorSchemeSwitcherResult {
+  const env = options.env ?? process.env
+  const platform = options.platform ?? process.platform
+  if (!isHostedGitHubDarwin(env, platform)) {
+    return {
+      status: "refused",
+      reason:
+        "macOS color-scheme switching runs only on a disposable GitHub-hosted macOS runner, never on a kept machine",
+    }
+  }
+  const helperPath = options.helperPath?.trim()
+  if (!helperPath) {
+    return {
+      status: "refused",
+      reason: "macOS color-scheme switching requires the compiled darwin-input-helper",
+    }
+  }
+  const runHelper =
+    options.run ??
+    ((file: string, args: readonly string[]) =>
+      new Promise<{ stdout: string; stderr: string }>((resolve, reject) => {
+        execFile(file, [...args], { timeout: 10_000, encoding: "utf8" }, (error, stdout, stderr) => {
+          if (error) {
+            const detail = stderr?.trim() || error.message
+            reject(new Error(`darwin-input-helper ${args.join(" ")} failed: ${detail}`))
+            return
+          }
+          resolve({ stdout: String(stdout ?? ""), stderr: String(stderr ?? "") })
+        })
+      }))
+  return {
+    status: "ready",
+    switcher: {
+      async read(): Promise<DarwinColorScheme> {
+        const { stdout } = await runHelper(helperPath, ["color-scheme", "get"])
+        return parseColorSchemeOutput(stdout, "get")
+      },
+      async switchTo(scheme: DarwinColorScheme): Promise<DarwinColorScheme> {
+        const { stdout } = await runHelper(helperPath, ["color-scheme", "set", scheme])
+        const actual = parseColorSchemeOutput(stdout, `set ${scheme}`)
+        if (actual !== scheme) {
+          throw new Error(`macOS appearance read back ${actual} after requesting ${scheme}`)
+        }
+        return actual
+      },
+    },
   }
 }

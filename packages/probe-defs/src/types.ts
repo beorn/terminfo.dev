@@ -2213,6 +2213,12 @@ export interface TermProbeSource {
   ) => Promise<ProbeCallbackResult>
   /** Switches the desktop this run's terminal reads, never a person's own (#34529). Only modes.color-scheme-reporting. */
   switchColorScheme?: (scheme: "light" | "dark") => Promise<void>
+  /**
+   * When true (hosted disposable macOS runs, #34529), `modes.color-scheme-reporting` always switches light/dark
+   * regardless of what the terminal answered to DECRPM 2031 (including Ps 0 + silence on CSI ? 996 n and no reply).
+   * Absent on Linux so existing Linux DECRPM-gated behavior stays unchanged.
+   */
+  switchColorSchemeAlways?: boolean
   /** Present only when an owned OS capture adapter is installed for this run. */
   capture?: (request: CaptureRequest) => Promise<ObservationFrame>
   /**
