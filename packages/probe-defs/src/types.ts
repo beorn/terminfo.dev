@@ -2134,7 +2134,14 @@ export type TerminalScrollbackReset = Readonly<{
 
 export type CmuxNotificationTextField = "title" | "subtitle" | "body"
 
-export type CmuxNotificationStepKey = "7999" | "99" | "99-doc-3part" | "99-doc-simple" | "777" | "9"
+export type CmuxNotificationStepKey =
+  | "7999"
+  | "99"
+  | "99-title-body"
+  | "99-doc-3part"
+  | "99-doc-simple"
+  | "777"
+  | "9"
 
 /** Which field held this run's own text and whether the whole field equaled it (never stores raw text). */
 export interface CmuxNotificationFieldMatch {
@@ -2147,15 +2154,15 @@ export interface CmuxNotificationMatch {
   readonly id: string
   readonly surfaceId: string | null
   readonly isRead: boolean
-  /** Field holding this step's text (`body` for 777/99-doc-3part; step nonce for 7999/99/99-doc-simple/9) and whether the whole field matched. */
+  /** Field holding this step's text (`body` for 777/99-title-body/99-doc-3part; step nonce for 7999/99/99-doc-simple/9) and whether the whole field matched. */
   readonly textMatch: CmuxNotificationFieldMatch | null
-  /** For OSC 777 and cmux documented three-part OSC 99, field holding the title text and whether the whole field matched. */
+  /** For OSC 777, Kitty title+body OSC 99, and cmux documented three-part OSC 99, field holding the title text and whether the whole field matched. */
   readonly titleMatch?: CmuxNotificationFieldMatch | null
   /** For cmux documented three-part OSC 99, field holding the subtitle text and whether the whole field matched. */
   readonly subtitleMatch?: CmuxNotificationFieldMatch | null
 }
 
-/** Second attempt of a retryable cmux notification step (`9`, `99`, `99-doc-3part`, `99-doc-simple`) with fresh text (#34529). */
+/** Second attempt of a retryable cmux notification step (`9`, `99`, `99-title-body`, `99-doc-3part`, `99-doc-simple`) with fresh text (#34529). */
 export interface CmuxNotificationRetryReading {
   readonly sequence: string
   readonly nonce: string
@@ -2173,7 +2180,7 @@ export interface CmuxNotificationRetryReading {
   readonly cooldownWaitedMs: number
 }
 
-/** One step of the ordered cmux notification sequence (`7999 -> 99 -> 99-doc-3part -> 99-doc-simple -> 777 -> 9`). */
+/** One step of the ordered cmux notification sequence (`7999 -> 99 -> 99-title-body -> 99-doc-3part -> 99-doc-simple -> 777 -> 9`). */
 export interface CmuxNotificationStepReading {
   readonly selector: CmuxNotificationStepKey
   readonly sequence: string
@@ -2230,6 +2237,7 @@ export type CmuxNotificationReading =
       readonly steps: {
         readonly "7999": CmuxNotificationStepReading
         readonly "99": CmuxNotificationStepReading
+        readonly "99-title-body": CmuxNotificationStepReading
         readonly "99-doc-3part": CmuxNotificationStepReading
         readonly "99-doc-simple": CmuxNotificationStepReading
         readonly "777": CmuxNotificationStepReading

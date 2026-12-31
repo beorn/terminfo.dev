@@ -123,12 +123,17 @@ function createFakeCmux(options: FakeCmuxOptions = {}) {
       selector = "7999"
       body = sequence.slice("\x1b]7999;".length, -1)
     } else if (sequence.startsWith("\x1b]99;")) {
+      const titleBody = /^\x1b\]99;i=([^:;]+):d=0:p=title;(.+?)\x1b\\\x1b\]99;i=\1:p=body;(.+?)\x1b\\$/.exec(sequence)
       const doc3 =
         /^\x1b\]99;i=([^:;]+);e=1;d=0;p=title:(.+?)\x1b\\\x1b\]99;i=\1;e=1;d=0;p=subtitle:(.+?)\x1b\\\x1b\]99;i=\1;e=1;d=1;p=body:(.+?)\x1b\\$/.exec(
           sequence,
         )
       const docSimple = /^\x1b\]99;i=[^:;]+;e=1;d=0:(.+?)\x1b\\$/.exec(sequence)
-      if (doc3) {
+      if (titleBody) {
+        selector = "99-title-body"
+        title = titleBody[2]!
+        body = titleBody[3]!
+      } else if (doc3) {
         selector = "99-doc-3part"
         title = doc3[2]!
         subtitle = doc3[3]!
@@ -205,21 +210,23 @@ function createFakeCmux(options: FakeCmuxOptions = {}) {
     cliCalls.push([...args])
     flushDelivered()
     if (options.preInjectNonceFor && !preInjected && args[0] === "list-notifications" && sentSequences.length === 0) {
-      // Inject an entry matching the upcoming random nonce before it is sent (rand-0001..rand-0012).
+      // Inject an entry matching the upcoming random nonce before it is sent (rand-0001..rand-0015).
       const preMap: Record<CmuxNotificationStepKey, string> = {
         "7999": "terminfo-cmux-7999-rand-0001",
         "99": "terminfo-cmux-99-rand-0003",
-        "99-doc-3part": "terminfo-cmux-99d3b-rand-0007",
-        "99-doc-simple": "terminfo-cmux-99ds-rand-0009",
-        "777": "terminfo-cmux-777b-rand-0011",
-        "9": "terminfo-cmux-9-rand-0012",
+        "99-title-body": "terminfo-cmux-99tbb-rand-0006",
+        "99-doc-3part": "terminfo-cmux-99d3b-rand-0010",
+        "99-doc-simple": "terminfo-cmux-99ds-rand-0012",
+        "777": "terminfo-cmux-777b-rand-0014",
+        "9": "terminfo-cmux-9-rand-0015",
       }
       const titleMap: Record<CmuxNotificationStepKey, string> = {
         "7999": "",
         "99": "",
-        "99-doc-3part": "terminfo-cmux-99d3t-rand-0005",
+        "99-title-body": "terminfo-cmux-99tbt-rand-0005",
+        "99-doc-3part": "terminfo-cmux-99d3t-rand-0008",
         "99-doc-simple": "",
-        "777": "terminfo-cmux-777t-rand-0010",
+        "777": "terminfo-cmux-777t-rand-0013",
         "9": "",
       }
       stored.push({
@@ -393,34 +400,41 @@ describe("lookAtCmuxNotifications", () => {
     if ("unavailable" in reading) return
 
     expect(reading.channel).toBe("terminal-only")
-    expect(reading.order).toEqual(["7999", "99", "99-doc-3part", "99-doc-simple", "777", "9"])
+    expect(reading.order).toEqual(["7999", "99", "99-title-body", "99-doc-3part", "99-doc-simple", "777", "9"])
     expect(reading.cooldownMs).toBe(2000)
     expect(reading.focused).toBe(true)
     expect(reading.macOsPromptDetected).toBe(false)
     expect(reading.configGuard).toBe("unchanged")
     expect(reading.baselineCount).toBe(1)
 
-    // 7999 once; 99, 99-doc-3part, 99-doc-simple each try 1 + 1 retry (silent on try 1); 777 once (arrived); 9 once (arrived) = 9 sends
-    expect(fake.sentSequences).toHaveLength(9)
+    // 7999 once; 99, 99-title-body, 99-doc-3part, 99-doc-simple each try 1 + 1 retry (silent on try 1); 777 once (arrived); 9 once (arrived) = 11 sends
+    expect(fake.sentSequences).toHaveLength(11)
     expect(fake.sentSequences[0]).toMatch(/^\x1b\]7999;terminfo-cmux-7999-/)
     expect(fake.sentSequences[1]).toMatch(/^\x1b\]99;i=ti99-[^:;]+:d=1:p=title;terminfo-cmux-99-.+?\x1b\\$/)
     expect(fake.sentSequences[2]).toMatch(/^\x1b\]99;i=ti99-[^:;]+:d=1:p=title;terminfo-cmux-99-.+?\x1b\\$/)
     expect(fake.sentSequences[2]).not.toBe(fake.sentSequences[1])
     expect(fake.sentSequences[3]).toMatch(
-      /^\x1b\]99;i=(ti99d3-[^:;]+);e=1;d=0;p=title:terminfo-cmux-99d3t-.+?\x1b\\\x1b\]99;i=\1;e=1;d=0;p=subtitle:terminfo-cmux-99d3s-.+?\x1b\\\x1b\]99;i=\1;e=1;d=1;p=body:terminfo-cmux-99d3b-.+?\x1b\\$/,
+      /^\x1b\]99;i=(ti99tb-[^:;]+):d=0:p=title;terminfo-cmux-99tbt-.+?\x1b\\\x1b\]99;i=\1:p=body;terminfo-cmux-99tbb-.+?\x1b\\$/,
+    )
+    expect(fake.sentSequences[4]).toMatch(
+      /^\x1b\]99;i=(ti99tb-[^:;]+):d=0:p=title;terminfo-cmux-99tbt-.+?\x1b\\\x1b\]99;i=\1:p=body;terminfo-cmux-99tbb-.+?\x1b\\$/,
     )
     expect(fake.sentSequences[4]).not.toBe(fake.sentSequences[3])
-    expect(fake.sentSequences[5]).toMatch(/^\x1b\]99;i=ti99ds-[^:;]+;e=1;d=0:terminfo-cmux-99ds-.+?\x1b\\$/)
+    expect(fake.sentSequences[5]).toMatch(
+      /^\x1b\]99;i=(ti99d3-[^:;]+);e=1;d=0;p=title:terminfo-cmux-99d3t-.+?\x1b\\\x1b\]99;i=\1;e=1;d=0;p=subtitle:terminfo-cmux-99d3s-.+?\x1b\\\x1b\]99;i=\1;e=1;d=1;p=body:terminfo-cmux-99d3b-.+?\x1b\\$/,
+    )
     expect(fake.sentSequences[6]).not.toBe(fake.sentSequences[5])
-    expect(fake.sentSequences[7]).toMatch(/^\x1b\]777;notify;terminfo-cmux-777t-.+;terminfo-cmux-777b-/)
-    expect(fake.sentSequences[8]).toMatch(/^\x1b\]9;terminfo-cmux-9-/)
+    expect(fake.sentSequences[7]).toMatch(/^\x1b\]99;i=ti99ds-[^:;]+;e=1;d=0:terminfo-cmux-99ds-.+?\x1b\\$/)
+    expect(fake.sentSequences[8]).not.toBe(fake.sentSequences[7])
+    expect(fake.sentSequences[9]).toMatch(/^\x1b\]777;notify;terminfo-cmux-777t-.+;terminfo-cmux-777b-/)
+    expect(fake.sentSequences[10]).toMatch(/^\x1b\]9;terminfo-cmux-9-/)
 
     // Arrived steps had no second try; 777 waited 2000ms post-arrival cooldown before 9 was sent
     expect(reading.steps["777"].retry).toBeUndefined()
     expect(reading.steps["777"].postArrivalCooldownMs).toBeGreaterThanOrEqual(2000)
     expect(reading.steps["9"].retry).toBeUndefined()
     // Silent retryable steps each recorded both tries with distinct nonces and >= 2000ms quiet cooldown
-    for (const key of ["99", "99-doc-3part", "99-doc-simple"] as const) {
+    for (const key of ["99", "99-title-body", "99-doc-3part", "99-doc-simple"] as const) {
       expect(reading.steps[key].retry).toBeDefined()
       expect(reading.steps[key].retry!.nonce).not.toBe(reading.steps[key].nonce)
       expect(reading.steps[key].retry!.cooldownWaitedMs).toBeGreaterThanOrEqual(2000)
@@ -432,6 +446,7 @@ describe("lookAtCmuxNotifications", () => {
     // Results per step: field + exactness only, no raw title/subtitle/body stored on matchedEntry
     expect(reading.steps["7999"].matchedEntry).toBeNull()
     expect(reading.steps["99"].matchedEntry).toBeNull()
+    expect(reading.steps["99-title-body"].matchedEntry).toBeNull()
     expect(reading.steps["99-doc-3part"].matchedEntry).toBeNull()
     expect(reading.steps["99-doc-simple"].matchedEntry).toBeNull()
     expect(reading.steps["777"].matchedEntry).toEqual({
@@ -478,6 +493,7 @@ describe("lookAtCmuxNotifications", () => {
     expect(reading.requiredWaitMs).toBe(2700)
     expect(reading.steps["7999"].totalWaitedMs).toBeGreaterThanOrEqual(2700)
     expect(reading.steps["99"].totalWaitedMs).toBeGreaterThanOrEqual(2700)
+    expect(reading.steps["99-title-body"].totalWaitedMs).toBeGreaterThanOrEqual(2700)
     expect(reading.steps["99-doc-3part"].totalWaitedMs).toBeGreaterThanOrEqual(2700)
     expect(reading.steps["99-doc-simple"].totalWaitedMs).toBeGreaterThanOrEqual(2700)
   })
@@ -544,6 +560,7 @@ describe("lookAtCmuxNotifications", () => {
     if ("unavailable" in reading) return
     expect(reading.steps["7999"].waitedMs).toBeGreaterThanOrEqual(2000)
     expect(reading.steps["99"].waitedMs).toBeGreaterThanOrEqual(2000)
+    expect(reading.steps["99-title-body"].waitedMs).toBeGreaterThanOrEqual(2000)
     expect(reading.steps["99-doc-3part"].waitedMs).toBeGreaterThanOrEqual(2000)
     expect(reading.steps["99-doc-simple"].waitedMs).toBeGreaterThanOrEqual(2000)
     // Each silent step (0..3) took 300ms confirmDelay + full 2000ms post-confirm wait = >=2300ms before next send.
@@ -817,8 +834,8 @@ describe("lookAtCmuxNotifications", () => {
       deliver: new Set(["777"]),
       failDismiss: { stderr: "dismiss-stderr-secret-999" },
       windowCheck: (_count, sentCount) => {
-        // After 7999(1) + 99(2) + 99-doc-3part(2) + 99-doc-simple(2) + 777(1) = 8 sends, allow 777 to arrive then raise window
-        if (sentCount >= 8) {
+        // After 7999(1) + 99(2) + 99-title-body(2) + 99-doc-3part(2) + 99-doc-simple(2) + 777(1) = 10 sends, allow 777 to arrive then raise window
+        if (sentCount >= 10) {
           checksAfter777 += 1
           if (checksAfter777 >= 3) seen777 = true
         }
@@ -909,22 +926,22 @@ describe("lookAtCmuxNotifications", () => {
     expect(fake.remainingEntries().map((e) => e.id)).toEqual(["pre-entry-retry-test"])
   })
 
-  test("when all retryable forms arrive on try 1, zero retries are sent (6 sequences total)", async () => {
+  test("when all retryable forms arrive on try 1, zero retries are sent (7 sequences total)", async () => {
     const fake = createFakeCmux({
-      deliver: new Set(["99", "99-doc-3part", "99-doc-simple", "777", "9"]),
-      arrivalDelayMs: { "99": 50, "99-doc-3part": 50, "99-doc-simple": 50, "777": 50, "9": 50 },
+      deliver: new Set(["99", "99-title-body", "99-doc-3part", "99-doc-simple", "777", "9"]),
+      arrivalDelayMs: { "99": 50, "99-title-body": 50, "99-doc-3part": 50, "99-doc-simple": 50, "777": 50, "9": 50 },
       rateLimitMs: 1000,
     })
     const reading = await fake.run()
     expect("unavailable" in reading).toBe(false)
     if ("unavailable" in reading) return
 
-    expect(fake.sentSequences).toHaveLength(6)
-    for (const key of ["99", "99-doc-3part", "99-doc-simple", "777", "9"] as const) {
+    expect(fake.sentSequences).toHaveLength(7)
+    for (const key of ["99", "99-title-body", "99-doc-3part", "99-doc-simple", "777", "9"] as const) {
       expect(reading.steps[key].matchedEntry).not.toBeNull()
       expect(reading.steps[key].retry).toBeUndefined()
     }
-    for (const key of ["99", "99-doc-3part", "99-doc-simple", "777"] as const) {
+    for (const key of ["99", "99-title-body", "99-doc-3part", "99-doc-simple", "777"] as const) {
       expect(reading.steps[key].postArrivalCooldownMs).toBeGreaterThanOrEqual(2000)
     }
   })

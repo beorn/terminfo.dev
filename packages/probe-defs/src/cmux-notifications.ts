@@ -36,6 +36,7 @@ export const CMUX_NOTIFICATION_PROBES: readonly string[] = [
 export const CMUX_NOTIFICATION_ORDER: readonly CmuxNotificationStepKey[] = [
   "7999",
   "99",
+  "99-title-body",
   "99-doc-3part",
   "99-doc-simple",
   "777",
@@ -45,6 +46,7 @@ export const CMUX_NOTIFICATION_ORDER: readonly CmuxNotificationStepKey[] = [
 export const CMUX_NOTIFICATION_RETRY_STEPS: ReadonlySet<CmuxNotificationStepKey> = new Set([
   "9",
   "99",
+  "99-title-body",
   "99-doc-3part",
   "99-doc-simple",
 ])
@@ -53,8 +55,12 @@ export const CMUX_NOTIFICATION_MIN_WAIT_MS = 2000
 /** Ghostty src/Surface.zig:8303-8308 drops notifications < 1s after the last one; wait 1s + 1s reserve. */
 export const CMUX_NOTIFICATION_COOLDOWN_MS = 2000
 export const CMUX_DOC_OSC99_ONLY_NOTE = "takes it in the form its own documentation shows, not in Kitty's"
+export const CMUX_TITLE_BODY_OSC99_ONLY_NOTE =
+  "cmux shows it when it has a title and a body; with a title alone nothing arrived."
 
 const FULL_OSC99_PATTERN = /^\x1b\]99;i=([^:;]+):d=1:p=title;.+?\x1b\\$/
+const KITTY_OSC99_TITLE_BODY_PATTERN =
+  /^\x1b\]99;i=([^:;]+):d=0:p=title;.+?\x1b\\\x1b\]99;i=\1:p=body;.+?\x1b\\$/
 const CMUX_DOC_OSC99_3PART_PATTERN =
   /^\x1b\]99;i=([^:;]+);e=1;d=0;p=title:.+?\x1b\\\x1b\]99;i=\1;e=1;d=0;p=subtitle:.+?\x1b\\\x1b\]99;i=\1;e=1;d=1;p=body:.+?\x1b\\$/
 const CMUX_DOC_OSC99_SIMPLE_PATTERN = /^\x1b\]99;i=([^:;]+);e=1;d=0:.+?\x1b\\$/
@@ -85,6 +91,14 @@ function entryMatchedExactly(selector: CmuxNotificationStepKey, entry: CmuxNotif
   if (selector === "99") {
     return entry.textMatch?.field === "title" && entry.textMatch.exact
   }
+  if (selector === "99-title-body") {
+    return (
+      entry.titleMatch?.field === "title" &&
+      entry.titleMatch.exact &&
+      entry.textMatch?.field === "body" &&
+      entry.textMatch.exact
+    )
+  }
   if (selector === "99-doc-3part") {
     return (
       entry.titleMatch?.field === "title" &&
@@ -110,6 +124,14 @@ function describeNonExactMatch(selector: CmuxNotificationStepKey, entry: CmuxNot
     if (!titleOk) parts.push(describeFieldFailure("title", "title", entry.titleMatch))
     if (!bodyOk) parts.push(describeFieldFailure("body", "body", entry.textMatch))
     return `OSC 777 text did not equal the whole title and body fields (${parts.join("; ")})`
+  }
+  if (selector === "99-title-body") {
+    const titleOk = entry.titleMatch?.field === "title" && entry.titleMatch.exact
+    const bodyOk = entry.textMatch?.field === "body" && entry.textMatch.exact
+    const parts: string[] = []
+    if (!titleOk) parts.push(describeFieldFailure("title", "title", entry.titleMatch))
+    if (!bodyOk) parts.push(describeFieldFailure("body", "body", entry.textMatch))
+    return `OSC 99 (Kitty title and body) text did not equal the whole title and body fields (${parts.join("; ")})`
   }
   if (selector === "99-doc-3part") {
     const titleOk = entry.titleMatch?.field === "title" && entry.titleMatch.exact
@@ -273,11 +295,20 @@ export function gradeCmuxNotification(
 
   const madeUp = reading.steps["7999"]
   const osc99 = reading.steps["99"]
+  const osc99TitleBody = reading.steps["99-title-body"]
   const osc99Doc3 = reading.steps["99-doc-3part"]
   const osc99DocSimple = reading.steps["99-doc-simple"]
   const osc777 = reading.steps["777"]
   const osc9 = reading.steps["9"]
   const step = reading.steps[selector]
+
+  const recordedMatchedIds = new Set<string>()
+  for (const key of CMUX_NOTIFICATION_ORDER) {
+    const s = reading.steps[key]
+    if (s.matchedEntry) recordedMatchedIds.add(s.matchedEntry.id)
+    if (s.retry?.matchedEntry) recordedMatchedIds.add(s.retry.matchedEntry.id)
+  }
+  const unmatchedDismissedCount = reading.dismissedIds.filter((id) => !recordedMatchedIds.has(id)).length
 
   if (!madeUp.positionAnswered) {
     return open("cmux did not answer the cursor position check behind the made-up OSC 7999 control")
@@ -322,6 +353,11 @@ export function gradeCmuxNotification(
     if (step.otherNewEntries > 0) {
       return open(`OSC ${selector} saw ${step.otherNewEntries} new notification(s) without our text, so No is unsafe`)
     }
+    if (unmatchedDismissedCount > 0) {
+      return open(
+        `cleanup dismissed ${unmatchedDismissedCount} notification(s) without a recorded step match, so No is unsafe`,
+      )
+    }
     if (selector === "9") {
       const retryErr = validateSilentRetry(step, minRequired, madeUp.nonce)
       if (retryErr !== null) return open(retryErr)
@@ -351,8 +387,8 @@ export function gradeCmuxNotification(
     )
   }
 
-  // OSC 99: check Kitty form first, then cmux's documented three-part and simple forms (each try 1 or try 2).
-  const osc99Steps = [osc99, osc99Doc3, osc99DocSimple] as const
+  // OSC 99: check all four forms (Kitty title-only, Kitty title+body, cmux doc 3-part, cmux doc simple; each try 1 or try 2).
+  const osc99Steps = [osc99, osc99TitleBody, osc99Doc3, osc99DocSimple] as const
   for (const s of osc99Steps) {
     if (!s.positionAnswered) {
       return open(`cmux did not answer the cursor position check behind OSC ${s.selector}`)
@@ -362,6 +398,12 @@ export function gradeCmuxNotification(
   if (!kittyMatch) {
     return open("OSC 99 must send Kitty's full notification form (i=, d=1, p=title), not only p=?")
   }
+  const titleBodyMatch = KITTY_OSC99_TITLE_BODY_PATTERN.exec(osc99TitleBody.sequence)
+  if (!titleBodyMatch) {
+    return open(
+      "OSC 99 must also send Kitty's title-and-body form (i=<id>:d=0:p=title;<title> then i=<id>:p=body;<body>)",
+    )
+  }
   const doc3Match = CMUX_DOC_OSC99_3PART_PATTERN.exec(osc99Doc3.sequence)
   if (!doc3Match) {
     return open("OSC 99 must also send cmux's documented three-part form (i=;e=1;d=0;p=title/subtitle, d=1;p=body)")
@@ -370,28 +412,31 @@ export function gradeCmuxNotification(
   if (!docSimpleMatch) {
     return open("OSC 99 must also send cmux's documented simple form (i=;e=1;d=0:TEXT)")
   }
-  const try1Ids = [kittyMatch[1]!, doc3Match[1]!, docSimpleMatch[1]!]
-  if (new Set(try1Ids).size !== 3) {
+  const try1Ids = [kittyMatch[1]!, titleBodyMatch[1]!, doc3Match[1]!, docSimpleMatch[1]!]
+  if (new Set(try1Ids).size !== 4) {
     return open("OSC 99 forms must each use their own distinct notification id")
   }
   const distinctNonces = new Set([
     osc99.nonce,
+    osc99TitleBody.titleNonce,
+    osc99TitleBody.nonce,
     osc99Doc3.titleNonce,
     osc99Doc3.subtitleNonce,
     osc99Doc3.nonce,
     osc99DocSimple.nonce,
   ])
   if (
+    !osc99TitleBody.titleNonce ||
     !osc99Doc3.titleNonce ||
     !osc99Doc3.subtitleNonce ||
-    distinctNonces.size !== 5 ||
+    distinctNonces.size !== 7 ||
     distinctNonces.has(madeUp.nonce)
   ) {
     return open("OSC 99 forms must each use distinct made-up texts")
   }
 
   const expected =
-    "OSC 99 (Kitty i=, d=1, p=title or cmux's documented three-part/simple forms) delivers our exact random text into cmux notification.list while made-up OSC 7999 does not"
+    "OSC 99 (Kitty title-only, Kitty title+body, or cmux's documented three-part/simple forms) delivers our exact random text into cmux notification.list while made-up OSC 7999 does not"
 
   const kittyHit = stepAttemptMatched(osc99)
   if (kittyHit !== null) {
@@ -403,8 +448,24 @@ export function gradeCmuxNotification(
       `OSC 99 (Kitty form) arrived in cmux notification.list${via}; made-up OSC 7999 stayed absent`,
     )
   }
+  const titleBodyHit = stepAttemptMatched(osc99TitleBody)
   const doc3Hit = stepAttemptMatched(osc99Doc3)
   const docSimpleHit = stepAttemptMatched(osc99DocSimple)
+  if (titleBodyHit !== null) {
+    const titleOnlySilentBothTries =
+      osc99.matchedEntry === null && osc99.retry !== undefined && osc99.retry.matchedEntry === null
+    if (doc3Hit === null && docSimpleHit === null && titleOnlySilentBothTries) {
+      return cmuxNotificationDecision(true, expected, reading, CMUX_TITLE_BODY_OSC99_ONLY_NOTE)
+    }
+    const via =
+      titleBodyHit.attempt === 2 ? ` on retry (${titleBodyHit.arrivalMs ?? 0}ms)` : ` (${titleBodyHit.arrivalMs ?? 0}ms)`
+    return cmuxNotificationDecision(
+      true,
+      expected,
+      reading,
+      `OSC 99 (Kitty title and body form) arrived in cmux notification.list${via}; made-up OSC 7999 stayed absent`,
+    )
+  }
   if (doc3Hit !== null || docSimpleHit !== null) {
     const arrivedForms = [
       ...(doc3Hit ? [`three-part${doc3Hit.attempt === 2 ? " retry" : ""} (${doc3Hit.arrivalMs ?? 0}ms)`] : []),
@@ -427,6 +488,11 @@ export function gradeCmuxNotification(
       return open(describeNonExactMatch(s.selector, s.retry.matchedEntry))
     }
   }
+  if (unmatchedDismissedCount > 0) {
+    return open(
+      `cleanup dismissed ${unmatchedDismissedCount} notification(s) without a recorded step match, so No is unsafe`,
+    )
+  }
   for (const s of osc99Steps) {
     if (s.waitedMs < minRequired || s.totalWaitedMs < minRequired) {
       return open(
@@ -441,25 +507,31 @@ export function gradeCmuxNotification(
   }
   // Verify retry sequences for OSC 99 forms also match their protocol shapes and use fresh ids distinct from try 1.
   const retryKittyMatch = FULL_OSC99_PATTERN.exec(osc99.retry!.sequence)
+  const retryTitleBodyMatch = KITTY_OSC99_TITLE_BODY_PATTERN.exec(osc99TitleBody.retry!.sequence)
   const retryDoc3Match = CMUX_DOC_OSC99_3PART_PATTERN.exec(osc99Doc3.retry!.sequence)
   const retryDocSimpleMatch = CMUX_DOC_OSC99_SIMPLE_PATTERN.exec(osc99DocSimple.retry!.sequence)
-  if (!retryKittyMatch || !retryDoc3Match || !retryDocSimpleMatch) {
-    return open("OSC 99 retry sequences must keep their full Kitty / documented cmux forms")
+  if (!retryKittyMatch || !retryTitleBodyMatch || !retryDoc3Match || !retryDocSimpleMatch) {
+    return open("OSC 99 retry sequences must keep their full Kitty / title+body / documented cmux forms")
   }
-  const allIds = [...try1Ids, retryKittyMatch[1]!, retryDoc3Match[1]!, retryDocSimpleMatch[1]!]
-  if (new Set(allIds).size !== 6) {
+  const allIds = [
+    ...try1Ids,
+    retryKittyMatch[1]!,
+    retryTitleBodyMatch[1]!,
+    retryDoc3Match[1]!,
+    retryDocSimpleMatch[1]!,
+  ]
+  if (new Set(allIds).size !== 8) {
     return open("OSC 99 retries must each use a fresh notification id distinct from try 1 and other forms")
   }
-  if (!osc777Matched) {
+  if (!osc777Matched || !osc9Matched) {
     return open(
-      "OSC 777 did not arrive through cmux notification.list in this run, so silence on OSC 99 cannot decide No",
+      "both OSC 9 and OSC 777 must arrive through cmux notification.list in this run before silence on OSC 99 can decide No",
     )
   }
-  const arrivedLabel = osc9Matched ? "OSC 9 and OSC 777" : "OSC 777"
   return cmuxNotificationDecision(
     false,
     expected,
     reading,
-    `none of the three OSC 99 forms (Kitty i=, d=1, p=title; cmux documented three-part; cmux documented simple) appeared in cmux notification.list across two tries each (try 1: ${osc99.waitedMs}ms, ${osc99Doc3.waitedMs}ms, ${osc99DocSimple.waitedMs}ms; retry: ${osc99.retry!.waitedMs}ms, ${osc99Doc3.retry!.waitedMs}ms, ${osc99DocSimple.retry!.waitedMs}ms) while ${arrivedLabel} arrived through the same socket`,
+    `none of the four OSC 99 forms (Kitty i=, d=1, p=title; Kitty title+body; cmux documented three-part; cmux documented simple) appeared in cmux notification.list across two tries each (try 1: ${osc99.waitedMs}ms, ${osc99TitleBody.waitedMs}ms, ${osc99Doc3.waitedMs}ms, ${osc99DocSimple.waitedMs}ms; retry: ${osc99.retry!.waitedMs}ms, ${osc99TitleBody.retry!.waitedMs}ms, ${osc99Doc3.retry!.waitedMs}ms, ${osc99DocSimple.retry!.waitedMs}ms) while OSC 9 and OSC 777 arrived through the same socket`,
   )
 }
