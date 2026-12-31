@@ -1044,6 +1044,44 @@ describe("rows decided from the outer terminal's command record (#33630)", () =>
     }
   })
 
+  test("cmux's progress No needs every look unchanged and its own command's bar in the same run (run 53030894078)", () => {
+    const [start, bar] = ["a", "b"].map((digit) => `sha256:${digit.repeat(64)}`)
+    const look = (windowDigest: string, present = false, readable = true) => [
+      { windowDigest, socketProgress: { present, readable, value: null } },
+    ]
+    const callback = {
+      ...Object.fromEntries(
+        ["baseline", "madeUp", "normal50", "error50", "indeterminate", "cleared"].map((key) => [
+          `${key}Looks`,
+          look(start!),
+        ]),
+      ),
+      socketControl: { afterSetLooks: look(bar!, true), afterClearLooks: look(start!) },
+    }
+    const said = (over: object = {}) =>
+      evidenceSentences(
+        "extensions.osc9-progress",
+        evidenceFacts({
+          ...record("extensions.osc9-progress"),
+          subjectKind: "term",
+          subjectId: "cmux",
+          assertionType: "screenshot",
+          callback: { ...callback, ...over },
+        }),
+      )
+    expect(said()[1]).toBe(
+      "Nothing changed and it had none; cmux's own command for it, sent afterwards, did draw a bar in the side bar.",
+    )
+    for (const over of [
+      { socketControl: { afterSetLooks: look(start!, true), afterClearLooks: look(start!) } },
+      { error50Looks: look(bar!) },
+      { normal50Looks: look(start!, false, false) },
+      { clearedLooks: [] },
+    ]) {
+      expect(() => said(over)).toThrow(/progress looks|unreadable look|no look/)
+    }
+  })
+
   // #34529: such a row without its reading stopped a site build once and gave "Checked the screen after the test." twice.
   test("every test that asks the outer log has a reading for its card", () => {
     const othersDecide = new Set([

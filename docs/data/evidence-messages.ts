@@ -160,6 +160,8 @@ export type EvidenceFacts =
   | { kind: "app-state"; read: "mac-icon-title"; editor: boolean; places: readonly string[]; shown: MacIconPlace }
   /** macOS: the folder the app keeps after each of two folders was sent (#34529). */
   | { kind: "app-state"; read: "mac-folder"; followed: boolean }
+  /** macOS, cmux: the window and the app's own progress after each command, beside its own way to show one (#34529). */
+  | { kind: "app-state"; read: "mac-progress" }
   /** macOS: what the Mac's own sound output did after the app's bell and after the command (#34529). */
   | { kind: "app-state"; read: "mac-sound"; played: boolean }
   /** macOS: the shape of the mouse pointer over our window, asked from the system (#34529). */
@@ -1920,6 +1922,31 @@ function macReading(stored: StoredEvidence): EvidenceFacts | undefined {
   const passed = stored.status === "supported"
   const editor = read("editorOnly") === true
   const refuse = (what: string) => fail(stored, "app-state", what)
+  if (!passed && stored.featureId === "extensions.osc9-progress" && read("socketControl") !== undefined) {
+    const looks = (path: string) => {
+      const all = read(path)
+      if (!Array.isArray(all) || all.length === 0) refuse(`no look at ${path}`)
+      return (all as unknown[]).map((look) => {
+        const digest = at(look, "windowDigest")
+        if (!isDigest(digest) || at(look, "socketProgress.readable") !== true) refuse(`an unreadable look at ${path}`)
+        return { digest, present: at(look, "socketProgress.present") }
+      })
+    }
+    const start = looks("baselineLooks").at(-1)!.digest
+    const silent = ["madeUpLooks", "normal50Looks", "error50Looks", "indeterminateLooks", "clearedLooks"]
+    const shown = looks("socketControl.afterSetLooks").at(-1)!
+    const cleared = looks("socketControl.afterClearLooks").at(-1)!
+    if (
+      !silent.flatMap(looks).every(({ digest, present }) => digest === start && present === false) ||
+      shown.digest === start ||
+      shown.present !== true ||
+      cleared.digest !== start ||
+      cleared.present !== false
+    ) {
+      refuse("progress looks whose control or result don't fit")
+    }
+    return { kind: "app-state", read: "mac-progress" }
+  }
   if (reader === "darwin-nscursor-currentSystem") {
     const shape = (step: string) => {
       const digest = read(`${step}.imageDigest`)
@@ -2768,6 +2795,12 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
       return [
         `Set a title with OSC 2, sent this command with another text, and read ${listed(facts.places)}.`,
         MAC_ICON_SEEN[facts.shown],
+      ]
+    }
+    if (facts.read === "mac-progress") {
+      return [
+        "Compared the whole window, side bar included, after each command, and asked cmux itself whether it had a progress.",
+        "Nothing changed and it had none; cmux's own command for it, sent afterwards, did draw a bar in the side bar.",
       ]
     }
     if (facts.read === "mac-folder") {
