@@ -568,12 +568,12 @@ describe("a passed card says what its picture can't show", () => {
     // The steps before it, from the color that is saved, stay in sight.
     const from = firstStepInSight(cards[0]!, Number(pops[0]![0]![0]), "The saved color is back")
     expect(cards[0]!.slice(from, from + 2).map((step) => step.words)).toEqual([
-      "Set palette color",
+      "Set palette color 1 to blue",
       "Push palette onto stack",
     ])
     const bar = (state: string) => `\x1b]9;4;${state}\x07`
     const progress = place("extensions.osc9-progress", bar("0"), "X", bar("1;37"), bar("0"), bar("1;73"), bar("0"))
-    expect(progress.slice(1)).toEqual(["Set progress bar ESC ]9;4;1;73 BEL", "Set progress bar ESC ]9;4;1;73 BEL"])
+    expect(progress.slice(1)).toEqual(["Set progress bar to 73 % ESC ]9;4;1;73 BEL", "Set progress bar to 73 % ESC ]9;4;1;73 BEL"])
     const link = place(
       "extensions.osc8",
       "\x1b]8;;\x07",

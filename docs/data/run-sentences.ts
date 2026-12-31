@@ -1497,8 +1497,7 @@ export const STEP_WORDS: readonly {
   readonly after?: readonly [RegExp, RegExp]
 }[] = [
   { test: /./, code: /^ESC \]9;4;0/, words: "Clear the progress bar" },
-  { test: /./, code: /^ESC \]9;4;3/, words: "Set a progress bar without a percentage" },
-  { test: /./, code: /^ESC \]0;/, words: "Set window title and icon name" },
+  { test: /./, code: /^ESC \]0;[^ ]/, words: "Set window title and icon name" },
   { test: /./, code: /^ESC \[ 0? ?K/, words: "Clear the line from the cursor on" },
   { test: /./, code: /^ESC \[ 1 K/, words: "Clear the line up to the cursor" },
   { test: /./, code: /^ESC \[ 1 J/, words: "Clear the screen up to the cursor" },
@@ -1511,7 +1510,6 @@ export const STEP_WORDS: readonly {
   { test: /osc440/, code: /^ESC \]440;\/System\//, words: "Play a sound file of macOS (OSC 440)" },
   { test: /osc776/, code: /^ESC \]776 (?:BEL|ESC)/, words: "Send OSC 776 without a question" },
   { test: /osc7577/, code: /^ESC \]7577;\?/, words: "Send the reserved “?”, which must stay silent (OSC 7577)" },
-  { test: /osc7577/, code: /^ESC \]7577;/, words: "Send program resume report (OSC 7577)" },
   { test: /kitty-graphics/, code: /^ESC _Ga=d,d=i/, words: "Remove the image from the screen" },
   { test: /kitty-graphics/, code: /^ESC _Ga=f,(?:q=1,)?m=0/, words: "Send the rest of the second picture" },
   { test: /kitty-graphics/, code: /^ESC _Ga=T,U=1/, words: "Send a test image for placeholder characters" },
