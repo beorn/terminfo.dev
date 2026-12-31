@@ -418,6 +418,8 @@ export interface Observation {
 export interface ObservationFrameBase {
   role: "control" | "target"
   ref: string
+  /** Epoch ms recorded right before screencapture started on a timed series (#34529). */
+  captureStartedAt?: number
   capturedAt: number
   label: string
   /**
@@ -2192,6 +2194,11 @@ export interface TermProbeSource {
   switchColorScheme?: (scheme: "light" | "dark") => Promise<void>
   /** Present only when an owned OS capture adapter is installed for this run. */
   capture?: (request: CaptureRequest) => Promise<ObservationFrame>
+  /**
+   * Timed series capture on the same window (used ONLY by `sgr.blink` on macOS, #34529): checks the
+   * window once before and once after the whole series and converts the retained PNGs at the end.
+   */
+  captureSeries?: (requests: readonly { offsetMs: number; request: CaptureRequest }[]) => Promise<ObservationFrame[]>
   /**
    * 34899 (@cto REVISE 1, r2 C1-C5): set only for a subject whose frame shows each prompt mark as a boundary of its
    * own — Warp's command-block chrome. That subject's App rows answer the OSC 133/633 mark cells from a same-run

@@ -429,6 +429,8 @@ export interface CaptureSource {
   format: "xwd" | "png"
   width: number
   height: number
+  /** Epoch ms recorded right before screencapture started on a timed series (#34529). */
+  captureStartedAt?: number
   capturedAt: number
 }
 export interface NamedTextOrigin {
@@ -973,6 +975,7 @@ export async function finishCapture(input: {
       kind: "pixels",
       role,
       label,
+      ...(source.captureStartedAt !== undefined ? { captureStartedAt: source.captureStartedAt } : {}),
       capturedAt,
       ref,
       sourceRef,

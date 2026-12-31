@@ -88,6 +88,7 @@ import {
   type GeometryCorroboration,
   type HeldViewportReaderFor,
   type ProbeCapture,
+  type ProbeCaptureSeries,
 } from "./probes/unified.ts"
 import { createLinuxCapture, type LiveExecutable } from "./linux-capture.ts"
 import { createDarwinCapture, type DarwinInstallCensus } from "./darwin-capture.ts"
@@ -101,7 +102,7 @@ import {
   type ReverseScreenWitness,
 } from "./capture-calibration.ts"
 import { collectTextQualification, recordTextQualificationTests } from "./text-qualification.ts"
-import { encodeFramePng, retain } from "./capture-core.ts"
+import { encodeFramePng, retain, type NamedTextOrigin } from "./capture-core.ts"
 import { muxAttachmentConfigMatches, muxAttachmentVersionMatches } from "./disposable-receipt.ts"
 import { createLinuxInput } from "./linux-input.ts"
 import {
@@ -987,6 +988,8 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
       throw new Error("Controlled Linux collection lacks measured executable")
     }
     let capture: ProbeCapture | undefined
+    /** Timed series capture on Darwin for `sgr.blink` only (#34529, @cpo/term 994b9426). */
+    let captureSeries: ProbeCaptureSeries | undefined
     // Native semantic reads retain the same owned window without a cell crop or calibration.
     let nativeAppCapture: ProbeCapture | undefined
     /** The installed pixel capture's fixed settle wait, when its adapter declares one. */
@@ -1185,7 +1188,12 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
     /** The subject owner's viewport route, never the public input fixture: only the history rows read it (34313). */
     let viewportScroll: ViewportScroll | undefined
     const installPixelCapture = (
-      adapter: Pick<Awaited<ReturnType<typeof createDarwinCapture>>, "capture" | "captureRaw" | "writesDuringSettle">,
+      adapter: Pick<
+        Awaited<ReturnType<typeof createDarwinCapture>>,
+        "capture" | "captureRaw" | "writesDuringSettle"
+      > & {
+        captureSeries?: Awaited<ReturnType<typeof createDarwinCapture>>["captureSeries"]
+      },
       installCensus?: DarwinInstallCensus,
       chromeBand?: CaptureChromeBand,
       /**
@@ -1417,6 +1425,67 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
             }
           }
           return withPrePaintReading(read, prePaintMeter.reading())
+        }
+        captureSeries = undefined
+        if (adapter.captureSeries) {
+          const seriesAdapter = adapter.captureSeries
+          captureSeries = async (requests) => {
+            if (requests.length === 0) return []
+            for (const { checkpoint } of requests) {
+              if (checkpoint.featureId !== "sgr.blink") {
+                throw new Error(`Timed series capture is reserved for sgr.blink; refused ${checkpoint.featureId}`)
+              }
+            }
+            const first = requests[0]!.checkpoint
+            const calibrated = assertCalibratedCaptureGeometry(textOrigin, first, platform)
+            if (!calibrated) {
+              throw new Error("sgr.blink series capture requires calibrated capture geometry")
+            }
+            const sentinel = calibrated.sentinel
+            const source = pixelSource
+            const regions = chooserRegions(first)
+            const wouldAnchor =
+              !sentinelUnusable && sentinel !== undefined && source !== undefined && regions.length > 0
+            const measureOrigin = async (label: string): Promise<NamedTextOrigin> => {
+              const prePaintMeter = createPrePaintMeter()
+              let resolved: NamedTextOrigin | undefined
+              const read = await readThroughSentinel({
+                source: source!,
+                settled: calibrated,
+                prePaint: () =>
+                  prePaintMeter.run(() =>
+                    captureRawFrame(first.featureId, `${label}: pre-paint`, Date.now() + DEFAULT_TIMEOUT_MS),
+                  ),
+                capture: (resolve) =>
+                  adapter.capture({ ...first, role: "control", label }, async (arg) => {
+                    resolved = await resolve(arg)
+                    return resolved
+                  }),
+                label,
+                sentinel: sentinel!,
+                regions,
+                reading: calibrated.origin,
+                cell: { width: calibrated.pixelGeometry.cellWidth, height: calibrated.pixelGeometry.cellHeight },
+                ...(first.avoid ? { avoid: first.avoid } : {}),
+                deadline: Date.now() + DEFAULT_TIMEOUT_MS,
+              })
+              frameRecord?.(withPrePaintReading(read, prePaintMeter.reading()))
+              if (!resolved) throw new Error(`${label}: sentinel check returned no resolved origin`)
+              return resolved
+            }
+            const startOrigin = wouldAnchor ? await measureOrigin("sgr.blink series start origin") : calibrated
+            const verifyEndOrigin = wouldAnchor
+              ? async () => {
+                  const endOrigin = await measureOrigin("sgr.blink series end origin")
+                  if (endOrigin.origin.x !== startOrigin.origin.x || endOrigin.origin.y !== startOrigin.origin.y) {
+                    throw new Error(
+                      `sgr.blink series text origin moved from (${startOrigin.origin.x},${startOrigin.origin.y}) to (${endOrigin.origin.x},${endOrigin.origin.y})`,
+                    )
+                  }
+                }
+              : undefined
+            return seriesAdapter(requests, startOrigin, verifyEndOrigin)
+          }
         }
         prepareCapture = async ({ source: probeSource, featureId, recordCapture, row, screenMode, screenModes }) => {
           /**
@@ -2659,6 +2728,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                         sessionBus,
                       ),
                 ...(capture && { capture }),
+                ...(capture && !textCapture && captureSeries && { captureSeries }),
                 ...(qualifiedLigatureFont && { qualifiedLigatureFont }),
                 ...(captureInstallationRefusal && { captureGeometryRefusal: captureInstallationRefusal }),
                 ...(capture && !textCapture && captureSettleMs !== undefined && { captureSettleMs }),

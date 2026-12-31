@@ -198,6 +198,10 @@ export interface ProbeBatch {
   appLaunch?: DisposableReceipt["appLaunch"]
 }
 
+export type ProbeCaptureSeries = (
+  requests: readonly { offsetMs: number; checkpoint: Parameters<ProbeCapture>[0] }[],
+) => Promise<Awaited<ReturnType<ProbeCapture>>[]>
+
 export type ProbeCapture = (checkpoint: {
   featureId: string
   role: ObservationFrame["role"]
@@ -711,6 +715,8 @@ async function runProbeBatchInRun(
   options: {
     ids?: string[]
     capture?: ProbeCapture
+    /** Timed series capture on the same window (used ONLY by `sgr.blink` on macOS, #34529). */
+    captureSeries?: ProbeCaptureSeries
     /** The pixel adapter's fixed wait before it reads the screen, when it declares one (#33032). */
     captureSettleMs?: number
     /** #33204: this adapter writes a request's duringSettle bytes inside its own settle. */
@@ -1673,8 +1679,8 @@ async function runProbeBatchInRun(
             // on stderr, so nothing is lost silently, and the press and its count also reach the row reason below.
             const pressLine =
               `#44175 12: ${probe.id} presses wheel-down without an answer to the position question; ` +
-                `a scrolled-back view is brought back without proof the terminal read what came before it ` +
-                `(unanswered press ${unansweredWheelDownPresses} of 5, after which the run stops)\n`
+              `a scrolled-back view is brought back without proof the terminal read what came before it ` +
+              `(unanswered press ${unansweredWheelDownPresses} of 5, after which the run stops)\n`
             if (options.runMessage === undefined) process.stderr.write(pressLine)
             else options.runMessage(pressLine)
             if (unansweredWheelDownPresses >= 5) {
@@ -1718,7 +1724,9 @@ async function runProbeBatchInRun(
         injectKey: (keys) => press(() => input.injectKey(keys), keys),
         ...(keepsForItself && { keepsForItself }),
         injectClick: (button, position) =>
-          button === 5 ? pressWheelDown(() => input.injectClick(button, position)) : press(() => input.injectClick(button, position)),
+          button === 5
+            ? pressWheelDown(() => input.injectClick(button, position))
+            : press(() => input.injectClick(button, position)),
         ...(injectMove && { injectMove: (x: number, y: number) => press(() => injectMove(x, y)) }),
         ...(injectDrag && { injectDrag: (button: 1) => press(() => injectDrag(button)) }),
         ...(focusRoundTrip && {
@@ -1954,6 +1962,30 @@ async function runProbeBatchInRun(
         probeSource.cells = servedCapture
       } else {
         probeSource.capture = servedCapture
+        if (options.captureSeries && probe.id === "sgr.blink") {
+          const series = options.captureSeries
+          probeSource.captureSeries = async (requests) => {
+            captureAttempted = true
+            onCaptureAttempted?.("pixels")
+            const results = await withTTYOperation(
+              () =>
+                series(
+                  requests.map(({ offsetMs, request }) => ({
+                    offsetMs,
+                    checkpoint: { featureId: probe.id, ...request },
+                  })),
+                ),
+              out,
+              verify,
+            )
+            for (let index = 0; index < results.length; index++) {
+              const item = results[index]!
+              const role = requests[index]?.request.role ?? "target"
+              recordCapture(probe.id, captures, item, role)
+            }
+            return results.map((item) => item.frame)
+          }
+        }
       }
     }
     if (options.prepareCapture && !capturePrepared) {
@@ -1989,20 +2021,28 @@ async function runProbeBatchInRun(
     const primary = clipboard?.withPrimaryFixture
     if (
       isDirectLinuxApp &&
-      options.subject?.id === "ghostty" && options.subject.version === "1.4.0" &&
+      options.subject?.id === "ghostty" &&
+      options.subject.version === "1.4.0" &&
       !options.ownedTerminal?.muxAttachmentProof &&
-      clipboard?.profile === "default" && verify && primary && primaryWindow &&
+      clipboard?.profile === "default" &&
+      verify &&
+      primary &&
+      primaryWindow &&
       primaryWindow.runId === options.captureRunId &&
       /^extensions\.osc133-[abcp]$/.test(probe.id)
     ) {
       probeSource.readAppSemanticState = async (featureId, write) => {
         appSemanticRead = true
         let reading: Awaited<ReturnType<typeof readGhosttyMarks>> | undefined
-        await primary(async (fixture) => {
-          reading = await readGhosttyMarks(featureId, primaryWindow, probeSource, write, fixture, verify)
-          // The transaction wants a row result. This row is graded from the reading, so nothing uses this one.
-          return { pass: false, notTested: { reason: "no-semantic-observable", noObservable: "see the reading" } }
-        }, (event) => clipboardEvents.push(event), verify)
+        await primary(
+          async (fixture) => {
+            reading = await readGhosttyMarks(featureId, primaryWindow, probeSource, write, fixture, verify)
+            // The transaction wants a row result. This row is graded from the reading, so nothing uses this one.
+            return { pass: false, notTested: { reason: "no-semantic-observable", noObservable: "see the reading" } }
+          },
+          (event) => clipboardEvents.push(event),
+          verify,
+        )
         if (!reading) throw new Error("No Ghostty PRIMARY selection reading")
         return reading
       }
@@ -2013,8 +2053,11 @@ async function runProbeBatchInRun(
       probe.id === "extensions.osc8" &&
       linkRecord &&
       verify &&
-      options.subject?.kind === "mux" && options.subject.id === "herdr" && options.subject.version === "0.9.5" &&
-      linkProof?.platform === "linux" && linkProof.mux === "herdr" &&
+      options.subject?.kind === "mux" &&
+      options.subject.id === "herdr" &&
+      options.subject.version === "0.9.5" &&
+      linkProof?.platform === "linux" &&
+      linkProof.mux === "herdr" &&
       options.captureRunId
     ) {
       const { captureRunId } = options
@@ -2828,10 +2871,7 @@ async function runProbeBatchInRun(
       // to the position question keeps no Yes and no No. The press is the only way out of a held view, so the row goes
       // on and may form its usual grade from pictures taken after it — but nothing proves the page was read after that
       // press, so the grade becomes "No result yet" with the press named. The five-press stop above is unchanged.
-      if (
-        wheelDownUnansweredHere > 0 &&
-        (finalized.status === "supported" || finalized.status === "unsupported")
-      ) {
+      if (wheelDownUnansweredHere > 0 && (finalized.status === "supported" || finalized.status === "unsupported")) {
         const pressed = `${probe.id} pressed wheel-down ${String(wheelDownUnansweredHere)} ${
           wheelDownUnansweredHere === 1 ? "time" : "times"
         } with no answer to the position question, so this row has no result yet: nothing shows the page was read after the press that brought the view back`
