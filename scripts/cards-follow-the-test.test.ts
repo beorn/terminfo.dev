@@ -298,6 +298,19 @@ describe("a card claims what its run compared", () => {
       "Ctrl+Shift+D arrives without its shifted form",
       { stored: JSON.stringify({ flags: 5, report: "\x1b[100;6u" }) },
     ],
+    ...[
+      ["key", "report"],
+      ["report", "key"],
+    ].map(
+      (order) =>
+        [
+          "extensions.kitty-keyboard.report-alternate",
+          "unsupported",
+          shifted,
+          "Ctrl+Shift+G arrives without its shifted form",
+          { stored: JSON.stringify({ key: "ctrl+shift+g", report: "\x1b[103;6u" }, order) },
+        ] as const,
+    ),
     [
       "extensions.osc99-kitty-notify",
       "supported",

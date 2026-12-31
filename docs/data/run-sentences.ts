@@ -490,6 +490,12 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
       ["disambiguate", /"report":"\\u001b\[27;5;105~"/, "Ctrl+I arrives in xterm’s older form"],
       ["disambiguate", /"report":"\\t"/, "Ctrl+I arrives as a tab"],
       ["disambiguate", /"key":"Escape",.*"report":"\\u001b"/, "Escape arrives as a single byte"],
+      // Windows Terminal opens a tab on Ctrl+Shift+D, so its test presses G (#34529).
+      [
+        "report-alternate",
+        /(?=[^]*"key":"ctrl\+shift\+g")[^]*"report":"/,
+        "Ctrl+Shift+G arrives without its shifted form",
+      ],
       ["report-alternate", /"report":"/, "Ctrl+Shift+D arrives without its shifted form"],
     ] as const
   ).map(([flag, when, no]) => ({
