@@ -1,26 +1,27 @@
 /**
- * Pure grading rules for cmux's `notification.list` control-socket reading (#34529 Piece 38/38c/38d).
+ * Pure grading rules for cmux's `notification.list` control-socket reading (#34529 Piece 38/38c/38d + cooldown/retry).
  *
  * Rules:
  * - Ordered sequence: OSC 7999 (made-up) -> OSC 99 (full Kitty i=, d=1, p=title) ->
  *   OSC 99 three-part form as documented at cmux.com/docs/notifications ->
  *   OSC 99 simple form as documented at cmux.com/docs/notifications -> OSC 777 -> OSC 9.
- * - Read `notification.list` before and after each command while cmux stays focused; never press anything
- *   and stop immediately if macOS raises a permission prompt. Never use cmux's socket create command.
- * - Because cmux keeps one entry per surface (a new notification replaces the prior one on that surface),
- *   each silent step must wait the full `max(2000 ms, 3 * longestArrivalMs)` BEFORE the next command is sent.
- * - OSC 9 and OSC 777: Supported only when our exact random text appears in `notification.list` and
- *   OSC 7999's text does not.
- * - OSC 99: Supported when any of the three forms arrives with exact whole-field match (if only cmux's
- *   documented form arrives, the note says so); Unsupported only when NONE of the three forms arrives after
- *   its full pre-next wait, OSC 9 or OSC 777 arrived through the same socket in the same run, and OSC 7999
- *   stayed absent.
+ * - Ghostty (manaflow-ai/ghostty@cb1ef7091 src/Surface.zig:8303-8308) rate-limits desktop notifications to
+ *   1 per second (`last.durationTo(now).toSeconds() < 1`), plus 1 per 5s for identical content (:8319-8326).
+ *   After any entry that arrives, wait `CMUX_NOTIFICATION_COOLDOWN_MS` (2000ms = 1000ms limit + 1000ms reserve)
+ *   before the next command.
+ * - Any retryable step (`9`, `99`, `99-doc-3part`, `99-doc-simple`) that brings nothing on the first try is
+ *   sent ONCE more with a fresh nonce/id after `CMUX_NOTIFICATION_COOLDOWN_MS` quiet time. If the first try
+ *   arrives, no second try is sent. Both tries are recorded.
+ * - No ONLY if BOTH tries bring nothing (each waiting >= max(2000ms, 3 * longestArrivalMs), with fresh text
+ *   and cooldown >= 2000ms) AND OSC 777 arrived in the same run, while OSC 7999 stayed absent.
  */
 import { decidedOn } from "./deciding-calls.ts"
 import { notTestedResult } from "./helpers.ts"
 import type {
   CmuxNotificationFieldMatch,
+  CmuxNotificationMatch,
   CmuxNotificationReading,
+  CmuxNotificationRetryReading,
   CmuxNotificationStepKey,
   CmuxNotificationStepReading,
   ProbeCallbackResult,
@@ -41,7 +42,16 @@ export const CMUX_NOTIFICATION_ORDER: readonly CmuxNotificationStepKey[] = [
   "9",
 ] as const
 
+export const CMUX_NOTIFICATION_RETRY_STEPS: ReadonlySet<CmuxNotificationStepKey> = new Set([
+  "9",
+  "99",
+  "99-doc-3part",
+  "99-doc-simple",
+])
+
 export const CMUX_NOTIFICATION_MIN_WAIT_MS = 2000
+/** Ghostty src/Surface.zig:8303-8308 drops notifications < 1s after the last one; wait 1s + 1s reserve. */
+export const CMUX_NOTIFICATION_COOLDOWN_MS = 2000
 export const CMUX_DOC_OSC99_ONLY_NOTE = "takes it in the form its own documentation shows, not in Kitty's"
 
 const FULL_OSC99_PATTERN = /^\x1b\]99;i=([^:;]+):d=1:p=title;.+?\x1b\\$/
@@ -59,10 +69,9 @@ function describeFieldFailure(
   return `${label} appeared in ${match.field} (${match.exact ? "exact" : "partial"})`
 }
 
-function stepMatchedExactly(step: CmuxNotificationStepReading): boolean {
-  const entry = step.matchedEntry
+function entryMatchedExactly(selector: CmuxNotificationStepKey, entry: CmuxNotificationMatch | null): boolean {
   if (!entry) return false
-  if (step.selector === "777") {
+  if (selector === "777") {
     return (
       entry.titleMatch?.field === "title" &&
       entry.titleMatch.exact &&
@@ -70,13 +79,13 @@ function stepMatchedExactly(step: CmuxNotificationStepReading): boolean {
       entry.textMatch.exact
     )
   }
-  if (step.selector === "9") {
+  if (selector === "9") {
     return entry.textMatch?.field === "body" && entry.textMatch.exact
   }
-  if (step.selector === "99") {
+  if (selector === "99") {
     return entry.textMatch?.field === "title" && entry.textMatch.exact
   }
-  if (step.selector === "99-doc-3part") {
+  if (selector === "99-doc-3part") {
     return (
       entry.titleMatch?.field === "title" &&
       entry.titleMatch.exact &&
@@ -86,16 +95,15 @@ function stepMatchedExactly(step: CmuxNotificationStepReading): boolean {
       entry.textMatch.exact
     )
   }
-  if (step.selector === "99-doc-simple") {
+  if (selector === "99-doc-simple") {
     return (entry.textMatch?.field === "title" || entry.textMatch?.field === "body") && entry.textMatch.exact
   }
   return false
 }
 
-function describeNonExactMatch(step: CmuxNotificationStepReading): string {
-  const entry = step.matchedEntry
-  if (!entry) return `OSC ${step.selector} did not match`
-  if (step.selector === "777") {
+function describeNonExactMatch(selector: CmuxNotificationStepKey, entry: CmuxNotificationMatch | null): string {
+  if (!entry) return `OSC ${selector} did not match`
+  if (selector === "777") {
     const titleOk = entry.titleMatch?.field === "title" && entry.titleMatch.exact
     const bodyOk = entry.textMatch?.field === "body" && entry.textMatch.exact
     const parts: string[] = []
@@ -103,7 +111,7 @@ function describeNonExactMatch(step: CmuxNotificationStepReading): string {
     if (!bodyOk) parts.push(describeFieldFailure("body", "body", entry.textMatch))
     return `OSC 777 text did not equal the whole title and body fields (${parts.join("; ")})`
   }
-  if (step.selector === "99-doc-3part") {
+  if (selector === "99-doc-3part") {
     const titleOk = entry.titleMatch?.field === "title" && entry.titleMatch.exact
     const subtitleOk = entry.subtitleMatch?.field === "subtitle" && entry.subtitleMatch.exact
     const bodyOk = entry.textMatch?.field === "body" && entry.textMatch.exact
@@ -113,7 +121,7 @@ function describeNonExactMatch(step: CmuxNotificationStepReading): string {
     if (!bodyOk) parts.push(describeFieldFailure("body", "body", entry.textMatch))
     return `OSC 99 (cmux documented three-part) text did not equal the whole title, subtitle, and body fields (${parts.join("; ")})`
   }
-  if (step.selector === "99-doc-simple") {
+  if (selector === "99-doc-simple") {
     if (!entry.textMatch) {
       return "OSC 99 (cmux documented simple) matched entry did not record a whole-field title or body match"
     }
@@ -122,14 +130,68 @@ function describeNonExactMatch(step: CmuxNotificationStepReading): string {
     }
     return `OSC 99 (cmux documented simple) text appeared in ${entry.textMatch.field} (${entry.textMatch.exact ? "exact" : "partial"}), not equal to the whole title or body field`
   }
-  const expectedField = step.selector === "9" ? "body" : "title"
+  const expectedField = selector === "9" ? "body" : "title"
   if (!entry.textMatch) {
-    return `OSC ${step.selector} matched entry did not record a whole-field ${expectedField} match`
+    return `OSC ${selector} matched entry did not record a whole-field ${expectedField} match`
   }
   if (entry.textMatch.field === expectedField) {
-    return `OSC ${step.selector} text was only part of the ${expectedField} field, not equal to the whole field`
+    return `OSC ${selector} text was only part of the ${expectedField} field, not equal to the whole field`
   }
-  return `OSC ${step.selector} text appeared in ${entry.textMatch.field} (${entry.textMatch.exact ? "exact" : "partial"}), not equal to the whole ${expectedField} field`
+  return `OSC ${selector} text appeared in ${entry.textMatch.field} (${entry.textMatch.exact ? "exact" : "partial"}), not equal to the whole ${expectedField} field`
+}
+
+function stepAttemptMatched(
+  step: CmuxNotificationStepReading,
+): { readonly attempt: 1 | 2; readonly arrivalMs: number | null } | null {
+  if (step.positionAnswered && entryMatchedExactly(step.selector, step.matchedEntry)) {
+    return { attempt: 1, arrivalMs: step.arrivalMs }
+  }
+  const retry = step.retry
+  if (
+    retry &&
+    retry.positionAnswered &&
+    retry.nonce !== step.nonce &&
+    entryMatchedExactly(step.selector, retry.matchedEntry)
+  ) {
+    return { attempt: 2, arrivalMs: retry.arrivalMs }
+  }
+  return null
+}
+
+function validateSilentRetry(
+  step: CmuxNotificationStepReading,
+  minRequired: number,
+  madeUpNonce: string,
+): string | null {
+  const retry: CmuxNotificationRetryReading | undefined = step.retry
+  if (!retry) {
+    return `OSC ${step.selector} brought nothing on try 1 and has no recorded second try after quiet cooldown`
+  }
+  if (!retry.positionAnswered) {
+    return `cmux did not answer the cursor position check behind OSC ${step.selector} retry`
+  }
+  if (retry.cooldownWaitedMs < CMUX_NOTIFICATION_COOLDOWN_MS) {
+    return `OSC ${step.selector} retry waited only ${retry.cooldownWaitedMs}ms quiet cooldown (< ${CMUX_NOTIFICATION_COOLDOWN_MS}ms)`
+  }
+  if (retry.nonce === step.nonce || retry.nonce === madeUpNonce) {
+    return `OSC ${step.selector} retry did not use a fresh made-up text distinct from try 1`
+  }
+  if (step.titleNonce !== undefined && retry.titleNonce === step.titleNonce) {
+    return `OSC ${step.selector} retry did not use a fresh title text distinct from try 1`
+  }
+  if (step.subtitleNonce !== undefined && retry.subtitleNonce === step.subtitleNonce) {
+    return `OSC ${step.selector} retry did not use a fresh subtitle text distinct from try 1`
+  }
+  if (retry.matchedEntry !== null) {
+    return describeNonExactMatch(step.selector, retry.matchedEntry)
+  }
+  if (retry.waitedMs < minRequired || retry.totalWaitedMs < minRequired) {
+    return `OSC ${step.selector} retry waited only ${Math.min(retry.waitedMs, retry.totalWaitedMs)}ms before the next command (< ${minRequired}ms)`
+  }
+  if (retry.otherNewEntries > 0) {
+    return `OSC ${step.selector} retry saw ${retry.otherNewEntries} new notification(s) without our text, so No is unsafe`
+  }
+  return null
 }
 
 function cmuxNotificationDecision(
@@ -197,7 +259,10 @@ export function gradeCmuxNotification(
   const observedLongestArrivalMs = Math.max(
     0,
     reading.longestArrivalMs,
-    ...CMUX_NOTIFICATION_ORDER.map((key) => reading.steps[key].arrivalMs ?? 0),
+    ...CMUX_NOTIFICATION_ORDER.flatMap((key) => {
+      const s = reading.steps[key]
+      return [s.arrivalMs ?? 0, s.retry?.arrivalMs ?? 0]
+    }),
   )
   const minRequired = Math.max(CMUX_NOTIFICATION_MIN_WAIT_MS, 3 * observedLongestArrivalMs)
   if (reading.minWaitMs < CMUX_NOTIFICATION_MIN_WAIT_MS || reading.requiredWaitMs < minRequired) {
@@ -226,49 +291,67 @@ export function gradeCmuxNotification(
     )
   }
 
-  const osc9Matched = osc9.positionAnswered && stepMatchedExactly(osc9)
-  const osc777Matched = osc777.positionAnswered && stepMatchedExactly(osc777)
+  const osc9Match = stepAttemptMatched(osc9)
+  const osc777Match = stepAttemptMatched(osc777)
+  const osc9Matched = osc9Match !== null
+  const osc777Matched = osc777Match !== null
 
   if (selector === "9" || selector === "777") {
     if (!step.positionAnswered) {
       return open(`cmux did not answer the cursor position check behind OSC ${selector}`)
     }
     const expected = `OSC ${selector} delivers our exact random text into cmux notification.list while made-up OSC 7999 does not`
-    const matched = selector === "9" ? osc9Matched : osc777Matched
-    if (matched) {
+    const hit = selector === "9" ? osc9Match : osc777Match
+    if (hit !== null) {
+      const via = hit.attempt === 2 ? ` on retry (${hit.arrivalMs ?? 0}ms)` : ` (${hit.arrivalMs ?? 0}ms)`
       return cmuxNotificationDecision(
         true,
         expected,
         reading,
-        `OSC ${selector} arrived in cmux notification.list (${step.arrivalMs ?? 0}ms); made-up OSC 7999 stayed absent`,
+        `OSC ${selector} arrived in cmux notification.list${via}; made-up OSC 7999 stayed absent`,
       )
     }
     if (step.matchedEntry !== null) {
-      return open(describeNonExactMatch(step))
+      return open(describeNonExactMatch(step.selector, step.matchedEntry))
     }
     if (step.waitedMs < minRequired || step.totalWaitedMs < minRequired) {
       return open(
         `OSC ${selector} waited only ${Math.min(step.waitedMs, step.totalWaitedMs)}ms before the next command (< ${minRequired}ms)`,
       )
     }
-    const siblingArrived = selector === "9" ? osc777Matched : osc9Matched
-    if (!siblingArrived) {
-      return open(
-        `neither OSC 9 nor OSC 777 arrived through cmux notification.list in this run, so silence on OSC ${selector} cannot decide No`,
-      )
-    }
     if (step.otherNewEntries > 0) {
       return open(`OSC ${selector} saw ${step.otherNewEntries} new notification(s) without our text, so No is unsafe`)
+    }
+    if (selector === "9") {
+      const retryErr = validateSilentRetry(step, minRequired, madeUp.nonce)
+      if (retryErr !== null) return open(retryErr)
+      if (!osc777Matched) {
+        return open(
+          "OSC 777 did not arrive through cmux notification.list in this run, so silence on OSC 9 cannot decide No",
+        )
+      }
+      return cmuxNotificationDecision(
+        false,
+        expected,
+        reading,
+        `OSC 9 did not appear in cmux notification.list on either try (${step.waitedMs}ms, retry ${step.retry!.waitedMs}ms after ${step.retry!.cooldownWaitedMs}ms quiet cooldown) while OSC 777 arrived through the same socket`,
+      )
+    }
+    // selector === "777"
+    if (!osc9Matched) {
+      return open(
+        "neither OSC 9 nor OSC 777 arrived through cmux notification.list in this run, so silence on OSC 777 cannot decide No",
+      )
     }
     return cmuxNotificationDecision(
       false,
       expected,
       reading,
-      `OSC ${selector} did not appear in cmux notification.list after ${step.waitedMs}ms before the next command while OSC ${selector === "9" ? "777" : "9"} arrived through the same socket`,
+      `OSC 777 did not appear in cmux notification.list after ${step.waitedMs}ms before the next command while OSC 9 arrived through the same socket`,
     )
   }
 
-  // OSC 99: check Kitty form first, then cmux's documented three-part and simple forms.
+  // OSC 99: check Kitty form first, then cmux's documented three-part and simple forms (each try 1 or try 2).
   const osc99Steps = [osc99, osc99Doc3, osc99DocSimple] as const
   for (const s of osc99Steps) {
     if (!s.positionAnswered) {
@@ -287,7 +370,8 @@ export function gradeCmuxNotification(
   if (!docSimpleMatch) {
     return open("OSC 99 must also send cmux's documented simple form (i=;e=1;d=0:TEXT)")
   }
-  if (new Set([kittyMatch[1], doc3Match[1], docSimpleMatch[1]]).size !== 3) {
+  const try1Ids = [kittyMatch[1]!, doc3Match[1]!, docSimpleMatch[1]!]
+  if (new Set(try1Ids).size !== 3) {
     return open("OSC 99 forms must each use their own distinct notification id")
   }
   const distinctNonces = new Set([
@@ -309,20 +393,24 @@ export function gradeCmuxNotification(
   const expected =
     "OSC 99 (Kitty i=, d=1, p=title or cmux's documented three-part/simple forms) delivers our exact random text into cmux notification.list while made-up OSC 7999 does not"
 
-  if (stepMatchedExactly(osc99)) {
+  const kittyHit = stepAttemptMatched(osc99)
+  if (kittyHit !== null) {
+    const via = kittyHit.attempt === 2 ? ` on retry (${kittyHit.arrivalMs ?? 0}ms)` : ` (${kittyHit.arrivalMs ?? 0}ms)`
     return cmuxNotificationDecision(
       true,
       expected,
       reading,
-      `OSC 99 (Kitty form) arrived in cmux notification.list (${osc99.arrivalMs ?? 0}ms); made-up OSC 7999 stayed absent`,
+      `OSC 99 (Kitty form) arrived in cmux notification.list${via}; made-up OSC 7999 stayed absent`,
     )
   }
-  const doc3Exact = stepMatchedExactly(osc99Doc3)
-  const docSimpleExact = stepMatchedExactly(osc99DocSimple)
-  if (doc3Exact || docSimpleExact) {
+  const doc3Hit = stepAttemptMatched(osc99Doc3)
+  const docSimpleHit = stepAttemptMatched(osc99DocSimple)
+  if (doc3Hit !== null || docSimpleHit !== null) {
     const arrivedForms = [
-      ...(doc3Exact ? [`three-part (${osc99Doc3.arrivalMs ?? 0}ms)`] : []),
-      ...(docSimpleExact ? [`simple (${osc99DocSimple.arrivalMs ?? 0}ms)`] : []),
+      ...(doc3Hit ? [`three-part${doc3Hit.attempt === 2 ? " retry" : ""} (${doc3Hit.arrivalMs ?? 0}ms)`] : []),
+      ...(docSimpleHit
+        ? [`simple${docSimpleHit.attempt === 2 ? " retry" : ""} (${docSimpleHit.arrivalMs ?? 0}ms)`]
+        : []),
     ]
     return cmuxNotificationDecision(
       true,
@@ -333,7 +421,10 @@ export function gradeCmuxNotification(
   }
   for (const s of osc99Steps) {
     if (s.matchedEntry !== null) {
-      return open(describeNonExactMatch(s))
+      return open(describeNonExactMatch(s.selector, s.matchedEntry))
+    }
+    if (s.retry && s.retry.matchedEntry !== null) {
+      return open(describeNonExactMatch(s.selector, s.retry.matchedEntry))
     }
   }
   for (const s of osc99Steps) {
@@ -342,22 +433,33 @@ export function gradeCmuxNotification(
         `OSC ${s.selector} waited only ${Math.min(s.waitedMs, s.totalWaitedMs)}ms before the next command (< ${minRequired}ms)`,
       )
     }
-  }
-  if (!osc9Matched && !osc777Matched) {
-    return open(
-      "neither OSC 9 nor OSC 777 arrived through cmux notification.list in this run, so silence on OSC 99 cannot decide No",
-    )
-  }
-  for (const s of osc99Steps) {
     if (s.otherNewEntries > 0) {
       return open(`OSC ${s.selector} saw ${s.otherNewEntries} new notification(s) without our text, so No is unsafe`)
     }
+    const retryErr = validateSilentRetry(s, minRequired, madeUp.nonce)
+    if (retryErr !== null) return open(retryErr)
   }
-  const arrivedLabel = osc9Matched && osc777Matched ? "OSC 9 and OSC 777" : osc9Matched ? "OSC 9" : "OSC 777"
+  // Verify retry sequences for OSC 99 forms also match their protocol shapes and use fresh ids distinct from try 1.
+  const retryKittyMatch = FULL_OSC99_PATTERN.exec(osc99.retry!.sequence)
+  const retryDoc3Match = CMUX_DOC_OSC99_3PART_PATTERN.exec(osc99Doc3.retry!.sequence)
+  const retryDocSimpleMatch = CMUX_DOC_OSC99_SIMPLE_PATTERN.exec(osc99DocSimple.retry!.sequence)
+  if (!retryKittyMatch || !retryDoc3Match || !retryDocSimpleMatch) {
+    return open("OSC 99 retry sequences must keep their full Kitty / documented cmux forms")
+  }
+  const allIds = [...try1Ids, retryKittyMatch[1]!, retryDoc3Match[1]!, retryDocSimpleMatch[1]!]
+  if (new Set(allIds).size !== 6) {
+    return open("OSC 99 retries must each use a fresh notification id distinct from try 1 and other forms")
+  }
+  if (!osc777Matched) {
+    return open(
+      "OSC 777 did not arrive through cmux notification.list in this run, so silence on OSC 99 cannot decide No",
+    )
+  }
+  const arrivedLabel = osc9Matched ? "OSC 9 and OSC 777" : "OSC 777"
   return cmuxNotificationDecision(
     false,
     expected,
     reading,
-    `none of the three OSC 99 forms (Kitty i=, d=1, p=title; cmux documented three-part; cmux documented simple) appeared in cmux notification.list after full waits (${osc99.waitedMs}ms, ${osc99Doc3.waitedMs}ms, ${osc99DocSimple.waitedMs}ms) while ${arrivedLabel} arrived through the same socket`,
+    `none of the three OSC 99 forms (Kitty i=, d=1, p=title; cmux documented three-part; cmux documented simple) appeared in cmux notification.list across two tries each (try 1: ${osc99.waitedMs}ms, ${osc99Doc3.waitedMs}ms, ${osc99DocSimple.waitedMs}ms; retry: ${osc99.retry!.waitedMs}ms, ${osc99Doc3.retry!.waitedMs}ms, ${osc99DocSimple.retry!.waitedMs}ms) while ${arrivedLabel} arrived through the same socket`,
   )
 }

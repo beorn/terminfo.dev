@@ -48,10 +48,14 @@ interface RawEntry {
 
 interface FakeCmuxOptions {
   readonly deliver?: ReadonlySet<CmuxNotificationStepKey>
+  /** Deliver only on the 2nd attempt (retry) for the named steps, dropping attempt 1. */
+  readonly deliverOnlyOnRetry?: ReadonlySet<CmuxNotificationStepKey>
+  /** Simulate Ghostty's 1s notification rate limit (src/Surface.zig:8303-8308): drop arrivals < N ms after last delivery. */
+  readonly rateLimitMs?: number
   readonly arrivalDelayMs?: Partial<Record<CmuxNotificationStepKey, number>>
   readonly listShape?: "array" | "wrapped"
   readonly initialEntries?: readonly RawEntry[]
-  readonly windowCheck?: (stepCalls: number) => MacOsWindowCheck
+  readonly windowCheck?: (stepCalls: number, sentCount: number) => MacOsWindowCheck
   readonly configAfter?: CmuxConfigObservation
   readonly failConfirmOn?: CmuxNotificationStepKey
   readonly preInjectNonceFor?: CmuxNotificationStepKey
@@ -75,11 +79,14 @@ interface FakeCmuxOptions {
 
 function createFakeCmux(options: FakeCmuxOptions = {}) {
   const deliver = options.deliver ?? new Set<CmuxNotificationStepKey>(["777", "9"])
+  const deliverOnlyOnRetry = options.deliverOnlyOnRetry ?? new Set<CmuxNotificationStepKey>()
   const arrivalDelayMs = options.arrivalDelayMs ?? {}
   let clockMs = 10_000
   let nextId = 1
   let nextUuid = 1
   let windowChecks = 0
+  let lastDeliveredAt: number | null = null
+  const attemptCounts = new Map<CmuxNotificationStepKey, number>()
 
   const stored: RawEntry[] = (options.initialEntries ?? []).map((entry) => ({ ...entry }))
   const pending: Array<{ readonly deliverAt: number; readonly entry: RawEntry }> = []
@@ -148,8 +155,11 @@ function createFakeCmux(options: FakeCmuxOptions = {}) {
       throw new Error(`Unexpected OSC sequence: ${JSON.stringify(sequence)}`)
     }
 
+    const attempt = (attemptCounts.get(selector) ?? 0) + 1
+    attemptCounts.set(selector, attempt)
+
     if (options.failConfirmOn === selector) return false
-    if (options.otherNewEntryOn?.selector === selector) {
+    if (options.otherNewEntryOn?.selector === selector && attempt === 1) {
       pending.push({
         deliverAt: clockMs + 30,
         entry: {
@@ -164,22 +174,28 @@ function createFakeCmux(options: FakeCmuxOptions = {}) {
         },
       })
     }
-    if (deliver.has(selector)) {
-      const wrap = options.wrapDelivered?.[selector]
-      const delay = arrivalDelayMs[selector] ?? 50
-      pending.push({
-        deliverAt: clockMs + delay,
-        entry: {
-          id: `notif-${nextId++}`,
-          workspace_id: "ws-1",
-          surface_id: "surface-1",
-          is_read: false,
-          title: `${wrap?.titlePrefix ?? ""}${title}`,
-          subtitle: `${wrap?.subtitlePrefix ?? ""}${subtitle}`,
-          body: `${wrap?.bodyPrefix ?? ""}${body}`,
-          created_at: "2026-12-31T14:40:00Z",
-        },
-      })
+    const shouldDeliver = deliver.has(selector) || (deliverOnlyOnRetry.has(selector) && attempt === 2)
+    if (shouldDeliver) {
+      const rateLimited =
+        options.rateLimitMs !== undefined && lastDeliveredAt !== null && clockMs - lastDeliveredAt < options.rateLimitMs
+      if (!rateLimited) {
+        const wrap = options.wrapDelivered?.[selector]
+        const delay = arrivalDelayMs[selector] ?? 50
+        lastDeliveredAt = clockMs + delay
+        pending.push({
+          deliverAt: clockMs + delay,
+          entry: {
+            id: `notif-${nextId++}`,
+            workspace_id: "ws-1",
+            surface_id: "surface-1",
+            is_read: false,
+            title: `${wrap?.titlePrefix ?? ""}${title}`,
+            subtitle: `${wrap?.subtitlePrefix ?? ""}${subtitle}`,
+            body: `${wrap?.bodyPrefix ?? ""}${body}`,
+            created_at: "2026-12-31T14:40:00Z",
+          },
+        })
+      }
     }
     return true
   }
@@ -256,7 +272,7 @@ function createFakeCmux(options: FakeCmuxOptions = {}) {
       checkWindow: () => {
         windowChecks += 1
         return options.windowCheck
-          ? options.windowCheck(windowChecks)
+          ? options.windowCheck(windowChecks, sentSequences.length)
           : { frontmostPid: 4242, promptOwner: null, visibleWindows: BASELINE_WINDOWS }
       },
       now: () => clockMs,
@@ -378,21 +394,37 @@ describe("lookAtCmuxNotifications", () => {
 
     expect(reading.channel).toBe("terminal-only")
     expect(reading.order).toEqual(["7999", "99", "99-doc-3part", "99-doc-simple", "777", "9"])
+    expect(reading.cooldownMs).toBe(2000)
     expect(reading.focused).toBe(true)
     expect(reading.macOsPromptDetected).toBe(false)
     expect(reading.configGuard).toBe("unchanged")
     expect(reading.baselineCount).toBe(1)
 
-    // Full Kitty OSC 99 first, then cmux documented three-part and simple forms, then 777 and 9
-    expect(fake.sentSequences).toHaveLength(6)
+    // 7999 once; 99, 99-doc-3part, 99-doc-simple each try 1 + 1 retry (silent on try 1); 777 once (arrived); 9 once (arrived) = 9 sends
+    expect(fake.sentSequences).toHaveLength(9)
     expect(fake.sentSequences[0]).toMatch(/^\x1b\]7999;terminfo-cmux-7999-/)
     expect(fake.sentSequences[1]).toMatch(/^\x1b\]99;i=ti99-[^:;]+:d=1:p=title;terminfo-cmux-99-.+?\x1b\\$/)
-    expect(fake.sentSequences[2]).toMatch(
+    expect(fake.sentSequences[2]).toMatch(/^\x1b\]99;i=ti99-[^:;]+:d=1:p=title;terminfo-cmux-99-.+?\x1b\\$/)
+    expect(fake.sentSequences[2]).not.toBe(fake.sentSequences[1])
+    expect(fake.sentSequences[3]).toMatch(
       /^\x1b\]99;i=(ti99d3-[^:;]+);e=1;d=0;p=title:terminfo-cmux-99d3t-.+?\x1b\\\x1b\]99;i=\1;e=1;d=0;p=subtitle:terminfo-cmux-99d3s-.+?\x1b\\\x1b\]99;i=\1;e=1;d=1;p=body:terminfo-cmux-99d3b-.+?\x1b\\$/,
     )
-    expect(fake.sentSequences[3]).toMatch(/^\x1b\]99;i=ti99ds-[^:;]+;e=1;d=0:terminfo-cmux-99ds-.+?\x1b\\$/)
-    expect(fake.sentSequences[4]).toMatch(/^\x1b\]777;notify;terminfo-cmux-777t-.+;terminfo-cmux-777b-/)
-    expect(fake.sentSequences[5]).toMatch(/^\x1b\]9;terminfo-cmux-9-/)
+    expect(fake.sentSequences[4]).not.toBe(fake.sentSequences[3])
+    expect(fake.sentSequences[5]).toMatch(/^\x1b\]99;i=ti99ds-[^:;]+;e=1;d=0:terminfo-cmux-99ds-.+?\x1b\\$/)
+    expect(fake.sentSequences[6]).not.toBe(fake.sentSequences[5])
+    expect(fake.sentSequences[7]).toMatch(/^\x1b\]777;notify;terminfo-cmux-777t-.+;terminfo-cmux-777b-/)
+    expect(fake.sentSequences[8]).toMatch(/^\x1b\]9;terminfo-cmux-9-/)
+
+    // Arrived steps had no second try; 777 waited 2000ms post-arrival cooldown before 9 was sent
+    expect(reading.steps["777"].retry).toBeUndefined()
+    expect(reading.steps["777"].postArrivalCooldownMs).toBeGreaterThanOrEqual(2000)
+    expect(reading.steps["9"].retry).toBeUndefined()
+    // Silent retryable steps each recorded both tries with distinct nonces and >= 2000ms quiet cooldown
+    for (const key of ["99", "99-doc-3part", "99-doc-simple"] as const) {
+      expect(reading.steps[key].retry).toBeDefined()
+      expect(reading.steps[key].retry!.nonce).not.toBe(reading.steps[key].nonce)
+      expect(reading.steps[key].retry!.cooldownWaitedMs).toBeGreaterThanOrEqual(2000)
+    }
 
     // Never uses cmux socket notification creation
     expect(fake.cliCalls.some((args) => args[0] === "notify" || args[0] === "notification.create")).toBe(false)
@@ -780,11 +812,16 @@ describe("lookAtCmuxNotifications", () => {
 
     // 2) unexpectedWindow early return after 777 arrived
     let seen777 = false
+    let checksAfter777 = 0
     const unexpectedWinCase = createFakeCmux({
       deliver: new Set(["777"]),
       failDismiss: { stderr: "dismiss-stderr-secret-999" },
-      windowCheck: (count) => {
-        if (count >= 182) seen777 = true
+      windowCheck: (_count, sentCount) => {
+        // After 7999(1) + 99(2) + 99-doc-3part(2) + 99-doc-simple(2) + 777(1) = 8 sends, allow 777 to arrive then raise window
+        if (sentCount >= 8) {
+          checksAfter777 += 1
+          if (checksAfter777 >= 3) seen777 = true
+        }
         return seen777
           ? {
               frontmostPid: 4242,
@@ -812,5 +849,83 @@ describe("lookAtCmuxNotifications", () => {
     const reading = await fake.run()
     expect("unavailable" in reading).toBe(true)
     expect(fake.sentSequences).toHaveLength(2)
+  })
+
+  test("cooldown after arrival defeats Ghostty's 1s rate limit (runs 52991972826 & 53002625104 timing)", async () => {
+    // Run 53002625104 timing: 777 arrives in 345ms, Ghostty drops anything within 1000ms of last notification
+    // (manaflow-ai/ghostty@cb1ef7091 src/Surface.zig:8303-8308). Waiting 2000ms post-arrival cooldown lets 9 arrive on try 1.
+    const fake = createFakeCmux({
+      deliver: new Set(["777", "9"]),
+      arrivalDelayMs: { "777": 345, "9": 462 },
+      rateLimitMs: 1000,
+      replacePerSurface: true,
+    })
+    const reading = await fake.run()
+    expect("unavailable" in reading).toBe(false)
+    if ("unavailable" in reading) return
+
+    expect(reading.steps["777"].matchedEntry).not.toBeNull()
+    expect(reading.steps["777"].postArrivalCooldownMs).toBeGreaterThanOrEqual(2000)
+    expect(reading.steps["9"].matchedEntry).not.toBeNull()
+    expect(reading.steps["9"].retry).toBeUndefined()
+    // Sent time of OSC 9 must be >= 2000ms after OSC 777 arrived
+    const idx777 = fake.sentSequences.findIndex((s) => s.startsWith("\x1b]777;"))
+    const idx9 = fake.sentSequences.findIndex((s) => s.startsWith("\x1b]9;"))
+    expect(fake.sentTimesMs[idx9]! - (fake.sentTimesMs[idx777]! + 345)).toBeGreaterThanOrEqual(2000)
+  })
+
+  test("when OSC 9 try 1 brings nothing (53002625104 drop), waits 2000ms cooldown, retries once with fresh text, records both tries, and dismisses retry entry", async () => {
+    const preexisting: RawEntry = {
+      id: "pre-entry-retry-test",
+      workspace_id: "ws-0",
+      surface_id: "surf-0",
+      is_read: false,
+      title: "foreign-retry-title",
+      subtitle: "",
+      body: "foreign-retry-body",
+      created_at: "2026-12-31T10:00:00Z",
+    }
+    const fake = createFakeCmux({
+      deliver: new Set(["777"]),
+      deliverOnlyOnRetry: new Set(["9"]),
+      arrivalDelayMs: { "777": 345, "9": 462 },
+      initialEntries: [preexisting],
+      replacePerSurface: true,
+    })
+    const reading = await fake.run()
+    expect("unavailable" in reading).toBe(false)
+    if ("unavailable" in reading) return
+
+    expect(reading.steps["9"].matchedEntry).toBeNull()
+    expect(reading.steps["9"].waitedMs).toBeGreaterThanOrEqual(2000)
+    expect(reading.steps["9"].retry).toBeDefined()
+    expect(reading.steps["9"].retry!.cooldownWaitedMs).toBeGreaterThanOrEqual(2000)
+    expect(reading.steps["9"].retry!.nonce).not.toBe(reading.steps["9"].nonce)
+    expect(reading.steps["9"].retry!.matchedEntry).toMatchObject({
+      textMatch: { field: "body", exact: true },
+    })
+    // Retry entry was cleaned up while foreign entry stayed untouched
+    expect(reading.dismissedIds).toHaveLength(1)
+    expect(fake.remainingEntries().map((e) => e.id)).toEqual(["pre-entry-retry-test"])
+  })
+
+  test("when all retryable forms arrive on try 1, zero retries are sent (6 sequences total)", async () => {
+    const fake = createFakeCmux({
+      deliver: new Set(["99", "99-doc-3part", "99-doc-simple", "777", "9"]),
+      arrivalDelayMs: { "99": 50, "99-doc-3part": 50, "99-doc-simple": 50, "777": 50, "9": 50 },
+      rateLimitMs: 1000,
+    })
+    const reading = await fake.run()
+    expect("unavailable" in reading).toBe(false)
+    if ("unavailable" in reading) return
+
+    expect(fake.sentSequences).toHaveLength(6)
+    for (const key of ["99", "99-doc-3part", "99-doc-simple", "777", "9"] as const) {
+      expect(reading.steps[key].matchedEntry).not.toBeNull()
+      expect(reading.steps[key].retry).toBeUndefined()
+    }
+    for (const key of ["99", "99-doc-3part", "99-doc-simple", "777"] as const) {
+      expect(reading.steps[key].postArrivalCooldownMs).toBeGreaterThanOrEqual(2000)
+    }
   })
 })
