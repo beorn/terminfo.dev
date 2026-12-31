@@ -10,7 +10,9 @@
  *   3. Three rounds, each: CONTROL (paint without mode 2026 -> clear) and
  *      HELD (CSI ? 2026 h + same paint in one write -> wait -> CSI ? 2026 l -> clear).
  *      In round 2, HELD comes first (`[false, true, false]`).
- *      A cursor position question (CSI 6 n + DA1 sentinel) follows every step, including behind the paint inside mode 2026.
+ *      A cursor position question (CSI 6 n + DA1 sentinel) follows every step but the held paint itself: Warp answers
+ *      nothing while the mode is on until it lets go by itself (run 53041810013, 150 ms), so waiting for that answer
+ *      made the hold as long as T. The answer after CSI ? 2026 l shows that the paint before it was read too.
  *
  * Rules:
  * - 1a: Long hold (1,000 ms) measures T = first picture with marker (none = "over 1,000").
@@ -60,7 +62,6 @@ export interface MacSyncOutputRoundTiming {
   readonly controlClearPosAnswered: boolean
   readonly controlClearEndMs: number
   readonly heldSentMs: number
-  readonly heldPosAnswered: boolean
   readonly releaseSentMs: number
   readonly releasePosAnswered: boolean
   readonly releaseEndMs: number
@@ -482,7 +483,6 @@ export function gradeMacSyncOutputStream(input: MacSyncOutputStreamInput): MacSy
     const allPositionsAnswered =
       round.controlPosAnswered &&
       round.controlClearPosAnswered &&
-      round.heldPosAnswered &&
       round.releasePosAnswered &&
       round.heldClearPosAnswered
 
@@ -989,7 +989,6 @@ export async function macSyncOutputStreamResult(
           session.mark(retainThisRound ? "sync-held" : "idle")
           const heldSentMs = clockMs()
           ctx.write(`\x1b[?2026h${paintMarker}`)
-          const heldPos = await ctx.queryWithSentinelOutcome("\x1b[6n", /\x1b\[\d+;\d+R/, 2000)
           const remHeld = heldSentMs + roundHeldWaitMs - clockMs()
           if (remHeld > 0) await waitMs(remHeld)
           const releaseSentMs = clockMs()
@@ -1011,7 +1010,6 @@ export async function macSyncOutputStreamResult(
 
           return {
             heldSentMs,
-            heldPosAnswered: heldPos.match !== null,
             releaseSentMs,
             releasePosAnswered: releasePos.match !== null,
             releaseEndMs,

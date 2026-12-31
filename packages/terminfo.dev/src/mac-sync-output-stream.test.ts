@@ -82,6 +82,9 @@ function stubOwnedMacTty(
     decrpmSnapshot?: MacSmoothScrollDecrpmPs | null
     dropDecrpmEndMarker?: boolean
     dropCprOnCall?: number
+    /** Called for each cursor question with the time mode 2026 has been on; a real Warp answers only after it lets go. */
+    onCursorQuestion?: (modeOn: boolean) => void
+    onModeOn?: () => void
   } = {},
 ) {
   vi.spyOn(terminalOwnership, "ownedTerminalVerifiedFor").mockReturnValue(true)
@@ -91,9 +94,15 @@ function stubOwnedMacTty(
   })
   const written = options.written ?? []
   let cprCalls = 0
+  let modeOn = false
   const write = (chunk: string | Uint8Array): boolean => {
     const text = typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8")
     written.push(text)
+    if (text.includes("\x1b[?2026h")) {
+      modeOn = true
+      options.onModeOn?.()
+    }
+    if (text.includes("\x1b[?2026l")) modeOn = false
     if (text.includes("\x1b[?2026$p")) {
       if (options.dropDecrpmEndMarker) return true
       const ps = options.decrpmSnapshot === undefined ? 0 : options.decrpmSnapshot
@@ -103,6 +112,7 @@ function stubOwnedMacTty(
       queueMicrotask(() => process.stdin.emit("data", Buffer.from("\x1b[0n")))
     } else if (text.includes("\x1b[6n")) {
       cprCalls += 1
+      options.onCursorQuestion?.(modeOn)
       const drop = options.dropCprOnCall !== undefined && cprCalls === options.dropCprOnCall
       const reply = drop ? "\x1b[?64;1c" : "\x1b[1;1R\x1b[?64;1c"
       queueMicrotask(() => process.stdin.emit("data", Buffer.from(reply)))
@@ -443,6 +453,8 @@ async function runMacSyncBatch(options: {
   decrpmSnapshot?: MacSmoothScrollDecrpmPs | null
   dropDecrpmEndMarker?: boolean
   dropCprOnCall?: number
+  /** The app answers nothing while mode 2026 is on until it lets go by itself after this time, as Warp does. */
+  silentInModeForMs?: number
   env?: Record<string, string | undefined>
   capture?: ProbeCapture
   throwInWait?: Error
@@ -465,10 +477,19 @@ async function runMacSyncBatch(options: {
         set now(_passed: number) {},
       }
     : { now: 500_000 }
+  let modeOnAt = 0
   const written = stubOwnedMacTty({
     decrpmSnapshot: options.decrpmSnapshot,
     dropDecrpmEndMarker: options.dropDecrpmEndMarker,
     dropCprOnCall: options.dropCprOnCall,
+    ...(options.silentInModeForMs !== undefined && {
+      onModeOn: () => {
+        modeOnAt = clock.now
+      },
+      onCursorQuestion: (modeOn: boolean) => {
+        if (modeOn) clock.now = Math.max(clock.now, modeOnAt + options.silentInModeForMs!)
+      },
+    }),
   })
   const baseHelper = makeSyntheticSyncHelper(clock, options.streamOpts)
   const driver = createDarwinSyncOutputStreamDriver({
@@ -721,6 +742,20 @@ describe("macOS fast SCStream for modes.synchronized-output (#34529 Piece 67)", 
     expect(tooSoon.storedPngs).toEqual([])
   })
 
+  test("an app that answers nothing while the mode is on (Warp, 180 ms) is held for half of T, not for all of it", async () => {
+    const { batch } = await runMacSyncBatch({
+      appId: "warp",
+      streamOpts: { probeSelfReleaseMs: 180, controlLatencyMs: 20 },
+      silentInModeForMs: 180,
+      decrpmSnapshot: 2,
+    })
+    const row = batch.results.find((e) => e.featureId === "modes.synchronized-output")!
+    expect(row.reason ?? "").not.toContain("not at least 40 ms before T")
+    expect(row.status).toBe("supported")
+    const observed = JSON.parse(batch.rawReplies["modes.synchronized-output.callbackResponse"]!)
+    expect(observed.rounds.map((round: { heldDurationMs: number }) => round.heldDurationMs)).toEqual([90, 90, 90])
+  })
+
   test("OPEN on marker at 101 ms, gap of 41 ms, a round that disagrees, and no picture in the held time", async () => {
     const at101 = await runMacSyncBatch({
       appId: "terminal-app",
@@ -945,7 +980,6 @@ describe("macOS fast SCStream for modes.synchronized-output (#34529 Piece 67)", 
           controlClearPosAnswered: true,
           controlClearEndMs: 1500,
           heldSentMs: 1510,
-          heldPosAnswered: true,
           releaseSentMs: 1810,
           releasePosAnswered: true,
           releaseEndMs: 2000,
@@ -963,7 +997,6 @@ describe("macOS fast SCStream for modes.synchronized-output (#34529 Piece 67)", 
           controlClearPosAnswered: true,
           controlClearEndMs: 2400,
           heldSentMs: 2410,
-          heldPosAnswered: true,
           releaseSentMs: 2710,
           releasePosAnswered: true,
           releaseEndMs: 2900,
@@ -981,7 +1014,6 @@ describe("macOS fast SCStream for modes.synchronized-output (#34529 Piece 67)", 
           controlClearPosAnswered: true,
           controlClearEndMs: 3300,
           heldSentMs: 3310,
-          heldPosAnswered: true,
           releaseSentMs: 3610,
           releasePosAnswered: true,
           releaseEndMs: 3800,

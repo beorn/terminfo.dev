@@ -31,6 +31,8 @@ export const MAC_SMOOTH_SCROLL_MIN_INTERMEDIATE = 2
 export const MAC_SMOOTH_SCROLL_MIN_MOVE_PX = 20
 export const MAC_SMOOTH_SCROLL_POS_TOL_PX = 2
 export const MAC_SMOOTH_SCROLL_SETTLE_MS = 150
+/** VS Code redrew its own window for 1,013 ms after the first pictures (run 53043145279), so the test starts later. */
+export const MAC_SMOOTH_SCROLL_REST_MS = 2500
 export const MAC_SMOOTH_SCROLL_TRIAL_WINDOW_MS = 350
 export const MAC_SMOOTH_SCROLL_MARKER_RGB: readonly [number, number, number] = [255, 0, 255]
 
@@ -676,7 +678,9 @@ export async function macSmoothScrollStreamResult(
       sessionStartedAtEpochMs = session.startedAtEpochMs
       const clockMs = () => nowEpochMs() - session.startedAtEpochMs
 
-      // 1. Verify blank window has 0 marker pixels.
+      // 1. Let the window come to rest, then verify that it has 0 marker pixels.
+      session.mark("idle")
+      await waitMs(MAC_SMOOTH_SCROLL_REST_MS)
       session.mark("blank")
       const blankStartMs = clockMs()
       await waitMs(Math.min(100, settleMs))

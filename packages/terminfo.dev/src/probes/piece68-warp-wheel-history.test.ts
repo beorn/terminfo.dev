@@ -50,6 +50,8 @@ interface WarpSimOptions {
   readonly leakWheelDown?: boolean
   /** After CSI 3 J: how many more pictures still show the earlier block once the wheel turned back down. */
   readonly lateReturnLooks?: number
+  /** After CSI 3 J: this many pictures are still right, and from the next one on the earlier block is in view. */
+  readonly blockAppearsAfterLooks?: number
 }
 
 function createWarpWheelHarness(opts: WarpSimOptions = {}) {
@@ -86,6 +88,8 @@ function createWarpWheelHarness(opts: WarpSimOptions = {}) {
   /** Every stored picture, by any route, that shows the earlier block. */
   const storedShellBlockLooks: string[] = []
   let lateLooksLeft: number | undefined
+  let goodLooksLeft: number | undefined
+  let wheelTurnsWhenBlockAppeared: number | undefined
   const shellBlockInView = () => ed3ErasedIntoShellBlock && scrollShift > 0
 
   const shellBlockLines = Array.from({ length: 10 }, (_, i) => `zsh$ earlier-shell-block-${i}`)
@@ -107,6 +111,11 @@ function createWarpWheelHarness(opts: WarpSimOptions = {}) {
   /** Render deterministic RGBA pixels for the full window, including Warp's jump-to-bottom button when scrolled up. */
   const renderFrame = (): { rgba: Uint8Array; width: number; height: number } => {
     if (lateLooksLeft !== undefined && lateLooksLeft-- <= 0) scrollShift = 0
+    if (goodLooksLeft !== undefined && goodLooksLeft-- <= 0) {
+      ed3ErasedIntoShellBlock = true
+      scrollShift = 3
+      wheelTurnsWhenBlockAppeared ??= clickedButtons.length
+    }
     const rgba = new Uint8Array(frameWidth * frameHeight * 4)
     // Solid opaque background so cropRows alpha scan sees solid pixels across the grid.
     for (let i = 0; i < frameWidth * frameHeight; i++) {
@@ -194,6 +203,7 @@ function createWarpWheelHarness(opts: WarpSimOptions = {}) {
             if (ed3Mode === "erases") {
               primaryHistory = []
               scrollShift = 0
+              goodLooksLeft = opts.blockAppearsAfterLooks
             } else if (ed3Mode === "earlier-shell-block") {
               primaryHistory = []
               scrollShift = 0
@@ -334,6 +344,9 @@ function createWarpWheelHarness(opts: WarpSimOptions = {}) {
     committedRefs,
     discardedShellBlockLooks,
     storedShellBlockLooks,
+    get wheelTurnsWhenBlockAppeared() {
+      return wheelTurnsWhenBlockAppeared
+    },
     get mode1007() {
       return mode1007
     },
@@ -638,4 +651,22 @@ describe("Piece 68: Warp hosted mouse-wheel history route for all five rows", ()
     },
     20_000,
   )
+  it("stores no picture of the earlier Warp block at whichever look after CSI 3 J it comes into view", async () => {
+    const appearedAt: number[] = []
+    for (let good = 0; good <= 12; good++) {
+      const { batch, harness } = await runPiece68Batch({ blockAppearsAfterLooks: good }, ["erase.screen.scrollback"])
+      const row = batch.results.find((r) => r.featureId === "erase.screen.scrollback")!
+      expect(harness.storedShellBlockLooks, `after ${good} good looks`).toEqual([])
+      if (harness.wheelTurnsWhenBlockAppeared === undefined) {
+        expect(row.status).toBe("supported")
+        continue
+      }
+      appearedAt.push(good)
+      expect(row.status, `after ${good} good looks`).toBe("probe-todo")
+      // Before the wheel turns: the screen after the command, then the bottom before the wheel. No turn follows either.
+      if (good < 2) expect(harness.clickedButtons).toHaveLength(harness.wheelTurnsWhenBlockAppeared)
+    }
+    // The last look of a clean run is the control's repaint, so every look before it was tried.
+    expect(appearedAt).toEqual([0, 1, 2, 3, 4, 5])
+  }, 60_000)
 })

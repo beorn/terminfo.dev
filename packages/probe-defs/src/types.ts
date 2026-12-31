@@ -2844,7 +2844,6 @@ export interface TermProbeSource {
           readonly controlClearPosAnswered: boolean
           readonly controlClearEndMs: number
           readonly heldSentMs: number
-          readonly heldPosAnswered: boolean
           readonly releaseSentMs: number
           readonly releasePosAnswered: boolean
           readonly releaseEndMs: number
@@ -2896,7 +2895,6 @@ export interface TermProbeSource {
         readonly controlClearPosAnswered: boolean
         readonly controlClearEndMs: number
         readonly heldSentMs: number
-        readonly heldPosAnswered: boolean
         readonly releaseSentMs: number
         readonly releasePosAnswered: boolean
         readonly releaseEndMs: number

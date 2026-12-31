@@ -378,7 +378,13 @@ async function heldRow(
             restored: "not-held" as const,
           }
         }
-        const initial = await reader.reference(name + ": bottom before the key")
+        // A guarded read has seen its bottom already. Any other picture here is dropped before it's stored.
+        const initial = await reader.reference(
+          name + ": bottom before the key",
+          readOptions?.allowedHeldDigests && {
+            allowedHeldDigests: bottom ? [bottom.regionDigest] : readOptions.allowedHeldDigests,
+          },
+        )
         if (initial.status !== "reference") return { ...initial, frames: [], restored: "not-held" as const }
         try {
           await press.call(route, hold)
@@ -441,7 +447,11 @@ async function heldRow(
         if (warpWheel && !(await ctx.queryCursorPosition())) {
           reference = "no cursor-position reply after painting reference"
         } else {
-          const read = await reader.reference(`${label}: reference for ${seen.name} at ${candidate.shift}`)
+          // On Warp a picture that isn't the held view could show the person's earlier shell lines: never stored.
+          const read = await reader.reference(
+            `${label}: reference for ${seen.name} at ${candidate.shift}`,
+            warpWheel ? { allowedHeldDigests: [candidate.held[0].regionDigest] } : undefined,
+          )
           reference = read.status === "reference" ? read.frame : `reference read ${read.reason}: ${read.detail}`
         }
         painted.set(key, reference)
@@ -1134,7 +1144,7 @@ function heldEraseScrollbackWarpWheel(ctx: TermProbeSource, reader: Reader): Pro
           }),
         )
     }
-    const after = await bracket("after ED3, pageUp", "pageUp", undefined, undefined, {
+    const after = await bracket("after ED3, pageUp", "pageUp", afterScreen.frame, undefined, {
       allowedHeldDigests: [afterScreen.frame.regionDigest, preHeldDigest],
     })
     return async (qualify) => {

@@ -411,6 +411,7 @@ export function createHeldViewportReader(options: HeldViewportReaderOptions): {
     if (hold === "already-held") {
       route.adoptHold?.()
       owesBottom = true
+      if (allowedHeldDigests) viewUnsure = true
     }
     try {
       const geometry = options.geometry()
@@ -497,8 +498,6 @@ export function createHeldViewportReader(options: HeldViewportReaderOptions): {
         first = await firstPending.commit()
         second = await secondPending.commit()
         frames.push(first.frame, second.frame)
-        // The wheel moved nothing: the view still is the bottom from before.
-        if (second.frame.regionDigest === b0.frame.regionDigest) viewUnsure = false
       } else {
         first = await crop("held crop 1", geometry, "target")
         second = await crop("held crop 2", geometry, "target")
@@ -535,7 +534,10 @@ export function createHeldViewportReader(options: HeldViewportReaderOptions): {
       await goToBottom()
       // Two unchanged targets can decide a negative on OSC 720 and held output.
       // On conhost those also need a verified bottom after the hold.
-      if (typeof shift === "string" && !options.readConsoleWindow) throw new Stop("no-unique-shift", shift)
+      // A guarded read confirms its return even when the view never moved, before anything else is recorded.
+      if (typeof shift === "string" && !options.readConsoleWindow && !allowedHeldDigests) {
+        throw new Stop("no-unique-shift", shift)
+      }
       const b1 = await seeBottomAgain(geometry, b0)
       if (b0.consoleTop !== undefined) {
         // Every window had the same calibrated height, so the two edges move together.
