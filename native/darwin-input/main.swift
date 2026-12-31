@@ -739,7 +739,7 @@ func inspectWindowState(_ pid: pid_t, _ target: Int, includeDockMinimized: Bool 
     }
     if includeDockMinimized {
         result["dockReadable"] = dock.readable
-        result["dockMinimized"] = dock.titles
+        result["dockMinimizedCount"] = dock.titles.count
     }
     return result
 }
@@ -1239,8 +1239,11 @@ func readPointerShape(_ pid: pid_t, _ target: Int) -> [String: Any] {
     ]
 }
 
-/// Minimize our own window via kAXMinimizedAttribute (rentedMac only) and read Dock AXMinimizedWindowDockItem titles.
-func minimizeOwnedWindow(_ pid: pid_t, _ target: Int) -> [String: Any] {
+/// Minimize our own window via kAXMinimizedAttribute (rentedMac only) and compare our single newly minimized
+/// Dock item against our expected text in memory. NEVER outputs raw titles of other minimized windows or any
+/// window we cannot prove is ours (#34529 Piece 53b, @dev/43): returns only `ours` ("yes"|"no") and `ourText`
+/// ("whole"|"part"|"none").
+func minimizeOwnedWindow(_ pid: pid_t, _ target: Int, expectText: String?) -> [String: Any] {
     guard rentedMac else { fail("window minimize is only permitted on a GitHub-hosted Mac (#34529)") }
     let dockBefore = readDockMinimizedTitles()
     let window = ownedElement(pid, target)
@@ -1266,16 +1269,22 @@ func minimizeOwnedWindow(_ pid: pid_t, _ target: Int) -> [String: Any] {
     if !settledMinimized {
         fail("the run's own window \(target) did not report kAXMinimizedAttribute=true within 2 s")
     }
-    let cgName: Any = windowInfoAll(pid, target)?.name ?? NSNull()
-    let axTitle: Any = axString(window, kAXTitleAttribute) ?? NSNull()
+    let dockReadable = dockBefore.readable && dockAfter.readable
+    let isOurs = dockReadable && newDockItems.count == 1
+    let ourText: String = {
+        guard isOurs, let expected = expectText, !expected.isEmpty, let title = newDockItems.first else {
+            return "none"
+        }
+        if title == expected { return "whole" }
+        if title.contains(expected) { return "part" }
+        return "none"
+    }()
     return [
         "minimized": true,
-        "dockReadable": dockBefore.readable && dockAfter.readable,
-        "dockBefore": dockBefore.titles,
-        "dockAfter": dockAfter.titles,
-        "newDockItems": newDockItems,
-        "cgNameWhileMinimized": cgName,
-        "axTitleWhileMinimized": axTitle,
+        "dockReadable": dockReadable,
+        "ours": isOurs ? "yes" : "no",
+        "ourText": ourText,
+        "newDockItemCount": newDockItems.count,
     ]
 }
 
@@ -2673,12 +2682,15 @@ case "capture-probe":
     }
     runCaptureProbe(pid: pid, target: target, durationMs: durationMs, fps: fps, sentinelRgb: sentinelRgb)
 case "minimize":
-    guard arguments.count == 4 else { fail("usage: darwin-input-helper minimize <pid> <window-id>") }
+    guard arguments.count == 4 || (arguments.count == 6 && arguments[4] == "--expect") else {
+        fail("usage: darwin-input-helper minimize <pid> <window-id> [--expect <text>]")
+    }
     requireTrust()
     let pid = processId(arguments[2])
     let target = windowId(arguments[3], "minimize")
+    let expectText = arguments.count == 6 ? arguments[5] : nil
     holdInputLock()
-    out(serialize(minimizeOwnedWindow(pid, target)))
+    out(serialize(minimizeOwnedWindow(pid, target, expectText: expectText)))
 case "unminimize":
     guard arguments.count == 4 else { fail("usage: darwin-input-helper unminimize <pid> <window-id>") }
     requireTrust()
