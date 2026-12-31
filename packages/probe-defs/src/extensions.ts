@@ -12,6 +12,7 @@ import {
 } from "./osc5522.ts"
 import { OSC720_SCROLL_UP, heldOsc720, heldViewportReader } from "./held-viewport-rows.ts"
 import { warpPromptMarkAppResult, type WarpMarkKind } from "./warp-prompt-marks.ts"
+import { TERMINAL_APP_PROMPT_MARK_FEATURES, terminalAppPromptMarkResult } from "./terminal-app-prompt-marks.ts"
 import { createHash } from "node:crypto"
 import { frameDigests, OTHER_WINDOW_OPENED } from "./types.ts"
 import { withAppSemanticObservation } from "./app-semantic-state.ts"
@@ -4561,6 +4562,10 @@ async function promptMarkAppResult(
   spec: { id: string; kind: WarpMarkKind },
 ): Promise<ProbeCallbackResult> {
   const cursorArm = () => promptMarkCursorAppResult(ctx, sequence, noObservable)
+  if (ctx.terminalAppPromptMark && TERMINAL_APP_PROMPT_MARK_FEATURES.has(spec.id)) {
+    const unknownMark = spec.id.startsWith("extensions.osc633") ? "\x1b]633;Z\x07" : "\x1b]133;Z\x07"
+    return terminalAppPromptMarkResult(ctx, { id: spec.id, mark: sequence, unknownMark }, cursorArm)
+  }
   if (ctx.promptMarkBoundaryRendering !== true) return cursorArm()
   return warpPromptMarkAppResult(ctx, { id: spec.id, mark: sequence, kind: spec.kind }, cursorArm)
 }

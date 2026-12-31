@@ -333,6 +333,166 @@ describe("iTerm2 3.7.10 asks before a program may read the clipboard", () => {
   })
 })
 
+// @failure Warp v0.2026.12.09.08.19.stable_01 OSC 176/3008/666 reviewed declarations stay open, leak to other versions/OSes, or override a decided probe result.
+// @consumer appSemanticDeclarations -> runProbeBatch canonical recorder.
+describe("Warp v0.2026.12.09.08.19.stable_01 on macOS has no observable for OSC 176, 3008 or 666 (Piece 45 point 8)", () => {
+  const warp = {
+    kind: "term" as const,
+    id: "warp",
+    version: "v0.2026.12.09.08.19.stable_01",
+    os: "macos" as const,
+  }
+  const ids = ["extensions.osc176-app-id", "extensions.osc3008-context", "extensions.osc666-termprop"] as const
+
+  it("selects only the three reviewed rows for this exact Warp build on macOS", () => {
+    const selected = appSemanticDeclarations(warp)
+    expect(Object.keys(selected).sort()).toEqual([...ids].sort())
+    for (const id of ids) {
+      expect(selected[id]).toContain("Warp v0.2026.12.09.08.19.stable_01")
+      expect(selected[id]).toContain("727a73297312")
+      expect(selected[id]).toContain("warpctrl")
+    }
+    expect(appSemanticDeclarations({ ...warp, version: "v0.2026.11.18.08.17.stable_05" })).toEqual({})
+    expect(appSemanticDeclarations({ ...warp, os: "linux" })).toEqual({})
+  })
+
+  it.each(ids)("records %s as untestable through runProbeBatch when unresolved, and open on another build", async (id) => {
+    verifiedBatchFixture()
+    const origWrite = process.stdout.write
+    process.stdout.write = ((chunk: string | Uint8Array) => {
+      answerPosition(chunk)
+      return true
+    }) as typeof process.stdout.write
+    try {
+      const batch = await runProbeBatch({
+        ids: [id],
+        subject: warp,
+        appDeclarations: appSemanticDeclarations(warp),
+        ownedTerminal: geometryOwner(measured(30, 100)),
+      })
+      const row = batch.results.find((result) => result.featureId === id)
+      expect(row).toMatchObject({ status: "untestable", reason: appSemanticDeclarations(warp)[id] })
+
+      const otherBuild = { ...warp, version: "v0.2026.12.10.00.00.stable_01" }
+      const otherBatch = await runProbeBatch({
+        ids: [id],
+        subject: otherBuild,
+        appDeclarations: appSemanticDeclarations(otherBuild),
+        ownedTerminal: geometryOwner(measured(30, 100)),
+      })
+      expect(otherBatch.results.find((result) => result.featureId === id)?.status).toBe("probe-todo")
+    } finally {
+      process.stdout.write = origWrite
+    }
+  })
+})
+
+// @failure Terminal.app 2.15 reviewed declarations stay open, still include osc133-p, omit either build or open caveat, or leak to other versions.
+// @consumer appSemanticDeclarations -> runProbeBatch canonical recorder.
+describe("Terminal.app 2.15 on macOS reviewed no-way declarations (Piece 45 point 1)", () => {
+  const terminalApp = {
+    kind: "term" as const,
+    id: "terminal-app",
+    version: "2.15",
+    os: "macos" as const,
+  }
+  const reviewedIds = [
+    "extensions.osc133-b",
+    "extensions.osc133-c",
+    "extensions.osc633-b",
+    "extensions.osc633-c",
+    "extensions.osc633-e",
+    "extensions.osc176-app-id",
+    "extensions.osc3008-context",
+  ] as const
+
+  it("selects the seven reviewed rows (excluding osc133-p) and names both builds and open caveats", () => {
+    const selected = appSemanticDeclarations(terminalApp)
+    expect(Object.keys(selected).sort()).toEqual([...reviewedIds].sort())
+    expect(selected["extensions.osc133-p"]).toBeUndefined()
+    for (const id of reviewedIds) {
+      expect(selected[id]).toContain("25G83")
+      expect(selected[id]).toContain("25G342")
+      expect(selected[id]).toContain("accessibility tree was walked only on 25G83")
+      expect(selected[id]).not.toContain("still has to select")
+    }
+    expect(appSemanticDeclarations({ ...terminalApp, version: "2.16" })).toEqual({})
+    expect(appSemanticDeclarations({ ...terminalApp, os: "linux" })).toEqual({})
+  })
+
+  it.each(reviewedIds)("records %s as untestable through runProbeBatch and leaves osc133-p open", async (id) => {
+    verifiedBatchFixture()
+    const origWrite = process.stdout.write
+    process.stdout.write = ((chunk: string | Uint8Array) => {
+      answerPosition(chunk)
+      return true
+    }) as typeof process.stdout.write
+    try {
+      const batch = await runProbeBatch({
+        ids: [id, "extensions.osc133-p"],
+        subject: terminalApp,
+        appDeclarations: appSemanticDeclarations(terminalApp),
+        ownedTerminal: geometryOwner(measured(30, 100)),
+      })
+      expect(batch.results.find((result) => result.featureId === id)).toMatchObject({
+        status: "untestable",
+        reason: appSemanticDeclarations(terminalApp)[id],
+      })
+      expect(batch.results.find((result) => result.featureId === "extensions.osc133-p")?.status).toBe("probe-todo")
+    } finally {
+      process.stdout.write = origWrite
+    }
+  })
+})
+
+// @failure cmux 0.65.2 OSC 176/666/633-e reviewed declarations stay open, close osc440-audio prematurely, or leak to other versions.
+// @consumer appSemanticDeclarations -> runProbeBatch canonical recorder.
+describe("cmux 0.65.2 on macOS drops OSC 176, 666 and 633 E silently (Piece 45 point 4)", () => {
+  const cmux = {
+    kind: "term" as const,
+    id: "cmux",
+    version: "0.65.2",
+    os: "macos" as const,
+  }
+  const reviewedIds = ["extensions.osc176-app-id", "extensions.osc666-termprop", "extensions.osc633-e"] as const
+
+  it("selects only 176, 666 and 633-e for cmux 0.65.2 on macOS and leaves 440 open for point 5", () => {
+    const selected = appSemanticDeclarations(cmux)
+    expect(Object.keys(selected).sort()).toEqual([...reviewedIds].sort())
+    expect(selected["extensions.osc440-audio"]).toBeUndefined()
+    for (const id of reviewedIds) {
+      expect(selected[id]).toContain("cmux 0.65.2")
+      expect(selected[id]).toContain("Unlike OSC 3008")
+    }
+    expect(appSemanticDeclarations({ ...cmux, version: "0.66.0" })).toEqual({})
+    expect(appSemanticDeclarations({ ...cmux, os: "linux" })).toEqual({})
+  })
+
+  it.each(reviewedIds)("records %s as untestable through runProbeBatch and leaves osc440-audio open", async (id) => {
+    verifiedBatchFixture()
+    const origWrite = process.stdout.write
+    process.stdout.write = ((chunk: string | Uint8Array) => {
+      answerPosition(chunk)
+      return true
+    }) as typeof process.stdout.write
+    try {
+      const batch = await runProbeBatch({
+        ids: [id, "extensions.osc440-audio"],
+        subject: cmux,
+        appDeclarations: appSemanticDeclarations(cmux),
+        ownedTerminal: geometryOwner(measured(30, 100)),
+      })
+      expect(batch.results.find((result) => result.featureId === id)).toMatchObject({
+        status: "untestable",
+        reason: appSemanticDeclarations(cmux)[id],
+      })
+      expect(batch.results.find((result) => result.featureId === "extensions.osc440-audio")?.status).toBe("probe-todo")
+    } finally {
+      process.stdout.write = origWrite
+    }
+  })
+})
+
 // @failure An owned pointer route missing from this run reads as a decided App property.
 it.each([
   ["wezterm", "20240203-110809-5046fc22"],

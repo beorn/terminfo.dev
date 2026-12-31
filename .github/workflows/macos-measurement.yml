@@ -624,6 +624,7 @@ jobs:
           export TERMINFO_LIGATURE_FONT_SHA256="${TERMINFO_LIGATURE_FONT_SHA256:-}"
           export TERMINFO_HACK_FONT_TTF="${TERMINFO_HACK_FONT_TTF:-}"
           export TERMINFO_HACK_FONT_SHA256="${TERMINFO_HACK_FONT_SHA256:-}"
+          export TERMINFO_ITERM2_PARSER_LOG_PATH="$OUT/iterm2-parser-log.json"
           printf 'phase=entry utc=%s pid=%s tty=%s\n' "\$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "\$\$" "\$(tty)" >> "$OUT/collector.log"
           exec 2>> "$OUT/collector.log"
           attempts=0
@@ -795,6 +796,67 @@ jobs:
                 printf 'iterm_launch_end=%s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" >> "$GITHUB_OUTPUT"
                 echo 'iterm_failure=true' >> "$GITHUB_OUTPUT"
                 exit 1
+              fi
+              # #34529 Piece 45 point 3: when iTerm2's run includes any of the four debug-log-traced OSCs
+              # (176, 440, 666, 3008), run a short pre-session with StartDebugLoggingAutomatically=true
+              # (iTermApplicationDelegate.m:1490-1492, zero modal dialogs), quit cleanly so applicationWillTerminate:
+              # (:1245) flushes /tmp/debuglog.txt, extract ONLY this run's fenced VT100Token entries, delete
+              # /tmp/debuglog.txt immediately, and unset StartDebugLoggingAutomatically before the main run.
+              ITERM2_DEBUG_LOG_CMDS=()
+              if [ -n "${PROBE_IDS:-}" ]; then
+                while IFS= read -r cmd; do
+                  [ -n "$cmd" ] && ITERM2_DEBUG_LOG_CMDS+=("$cmd")
+                done < <(bun --eval '
+                  const { ITERM2_DEBUG_LOG_PROBES, TRACED_COMMANDS } = require(process.cwd() + "/packages/probe-defs/src/console-facts.ts");
+                  const ids = JSON.parse(process.env.PROBE_IDS || "[]");
+                  const cmds = [...new Set(ids.filter((id) => ITERM2_DEBUG_LOG_PROBES.includes(id)).flatMap((id) => TRACED_COMMANDS[id] ?? []))];
+                  for (const c of cmds) process.stdout.write(c + "\n");
+                ')
+              fi
+              if [ "${#ITERM2_DEBUG_LOG_CMDS[@]}" -gt 0 ]; then
+                ITERM2_PRE_SCRIPT="$OUT/iterm2-debug-log-send.sh"
+                ITERM2_PRE_PLAN="$OUT/iterm2-debug-log-plan.json"
+                ITERM2_PRE_DONE="$OUT/iterm2-debug-log-send.done"
+                ITERM2_EXE_SHA="$(shasum -a 256 "$APP_BUNDLE/Contents/MacOS/iTerm2" | awk '{print $1}')"
+                {
+                  printf '#!/bin/bash\n'
+                  printf 'export PATH="%s:%s:/usr/local/bin:/opt/homebrew/bin:$PATH"\n' "$BUN_DIR" "$NODE_DIR"
+                  printf '%q --no-env-file %q --send %q %q' "$COLLECTOR_BUN" "$GITHUB_WORKSPACE/packages/terminfo.dev/src/iterm2-parser-log.ts" "$ITERM2_PRE_PLAN" "$TERM_FEATURES_RUN_ID"
+                  for cmd in "${ITERM2_DEBUG_LOG_CMDS[@]}"; do
+                    printf ' %q' "$cmd"
+                  done
+                  printf ' 2>> %q\n' "$OUT/iterm2-debug-log-send.log"
+                  printf 'printf "%%s\\n" "$?" > %q\n' "$ITERM2_PRE_DONE"
+                } > "$ITERM2_PRE_SCRIPT"
+                chmod +x "$ITERM2_PRE_SCRIPT"
+                rm -f /tmp/debuglog.txt
+                /usr/bin/defaults write com.googlecode.iterm2 OpenNoWindowsAtStartup -bool true
+                /usr/bin/defaults write com.googlecode.iterm2 StartDebugLoggingAutomatically -bool true
+                if [ "$(/usr/bin/defaults read com.googlecode.iterm2 StartDebugLoggingAutomatically)" != "1" ]; then
+                  echo "iTerm2 StartDebugLoggingAutomatically readback failed" >&2
+                  exit 1
+                fi
+                /usr/bin/open -a /Applications/iTerm.app --args "--command=/bin/bash $ITERM2_PRE_SCRIPT"
+                pre_wait=0
+                while [ ! -f "$ITERM2_PRE_DONE" ] && [ "$pre_wait" -lt 60 ]; do
+                  sleep 1
+                  pre_wait=$((pre_wait + 1))
+                done
+                /usr/bin/osascript -e 'tell application "iTerm2" to quit' >/dev/null 2>&1 || true
+                quit_wait=0
+                while /usr/bin/pgrep -x iTerm2 >/dev/null 2>&1 && [ "$quit_wait" -lt 30 ]; do
+                  sleep 1
+                  quit_wait=$((quit_wait + 1))
+                done
+                if /usr/bin/pgrep -x iTerm2 >/dev/null 2>&1; then
+                  echo "iTerm2 did not quit after the debug-log pre-session" >&2
+                  exit 1
+                fi
+                /usr/bin/defaults delete com.googlecode.iterm2 StartDebugLoggingAutomatically >/dev/null 2>&1 || true
+                if [ -s "$ITERM2_PRE_PLAN" ]; then
+                  "$COLLECTOR_BUN" --no-env-file "$GITHUB_WORKSPACE/packages/terminfo.dev/src/iterm2-parser-log.ts" --extract /tmp/debuglog.txt "$ITERM2_PRE_PLAN" "$OUT/iterm2-parser-log.json" "$ITERM2_EXE_SHA" || true
+                fi
+                rm -f /tmp/debuglog.txt
               fi
               if node - "$APP_BUNDLE" "--command=$launch_command" "$TERM_FEATURES_RUN_ID" > "$OUT/launcher.log" 2>&1 <<'ITERM_STARTUP'
           const { spawnSync } = require('node:child_process');
