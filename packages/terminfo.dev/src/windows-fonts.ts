@@ -197,6 +197,8 @@ public static class TerminfoWinFontControl
     private const uint NONANTIALIASED_QUALITY = 3;
     private const uint CLEARTYPE_QUALITY = 5;
     private const uint FIXED_MODERN = 0x31;
+    private const uint CLR_INVALID = 0xFFFFFFFFu;
+    private static readonly IntPtr HGDI_ERROR = new IntPtr(-1);
 
     [StructLayout(LayoutKind.Sequential)]
     private struct BITMAPINFOHEADER
@@ -269,6 +271,9 @@ public static class TerminfoWinFontControl
     [DllImport("gdi32.dll", CharSet = CharSet.Unicode)]
     private static extern bool ExtTextOutW(IntPtr hdc, int x, int y, uint options, ref RECT lprect, string lpString, uint c, IntPtr lpDx);
 
+    [DllImport("gdi32.dll")]
+    private static extern bool GdiFlush();
+
     private static string HexSha256(byte[] data)
     {
         using (SHA256 sha = SHA256.Create())
@@ -316,6 +321,7 @@ public static class TerminfoWinFontControl
         IntPtr oldBm = IntPtr.Zero;
         IntPtr hFont = IntPtr.Zero;
         IntPtr oldFont = IntPtr.Zero;
+        Exception primaryError = null;
         try
         {
             BITMAPINFO bmi = new BITMAPINFO();
@@ -329,19 +335,32 @@ public static class TerminfoWinFontControl
             hbm = CreateDIBSection(hdc, ref bmi, 0, out bitsPtr, IntPtr.Zero, 0);
             if (hbm == IntPtr.Zero || bitsPtr == IntPtr.Zero) throw new InvalidOperationException("CreateDIBSection failed");
             oldBm = SelectObject(hdc, hbm);
+            if (oldBm == IntPtr.Zero || oldBm == HGDI_ERROR)
+            {
+                oldBm = IntPtr.Zero;
+                throw new InvalidOperationException("SelectObject(bitmap) failed");
+            }
             hFont = CreateFontW(cellH, 0, 0, 0, 400, 0, 0, 0, 0, 0, 0, quality, FIXED_MODERN, faceName);
             if (hFont == IntPtr.Zero) throw new InvalidOperationException("CreateFontW failed");
             oldFont = SelectObject(hdc, hFont);
+            if (oldFont == IntPtr.Zero || oldFont == HGDI_ERROR)
+            {
+                oldFont = IntPtr.Zero;
+                throw new InvalidOperationException("SelectObject(font) failed");
+            }
             StringBuilder faceBuf = new StringBuilder(128);
-            GetTextFaceW(hdc, faceBuf.Capacity, faceBuf);
+            if (GetTextFaceW(hdc, faceBuf.Capacity, faceBuf) <= 0)
+            {
+                throw new InvalidOperationException("GetTextFaceW failed");
+            }
             actualFace = faceBuf.ToString();
             if (!string.Equals(actualFace, faceName, StringComparison.OrdinalIgnoreCase))
             {
                 return null;
             }
-            SetTextColor(hdc, 0x00FFFFFF);
-            SetBkColor(hdc, 0x00000000);
-            SetBkMode(hdc, OPAQUE);
+            if (SetTextColor(hdc, 0x00FFFFFF) == CLR_INVALID) throw new InvalidOperationException("SetTextColor failed");
+            if (SetBkColor(hdc, 0x00000000) == CLR_INVALID) throw new InvalidOperationException("SetBkColor failed");
+            if (SetBkMode(hdc, OPAQUE) == 0) throw new InvalidOperationException("SetBkMode failed");
             RECT rect = new RECT { left = 0, top = 0, right = cellW, bottom = cellH };
             int pixelCount = cellW * cellH;
             byte[] raw = new byte[pixelCount * 4];
@@ -350,7 +369,14 @@ public static class TerminfoWinFontControl
             for (int c = 0; c < fingerprint.Length; c++)
             {
                 Marshal.Copy(zeros, 0, bitsPtr, zeros.Length);
-                ExtTextOutW(hdc, 0, 0, ETO_OPAQUE | ETO_CLIPPED, ref rect, fingerprint.Substring(c, 1), 1, IntPtr.Zero);
+                if (!ExtTextOutW(hdc, 0, 0, ETO_OPAQUE | ETO_CLIPPED, ref rect, fingerprint.Substring(c, 1), 1, IntPtr.Zero))
+                {
+                    throw new InvalidOperationException("ExtTextOutW failed");
+                }
+                if (!GdiFlush())
+                {
+                    throw new InvalidOperationException("GdiFlush failed");
+                }
                 Marshal.Copy(bitsPtr, raw, 0, raw.Length);
                 double[] dists = new double[pixelCount];
                 double maxDist = 0.0;
@@ -374,13 +400,36 @@ public static class TerminfoWinFontControl
             }
             return masks;
         }
+        catch (Exception ex)
+        {
+            primaryError = ex;
+            throw;
+        }
         finally
         {
-            if (oldFont != IntPtr.Zero) SelectObject(hdc, oldFont);
-            if (hFont != IntPtr.Zero) DeleteObject(hFont);
-            if (oldBm != IntPtr.Zero) SelectObject(hdc, oldBm);
-            if (hbm != IntPtr.Zero) DeleteObject(hbm);
-            DeleteDC(hdc);
+            List<string> cleanupErrors = new List<string>();
+            if (oldFont != IntPtr.Zero)
+            {
+                IntPtr restoredFont = SelectObject(hdc, oldFont);
+                if (restoredFont == IntPtr.Zero || restoredFont == HGDI_ERROR) cleanupErrors.Add("SelectObject(restore font) failed");
+            }
+            if (hFont != IntPtr.Zero && !DeleteObject(hFont)) cleanupErrors.Add("DeleteObject(font) failed");
+            if (oldBm != IntPtr.Zero)
+            {
+                IntPtr restoredBm = SelectObject(hdc, oldBm);
+                if (restoredBm == IntPtr.Zero || restoredBm == HGDI_ERROR) cleanupErrors.Add("SelectObject(restore bitmap) failed");
+            }
+            if (hbm != IntPtr.Zero && !DeleteObject(hbm)) cleanupErrors.Add("DeleteObject(bitmap) failed");
+            if (!DeleteDC(hdc)) cleanupErrors.Add("DeleteDC failed");
+            if (cleanupErrors.Count > 0)
+            {
+                string cleanupMsg = string.Join("; ", cleanupErrors.ToArray());
+                if (primaryError != null)
+                {
+                    throw new InvalidOperationException(primaryError.Message + "; GDI cleanup failed: " + cleanupMsg, primaryError);
+                }
+                throw new InvalidOperationException("GDI cleanup failed: " + cleanupMsg);
+            }
         }
     }
 
@@ -408,6 +457,7 @@ public static class TerminfoWinFontControl
         if (added <= 0) throw new InvalidOperationException("AddFontResourceExW failed for pinned ligature font");
         Dictionary<string, object> templates = new Dictionary<string, object>();
         List<string> missing = new List<string>();
+        Exception fontPrimaryError = null;
         try
         {
             string[] candidates = new string[] { family, "Consolas", "Lucida Console", "Courier New", "Cascadia Mono" };
@@ -432,9 +482,21 @@ public static class TerminfoWinFontControl
                 templates[name] = entry;
             }
         }
+        catch (Exception ex)
+        {
+            fontPrimaryError = ex;
+            throw;
+        }
         finally
         {
-            RemoveFontResourceExW(ttfPath, FR_PRIVATE, IntPtr.Zero);
+            if (!RemoveFontResourceExW(ttfPath, FR_PRIVATE, IntPtr.Zero))
+            {
+                if (fontPrimaryError != null)
+                {
+                    throw new InvalidOperationException(fontPrimaryError.Message + "; RemoveFontResourceExW failed", fontPrimaryError);
+                }
+                throw new InvalidOperationException("RemoveFontResourceExW failed");
+            }
         }
 
         Dictionary<string, object> result = new Dictionary<string, object>();
@@ -468,6 +530,20 @@ function redactFontHelperPaths(text: string, knownPaths: readonly string[]): str
     .replace(/(^|[\s'"(])\/(?:tmp|var|Users|home|private)[^\s'"`,;)]*/g, "$1<redacted-path>")
 }
 
+function readFsErrorCode(error: unknown): string {
+  if (error && typeof error === "object" && "code" in error) {
+    const code = (error as { readonly code?: unknown }).code
+    if (typeof code === "string" && code.length > 0) return code
+  }
+  return error instanceof Error ? error.name : "UNKNOWN"
+}
+
+export interface WindowsFontTempFs {
+  readonly mkdtempSync: (prefix: string) => string
+  readonly writeFileSync: (path: string, data: string, encoding: BufferEncoding) => void
+  readonly rmSync: (path: string, options: { readonly recursive: true; readonly force: true }) => void
+}
+
 export function createWindowsFontLigatureVerifier(options: {
   readonly ttfPath: string | undefined
   readonly expectedSha256: string | undefined
@@ -475,6 +551,7 @@ export function createWindowsFontLigatureVerifier(options: {
   readonly platform?: NodeJS.Platform
   readonly env?: NodeJS.ProcessEnv
   readonly run?: WindowsFontRunner
+  readonly fsOps?: Partial<WindowsFontTempFs>
 }):
   | { readonly status: "ready"; readonly verifier: WindowsFontLigatureVerifier }
   | { readonly status: "refused"; readonly reason: string } {
@@ -508,6 +585,11 @@ export function createWindowsFontLigatureVerifier(options: {
         maxBuffer: 4 * 1024 * 1024,
         windowsHide: true,
       }))
+  const tempFs: WindowsFontTempFs = {
+    mkdtempSync: options.fsOps?.mkdtempSync ?? mkdtempSync,
+    writeFileSync: options.fsOps?.writeFileSync ?? writeFileSync,
+    rmSync: options.fsOps?.rmSync ?? rmSync,
+  }
   return {
     status: "ready",
     verifier: {
@@ -521,22 +603,56 @@ export function createWindowsFontLigatureVerifier(options: {
           TERMINFO_WIN_FONT_CELL_H: String(cellHeight),
         }
         // Write helper to os.tmpdir() (outside the uploaded artifacts dir) so -File avoids the 32,767-char Win32 limit.
-        const tempDir = mkdtempSync(join(tmpdir(), "terminfo-win-font-"))
-        const scriptPath = join(tempDir, "font-control.ps1")
-        let stdout: string
+        let tempDir: string
         try {
-          writeFileSync(scriptPath, WINDOWS_FONT_CONTROL_SCRIPT, "utf8")
-          const ran = await runner(
-            "powershell.exe",
-            ["-STA", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", scriptPath],
-            helperEnv,
-          )
-          stdout = ran.stdout
+          tempDir = tempFs.mkdtempSync(join(tmpdir(), "terminfo-win-font-"))
         } catch (error) {
-          const raw = error instanceof Error ? error.message : String(error)
-          throw new Error(`Windows font-control helper failed: ${redactFontHelperPaths(raw, [ttfPath, scriptPath, tempDir])}`)
+          throw new Error(
+            `Windows font-control helper failed during create temp directory (code ${readFsErrorCode(error)})`,
+          )
+        }
+        const scriptPath = join(tempDir, "font-control.ps1")
+        let stdout = ""
+        let primaryError: Error | null = null
+        let cleanupFailure: string | null = null
+        try {
+          try {
+            tempFs.writeFileSync(scriptPath, WINDOWS_FONT_CONTROL_SCRIPT, "utf8")
+          } catch (error) {
+            throw new Error(
+              `Windows font-control helper failed during write helper script (code ${readFsErrorCode(error)})`,
+            )
+          }
+          try {
+            const ran = await runner(
+              "powershell.exe",
+              ["-STA", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", scriptPath],
+              helperEnv,
+            )
+            stdout = ran.stdout
+          } catch (error) {
+            const raw = error instanceof Error ? error.message : String(error)
+            throw new Error(
+              `Windows font-control helper failed: ${redactFontHelperPaths(raw, [ttfPath, scriptPath, tempDir])}`,
+            )
+          }
+        } catch (error) {
+          primaryError = error instanceof Error ? error : new Error(String(error))
         } finally {
-          rmSync(tempDir, { recursive: true, force: true })
+          try {
+            tempFs.rmSync(tempDir, { recursive: true, force: true })
+          } catch (rmError) {
+            cleanupFailure = `remove temp directory (code ${readFsErrorCode(rmError)})`
+          }
+        }
+        if (primaryError && cleanupFailure) {
+          throw new Error(`${primaryError.message}; cleanup failed during ${cleanupFailure}`, {
+            cause: primaryError,
+          })
+        }
+        if (primaryError) throw primaryError
+        if (cleanupFailure) {
+          throw new Error(`Windows font-control helper failed during ${cleanupFailure}`)
         }
         const parsed = JSON.parse(stdout) as WindowsFontControl & { readonly ttfPath?: string }
         if (parsed.sha256.toLowerCase() !== expectedSha256) {

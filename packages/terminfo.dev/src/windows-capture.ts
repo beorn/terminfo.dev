@@ -49,7 +49,10 @@ const GW_HWNDNEXT = 2
 const DIB_RGB_COLORS = 0
 const BI_RGB = 0
 const ERROR_ACCESS_DENIED = 5
+const HGDI_ERROR = 0xffffffffffffffffn
 const MAX_TOP_LEVEL_WINDOWS = 4096
+
+const isSelectObjectFailure = (handleValue: bigint): boolean => handleValue === 0n || handleValue === HGDI_ERROR
 /** With the picture's own 30 ms this keeps the 38 to 63 ms after which every second picture was right. */
 const LATE_PICTURE_GAP_MS = 30
 /**
@@ -107,7 +110,7 @@ export interface Win32CaptureOs {
   openFastWindowReader?(hwnd: bigint, width: number, height: number): Win32FastWindowReader
 }
 
-interface FfiModule {
+export interface Win32CaptureFfi {
   dlopen(
     path: string,
     symbols: Record<string, { args: readonly unknown[]; returns: unknown }>,
@@ -369,15 +372,15 @@ export function selectWindowsCaptureWindow(
   return { selected, ownedWindows }
 }
 
-function resolveBunFfi(): FfiModule {
+function resolveBunFfi(): Win32CaptureFfi {
   const mod =
     typeof process.getBuiltinModule === "function"
-      ? (process.getBuiltinModule("bun:ffi") as Partial<FfiModule> | undefined)
+      ? (process.getBuiltinModule("bun:ffi") as Partial<Win32CaptureFfi> | undefined)
       : undefined
   if (!mod || typeof mod.dlopen !== "function" || typeof mod.ptr !== "function" || !mod.FFIType) {
     throw new Error("Windows capture: bun:ffi is not available in this runtime")
   }
-  return mod as FfiModule
+  return mod as Win32CaptureFfi
 }
 
 function readRect(bytes: Uint8Array): { left: number; top: number; right: number; bottom: number } {
@@ -395,8 +398,8 @@ function readRect(bytes: Uint8Array): { left: number; top: number; right: number
  * Declares `DPI_PER_MONITOR_AWARE_V2` before any window read so client/window rects are always
  * physical pixels, never virtualized.
  */
-export function loadWin32CaptureOs(): Win32CaptureOs {
-  const ffi = resolveBunFfi()
+export function loadWin32CaptureOs(ffiOverride?: Win32CaptureFfi): Win32CaptureOs {
+  const ffi = ffiOverride ?? resolveBunFfi()
   const t = ffi.FFIType
   const user32 = ffi.dlopen(
     "user32.dll",
@@ -414,6 +417,32 @@ export function loadWin32CaptureOs(): Win32CaptureOs {
   const ptr = (data: Uint8Array) => ffi.ptr(data) as never
   const handle = (value: bigint) => value as never
   const num = (value: number) => value as never
+
+  const releaseGdiHandles = (handles: {
+    readonly hdcScreen: bigint
+    readonly hdcMem: bigint
+    readonly hBitmap: bigint
+    readonly oldObj: bigint
+    readonly restoreOldObj: boolean
+  }): string[] => {
+    const errors: string[] = []
+    if (handles.restoreOldObj && handles.oldObj !== 0n && handles.hdcMem !== 0n) {
+      const restored = gdi32.SelectObject(handle(handles.hdcMem), handle(handles.oldObj))
+      if (isSelectObjectFailure(restored)) {
+        errors.push(`SelectObject(restore) failed (GetLastError ${String(kernel32.GetLastError())})`)
+      }
+    }
+    if (handles.hBitmap !== 0n && gdi32.DeleteObject(handle(handles.hBitmap)) === 0) {
+      errors.push(`DeleteObject failed (GetLastError ${String(kernel32.GetLastError())})`)
+    }
+    if (handles.hdcMem !== 0n && gdi32.DeleteDC(handle(handles.hdcMem)) === 0) {
+      errors.push(`DeleteDC failed (GetLastError ${String(kernel32.GetLastError())})`)
+    }
+    if (handles.hdcScreen !== 0n && user32.ReleaseDC(handle(0n), handle(handles.hdcScreen)) === 0) {
+      errors.push(`ReleaseDC failed (GetLastError ${String(kernel32.GetLastError())})`)
+    }
+    return errors
+  }
 
   if (user32.SetProcessDpiAwarenessContext(handle(DPI_PER_MONITOR_AWARE_V2)) === 0) {
     const error = kernel32.GetLastError()
@@ -507,6 +536,8 @@ export function loadWin32CaptureOs(): Win32CaptureOs {
       let hBitmap = 0n
       let oldObj = 0n
       let selected = false
+      let primaryError: Error | null = null
+      let result: Uint8Array | null = null
       try {
         hdcMem = gdi32.CreateCompatibleDC(handle(hdcScreen))
         if (hdcMem === 0n) {
@@ -521,7 +552,8 @@ export function loadWin32CaptureOs(): Win32CaptureOs {
           )
         }
         oldObj = gdi32.SelectObject(handle(hdcMem), handle(hBitmap))
-        if (oldObj === 0n) {
+        if (isSelectObjectFailure(oldObj)) {
+          oldObj = 0n
           throw new Error(
             `Windows capture: SelectObject failed for ${formatHwnd(hwnd)} (GetLastError ${String(kernel32.GetLastError())})`,
           )
@@ -535,8 +567,13 @@ export function loadWin32CaptureOs(): Win32CaptureOs {
           )
         }
         // Deselect bitmap before GetDIBits as required by Win32 GDI rules.
-        gdi32.SelectObject(handle(hdcMem), handle(oldObj))
+        const restored = gdi32.SelectObject(handle(hdcMem), handle(oldObj))
         selected = false
+        if (isSelectObjectFailure(restored)) {
+          throw new Error(
+            `Windows capture: SelectObject(restore) before GetDIBits failed for ${formatHwnd(hwnd)} (GetLastError ${String(kernel32.GetLastError())})`,
+          )
+        }
 
         const bgra = new Uint8Array(width * height * 4)
         const scanlines = gdi32.GetDIBits(
@@ -554,13 +591,28 @@ export function loadWin32CaptureOs(): Win32CaptureOs {
               `(GetLastError ${String(kernel32.GetLastError())})`,
           )
         }
-        return bgra
+        result = bgra
+      } catch (error) {
+        primaryError = error instanceof Error ? error : new Error(String(error))
       } finally {
-        if (selected && hdcMem !== 0n && oldObj !== 0n) gdi32.SelectObject(handle(hdcMem), handle(oldObj))
-        if (hBitmap !== 0n) gdi32.DeleteObject(handle(hBitmap))
-        if (hdcMem !== 0n) gdi32.DeleteDC(handle(hdcMem))
-        user32.ReleaseDC(handle(0n), handle(hdcScreen))
+        const cleanupErrors = releaseGdiHandles({
+          hdcScreen,
+          hdcMem,
+          hBitmap,
+          oldObj,
+          restoreOldObj: selected,
+        })
+        if (cleanupErrors.length > 0) {
+          const cleanupSummary = `GDI cleanup failed for ${formatHwnd(hwnd)}: ${cleanupErrors.join("; ")}`
+          if (primaryError) {
+            primaryError = new Error(`${primaryError.message}; ${cleanupSummary}`, { cause: primaryError })
+          } else {
+            primaryError = new Error(`Windows capture: ${cleanupSummary}`)
+          }
+        }
       }
+      if (primaryError) throw primaryError
+      return result!
     },
 
     openFastWindowReader(hwnd: bigint, width: number, height: number): Win32FastWindowReader {
@@ -606,18 +658,29 @@ export function loadWin32CaptureOs(): Win32CaptureOs {
           )
         }
         oldObj = gdi32.SelectObject(handle(hdcMem), handle(hBitmap))
-        if (oldObj === 0n) {
+        if (isSelectObjectFailure(oldObj)) {
+          oldObj = 0n
           throw new Error(
             `Windows fast capture: SelectObject failed for ${formatHwnd(hwnd)} (GetLastError ${String(kernel32.GetLastError())})`,
           )
         }
         view = new Uint8Array(ffi.toArrayBuffer(Number(bitsAddr), 0, width * height * 4))
       } catch (error) {
-        if (oldObj !== 0n && hdcMem !== 0n) gdi32.SelectObject(handle(hdcMem), handle(oldObj))
-        if (hBitmap !== 0n) gdi32.DeleteObject(handle(hBitmap))
-        if (hdcMem !== 0n) gdi32.DeleteDC(handle(hdcMem))
-        user32.ReleaseDC(handle(0n), handle(hdcScreen))
-        throw error
+        const primary = error instanceof Error ? error : new Error(String(error))
+        const cleanupErrors = releaseGdiHandles({
+          hdcScreen,
+          hdcMem,
+          hBitmap,
+          oldObj,
+          restoreOldObj: oldObj !== 0n,
+        })
+        if (cleanupErrors.length > 0) {
+          throw new Error(
+            `${primary.message}; GDI cleanup failed for ${formatHwnd(hwnd)}: ${cleanupErrors.join("; ")}`,
+            { cause: primary },
+          )
+        }
+        throw primary
       }
       return {
         captureBgra() {
@@ -629,7 +692,11 @@ export function loadWin32CaptureOs(): Win32CaptureOs {
                 `(GetLastError ${String(kernel32.GetLastError())}); no fallback capture route is permitted`,
             )
           }
-          gdi32.GdiFlush()
+          if (gdi32.GdiFlush() === 0) {
+            throw new Error(
+              `Windows fast capture: GdiFlush() failed for ${formatHwnd(hwnd)} (GetLastError ${String(kernel32.GetLastError())})`,
+            )
+          }
           return view
         },
         dispose() {
@@ -639,10 +706,21 @@ export function loadWin32CaptureOs(): Win32CaptureOs {
             view.fill(0)
             view = null
           }
-          if (oldObj !== 0n && hdcMem !== 0n) gdi32.SelectObject(handle(hdcMem), handle(oldObj))
-          if (hBitmap !== 0n) gdi32.DeleteObject(handle(hBitmap))
-          if (hdcMem !== 0n) gdi32.DeleteDC(handle(hdcMem))
-          user32.ReleaseDC(handle(0n), handle(hdcScreen))
+          const cleanupErrors = releaseGdiHandles({
+            hdcScreen,
+            hdcMem,
+            hBitmap,
+            oldObj,
+            restoreOldObj: oldObj !== 0n,
+          })
+          oldObj = 0n
+          hBitmap = 0n
+          hdcMem = 0n
+          if (cleanupErrors.length > 0) {
+            throw new Error(
+              `Windows fast capture: GDI cleanup failed for ${formatHwnd(hwnd)}: ${cleanupErrors.join("; ")}`,
+            )
+          }
         },
       }
     },
@@ -1035,6 +1113,7 @@ export function createWindowsSyncOutputStreamDriver(
       let probeFirstMarkerTMs: number | null = null
       let stopped = false
       let refusal: string | null = null
+      let loopError: unknown = null
       let reader: Win32FastWindowReader | null = null
 
       const purgeAllBuffers = () => {
@@ -1128,7 +1207,6 @@ export function createWindowsSyncOutputStreamDriver(
           }
         }
 
-        let loopError: unknown = null
         const loopPromise = (async () => {
           while (!stopped) {
             const iterStart = monotonicNow()
@@ -1252,7 +1330,20 @@ export function createWindowsSyncOutputStreamDriver(
         stopped = true
         for (const slot of retainedRaw.values()) slot.bgra.fill(0)
         retainedRaw.clear()
-        reader?.dispose()
+        if (reader) {
+          try {
+            reader.dispose()
+          } catch (disposeError) {
+            purgeAllBuffers()
+            const disposeMsg = disposeError instanceof Error ? disposeError.message : String(disposeError)
+            const prior =
+              refusal ?? (loopError !== null ? (loopError instanceof Error ? loopError.message : String(loopError)) : null)
+            if (prior) {
+              throw new Error(`${prior}; ${disposeMsg}`, { cause: disposeError })
+            }
+            throw disposeError
+          }
+        }
       }
     },
   }
