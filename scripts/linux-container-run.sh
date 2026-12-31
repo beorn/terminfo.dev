@@ -864,13 +864,17 @@ EOF
       if [[ "${TERMINFO_TARGET_ID:-}" == kitty ]]; then
         sed -i '/^\[ui\]$/a window_title = "{hostname}: {workspace} | {terminal_title}"' "$mux_config"
         # Herdr's client opens a Ctrl-clicked link with xdg-open. This recorder writes the address down and opens
-        # nothing; only the client below finds it on its PATH.
+        # nothing; only the client below finds it on its PATH. It stands beside the record: Docker lets nothing run
+        # from the private HOME (noexec), so it is tried once here.
         export TERMINFO_LINK_RECORD="$mux_output/opened-links.txt"
-        : > "$TERMINFO_LINK_RECORD"
-        mkdir -m 700 "$HOME/link-recorder"
+        mkdir -m 700 "$mux_output/link-recorder"
         printf '#!%s\nprintf "%%s\\n" "$1" >> %q\n' "$(command -v bash)" "$TERMINFO_LINK_RECORD" \
-          > "$HOME/link-recorder/xdg-open"
-        chmod 700 "$HOME/link-recorder/xdg-open"
+          > "$mux_output/link-recorder/xdg-open"
+        chmod 700 "$mux_output/link-recorder/xdg-open"
+        PATH="$mux_output/link-recorder:$PATH" xdg-open try && [[ "$(cat "$TERMINFO_LINK_RECORD")" == try ]] || {
+          echo "The link recorder does not run" >&2; exit 2;
+        }
+        : > "$TERMINFO_LINK_RECORD"
       fi
       unset TERM_PROGRAM TERM_PROGRAM_VERSION
       export XDG_CONFIG_HOME="$HOME/.config" HERDR_CONFIG_PATH="$mux_config"
@@ -949,7 +953,7 @@ EOF
         herdr --session "$mux_session" server stop >>"$mux_output/mux-server.log" 2>&1
       ) 2>>"$mux_output/mux-server.log" &
       mux_watcher=$!
-      PATH="${TERMINFO_LINK_RECORD:+$HOME/link-recorder:}$PATH" herdr --session "$mux_session"
+      PATH="${TERMINFO_LINK_RECORD:+$mux_output/link-recorder:}$PATH" herdr --session "$mux_session"
       wait "$mux_watcher" || { echo "Owned herdr collector watcher failed" >&2; exit 2; }
       wait "$mux_server"
       ;;
