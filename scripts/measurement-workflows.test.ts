@@ -3508,3 +3508,30 @@ test.each([
   expect(ran.status, ran.stderr).toBe(0)
   expect(ran.stdout.trim()).toBe(seen)
 })
+
+/** Every name a Mac job writes into measurement-artifacts, however the step spells the folder. */
+function uploadedNames(workflow: string): string[] {
+  const names = new Set<string>()
+  const clean = (name: string) => name.replace(/["'`{}]/g, "")
+  for (const found of workflow.matchAll(/(?:\$OUT|\$\{OUT\}|measurement-artifacts)\/([\w.$*{}-]+(?:\/[\w.$*{}-]+)*)/g))
+    names.add(clean(found[1]!))
+  for (const found of workflow.matchAll(/\bjoin\(\s*(?:out|process\.env\.OUT)!?\s*,\s*(["'`][^"'`]+["'`])/g))
+    names.add(clean(found[1]!))
+  for (const found of workflow.matchAll(/\bout \+ "\/(?:" \+ (\w+) \+ ")?([\w.-]+)"/g))
+    names.add(found[1] ? "$" + found[1] + found[2] : found[2]!)
+  return [...names].sort()
+}
+
+// The whole folder goes to GitHub with every run. Twice a file got in that nobody meant to upload (#34529).
+test("a Mac job writes only files we mean to upload into measurement-artifacts", () => {
+  const workflow = readFileSync(join(root, ".github/workflows/macos-measurement.yml"), "utf8")
+  const meant = JSON.parse(readFileSync(join(root, "scripts/mac-uploaded-files.json"), "utf8")) as string[]
+  expect(
+    uploadedNames(workflow).filter((name) => !meant.includes(name)),
+    "These would be uploaded to GitHub. Write them outside $OUT, or add them to scripts/mac-uploaded-files.json.",
+  ).toEqual([])
+  expect(uploadedNames('unzip x -d "$OUT/reference-fonts"; copyFileSync(a, join(out, "x.ttf"))')).toEqual([
+    "reference-fonts",
+    "x.ttf",
+  ])
+})
