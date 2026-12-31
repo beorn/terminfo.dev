@@ -70,6 +70,8 @@ interface PointerSimOpts {
   readonly targetMatchesControl?: boolean
   readonly unknownNameChangesCursor?: boolean
   readonly failRestore?: boolean
+  /** The app keeps its shape on an empty name and takes the normal shape's own name (cmux 0.65.2). */
+  readonly ignoresEmptyName?: boolean
   readonly freezePreControl?: boolean
   readonly failPreControlReturn?: boolean
   readonly freezePostControl?: boolean
@@ -135,8 +137,9 @@ async function runMacPointer(opts: PointerSimOpts = {}) {
     } else if (text.includes("\x1b]22;pointer\x07")) {
       osc22State = "pointer"
       csi6nStage = "pointer"
-    } else if (text.includes("\x1b]22;\x07")) {
-      osc22State = opts.failRestore ? "pointer" : "default"
+    } else if (/\x1b\]22;(?:text|default)?\x07/.test(text)) {
+      const ignored = opts.failRestore || (opts.ignoresEmptyName && text.includes("\x1b]22;\x07"))
+      osc22State = ignored ? "pointer" : "default"
       csi6nStage = "restore"
     }
 
@@ -439,6 +442,23 @@ describe("Hosted macOS NSCursor.currentSystem probe for extensions.osc22-pointer
     expect(reading.crosshair2?.imageDigest).toBe(DIGEST_CROSSHAIR)
     expect(reading.pointer2?.imageDigest).toBe(DIGEST_IBEAM)
     expect(JSON.stringify(run.row)).toContain("gave the baseline shape")
+  })
+
+  it("asks for the normal shape by name when the app ignores the empty one (cmux 0.65.2, run 53021808656)", async () => {
+    for (const [baselineKind, name] of [
+      ["iBeam", "text"],
+      ["arrow", "default"],
+    ] as const) {
+      const run = await runMacPointer({
+        ...{ appId: "cmux", appVersion: "0.65.2", supportsCrosshair: true, supportsPointer: true },
+        ...{ ignoresEmptyName: true, baselineKind },
+      })
+      parseFinishedResultThroughRunParser(run.batch, "supported")
+      const reading = JSON.parse(run.assertions[0]!.observed) as MacOsc22PointerReading
+      expect(reading.restoredBy).toBe(name)
+      expect(reading.emptyReset?.imageDigest).toBe(DIGEST_POINTER)
+      expect(reading.restored2?.imageDigest).toBe(reading.baseline1?.imageDigest)
+    }
   })
 
   it("works with zero app-name allowlist across Warp, cmux, and Cursor, and uses owned window-edge control when baseline is arrow or title bar matches baseline", async () => {

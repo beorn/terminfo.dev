@@ -69,6 +69,9 @@ export interface MacOsc22PointerReading {
   readonly crosshair2?: MacPointerShapeSnapshot
   readonly pointer1?: MacPointerShapeSnapshot
   readonly pointer2?: MacPointerShapeSnapshot
+  /** What an empty OSC 22 left, when the app ignores it and the normal shape had to be asked for by name. */
+  readonly emptyReset?: MacPointerShapeSnapshot
+  readonly restoredBy?: "text" | "default"
   readonly restored1?: MacPointerShapeSnapshot
   readonly restored2?: MacPointerShapeSnapshot
   readonly postControl?: MacPointerShapeSnapshot
@@ -120,6 +123,8 @@ function normalizeReading(raw: MacOsc22PointerReading): MacOsc22PointerReading {
     ...(raw.crosshair1 !== undefined && { crosshair1: normalizeSnapshot(raw.crosshair1) }),
     ...(raw.crosshair2 !== undefined && { crosshair2: normalizeSnapshot(raw.crosshair2) }),
     decrqmAnswered: raw.decrqmAnswered,
+    ...(raw.emptyReset !== undefined && { emptyReset: normalizeSnapshot(raw.emptyReset) }),
+    ...(raw.restoredBy !== undefined && { restoredBy: raw.restoredBy }),
     ...(raw.initialWindow !== undefined && { initialWindow: normalizeSnapshot(raw.initialWindow) }),
     mouseModes: raw.mouseModes.map((entry) => ({ mode: entry.mode, reading: entry.reading })),
     ...(raw.moveError !== undefined && { moveError: raw.moveError }),
@@ -270,7 +275,7 @@ export function gradeMacOsc22Pointer(rawReading: MacOsc22PointerReading): ProbeC
   }
 
   if (reading.restored1!.imageDigest !== baselineDigest || reading.restored2!.imageDigest !== baselineDigest) {
-    return open("Open: OSC 22 reset (ESC ] 22 ; BEL) did not restore the exact baseline pointer shape")
+    return open("Open: neither an empty OSC 22 nor the normal shape's name restored the exact baseline pointer shape")
   }
 
   const postControlDigest = reading.postControl!.imageDigest!
@@ -327,7 +332,9 @@ export function gradeMacOsc22Pointer(rawReading: MacOsc22PointerReading): ProbeC
     const crosshairShape = `OSC 22 crosshair (${reading.crosshair1!.matchedStandard ?? "custom"})`
     const against =
       `baseline (${reading.baseline1!.matchedStandard ?? "custom"}) and the owned-window ${reading.controlKind} ` +
-      `control, made-up terminfo-unknown-shape kept baseline, and OSC 22 reset restored baseline.`
+      `control, made-up terminfo-unknown-shape kept baseline, and ${
+        reading.restoredBy ? `the name "${reading.restoredBy}" restored baseline, though an empty name did not` : "OSC 22 reset restored baseline"
+      }.`
     const note = pointerChanged
       ? `${crosshairShape} and pointer (${reading.pointer1!.matchedStandard ?? "custom"}) produced two distinct ` +
         `pointer shapes different from ${against}`
@@ -398,6 +405,8 @@ export async function macOsc22PointerResult(ctx: TermProbeSource): Promise<Probe
     crosshair2?: MacPointerShapeSnapshot
     pointer1?: MacPointerShapeSnapshot
     pointer2?: MacPointerShapeSnapshot
+    emptyReset?: MacPointerShapeSnapshot
+    restoredBy?: "text" | "default"
     restored1?: MacPointerShapeSnapshot
     restored2?: MacPointerShapeSnapshot
     postControl?: MacPointerShapeSnapshot
@@ -564,13 +573,29 @@ export async function macOsc22PointerResult(ctx: TermProbeSource): Promise<Probe
   } finally {
     try {
       if (pointerWritten && state.targetPoint) {
-        // 6. Restore OSC 22 default (x2).
-        ctx.write("\x1b]22;\x07")
-        const restorePos = Boolean(await ctx.queryCursorPosition())
-        await wiggleTo(state.targetPoint)
-        state.restored1 = { ...(await driver.readPointerShape()), positionAnswered: restorePos }
-        await waitMs(settleMs)
-        state.restored2 = { ...(await driver.readPointerShape()), positionAnswered: restorePos }
+        // 6. Restore the normal shape (x2): with an empty name, or by its own name where the app ignores the empty one
+        // (cmux 0.65.2, GitHub run 53021808656: crosshair and pointer worked, the empty name changed nothing).
+        const target = state.targetPoint
+        const restore = async (name: string) => {
+          ctx.write(`\x1b]22;${name}\x07`)
+          const answered = Boolean(await ctx.queryCursorPosition())
+          await wiggleTo(target)
+          state.restored1 = { ...(await driver.readPointerShape()), positionAnswered: answered }
+          await waitMs(settleMs)
+          state.restored2 = { ...(await driver.readPointerShape()), positionAnswered: answered }
+        }
+        await restore("")
+        const normal = state.baseline2
+        if (
+          !state.moveError &&
+          state.restored2?.readable &&
+          normal?.readable &&
+          state.restored2.imageDigest !== normal.imageDigest
+        ) {
+          state.emptyReset = state.restored2
+          state.restoredBy = normal.matchedStandard === "arrow" ? "default" : "text"
+          await restore(state.restoredBy)
+        }
 
         // 7. Post-target live-reader control (same owned-window control point as pre-target).
         if (state.controlPoint && !state.moveError) {
