@@ -11,10 +11,17 @@ import { describe, expect, test } from "vitest"
 import type { CmuxConfigObservation } from "./cmux-owned-history.ts"
 import {
   detectMacOsNotificationPrompt,
+  findUnexpectedNewWindow,
   lookAtCmuxNotifications,
   parseCmuxNotificationList,
+  type MacOsVisibleWindow,
   type MacOsWindowCheck,
 } from "./cmux-notifications.ts"
+
+const BASELINE_WINDOWS: readonly MacOsVisibleWindow[] = [
+  { owner: "Window Server", ownerPid: 100, windowNumber: 1, width: 1440, height: 900 },
+  { owner: "cmux", ownerPid: 4242, windowNumber: 42, width: 1000, height: 700 },
+]
 
 const UNCHANGED_CONFIG: CmuxConfigObservation = {
   read: "present",
@@ -46,6 +53,11 @@ interface FakeCmuxOptions {
   readonly configAfter?: CmuxConfigObservation
   readonly failConfirmOn?: "7999" | "99" | "777" | "9"
   readonly preInjectNonceFor?: "7999" | "99" | "777" | "9"
+  readonly otherNewEntryOn?: {
+    readonly selector: "7999" | "99" | "777" | "9"
+    readonly title: string
+    readonly body: string
+  }
 }
 
 function createFakeCmux(options: FakeCmuxOptions = {}) {
@@ -99,6 +111,21 @@ function createFakeCmux(options: FakeCmuxOptions = {}) {
     }
 
     if (options.failConfirmOn === selector) return false
+    if (options.otherNewEntryOn?.selector === selector) {
+      pending.push({
+        deliverAt: clockMs + 30,
+        entry: {
+          id: `other-${nextId++}`,
+          workspace_id: "ws-1",
+          surface_id: "surface-1",
+          is_read: false,
+          title: options.otherNewEntryOn.title,
+          subtitle: "",
+          body: options.otherNewEntryOn.body,
+          created_at: "2026-12-31T14:40:00Z",
+        },
+      })
+    }
     if (deliver.has(selector)) {
       const delay = arrivalDelayMs[selector] ?? 50
       pending.push({
@@ -174,7 +201,9 @@ function createFakeCmux(options: FakeCmuxOptions = {}) {
       spawn,
       checkWindow: () => {
         windowChecks += 1
-        return options.windowCheck ? options.windowCheck(windowChecks) : { frontmostPid: 4242, promptOwner: null }
+        return options.windowCheck
+          ? options.windowCheck(windowChecks)
+          : { frontmostPid: 4242, promptOwner: null, visibleWindows: BASELINE_WINDOWS }
       },
       now: () => clockMs,
       sleep: async (ms) => {
@@ -213,6 +242,33 @@ describe("parseCmuxNotificationList & detectMacOsNotificationPrompt", () => {
     )
     expect(detectMacOsNotificationPrompt([{ owner: "UserNotificationCenter", onScreen: false }])).toBeNull()
     expect(detectMacOsNotificationPrompt([{ owner: "cmux" }, { owner: "Window Server" }])).toBeNull()
+  })
+
+  test("findUnexpectedNewWindow ignores baseline and cmux windows and flags new non-cmux banners with owner and size", () => {
+    const baseline = new Set(["Window Server#1", "cmux#42"])
+    expect(
+      findUnexpectedNewWindow(
+        [...BASELINE_WINDOWS, { owner: "cmux", ownerPid: 4242, windowNumber: 43, width: 400, height: 200 }],
+        baseline,
+        4242,
+      ),
+    ).toBeNull()
+    expect(
+      findUnexpectedNewWindow(
+        [
+          ...BASELINE_WINDOWS,
+          { owner: "NotificationCenter", ownerPid: 808, windowNumber: 777, width: 360, height: 96 },
+        ],
+        baseline,
+        4242,
+      ),
+    ).toEqual({
+      owner: "NotificationCenter",
+      ownerPid: 808,
+      windowNumber: 777,
+      width: 360,
+      height: 96,
+    })
   })
 })
 
@@ -290,8 +346,15 @@ describe("lookAtCmuxNotifications", () => {
       // Prompt appears on the 3rd window check (during step 1 wait)
       windowCheck: (count) =>
         count >= 3
-          ? { frontmostPid: 4242, promptOwner: "UserNotificationCenter" }
-          : { frontmostPid: 4242, promptOwner: null },
+          ? {
+              frontmostPid: 4242,
+              promptOwner: "UserNotificationCenter",
+              visibleWindows: [
+                ...BASELINE_WINDOWS,
+                { owner: "UserNotificationCenter", ownerPid: 700, windowNumber: 901, width: 420, height: 180 },
+              ],
+            }
+          : { frontmostPid: 4242, promptOwner: null, visibleWindows: BASELINE_WINDOWS },
     })
 
     const reading = await fake.run()
@@ -303,9 +366,72 @@ describe("lookAtCmuxNotifications", () => {
     expect(fake.sentSequences).toHaveLength(1)
   })
 
+  test("stops immediately and records owner and size when any new non-cmux window appears after the first command", async () => {
+    const fake = createFakeCmux({
+      // Banner under another owner (not UserNotificationCenter) appears during OSC 99 wait
+      windowCheck: (count) =>
+        count >= 5
+          ? {
+              frontmostPid: 4242,
+              promptOwner: null,
+              visibleWindows: [
+                ...BASELINE_WINDOWS,
+                { owner: "NotificationCenter", ownerPid: 808, windowNumber: 777, width: 360, height: 96 },
+              ],
+            }
+          : { frontmostPid: 4242, promptOwner: null, visibleWindows: BASELINE_WINDOWS },
+    })
+
+    const reading = await fake.run()
+    expect("unavailable" in reading).toBe(true)
+    if (!("unavailable" in reading)) return
+    expect(reading.unexpectedWindow).toEqual({
+      owner: "NotificationCenter",
+      ownerPid: 808,
+      windowNumber: 777,
+      width: 360,
+      height: 96,
+    })
+    expect(reading.unavailable).toContain("NotificationCenter")
+    expect(reading.unavailable).toContain("360x96")
+    expect(fake.sentSequences.length).toBeLessThan(4)
+  })
+
+  test("allows new windows owned by cmux itself without stopping the run", async () => {
+    const fake = createFakeCmux({
+      windowCheck: (count) => ({
+        frontmostPid: 4242,
+        promptOwner: null,
+        visibleWindows:
+          count >= 3
+            ? [...BASELINE_WINDOWS, { owner: "cmux", ownerPid: 4242, windowNumber: 43, width: 320, height: 80 }]
+            : BASELINE_WINDOWS,
+      }),
+    })
+    const reading = await fake.run()
+    expect("unavailable" in reading).toBe(false)
+  })
+
+  test("records otherNewEntries (count and titles) per step without dismissing them", async () => {
+    const fake = createFakeCmux({
+      deliver: new Set(["777", "9"]),
+      otherNewEntryOn: { selector: "99", title: "cmux default title", body: "synthetic body" },
+    })
+    const reading = await fake.run()
+    expect("unavailable" in reading).toBe(false)
+    if ("unavailable" in reading) return
+    expect(reading.steps["99"].matchedEntry).toBeNull()
+    expect(reading.steps["99"].otherNewEntries).toEqual({ count: 1, titles: ["cmux default title"] })
+    expect(reading.steps["7999"].otherNewEntries).toEqual({ count: 0, titles: [] })
+    expect(reading.steps["777"].otherNewEntries).toEqual({ count: 0, titles: [] })
+    expect(reading.steps["9"].otherNewEntries).toEqual({ count: 0, titles: [] })
+    // The entry carrying none of our nonces is never dismissed in cleanup
+    expect(fake.remainingEntries().map((entry) => entry.title)).toEqual(["cmux default title"])
+  })
+
   test("stops immediately when focus leaves cmux before or during the check", async () => {
     const beforeRun = createFakeCmux({
-      windowCheck: () => ({ frontmostPid: 9999, promptOwner: null }),
+      windowCheck: () => ({ frontmostPid: 9999, promptOwner: null, visibleWindows: BASELINE_WINDOWS }),
     })
     const res1 = await beforeRun.run()
     expect("unavailable" in res1).toBe(true)
@@ -316,7 +442,9 @@ describe("lookAtCmuxNotifications", () => {
 
     const midRun = createFakeCmux({
       windowCheck: (count) =>
-        count >= 4 ? { frontmostPid: null, promptOwner: null } : { frontmostPid: 4242, promptOwner: null },
+        count >= 4
+          ? { frontmostPid: null, promptOwner: null, visibleWindows: BASELINE_WINDOWS }
+          : { frontmostPid: 4242, promptOwner: null, visibleWindows: BASELINE_WINDOWS },
     })
     const res2 = await midRun.run()
     expect("unavailable" in res2).toBe(true)

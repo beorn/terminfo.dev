@@ -88,6 +88,12 @@ export function gradeCmuxNotification(
       `macOS raised a notification prompt (${reading.promptOwner ?? "UserNotificationCenter"}); stopped without pressing anything`,
     )
   }
+  if (reading.unexpectedWindow) {
+    const win = reading.unexpectedWindow
+    return open(
+      `new non-cmux window appeared (${win.owner}, ${win.width}x${win.height}, #${win.windowNumber}); stopped without pressing anything`,
+    )
+  }
   if (!reading.focused) {
     return open("cmux window did not remain focused throughout the notification check")
   }
@@ -158,6 +164,11 @@ export function gradeCmuxNotification(
         `neither OSC 9 nor OSC 777 arrived through cmux notification.list in this run, so silence on OSC ${selector} cannot decide No`,
       )
     }
+    if (step.otherNewEntries.count > 0) {
+      return open(
+        `OSC ${selector} saw ${step.otherNewEntries.count} new notification(s) without our text (${step.otherNewEntries.titles.join(", ") || "untitled"}), so No is unsafe`,
+      )
+    }
     return cmuxNotificationDecision(
       false,
       expected,
@@ -186,6 +197,11 @@ export function gradeCmuxNotification(
   if (!osc9Matched && !osc777Matched) {
     return open(
       "neither OSC 9 nor OSC 777 arrived through cmux notification.list in this run, so silence on OSC 99 cannot decide No",
+    )
+  }
+  if (osc99.otherNewEntries.count > 0) {
+    return open(
+      `OSC 99 saw ${osc99.otherNewEntries.count} new notification(s) without our text (${osc99.otherNewEntries.titles.join(", ") || "untitled"}), so No is unsafe`,
     )
   }
   const arrivedLabel = osc9Matched && osc777Matched ? "OSC 9 and OSC 777" : osc9Matched ? "OSC 9" : "OSC 777"

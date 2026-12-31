@@ -13,6 +13,7 @@ import {
   type CmuxNotificationMatch,
   type CmuxNotificationReading,
   type CmuxNotificationStepReading,
+  type CmuxUnexpectedWindow,
 } from "@terminfo/probe-defs"
 import { cmuxConfigGuard, type CmuxConfigObservation } from "./cmux-owned-history.ts"
 
@@ -27,9 +28,19 @@ export interface CmuxNotificationEntry {
   readonly createdAt: string | null
 }
 
+export interface MacOsVisibleWindow {
+  readonly owner: string
+  readonly ownerPid?: number | null
+  readonly windowNumber: number
+  readonly width: number
+  readonly height: number
+  readonly onScreen?: boolean
+}
+
 export interface MacOsWindowCheck {
   readonly frontmostPid: number | null
   readonly promptOwner: string | null
+  readonly visibleWindows: readonly MacOsVisibleWindow[]
 }
 
 interface CommandOutcome {
@@ -98,9 +109,37 @@ export function detectMacOsNotificationPrompt(
   return null
 }
 
-/** Read-only macOS check for frontmost app PID and any on-screen `UserNotificationCenter` window. Never clicks. */
+const visibleWindowKey = (win: Pick<MacOsVisibleWindow, "owner" | "windowNumber">): string =>
+  `${win.owner}#${win.windowNumber}`
+
+/** Return the first new visible window (not in baseline owner+number set) that does not belong to cmux. */
+export function findUnexpectedNewWindow(
+  windows: readonly MacOsVisibleWindow[],
+  baselineKeys: ReadonlySet<string>,
+  cmuxPid: number,
+): CmuxUnexpectedWindow | null {
+  for (const win of windows) {
+    if (win.onScreen === false) continue
+    if (baselineKeys.has(visibleWindowKey(win))) continue
+    const isCmux =
+      win.ownerPid !== undefined && win.ownerPid !== null
+        ? win.ownerPid === cmuxPid
+        : win.owner.toLowerCase() === "cmux"
+    if (isCmux) continue
+    return {
+      owner: win.owner,
+      ...(win.ownerPid !== undefined && { ownerPid: win.ownerPid }),
+      windowNumber: win.windowNumber,
+      width: win.width,
+      height: win.height,
+    }
+  }
+  return null
+}
+
+/** Read-only macOS check for frontmost app PID, visible windows (owner/number/size), and `UserNotificationCenter`. Never clicks. */
 export function readMacOsNotificationWindowState(): MacOsWindowCheck {
-  if (process.platform !== "darwin") return { frontmostPid: null, promptOwner: null }
+  if (process.platform !== "darwin") return { frontmostPid: null, promptOwner: null, visibleWindows: [] }
   const script = [
     "ObjC.import('AppKit');",
     "ObjC.import('CoreGraphics');",
@@ -113,7 +152,18 @@ export function readMacOsNotificationWindowState(): MacOsWindowCheck {
     "  for (var i = 0; i < count; i++) {",
     "    var dict = ObjC.castRefToObject($.CFArrayGetValueAtIndex(raw, i));",
     "    var owner = dict.objectForKey('kCGWindowOwnerName');",
-    "    wins.push({ owner: owner ? ObjC.unwrap(owner) : '' });",
+    "    var ownerPid = dict.objectForKey('kCGWindowOwnerPID');",
+    "    var winNum = dict.objectForKey('kCGWindowNumber');",
+    "    var bounds = dict.objectForKey('kCGWindowBounds');",
+    "    var width = bounds ? Number(ObjC.unwrap(bounds.objectForKey('Width')) || 0) : 0;",
+    "    var height = bounds ? Number(ObjC.unwrap(bounds.objectForKey('Height')) || 0) : 0;",
+    "    wins.push({",
+    "      owner: owner ? String(ObjC.unwrap(owner)) : '',",
+    "      ownerPid: ownerPid ? Number(ObjC.unwrap(ownerPid)) : null,",
+    "      windowNumber: winNum ? Number(ObjC.unwrap(winNum)) : 0,",
+    "      width: width,",
+    "      height: height,",
+    "    });",
     "  }",
     "}",
     "JSON.stringify({ frontmostPid: frontPid, windows: wins });",
@@ -130,11 +180,25 @@ export function readMacOsNotificationWindowState(): MacOsWindowCheck {
   }
   const parsed = JSON.parse(textOf(result.stdout).trim()) as {
     frontmostPid?: unknown
-    windows?: Array<{ owner?: unknown }>
+    windows?: Array<{
+      owner?: unknown
+      ownerPid?: unknown
+      windowNumber?: unknown
+      width?: unknown
+      height?: unknown
+    }>
   }
+  const visibleWindows: MacOsVisibleWindow[] = (parsed.windows ?? []).map((win) => ({
+    owner: typeof win.owner === "string" ? win.owner : "",
+    ownerPid: typeof win.ownerPid === "number" ? win.ownerPid : null,
+    windowNumber: typeof win.windowNumber === "number" ? win.windowNumber : 0,
+    width: typeof win.width === "number" ? win.width : 0,
+    height: typeof win.height === "number" ? win.height : 0,
+  }))
   return {
     frontmostPid: typeof parsed.frontmostPid === "number" ? parsed.frontmostPid : null,
-    promptOwner: detectMacOsNotificationPrompt(parsed.windows ?? []),
+    promptOwner: detectMacOsNotificationPrompt(visibleWindows),
+    visibleWindows,
   }
 }
 
@@ -236,13 +300,30 @@ export async function lookAtCmuxNotifications(
     return { unavailable: launchGuard.reason }
   }
 
-  const checkFocusAndPrompt = (): { ok: true } | { ok: false; promptOwner: string | null; focused: boolean } => {
+  const checkFocusAndPrompt = (
+    baselineWindowKeys?: ReadonlySet<string>,
+  ):
+    | { ok: true; visibleWindows: readonly MacOsVisibleWindow[] }
+    | {
+        ok: false
+        promptOwner: string | null
+        focused: boolean
+        unexpectedWindow: CmuxUnexpectedWindow | null
+      } => {
     const win = checkWindow()
-    if (win.promptOwner !== null) return { ok: false, promptOwner: win.promptOwner, focused: false }
-    if (win.frontmostPid !== options.appPid) {
-      return { ok: false, promptOwner: null, focused: false }
+    if (win.promptOwner !== null) {
+      return { ok: false, promptOwner: win.promptOwner, focused: false, unexpectedWindow: null }
     }
-    return { ok: true }
+    if (baselineWindowKeys !== undefined) {
+      const unexpected = findUnexpectedNewWindow(win.visibleWindows, baselineWindowKeys, options.appPid)
+      if (unexpected !== null) {
+        return { ok: false, promptOwner: null, focused: true, unexpectedWindow: unexpected }
+      }
+    }
+    if (win.frontmostPid !== options.appPid) {
+      return { ok: false, promptOwner: null, focused: false, unexpectedWindow: null }
+    }
+    return { ok: true, visibleWindows: win.visibleWindows }
   }
 
   const initialWindow = checkFocusAndPrompt()
@@ -255,6 +336,10 @@ export async function lookAtCmuxNotifications(
       focused: initialWindow.focused,
     }
   }
+  // Remember visible windows (owner + window number) before the first command so any new non-cmux banner/dialog stops the test.
+  const baselineWindowKeys = new Set(
+    initialWindow.visibleWindows.filter((win) => win.onScreen !== false).map(visibleWindowKey),
+  )
 
   const nonce7999 = `terminfo-cmux-7999-${randomId()}`
   const id99 = `ti99-${randomId().slice(0, 12)}`
@@ -287,31 +372,51 @@ export async function lookAtCmuxNotifications(
   let focused = true
   let macOsPromptDetected = false
   let promptOwner: string | undefined
+  let unexpectedWindow: CmuxUnexpectedWindow | undefined
   const executedOrder: Array<"7999" | "99" | "777" | "9"> = []
   const sentAtBySelector = new Map<"7999" | "99" | "777" | "9", number>()
   const beforeIdsBySelector = new Map<"7999" | "99" | "777" | "9", ReadonlySet<string>>()
+  const otherNewBySelector = new Map<"7999" | "99" | "777" | "9", Map<string, string>>()
   const stepMap: Partial<Record<"7999" | "99" | "777" | "9", CmuxNotificationStepReading>> = {}
   const dismissedIds: string[] = []
   const cleanupErrors: string[] = []
+  const seenBeforeCatchUp = new Set<string>(baseline.map((entry) => entry.id))
   let preExistingNonceError: string | undefined
+
+  const recordOtherNew = (
+    entries: readonly CmuxNotificationEntry[],
+    beforeIds: ReadonlySet<string>,
+    bucket: Map<string, string>,
+  ) => {
+    for (const entry of entries) {
+      seenBeforeCatchUp.add(entry.id)
+      if (beforeIds.has(entry.id)) continue
+      if (entryCarriesAnyNonce(entry, ownNonces)) continue
+      if (!bucket.has(entry.id)) bucket.set(entry.id, entry.title)
+    }
+  }
 
   try {
     for (const item of plan) {
-      const pre = checkFocusAndPrompt()
+      const pre = checkFocusAndPrompt(baselineWindowKeys)
       if (!pre.ok) {
         focused = pre.focused
         macOsPromptDetected = pre.promptOwner !== null
         if (pre.promptOwner) promptOwner = pre.promptOwner
+        if (pre.unexpectedWindow) unexpectedWindow = pre.unexpectedWindow
         break
       }
 
       const before = listNotifications()
+      for (const entry of before) seenBeforeCatchUp.add(entry.id)
       if (findMatchingEntry(before, item.selector, item.nonce, item.titleNonce) !== undefined) {
         preExistingNonceError = `OSC ${item.selector} nonce was already present in notification.list before sending`
         break
       }
       const beforeIds = new Set(before.map((entry) => entry.id))
       beforeIdsBySelector.set(item.selector, beforeIds)
+      const stepOtherNew = new Map<string, string>()
+      otherNewBySelector.set(item.selector, stepOtherNew)
       executedOrder.push(item.selector)
       const sentAt = now()
       sentAtBySelector.set(item.selector, sentAt)
@@ -329,19 +434,22 @@ export async function lookAtCmuxNotifications(
           arrivalMs: null,
           waitedMs: Math.max(0, now() - sentAt),
           totalWaitedMs: Math.max(0, now() - sentAt),
+          otherNewEntries: { count: 0, titles: [] },
         }
         break
       }
 
       let after = listNotifications()
+      recordOtherNew(after, beforeIds, stepOtherNew)
       let matched = findMatchingEntry(after, item.selector, item.nonce, item.titleNonce, beforeIds)
       let arrivalMs: number | null = matched ? Math.max(0, now() - sentAt) : null
       while (!matched) {
-        const winCheck = checkFocusAndPrompt()
+        const winCheck = checkFocusAndPrompt(baselineWindowKeys)
         if (!winCheck.ok) {
           focused = winCheck.focused
           macOsPromptDetected = winCheck.promptOwner !== null
           if (winCheck.promptOwner) promptOwner = winCheck.promptOwner
+          if (winCheck.unexpectedWindow) unexpectedWindow = winCheck.unexpectedWindow
           break
         }
         const elapsed = now() - sentAt
@@ -349,8 +457,19 @@ export async function lookAtCmuxNotifications(
         if (elapsed >= stepWaitBound) break
         await sleep(Math.min(pollMs, stepWaitBound - elapsed))
         after = listNotifications()
+        recordOtherNew(after, beforeIds, stepOtherNew)
         matched = findMatchingEntry(after, item.selector, item.nonce, item.titleNonce, beforeIds)
         if (matched) arrivalMs = Math.max(0, now() - sentAt)
+      }
+      // Also check window state right after an immediate arrival so a new non-cmux banner is never missed.
+      if (focused && !macOsPromptDetected && unexpectedWindow === undefined) {
+        const postWin = checkFocusAndPrompt(baselineWindowKeys)
+        if (!postWin.ok) {
+          focused = postWin.focused
+          macOsPromptDetected = postWin.promptOwner !== null
+          if (postWin.promptOwner) promptOwner = postWin.promptOwner
+          if (postWin.unexpectedWindow) unexpectedWindow = postWin.unexpectedWindow
+        }
       }
       if (arrivalMs !== null && arrivalMs > longestArrivalMs) {
         longestArrivalMs = arrivalMs
@@ -368,15 +487,21 @@ export async function lookAtCmuxNotifications(
         arrivalMs,
         waitedMs,
         totalWaitedMs: waitedMs,
+        otherNewEntries: { count: stepOtherNew.size, titles: [...stepOtherNew.values()] },
       }
-      if (!focused || macOsPromptDetected) break
+      if (!focused || macOsPromptDetected || unexpectedWindow !== undefined) break
     }
 
     const requiredWaitMs = Math.max(minWaitMs, 3 * longestArrivalMs)
 
     // Ensure any earlier silent step (7999 or 99) also has at least `max(2000, 3 * longestArrivalMs)`
     // elapsed since it was sent, then re-read notification.list once to catch any late arrival.
-    if (focused && !macOsPromptDetected && executedOrder.length === CMUX_NOTIFICATION_ORDER.length) {
+    if (
+      focused &&
+      !macOsPromptDetected &&
+      unexpectedWindow === undefined &&
+      executedOrder.length === CMUX_NOTIFICATION_ORDER.length
+    ) {
       for (;;) {
         let maxRemaining = 0
         for (const key of CMUX_NOTIFICATION_ORDER) {
@@ -388,18 +513,22 @@ export async function lookAtCmuxNotifications(
           }
         }
         if (maxRemaining <= 0) break
-        const winCheck = checkFocusAndPrompt()
+        const winCheck = checkFocusAndPrompt(baselineWindowKeys)
         if (!winCheck.ok) {
           focused = winCheck.focused
           macOsPromptDetected = winCheck.promptOwner !== null
           if (winCheck.promptOwner) promptOwner = winCheck.promptOwner
+          if (winCheck.unexpectedWindow) unexpectedWindow = winCheck.unexpectedWindow
           break
         }
         await sleep(Math.min(pollMs, maxRemaining))
       }
-      if (focused && !macOsPromptDetected) {
+      if (focused && !macOsPromptDetected && unexpectedWindow === undefined) {
         const finalList = listNotifications()
         const finalAt = now()
+        const lateOtherNew = finalList.filter(
+          (entry) => !seenBeforeCatchUp.has(entry.id) && !entryCarriesAnyNonce(entry, ownNonces),
+        )
         for (const key of CMUX_NOTIFICATION_ORDER) {
           const step = stepMap[key]
           const sentAt = sentAtBySelector.get(key)
@@ -409,10 +538,17 @@ export async function lookAtCmuxNotifications(
             step.matchedEntry === null
               ? findMatchingEntry(finalList, key, step.nonce, step.titleNonce, beforeIdsBySelector.get(key))
               : undefined
+          const stepOther = otherNewBySelector.get(key) ?? new Map<string, string>()
+          if (step.matchedEntry === null && !lateMatch) {
+            for (const entry of lateOtherNew) {
+              if (!stepOther.has(entry.id)) stepOther.set(entry.id, entry.title)
+            }
+          }
           stepMap[key] = {
             ...step,
             afterCount: finalList.length,
             totalWaitedMs,
+            otherNewEntries: { count: stepOther.size, titles: [...stepOther.values()] },
             ...(lateMatch && {
               matchedEntry: toMatch(lateMatch),
               arrivalMs: Math.max(0, finalAt - sentAt),
@@ -448,6 +584,14 @@ export async function lookAtCmuxNotifications(
     }
   }
   const missingStep = CMUX_NOTIFICATION_ORDER.find((key) => stepMap[key] === undefined)
+  if (unexpectedWindow !== undefined) {
+    return {
+      unavailable: `new non-cmux window appeared (${unexpectedWindow.owner}, ${unexpectedWindow.width}x${unexpectedWindow.height}, #${unexpectedWindow.windowNumber}); stopped without pressing anything`,
+      macOsPromptDetected,
+      focused,
+      unexpectedWindow,
+    }
+  }
   if (missingStep !== undefined) {
     return {
       unavailable: macOsPromptDetected
@@ -468,6 +612,7 @@ export async function lookAtCmuxNotifications(
     focused,
     macOsPromptDetected,
     ...(promptOwner !== undefined && { promptOwner }),
+    ...(unexpectedWindow !== undefined && { unexpectedWindow }),
     order: executedOrder,
     minWaitMs,
     longestArrivalMs,

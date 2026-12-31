@@ -67,6 +67,7 @@ function validReading(
         arrivalMs: null,
         waitedMs: 2000,
         totalWaitedMs: 4170,
+        otherNewEntries: { count: 0, titles: [] },
       },
       "99": {
         selector: "99",
@@ -79,6 +80,7 @@ function validReading(
         arrivalMs: null,
         waitedMs: 2000,
         totalWaitedMs: 2170,
+        otherNewEntries: { count: 0, titles: [] },
       },
       "777": {
         selector: "777",
@@ -99,6 +101,7 @@ function validReading(
         arrivalMs: 120,
         waitedMs: 120,
         totalWaitedMs: 170,
+        otherNewEntries: { count: 0, titles: [] },
       },
       "9": {
         selector: "9",
@@ -118,6 +121,7 @@ function validReading(
         arrivalMs: 50,
         waitedMs: 50,
         totalWaitedMs: 50,
+        otherNewEntries: { count: 0, titles: [] },
       },
     },
     dismissedIds: ["id-777", "id-9"],
@@ -181,7 +185,11 @@ describe("Piece 38 cmux notifications through runProbeBatch (stored record + saf
       appPid: 5150,
       configAtLaunch: cfg,
       observeConfig: () => cfg,
-      checkWindow: () => ({ frontmostPid: 5150, promptOwner: null }),
+      checkWindow: () => ({
+        frontmostPid: 5150,
+        promptOwner: null,
+        visibleWindows: [{ owner: "cmux", ownerPid: 5150, windowNumber: 10, width: 900, height: 600 }],
+      }),
       now: () => clockMs,
       sleep: async (ms) => {
         clockMs += ms
@@ -422,5 +430,57 @@ describe("Piece 38 cmux notifications through runProbeBatch (stored record + saf
     const badChannel = { ...validReading(), channel: "socket-created" } as unknown as CmuxNotificationReading
     const batch = await runCmuxBatch(badChannel)
     for (const id of CMUX_NOTIFICATION_PROBES) expectOpenInBatch(batch, id)
+  })
+
+  test("safeguard 12 (38b): otherNewEntries in a silent step blocks No (keeps row Open), while a Yes is unaffected", async () => {
+    const base = validReading()
+    // OSC 99 got no exact nonce match, but a new entry without our text appeared -> OSC 99 must stay Open,
+    // while OSC 9 (which matched our text AND also saw an unrelated entry) still grades Supported.
+    const batch = await runCmuxBatch({
+      ...base,
+      steps: {
+        ...base.steps,
+        "99": { ...base.steps["99"], otherNewEntries: { count: 1, titles: ["Terminal notification"] } },
+        "9": { ...base.steps["9"], otherNewEntries: { count: 1, titles: ["Unrelated alert"] } },
+      },
+    })
+    expectOpenInBatch(batch, "extensions.osc99-kitty-notify")
+    expect(batch.results.find((entry) => entry.featureId === "extensions.notifications")?.status).toBe("supported")
+    expect(batch.results.find((entry) => entry.featureId === "extensions.osc777-notify")?.status).toBe("supported")
+
+    // Also blocks No on OSC 9 when OSC 9 was silent (777 arrived) and saw an entry without our text
+    const silent9Batch = await runCmuxBatch({
+      ...base,
+      steps: {
+        ...base.steps,
+        "9": {
+          ...base.steps["9"],
+          matchedEntry: null,
+          arrivalMs: null,
+          totalWaitedMs: 2500,
+          otherNewEntries: { count: 1, titles: ["Fallback title"] },
+        },
+      },
+    })
+    expectOpenInBatch(silent9Batch, "extensions.notifications")
+  })
+
+  test("safeguard 13 (38b): new non-cmux visible window keeps all 3 rows Open and records owner and size", async () => {
+    const batch = await runCmuxBatch(
+      validReading({
+        unexpectedWindow: {
+          owner: "NotificationCenter",
+          ownerPid: 808,
+          windowNumber: 777,
+          width: 360,
+          height: 96,
+        },
+      }),
+    )
+    for (const id of CMUX_NOTIFICATION_PROBES) {
+      expectOpenInBatch(batch, id)
+      expect(batch.rawReplies[`${id}.callbackResponse`]).toContain("NotificationCenter")
+      expect(batch.rawReplies[`${id}.callbackResponse`]).toContain("360")
+    }
   })
 })

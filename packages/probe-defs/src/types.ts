@@ -2142,11 +2142,29 @@ export interface CmuxNotificationStepReading {
   readonly arrivalMs: number | null
   readonly waitedMs: number
   readonly totalWaitedMs: number
+  /** New notification entries appearing during this step that carried none of this run's nonces. */
+  readonly otherNewEntries: {
+    readonly count: number
+    readonly titles: readonly string[]
+  }
+}
+
+export interface CmuxUnexpectedWindow {
+  readonly owner: string
+  readonly ownerPid?: number | null
+  readonly windowNumber: number
+  readonly width: number
+  readonly height: number
 }
 
 /** The cmux `notification.list` reading taken through the `cmuxOnly` control socket, window focused. */
 export type CmuxNotificationReading =
-  | { readonly unavailable: string; readonly macOsPromptDetected?: boolean; readonly focused?: boolean }
+  | {
+      readonly unavailable: string
+      readonly macOsPromptDetected?: boolean
+      readonly focused?: boolean
+      readonly unexpectedWindow?: CmuxUnexpectedWindow
+    }
   | {
       readonly channel: "terminal-only"
       readonly surface: string
@@ -2154,6 +2172,7 @@ export type CmuxNotificationReading =
       readonly focused: boolean
       readonly macOsPromptDetected: boolean
       readonly promptOwner?: string
+      readonly unexpectedWindow?: CmuxUnexpectedWindow
       readonly order: readonly ("7999" | "99" | "777" | "9")[]
       readonly minWaitMs: number
       readonly longestArrivalMs: number

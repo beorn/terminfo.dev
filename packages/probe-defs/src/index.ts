@@ -51,6 +51,7 @@ export type {
   CmuxNotificationMatch,
   CmuxNotificationReading,
   CmuxNotificationStepReading,
+  CmuxUnexpectedWindow,
   ParserTraceReading,
   TracedCommand,
   AppSemanticReading,
