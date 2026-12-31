@@ -49,7 +49,7 @@ export interface MacOsc9ProgressReading {
   readonly baselineRepeat: MacProgressSurfaceSnapshot
   readonly paintedChanged: boolean
   readonly paintRestored: boolean
-  readonly unknown9799: MacProgressSurfaceSnapshot
+  readonly unknown7999: MacProgressSurfaceSnapshot
   readonly normal50: MacProgressSurfaceSnapshot
   readonly error50: MacProgressSurfaceSnapshot
   readonly indeterminate: MacProgressSurfaceSnapshot
@@ -95,7 +95,7 @@ export function gradeMacOsc9Progress(reading: MacOsc9ProgressReading): ProbeCall
   const snaps: readonly [string, MacProgressSurfaceSnapshot, boolean][] = [
     ["baseline", reading.baseline, false],
     ["baseline-repeat", reading.baselineRepeat, false],
-    ["made-up 9;7999", reading.unknown9799, true],
+    ["made-up 9;7999", reading.unknown7999, true],
     ["9;4;1;50", reading.normal50, true],
     ["9;4;2;50", reading.error50, true],
     ["9;4;3", reading.indeterminate, true],
@@ -114,7 +114,7 @@ export function gradeMacOsc9Progress(reading: MacOsc9ProgressReading): ProbeCall
   if (!reading.paintedChanged || !reading.paintRestored) {
     return notTestedResult("Open: plain paint/restore sensitivity check failed on the window capture", reading)
   }
-  if (!sameSnapshot(reading.baseline, reading.unknown9799)) {
+  if (!sameSnapshot(reading.baseline, reading.unknown7999)) {
     return notTestedResult(
       "Open: made-up OSC 9;7999 changed one of the four progress surfaces (window, tab bar, title bar, or Dock icon)",
       reading,
@@ -227,11 +227,12 @@ export async function macOsc9ProgressResult(
     ctx.write("\x1b[2;2H \x1b[H")
     const paintRestoredFrame = await capture({ role: "control", label: "extensions.osc9-progress: plain-restore" })
     const paintedChanged =
-      baseline.windowDigest !== undefined && digestOf(painted) !== undefined && digestOf(painted) !== baseline.windowDigest
-    const paintRestored =
-      baseline.windowDigest !== undefined && digestOf(paintRestoredFrame) === baseline.windowDigest
+      baseline.windowDigest !== undefined &&
+      digestOf(painted) !== undefined &&
+      digestOf(painted) !== baseline.windowDigest
+    const paintRestored = baseline.windowDigest !== undefined && digestOf(paintRestoredFrame) === baseline.windowDigest
 
-    const unknown9799 = await sendAndSnap("\x1b]9;7999\x07", "control", "made-up-9-7999")
+    const unknown7999 = await sendAndSnap("\x1b]9;7999\x07", "control", "made-up-9-7999")
     const normal50 = await sendAndSnap("\x1b]9;4;1;50\x07", "target", "normal-50")
     const error50 = await sendAndSnap("\x1b]9;4;2;50\x07", "target", "error-50")
     const indeterminate = await sendAndSnap("\x1b]9;4;3\x07", "target", "indeterminate")
@@ -244,7 +245,7 @@ export async function macOsc9ProgressResult(
       baselineRepeat,
       paintedChanged,
       paintRestored,
-      unknown9799,
+      unknown7999,
       normal50,
       error50,
       indeterminate,

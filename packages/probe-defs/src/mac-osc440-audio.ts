@@ -155,10 +155,7 @@ export function gradeMacOsc440Audio(rawReading: MacOsc440AudioReading): ProbeCal
     return declaredUntestableResult(MAC_NO_SOUND_OUTPUT_REASON, reading)
   }
   if (reading.systemSoundExists !== true) {
-    return notTestedResult(
-      `Open: macOS system sound file ${reading.systemSoundPath} was not found on disk`,
-      reading,
-    )
+    return notTestedResult(`Open: macOS system sound file ${reading.systemSoundPath} was not found on disk`, reading)
   }
   const notSilent = reading.silentWaits.find((wait) => !wait.silent)
   if (notSilent) {
@@ -180,11 +177,17 @@ export function gradeMacOsc440Audio(rawReading: MacOsc440AudioReading): ProbeCal
   for (const [name, sample] of steps) {
     if (!sample) return notTestedResult(`Open: CoreAudio output poll missing for ${name}`, reading)
     if (sample.sampleCount < MIN_POLL_SAMPLES) {
-      return notTestedResult(`Open: CoreAudio output poll for ${name} collected only ${sample.sampleCount} samples`, reading)
+      return notTestedResult(
+        `Open: CoreAudio output poll for ${name} collected only ${sample.sampleCount} samples`,
+        reading,
+      )
     }
   }
   if (before!.anyRunningSomewhere) {
-    return notTestedResult("Open: CoreAudio output was already running during the silent baseline before the bell", reading)
+    return notTestedResult(
+      "Open: CoreAudio output was already running during the silent baseline before the bell",
+      reading,
+    )
   }
   if (!bellStart!.anyRunningSomewhere) {
     return notTestedResult("Open: the app's opening bell (BEL) was not seen on CoreAudio output", reading)
