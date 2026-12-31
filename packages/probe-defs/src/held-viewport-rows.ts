@@ -46,6 +46,8 @@ export const HOSTED_PAGE_ROUTES = {
   vscode: "hosted VS Code 1.151.0 Page_Up/Page_Down and cmd+Home/End, keys-only CGEvent",
   cursor: "hosted Cursor 3.35.4 Page_Up/Page_Down and cmd+Home/End, keys-only CGEvent",
   iterm2: "hosted iTerm2 3.7.10 shift+Page_Up/Page_Down and cmd+Home/End, keys-only CGEvent",
+  terminalApp: "hosted Terminal.app 2.15 cmd+Page_Up/Page_Down and cmd+Home/End, keys-only CGEvent",
+  cmux: "hosted cmux 0.65.2 cmd+Page_Up/Page_Down and cmd+Home/End, keys-only CGEvent",
 } as const
 
 /**
@@ -90,10 +92,13 @@ export const LINUX_WEZTERM_HOLD_ROUTE = "linux wezterm 0-unstable-2026-12-10 Shi
 /**
  * The routes whose endpoint behaviour is bound, by exact identity (@cto 1154; the two Linux routes @cto a6ed9b08,
  * 34278; the two Ghostty routes @cto f584ccea, #37249). An endpoint claim on any other route, including one whose
- * name merely resembles these, stays TODO.
+ * name merely resembles these, stays TODO. New hosted routes (Terminal.app 2.15, cmux 0.65.2 — #34529 Piece 58)
+ * stay out of this set until a live run proves `top` shows the first line written and `bottom` the last.
  */
 const ENDPOINT_BOUND_ROUTES: ReadonlySet<string> = new Set([
-  ...Object.values(HOSTED_PAGE_ROUTES),
+  HOSTED_PAGE_ROUTES.vscode,
+  HOSTED_PAGE_ROUTES.cursor,
+  HOSTED_PAGE_ROUTES.iterm2,
   ALACRITTY_0_17_VIEWPORT_ROUTE,
   WINDOWS_CONHOST_VIEWPORT_ROUTE,
   XTERM_411_VIEWPORT_ROUTE,
