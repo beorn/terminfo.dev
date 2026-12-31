@@ -121,6 +121,7 @@ import {
   viewportScrollRoute,
 } from "./darwin-input.ts"
 import { isMacLinkAppId } from "./mac-links.ts"
+import { isMacTitleAppId } from "./mac-titles.ts"
 import { darwinPasteRoute } from "./darwin-clipboard.ts"
 import {
   createOwnedTerminal,
@@ -2814,6 +2815,16 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                       log: (line) => process.stderr.write(`collector.input ${line}\n`),
                     })
                   : undefined
+              const macOsc0 =
+                kind === "darwinHosted" &&
+                isMacTitleAppId(measuredTerminal.name) &&
+                ownedTerminal?.readMacWindowTitle !== undefined &&
+                selectedIds.includes("extensions.osc0-icon-title")
+                  ? {
+                      appId: measuredTerminal.name,
+                      readTitle: ownedTerminal.readMacWindowTitle.bind(ownedTerminal),
+                    }
+                  : undefined
               const result = await runProbeBatch({
                 ids: options.ids === undefined ? undefined : selectedIds,
                 out,
@@ -2871,6 +2882,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                 ...(!textCapture && textCellsCapture && { textCellsCapture }),
                 ...(input && { input }),
                 ...(macLinkClick && { macLinkClick }),
+                ...(macOsc0 && { macOsc0 }),
                 ...(viewportScroll && { viewportScroll }),
                 ...(darwinColorScheme && { darwinColorScheme }),
                 ...(ownedTerminal && { ownedTerminal }),

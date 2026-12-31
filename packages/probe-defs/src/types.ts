@@ -1965,7 +1965,28 @@ export type AppSemanticReading =
       visible: { opened: string; expected: string }
       detail: object
     }
-  | { status: "unavailable" | "invalid"; reason: string; detail?: object; reader?: "link-click" }
+  | {
+      status: "measured"
+      reader: "mac-osc0"
+      runId: string
+      editorOnly: boolean
+      controls: {
+        before: string
+        first: string
+        second: string
+        expectedFirst: string
+        expectedSecond: string
+      }
+      unknown: { after: string }
+      target: { after: string; expected: string }
+      detail: object
+    }
+  | {
+      status: "unavailable" | "invalid"
+      reason: string
+      detail?: object
+      reader?: "link-click" | "mac-osc0" | "mac-osc1"
+    }
 
 /** One OSC command in the console parser's trace: its verdict when it ended with BEL and with ESC \. Absent: not there. */
 export type TracedCommand = {

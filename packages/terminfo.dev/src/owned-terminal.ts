@@ -409,6 +409,8 @@ export interface OwnedTerminal {
   readonly historyControl?: () => TerminalHistoryControl | undefined
   readonly resetScrollback?: TermProbeSource["resetScrollback"]
   readonly readTitle?: TermProbeSource["readTitle"]
+  /** Hosted macOS OSC 0/1 title reader using each app's exact osc2-title route without System Events (#34529 Piece 14). */
+  readonly readMacWindowTitle?: TermProbeSource["readTitle"]
   readonly titleRereads?: TermProbeSource["titleRereads"]
   readonly readMuxProgress?: TermProbeSource["readMuxProgress"]
   readonly readTermFeatures?: TermProbeSource["readTermFeatures"]
@@ -2294,12 +2296,15 @@ export async function createOwnedTerminal(options: {
     // carrying the live-capture check is created below this point.
     const terminalAppAssertion = terminalApp === undefined ? undefined : parseTerminalAppOwner(terminalApp)
     let terminalAppTitle: (() => Promise<string>) | undefined
+    const terminalAppTitleTty =
+      terminalAppAssertion?.tabTty ??
+      (binding.platform === "darwin" && ownedAppId === "terminal-app" ? binding.tabTty : undefined)
     const readTerminalAppTabTitleOfOwner = async (): Promise<string> => {
       terminalAppTitle ??=
         options.terminalAppTabTitle ??
         createTerminalAppTabTitleReader({
-          tty: (terminalAppAssertion as TerminalAppOwnerAssertion).tabTty,
-          windowId: (terminalAppAssertion as TerminalAppOwnerAssertion).windowId,
+          tty: terminalAppTitleTty as string,
+          ...(terminalAppAssertion?.windowId !== undefined ? { windowId: terminalAppAssertion.windowId } : {}),
           check: () => {
             if (!verifiedTerminalOwners.has(owner)) throw new Error("Owned title read has no live bound capture")
           },
@@ -2308,6 +2313,10 @@ export async function createOwnedTerminal(options: {
     }
     const terminalAppTitleReader =
       binding.platform === "darwin" && terminalAppAssertion !== undefined && !muxAttachmentProof
+        ? readTerminalAppTabTitleOfOwner
+        : undefined
+    const hostedTerminalAppTitleReader =
+      binding.platform === "darwin" && ownedAppId === "terminal-app" && terminalAppTitleTty !== undefined && !muxAttachmentProof
         ? readTerminalAppTabTitleOfOwner
         : undefined
     const withIconNameFixture = clipboard?.withIconNameFixture?.bind(clipboard)
@@ -2895,6 +2904,22 @@ export async function createOwnedTerminal(options: {
           return title
         },
       }),
+      ...(binding.platform === "darwin" &&
+        !muxAttachmentProof &&
+        (nativeEditorId !== undefined ||
+          hostedTerminalAppTitleReader !== undefined ||
+          (darwinWindowTitle && options.readDarwinTitle !== undefined)) && {
+          async readMacWindowTitle() {
+            if (!verifiedTerminalOwners.has(owner)) throw new Error("Owned title read has no live bound capture")
+            if (nativeEditorId !== undefined && readTitle) return readTitle()
+            if (hostedTerminalAppTitleReader !== undefined) return hostedTerminalAppTitleReader()
+            if (options.readDarwinTitle === undefined) throw new Error("Owned Darwin title read has no installed reader")
+            assertDarwinTitleOwner()
+            const title = await options.readDarwinTitle()
+            assertDarwinTitleOwner()
+            return title
+          },
+        }),
       ...(readMuxProgress && {
         async readMuxProgress() {
           if (!verifiedTerminalOwners.has(owner)) throw new Error("Owned mux progress read has no live bound capture")

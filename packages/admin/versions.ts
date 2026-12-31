@@ -67,6 +67,7 @@ const ADAPTER_SOURCE_PATHS = [
   "packages/terminfo.dev/src/pane-shell-marks.ts",
   "packages/terminfo.dev/src/herdr-links.ts",
   "packages/terminfo.dev/src/mac-links.ts",
+  "packages/terminfo.dev/src/mac-titles.ts",
   "packages/terminfo.dev/src/herdr-output.ts",
   "packages/terminfo.dev/src/mux-keypad.ts",
   "packages/terminfo.dev/src/wezterm-linux-reviewed.ts",

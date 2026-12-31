@@ -197,6 +197,32 @@ export function gradeAppSemanticState(reading: AppSemanticReading): ProbeCallbac
     }
     return pending("App log has no qualified exact-command refusal; silence does not decide support")
   }
+  if (reading.reader === "mac-osc0") {
+    const { controls, unknown, target, editorOnly } = reading
+    if (
+      controls.first !== controls.expectedFirst ||
+      controls.second !== controls.expectedSecond ||
+      unknown.after !== controls.second
+    ) {
+      return pending("OSC 0 title controls (OSC 2 or made-up OSC 7999) failed in this row", true)
+    }
+    if (target.after === target.expected) {
+      const cardNote = editorOnly
+        ? "The editor has one title per terminal and no icon name."
+        : "macOS uses the window title for the minimized window too."
+      return parserStateResult(true, cardNote, reading, cardNote)
+    }
+    if (target.after === controls.second) {
+      const cardNote = editorOnly
+        ? "OSC 0 did not change the terminal's title, though OSC 2 changed it in the same run."
+        : "OSC 0 did not change the window title, though OSC 2 changed it in the same run."
+      return parserStateResult(false, cardNote, reading, cardNote)
+    }
+    return pending(
+      `OSC 0 changed the title to ${JSON.stringify(target.after)} instead of ${JSON.stringify(target.expected)}`,
+      true,
+    )
+  }
   if (reading.reader === "link-click") {
     if (reading.bare !== "" || reading.unknown !== "" || reading.beside !== "") {
       return pending(

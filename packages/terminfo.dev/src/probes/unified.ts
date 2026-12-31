@@ -82,6 +82,7 @@ import type { ClipboardTraceEvent, ClipboardAdapter } from "../linux-clipboard.t
 import { readGhosttyMarks } from "../ghostty-shell-marks.ts"
 import { readHerdrLinks } from "../herdr-links.ts"
 import { readMacLinks, type MacLinkClickDriver } from "../mac-links.ts"
+import { readMacOsc0, type MacOsc0Driver } from "../mac-titles.ts"
 import { createNotificationObserver, sendTerminalSideControl } from "../linux-notification.ts"
 import { qualifyNotificationDefaults, qualifyOuterTerminalRecord } from "../notification-defaults.ts"
 import { createCallLog, readCallLog, withCallLog } from "viprobe"
@@ -795,6 +796,8 @@ async function runProbeBatchInRun(
     }
     /** Hosted macOS OSC 8 Cmd-click driver (GitHub-hosted Mac only, #34529 Piece 13). */
     macLinkClick?: MacLinkClickDriver
+    /** Hosted macOS OSC 0 title driver (#34529 Piece 14 Commit 1). */
+    macOsc0?: MacOsc0Driver
     /** The subject owner's viewport route (34313); only the history rows read it, never the public input fixture. */
     viewportScroll?: ViewportScroll
     /** Hosted disposable macOS Light/Dark appearance switcher (#34529); only `modes.color-scheme-reporting`. */
@@ -2123,6 +2126,13 @@ async function runProbeBatchInRun(
       probeSource.readAppSemanticState = async (featureId, write) => {
         appSemanticRead = true
         return readMacLinks(featureId, captureRunId, probeSource, write, macLinkClick)
+      }
+    }
+    if (probe.id === "extensions.osc0-icon-title" && options.macOsc0 && options.captureRunId) {
+      const { captureRunId, macOsc0 } = options
+      probeSource.readAppSemanticState = async (featureId, write) => {
+        appSemanticRead = true
+        return readMacOsc0(featureId, captureRunId, write, macOsc0)
       }
     }
     probeSource.refuseLaterCaptures = (reason) => {
