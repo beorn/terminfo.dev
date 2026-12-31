@@ -1956,8 +1956,8 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
       }
     }
     const windowsInputMode = process.env[WINDOWS_INPUT_ENV]
-    // Windows Terminal answers no version question, so the launch receipt names it.
-    const appVersion = declaredAppVersion(terminal.version, process.env.TERMINFO_TARGET_VERSION)
+    // The launch receipt's version. Detection can name another installed Windows Terminal (run 52877649252).
+    const appVersion = process.env.TERMINFO_TARGET_VERSION || undefined
     const consoleNames =
       kind === "windowsHosted" && terminal.name === "conhost" ? conhostInputSelection(options.ids) : undefined
     // The clipboard tests have their own switch: the job sets it only after it has emptied the machine's clipboard.

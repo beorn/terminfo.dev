@@ -43,6 +43,11 @@ const ERROR_ACCESS_DENIED = 5
 const MAX_TOP_LEVEL_WINDOWS = 4096
 /** With the picture's own 30 ms this keeps the 38 to 63 ms after which every second picture was right. */
 const LATE_PICTURE_GAP_MS = 30
+/**
+ * The same for a raw picture of an app that draws on its own, such as Windows Terminal: there 30 ms were too short for
+ * 19 rows of run 52877649252. Nothing in a raw picture shows that it came late, while a read after a paint waits for it.
+ */
+const LATE_RAW_PICTURE_GAP_MS = 150
 
 export interface Win32CaptureWindow {
   readonly hwnd: bigint
@@ -604,12 +609,12 @@ export async function createWindowsCapture(
     return current
   }
 
-  const acquire = async (_featureId: string) => {
+  const acquire = async (gapMs = LATE_PICTURE_GAP_MS) => {
     await assertTerminalOwned?.()
     // The first picture after a write can still show the screen before it: Windows Terminal (run 51941726529) and the
     // console host (run 52031022502, where the read then wiped a character). So one picture is thrown away.
     winOs.captureClientBgra(target.hwnd, client.width, client.height)
-    await sleep(LATE_PICTURE_GAP_MS)
+    await sleep(gapMs)
     const censusStart = performance.now()
     const preCapture = assertOwned("window census")
     const censusMs = Math.round(performance.now() - censusStart)
@@ -656,14 +661,16 @@ export async function createWindowsCapture(
   const capture = async (checkpoint: Parameters<ProbeCapture>[0], origin: NamedTextOrigin | OriginResolver) => {
     if (checkpoint.duringSettle !== undefined) throw duringSettleRefused(checkpoint.label)
     if (checkpoint.settleMs !== undefined) throw settleMsRefused(checkpoint.label)
-    const acquired = await acquire(checkpoint.featureId)
+    const acquired = await acquire()
     return finishCapture({ directory, onRetained, checkpoint, ...acquired, origin })
   }
 
   const captureRaw = async (checkpoint: Parameters<ProbeCapture>[0], _deadline?: number) => {
     if (checkpoint.duringSettle !== undefined) throw duringSettleRefused(checkpoint.label)
     if (checkpoint.settleMs !== undefined) throw settleMsRefused(checkpoint.label)
-    const { source, png, decoded, trace } = await acquire(checkpoint.featureId)
+    const { source, png, decoded, trace } = await acquire(
+      consoleHwnd === undefined ? LATE_RAW_PICTURE_GAP_MS : undefined,
+    )
     const result = await finishCapture({
       directory,
       onRetained,
