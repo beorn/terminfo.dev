@@ -836,7 +836,7 @@ jobs:
                   echo "iTerm2 StartDebugLoggingAutomatically readback failed" >&2
                   exit 1
                 fi
-                /usr/bin/open -a "$APP_BUNDLE" --args "--command=/bin/bash $ITERM2_PRE_SCRIPT"
+                /usr/bin/open -a /Applications/iTerm.app --args "--command=/bin/bash $ITERM2_PRE_SCRIPT"
                 pre_wait=0
                 while [ ! -f "$ITERM2_PRE_DONE" ] && [ "$pre_wait" -lt 60 ]; do
                   sleep 1
@@ -848,6 +848,10 @@ jobs:
                   sleep 1
                   quit_wait=$((quit_wait + 1))
                 done
+                if /usr/bin/pgrep -x iTerm2 >/dev/null 2>&1; then
+                  echo "iTerm2 did not quit after the debug-log pre-session" >&2
+                  exit 1
+                fi
                 /usr/bin/defaults delete com.googlecode.iterm2 StartDebugLoggingAutomatically >/dev/null 2>&1 || true
                 if [ -s "$ITERM2_PRE_PLAN" ]; then
                   "$COLLECTOR_BUN" --no-env-file "$GITHUB_WORKSPACE/packages/terminfo.dev/src/iterm2-parser-log.ts" --extract /tmp/debuglog.txt "$ITERM2_PRE_PLAN" "$OUT/iterm2-parser-log.json" "$ITERM2_EXE_SHA" || true
