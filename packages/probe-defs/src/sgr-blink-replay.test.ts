@@ -9,6 +9,7 @@
  *   schedule, so the series decision is exported for these replay cases alone
  */
 import { expect, test } from "vitest"
+import { createCallLog, readCallLog, withCallLog } from "../../viprobe/src/index.ts"
 import { blinkSeriesDecision, sgrProbes } from "./sgr.ts"
 import type { ObservationFrame, TermProbeSource } from "./types.ts"
 
@@ -545,4 +546,77 @@ test("sgr.blink probe uses captureSeries: 600 ms blink -> supported, flat with d
       ),
     ),
   ).rejects.toThrow("series capture returned 15 frames; expected 16")
+})
+
+test("sgr.blink captureSeries records through withCallLog and replays with identical grade and start/end times", async () => {
+  const { captureStartedAt, capturedAt } = simulateMacSeries(MAC_52887884103[3].imageMs)
+  const rect = { x: 20, y: 60, width: 50, height: 20 }
+  const plainRect = { x: 20, y: 20, width: 50, height: 20 }
+  const makeFrames = (styledAt: (index: number) => string): ObservationFrame[] =>
+    captureStartedAt.map((s, i) => ({
+      kind: "pixels" as const,
+      role: "target" as const,
+      label: `sgr.blink sample ${i}`,
+      ref: `series-${i}.png`,
+      captureStartedAt: 10_200 + s,
+      capturedAt: 10_200 + capturedAt[i]!,
+      regionDigest: styledAt(i),
+      regionRectangle: rect,
+      controlRegionDigest: "sha256:plain",
+      controlRegionRectangle: plainRect,
+    }))
+
+  const cases = [
+    {
+      name: "blinking",
+      expectedOutcome: "supported",
+      frames: () =>
+        makeFrames((i) =>
+          Math.floor((captureStartedAt[i]! + capturedAt[i]!) / 2 / 300) % 2 === 0 ? "sha256:on" : "sha256:off",
+        ),
+    },
+    {
+      name: "flat-no",
+      expectedOutcome: "unsupported",
+      frames: () => makeFrames(() => "sha256:plain"),
+    },
+  ] as const
+
+  for (const entry of cases) {
+    const log = createCallLog()
+    const live = withCallLog(makeBlinkSeriesSource(entry.frames), { mode: "record", log })
+    const liveResult = await sgrBlinkProbe.term!(live.context)
+    live.finish()
+
+    const serialized = JSON.stringify(log)
+    expect(serialized, entry.name).toContain('"captureSeries"')
+    const replay = withCallLog<TermProbeSource>(null, {
+      mode: "replay",
+      log: readCallLog(JSON.parse(serialized)),
+    })
+    const replayedResult = await sgrBlinkProbe.term!(replay.context)
+    replay.finish()
+
+    expect(liveResult.observation?.outcome, entry.name).toBe(entry.expectedOutcome)
+    expect(replayedResult.pass, entry.name).toBe(liveResult.pass)
+    expect(replayedResult.observation?.outcome, entry.name).toBe(liveResult.observation?.outcome)
+    expect(JSON.parse(replayedResult.response!), entry.name).toEqual(JSON.parse(liveResult.response!))
+
+    const liveFrames = liveResult.observation?.frames?.filter((f) => f.role === "target") ?? []
+    const replayedFrames = replayedResult.observation?.frames?.filter((f) => f.role === "target") ?? []
+    expect(
+      replayedFrames.map((f) => [f.captureStartedAt, f.capturedAt]),
+      entry.name,
+    ).toEqual(liveFrames.map((f) => [f.captureStartedAt, f.capturedAt]))
+    const seriesFrames = replayedFrames.slice(0, 16)
+    expect(seriesFrames, entry.name).toHaveLength(16)
+    expect(
+      seriesFrames.map((f) => f.captureStartedAt),
+      entry.name,
+    ).toEqual(captureStartedAt.map((s) => 10_200 + s))
+    expect(
+      seriesFrames.map((f) => f.capturedAt),
+      entry.name,
+    ).toEqual(capturedAt.map((e) => 10_200 + e))
+  }
 })
