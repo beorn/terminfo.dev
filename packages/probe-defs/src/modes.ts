@@ -322,18 +322,9 @@ async function primaryRestoreCapture(
             },
     }
   }
+  const retentionEmpties = mode === 1047 && retention.observation?.outcome === "unsupported"
   let last = retention
-  if (mode === 1047 && retention.observation?.outcome === "unsupported") {
-    return declaredUntestableResult(
-      "Untestable (no setup): this capture route does not retain alternate content through DECSET47, so DECRST1047 clearing was not measured.",
-      {
-        primary: result.response,
-        retention: retention.response,
-        frames: parts.flatMap((part) => part.observation?.frames ?? []),
-      },
-    )
-  }
-  if (mode === 1047 && retention.observation?.outcome === "supported") {
+  if (mode === 1047 && (retention.observation?.outcome === "supported" || retentionEmpties)) {
     const cleared = await captureRegionCallbackResult(ctx, `${id} clear-on-exit`, {
       ...fixture,
       seed: `${baseline}${alternateFrame}`,
@@ -347,15 +338,50 @@ async function primaryRestoreCapture(
     parts.push(cleared)
     last = cleared
   }
+  const lastObservation = last.observation
+  const keepsFramesOnObservation =
+    lastObservation !== undefined &&
+    (lastObservation.assertionType === "screenshot" || lastObservation.assertionType === "buffer_state")
+  const response = JSON.stringify(
+    parts.map((part) => ({
+      response: part.response,
+      tests: part.tests,
+      ...(!keepsFramesOnObservation && part.observation?.frames
+        ? { frameRefs: part.observation.frames.map((frame) => frame.ref) }
+        : {}),
+    })),
+  )
+  if (!lastObservation) return { ...last, response }
+  const allFrames = parts.flatMap((part) => part.observation?.frames ?? [])
+  if (retentionEmpties && lastObservation.outcome === "unsupported") {
+    // Mode 47 emptied the second screen too, so leftover text on re-entry stays Open, never Unsupported.
+    const note =
+      "Open: mode 47 empties the second screen too, and coming back after mode 1047 still left content on the second screen."
+    return {
+      ...last,
+      pass: false,
+      tests: [{ id: "alternate-cleared-on-exit", status: "probe-todo", reason: note }],
+      assertions: [],
+      response,
+      observation: {
+        ...lastObservation,
+        outcome: "inconclusive",
+        reason: "insufficient-evidence",
+        note,
+        ...(keepsFramesOnObservation ? { frames: allFrames } : {}),
+      },
+    }
+  }
+  const scoredParts = retentionEmpties ? [result, last] : parts
   let assertionOffset = 0
-  const tests = parts.flatMap((part, index) => {
+  const tests = scoredParts.flatMap((part) => {
     const outcome = part.observation?.outcome
     const own = part.tests ?? [
       {
         id:
-          index === 0
+          part === result
             ? "primary-marker-restored"
-            : index === 1
+            : part === retention
               ? "alternate-retained-on-reentry"
               : "alternate-cleared-on-exit",
         status: outcome === "supported" || outcome === "unsupported" ? outcome : ("probe-todo" as const),
@@ -371,28 +397,20 @@ async function primaryRestoreCapture(
     assertionOffset += part.assertions?.length ?? 0
     return adjusted
   })
-  const lastObservation = last.observation
-  const keepsFramesOnObservation =
-    lastObservation !== undefined &&
-    (lastObservation.assertionType === "screenshot" || lastObservation.assertionType === "buffer_state")
-  const response = JSON.stringify(
-    parts.map((part) => ({
-      response: part.response,
-      tests: part.tests,
-      ...(!keepsFramesOnObservation && part.observation?.frames
-        ? { frameRefs: part.observation.frames.map((frame) => frame.ref) }
-        : {}),
-    })),
-  )
-  if (!lastObservation) return { ...last, response }
+  const retentionNote =
+    retentionEmpties && lastObservation.outcome === "supported"
+      ? "Mode 47 empties the second screen too, so we can't tell which command did it here."
+      : undefined
   return {
     ...last,
     tests,
-    assertions: parts.flatMap((part) => part.assertions ?? []),
+    assertions: scoredParts.flatMap((part) => part.assertions ?? []),
     response,
-    observation: keepsFramesOnObservation
-      ? { ...lastObservation, frames: parts.flatMap((part) => part.observation?.frames ?? []) }
-      : lastObservation,
+    observation: {
+      ...lastObservation,
+      ...(retentionNote !== undefined ? { note: retentionNote } : {}),
+      ...(keepsFramesOnObservation ? { frames: allFrames } : {}),
+    },
   }
 }
 

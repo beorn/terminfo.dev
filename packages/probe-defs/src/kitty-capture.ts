@@ -145,14 +145,27 @@ export function kittyPixelPayload(width: number, height: number, rgb: readonly [
 }
 
 /** Direct payload chunks share only m/q after the first header; frame chunks also retain a=f. */
-function kittyPayloadTransfer(action: "t" | "T" | "f", control: string, payload: string): string {
+function kittyPayloadTransfer(action: "t" | "T" | "f", control: string, payload: string, quiet = action !== "T"): string {
   const chunks: string[] = []
   for (let offset = 0; offset < payload.length; offset += 4096) {
-    const header = offset === 0 ? `a=${action},${control}` : action === "f" ? "a=f,q=1" : `q=${action === "T" ? 0 : 1}`
+    const header = offset === 0 ? `a=${action},${control}` : action === "f" ? "a=f,q=1" : `q=${quiet ? 1 : 0}`
     const more = offset + 4096 < payload.length ? 1 : 0
     chunks.push(`\x1b_G${header},m=${more};${payload.slice(offset, offset + 4096)}\x1b\\`)
   }
   return chunks.join("")
+}
+
+/** Direct RGB image transfer using client-chosen lowercase `i=` with `q=0` so OK or error replies are returned. */
+export function kittyClientIdTransfer(
+  imageId: number,
+  frame: { readonly width: number; readonly height: number; readonly rgb: readonly [number, number, number] },
+): string {
+  return kittyPayloadTransfer(
+    "t",
+    `i=${imageId},f=24,s=${frame.width},v=${frame.height},t=d,q=0`,
+    kittyPixelPayload(frame.width, frame.height, frame.rgb),
+    false,
+  )
 }
 
 /** The pixel size of the block from THIS run's report: whole pixels per cell, or a thrown refusal. */
