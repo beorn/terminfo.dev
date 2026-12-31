@@ -18,6 +18,7 @@ function read(
   regions: CaptureCells[],
   before: (typeof TOO_EARLY)[] = [TOO_EARLY],
   reading = { x: 0, y: 0 },
+  background?: { allowed: readonly [number, number, number] },
 ) {
   const writes: string[] = []
   const afters = [after].flat()
@@ -36,6 +37,18 @@ function read(
     reading,
     cell: { width: 8, height: 16 },
     deadline: Date.now() + 5_000,
+    ...(background && {
+      otherBackground: background.allowed,
+      settled: {
+        origin: { x: 0, y: 0 },
+        basis: "calibrated",
+        pixelGeometry: { cellWidth: 8, cellHeight: 16, textWidth: 960, textHeight: 480 },
+        paintClasses: {
+          background: { anchor: [12, 12, 12] as const, members: new Set([0x0c0c0c]) },
+          sentinel: { anchor: [136, 23, 152] as const, members: new Set([0x881798]) },
+        },
+      },
+    }),
   })
   return { result, writes }
 }
@@ -94,6 +107,28 @@ test("keeps the read whose sentinel lies on empty cells, although the earlier pi
   const { result, writes } = read(picture("sentinel-on-empty"), [TEXT_ROW])
   await expect(result).resolves.toMatchObject({ origin: { x: 0, y: 0 }, changedOutside: 174 })
   expect(writes[0]).toContain("\x1b[2;1H")
+})
+
+/** The same picture on another background. */
+function on(frame: typeof TOO_EARLY, color: readonly [number, number, number]) {
+  const rgba = new Uint8Array(frame.rgba)
+  for (let at = 0; at < rgba.length; at += 4) {
+    if (rgba[at] === 12 && rgba[at + 1] === 12 && rgba[at + 2] === 12) rgba.set(color, at)
+  }
+  return { ...frame, rgba }
+}
+
+const SET = [18, 52, 86] as const
+test.each([
+  { name: "the calibrated one", color: [12, 12, 12] as const, refused: false },
+  { name: "the one the test set", color: SET, refused: false },
+  { name: "a third one", color: [18, 52, 87] as const, refused: true },
+])("a test that sets the background may read a picture on $name: refused $refused", async ({ color, refused }) => {
+  const pictures = [on(picture("sentinel-on-empty"), color), [TEXT_ROW], [on(TOO_EARLY, color)]] as const
+  const { result } = read(pictures[0], [...pictures[1]], [...pictures[2]], undefined, { allowed: SET })
+  if (refused) {
+    await expect(result).rejects.toThrow("(18,52,87) differs from calibrated background anchor (12,12,12)")
+  } else await expect(result).resolves.toMatchObject({ origin: { x: 0, y: 0 } })
 })
 
 test("keeps the read after the text moved up a pixel, when only the pair's lower cell reaches beside the upper one", async () => {

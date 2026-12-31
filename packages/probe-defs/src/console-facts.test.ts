@@ -116,6 +116,7 @@ describe("OSC 0 and OSC 1 where a window has one title", () => {
     expect(seen).toMatchObject({ outcome: "supported", title: "the shell's own", writes: ["2", "7999", "0", "2"] })
     expect(seen.note).toBe("Windows has one title per window and no icon name.")
     expect(seen.response).toContain("learn.microsoft.com")
+    expect(JSON.parse(seen.response!)).toMatchObject({ title: "terminfo-title-b", restored: "the shell's own" })
     expect(await run(osc0, ["2"])).toMatchObject({ outcome: "unsupported" })
   })
 

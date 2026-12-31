@@ -1393,6 +1393,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
             ...(carriedChooseOrigin !== undefined ? { chooseOrigin: carriedChooseOrigin } : {}),
             cell: { width: settledPixelGeometry.cellWidth, height: settledPixelGeometry.cellHeight },
             ...(checkpoint.avoid ? { avoid: checkpoint.avoid } : {}),
+            ...(checkpoint.otherBackground && { otherBackground: checkpoint.otherBackground }),
             deadline: Date.now() + DEFAULT_TIMEOUT_MS,
           }).catch((error: unknown) => {
             if (!(error instanceof SentinelPaintWiderThanCell)) throw error
