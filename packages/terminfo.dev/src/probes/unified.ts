@@ -121,7 +121,7 @@ import {
   readGhosttyMarks,
   type CmuxSelectionDriver,
 } from "../ghostty-shell-marks.ts"
-import { readHerdrLinks } from "../herdr-links.ts"
+import { readLinuxLinks } from "../herdr-links.ts"
 import { readMacLinks, type MacLinkClickDriver } from "../mac-links.ts"
 import { readMacOsc0, readMacOsc1, type MacOsc0Driver, type MacOsc1Driver } from "../mac-titles.ts"
 import { readWarpNewTabOsc7, type WarpNewTabOsc7Options } from "../warp-osc7-new-tab.ts"
@@ -1348,7 +1348,9 @@ async function runProbeBatchInRun(
   const { expected, selected } = selectAppProbes(
     options.ids,
     options.subject?.id,
-    options.macLinkClick !== undefined || options.windowsOsc8Link !== undefined,
+    options.macLinkClick !== undefined ||
+      options.windowsOsc8Link !== undefined ||
+      Boolean(process.env.TERMINFO_LINK_RECORD),
     options.macOsc1 !== undefined,
   )
   // #39690: wall-stopped rows' timing, re-serialized into collector.rowTiming whenever a row hits its wall.
@@ -3023,21 +3025,23 @@ async function runProbeBatchInRun(
     }
     const linkRecord = process.env.TERMINFO_LINK_RECORD
     const linkProof = options.ownedTerminal?.muxAttachmentProof
-    if (
-      probe.id === "extensions.osc8" &&
-      linkRecord &&
-      verify &&
+    const linuxLinkProgram =
       options.subject?.kind === "mux" &&
       options.subject.id === "herdr" &&
       options.subject.version === "0.9.5" &&
       linkProof?.platform === "linux" &&
-      linkProof.mux === "herdr" &&
-      options.captureRunId
-    ) {
+      linkProof.mux === "herdr"
+        ? "herdr"
+        : isDirectLinuxApp && (options.subject?.id === "alacritty" || options.subject?.id === "ghostty")
+          ? options.subject.id
+          : undefined
+    if (probe.id === "extensions.osc8" && linkRecord && verify && linuxLinkProgram && options.captureRunId) {
       const { captureRunId } = options
       probeSource.readAppSemanticState = async (featureId, write) => {
         appSemanticRead = true
-        return readHerdrLinks(featureId, captureRunId, linkRecord, probeSource, write, verify)
+        return readLinuxLinks(featureId, captureRunId, linkRecord, probeSource, write, verify, {
+          program: linuxLinkProgram,
+        })
       }
     }
     if (probe.id === "extensions.osc8" && options.macLinkClick && options.captureRunId) {

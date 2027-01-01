@@ -1200,6 +1200,27 @@ verify_container_identity() {
   }
 }
 
+needs_direct_link_recorder() {
+  local target_id=$1
+  local mux_kind=${2:-}
+  local selected_ids=${3:-null}
+  [[ -z "$mux_kind" && ( "$target_id" == alacritty || "$target_id" == ghostty ) ]] || return 1
+  [[ "$selected_ids" == null ]] || jq -e 'type == "array" and index("extensions.osc8") != null' <<<"$selected_ids" >/dev/null
+}
+
+setup_link_recorder() {
+  local dir=$1
+  export TERMINFO_LINK_RECORD="$dir/opened-links.txt"
+  mkdir -p -m 700 "$dir/link-recorder"
+  printf '#!%s\nprintf "%%s\\n" "$1" >> %q\n' "$(command -v bash)" "$TERMINFO_LINK_RECORD" \
+    > "$dir/link-recorder/xdg-open"
+  chmod 700 "$dir/link-recorder/xdg-open"
+  PATH="$dir/link-recorder:$PATH" xdg-open try && [[ "$(cat "$TERMINFO_LINK_RECORD")" == try ]] || {
+    echo "The link recorder does not run" >&2; return 2
+  }
+  : > "$TERMINFO_LINK_RECORD"
+}
+
 # The launcher uses this same function after Docker exits. Shell-level checks
 # can source it with owned temporary receipts without starting an image.
 if [[ "${BASH_SOURCE[0]}" != "$0" ]]; then
@@ -1293,15 +1314,7 @@ EOF
         # Herdr's client opens a Ctrl-clicked link with xdg-open. This recorder writes the address down and opens
         # nothing; only the client below finds it on its PATH. It stands beside the record: Docker lets nothing run
         # from the private HOME (noexec), so it is tried once here.
-        export TERMINFO_LINK_RECORD="$mux_output/opened-links.txt"
-        mkdir -m 700 "$mux_output/link-recorder"
-        printf '#!%s\nprintf "%%s\\n" "$1" >> %q\n' "$(command -v bash)" "$TERMINFO_LINK_RECORD" \
-          > "$mux_output/link-recorder/xdg-open"
-        chmod 700 "$mux_output/link-recorder/xdg-open"
-        PATH="$mux_output/link-recorder:$PATH" xdg-open try && [[ "$(cat "$TERMINFO_LINK_RECORD")" == try ]] || {
-          echo "The link recorder does not run" >&2; exit 2;
-        }
-        : > "$TERMINFO_LINK_RECORD"
+        setup_link_recorder "$mux_output" || exit 2
       fi
       unset TERM_PROGRAM TERM_PROGRAM_VERSION
       export XDG_CONFIG_HOME="$HOME/.config" HERDR_CONFIG_PATH="$mux_config"
@@ -2156,7 +2169,12 @@ if [[ "${1:-}" == "--inside" ]]; then
   fi
   unset TERM_FEATURES OSC7577_TOKEN
   export TERMINFO_TERM_FEATURES_LAUNCH="$TERMINFO_RUN_ID"
-  nice -n 10 "$target_binary" "${target_launch_args[@]}" "${target_clipboard_args[@]}" "${target_command_lead[@]}" \
+  link_recorder_dir=
+  if needs_direct_link_recorder "$target_id" "${TERMINFO_MUX_KIND:-}" "$selected_ids"; then
+    setup_link_recorder /out || exit 2
+    link_recorder_dir=/out/link-recorder
+  fi
+  PATH="${link_recorder_dir:+$link_recorder_dir:}$PATH" nice -n 10 "$target_binary" "${target_launch_args[@]}" "${target_clipboard_args[@]}" "${target_command_lead[@]}" \
     "${collector_command[@]}" >/out/daemon.log 2>&1 &
   daemon_pid=$!
   daemon_dir="$HOME/.terminfo-dev/daemons"

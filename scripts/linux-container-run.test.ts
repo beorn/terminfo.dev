@@ -3229,3 +3229,49 @@ it("herdr mux arm configures zero-chrome full-window pane and focuses w1 before 
   }
   expect(arm).not.toContain("awk ")
 })
+
+// @failure Direct Alacritty or Ghostty runs lack the xdg-open link recorder on PATH for extensions.osc8, or unrelated runs install it (#34529 Piece 86).
+// @level l1
+// @consumer scripts/linux-container-run.sh direct link recorder setup.
+it("installs the xdg-open link recorder only for direct Alacritty and Ghostty runs that include extensions.osc8", () => {
+  const dir = mkdtempSync(join(tmpdir(), "link-recorder-"))
+  try {
+    const res = spawnSync(
+      "bash",
+      [
+        "-c",
+        `source "$1"
+        needs_direct_link_recorder alacritty "" '["extensions.osc8"]' && echo alacritty-osc8=yes
+        needs_direct_link_recorder ghostty "" null && echo ghostty-all=yes
+        needs_direct_link_recorder alacritty "" '["sgr.bold"]' || echo alacritty-other=no
+        needs_direct_link_recorder kitty "" '["extensions.osc8"]' || echo kitty=no
+        needs_direct_link_recorder alacritty tmux '["extensions.osc8"]' || echo mux=no
+        setup_link_recorder "$2"
+        printf 'record=%s\\n' "$TERMINFO_LINK_RECORD"
+        printf 'empty=%s\\n' "$(wc -c < "$TERMINFO_LINK_RECORD" | tr -d ' ')"
+        PATH="$2/link-recorder:$PATH" xdg-open "https://example.com/ok"
+        cat "$TERMINFO_LINK_RECORD"`,
+        "--",
+        launcher,
+        dir,
+      ],
+      { encoding: "utf8" },
+    )
+    expect(res.status).toBe(0)
+    expect(res.stdout).toBe(
+      [
+        "alacritty-osc8=yes",
+        "ghostty-all=yes",
+        "alacritty-other=no",
+        "kitty=no",
+        "mux=no",
+        `record=${dir}/opened-links.txt`,
+        "empty=0",
+        "https://example.com/ok",
+        "",
+      ].join("\n"),
+    )
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
