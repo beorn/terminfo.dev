@@ -3074,9 +3074,11 @@ const modeDefinitions: ProbeDefinition[] = [
           return noEffectRoute(decrpm, 1003, "all-motion effect needs owned buttonless movement and input readback")
         }
         const result = await allMotion1003(ctx)
-        const note = `${decrpmEffectNote(decrpm, 1003)}; controlled buttonless-movement read`
-        result.note = note
-        if (result.observation) result.observation.note = note
+        if (ctx.backendName !== "warp") {
+          const note = `${decrpmEffectNote(decrpm, 1003)}; controlled buttonless-movement read`
+          result.note = note
+          if (result.observation) result.observation.note = note
+        }
         return result
       },
       "query_reply",

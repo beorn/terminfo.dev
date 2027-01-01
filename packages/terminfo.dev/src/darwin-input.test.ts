@@ -338,6 +338,81 @@ describe("clicks on a hosted Mac open only after this run proved one (#30723)", 
     await expect((await hosted({ covered: sentence })).prove()).rejects.toThrow(POINTER_OVER_OTHER_WINDOW)
     await expect((await hosted({ coveredMove: sentence })).prove()).rejects.toThrow(POINTER_OVER_OTHER_WINDOW)
   })
+
+  it("proves moves and drags on the alternate screen for Warp only, leaving other apps untouched (Piece 97)", async () => {
+    for (const appName of ["warp", "iTerm2"] as const) {
+      const writes: string[] = []
+      let onAlt = false
+      let reports = false
+      let everyMove = false
+      let arrived = ""
+      let prove: Prove | undefined
+      const cellAt = ({ x, y }: { x: number; y: number }) =>
+        `${Math.floor((x - grid.origin.x) / 7) + 1};${Math.floor((y - grid.origin.y) / 17) + 1}`
+      let pointer = { x: 400, y: 300 }
+      const input = await createDarwinInput({
+        appPid: 4242,
+        appName,
+        helperPath: undefined,
+        keysOnly: true,
+        windowId: 77,
+        selfTest: async () => "z",
+        pointer: (given) => (prove = given),
+        mechanism: {
+          focus: async () => {},
+          key: async (text) => {
+            arrived += text
+          },
+          geometry: async () => ({ x: 200, y: 100, width: 562, height: 455 }),
+          moveTo: async (x, y) => {
+            pointer = { x, y }
+            // Warp only reports buttonless moves on the alternate screen.
+            if (everyMove && (appName !== "warp" || onAlt)) arrived += `\x1b[<35;${cellAt(pointer)}M`
+          },
+          click: async () => {
+            if (reports) arrived += `\x1b[<0;${cellAt(pointer)}M\x1b[<0;${cellAt(pointer)}m`
+          },
+          press: async () => {},
+          release: async () => {},
+          drag: async (from, to) => {
+            const held = everyMove && (appName !== "warp" || onAlt) ? `\x1b[<32;${cellAt(to)}M` : ""
+            arrived += `\x1b[<0;${cellAt(from)}M${held}\x1b[<0;${cellAt(to)}m`
+          },
+        },
+      })
+      const fact = await prove!(
+        {
+          write: (text) => {
+            writes.push(text)
+            if (text.includes("?1049h")) onAlt = true
+            if (text.includes("?1049l")) onAlt = false
+            if (text.includes("?1000h")) reports = true
+            if (text.includes("?1000l")) reports = false
+            if (text.includes("?1003h")) everyMove = true
+            if (text.includes("?1003l")) everyMove = false
+          },
+          queryCursorPosition: async () => ({ row: 1, col: 1 }),
+          readInjected: async (_pattern, _timeout, inject) => {
+            arrived = ""
+            await inject()
+            return { match: null, reason: arrived ? "reply" : "timeout", raw: arrived, rawBase64: btoa(arrived) }
+          },
+        },
+        grid,
+      )
+      expect(fact).toContain("moves proved:")
+      expect(fact).toContain("drags proved:")
+      expect(onAlt).toBe(false)
+      await input.injectMove!(100, 100)
+      await input.injectDrag!(1)
+      if (appName === "warp") {
+        expect(writes.join("")).toContain("\x1b[?1049h")
+        expect(writes.join("")).toContain("\x1b[?1049l")
+      } else {
+        expect(writes.join("")).not.toContain("1049")
+      }
+    }
+  })
 })
 
 describe("window size and window switching on a hosted Mac (#34529, @cto 1fefd874)", () => {

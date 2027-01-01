@@ -7,7 +7,7 @@
  * @consumer input.urxvt-mouse app arm (#45557, LIST-C); the hosted Mac's mouse, wheel and keypad rows (#34529)
  * @testonly none
  */
-import { expect, test } from "vitest"
+import { describe, expect, test } from "vitest"
 import { inputProbes, isUrxvtMouse, URXVT_CLICK_SETUP } from "./input.ts"
 import { modesProbes as modeProbes } from "./modes.ts"
 import type { TermProbeSource } from "./types.ts"
@@ -231,4 +231,184 @@ test.each([
   )
   expect(read.outcome).toBe(outcome)
   expect(JSON.parse(read.response!)).toMatchObject({ notches: 5, control: "\x1b[<64;57;18Ma" })
+})
+
+describe("Piece 97 Part A: Warp dual-screen 1002 drags and 1003 moves (#34529)", () => {
+  const captureGeometry = {
+    geometry: { cellWidth: 8, cellHeight: 16, textWidth: 640, textHeight: 384 },
+  }
+
+  async function runWarpMouse(
+    id: "input.button-event-mouse" | "modes.mouse-all",
+    opts: {
+      readonly backendName?: string
+      readonly altMoves?: boolean
+      readonly normalMoves?: (index: number) => boolean
+      readonly clearingMoves?: boolean
+      readonly modeOffLeak?: "alt" | "normal"
+      readonly dropNormalRelease?: boolean
+      readonly dropPositionAt?: number
+      readonly resizeDuringTest?: boolean
+      readonly sameAltEnd?: boolean
+    } = {},
+  ) {
+    const modes = new Set<string>()
+    const writes: string[] = []
+    let received = ""
+    let dragCall = 0
+    let normalDragCount = 0
+    let normalMoveCount = 0
+    let posCalls = 0
+    let rows = 24
+    const probe = [...inputProbes, ...modeProbes].find((one) => one.id === id)!
+    const ctx = {
+      kind: "live" as const,
+      backendName: opts.backendName ?? "warp",
+      now: () => Date.now(),
+      cols: 80,
+      get rows() {
+        return rows
+      },
+      captureGeometry,
+      write: (bytes: string) => {
+        writes.push(bytes)
+        for (const [, mode, state] of bytes.matchAll(/\?(\d+)([hl])/g)) {
+          if (state === "h") modes.add(mode!)
+          else modes.delete(mode!)
+        }
+      },
+      query: async () => null,
+      queryMode: async () => null,
+      queryWithSentinel: async () => null,
+      queryCursorPosition: async () => {
+        posCalls += 1
+        if (opts.dropPositionAt === posCalls) return null
+        return { row: 1, col: 1 }
+      },
+      input: {
+        injectClick: async () => {
+          if (modes.has("1000") && modes.has("1006")) received += "\x1b[<0;20;12M\x1b[<0;20;12m"
+        },
+        injectKey: async (key: string) => {
+          received += key
+        },
+        injectMove: async (x: number, y: number) => {
+          const onAlt = modes.has("1049")
+          const col = Math.floor(x / 8) + 1
+          const row = Math.floor(y / 16) + 1
+          if (!modes.has("1003") || !modes.has("1006")) {
+            if ((onAlt && opts.modeOffLeak === "alt") || (!onAlt && opts.modeOffLeak === "normal")) {
+              received += `\x1b[<35;${col};${row}M`
+            }
+            return
+          }
+          if (onAlt) {
+            if (opts.altMoves !== false) received += `\x1b[<35;${col};${row}M`
+            return
+          }
+          if (opts.resizeDuringTest) rows = 30
+          const idx = normalMoveCount++
+          if (opts.normalMoves?.(idx)) received += `\x1b[<35;${col};${row}M`
+        },
+        injectDrag: async () => {
+          const onAlt = modes.has("1049")
+          const endCol = opts.sameAltEnd ? 40 : dragCall % 2 === 0 ? 40 : 32
+          dragCall += 1
+          if (!(modes.has("1002") || modes.has("1003")) || !modes.has("1006")) {
+            if ((onAlt && opts.modeOffLeak === "alt") || (!onAlt && opts.modeOffLeak === "normal")) {
+              received += `\x1b[<32;30;12M`
+            }
+            return
+          }
+          if (onAlt) {
+            const held = opts.altMoves === false ? "" : `\x1b[<32;30;12M`
+            received += `\x1b[<0;20;12M${held}\x1b[<0;${endCol};12m`
+            return
+          }
+          if (opts.resizeDuringTest) rows = 30
+          const n = normalDragCount++
+          if (n === 0) {
+            // Clearing drag: simulates a stuck is_selecting flag cleared on release.
+            const held = opts.clearingMoves === false ? "" : `\x1b[<32;30;12M`
+            received += `\x1b[<0;20;12M${held}\x1b[<0;${endCol};12m`
+            return
+          }
+          const idx = n - 1
+          const held = opts.normalMoves?.(idx) ? `\x1b[<32;30;12M` : ""
+          const release = opts.dropNormalRelease && idx === 1 ? "" : `\x1b[<0;${endCol};12m`
+          received += `\x1b[<0;20;12M${held}${release}`
+        },
+      },
+      readInput: async (pattern: RegExp, _: number, act: () => Promise<void>) => {
+        received = ""
+        await act()
+        return pattern.exec(received)
+      },
+      readInjected: async (pattern: RegExp, _: number, act: () => Promise<void>) => {
+        received = ""
+        await act()
+        return { match: pattern.exec(received), reason: "reply", raw: received, rawBase64: btoa(received) }
+      },
+    } as unknown as TermProbeSource
+    const result = await probe.term!(ctx)
+    return { result, writes, modes }
+  }
+
+  test.each(["input.button-event-mouse", "modes.mouse-all"] as const)(
+    "%s: Warp alt-screen moves + normal-screen silence grades Unsupported with alt-screen-only sentence and stores all raw bytes",
+    async (id) => {
+      const { result, modes } = await runWarpMouse(id, { clearingMoves: true })
+      expect(result.observation?.outcome).toBe("unsupported")
+      expect(result.note).toBe("Warp reports these moves only while a program uses the second screen.")
+      expect(result.observation?.note).toBe("Warp reports these moves only while a program uses the second screen.")
+      const record = JSON.parse(result.response!)
+      expect(record.altScreen.on).toHaveLength(2)
+      expect(record.altScreen.off).toBe("a")
+      expect(record.normalScreen.clearingDrag).toContain("\x1b[<32;30;12M")
+      expect(record.normalScreen.on).toHaveLength(3)
+      expect(record.normalScreen.off).toBe("a")
+      expect(modes.size).toBe(0)
+    },
+  )
+
+  test.each(["input.button-event-mouse", "modes.mouse-all"] as const)(
+    "%s: moves on both screens grades Supported",
+    async (id) => {
+      const { result } = await runWarpMouse(id, { normalMoves: () => true })
+      expect(result.observation?.outcome).toBe("supported")
+    },
+  )
+
+  test.each([
+    ["second-screen control misses moves", { altMoves: false }],
+    ["second-screen drags end in the same cell", { sameAltEnd: true }],
+    ["mode-off leaks on second screen", { modeOffLeak: "alt" as const }],
+    ["mode-off leaks on normal screen", { modeOffLeak: "normal" as const }],
+    ["only 1 of 3 normal drags moves", { normalMoves: (i: number) => i === 0 }],
+    ["normal drag misses release", { dropNormalRelease: true }],
+    ["position question unanswered", { dropPositionAt: 3 }],
+    ["window size changed", { resizeDuringTest: true }],
+  ])("input.button-event-mouse stays Open when %s", async (_name, opts) => {
+    const { result } = await runWarpMouse("input.button-event-mouse", opts)
+    expect(result.observation?.outcome).toBeUndefined()
+    expect(result.notTested).toBeDefined()
+  })
+
+  test.each([
+    ["second-screen control misses moves", { altMoves: false }],
+    ["mode-off leaks on second screen", { modeOffLeak: "alt" as const }],
+    ["mode-off leaks on normal screen", { modeOffLeak: "normal" as const }],
+    ["only 1 of 3 normal moves reports", { normalMoves: (i: number) => i === 1 }],
+    ["position question unanswered", { dropPositionAt: 4 }],
+    ["window size changed", { resizeDuringTest: true }],
+  ])("modes.mouse-all stays Open when %s", async (_name, opts) => {
+    const { result } = await runWarpMouse("modes.mouse-all", opts)
+    expect(result.observation?.outcome).toBeUndefined()
+    expect(result.notTested).toBeDefined()
+  })
+
+  test("non-Warp apps never enter the alternate screen during 1002 or 1003 probes", async () => {
+    const { writes } = await runWarpMouse("input.button-event-mouse", { backendName: "kitty" })
+    expect(writes.join("")).not.toContain("1049")
+  })
 })
