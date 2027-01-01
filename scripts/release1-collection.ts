@@ -164,8 +164,8 @@ const engineRow = (id: string): CollectionContext => ({
 })
 
 /**
- * macOS apps the admin launches and owns on this host. kitty is not one of them: its owned codimac
- * run was unadmitted for the missing capture adapter, and @cto then recorded it as not measurable on
+ * macOS apps the admin launches and owns on this host. kitty is not one of them: its owned macOS
+ * run was unadmitted for the missing capture adapter, and it was then recorded as not measurable on
  * the hosted runner (see UNMEASURABLE_MAC_APPS).
  *
  * An app enters this set only when its owned arm proves the window is ours before every touch, and
@@ -173,9 +173,9 @@ const engineRow = (id: string): CollectionContext => ({
  * Terminal.app checks its owned window before clipboard reads, writes and clears (7814de87,
  * @cto 77adaf80). iTerm2 checks its owned process/window before each request (614e7982,
  * @cto after-merge f44b2171); its owned arm supplies no clipboard fixture or hosted API-text reader.
- * Those observations remain unmeasured, without inheriting historical hosted results. Rex (#41973,
- * @cto e2a3d54f) re-proves Rex Server's run-named session and Rex.app's window before each request;
- * its after-merge read is the issue's codimac suite run. Warp still needs its own admitted proof
+ * Those observations remain unmeasured, without inheriting historical hosted results. Rex (#41973)
+ * re-proves Rex Server's run-named session and Rex.app's window before each request;
+ * its after-merge read is the issue's owned macOS suite run. Warp still needs its own admitted proof
  * before it can enter this set.
  */
 const LOCAL_OWNED_MAC_APPS: ReadonlySet<string> = new Set<string>(["terminal-app", "iterm2", "rex"])
@@ -183,8 +183,8 @@ const LOCAL_OWNED_MAC_APPS: ReadonlySet<string> = new Set<string>(["terminal-app
 /**
  * A macOS row with a measured reason it cannot be collected at all, kept as a named fact instead of
  * a silent gap. kitty's GLFW finds no NSGL pixel format on the GitHub-hosted runner, so no window
- * opens and no collector runs: the receipt alone is not a read (@cto 2026-10-19, closing Option 2).
- * Evidence at /hh/var/@dev/luna3/28021/kitty-hosted-39302236007/.
+ * opens and no collector runs: the receipt alone is not a read (2026-10-19, closing Option 2).
+ * Evidence from hosted kitty run 39302236007 (#28021).
  */
 const UNMEASURABLE_MAC_APPS: ReadonlyMap<string, { readonly runId: string; readonly reason: string }> = new Map([
   [

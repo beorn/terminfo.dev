@@ -19,8 +19,8 @@ export const APP_BUNDLE_IDS = {
   // VSCode's admin id is its bundle id (298); the entry is correct even though the two strings coincide.
   "com.microsoft.VSCode": "com.microsoft.VSCode",
   warp: "dev.warp.Warp-Stable",
-  // Read from the app bundle on codimac (CFBundleIdentifier, cmux 0.65.2).
+  // Read from the macOS app bundle (CFBundleIdentifier, cmux 0.65.2).
   cmux: "com.cmuxterm.app",
-  // Read from the app bundle on codimac (CFBundleIdentifier, Rex 1.0.0 build 2275, #41973).
+  // Read from the macOS app bundle (CFBundleIdentifier, Rex 1.0.0 build 2275, #41973).
   rex: "com.superlogical.rex",
 } as const satisfies Record<string, string>

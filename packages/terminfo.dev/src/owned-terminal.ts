@@ -1069,8 +1069,8 @@ const HOSTED_DARWIN_EXECUTABLE: Record<string, HostedDarwinApp> = {
   // read could not observe the run's title; the counted runs attempted no title-row read (titleRead none).
   // Cursor's terminal overlay scrollbar fades in and out beside the grid: across the 268 window frames of hosted run
   // 44688285702 (Cursor 3.30.14, grid x 20-887, y 78-651) the only change outside the grid is its thumb at x 890-903
-  // in rows 105-651, while the toolbar and status bar never change (/hh/var/@dev2/cursor-run-44688285702/
-  // outside-grid-diff.md). Calibration excuses exactly that rectangle and records the count (37222, @cto 4b98fa6f).
+  // in rows 105-651, while the toolbar and status bar never change (from outside-grid diff of that run).
+  // Calibration excuses exactly that rectangle and records the count (#37222).
   Cursor: {
     id: "cursor",
     comm: "Cursor",

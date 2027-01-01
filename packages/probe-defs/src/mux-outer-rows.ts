@@ -9,7 +9,7 @@
  * 54b531b4). Every other mux keeps the callback it had.
  *
  * The line shapes are the ones a direct outer kitty 0.49.2 run produced for each row
- * (`/hh/var/@dev2/33630/gate-table.md`), never a reading of terminal source. `editing.decrqcra` has no entry here:
+ * (#33630), never a reading of terminal source. `editing.decrqcra` has no entry here:
  * that run found no line on either channel, so the reader refuses it by name and the row stays open.
  */
 import { sourceRandomUUID } from "./source-clock.ts"

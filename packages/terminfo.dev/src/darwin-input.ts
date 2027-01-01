@@ -408,9 +408,9 @@ export interface DarwinInputOptions {
    */
   readonly log?: (line: string) => void
   /**
-   * An owned host (codimac, 33587): someone else's apps share its console, so only keys are posted,
+   * An owned macOS host (#33587): someone else's apps share its console, so only keys are posted,
    * to the app's pid; mouse and wheel refuse by name, and until the self-test proves delivery to the
-   * run's own TTY only the two fixed self-test keys may be posted (@cto 60e39dfc a, c, d).
+   * run's own TTY only the two fixed self-test keys may be posted.
    */
   readonly ownedHost?: boolean
   /**

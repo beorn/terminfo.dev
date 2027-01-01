@@ -571,7 +571,7 @@ export const PNG_CONVERSION_ARGS = [
  * One thread for the acquisition conversion (#34549, @cto fd4e3b66). The run container has 2 CPUs and
  * several conversions overlap during sgr.blink sampling; ImageMagick's extra worker costs 7-9 ms CPU per
  * conversion and buys no wall time on these 800x600 frames. Output is byte-identical (retained PNG and
- * RGBA), measured on retained alacritty and ghostty frames: /hh/var/@dev/1/34549/convert/report.md.
+ * RGBA), measured on retained alacritty and ghostty frames (#34549).
  */
 export const CONVERSION_THREAD_ARGS = ["-limit", "thread", "1"] as const
 

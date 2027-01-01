@@ -163,9 +163,9 @@ export async function stopOwnedDaemon(owned: OwnedDaemon): Promise<void> {
 
 /**
  * Default wall for an owned-app remote ssh step and for re-attaching a remote probe that outlived it
- * (#37678, #39645). A full Terminal.app owned-app suite outran 60 min on codimac (2026-11-29: 1,698
+ * (#37678, #39645). A full Terminal.app owned-app suite outran 60 min on an owned Mac (2026-11-29: 1,698
  * captures in 60 min, unfinished), so the total was raised to 120 min; a full Alacritty 268-probe suite
- * then outran 120 min on codimac (2026-12-13: 225/268 probes started in 119 min, tail ~47-95 s/probe,
+ * then outran 120 min on an owned Mac (2026-12-13: 225/268 probes started in 119 min, tail ~47-95 s/probe,
  * the client AbortSignal cut it before any run JSON was written). 15m + 225m = 240m keeps short ssh
  * steps failing fast at 15m while letting the longest owned-app suite finish and retain its record.
  * Both `scripts/owned-app-remote-run.ts` and `DAEMON_PROBE_TIMEOUT_MS` derive from these walls

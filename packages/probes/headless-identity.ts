@@ -333,7 +333,7 @@ function sourceIntegrity(
   const sharedTreeOid =
     /^040000 tree ([0-9a-f]{40})\tshared$/m.exec(git(repo, "ls-tree", "HEAD", "shared"))?.[1] ?? null
   const cleanTree = !git(repo, "status", "--porcelain", "--", packagePath, "shared")
-  // #43043: the configured URL, not `remote get-url`, which applies insteadOf. Every hab1 seat's git config
+  // #43043: the configured URL, not `remote get-url`, which applies insteadOf. A host's global git config
   // rewrites GitHub URLs to a refusing transport, and that rewritten URL is not the repository.
   const origin = git(repo, "config", "--get", "remote.origin.url")
   // 34537: a local path or file URL is where a clone was borrowed from, not the hosted repository

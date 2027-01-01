@@ -2471,7 +2471,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
         // #30723 (@cto PROCEED, 24 Dec, change 2b): the route follows the identity the machine actually holds.
         // A machine with no signing identity — GitHub's hosted Mac — takes the keys-only route: no certificate,
         // no publication lease and no TCC write, and every pointer verb refuses by name. Where the identity is
-        // set, the owned route runs the full fixture with its lease. Choosing by the identity means codimac's
+        // set, the owned route runs the full fixture with its lease. Choosing by the identity means an owned Mac's
         // later (a), behind D349, needs no code change here — for Terminal.app: setting the variable is the whole
         // switch.
         const signingIdentity = process.env[DARWIN_INPUT_SIGNING_IDENTITY_ENV]?.trim() ?? ""

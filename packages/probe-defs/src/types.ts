@@ -1517,7 +1517,7 @@ export interface LinuxMuxAttachmentProof {
   session: string
 }
 
-/** The Darwin arm, written only from codimac's measured chain (#30518 D4). Birth is
+/** The Darwin arm, written from a measured macOS process chain (#30518 D4). Birth is
  * `startedAtEpochSeconds` (D3); the root hop is the measured `/usr/bin/login`, and every row names a TTY. */
 export interface DarwinMuxAttachmentProof {
   platform: "darwin"

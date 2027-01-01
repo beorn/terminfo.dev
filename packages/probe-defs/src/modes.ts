@@ -3268,7 +3268,7 @@ const modeDefinitions: ProbeDefinition[] = [
     ),
     termNeedsGeometry: true,
     // 34694 second fold: 43 captures at 44.3 s on cmux and 36 at 43.7 s on VS Code in run 44200861479, so 45 s cut it.
-    // 34694 fix-forward (chief 5a820263, sized by @dev/luna6 at /hh/var/@dev-luna6/altscreen-sizing-1117/sizing.md): the
+    // #34694 fix-forward (from altscreen capture-count sizing): the
     // capture count is a path property, not an app speed - 50 on every record that completes (xterm, wezterm, iTerm2,
     // ghostty, kitty, cmux) and 22 only on the rows that exit early unsupported. At cmux's own 0.95-1.00 s per capture
     // today, 50 captures is 50 s and 60 is the 20 percent value; at the 1.25 s per capture measured for the cmux arm in

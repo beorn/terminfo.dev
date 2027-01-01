@@ -732,7 +732,7 @@ function sshRun(
   const timeoutMs = extra.timeoutMs ?? options.sshTimeoutMs
   const result = spawnSync(
     "ssh",
-    // #41594: ssh hands its command string to the host's login shell, which on codimac is zsh: a POSIX script parsed
+    // #41594: ssh hands its command string to the host's login shell, which on macOS is zsh: a POSIX script parsed
     // there fails (an unmatched glob is an error under zsh's nomatch). Every script here is POSIX sh, so the login shell
     // only unquotes one single-quoted word and /bin/sh runs the exact script. stdin stays free for `extra.input`.
     [

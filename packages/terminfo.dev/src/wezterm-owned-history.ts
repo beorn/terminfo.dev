@@ -349,9 +349,9 @@ export function readOwnedWezTermHistory(options: OwnedWezTermPaneOptions): Owned
     options.socket === undefined ||
     options.socket.trim() === "" ||
     options.pane === undefined ||
-    // WezTerm numbers panes from 0, and 0 is the pane a single-window run owns (measured on codimac
+    // WezTerm numbers panes from 0, and 0 is the pane a single-window run owns (measured on macOS
     // 2026-11-12: `wezterm cli get-text --pane-id 0` read the run's own marker block). Refusing 0 refused
-    // the ordinary case; @dev/18's peer read, 31741.
+    // the ordinary case (#31741).
     !/^\d+$/u.test(options.pane)
   ) {
     return {

@@ -9,8 +9,8 @@
  * `Window Settings`, colors, profiles) fails loudly by key name.
  *
  * macOS 26.7.3 also writes `LastTerminalStartTime` when Terminal.app is launched, so that one exact key is
- * allowed too — but only while its value is a plist `<date>`: a full run on codimac failed on it alone
- * (23 Dec 11:51 PST, #44173, @cto c346c002), its value being a timestamp macOS writes at launch, nothing a
+ * allowed too — but only while its value is a plist `<date>`: a full owned-Mac run failed on it alone
+ * (23 Dec 11:51 PST, #44173), its value being a timestamp macOS writes at launch, nothing a
  * terminal probe controls. Any other kind of value for that key fails by name like everything else.
  */
 import { spawnSync } from "node:child_process"

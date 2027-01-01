@@ -1083,8 +1083,8 @@ export function runningTerminal(): { app: RunningTerminal; raw: string } {
 }
 
 /**
- * 34870 (@cto 34870-terminalapp-cwd-r1): Terminal.app 2.15's working directory as its window's AXDocument, the read
- * 34841's owned run qualified (/hh/var/@dev3/34841/ax-0..6.json: OSC 7 moved it, 633 P left it). One constant JXA
+ * #34870: Terminal.app 2.15's working directory as its window's AXDocument, the read
+ * #34841's owned run qualified (OSC 7 moved it, 633 P left it). One constant JXA
  * script, the TTY and the fence passed as argv, never placed in source. It goes through the Accessibility API
  * itself (ApplicationServices), NOT System Events: a hosted `tell application "System Events"` raises an Automation
  * dialog nobody answers (33821). An untrusted caller gets an AXError number back, never a dialog.
@@ -1261,9 +1261,9 @@ export function readTerminalAppDocument(
  * the tab whose TTY is the run's -- one owned window, one tab, or a refusal by name.
  * At launch the same lookup checks the recorded window id without reading a title.
  *
- * Measured on codimac 2026-11-26 (macOS 26.7.3, Terminal 2.15): after `ESC ] 2 ; probe-title-abc BEL`,
+ * Measured on macOS 26.7.3 (2026-11-26, Terminal 2.15): after `ESC ] 2 ; probe-title-abc BEL`,
  * `custom title of tab 1 of window id N` read back `probe-title-abc`, and a second write changed it to
- * `probe-title-def`; at that moment `name of window id N` was `codi — probe-title-def — -zsh — 120x30`. The
+ * `probe-title-def`; at that moment `name of window id N` was `alice — probe-title-def — -zsh — 120x30`. The
  * Accessibility tree is NOT used: a single-tab window exposes no AX tab element at all (AX-MEASUREMENT.md keeps the
  * detail), and reading the composite is exactly what the row forbids. A tab whose `custom title` equals the window
  * composite is refused by name. No fence is written: a title reader must not change the title it reads.

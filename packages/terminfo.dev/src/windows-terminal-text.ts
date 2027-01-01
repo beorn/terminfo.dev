@@ -7,7 +7,7 @@
  * asks the terminal itself, the way the macOS arm asks Terminal.app and iTerm2.
  *
  * Everything here was measured on the hosted runner first (spike run 39776473575,
- * /hh/var/@dev10/30720/spike-findings.md): managed UI Automation (UIA2) reaches the control; the one
+ * #30720): managed UI Automation (UIA2) reaches the control; the one
  * visible range is the active screen; each Line unit is exactly `cols` characters with its trailing
  * blanks (on 1.25 also ROW_ENDING); and a Move past the last row reports a move yet returns that row again,
  * so the script never trusts Move's count: a unit that starts where the one before it did is that same row,

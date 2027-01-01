@@ -561,7 +561,7 @@ export function effectiveProbeWallMs(
     const rawMedian = medianMs(calibrationGaps)
     if (rawMedian !== undefined) {
       // Calibration captures one raw frame per step; a sentinel-anchored probe capture takes a pre-paint
-      // frame plus the painted frame (~2x raw frame across Linux, hosted macOS, and codimac).
+      // frame plus the painted frame (~2x raw frame across Linux, hosted macOS, and owned macOS).
       measuredCaptureMs = rawMedian * 2
       source = "collector.captureCalibration"
       samples = calibrationGaps.length
@@ -3991,9 +3991,9 @@ async function runProbeBatchInRun(
         if (widthChangeRecord) widthChangeRecord.decidedByAnswersOnly = false
         if (geometryCheck) geometryCheck.diagnostic = answerOnlyWidthDriftDiagnostic
       } else {
-        // #37678 (@cto 564eb98e condition 3): default-config iTerm2 3.7+ gates OSC 1337 inline images behind
+        // #37678: default-config iTerm2 3.7+ gates OSC 1337 inline images behind
         // a modal confirmation sheet ("Allow Terminal-Initiated Display?") that dims the window over the grid
-        // (evidence: codimac run 5ed559c9 diag/last.png). Name the prompt as the cause beside the pixel symptom.
+        // (observed on macOS run 5ed559c9). Name the prompt as the cause beside the pixel symptom.
         const message =
           probe.id === "extensions.iterm2-images" &&
           options.subject?.id === "iterm2" &&

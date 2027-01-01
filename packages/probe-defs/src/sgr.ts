@@ -1628,7 +1628,7 @@ function defaultColorProbe(id: string, channel: ColorChannel): ProbeDefinition {
 // headroom, rounded up to the next 15 s, where the need is the greater of its capture count x 1.158 s and its old
 // elapsed time scaled by its app's per-frame rise (a row can spend time outside its captures). 24 to 32 captures need
 // 45 s, sgr.underline.double needs 60 s (old cmux elapsed 30.0 s scales to 38.0 s, above its 37.1 s of captures),
-// 132 need 195 s. /hh/var/@dev-brain/collector-slow-1117.md.
+// 132 need 195 s.
 
 // #39295: the same-run controls each attribute row's own pixel predicate reads beside its sample.
 // The inverse control names "drawn as inverse" on every row that is not the inverse row itself; the

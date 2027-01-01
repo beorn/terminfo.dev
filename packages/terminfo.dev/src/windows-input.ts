@@ -4,7 +4,7 @@
  * pointer. The focus tests lend the focus to a second window of this process and take it back from there only.
  * Losing that target ends the run even if the same window comes back later.
  *
- * What a post must prove first (@cto 30723 round-2 corrections 1 and 4, /hh/var/@cto/do-20261114T1623/30723-hosted-input-r2-go.md):
+ * What a post must prove first (#30723):
  *
  * - The target is bound once, at creation, from UI Automation: exactly one `TermControl` under the
  *   run's proven WindowsTerminal.exe pid, the top-level window its own ancestry reaches, and that

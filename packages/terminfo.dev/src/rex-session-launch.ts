@@ -3,12 +3,12 @@
  * per-user daemon (comm `rex`, ppid 1) that it shares with the operator's own Rex use; Rex.app is only its GUI
  * client. So the owner is two facts, never one: the pty is held by Rex Server, and the window by Rex.app.
  *
- * Measured on codimac, Rex 1.0.0 (2275), 2026-12-09 (S2 census, /hh/var/@dev11/41973-s2-census.md):
+ * Measured on macOS, Rex 1.0.0 (2275), 2026-12-09 (#41973):
  * `new session named <n> running <command line>` starts the command under the chain
  * Rex Server -> /usr/bin/login (rex-login) -> zsh -> command; AppleScript `quit` is accepted and does nothing;
  * `lsof -c "Rex Server"` matches nothing because the comm is `rex`.
  *
- * Measured again on codimac, Rex 1.0.1 over ssh, 2026-12-10 (S3, /hh/var/@dev11/codimac-0045/s3-findings.md):
+ * Measured again on macOS, Rex 1.0.1 over ssh, 2026-12-10 (#41973):
  * AppleScript's `application "Rex" is running` is false over ssh while Rex runs (Finder too), so the running check
  * asks System Events by bundle id; `show` does not bring Rex to the front over ssh, so System Events does; and
  * `perform "session.close"` unlists the session but leaves its login, shell and command running.

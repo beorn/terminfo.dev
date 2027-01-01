@@ -108,8 +108,8 @@ export async function createDarwinClipboardAdapter(input: {
   assertOwned: () => Promise<void>
   run?: DarwinCommand
   /**
-   * The pasteboard belongs to a machine the fleet shares (codimac), not to a disposable runner
-   * (@cto 2026-11-13). Its contents are never read: the run writes its own sentinel first, grades
+   * The pasteboard belongs to a shared macOS machine, not to a disposable runner.
+   * Its contents are never read: the run writes its own sentinel first, grades
    * only values it wrote itself, and leaves the pasteboard empty when it is done - success or
    * failure. Saving and restoring the earlier contents is refused for the same reason: it would
    * mean reading them.

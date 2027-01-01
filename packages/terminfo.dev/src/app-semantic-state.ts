@@ -1059,7 +1059,7 @@ export const declarations: readonly AppSemanticCapability[] = [
       reviewed: reviewedVersion.reviewed,
     })),
   ),
-  // 34882 (@chief 48acc556; inventory /hh/var/@dev11/34867-OSC8-READER-INVENTORY-2026-11-18.md, sha256 a62cf79d):
+  // #34882 (from #34867 OSC 8 reader inventory):
   // A per-cell link read decides it and replaces the row (WezTerm 20240203, 34646; iTerm2 3.7.9 now via readITermLinks).
   ...(
     [
