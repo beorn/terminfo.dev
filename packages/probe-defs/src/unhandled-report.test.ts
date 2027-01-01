@@ -1186,6 +1186,7 @@ describe("vt100-rust controlled reports at the ALL_PROBES consumer", () => {
     "device.xtgetxres",
     "extensions.kitty-graphics",
     "extensions.kitty-graphics.display",
+    "extensions.kitty-graphics.transmit",
   ] as const
   const definition = (id: string) => ALL_PROBES.find((p) => p.id === id)!
   const source = (

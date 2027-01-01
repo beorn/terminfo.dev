@@ -13237,6 +13237,8 @@ const VT100_RUST_D2_DECLARATIONS: Readonly<Record<string, string>> = {
     "vt100 0.16.2 exposes Parser, Screen and Callbacks, but no public APC callback, graphics store or Kitty graphics reply writer",
   "extensions.kitty-graphics.display":
     "vt100 0.16.2 exposes Parser, Screen and Callbacks, but no public APC callback, graphics store or Kitty graphics reply writer",
+  "extensions.kitty-graphics.transmit":
+    "vt100 0.16.2 exposes Parser, Screen and Callbacks, but no public APC callback, graphics store or Kitty graphics reply writer",
 }
 
 // #44173: vt100's vte DCS defaults are empty, and APC stays in the VTE string state.
@@ -13248,6 +13250,8 @@ const VT100_RUST_0181_D2_DECLARATIONS: Readonly<Record<string, string>> = {
     "vt100 0.18.1 exposes no APC callback, and the Termless adapter has no Kitty graphics reader or reply.",
   "extensions.kitty-graphics.display":
     "vt100 0.18.1 exposes no APC callback, and the Termless adapter has no image or placement reader.",
+  "extensions.kitty-graphics.transmit":
+    "vt100 0.18.1 exposes no APC callback, and the Termless adapter has no image or reply reader.",
 }
 
 const VTERM_D2_DECLARATIONS: Readonly<Record<string, string>> = {
