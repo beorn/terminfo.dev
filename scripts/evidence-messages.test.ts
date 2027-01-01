@@ -1364,13 +1364,20 @@ describe("Screen reverse video read from the outer record (#33630)", () => {
       evidenceSentences("modes.reverse-video", evidenceFacts(record({ ...base, lateSet: true }, "unsupported"))),
     ).toEqual([
       "Read the outer terminal's own log of the commands it got, and the colours of eight blank cells.",
-      "Screen passed ESC[?5h on only after the next control, so not while the screen was read; the blank cells read unchanged, and ESC[?5l restored the original colours.",
+      "The multiplexer passed ESC[?5h on only after the next control, so not while the screen was read; the blank cells read unchanged, and ESC[?5l restored the original colours.",
     ])
   })
   test("a held mode with reversed pixels names the pass-on route", () => {
     expect(
       evidenceSentences("modes.reverse-video", evidenceFacts(record({ ...base, held: true }, "supported")))[1],
-    ).toBe("Screen passed ESC[?5h on to it; the blank cells read reversed, and ESC[?5l restored the original colours.")
+    ).toBe(
+      "The multiplexer passed ESC[?5h on to it; the blank cells read reversed, and ESC[?5l restored the original colours.",
+    )
+  })
+  test("where nothing was reversed, says the blank cells kept their colors and omits restoring (#34529 Piece 82.3)", () => {
+    expect(evidenceSentences("modes.reverse-video", evidenceFacts(record(base, "unsupported")))[1]).toBe(
+      "The multiplexer neither passed the command on nor redrew the screen reversed; the blank cells kept their colors.",
+    )
   })
   test("a record without the pixel outcome fails the build by name", () => {
     const stored = record(base, "unsupported")

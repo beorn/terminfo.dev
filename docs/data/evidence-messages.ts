@@ -3892,16 +3892,23 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
       return [`Read the multiplexer's stored OSC 9;4 progress after each write — ${steps.join("; ")}.`]
     }
     if (facts.read === "outer-reverse") {
+      const first = "Read the outer terminal's own log of the commands it got, and the colours of eight blank cells."
+      if (facts.route === "none" && !facts.reversed) {
+        return [
+          first,
+          "The multiplexer neither passed the command on nor redrew the screen reversed; the blank cells kept their colors.",
+        ]
+      }
       const route = {
-        both: "Screen passed ESC[?5h on to it and redrew the screen reversed",
-        held: "Screen passed ESC[?5h on to it",
-        redrawn: "Screen redrew the screen reversed itself",
-        "drawn-only": "Screen reversed drawn cells only",
-        late: "Screen passed ESC[?5h on only after the next control, so not while the screen was read",
-        none: "Screen neither passed ESC[?5h on nor redrew the screen reversed",
+        both: "The multiplexer passed ESC[?5h on to it and redrew the screen reversed",
+        held: "The multiplexer passed ESC[?5h on to it",
+        redrawn: "The multiplexer redrew the screen reversed itself",
+        "drawn-only": "The multiplexer reversed drawn cells only",
+        late: "The multiplexer passed ESC[?5h on only after the next control, so not while the screen was read",
+        none: "The multiplexer neither passed the command on nor redrew the screen reversed",
       }[facts.route]
       return [
-        "Read the outer terminal's own log of the commands it got, and the colours of eight blank cells.",
+        first,
         `${route}; the blank cells read ${facts.reversed ? "reversed" : "unchanged"}, and ESC[?5l ${facts.restored ? "restored the original colours" : "did not restore them"}.`,
       ]
     }

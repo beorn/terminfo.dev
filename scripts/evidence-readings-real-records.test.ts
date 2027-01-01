@@ -304,7 +304,7 @@ const REAL_RECORDS: Readonly<Record<string, readonly [gitPath: string, featureId
  * Each entry names the exact run/batch it waits for. This list may ONLY get shorter as runs are placed in Git.
  */
 const WAITS_FOR_PLACEMENT: Readonly<Record<string, string>> = {
-  "app-state:outer-reverse": "multiplexer outer-terminal reverse-video run",
+  "app-state:outer-reverse": "piece8 runs 150–151 (Zellij modes.reverse-video)",
   "app-state:warp-wheel-erase": "Warp macOS mouse-wheel erase.screen.scrollback run",
   "app-state:warp-wheel-erase-painted": "next Warp macOS painted-over erase.screen.scrollback run (from 1bae72a50b)",
   "app-state:herdr-progress": "piece43 #16 (Herdr extensions.osc9-progress)",
