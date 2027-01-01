@@ -165,7 +165,7 @@ export default {
             routeKey,
             osBackends: JSON.stringify(columns.map((column) => column.name)),
             backendName: meta.label ?? b.name,
-            backendDescription: meta.description ?? "",
+            backendDescription: publicDescription(slug, meta.description ?? "", selected?.subject?.kind),
             backendUrl: meta.url ?? "",
             backendUpstream: meta.upstream ?? "",
             backendType: meta.type ?? "",
@@ -185,9 +185,13 @@ export default {
                     terminalsData[selected.subject.id]?.label,
                   )
                 : (meta.label ?? terminal.name ?? b.name),
-            terminalDescription: publicDescription(slug, meta.description ?? terminal.description ?? ""),
+            terminalDescription: publicDescription(
+              slug,
+              meta.description ?? terminal.description ?? "",
+              selected?.subject?.kind,
+            ),
             terminalBody: linkifyContentExcluding(
-              publicAbout(meta.body ?? terminal.body ?? "", slug),
+              publicAbout(meta.body ?? terminal.body ?? "", slug, selected?.subject?.kind),
               new Set([`/terminals/${slug}`]),
             ),
             terminalUrl: meta.url ?? terminal.url ?? "",
@@ -276,7 +280,7 @@ export default {
           pageName: pageOwnName(term.label, ""),
           terminalDescription: term.description ?? "",
           terminalBody: linkifyContentExcluding(
-            publicAbout(term.body ?? "", term.slug),
+            publicAbout(term.body ?? "", term.slug, term.kind),
             new Set([`/terminals/${term.slug}`]),
           ),
           terminalUrl: term.url ?? "",

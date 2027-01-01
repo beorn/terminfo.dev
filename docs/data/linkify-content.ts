@@ -123,7 +123,9 @@ export function loadTerminfoEntities(options: TerminfoEntitiesOptions = {}): Glo
   for (const [id, entry] of Object.entries(terminals)) {
     if (entry.unlisted) continue
     const label = publicTerminalLabel(id, entry.label)
-    const description = entry.description ? publicDescription(entry.slug, entry.description) : entry.description
+    const description = entry.description
+      ? publicDescription(entry.slug, entry.description, entry.kind)
+      : entry.description
     pushEntity(
       entities,
       label,

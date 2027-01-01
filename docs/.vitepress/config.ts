@@ -556,7 +556,8 @@ export default async () => {
             // #37341 D2: the page's own readout, "S supported · T of N tested", never a percentage. A page with no
             // selected run has no readout, and its description prints none (no placeholder; @cto f6a09e55).
             const readout = params.readout ? `: ${params.readout}` : ""
-            pageData.description = `${params.pageName ?? params.backendName} terminal emulator feature support${readout}. ${params.backendDescription}`
+            const kindWords = params.terminalType === "lib" ? "" : " terminal emulator"
+            pageData.description = `${params.pageName ?? params.backendName}${kindWords} feature support${readout}. ${params.backendDescription}`
           }
         } else if (rel.startsWith("os/")) {
           pageData.title = `${params.label} Terminal Support \u2014 OS Compatibility Matrix`

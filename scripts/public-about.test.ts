@@ -63,4 +63,34 @@ describe("what the pages leave out of the catalogue", () => {
     const xtermBody = publicAbout(terminals.xtermjs!.body ?? "", "xterm-js")
     expect(xtermBody).toContain(`<a href="/terminals/cursor" class="hover-link">${GROK_BUILD_LABEL}</a>`)
   })
+
+  it("gives alacritty, wezterm, and headless-kitty library pages their own description and About text without touching app pages", () => {
+    const terminals = loadTerminals(content)
+    for (const [slug, appSlug, needle] of [
+      ["alacritty", "/terminals/app-alacritty", "alacritty_terminal"],
+      ["wezterm", "/terminals/app-wezterm", "tattoy-wezterm-term"],
+      ["headless-kitty", "/terminals/kitty", "kitty.fast_data_types"],
+    ] as const) {
+      const desc = publicDescription(slug, "app desc", "lib")
+      expect(desc).toContain(needle)
+      expect(desc).not.toBe("app desc")
+      const about = publicAbout("<p>app body</p>", slug, "lib")
+      expect(about).toContain(needle)
+      expect(about).toContain(appSlug)
+    }
+    // App pages keep the app catalog text.
+    expect(publicDescription("alacritty", terminals.alacritty!.description, "term")).toBe(
+      terminals.alacritty!.description,
+    )
+    expect(publicDescription("wezterm", terminals.wezterm!.description, "term")).toBe(terminals.wezterm!.description)
+    expect(publicAbout(terminals.kitty!.body ?? "", "kitty", "term")).toContain("Kovid Goyal")
+  })
+
+  it("publishes corrected How we test texts for extensions.kitty-graphics and modes.decsclm", () => {
+    const features = withPublicNames(loadFeatures(content))
+    expect(features["extensions.kitty-graphics"]?.probe).toContain("In tmux and GNU Screen")
+    expect(features["extensions.kitty-graphics"]?.probe).toContain("one-pixel image")
+    expect(features["modes.decsclm"]?.probe).toContain("mode 9999")
+    expect(features["modes.decsclm"]?.probe).toContain("'unknown' (0)")
+  })
 })

@@ -372,7 +372,9 @@ export async function loadFullProbes(
     meta[id] = {
       ...meta[id],
       ...terminal,
-      ...(terminal.description && { description: publicDescription(terminal.slug, terminal.description) }),
+      ...(terminal.description && {
+        description: publicDescription(terminal.slug, terminal.description, terminal.kind),
+      }),
     }
   }
   const systemCounts = new Map<string, number>()
@@ -391,12 +393,15 @@ export async function loadFullProbes(
     // #37761 item 10: a manifest backend entry describes the headless library of that id (Ghostty's is the
     // ghostty-web wasm build), so an app or multiplexer context keeps only the catalog's own facts about it.
     const own = kind === "lib" ? meta[id] : appMeta(meta[id], catalog[id])
+    const routeSlug = routeKey !== id ? routeKey : (own?.slug ?? id)
+    const libDesc = kind === "lib" ? publicDescription(routeSlug, own?.description ?? "", kind) : own?.description
     const original =
       routeMeta.get(routeKey) ??
       (routeKey === id && (kind === "term" || !appIds.has(id))
-        ? { ...own }
+        ? { ...own, ...(libDesc && { description: libDesc }) }
         : {
             ...own,
+            ...(libDesc && { description: libDesc }),
             label: subjectLabel(catalog, id, kind, own?.label),
             ...(routeKey !== id && { slug: routeKey }),
           })
