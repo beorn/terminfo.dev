@@ -10,9 +10,10 @@
  *    window and go away by the editor's own timeout. The window at rest afterwards is what OSC 9 is compared with (a dot
  *    on the bell may stay). Nothing is clicked and no close command is sent.
  * 3. OSC 9 with our own random text, twice (BEL, then ST), each watched for at least 3 s and three times what the first
- *    message needed to appear. The last picture starts at or after that time, and no two pictures lie further apart than
- *    the control message is shown, or the row stays Open. A changed picture is stored and stays Open, never a Yes.
- * 4. Closing control: OSC 99 once more, must come to rest in the window again; then we watch it go.
+ *    message needed to appear. The last picture starts at or after that time, and from the start of one picture to the end
+ *    of the next never more time passes than the control message is shown, or the row stays Open. A changed picture is
+ *    stored and stays Open, never a Yes.
+ * 4. Closing control: OSC 99 once more, must come to rest in the window again and go away by itself.
  * No = both controls seen, every OSC 9 picture equal to the window at rest, all four cursor questions answered, no new
  * window in any list.
  */
@@ -65,7 +66,7 @@ export interface EditorOsc9SendSummary {
   readonly closedElapsedMs?: number
   readonly waitTargetMs?: number
   readonly polls: number
-  /** Longest time between two pictures after an OSC 9, counted from sending it. */
+  /** Longest time a message could have gone unseen: from the start of one picture (first: the command) to the end of the next. */
   readonly longestGapMs?: number
 }
 
@@ -117,6 +118,7 @@ interface Look {
   readonly frame: ObservationFrame
   readonly digest: string
   readonly startedAt: number
+  readonly endedAt: number
 }
 
 const defaultSleep = (ms: number): Promise<void> =>
@@ -190,13 +192,14 @@ export async function editorOsc9NotificationResult(ctx: TermProbeSource): Promis
       }
       throw error
     }
+    const endedAt = sourceNow(ctx)
     const digest = frameDigests(frame).whole
     if (frame.kind === "text-cells" || !digest) {
       throw new Error(`${id}: whole-window pixel capture returned no pixel digest`)
     }
     if (current) current.polls += 1
     await checkMacWindows(`appeared ${when}`)
-    return { frame, digest, startedAt }
+    return { frame, digest, startedAt, endedAt }
   }
 
   /** Waits for two equal pictures directly after one another that differ from `from`. */
@@ -321,7 +324,7 @@ export async function editorOsc9NotificationResult(ctx: TermProbeSource): Promis
       let longestGapMs = 0
       for (let n = 1; ; n += 1) {
         const shot = await look("target", `${label} ${n}`, `after ${label}`)
-        longestGapMs = Math.max(longestGapMs, shot.startedAt - previousAt)
+        longestGapMs = Math.max(longestGapMs, shot.endedAt - previousAt)
         previousAt = shot.startedAt
         lastOsc9Frame = shot.frame
         if (shot.digest !== restDigest) {
@@ -338,7 +341,7 @@ export async function editorOsc9NotificationResult(ctx: TermProbeSource): Promis
       if (osc9ShownFrame) break
       if (longestGapMs > EDITOR_OSC9_CONTROL_AUTOCLOSE_MS) {
         return open(
-          `Open: two pictures after the ${label} were ${longestGapMs} ms apart, long enough to miss a message`,
+          `Open: after the ${label} up to ${longestGapMs} ms passed without a finished picture, long enough to miss a message`,
         )
       }
     }
@@ -395,12 +398,13 @@ export async function editorOsc9NotificationResult(ctx: TermProbeSource): Promis
     )
     closingControlWentAway = cleaned.look !== undefined
     await checkMacWindows("appeared at the end of the test")
+    if (!closingControlWentAway) return open("Open: the closing OSC 99 control message did not go away again")
 
     const silentSteps = steps.filter((step) => step.kind === "osc9-bel" || step.kind === "osc9-st")
     const note =
       `Both OSC 99 controls appeared inside the editor's own window (the first closed on its own). ` +
       `The ${silentSteps.map((step) => step.polls).join(" and ")} pictures after the two OSC 9 commands (BEL and ST) equal the window at rest; ` +
-      `the last one of each started at least ${osc9WaitMs} ms after the command, and no two were more than ${Math.max(...silentSteps.map((step) => step.longestGapMs ?? 0))} ms apart. ` +
+      `the last one of each started at least ${osc9WaitMs} ms after the command, and from the start of one picture to the end of the next at most ${silentSteps.map((step) => step.longestGapMs).join(" and ")} ms passed. ` +
       `The cursor position answered after each send, and none of the ${windowChecks} lists of visible windows held a new one.`
     const targetFrame = lastOsc9Frame
     const observed = JSON.stringify({

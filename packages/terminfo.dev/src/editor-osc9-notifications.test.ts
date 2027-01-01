@@ -57,7 +57,13 @@ interface EditorSimOptions {
   macWindowAppearsOn?: "initial-prompt" | "open99" | "osc9-bel" | "osc9-st" | "close99" | "app-other-window"
   appOtherWindowOnOsc9?: boolean
   /** The four gaps @dev/43 found on Dec 31: each once graded No. */
-  gap?: "popup while closing" | "window at the very end" | "flicker" | "slow looks"
+  gap?:
+    | "popup while closing"
+    | "window at the very end"
+    | "flicker"
+    | "slow looks"
+    | "slow last picture"
+    | "message stays at the end"
 }
 
 async function runEditorOsc9(opts: EditorSimOptions = {}) {
@@ -150,7 +156,9 @@ async function runEditorOsc9(opts: EditorSimOptions = {}) {
     if (activePhase === "close99") {
       if (!closeControlShows) return restVisual
       if (elapsed < openControlAppearDelayMs) return restVisual
-      if (elapsed >= openControlAppearDelayMs + openControlCloseAfterMs) return restVisual
+      if (opts.gap !== "message stays at the end" && elapsed >= openControlAppearDelayMs + openControlCloseAfterMs) {
+        return restVisual
+      }
       return "osc99-close-toast-visible"
     }
     return restVisual
@@ -192,6 +200,10 @@ async function runEditorOsc9(opts: EditorSimOptions = {}) {
     if (activePhase === "close99") closeShots += 1
     if (opts.gap === "popup while closing" && activePhase === "close99" && fakeClockMs - phaseSentAt > 2_000) {
       throw new Error(`${OTHER_WINDOW_OPENED} (260x224, title null, picture other-window-45.png)`)
+    }
+    // Only the picture that closes the series takes long: its own time is part of the gap.
+    if (opts.gap === "slow last picture" && activePhase === "osc9-st" && fakeClockMs - phaseSentAt >= 2_900) {
+      fakeClockMs += 3_000
     }
     captureCount += 1
     // Small simulated capture latency so openControlAppearMs is realistic when delay is 0.
@@ -449,6 +461,8 @@ describe("VS Code and Cursor OSC 9 whole-window picture probe (#34529 Piece 80 p
     ["window at the very end", "Finder#901"],
     ["flicker", "did not come to rest"],
     ["slow looks", "long enough to miss a message"],
+    ["slow last picture", "long enough to miss a message"],
+    ["message stays at the end", "did not go away again"],
   ] as const)("%s is Open, never a No", async (gap, says) => {
     const { row } = await runEditorOsc9({ gap })
     expect(row.status).toBe("probe-todo")
