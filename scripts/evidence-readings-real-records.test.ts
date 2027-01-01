@@ -129,6 +129,10 @@ const REAL_RECORDS: Readonly<Record<string, readonly [gitPath: string, featureId
     "content/probes-apps/conhost-10.0.26100.34029-windows-e8269ef6b1720e2cd7825229ec910ae2.json",
     "extensions.osc111-reset-bg",
   ],
+  "app-state:conhost-osc52-read": [
+    "content/probes-apps/conhost-10.0.26100.34029-windows-3f3ab41a9906e7799c3d8c9fec6ec93f.json",
+    "extensions.osc52-read",
+  ],
   "app-state:console-trace": [
     "content/probes-apps/com.microsoft.VSCode-1.151.0-macos-2990e3d845d40f3d6c881db5b502d43f.json",
     "extensions.osc176-app-id",
@@ -160,6 +164,14 @@ const REAL_RECORDS: Readonly<Record<string, readonly [gitPath: string, featureId
   "app-state:decsclm-samples": [
     "content/probes-apps/kitty-0.51.1-linux-eee222743d2c6d204325ddedafaea981.json",
     "modes.decsclm",
+  ],
+  "app-state:dual-screen-mouse": [
+    "content/probes-apps/warp-v0.2026.12.09.08.19.stable_01-macos-849efe51efb5e1172994d4afca5ea366.json",
+    "input.button-event-mouse",
+  ],
+  "app-state:editor-osc9": [
+    "content/probes-apps/com.microsoft.VSCode-1.151.0-macos-61a99c75ab28c5dce6655f28ecdd0b92.json",
+    "extensions.notifications",
   ],
   "app-state:held-accumulate": [
     "content/probes-apps/xterm-414-linux-308f83b9e638d744715784db84244231.json",
@@ -294,9 +306,17 @@ const REAL_RECORDS: Readonly<Record<string, readonly [gitPath: string, featureId
     "content/probes-mux/zellij-0.46.1-linux-817da9a5ba103fac3e28d7f038cba3fd.json",
     "extensions.osc633-p",
   ],
+  "app-state:taskbar-progress": [
+    "content/probes-apps/conhost-10.0.26100.34029-windows-a20b7f5ba957120410597e4966c739da.json",
+    "extensions.osc9-progress",
+  ],
   "app-state:warp-wheel-alt-screen": [
     "content/probes-apps/warp-v0.2026.12.09.08.19.stable_01-macos-8349966d701446582d00a02b1aa18e53.json",
     "scrollback.alt-screen",
+  ],
+  "app-state:warp-wheel-erase-painted": [
+    "content/probes-apps/warp-v0.2026.12.09.08.19.stable_01-macos-70163b36ca8d1b1d6f534359ce9ba5a9.json",
+    "erase.screen.scrollback",
   ],
   "app-state:warp-wheel-history": [
     "content/probes-apps/warp-v0.2026.12.09.08.19.stable_01-macos-8349966d701446582d00a02b1aa18e53.json",
@@ -310,6 +330,14 @@ const REAL_RECORDS: Readonly<Record<string, readonly [gitPath: string, featureId
   "app-state:wheel-erase": [
     "content/probes-apps/alacritty-0.17.0-linux-f504922f67f074794c588cf3a14e2114.json",
     "erase.screen.scrollback",
+  ],
+  "app-state:win-osc8-link": [
+    "content/probes-apps/conhost-10.0.26100.34029-windows-4ee39c09e059d44363fa406e17c1afe5.json",
+    "extensions.osc8",
+  ],
+  "app-state:win-sync-output": [
+    "content/probes-apps/conhost-10.0.26100.34029-windows-190233bcd2383b0561ebb9962d376275.json",
+    "modes.synchronized-output",
   ],
   "app-state:xtgetxres-not-set": [
     "content/probes-apps/iterm2-3.7.10-macos-ef47ab6d7b90c8d2ae6649badfac7562.json",
@@ -331,18 +359,11 @@ const WAITS_FOR_PLACEMENT: Readonly<Record<string, string>> = {
   "screen-detail:tmux-client-sgr":
     "piece85 runs 136–137 (tmux sgr.overline and sgr.underline-color-indexed in Ghostty)",
   "app-state:warp-wheel-erase": "Warp macOS mouse-wheel erase.screen.scrollback run",
-  "app-state:warp-wheel-erase-painted": "next Warp macOS painted-over erase.screen.scrollback run (from 1bae72a50b)",
   "app-state:herdr-progress": "piece43 #16 (Herdr extensions.osc9-progress)",
   "app-state:herdr-resize-mark": "next Linux Herdr shell marks run (133 A/B/D/P/set and 633 A/B/D/set)",
   "app-state:mux-viewport-hold": "piece43 #12–15 (tmux, Screen, Zellij, Herdr scrollback.viewport-hold-output)",
   "app-state:outer-decsclm": "piece8 runs 150–155 (Zellij, tmux, Herdr modes.decsclm)",
   "app-state:decsclm-pace": "next Linux xterm modes.decsclm 400-line pace Yes run",
-  "app-state:editor-osc9": "next VS Code and Cursor macOS extensions.notifications runs (editor-osc9-notifications.ts)",
-  "app-state:conhost-osc52-read": "next Windows console extensions.osc52-read run (conhost-osc52-read)",
-  "app-state:win-osc8-link": "next Windows console extensions.osc8 run (windows-osc8-link.ts)",
-  "app-state:win-sync-output": "next Windows console mode 2026 run (from 1bae72a50b)",
-  "app-state:dual-screen-mouse": "Warp macOS input.button-event-mouse and modes.mouse-all run 53090325628 (Piece 99)",
-  "app-state:taskbar-progress": "next Windows console extensions.osc9-progress taskbar run (from 2018ff9f0b)",
   "reply-failure": "stored run with ReplyFailureEvidence on an assertion",
 }
 
