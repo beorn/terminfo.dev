@@ -7247,11 +7247,9 @@ export function editorLogNamesItsFailure(model: CardModel, evidence: readonly st
       // The program's own word names every one of them, so each step failed.
       result: "fail" as const,
     })),
-    expected: {
-      ...model.expected,
-      words: `${word.app} knows the ${several ? "commands" : "command"}`,
-    },
-    received: { ...model.received, words: did },
+    // Words only: a reply stored with the row answers another question, such as Warp's for mode 2026 beside OSC 5522.
+    expected: { words: `${word.app} knows the ${several ? "commands" : "command"}` },
+    received: { words: did },
     verdict: { tone: "no", text: `${did}.` },
     closing: `${did}.`,
   }

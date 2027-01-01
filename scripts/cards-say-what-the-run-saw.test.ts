@@ -207,6 +207,27 @@ describe("a row decided by the Windows console's own report (#34529)", () => {
     )
     expect(shown.expected?.words).toBe("iTerm2 knows the command")
     expect(shown.received?.words).toBe("iTerm2’s own debug log lists the command as not supported")
+    // Warp answers for mode 2026 in the same row (run 53090325628). That number says nothing about OSC 5522.
+    const clipboard = card(
+      "extensions.osc5522-clipboard",
+      { ...stored, assertionType: "query_reply", declaredSequence: "ESC ] 5522 ; type=read ; <base64 MIME> ST" },
+      {
+        subjectKind: "app",
+        shortSubjectName: "Warp",
+        exchange: {
+          ...stored,
+          evidence: sentences(report([answer("5522;type=read;Lg==", "FAIL")], { source: "Warp" })) as readonly string[],
+          events: [
+            { kind: "query", sequence: "\x1b[?5522$p\x1b[c", raw: "\x1b[?62c" },
+            { kind: "query", sequence: "\x1b[?2026$p\x1b[c", raw: "\x1b[?2026;2$y\x1b[?62c", match: ["\x1b[?2026;2$y"] },
+          ],
+          assertions: [{ kind: "negative", expected: "" }],
+          withheldReply: false,
+        },
+      },
+    )
+    expect(clipboard.expected).toEqual({ words: "Warp knows the command" })
+    expect(clipboard.received).toEqual({ words: "Warp’s own debug log lists the command as unhandled" })
     expect(() => sentences(report([answer("22;\x1b", "FAIL")], { source: "Cursor" }))).toThrow("plain text")
   })
 
