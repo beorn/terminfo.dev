@@ -1,0 +1,377 @@
+// @failure VS Code or Cursor OSC 9 notification picture probe grades No without both OSC 99 controls,
+// without opening OSC 99 auto-closing on its own, without 3x/3s silent wait on both BEL and ST, without
+// CPR after each send, or after a new macOS window appears (#34529 Piece 80 point 4).
+// @consumer serve.ts -> runProbeBatch -> extensions.ts -> editorOsc9NotificationResult.
+import { createHash } from "node:crypto"
+import { resolve } from "node:path"
+import { afterEach, describe, expect, spyOn, test } from "bun:test"
+import {
+  EDITOR_OSC9_NOTIFICATION_APPS,
+  OTHER_WINDOW_OPENED,
+  type CaptureRequest,
+  type EditorOsc9NotificationDriver,
+  type EditorVisibleWindow,
+  type ObservationFrame,
+} from "@terminfo/probe-defs"
+import { parseObservation, validateCurrentAssertions } from "../../run-parser/src/observations.ts"
+import { parseRun } from "@terminfo/run-parser"
+import { derivedSuiteManifest, probeSuiteSnapshot } from "../../admin/versions.ts"
+import * as terminalOwnership from "./owned-terminal.ts"
+import { runProbeBatch } from "./probes/unified.ts"
+
+const ROOT = resolve(import.meta.dir, "../../..")
+
+const digest = (seed: string) => `sha256:${createHash("sha256").update(seed).digest("hex")}`
+
+const OWNED_TERMINAL = {
+  geometrySource: "stty size on test PTY",
+  geometryAtGrant: { status: "measured" as const, rows: 30, cols: 100, source: "stty size on test PTY" },
+  summary: "{}",
+  readGeometry: async () => ({ status: "measured" as const, rows: 30, cols: 100, source: "stty size on test PTY" }),
+  dispose: async () => {},
+}
+
+const spies: Array<{ mockRestore(): void }> = []
+afterEach(() => {
+  while (spies.length) spies.pop()!.mockRestore()
+})
+
+const BASELINE_WINDOWS: readonly EditorVisibleWindow[] = [
+  { owner: "Window Server", ownerPid: 1, windowNumber: 1, width: 1440, height: 900 },
+  { owner: "Code", ownerPid: 54321, windowNumber: 42, width: 1000, height: 700 },
+]
+
+interface EditorSimOptions {
+  appId?: "com.microsoft.VSCode" | "cursor" | "iterm2"
+  unstableBaseline?: boolean
+  openControlShows?: boolean
+  openControlAppearDelayMs?: number
+  openControlAutoCloses?: boolean
+  openControlCloseAfterMs?: number
+  osc9ShowsOn?: "none" | "first" | "second"
+  closeControlShows?: boolean
+  dropCprOnStep?: number // 1-indexed CPR drop (1=open99, 2=osc9-bel, 3=osc9-st, 4=close99)
+  macWindowAppearsOn?: "initial-prompt" | "open99" | "osc9-bel" | "osc9-st" | "close99" | "app-other-window"
+  appOtherWindowOnOsc9?: boolean
+}
+
+async function runEditorOsc9(opts: EditorSimOptions = {}) {
+  spies.push(spyOn(terminalOwnership, "ownedTerminalVerifiedFor").mockReturnValue(true))
+  const appId = opts.appId ?? "com.microsoft.VSCode"
+  const openControlShows = opts.openControlShows ?? true
+  const openControlAppearDelayMs = opts.openControlAppearDelayMs ?? 250
+  const openControlAutoCloses = opts.openControlAutoCloses ?? true
+  const openControlCloseAfterMs = opts.openControlCloseAfterMs ?? 2500
+  const osc9ShowsOn = opts.osc9ShowsOn ?? "none"
+  const closeControlShows = opts.closeControlShows ?? true
+
+  let fakeClockMs = 1_000_000
+  const origDateNow = Date.now
+  Date.now = () => fakeClockMs
+
+  const writes: string[] = []
+  let activePhase: "baseline" | "open99" | "osc9-bel" | "osc9-st" | "close99" = "baseline"
+  let phaseSentAt = fakeClockMs
+  let cprCount = 0
+  let captureCount = 0
+  let baselineUnstableTicks = 0
+  const refBytes = new Map<string, Uint8Array>()
+
+  const origWrite = process.stdout.write.bind(process.stdout)
+  process.stdout.write = ((chunk: string | Uint8Array) => {
+    const text = typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8")
+    writes.push(text)
+    if (text.includes("\x1b]99;i=ti-open-")) {
+      activePhase = "open99"
+      phaseSentAt = fakeClockMs
+    } else if (text.includes("\x1b]99;i=ti-close-")) {
+      activePhase = "close99"
+      phaseSentAt = fakeClockMs
+    } else if (text.includes("\x1b]9;terminfo-osc9-") && text.endsWith("\x07")) {
+      activePhase = "osc9-bel"
+      phaseSentAt = fakeClockMs
+    } else if (text.includes("\x1b]9;terminfo-osc9-") && text.endsWith("\x1b\\")) {
+      activePhase = "osc9-st"
+      phaseSentAt = fakeClockMs
+    }
+    if (text.includes("\x1b[6n")) {
+      cprCount += 1
+      if (opts.dropCprOnStep !== cprCount) {
+        queueMicrotask(() => {
+          process.stdin.emit("data", Buffer.from("\x1b[1;1R"))
+        })
+      }
+    }
+    return true
+  }) as typeof process.stdout.write
+
+  const currentWindowVisual = (): string => {
+    if (activePhase === "baseline") {
+      if (opts.unstableBaseline) {
+        baselineUnstableTicks += 1
+        return `baseline-unstable-${baselineUnstableTicks}`
+      }
+      return "clean-editor-window"
+    }
+    const elapsed = fakeClockMs - phaseSentAt
+    if (activePhase === "open99") {
+      if (!openControlShows) return "clean-editor-window"
+      if (elapsed < openControlAppearDelayMs) return "clean-editor-window"
+      if (openControlAutoCloses && elapsed >= openControlAppearDelayMs + openControlCloseAfterMs) {
+        return "clean-editor-window"
+      }
+      return "osc99-open-toast-visible"
+    }
+    if (activePhase === "osc9-bel") {
+      return osc9ShowsOn === "first" && elapsed >= 100 ? "osc9-toast-visible" : "clean-editor-window"
+    }
+    if (activePhase === "osc9-st") {
+      return osc9ShowsOn === "second" && elapsed >= 100 ? "osc9-toast-visible" : "clean-editor-window"
+    }
+    if (activePhase === "close99") {
+      if (!closeControlShows) return "clean-editor-window"
+      if (elapsed < openControlAppearDelayMs) return "clean-editor-window"
+      if (elapsed >= openControlAppearDelayMs + openControlCloseAfterMs) return "clean-editor-window"
+      return "osc99-close-toast-visible"
+    }
+    return "clean-editor-window"
+  }
+
+  const driver: EditorOsc9NotificationDriver = {
+    sleepMs: async (ms: number) => {
+      fakeClockMs += ms
+    },
+    listVisibleWindows: async () => {
+      if (opts.macWindowAppearsOn === "initial-prompt") {
+        return [
+          ...BASELINE_WINDOWS,
+          { owner: "UserNotificationCenter", ownerPid: 999, windowNumber: 888, width: 320, height: 140 },
+        ]
+      }
+      if (
+        (opts.macWindowAppearsOn === "open99" && activePhase === "open99") ||
+        (opts.macWindowAppearsOn === "osc9-bel" && activePhase === "osc9-bel") ||
+        (opts.macWindowAppearsOn === "osc9-st" && activePhase === "osc9-st") ||
+        (opts.macWindowAppearsOn === "close99" && activePhase === "close99")
+      ) {
+        return [
+          ...BASELINE_WINDOWS,
+          { owner: "NotificationCenter", ownerPid: 808, windowNumber: 777, width: 360, height: 96 },
+        ]
+      }
+      return BASELINE_WINDOWS
+    },
+  }
+
+  const capture = async (request: { role: ObservationFrame["role"]; label: string; noOtherWindow?: true }) => {
+    if (opts.appOtherWindowOnOsc9 && activePhase === "osc9-bel" && request.noOtherWindow) {
+      throw new Error(`${OTHER_WINDOW_OPENED} (260x224, title null, picture other-window-44.png)`)
+    }
+    captureCount += 1
+    // Small simulated capture latency so openControlAppearMs is realistic when delay is 0.
+    fakeClockMs += 50
+    const visual = currentWindowVisual()
+    const d = digest(visual)
+    const ref = digest(`${request.label}#${captureCount}`)
+    refBytes.set(ref, new TextEncoder().encode(visual))
+    return {
+      frame: {
+        role: request.role,
+        label: request.label,
+        capturedAt: fakeClockMs,
+        ref,
+        pixelsDigest: d,
+        regionDigest: d,
+      },
+      trace: { adapter: "darwin-test", role: request.role, label: request.label },
+    }
+  }
+
+  try {
+    const batch = await runProbeBatch({
+      ids: ["extensions.notifications"],
+      subject: {
+        kind: "term",
+        id: appId,
+        version: appId === "com.microsoft.VSCode" ? "1.151.0" : appId === "cursor" ? "3.35.4" : "3.7.10",
+        os: "macos",
+      },
+      ownedTerminal: OWNED_TERMINAL,
+      capture,
+      editorOsc9Notification: driver,
+    })
+    return {
+      batch,
+      row: batch.results.find((r) => r.featureId === "extensions.notifications")!,
+      writes,
+      refBytes,
+    }
+  } finally {
+    process.stdout.write = origWrite
+    Date.now = origDateNow
+  }
+}
+
+describe("VS Code and Cursor OSC 9 whole-window picture probe (#34529 Piece 80 point 4)", () => {
+  const decodeReply = (rawReplies: Record<string, string>) => {
+    const callbackRaw = rawReplies["extensions.notifications.callbackResponse"]
+    if (callbackRaw) return JSON.parse(callbackRaw)
+    const outer = JSON.parse(rawReplies["extensions.notifications"]!)
+    return outer.evidence ?? outer
+  }
+
+  test.each(["com.microsoft.VSCode", "cursor"] as const)(
+    "%s: grades Unsupported (No) when both OSC 99 controls appear (first auto-closes), both OSC 9s stay silent >= max(3s, 3*appearMs), all 4 CPRs answer, and no macOS window appears; passes parseObservation, validateCurrentAssertions, and parseRun",
+    async (appId) => {
+      expect(EDITOR_OSC9_NOTIFICATION_APPS.has(appId)).toBe(true)
+      const { batch, row, writes } = await runEditorOsc9({ appId, openControlAppearDelayMs: 250 })
+      expect(row.status).toBe("unsupported")
+      const obs = batch.observations.find((o) => o.featureId === "extensions.notifications")!
+      expect(obs.outcome).toBe("unsupported")
+      expect(obs.assertionType).toBe("screenshot")
+      expect(obs.frames?.length).toBeGreaterThanOrEqual(5)
+      expect(obs.screenshotRef).toBeTruthy()
+      const joined = writes.join("")
+      expect(joined).toContain("\x1b[?25l")
+      expect(joined).toContain("\x1b[?25h")
+      expect(joined).toMatch(/\x1b\]99;i=ti-open-[^;]+:w=2500;terminfo-osc99-open-/)
+      expect(joined).toMatch(/\x1b\]9;terminfo-osc9-[^\x07]+\x07/)
+      expect(joined).toMatch(/\x1b\]9;terminfo-osc9-[^\x1b]+\x1b\\/)
+      expect(joined).toMatch(/\x1b\]99;i=ti-close-[^;]+:w=2500;terminfo-osc99-close-/)
+      // Never sends an OSC 99 p=close command.
+      expect(joined).not.toContain("p=close")
+
+      const reading = decodeReply(batch.rawReplies)
+      expect(reading.osc9WaitMs).toBe(3000)
+      expect(reading.steps.map((s: { kind: string }) => s.kind)).toEqual([
+        "osc99-open",
+        "osc9-bel",
+        "osc9-st",
+        "osc99-close",
+      ])
+      expect(reading.steps.every((s: { cprAnswered: boolean }) => s.cprAnswered)).toBe(true)
+      expect(reading.steps[0].closedOnItsOwn).toBe(true)
+      expect(reading.steps[1].elapsedMs).toBeGreaterThanOrEqual(3000)
+      expect(reading.steps[2].elapsedMs).toBeGreaterThanOrEqual(3000)
+
+      const parsedObs = parseObservation(
+        JSON.parse(JSON.stringify(obs)),
+        "run.json",
+        new Set(["extensions.notifications"]),
+        batch.rawReplies,
+        JSON.parse(JSON.stringify(batch.assertions.filter((a) => a.featureId === "extensions.notifications"))),
+        batch.screenshotRefs,
+      )
+      expect(parsedObs.outcome).toBe("unsupported")
+      const assertions = batch.assertions.filter((a) => a.featureId === "extensions.notifications")
+      expect(() =>
+        validateCurrentAssertions(
+          JSON.parse(JSON.stringify(assertions)),
+          batch.rawReplies,
+          JSON.parse(JSON.stringify([row])),
+          "term",
+          "run.json",
+        ),
+      ).not.toThrow()
+      const snapshot = probeSuiteSnapshot(ROOT)
+      const suite = await derivedSuiteManifest(snapshot, ROOT)
+      const subject = {
+        kind: "term" as const,
+        id: appId,
+        version: appId === "cursor" ? "3.35.4" : "1.151.0",
+        os: "macos" as const,
+        osVersion: "26.6.2",
+        outerTerminal: null,
+        mux: null,
+        config: null,
+        permissions: null,
+      }
+      const resultsById = new Map(batch.results.map((entry) => [entry.featureId, entry]))
+      const parsedRun = parseRun(
+        "run.json",
+        JSON.stringify({
+          schemaVersion: 4,
+          source: { kind: "live" },
+          runId: "a".repeat(32),
+          suiteId: suite.probeHash,
+          probeHash: suite.probeHash,
+          sourceRevision: "0".repeat(40),
+          intendedSubject: subject,
+          subject,
+          identity: "verified",
+          measuredAt: "2026-12-31T23:55:00.000Z",
+          origin: { kind: "collector" },
+          results: suite.catalogIds.map(
+            (id) =>
+              resultsById.get(id) ?? {
+                featureId: id,
+                status: "probe-todo" as const,
+                attempt: { scope: "none" as const },
+                tests: [],
+                reason: "Not selected",
+              },
+          ),
+          assertions: batch.assertions,
+          rawReplies: {
+            ...batch.rawReplies,
+            "collector.traceManifest": JSON.stringify({ blobs: [] }),
+          },
+          screenshotRefs: batch.screenshotRefs,
+        }),
+        suite.catalogIds,
+        new Map([[suite.probeHash, suite]]),
+      )
+      expect(parsedRun.results?.find((r) => r.featureId === "extensions.notifications")?.status).toBe("unsupported")
+    },
+  )
+
+  test("waits 3x the opening OSC 99 appear time when that exceeds 3 s", async () => {
+    const { batch, row } = await runEditorOsc9({ openControlAppearDelayMs: 1400 })
+    expect(row.status).toBe("unsupported")
+    const reading = decodeReply(batch.rawReplies)
+    expect(reading.openControlAppearMs).toBeGreaterThanOrEqual(1400)
+    expect(reading.osc9WaitMs).toBe(reading.openControlAppearMs * 3)
+    expect(reading.osc9WaitMs).toBeGreaterThan(3000)
+    expect(reading.steps[1].elapsedMs).toBeGreaterThanOrEqual(reading.osc9WaitMs)
+    expect(reading.steps[2].elapsedMs).toBeGreaterThanOrEqual(reading.osc9WaitMs)
+  })
+
+  test("grades Supported (Yes) when OSC 9 shows a message inside the editor window after opening control closed", async () => {
+    const { batch, row } = await runEditorOsc9({ osc9ShowsOn: "first" })
+    expect(row.status).toBe("supported")
+    const obs = batch.observations.find((o) => o.featureId === "extensions.notifications")!
+    expect(obs.outcome).toBe("supported")
+    expect(obs.assertionType).toBe("screenshot")
+    const second = await runEditorOsc9({ osc9ShowsOn: "second" })
+    expect(second.row.status).toBe("supported")
+  })
+
+  test("stays Open (probe-todo) when any control or safeguard fails", async () => {
+    // 1. Unstable baseline
+    expect((await runEditorOsc9({ unstableBaseline: true })).row.status).toBe("probe-todo")
+    // 2. Opening OSC 99 never appears
+    expect((await runEditorOsc9({ openControlShows: false })).row.status).toBe("probe-todo")
+    // 3. Opening OSC 99 never closes on its own (nothing clicked)
+    expect((await runEditorOsc9({ openControlAutoCloses: false })).row.status).toBe("probe-todo")
+    // 4. Closing OSC 99 never appears
+    expect((await runEditorOsc9({ closeControlShows: false })).row.status).toBe("probe-todo")
+    // 5. Missing CPR on any of the 4 steps
+    for (const step of [1, 2, 3, 4]) {
+      expect((await runEditorOsc9({ dropCprOnStep: step })).row.status, `drop CPR ${step}`).toBe("probe-todo")
+    }
+    // 6. macOS window appears (initial prompt, NotificationCenter during any step, or OTHER_WINDOW_OPENED)
+    for (const where of ["initial-prompt", "open99", "osc9-bel", "osc9-st", "close99"] as const) {
+      const res = await runEditorOsc9({ macWindowAppearsOn: where })
+      expect(res.row.status, `mac window on ${where}`).toBe("probe-todo")
+    }
+    const otherWin = await runEditorOsc9({ appOtherWindowOnOsc9: true })
+    expect(otherWin.row.status).toBe("probe-todo")
+    expect(otherWin.row.tests[0]?.reason).toContain("other-window-44.png")
+  })
+
+  test("non-editor macOS app does not attach editorOsc9Notification and keeps default hostGap", async () => {
+    const { row } = await runEditorOsc9({ appId: "iterm2" })
+    expect(row.status).toBe("probe-todo")
+    expect(row.tests[0]?.reason).toContain("No owned desktop notification observer")
+  })
+})

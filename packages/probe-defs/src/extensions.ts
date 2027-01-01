@@ -22,6 +22,7 @@ import { macOsc9ProgressResult } from "./mac-osc9-progress.ts"
 import { macOsc555StreamResult } from "./mac-osc555-stream.ts"
 import { cmuxOsc9ProgressResult } from "./cmux-osc9-progress.ts"
 import { macOsc440AudioResult } from "./mac-osc440-audio.ts"
+import { editorOsc9NotificationResult } from "./editor-osc9-notifications.ts"
 import { macOsc5522WriteResult } from "./mac-osc5522-write.ts"
 import { macOsc22PointerResult } from "./mac-osc22-pointer.ts"
 import { createHash } from "node:crypto"
@@ -7162,6 +7163,9 @@ export const NOTIFICATION_UNREAD =
  * wait starts at its answer, and one more control notification must arrive after the wait (#34529).
  */
 async function liveNotificationProbe(ctx: TermProbeSource, selector: "9" | "99" | "777"): Promise<ProbeCallbackResult> {
+  if (selector === "9" && !ctx.withNotificationObserver && ctx.editorOsc9Notification) {
+    return editorOsc9NotificationResult(ctx)
+  }
   if (!ctx.withNotificationObserver && ctx.readCmuxNotifications) {
     return gradeCmuxNotification(await ctx.readCmuxNotifications(), selector)
   }
