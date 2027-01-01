@@ -3248,7 +3248,6 @@ export interface TermProbeSource {
     readonly closeTimeoutMs?: number
     readonly minSilentWaitMs?: number
     readonly pollIntervalMs?: number
-    readonly silentPollIntervalMs?: number
   }
   /**
    * #34529 Piece 45 point 5: read-only macOS CoreAudio output-running probe for OSC 440

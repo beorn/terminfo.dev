@@ -35,7 +35,6 @@ export const EDITOR_OSC9_APPEAR_TIMEOUT_MS = 5_000
 export const EDITOR_OSC9_CLOSE_TIMEOUT_MS = 20_000
 export const EDITOR_OSC9_MIN_SILENT_WAIT_MS = 3_000
 export const EDITOR_OSC9_POLL_INTERVAL_MS = 250
-export const EDITOR_OSC9_SILENT_POLL_INTERVAL_MS = 750
 
 /** Runs 53067846385 and 53068297088: with the first picture, two windows of this size turned up on the Mac's screen. */
 const PICTURE_WINDOW_SIDE = 28
@@ -57,7 +56,6 @@ export interface EditorOsc9NotificationDriver {
   readonly closeTimeoutMs?: number
   readonly minSilentWaitMs?: number
   readonly pollIntervalMs?: number
-  readonly silentPollIntervalMs?: number
 }
 
 export interface EditorOsc9SendSummary {
@@ -145,7 +143,6 @@ export async function editorOsc9NotificationResult(ctx: TermProbeSource): Promis
   const closeTimeoutMs = Math.max(1, driver.closeTimeoutMs ?? EDITOR_OSC9_CLOSE_TIMEOUT_MS)
   const minSilentWaitMs = Math.max(1, driver.minSilentWaitMs ?? EDITOR_OSC9_MIN_SILENT_WAIT_MS)
   const pollIntervalMs = Math.max(1, driver.pollIntervalMs ?? EDITOR_OSC9_POLL_INTERVAL_MS)
-  const silentPollIntervalMs = Math.max(1, driver.silentPollIntervalMs ?? EDITOR_OSC9_SILENT_POLL_INTERVAL_MS)
   const capture = ctx.capture
 
   const steps: EditorOsc9SendSummary[] = []
@@ -355,7 +352,7 @@ export async function editorOsc9NotificationResult(ctx: TermProbeSource): Promis
         // The last picture itself starts at or after the whole wait, however long the looks before it took.
         if (shot.startedAt - sentAt >= osc9WaitMs) break
         const left = osc9WaitMs - (sourceNow(ctx) - sentAt)
-        if (left > 0) await sleep(Math.min(silentPollIntervalMs, left))
+        if (left > 0) await sleep(Math.min(pollIntervalMs, left))
       }
       finish({ changed: osc9ShownFrame !== undefined, waitTargetMs: osc9WaitMs, longestGapMs })
       retainedFrames.push(lastOsc9Frame)

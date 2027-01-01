@@ -74,6 +74,8 @@ const PICTURE_WINDOW_CASES: Record<
 }
 
 interface EditorSimOptions {
+  /** Which slow look, late window or message that stays the run has; the names stand where they are used. */
+  gap?: string
   appId?: "com.microsoft.VSCode" | "cursor" | "iterm2"
   unstableBaseline?: boolean
   openControlShows?: boolean
@@ -244,6 +246,8 @@ async function runEditorOsc9(opts: EditorSimOptions = {}) {
     refBytes.set(ref, new TextEncoder().encode(visual))
     const capturedAt = fakeClockMs
     if (opts.gap === "slow looks" && activePhase.startsWith("osc9")) fakeClockMs += 3_090
+    // 935 ms for each look, as on GitHub's Mac in run 53072366789.
+    if (opts.gap === "slow Mac" && activePhase.startsWith("osc9")) fakeClockMs += 885
     return {
       frame: {
         role: request.role,
@@ -513,6 +517,16 @@ describe("VS Code and Cursor OSC 9 whole-window picture probe (#34529 Piece 80 p
     const { row } = await runEditorOsc9({ gap })
     expect(row.status).toBe("probe-todo")
     expect(row.tests[0]?.reason).toContain(says)
+  })
+
+  // @failure Our own pause between two looks pushed a slow Mac over the gap limit (#34529, run 53072366789: 2,621 ms).
+  test("a Mac that needs 935 ms for each look still looks often enough", async () => {
+    const { batch, row } = await runEditorOsc9({ gap: "slow Mac" })
+    expect(row.status).toBe("unsupported")
+    for (const step of decodeReply(batch.rawReplies).steps.slice(1, 3)) {
+      expect(step.longestGapMs).toBeGreaterThan(1_870)
+      expect(step.longestGapMs).toBeLessThanOrEqual(2_500)
+    }
   })
 
   test("the last picture after each OSC 9 starts at or after the whole wait", async () => {
