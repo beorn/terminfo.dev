@@ -5405,7 +5405,10 @@ describe("Piece 99: Warp mouse, Warp 133 A/B/P, and console taskbar cards (#3452
           assertions: [],
         }),
       )
-      expect(ev.join(" ")).not.toContain("sent 6 sequences")
+      expect(ev).toEqual([
+        `Warp's own debug log shows that OSC 133;${featureId.slice(-1).toUpperCase()} arrived.`,
+        "What Warp does with it we read in its newest public source code, which may not match this version exactly.",
+      ])
       expect(ev.join(" ")).not.toMatch(/blocks\.rs|honor_ps1|7c3f1f9e7850/)
       const model = buildCardModel({
         status: "untestable",

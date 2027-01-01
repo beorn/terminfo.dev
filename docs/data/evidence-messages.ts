@@ -294,7 +294,7 @@ export type EvidenceFacts =
   | { kind: "app-state"; read: "clipboard-kept" }
   /** `listed`: read from the app's own list of notifications, not on the desktop. */
   | { kind: "notification"; text: CardValue; delivered: boolean; deadlineMs: number; listed?: true; forms?: number }
-  | { kind: "untestable"; sent: number; answered: number; reasonCode?: string; warpPrompt?: "logged" | "declared" }
+  | { kind: "untestable"; sent: number; answered: number; reasonCode?: string; warpPromptLogged?: true }
   | { kind: "library-state"; state: CardValue | { block: true }; clipboardHeld?: true }
   | {
       kind: "reply-failure"
@@ -4247,7 +4247,7 @@ export function evidenceFacts(stored: StoredEvidence): EvidenceFacts {
       sent: stored.writes.length + stored.queries.length,
       answered: stored.queries.filter(answered).length,
       ...(stored.reasonCode !== undefined && { reasonCode: stored.reasonCode }),
-      ...(warp && { warpPrompt: logged ? "logged" : "declared" }),
+      ...(logged && { warpPromptLogged: true as const }),
     }
   }
   if (stored.subjectKind === "lib") {
@@ -5362,15 +5362,13 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
         ? `It reached the desktop within ${deadlineMs} ms.`
         : `No notification with that text reached the desktop within ${deadlineMs} ms.`,
   ],
-  untestable: ({ sent, answered: replies, reasonCode, warpPrompt }, probeId) => {
-    if (warpPrompt) {
-      const mark = `OSC 133;${probeId.slice(-1).toUpperCase()}`
+  untestable: ({ sent, answered: replies, reasonCode, warpPromptLogged }, probeId) => {
+    // The log shows the arrival alone; what Warp does with it is read in its source, and the card says so (@dev/43, a20f3793).
+    if (warpPromptLogged)
       return [
-        warpPrompt === "logged"
-          ? `Warp's debug log saw ${mark} arrive, but only the shell's own prompt can trigger it.`
-          : "Warp reads this mark only in the shell's own prompt, not from a running program.",
+        `Warp's own debug log shows that OSC 133;${probeId.slice(-1).toUpperCase()} arrived.`,
+        "What Warp does with it we read in its newest public source code, which may not match this version exactly.",
       ]
-    }
     const why = reasonCode === undefined ? undefined : UNTESTABLE_REASON[reasonCode]
     if (reasonCode !== undefined && why === undefined) throw new Error(`no wording for reason code ${reasonCode}`)
     if (why) return [`Not run: ${why}.`]
