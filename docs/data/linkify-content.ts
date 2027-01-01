@@ -13,6 +13,7 @@ import { createLinkifier } from "vitepress-enrich"
 import { loadFeatures, loadTerminals, type FeatureRecord } from "@terminfo/catalog"
 import { loadCategories } from "./categories.ts"
 import { publicFeatures } from "./public-features.ts"
+import { publicDescription, publicTerminalLabel } from "./public-about.ts"
 
 interface GlossaryEntity {
   term: string
@@ -119,13 +120,17 @@ export function loadTerminfoEntities(options: TerminfoEntitiesOptions = {}): Glo
   }
 
   const terminals = loadTerminals(contentDir)
-  for (const entry of Object.values(terminals)) {
+  for (const [id, entry] of Object.entries(terminals)) {
     if (entry.unlisted) continue
+    const label = publicTerminalLabel(id, entry.label)
+    const description = entry.description
+      ? publicDescription(entry.slug, entry.description, entry.kind)
+      : entry.description
     pushEntity(
       entities,
-      entry.label,
+      label,
       `/terminals/${entry.slug}`,
-      summarize(entry.description, `${entry.label} terminal emulator`),
+      summarize(description, `${label} terminal emulator`),
       tooltipOnlyHrefs,
       3,
     )

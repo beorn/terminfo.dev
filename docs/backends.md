@@ -21,7 +21,7 @@ Other programs build these in.
     <span class="backend-name">xterm.js</span>
     <span class="backend-lang">TypeScript</span>
   </div>
-  <p class="backend-desc">The terminal library inside VS Code, Cursor, Hyper and many web terminals.</p>
+  <p class="backend-desc">The terminal library inside VS Code, Grok Build (formerly Cursor), Hyper and many web terminals.</p>
 </a>
 
 <a class="backend-card" href="/terminals/vterm-js">

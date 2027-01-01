@@ -97,7 +97,7 @@ The part of a terminal that reads commands, tested without a window. See [Parser
     <span class="term-name">xterm.js</span>
     <span class="term-tag">TypeScript</span>
   </div>
-  <p class="term-desc">The terminal library inside VS Code, Cursor and many web terminals.</p>
+  <p class="term-desc">The terminal library inside VS Code, Grok Build (formerly Cursor) and many web terminals.</p>
 </a>
 
 <a class="term-card" href="/terminals/vterm-js">

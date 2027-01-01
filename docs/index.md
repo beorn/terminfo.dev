@@ -317,7 +317,7 @@ function resolveMatrixCell(featureId, backendName) {
     <div class="baseline-header">
       <span class="baseline-icon">{{ BASELINE_ICONS[bl] }}</span>
       <a class="baseline-name" :href="'/baseline/' + bl">{{ bl.charAt(0).toUpperCase() + bl.slice(1) }}</a>
-      <span class="baseline-count">{{ data.baselines[bl]?.length ?? 0 }} features</span>
+      <span class="baseline-count">{{ data.baselines[bl]?.length ?? 0 }} {{ (data.baselines[bl]?.length ?? 0) === 1 ? 'feature' : 'features' }}</span>
     </div>
     <div class="baseline-desc">{{ BASELINE_DESCRIPTIONS[bl] }}</div>
     <div class="term-rows term-rows-card">
@@ -391,7 +391,7 @@ function resolveMatrixCell(featureId, backendName) {
     <div class="baseline-header">
       <span class="baseline-icon">{{ BASELINE_ICONS[bl] }}</span>
       <a class="baseline-name" :href="'/baseline/' + bl">{{ bl.charAt(0).toUpperCase() + bl.slice(1) }}</a>
-      <span class="baseline-count">{{ data.baselines[bl]?.length ?? 0 }} features</span>
+      <span class="baseline-count">{{ data.baselines[bl]?.length ?? 0 }} {{ (data.baselines[bl]?.length ?? 0) === 1 ? 'feature' : 'features' }}</span>
     </div>
     <div class="term-rows term-rows-card">
       <TermRow v-for="b in rankedBaseline(headlessBackends, bl)" :key="b.name" card :name="rowName(b.name)" :href="'/terminals/' + termSlug(b.name)" :os="rowOs(b.name)" :platform="rowPlatform(b.name)"

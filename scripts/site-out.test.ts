@@ -13,6 +13,7 @@ import {
   siteAnalysisPath,
   siteCacheDir,
   siteDistDir,
+  siteFailurePath,
   siteOutRoot,
   siteRebuildMarkerPath,
   siteTempDir,
@@ -37,6 +38,20 @@ it("roots every build write under TERMINFO_SITE_OUT_DIR when it is set", () => {
   expect(siteCacheDir(env)).toBe(join("/var/terminfo-site", "cache"))
   expect(siteTempDir(env)).toBe(join("/var/terminfo-site", "temp"))
   expect(siteAnalysisPath(repoRoot, env)).toBe(join("/var/terminfo-site", "content", "analysis.json"))
+})
+
+it("keeps why a build failed, without anything from the environment", () => {
+  // An empty state root has no probe payload, so the real build script fails before it builds anything.
+  const directory = mkdtempSync(join(tmpdir(), "terminfo-build-failed-"))
+  const env = { ...process.env, TERMINFO_SITE_OUT_DIR: directory, BUILD_TEST_VALUE: "must-not-be-kept" }
+  const result = spawnSync("bun", ["scripts/site-build.ts"], { cwd: repoRoot, env, encoding: "utf8" })
+  expect(result.status).toBe(1)
+  const kept = readFileSync(siteFailurePath(repoRoot, env), "utf8")
+  expect(kept).toContain("ENOENT")
+  expect(kept).toContain("probes.json")
+  expect(kept).not.toContain("must-not-be-kept")
+  expect(siteFailurePath(repoRoot, {})).toBe(join(repoRoot, "build-failed.log"))
+  rmSync(directory, { recursive: true, force: true })
 })
 
 it("the client loader reads only its own landing's prepared probe data", async () => {

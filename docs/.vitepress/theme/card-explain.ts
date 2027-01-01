@@ -27,6 +27,8 @@ import {
   type TraceQuery,
 } from "../../data/evidence-reader.ts"
 import { categoryOf } from "../../data/result-categories.ts"
+import { kittyTransmitSettingForDisplay } from "../../data/off-by-default.ts"
+import type { nonDefaultSettingQualifier } from "../../data/non-default-setting.ts"
 import { decidingTry } from "./card-proof.ts"
 import {
   COMMAND_NAMES,
@@ -2350,6 +2352,7 @@ function untestableCauseExplanation(
   subjectKind: string | undefined,
   cause: string,
   exchange?: ExchangeInput,
+  kittyTransmitSetting?: string,
 ): string {
   switch (cause) {
     case "permission":
@@ -2411,6 +2414,9 @@ function untestableCauseExplanation(
     case "prereq-deccara-absent":
       return "DECSACE changes how DECCARA works, and DECCARA doesn’t work here."
     case "prereq-kitty-transmit-absent":
+      if (subjectKind === "lib" && featureId === "extensions.kitty-graphics.display" && kittyTransmitSetting) {
+        return `The library takes no Kitty images as delivered, so there was nothing to show. Its setting ${kittyTransmitSetting} turns them on.`
+      }
       return `The ${subjectKind === "lib" ? "library" : "terminal"} didn’t confirm our test image, so we couldn’t test showing or animating it.`
     case "prereq-color-setup-absent":
       return "We couldn’t set a color here first, so there was nothing to reset or save."
@@ -4849,6 +4855,10 @@ interface BuildCardInput {
   readonly featureName: string
   readonly shortSubjectName?: string
   readonly subjectKind?: string
+  readonly subjectPage?: string
+  readonly subjectVersion?: string
+  readonly subjectOs?: string | null
+  readonly nonDefaultSetting?: Parameters<typeof nonDefaultSettingQualifier>[0]
   readonly assertionType?: string
   readonly declaredSequence?: string
   readonly expectedSentence?: string
@@ -5000,12 +5010,21 @@ function buildCardModelInner(input: BuildCardInput, partWords: ReturnType<typeof
       causeSlug === "prereq-color-setup-absent" && featureId !== "sgr.underline-color-reset"
         ? unansweredColorQueryCode(exchange, parserState)
         : undefined
+    const kittyTransmitSetting = kittyTransmitSettingForDisplay({
+      page: input.subjectPage,
+      subjectKind,
+      featureId,
+      status,
+      version: input.subjectVersion,
+      os: input.subjectOs,
+      nonDefaultSetting: input.nonDefaultSetting,
+    })
     const specific = cleanReview && causeSlug !== "warp-prompt-mark-shell-only"
       ? capitalizeFirst(/[.!?]$/.test(cleanReview) ? cleanReview : `${cleanReview}.`)
       : unansweredColorQuery
         ? `${subjectKind === "lib" ? "This library" : "This terminal"} did not answer the OSC ${unansweredColorQuery} color query, so there was no starting color to change and reset.`
         : causeSlug
-          ? untestableCauseExplanation(featureId, subjectKind, causeSlug, exchange)
+          ? untestableCauseExplanation(featureId, subjectKind, causeSlug, exchange, kittyTransmitSetting)
           : ""
     return {
       measured: false,
@@ -7243,11 +7262,9 @@ export function editorLogNamesItsFailure(model: CardModel, evidence: readonly st
       // The program's own word names every one of them, so each step failed.
       result: "fail" as const,
     })),
-    expected: {
-      ...model.expected,
-      words: `${word.app} knows the ${several ? "commands" : "command"}`,
-    },
-    received: { ...model.received, words: did },
+    // Words only: a reply stored with the row answers another question, such as Warp's for mode 2026 beside OSC 5522.
+    expected: { words: `${word.app} knows the ${several ? "commands" : "command"}` },
+    received: { words: did },
     verdict: { tone: "no", text: `${did}.` },
     closing: `${did}.`,
   }
@@ -10278,6 +10295,30 @@ function decrqssConstantLevelNamesItsFailure(model: CardModel, input: BuildCardI
   }
 }
 
+/** Mode 1005 widens the window before clicking past column 95; insert that step from this run's CSI 18 t answers (#34529). */
+function utf8MouseNamesItsWidening(
+  model: CardModel,
+  featureId: string,
+  events: readonly TraceEvent[] = [],
+): CardModel {
+  if (featureId !== "modes.utf8-mouse-1005" || !model.measured || model.steps.length === 0) return model
+  const beforeWrite = events.findIndex((event) => event.kind === "write")
+  const setupEvents = beforeWrite >= 0 ? events.slice(0, beforeWrite) : events
+  const widths = setupEvents.flatMap((event) => {
+    const size = event.sequence?.startsWith("\x1b[18t") ? /^\x1b\[8;\d+;(\d+)t/.exec(event.match?.[0] ?? "") : null
+    return size ? [Number(size[1])] : []
+  })
+  if (widths.length < 2) return model
+  const from = widths[0]!
+  const to = widths[widths.length - 1]!
+  if (to <= from) return model
+  const sizeStep = model.steps.findIndex((step) => step.code === "ESC [ 18 t")
+  if (sizeStep < 0) return model
+  const steps = [...model.steps]
+  steps.splice(sizeStep + 1, 0, { num: 0, code: "", words: `Widen the window from ${from} to ${to} columns` })
+  return { ...model, steps: steps.map((step, index) => ({ ...step, num: index + 1 })) }
+}
+
 export function buildCardModel(input: BuildCardInput): CardModel {
   const partWords = input.subjectKind === "lib" ? undefined : alternateScreenWords(input.featureId, input.captures)
   const card = buildCardModelInner(input, partWords)
@@ -10382,6 +10423,7 @@ export function buildCardModel(input: BuildCardInput): CardModel {
     (m) => reverseWrapShowsTheWrap(m, input.featureId),
     (m) => reverseWrapMarksWhatDecided(m, input.featureId, input.exchange?.assertions?.[0]?.observed),
     (m) => utf8ClickShowsItsBytes(m, input.featureId, input.exchange?.events ?? []),
+    (m) => utf8MouseNamesItsWidening(m, input.featureId, input.exchange?.events),
     (m) => passedReplySaysWhy(m, input.featureId, input.exchange?.events),
     (m) => enterPassesByTheWayBack(m, input.featureId, input.hasPicture === true),
     (m) => marksTheRoundItShows(m, input.featureId, input.subjectKind, input.exchange?.events),

@@ -40,8 +40,43 @@ export const NOT_SHOWN: Readonly<Record<string, readonly string[]>> = {
   ],
 }
 
+/** The single public display name for Cursor after its rename to Grok Build. */
+export const GROK_BUILD_LABEL = "Grok Build (formerly Cursor)"
+
+/** Public display label for a terminal catalog entry. */
+export const publicTerminalLabel = (id: string, label: string): string => (id === "cursor" ? GROK_BUILD_LABEL : label)
+
+const CURSOR_ABOUT_LINK = '<a href="/terminals/cursor" class="hover-link">Cursor</a>'
+const GROK_BUILD_ABOUT_LINK = `<a href="/terminals/cursor" class="hover-link">${GROK_BUILD_LABEL}</a>`
+
+/** Short descriptions for library pages that would otherwise inherit their app's entry in content/terminals.json (#34529). */
+const LIBRARY_DESCRIPTIONS: Readonly<Record<string, string>> = {
+  alacritty: "Alacritty’s Rust terminal library (alacritty_terminal), tested without a window.",
+  wezterm: "WezTerm’s Rust terminal library (tattoy-wezterm-term fork), tested without a window.",
+  "headless-kitty": "Kitty’s terminal screen library (kitty.fast_data_types), tested without a window.",
+}
+
+/** About-fold texts for library pages that would otherwise inherit their app's entry in content/terminals.json (#34529). */
+const LIBRARY_ABOUT: Readonly<Record<string, string>> = {
+  alacritty:
+    '<p><strong>alacritty_terminal</strong> is the Rust library inside <a href="/terminals/app-alacritty" class="hover-link">Alacritty</a>, tested here without a window or renderer. The Alacritty application has <a href="/terminals/app-alacritty" class="hover-link">a page of its own</a>.</p>',
+  wezterm:
+    '<p>This page measures <code>tattoy-wezterm-term</code>, the Tattoy project’s Rust fork of WezTerm’s terminal library, tested without a window. The WezTerm application has <a href="/terminals/app-wezterm" class="hover-link">a page of its own</a>.</p>',
+  "headless-kitty":
+    '<p>This page measures Kitty’s own screen library (<code>kitty.fast_data_types</code>), tested without a window. The Kitty application has <a href="/terminals/kitty" class="hover-link">a page of its own</a>.</p>',
+}
+
+/** A terminal's short description as the pages show it. */
+export const publicDescription = (slug: string, description: string, kind?: string): string => {
+  if (kind === "lib" && LIBRARY_DESCRIPTIONS[slug]) return LIBRARY_DESCRIPTIONS[slug]!
+  return slug === "xterm-js" ? description.replace(/\bCursor\b/, GROK_BUILD_LABEL) : description
+}
+
 /** An About text as the pages show it. */
-export const publicAbout = (body: string): string =>
-  Object.values(NOT_SHOWN)
+export const publicAbout = (body: string, slug?: string, kind?: string): string => {
+  if (kind === "lib" && slug && LIBRARY_ABOUT[slug]) return LIBRARY_ABOUT[slug]!
+  const cleaned = Object.values(NOT_SHOWN)
     .flat()
     .reduce((text, sentence) => text.replace(sentence, ""), body)
+  return slug === "xterm-js" ? cleaned.replace(CURSOR_ABOUT_LINK, GROK_BUILD_ABOUT_LINK) : cleaned
+}

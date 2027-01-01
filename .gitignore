@@ -14,3 +14,4 @@ packages/*/dist/
 !docs/public/og-image.png
 .gstack/
 /collector.log
+/build-failed.log

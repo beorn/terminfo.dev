@@ -121,7 +121,7 @@ const analysisKey = 'standards-index'
     </div>
     <p class="standard-tagline">{{ standardsMeta[tag]?.tagline }}</p>
     <div class="standard-stats">
-      <span class="standard-feature-count">{{ countFeaturesForTag(tag) }} features</span>
+      <span class="standard-feature-count">{{ countFeaturesForTag(tag) }} {{ countFeaturesForTag(tag) === 1 ? 'feature' : 'features' }}</span>
     </div>
   </a>
 </div>
