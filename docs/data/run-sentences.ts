@@ -1376,7 +1376,6 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
   // Terminal.app keeps two characters and draws them as one flag (#34529).
   {
     test: "text.wide.emoji-flags",
-    kind: "term",
     check: /^Each flag is one drawing across two columns/,
     expected: "The flag is one picture, two columns wide",
     yes: "The flag is one picture, two columns wide",
@@ -1385,7 +1384,6 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
   },
   {
     test: "text.wide.emoji-flags",
-    kind: "term",
     check: /^Each flag is a single drawing across two columns/,
     on: "both",
     expected: "The flag is one character, two columns wide",

@@ -3384,3 +3384,38 @@ describe("Piece 82 Point 6: multiplexer modes.focus-tracking outer-log (#34529, 
     expect(model.received?.words).toBe("The multiplexer doesn't pass the mode on, so the program gets no focus reports")
   })
 })
+
+describe("Piece 82 Point 5: multiplexer text.wide.emoji-flags (#34529)", () => {
+  it("uses the same three flag sentences for multiplexers as for terminals", () => {
+    const draw = (status: "supported" | "unsupported", expected: string) =>
+      buildCardModel({
+        status,
+        featureId: "text.wide.emoji-flags",
+        featureName: "Emoji flags",
+        shortSubjectName: "tmux",
+        subjectKind: "mux",
+        assertionType: "screenshot",
+        declaredSequence: "",
+        expectedSentence: "",
+        traceEvidence: ["Compared pictures of two countries' flags with plain letters and a wide character, then wrote over each second column."],
+        exchange: {
+          status,
+          writes: ["\u{1F1FA}\u{1F1F8}"],
+          events: [{ kind: "write", sequence: "\u{1F1FA}\u{1F1F8}" }],
+          assertions: [{ kind: status === "supported" ? "positive" : "negative", expected, observed: "{}" }],
+        },
+      } as never)
+
+    const yes = draw("supported", "Each flag is a single drawing across two columns")
+    expect(yes.expected?.words).toBe("The flag is one character, two columns wide")
+    expect(yes.received?.words).toBe("The flag is drawn as one character")
+
+    const no = draw("unsupported", "Each flag is a single drawing across two columns")
+    expect(no.expected?.words).toBe("The flag is one character, two columns wide")
+    expect(no.received?.words).toBe("The flag is drawn as two separate letters")
+
+    const shaped = draw("supported", "Each flag is one drawing across two columns")
+    expect(shaped.expected?.words).toBe("The flag is one picture, two columns wide")
+    expect(shaped.received?.words).toBe("The flag is one picture, two columns wide")
+  })
+})
