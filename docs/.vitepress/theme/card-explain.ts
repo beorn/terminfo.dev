@@ -7274,7 +7274,12 @@ export function editorLogNamesItsFailure(model: CardModel, evidence: readonly st
   if (!word || commands.length === 0) return model
   const several = commands.length > 1
   const did = word.no(several)
-  const named = model.steps.length === 1 && !several ? model.steps[0]!.words : "Send the command"
+  const named =
+    !several && model.steps.length === 1
+      ? model.steps[0]!.words
+      : !several && /^ESC \]5522;type=read\b/.test(commands[0]!)
+        ? "Read the clipboard (OSC 5522)"
+        : "Send the command"
   return {
     ...model,
     steps: commands.map((code, index) => ({
@@ -7304,6 +7309,26 @@ export function linkClicksAreShown(
   evidence: readonly string[] | undefined,
 ): CardModel {
   if (featureId !== "extensions.osc8") return model
+  if (
+    evidence?.some((line) =>
+      /^Compared pictures of the same word underlined, plain.*clicked.*with Ctrl held/i.test(line),
+    )
+  ) {
+    const cleaned = model.steps
+      .filter((step) => !/^ESC \[ \?100[0236] [hl]$/.test(step.code))
+      .map(({ num: _num, ...step }) => step)
+    const targetStart = cleaned.findLastIndex((step) => /^ESC \]8;;\S/.test(step.fullCode ?? step.code))
+    const steps: Omit<CardStepRow, "num">[] = cleaned.map((step, index) => {
+      if (targetStart > 0 && index < targetStart) {
+        const { result: _result, underTest: _underTest, ...plain } = step
+        return { ...plain, setup: true }
+      }
+      const { underTest: _underTest, ...rest } = step
+      return rest
+    })
+    steps.push({ words: "Click the link with Ctrl held", code: "", underTest: true })
+    return { ...model, steps: steps.map((step, index) => ({ ...step, num: index + 1 })) }
+  }
   const clicked = evidence
     ?.map((line) =>
       /^(Clicked|Double-clicked) \d+ places with (Ctrl|Cmd) held|^(Clicked) \d+ places with no key held/.exec(line),
@@ -7463,11 +7488,21 @@ export function reflowTellsItsTwoTries(
 /** The run on macOS names the address it judges "…-target": the mark belongs on the click after that link (#34529). */
 export function linkClickCarriesTheMark(model: CardModel, featureId: string | undefined): CardModel {
   if (featureId !== "extensions.osc8") return model
+  const mark = model.steps.find((step) => step.result)?.result
+  const winClick = model.steps.findIndex((step) => step.words === "Click the link with Ctrl held")
+  if (winClick >= 0 && mark) {
+    return {
+      ...model,
+      steps: model.steps.map((step, index) => {
+        const { result, underTest, ...plain } = step
+        return index === winClick ? { ...plain, underTest: true, result: mark } : result || underTest ? plain : step
+      }),
+    }
+  }
   const link = model.steps.findIndex((step) => /^ESC \]8;;\S+-target(?=\s)/.test(step.fullCode ?? step.code))
   const click = model.steps.findIndex(
     (step, index) => index > link && /^(?:Double-click|Click) it with Cmd/.test(step.words),
   )
-  const mark = model.steps.find((step) => step.result)?.result
   if (link < 0 || click < 0 || !mark) return model
   return {
     ...model,
@@ -8630,6 +8665,10 @@ export function effectStepIndex(
  * cell Y: #1161c9"). With the color of X folded away, that cell reads as if it had the wrong color.
  */
 export function firstStepInSight(steps: readonly CardStepRow[], judged: number, said: string): number {
+  if (steps[judged]?.words === "Click the link with Ctrl held") {
+    const startLink = steps.findLastIndex((step, i) => i < judged && step.words === "Start hyperlink")
+    if (startLink > 0 && judged - startLink <= 4) return startLink
+  }
   // What a restore brings back stands in the steps before the save: without them nobody can repeat the test.
   if (/^(?:Pop|Restore) /.test(steps[judged]?.words ?? "")) {
     const saved = steps.findLastIndex((step, i) => i < judged && /^(?:Push|Save) /.test(step.words))
@@ -10218,9 +10257,31 @@ function disambiguateRepeatedSteps(model: CardModel): CardModel {
     if (codes.size >= 2) colliding.add(words)
   }
   if (colliding.size === 0) return model
+  const stripEnding = (c: string) => c.replace(/ (?:BEL|ESC \\)$/, "")
+  const endingOnly = new Set<string>()
+  for (const words of colliding) {
+    const codes = [...groups.get(words)!]
+    const distinctPayloads = new Set(codes.map(stripEnding))
+    if (distinctPayloads.size === 1 && codes.every((c) => / (?:BEL|ESC \\)$/.test(c))) {
+      const sampleLabels = new Set(
+        model.steps
+          .filter((step) => step.words === words)
+          .map((step) => disambiguateStep(step))
+          .filter((label): label is string => Boolean(label)),
+      )
+      if (sampleLabels.size === 1) endingOnly.add(words)
+    }
+  }
   let changed = false
   const steps = model.steps.map((step) => {
     if (!colliding.has(step.words)) return step
+    if (endingOnly.has(step.words)) {
+      const code = norm(step.fullCode ?? step.code ?? "")
+      const ending = code.endsWith(" BEL") ? "ended with BEL" : code.endsWith(" ESC \\") ? "ended with ESC \\" : ""
+      if (!ending) return step
+      changed = true
+      return { ...step, words: `${step.words}, ${ending}` }
+    }
     const nextWords = disambiguateStep(step)
     if (!nextWords || nextWords === step.words) return step
     changed = true

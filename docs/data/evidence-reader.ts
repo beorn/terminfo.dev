@@ -288,7 +288,9 @@ function readEscapeToken(normalized: string, index: number): { token: string; le
       const csiBody = payload ? /^([?>=]?)([0-9:;]+)([ -/]*)([@-~])$/.exec(payload) : null
       const formattedPayload = csiBody
         ? [`${csiBody[1] ?? ""}${csiBody[2] ?? ""}`, csiBody[3], csiBody[4]].filter(Boolean).join(" ")
-        : payload
+        : op === "$q" && payload?.startsWith(" ")
+          ? `SP ${payload.slice(1)}`
+          : payload
       const parts = ["ESC", "P", status, op === "$q" ? "$ q" : "$ r", formattedPayload].filter(Boolean)
       return { token: parts.join(" "), length: 2 + full.length }
     }

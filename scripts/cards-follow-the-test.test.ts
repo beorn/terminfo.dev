@@ -514,6 +514,7 @@ describe("the result box finds its step", () => {
     expect(model.expected?.words).toBe("Warp knows the command")
     expect(model.received?.words).toBe("Warp’s own debug log lists the command as unhandled")
     expect(model.verdict).toEqual({ tone: "no", text: "Warp’s own debug log lists the command as unhandled." })
+    expect(model.steps[0]?.words).toBe("Read the clipboard (OSC 5522)")
   })
 
   // Piece 97 (#34529): Warp dual-screen 1002/1003 No cards say what works (second screen only), and Warp 133 A/B/P

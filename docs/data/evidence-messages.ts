@@ -5203,10 +5203,10 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
     }
     if (facts.read === "win-osc8-link") {
       return [
-        "Compared pictures of the same word underlined, plain and as a link, also with the pointer on it, then clicked it with Ctrl held.",
+        "Compared pictures of the same word underlined, plain, and as a link, with the pointer over it, and clicked the link with Ctrl held.",
         facts.opened
           ? "The link opened the hidden address."
-          : "Nothing opened, while a link opened directly afterwards reached our test.",
+          : "The link looked like plain text even on hover and nothing opened, while a link opened directly afterwards reached our test.",
       ]
     }
     if (facts.read === "mac-flash") {
