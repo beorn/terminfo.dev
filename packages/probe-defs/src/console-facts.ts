@@ -8,13 +8,7 @@
 import { decidedOn } from "./deciding-calls.ts"
 import { notTestedResult, parserStateResult, replyFailure, reportsDecidedOutcome } from "./helpers.ts"
 import { settledTitle } from "./title-settle.ts"
-import type {
-  ParserTraceReading,
-  ProbeCallbackResult,
-  ProbeDefinition,
-  ProbeTestInput,
-  TermProbeSource,
-} from "./types.ts"
+import type { ParserTraceReading, ProbeCallbackResult, ProbeDefinition, TermProbeSource } from "./types.ts"
 
 /** Why the title is all there is to read, as Microsoft documents a window. It goes into the result's record. */
 export const ONE_WINDOW_TITLE =
@@ -196,49 +190,23 @@ async function oneTitleResult(
 /** Ends the collector's message when a picture's background isn't the calibrated one, as after OSC 11 in a console. */
 export const BACKGROUND_NOT_CALIBRATED = "differs from calibrated background anchor"
 
-function appendTraceReason(ownReason: string, traceReason: string): string {
-  const first = ownReason.trim()
-  const rest = traceReason.trim().replace(/^Open:\s*/i, "")
-  if (!rest) return first
-  const second = rest.replace(/^./, (c) => c.toUpperCase())
-  const sep = /[.!?]$/.test(first) ? " " : ". "
-  const end = /[.!?]$/.test(second) ? "" : "."
-  return `${first}${sep}${second}${end}`
-}
-
-function withTodoReason<T extends ProbeTestInput>(test: T, reason: string): T {
-  return test.status === "probe-todo" ? { ...test, reason } : test
-}
-
-/** Keeps an Open row's own reason and stored answer while adding what the parser trace said as a second sentence. */
+/** An Open of ours keeps its own reason and stored answer; what the console's log said follows as a second sentence. */
 function keepOwnOpenWithTrace(own: ProbeCallbackResult, traced: ProbeCallbackResult): ProbeCallbackResult {
   const ownReason = own.note ?? own.tests?.find((t) => t.status === "probe-todo")?.reason ?? own.notTested?.noObservable
+  const traceReason = (traced.note ?? traced.notTested?.noObservable ?? "").replace(/^Open:\s*/, "")
   if (!ownReason) return traced
-  const traceReason = traced.note ?? traced.notTested?.noObservable ?? ""
   if (!traceReason) return own
-  const combined = appendTraceReason(ownReason, traceReason)
-  if (own.observation) {
-    return {
-      ...own,
-      note: combined,
-      ...(own.tests && { tests: own.tests.map((test) => withTodoReason(test, combined)) }),
-      observation: { ...own.observation, note: combined },
-    }
-  }
-  if (own.notTested) {
-    return {
-      ...own,
-      note: combined,
-      ...(own.tests && { tests: own.tests.map((test) => withTodoReason(test, combined)) }),
-      notTested: { ...own.notTested, noObservable: combined },
-    }
-  }
-  const [first, ...rest] = own.tests
+  const sentence = (text: string) => `${text[0]!.toUpperCase()}${text.slice(1).replace(/\.$/, "")}.`
+  const note = `${sentence(ownReason)} ${sentence(traceReason)}`
   return {
     ...own,
-    note: combined,
-    tests: [withTodoReason(first, combined), ...rest.map((test) => withTodoReason(test, combined))],
-  }
+    note,
+    ...(own.tests && {
+      tests: own.tests.map((test) => (test.status === "probe-todo" ? { ...test, reason: note } : test)),
+    }),
+    ...(own.observation && { observation: { ...own.observation, note } }),
+    ...(own.notTested && { notTested: { ...own.notTested, noObservable: note } }),
+  } as ProbeCallbackResult
 }
 
 /** An App's own test comes first. The trace then decides a row it left open, and never one whose effect was seen. */
