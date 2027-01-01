@@ -49,7 +49,7 @@ export type ScreenDetail =
   /** How many operator pairs changed when they stood together, and the font, when the run named it. */
   | { kind: "ligatures"; pairs?: number; changed?: number; font?: string }
   /** Two flags in an app: one character each, one picture over two characters, or the letters side by side (#34529). */
-  | { kind: "flags"; drawn: "character" | "picture" | "letters" }
+  | { kind: "flags"; drawn: "character" | "picture" | "letters"; font?: string }
   /** Light and dark, switched four times: a report with the mode on, or how the app showed that it followed (#34529). */
   | { kind: "theme-switch"; seen: "report" | "answer" | "background" }
   | {
@@ -1573,8 +1573,20 @@ function flagScreen(stored: StoredEvidence): ScreenResult | undefined {
   const judged = /^Each flag is (one|a single) drawing across two columns/.exec(stored.assertions[0]?.expected ?? "")
   if (stored.featureId !== "text.wide.emoji-flags" || !judged) return undefined
   const passed = stored.status === "supported"
+  const control = at(stored.callback, "colorEmojiControl")
+  if (control !== undefined) {
+    if (!passed && (at(control, "drawn") !== true || at(control, "inColor") !== true)) {
+      fail(stored, "screen", "split flags without a drawn color emoji control")
+    }
+    const fontBlock = at(control, "font")
+    if (fontBlock !== undefined && typeof at(fontBlock, "family") !== "string") {
+      fail(stored, "screen", "flag color emoji control with an unreadable font name")
+    }
+  }
+  const family = at(control, "font.family")
+  const font = family === "Noto Color Emoji" ? { font: "Noto Color Emoji" } : {}
   const drawn = !passed ? "letters" : judged[1] === "one" ? "picture" : "character"
-  return { outcome: passed ? "expected" : "changed", detail: { kind: "flags", drawn } }
+  return { outcome: passed ? "expected" : "changed", detail: { kind: "flags", drawn, ...font } }
 }
 
 function themeSwitchScreen(stored: StoredEvidence): ScreenResult | undefined {
@@ -3923,7 +3935,7 @@ function screenDetailSentences(detail: ScreenDetail, region?: Region): string[] 
       ]
     case "flags":
       return [
-        "Compared pictures of two countries' flags with plain letters and a wide character, then wrote over each second column.",
+        `Compared pictures of two countries' flags with plain letters and a wide character${detail.font ? `, with ${detail.font} as the color emoji font` : ""}, then wrote over each second column.`,
         detail.drawn === "character"
           ? "Each flag was one drawing, and all of it went away."
           : detail.drawn === "picture"

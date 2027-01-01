@@ -3492,6 +3492,55 @@ describe("Piece 82 Point 5: multiplexer text.wide.emoji-flags (#34529)", () => {
     expect(shaped.expected?.words).toBe("The flag is one picture, two columns wide")
     expect(shaped.received?.words).toBe("The flag is one picture, two columns wide")
   })
+
+  it("names the installed color emoji font and refuses a split-flag No without a drawn color control (#34529 Piece 90)", () => {
+    const flagStored = (status: "supported" | "unsupported", colorEmojiControl: Record<string, unknown>) =>
+      ({
+        runId: "piece90-flags",
+        featureId: "text.wide.emoji-flags",
+        subjectKind: "app",
+        os: "linux",
+        status,
+        assertionType: "screenshot",
+        writes: ["\u{1F600}", "\u{1F1FA}\u{1F1F8}", "\u{1F1FA}\u{1F1E6}"],
+        queries: [],
+        frameKinds: ["pixels"],
+        exchangeExtra: {},
+        callback: { colorEmojiControl },
+        assertions: [
+          {
+            kind: status === "supported" ? "positive" : "negative",
+            expected: "Each flag is a single drawing across two columns. Overwriting its second column clears both.",
+            observed: "{}",
+          },
+        ],
+      }) as unknown as StoredEvidence
+
+    const yes = evidenceSentences(
+      "text.wide.emoji-flags",
+      evidenceFacts(flagStored("supported", { drawn: true, inColor: true, font: { family: "Noto Color Emoji", version: "2.051" } })),
+    )
+    expect(yes).toEqual([
+      "Compared pictures of two countries' flags with plain letters and a wide character, with Noto Color Emoji as the color emoji font, then wrote over each second column.",
+      "Each flag was one drawing, and all of it went away.",
+    ])
+
+    const no = evidenceSentences(
+      "text.wide.emoji-flags",
+      evidenceFacts(flagStored("unsupported", { drawn: true, inColor: true, font: { family: "Noto Color Emoji", version: "2.051" } })),
+    )
+    expect(no).toEqual([
+      "Compared pictures of two countries' flags with plain letters and a wide character, with Noto Color Emoji as the color emoji font, then wrote over each second column.",
+      "Both flags began with the same drawing, the letter they share.",
+    ])
+
+    expect(() =>
+      evidenceFacts(flagStored("unsupported", { drawn: true, inColor: false, font: { family: "Noto Color Emoji", version: "2.051" } })),
+    ).toThrow(/color emoji control/)
+    expect(() =>
+      evidenceFacts(flagStored("unsupported", { drawn: false, inColor: false, font: { family: "Noto Color Emoji", version: "2.051" } })),
+    ).toThrow(/color emoji control/)
+  })
 })
 
 describe("Piece 82 Point 8: Zellij shell marks record and 133;Z / 633;Z sent pattern (#34529)", () => {
