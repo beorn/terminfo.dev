@@ -1,18 +1,16 @@
 /**
- * @failure Classic conhost OSC 9;4 Step 1 taskbar trial misgrades as Yes/No, leaks unmasked taskbar pixels, leaves the ITaskbarList3 control turned on after a throw, or fails real-caller runProbeBatch / run-parser ingestion.
+ * @failure Classic conhost OSC 9;4 Step 1b taskbar trial writes after losing ownership, swallows reset failures or claims back-at-rest after failed resets, lets a blinking pixel into the mask, or writes PNG files to disk.
  * @level l2
- * @consumer #34529 Piece 96 Step 1 classic conhost taskbar trial.
+ * @consumer #34529 Piece 96 Step 1b classic conhost taskbar trial.
  * @testonly none
  * @reach none
  */
-import { mkdtempSync, readFileSync, rmSync } from "node:fs"
+import { mkdtempSync, readdirSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, expect, test, vi } from "vitest"
 import { type ProbeSubject } from "@terminfo/probe-defs"
-import { parseObservation } from "@terminfo/run-parser"
 import * as terminalOwnership from "./owned-terminal.ts"
-import { decodePngBytes } from "./png-decode.ts"
 import { runProbeBatch } from "./probes/unified.ts"
 import {
   createWindowsCapture,
@@ -34,9 +32,10 @@ const W = 12
 const H = 4
 // Pixels [2..5] on row 2 belong to our console button's progress fill.
 const BUTTON_PIXELS = [2 * W + 2, 2 * W + 3, 2 * W + 4, 2 * W + 5]
-// Pixel (0, 0) is a steady non-button taskbar icon; pixel (11, 3) is a ticking clock.
+// Pixel (0, 0) is a steady non-button icon; (11, 3) ticks every frame; (10, 3) blinks during cycle 1 only.
 const ICON_PIXEL = 0
 const CLOCK_PIXEL = 3 * W + 11
+const BLINK_PIXEL = 3 * W + 10
 
 const consoleWin = (): Win32CaptureWindow => ({
   hwnd: CONSOLE_HWND,
@@ -60,13 +59,14 @@ const makeTaskbarFrame = (opts: {
   blank?: boolean
   bar?: "none" | "control" | "different"
   clockTick?: number
+  blinkOn?: boolean
 }): Uint8Array => {
   const buf = new Uint8Array(W * H * 4)
   if (opts.blank) return buf
-  // Non-uniform taskbar background + steady icon + ticking clock.
   for (let p = 0; p < W * H; p++) setBgra(buf, p, 32, 32, 36)
   setBgra(buf, ICON_PIXEL, 220, 180, 40)
   setBgra(buf, CLOCK_PIXEL, 200, ((opts.clockTick ?? 0) * 37) & 255, 210)
+  if (opts.blinkOn) setBgra(buf, BLINK_PIXEL, 255, 90, 90)
   if (opts.bar === "control") {
     for (const p of BUTTON_PIXELS) setBgra(buf, p, 40, 200, 80)
   } else if (opts.bar === "different") {
@@ -83,11 +83,17 @@ interface HarnessOptions {
   openExtraWindowAtEnd?: boolean
   throwOnCaptureIndex?: number
   setProgressError?: string
+  failOffAtCall?: number
+  failAllOff?: boolean
+  failWriteOnClearCall?: number
+  failAllWrites?: boolean
+  loseOwnershipAtIdentityRead?: number
+  blinkDuringFirstControlOn?: boolean
   realClock?: boolean
 }
 
 async function setupHarness(opts: HarnessOptions = {}) {
-  const dir = mkdtempSync(join(tmpdir(), "piece96-step1-"))
+  const dir = mkdtempSync(join(tmpdir(), "piece96-step1b-"))
   const retained: { path: string; sha256: string }[] = []
   const rawBuffers: Uint8Array[] = []
   const progressCalls: (number | null)[] = []
@@ -95,6 +101,10 @@ async function setupHarness(opts: HarnessOptions = {}) {
   let nowMs = 1_700_000_000_000
   let clockTick = 0
   let captureCount = 0
+  let identityReads = 0
+  let controlOnCount = 0
+  let offCallCount = 0
+  let clearWriteCount = 0
   let controlBar: "none" | "control" = "none"
   let oscBar: "none" | "control" | "different" = "none"
   let pendingClearFrames = 0
@@ -125,7 +135,8 @@ async function setupHarness(opts: HarnessOptions = {}) {
       } else if (oscBar !== "none") {
         bar = oscBar
       }
-      const buf = makeTaskbarFrame({ blank: opts.blank, bar, clockTick })
+      const blinkOn = Boolean(opts.blinkDuringFirstControlOn && controlBar === "control" && controlOnCount === 1)
+      const buf = makeTaskbarFrame({ blank: opts.blank, bar, clockTick, blinkOn })
       rawBuffers.push(buf)
       return buf
     },
@@ -134,31 +145,45 @@ async function setupHarness(opts: HarnessOptions = {}) {
   const capture = await createWindowsCapture(dir, {
     appPid: APP_PID,
     consoleHwnd: CONSOLE_HWND,
-    readConsoleIdentity: () => String(CONSOLE_HWND),
+    readConsoleIdentity: () => {
+      identityReads++
+      if (opts.loseOwnershipAtIdentityRead !== undefined && identityReads >= opts.loseOwnershipAtIdentityRead) {
+        return "0xdeadbeef"
+      }
+      return String(CONSOLE_HWND)
+    },
     os,
     onRetained: (entry) => retained.push(entry),
   })
 
   const setProgress = async (pct: number | null) => {
     progressCalls.push(pct)
-    if (pct !== null && opts.setProgressError) throw new Error(opts.setProgressError)
-    if (pct !== null && opts.controlShows !== false && !opts.blank) {
-      controlBar = "control"
-    } else if (pct === null) {
-      if (controlBar === "control" && (opts.controlClearDelayFrames ?? 0) > 0) {
-        pendingClearFrames = opts.controlClearDelayFrames!
-      }
-      controlBar = "none"
+    if (pct !== null) {
+      controlOnCount++
+      if (opts.setProgressError) throw new Error(opts.setProgressError)
+      if (opts.controlShows !== false && !opts.blank) controlBar = "control"
+      return
     }
+    offCallCount++
+    if (opts.failAllOff || opts.failOffAtCall === offCallCount) {
+      throw new Error(`ITaskbarList3 off failed (#${offCallCount})`)
+    }
+    if (controlBar === "control" && (opts.controlClearDelayFrames ?? 0) > 0) {
+      pendingClearFrames = opts.controlClearDelayFrames!
+    }
+    controlBar = "none"
   }
 
   const write = (seq: string) => {
     writes.push(seq)
+    if (opts.failAllWrites) throw new Error("stdout write broken")
     if (seq === "\x1b]9;4;1;50\x07") {
       if (opts.osc94Mode === "like the control") oscBar = "control"
       else if (opts.osc94Mode === "different") oscBar = "different"
       else oscBar = "none"
     } else if (seq === "\x1b]9;4;0\x07") {
+      clearWriteCount++
+      if (opts.failWriteOnClearCall === clearWriteCount) throw new Error(`OSC clear write failed (#${clearWriteCount})`)
       oscBar = "none"
       if (opts.openExtraWindowAtEnd) extraWindow = true
     }
@@ -190,7 +215,139 @@ async function setupHarness(opts: HarnessOptions = {}) {
   }
 }
 
-test("blank taskbar returns Open with blankTaskbar=true, maskPixels=0, and zero retained pictures", async () => {
+// --- 6 named Step 1b tests (each red on 52bcc96683) ---
+
+test("Step 1b #1: first ownership check fails — nothing written and run stops with MutationRestoreRefused", async () => {
+  const h = await setupHarness({ loseOwnershipAtIdentityRead: 1 })
+  try {
+    let caught: unknown
+    try {
+      await h.trial(h.write, async () => ({ row: 1, col: 1 }))
+    } catch (e) {
+      caught = e
+    }
+    expect(caught).toBeInstanceOf(Error)
+    expect((caught as Error).name).toBe("MutationRestoreRefused")
+    expect((caught as Error).message).toContain("clean-up incomplete: our window was no longer ours")
+    expect(h.progressCalls).toEqual([])
+    expect(h.writes).toEqual([])
+    expect(readdirSync(h.dir)).toEqual([])
+  } finally {
+    h.cleanup()
+  }
+})
+
+test("Step 1b #2: ownership lost during the control — nothing written afterwards and run stops", async () => {
+  // Read 1 = start, read 2 = r1, read 3 = r2, read 4 = before first setProgress(50); read 5 fails during first control poll.
+  const h = await setupHarness({ loseOwnershipAtIdentityRead: 5 })
+  try {
+    let caught: unknown
+    try {
+      await h.trial(h.write, async () => ({ row: 1, col: 1 }))
+    } catch (e) {
+      caught = e
+    }
+    expect(h.progressCalls).toEqual([50])
+    expect(h.writes).toEqual([])
+    expect(caught).toBeInstanceOf(Error)
+    expect((caught as Error).name).toBe("MutationRestoreRefused")
+    expect((caught as Error).message).toContain("clean-up incomplete: our window was no longer ours")
+    expect(h.rawBuffers.every((b) => b.every((v) => v === 0))).toBe(true)
+  } finally {
+    h.cleanup()
+  }
+})
+
+test("Step 1b #3a: both resets fail at end of trial — both named, back at rest never claimed, run stops", async () => {
+  // Cycle 1 off (#1) and Cycle 2 off (#2) succeed; OSC clear (#1) succeeds; finally resets (clear #2 + off #3) BOTH fail.
+  const h = await setupHarness({ osc94Mode: "at rest", failWriteOnClearCall: 2, failOffAtCall: 3 })
+  try {
+    let caught: unknown
+    try {
+      await h.trial(h.write, async () => ({ row: 1, col: 1 }))
+    } catch (e) {
+      caught = e
+    }
+    expect(caught).toBeInstanceOf(AggregateError)
+    expect((caught as Error).name).toBe("MutationRestoreRefused")
+    expect((caught as Error).message).toContain("OSC clear write failed (#2)")
+    expect((caught as Error).message).toContain("ITaskbarList3 off failed (#3)")
+  } finally {
+    h.cleanup()
+  }
+})
+
+test("Step 1b #3b: earlier throw plus both resets failing — first error kept as first cause and both resets named", async () => {
+  const h = await setupHarness({ throwOnCaptureIndex: 4, failAllWrites: true, failAllOff: true })
+  try {
+    let caught: unknown
+    try {
+      await h.trial(h.write, async () => ({ row: 1, col: 1 }))
+    } catch (e) {
+      caught = e
+    }
+    expect(caught).toBeInstanceOf(AggregateError)
+    const agg = caught as AggregateError
+    expect(agg.name).toBe("MutationRestoreRefused")
+    expect((agg.errors[0] as Error).message).toContain("PrintWindow exploded mid-trial")
+    expect(agg.message).toContain("PrintWindow exploded mid-trial")
+    expect(agg.message).toContain("stdout write broken")
+    expect(agg.message).toContain("ITaskbarList3 off failed")
+    expect(h.rawBuffers.every((b) => b.every((v) => v === 0))).toBe(true)
+  } finally {
+    h.cleanup()
+  }
+})
+
+test("Step 1b #4: first reset fails in finally — second reset (ITaskbarList3 off) is still tried", async () => {
+  const h = await setupHarness({ osc94Mode: "at rest", failWriteOnClearCall: 2 })
+  try {
+    let caught: unknown
+    try {
+      await h.trial(h.write, async () => ({ row: 1, col: 1 }))
+    } catch (e) {
+      caught = e
+    }
+    expect(caught).toBeInstanceOf(Error)
+    expect((caught as Error).name).toBe("MutationRestoreRefused")
+    expect((caught as Error).message).toContain("OSC clear write failed (#2)")
+    // Both cycle offs + the final reset off were called even though the OSC reset threw first.
+    expect(h.progressCalls).toEqual([50, null, 50, null, null])
+  } finally {
+    h.cleanup()
+  }
+})
+
+test("Step 1b #5: one unrelated blinking pixel beside a real control is excluded from the mask", async () => {
+  const h = await setupHarness({ osc94Mode: "at rest", blinkDuringFirstControlOn: true })
+  try {
+    const res = await h.trial(h.write, async () => ({ row: 1, col: 1 }))
+    const state = JSON.parse(res.response!)
+    expect(state.maskPixels).toBe(BUTTON_PIXELS.length)
+    expect(state.controlShowed).toBe(true)
+    expect(h.progressCalls).toEqual([50, null, 50, null, null])
+  } finally {
+    h.cleanup()
+  }
+})
+
+test("Step 1b #6: no file written to disk and no observation/frames retained even when mask is found", async () => {
+  const h = await setupHarness({ osc94Mode: "like the control" })
+  try {
+    const res = await h.trial(h.write, async () => ({ row: 1, col: 1 }))
+    expect(readdirSync(h.dir)).toEqual([])
+    expect(h.retained).toEqual([])
+    expect(res.observation).toBeUndefined()
+    expect(res.pass).toBe(false)
+    expect(res.notTested?.reason).toBe("no-semantic-observable")
+  } finally {
+    h.cleanup()
+  }
+})
+
+// --- Core behavior & real-caller tests ---
+
+test("blank taskbar returns Open with blankTaskbar=true, controlShowed=false, maskPixels=0, and 0 files", async () => {
   const h = await setupHarness({ blank: true })
   try {
     const res = await h.trial(h.write, async () => ({ row: 1, col: 1 }))
@@ -204,14 +361,15 @@ test("blank taskbar returns Open with blankTaskbar=true, maskPixels=0, and zero 
     expect(state).toMatchObject({
       taskbarSize: { width: W, height: H },
       blankTaskbar: true,
+      controlShowed: false,
       maskPixels: 0,
       controlMs: null,
       windowsBefore: 2,
       windowsAfter: 2,
       newWindows: 0,
     })
-    expect(h.retained).toHaveLength(0)
-    expect(h.progressCalls).toEqual([50, null, null])
+    expect(h.retained).toEqual([])
+    expect(readdirSync(h.dir)).toEqual([])
     expect(h.rawBuffers.every((b) => b.every((v) => v === 0))).toBe(true)
   } finally {
     h.cleanup()
@@ -228,14 +386,15 @@ test("non-blank taskbar where control changes nothing returns Open with maskPixe
     expect(res.note).toContain("non-blank")
     const state = JSON.parse(res.response!)
     expect(state.blankTaskbar).toBe(false)
+    expect(state.controlShowed).toBe(false)
     expect(state.maskPixels).toBe(0)
-    expect(h.retained).toHaveLength(0)
+    expect(readdirSync(h.dir)).toEqual([])
   } finally {
     h.cleanup()
   }
 })
 
-test("control error records controlError and still returns Open without waiting 3s", async () => {
+test("control error records controlError and returns Open when clean-up resets succeed", async () => {
   const h = await setupHarness({ setProgressError: "ITaskbarList3 failed (0x80004005)" })
   try {
     const res = await h.trial(h.write, async () => ({ row: 1, col: 1 }))
@@ -243,6 +402,7 @@ test("control error records controlError and still returns Open without waiting 
     expect(res.notTested?.reason).toBe("no-semantic-observable")
     expect(res.note).toContain("0x80004005")
     const state = JSON.parse(res.response!)
+    expect(state.controlShowed).toBe(false)
     expect(state.controlError).toBe("ITaskbarList3 failed (0x80004005)")
     expect(state.maskPixels).toBe(0)
     expect(h.progressCalls.at(-1)).toBeNull()
@@ -252,7 +412,7 @@ test("control error records controlError and still returns Open without waiting 
 })
 
 for (const outcome of ["at rest", "like the control", "different"] as const) {
-  test(`mask found with afterOsc94="${outcome}" stays Open and saves 3 masked PNGs with non-mask pixels black`, async () => {
+  test(`mask found with afterOsc94="${outcome}" stays Open (notTestedResult) with digests and zero files`, async () => {
     const h = await setupHarness({
       osc94Mode: outcome,
       controlClearDelayFrames: 2,
@@ -260,23 +420,16 @@ for (const outcome of ["at rest", "like the control", "different"] as const) {
     })
     try {
       const res = await h.trial(h.write, async () => ({ row: 1, col: 1 }))
-      // Step 1 ALWAYS stays Open (never Yes or No).
       expect(res.pass).toBe(false)
-      expect(res.notTested).toBeUndefined()
-      expect(res.tests).toEqual([expect.objectContaining({ id: "criterion", status: "probe-todo" })])
-      expect(res.observation?.outcome).toBe("inconclusive")
-      expect(res.observation?.reason).toBe("insufficient-evidence")
-      expect(res.observation?.frames?.map((f) => f.label)).toEqual([
-        "taskbar-rest",
-        "taskbar-control",
-        "taskbar-after-9-4-1-50",
-      ])
+      expect(res.notTested?.reason).toBe("no-semantic-observable")
+      expect(res.observation).toBeUndefined()
       expect(res.response).not.toContain("PRIVATE_WINDOW_TITLE")
 
       const state = JSON.parse(res.response!)
       expect(state).toMatchObject({
         taskbarSize: { width: W, height: H },
         blankTaskbar: false,
+        controlShowed: true,
         maskPixels: BUTTON_PIXELS.length,
         afterOsc94: outcome,
         backAtRest: true,
@@ -285,38 +438,12 @@ for (const outcome of ["at rest", "like the control", "different"] as const) {
         windowsAfter: outcome === "at rest" ? 3 : 2,
         newWindows: outcome === "at rest" ? 1 : 0,
       })
-
-      // Exactly 3 masked PNGs retained; every pixel outside MASK (including icons & ticking clock) is opaque black.
-      expect(h.retained).toHaveLength(3)
-      const maskSet = new Set(BUTTON_PIXELS)
-      for (const [idx, entry] of h.retained.entries()) {
-        const decoded = decodePngBytes(readFileSync(entry.path), entry.sha256)
-        expect(decoded.width).toBe(W)
-        expect(decoded.height).toBe(H)
-        for (let p = 0; p < W * H; p++) {
-          const [r, g, b, a] = [
-            decoded.rgba[p * 4],
-            decoded.rgba[p * 4 + 1],
-            decoded.rgba[p * 4 + 2],
-            decoded.rgba[p * 4 + 3],
-          ]
-          expect(a).toBe(255)
-          if (!maskSet.has(p)) {
-            expect([r, g, b]).toEqual([0, 0, 0])
-          } else if (idx === 0) {
-            expect([r, g, b]).toEqual([32, 32, 36])
-          } else if (idx === 1) {
-            expect([r, g, b]).toEqual([40, 200, 80])
-          } else if (outcome === "at rest") {
-            expect([r, g, b]).toEqual([32, 32, 36])
-          } else if (outcome === "like the control") {
-            expect([r, g, b]).toEqual([40, 200, 80])
-          } else {
-            expect([r, g, b]).toEqual([230, 190, 20])
-          }
-        }
-      }
-      // Every raw taskbar BGRA buffer is zeroed in memory before returning.
+      expect(state.digests.rest).toMatch(/^[a-f0-9]{64}$/)
+      expect(state.digests.control).toMatch(/^[a-f0-9]{64}$/)
+      expect(state.digests.after).toMatch(/^[a-f0-9]{64}$/)
+      expect(state.digests.cleared).toBe(state.digests.rest)
+      expect(h.retained).toEqual([])
+      expect(readdirSync(h.dir)).toEqual([])
       expect(h.rawBuffers.length).toBeGreaterThan(0)
       expect(h.rawBuffers.every((b) => b.every((v) => v === 0))).toBe(true)
     } finally {
@@ -325,27 +452,15 @@ for (const outcome of ["at rest", "like the control", "different"] as const) {
   })
 }
 
-test("a throw in the middle still clears OSC 9;4, switches the control off, and zeroes raw buffers", async () => {
-  const h = await setupHarness({ throwOnCaptureIndex: 4 })
-  try {
-    await expect(h.trial(h.write, async () => ({ row: 1, col: 1 }))).rejects.toThrow("PrintWindow exploded mid-trial")
-    expect(h.progressCalls).toEqual([50, null])
-    expect(h.writes).toContain("\x1b]9;4;0\x07")
-    expect(h.rawBuffers.length).toBeGreaterThan(0)
-    expect(h.rawBuffers.every((b) => b.every((v) => v === 0))).toBe(true)
-  } finally {
-    h.cleanup()
-  }
-})
-
 test("runs without a fake clock passed in (real Date.now and timers/promises sleep)", async () => {
   const h = await setupHarness({ osc94Mode: "like the control", realClock: true })
   try {
     const res = await h.trial(h.write, async () => ({ row: 1, col: 1 }))
     const state = JSON.parse(res.response!)
+    expect(state.controlShowed).toBe(true)
     expect(state.maskPixels).toBe(BUTTON_PIXELS.length)
     expect(state.afterOsc94).toBe("like the control")
-    expect(res.observation?.outcome).toBe("inconclusive")
+    expect(readdirSync(h.dir)).toEqual([])
   } finally {
     h.cleanup()
   }
@@ -402,7 +517,7 @@ test("setWindowsTaskbarProgress builds PowerShell 5.1 / C# ITaskbarList3 script 
   await expect(setWindowsTaskbarProgress(0x30182n, -1, okRun)).rejects.toThrow("Invalid ITaskbarList3 arguments")
 })
 
-test("real caller (runProbeBatch -> extensions.ts -> unified.ts -> parseObservation) records Open with 3 masked frames", async () => {
+test("real caller (runProbeBatch) records Open in notTested with numbers/digests and 0 screenshotRefs", async () => {
   const h = await setupHarness({ osc94Mode: "at rest" })
   const origWrite = process.stdout.write
   vi.spyOn(terminalOwnership, "ownedTerminalVerifiedFor").mockReturnValue(true)
@@ -444,34 +559,25 @@ test("real caller (runProbeBatch -> extensions.ts -> unified.ts -> parseObservat
     })
 
     expect(batch.ungradedDiagnostics["extensions.osc9-progress"]).toBeUndefined()
-    const row = batch.results.find((r) => r.featureId === "extensions.osc9-progress")
-    expect(row?.status).toBe("probe-todo")
-    const obs = batch.observations.find((o) => o.featureId === "extensions.osc9-progress")
-    expect(obs?.outcome).toBe("inconclusive")
-    expect(obs?.frames).toHaveLength(3)
-    expect(obs?.frames?.map((f) => f.label)).toEqual(["taskbar-rest", "taskbar-control", "taskbar-after-9-4-1-50"])
-    for (const f of obs!.frames!) expect(batch.screenshotRefs).toContain(f.ref)
-    parseObservation(
-      JSON.parse(JSON.stringify(obs)),
-      "piece96-conhost-taskbar.json",
-      new Set(["extensions.osc9-progress"]),
-      batch.rawReplies,
-      JSON.parse(JSON.stringify(batch.assertions.filter((a) => a.featureId === "extensions.osc9-progress"))),
-      batch.screenshotRefs,
-      batch.textSnapshotRefs,
+    expect(batch.results.find((r) => r.featureId === "extensions.osc9-progress")?.status).toBe("probe-todo")
+    expect(batch.observations.find((o) => o.featureId === "extensions.osc9-progress")).toBeUndefined()
+    expect(batch.screenshotRefs).toEqual([])
+    expect(batch.notTested.find((n) => n.featureId === "extensions.osc9-progress")?.noObservable).toContain(
+      "after 9;4;1;50: at rest",
     )
+    expect(readdirSync(h.dir)).toEqual([])
     const state = JSON.parse(batch.rawReplies["extensions.osc9-progress.callbackResponse"]!)
+    expect(state.controlShowed).toBe(true)
     expect(state.afterOsc94).toBe("at rest")
     expect(state.maskPixels).toBe(BUTTON_PIXELS.length)
-    expect(state.positionAnswered).toEqual({ set: true, clear: true })
   } finally {
     process.stdout.write = origWrite
     h.cleanup()
   }
 })
 
-test("real caller (runProbeBatch) keeps blank taskbar Open in notTested with zero diagnostics", async () => {
-  const h = await setupHarness({ blank: true })
+test("real caller (runProbeBatch) stops the whole run on MutationRestoreRefused without running later probes", async () => {
+  const h = await setupHarness({ loseOwnershipAtIdentityRead: 1 })
   const origWrite = process.stdout.write
   vi.spyOn(terminalOwnership, "ownedTerminalVerifiedFor").mockReturnValue(true)
   vi.spyOn(terminalOwnership, "ownedTerminalProcessBasisFor").mockReturnValue({
@@ -483,28 +589,25 @@ test("real caller (runProbeBatch) keeps blank taskbar Open in notTested with zer
     return true
   }) as typeof process.stdout.write
   try {
-    const batch = await runProbeBatch({
-      ids: ["extensions.osc9-progress"],
-      subject: { kind: "term", id: "conhost", os: "windows", osVersion: "10.0.26100", version: "10.0.26100.34029" },
-      askReader: true,
-      conhostTaskbarProgress: h.trial,
-      ownedTerminal: {
-        kind: "disposable",
-        appPid: APP_PID,
-        hostedAppId: "conhost",
-        geometryAtGrant: { status: "measured", rows: 30, cols: 120 },
-        geometrySource: "fixture",
-        summary: "conhost fixture",
-        readGeometry: async () => ({ status: "measured", rows: 30, cols: 120 }),
-        dispose: async () => {},
-      } as unknown as Parameters<typeof runProbeBatch>[0]["ownedTerminal"],
-    })
-    expect(batch.ungradedDiagnostics["extensions.osc9-progress"]).toBeUndefined()
-    expect(batch.results.find((r) => r.featureId === "extensions.osc9-progress")?.status).toBe("probe-todo")
-    expect(batch.observations.find((o) => o.featureId === "extensions.osc9-progress")).toBeUndefined()
-    expect(batch.notTested.find((n) => n.featureId === "extensions.osc9-progress")?.noObservable).toContain(
-      "the control didn't show",
-    )
+    await expect(
+      runProbeBatch({
+        ids: ["extensions.osc9-progress", "extensions.osc110-reset-fg"],
+        subject: { kind: "term", id: "conhost", os: "windows", osVersion: "10.0.26100", version: "10.0.26100.34029" },
+        askReader: true,
+        conhostTaskbarProgress: h.trial,
+        ownedTerminal: {
+          kind: "disposable",
+          appPid: APP_PID,
+          hostedAppId: "conhost",
+          geometryAtGrant: { status: "measured", rows: 30, cols: 120 },
+          geometrySource: "fixture",
+          summary: "conhost fixture",
+          readGeometry: async () => ({ status: "measured", rows: 30, cols: 120 }),
+          dispose: async () => {},
+        } as unknown as Parameters<typeof runProbeBatch>[0]["ownedTerminal"],
+      }),
+    ).rejects.toMatchObject({ name: "MutationRestoreRefused" })
+    expect(h.writes.join("")).not.toContain("\x1b]110")
   } finally {
     process.stdout.write = origWrite
     h.cleanup()

@@ -2113,13 +2113,7 @@ async function runProbeBatchInRun(
         options.subject.os === "windows" &&
         probe.id === "extensions.osc9-progress"
       )
-        probeSource.conhostTaskbarProgress = async (w, q) => {
-          const res = await options.conhostTaskbarProgress!(w, q)
-          for (const frame of res.observation?.frames ?? [])
-            recordCapture(probe.id, captures, { frame, trace: { adapter: "win32-taskbar", label: frame.label } })
-          captureAttempted ||= Boolean(res.observation?.frames?.length)
-          return res
-        }
+        probeSource.conhostTaskbarProgress = options.conhostTaskbarProgress
       if (
         options.windowsOsc8Link &&
         options.subject?.kind === "term" &&
