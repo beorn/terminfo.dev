@@ -1172,6 +1172,45 @@ export const declarations: readonly AppSemanticCapability[] = [
         "Warp v0.2026.12.09.08.19.stable_01, executable SHA-256 db9dd4b5349d8befcde377de0141c800b1b786b5fb0d18a59e5b05d083276941, Warp.dmg SHA-256 727a732973121f3d23c1c766b73418e5290ac00672eb95201cfbf087799d0c94",
     },
   })),
+  // #34529 Piece 97 Part B (@cpo/term Dec 31): Warp v0.2026.12.09.08.19.stable_01 on macOS (executable SHA-256
+  // db9dd4b5349d8befcde377de0141c800b1b786b5fb0d18a59e5b05d083276941, Warp.dmg SHA-256
+  // 727a732973121f3d23c1c766b73418e5290ac00672eb95201cfbf087799d0c94; no release tag in warpdotdev/warp — checked
+  // newest commit before build date 7c3f1f9e7850e430c13d478f3bd73f0826c24829, 2026-12-09T04:05:34Z):
+  // - Running program guard: app/src/terminal/model/blocks.rs:4037-4044 returns immediately when
+  //   active_block().state() != BlockState::BeforeExecution, so every running program (including our test) has
+  //   OSC 133 A, B and P ignored.
+  // - Between commands (BeforeExecution) as delivered (terminal.input.honor_ps1 default false,
+  //   app/src/terminal/session_settings.rs:299-308):
+  //   * Action: none externally (app/src/terminal/model/block.rs:3373-3395 updates only internal prompt grids).
+  //   * Display: app/src/terminal/block_list_element.rs:3345,2554-2565 paints Warp's own label_element and skips
+  //     rprompt_grid; app/src/terminal/model/header_grid.rs:30-69 routes Initial prompt text only into hidden
+  //     prompt_grid (used for the PS1 preview modal, never drawn in the pane).
+  //   * Report: no PTY reply, no warpctrl prompt-grid read, and default LevelFilter::Info
+  //     (crates/warp_logging/src/native.rs:600-620) logs nothing (opt-in RUST_LOG=warp_terminal::model::ansi=debug
+  //     logs parse-time Received prompt marker at crates/warp_terminal/src/model/ansi/mod.rs:1020-1026, which does
+  //     not show an effect).
+  // - Honest caveat: between commands, text between 133;P/A and 133;B goes to a hidden prompt grid that Warp does
+  //   not draw (header_grid.rs:30-69), which only the shell's own prompt could bring about.
+  // extensions.semantic-prompts is NOT listed here: it stays Unsupported (No) by 133 C and D unhandled beside A/B.
+  ...(
+    [
+      ["extensions.osc133-a", "OSC 133;A"],
+      ["extensions.osc133-b", "OSC 133;B"],
+      ["extensions.osc133-p", "OSC 133;P"],
+    ] as const
+  ).map(([featureId, mark]) => ({
+    kind: "term" as const,
+    id: "warp",
+    version: "v0.2026.12.09.08.19.stable_01",
+    os: "macos",
+    featureId,
+    reason: `Untestable (no way): Warp reads this mark only in the shell's own prompt, not from a running program. Warp v0.2026.12.09.08.19.stable_01 on macOS (Warp.dmg SHA-256 727a73297312; warpdotdev/warp commit 7c3f1f9e7850) ignores ${mark} while a command runs (blocks.rs:4037-4044), and between commands with default honor_ps1=false (session_settings.rs:299-308) draws its own prompt instead (block_list_element.rs:2554-2565,3345) with no external action, PTY reply, or default log (block.rs:3373-3395, native.rs:600-620); text between P/A and B goes only to a hidden prompt grid Warp doesn't draw (header_grid.rs:30-69), which only the shell's own prompt could bring about.`,
+    reviewed: {
+      on: "2026-12-31",
+      build:
+        "Warp v0.2026.12.09.08.19.stable_01, executable SHA-256 db9dd4b5349d8befcde377de0141c800b1b786b5fb0d18a59e5b05d083276941, Warp.dmg SHA-256 727a732973121f3d23c1c766b73418e5290ac00672eb95201cfbf087799d0c94",
+    },
+  })),
   // #34529 Piece 45 point 9b (@cpo/term 7b5e5958, 2026-12-31): five macOS notification rows where the app
   // cannot post a system notification until a person presses Allow at macOS's prompt.
   // iTerm2 3.7.10 OSC 777 is measured instead via iTerm2's debug log (ITERM2_DEBUG_LOG_PROBES: VT100XtermParser.m:301-355

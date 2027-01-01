@@ -953,6 +953,7 @@ export function classifyUntestableCause(featureId: string, subjectKind: string, 
   if (r.includes("cjk locale") && r.includes("ambiguous width")) return "cjk-ambiguous-locale"
   if (r.includes("decrpm 2026 got no reply") && r.includes("showed no hold")) return "sync-output-no-reply-or-hold"
   if (r.includes("keeps no icon label apart from the title")) return "no-separate-icon-label"
+  if (r.includes("reads this mark only in the shell's own prompt")) return "warp-shell-prompt-mark-only"
   if (r.includes("outside the text area") || r.includes("no progress display was observable")) {
     return "progress-outside-grid"
   }

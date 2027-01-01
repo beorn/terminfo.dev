@@ -1505,6 +1505,7 @@ export async function sgrMouse1006(ctx: TermProbeSource): Promise<ProbeCallbackR
 }
 
 export async function allMotion1003(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
+  if (ctx.backendName === "warp") return warpDualScreenMouse(ctx, "move")
   const { input, readInput } = ctx
   const injectMove = input?.injectMove
   if (!input || !readInput || !injectMove) {
@@ -2056,7 +2057,161 @@ async function x10Mouse(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
   }
 }
 
+const WARP_ALT_SCREEN_ONLY_NOTE = "Warp reports these moves only while a program uses the second screen."
+
+/**
+ * #34529 Piece 97: Warp's AltScreenElement reports 1002 drags and 1003 moves, whereas normal-screen BlockListElement
+ * drops buttonless moves and traps LeftDrag inside is_terminal_selecting. Prove delivery on the second screen first,
+ * clear any open selection on the normal screen, then measure 3 normal gestures and mode-off silence on both screens.
+ */
+async function warpDualScreenMouse(ctx: TermProbeSource, kind: "drag" | "move"): Promise<ProbeCallbackResult> {
+  const { input, readInput } = ctx
+  const mode = kind === "drag" ? "1002" : "1003"
+  const injectDrag = input?.injectDrag
+  const injectMove = input?.injectMove
+  if (!input || !readInput || !injectDrag || (kind === "move" && !injectMove)) {
+    return methodUnavailable(`Warp ${mode} dual-screen read needs owned drag, move, key injection and input readback`)
+  }
+  const geom = kind === "move" ? ctx.captureGeometry?.geometry : undefined
+  if (
+    kind === "move" &&
+    (!geom ||
+      !validSize(geom.cellWidth, 1) ||
+      !validSize(geom.cellHeight, 1) ||
+      !validSize(geom.textWidth, 3 * geom.cellWidth) ||
+      !validSize(geom.textHeight, geom.cellHeight))
+  ) {
+    return replyFailure("All-motion effect needs measured window geometry with room for two different cells")
+  }
+  const moveY = geom ? Math.floor(geom.textHeight / 2) : 0
+  const moveXs = geom
+    ? [Math.floor(geom.textWidth / 2 - geom.cellWidth), Math.floor(geom.textWidth / 2 + geom.cellWidth)]
+    : [0, 0]
+  const startSize = { rows: ctx.rows, cols: ctx.cols }
+  const record = {
+    mode,
+    ...(kind === "move" ? { points: moveXs, y: moveY } : {}),
+    altScreen: { on: [] as string[], off: "" },
+    normalScreen: { clearingDrag: "", on: [] as string[], off: "" },
+  }
+  const open = (reason: string) => notTestedResult(`Open: ${reason}`, record)
+  let onAltScreen = false
+  let fail: string | undefined
+  const syncPos = async (where: string) => {
+    if ((await ctx.queryCursorPosition()) !== null) return true
+    fail ??= `position question unanswered ${where}`
+    return false
+  }
+  const capture = async (where: string, act: () => Promise<void>): Promise<string | undefined> => {
+    if (!(await syncPos(`before ${where}`))) return undefined
+    const raw = ctx.readInjected
+      ? await ctx.readInjected(/a$/, 2000, act).then((out) => (out.raw.endsWith("a") ? out.raw : undefined))
+      : (await readInput(/[\s\S]*a$/, 2000, act))?.[0]
+    if (raw === undefined) fail = `${where} did not end with key a`
+    return raw
+  }
+  const dragAct = async () => {
+    await injectDrag(1)
+    await input.injectKey("a")
+  }
+  const gestureAct = (i: number) =>
+    kind === "drag"
+      ? dragAct
+      : async () => {
+          await injectMove!(moveXs[i % 2]!, moveY)
+          await input.injectKey("a")
+        }
+  const modeOn = `\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?${mode}h\x1b[?1006h`
+  const modeOff = `\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l`
+
+  try {
+    ctx.write("\x1b[?1049h")
+    onAltScreen = true
+    if (await syncPos("after entering the second screen")) {
+      ctx.write(modeOn)
+      for (let i = 0; i < 2 && !fail; i++) {
+        record.altScreen.on.push((await capture(`second-screen gesture ${i + 1}`, gestureAct(i))) ?? "")
+      }
+      if (!fail) {
+        ctx.write(modeOff)
+        record.altScreen.off = (await capture("second-screen mode-off gesture", gestureAct(0))) ?? ""
+      }
+      ctx.write("\x1b[?1049l")
+      onAltScreen = false
+      if (!fail && (await syncPos("after leaving the second screen"))) {
+        ctx.write(modeOn)
+        record.normalScreen.clearingDrag = (await capture("normal-screen clearing drag", dragAct)) ?? ""
+        for (let i = 0; i < 3 && !fail; i++) {
+          record.normalScreen.on.push((await capture(`normal-screen gesture ${i + 1}`, gestureAct(i))) ?? "")
+        }
+        if (!fail) {
+          ctx.write(modeOff)
+          record.normalScreen.off = (await capture("normal-screen mode-off gesture", gestureAct(0))) ?? ""
+        }
+      }
+    }
+  } finally {
+    ctx.write(onAltScreen ? `${modeOff}\x1b[?1049l` : modeOff)
+    await syncPos("during teardown")
+  }
+  if (fail) return open(fail)
+  if (ctx.rows !== startSize.rows || ctx.cols !== startSize.cols) return open("window size changed during mouse test")
+  if (record.altScreen.off !== "a" || record.normalScreen.off !== "a") {
+    return open("mode-off gesture emitted bytes other than key a")
+  }
+
+  const sgrPattern = new RegExp(SGR_MOUSE.source, "g")
+  const parseSgr = (raw: string): string[] | null => {
+    if (!raw.endsWith("a")) return null
+    const body = raw.slice(0, -1)
+    const parts = body.match(sgrPattern) ?? []
+    return parts.join("") === body ? parts : null
+  }
+  const inspect = (raw: string) => {
+    const parts = parseSgr(raw)
+    if (!parts) return null
+    if (kind === "move") {
+      if (parts.some((p) => !p.endsWith("M") || sgrMouseButton(p) !== 35)) return null
+      return { moves: parts.length, end: parts.length > 0 ? sgrMouseCoords(parts[parts.length - 1]!) : undefined }
+    }
+    if (parts.length < 2) return null
+    const [first, last] = [parts[0]!, parts[parts.length - 1]!]
+    if (!first.endsWith("M") || sgrMouseButton(first) !== 0 || !last.endsWith("m") || sgrMouseButton(last) !== 0) {
+      return null
+    }
+    const [from, to] = [sgrMouseCoords(first), sgrMouseCoords(last)]
+    if (!from || !to || (from.x === to.x && from.y === to.y)) return null
+    const middle = parts.slice(1, -1)
+    if (middle.some((p) => !p.endsWith("M") || sgrMouseButton(p) !== 32)) return null
+    return { moves: middle.length, end: to }
+  }
+
+  const alt = record.altScreen.on.map(inspect)
+  if (alt.some((entry) => !entry || entry.moves < 1)) return open(`second-screen ${mode} control missed moves`)
+  if (alt[0]!.end && alt[1]!.end && alt[0]!.end.x === alt[1]!.end.x && alt[0]!.end.y === alt[1]!.end.y) {
+    return open(`second-screen ${mode} gestures did not reach two different cells`)
+  }
+  const normal = record.normalScreen.on.map(inspect)
+  if (normal.some((entry) => !entry)) return open(`normal-screen ${mode} gesture did not arrive cleanly`)
+  const expected =
+    kind === "drag"
+      ? "Warp reports button-held drags on both the normal screen and the second screen"
+      : "Warp reports buttonless mouse moves on both the normal screen and the second screen"
+  const action = kind === "drag" ? "button-event-mouse:warp-dual-screen" : "all-motion-1003:warp-dual-screen"
+  if (normal.every((entry) => entry!.moves >= 1)) return interactionResult(action, expected, record)
+  if (normal.every((entry) => entry!.moves === 0)) {
+    const result = unsupportedInteraction(action, expected, record)
+    return {
+      ...result,
+      note: WARP_ALT_SCREEN_ONLY_NOTE,
+      observation: { ...result.observation, note: WARP_ALT_SCREEN_ONLY_NOTE },
+    }
+  }
+  return open(`normal-screen ${mode} gestures disagreed on whether moves arrived`)
+}
+
 async function buttonEventMouse(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
+  if (ctx.backendName === "warp") return warpDualScreenMouse(ctx, "drag")
   const input = ctx.input
   const readInput = ctx.readInput
   if (!input || !readInput) {

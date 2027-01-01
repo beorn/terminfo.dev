@@ -967,6 +967,26 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     expected: "Moves without a button are reported while mode 1003 is on",
     yes: "Moves without a button are reported while mode 1003 is on",
   },
+  {
+    test: "input.button-event-mouse",
+    kind: "term",
+    check: /^Warp reports button-held drags on both the normal screen and the second screen$/,
+    on: "no",
+    expected: "Dragging the mouse is reported on both the normal screen and the second screen",
+    expectedCode: null,
+    no: "Warp reports these moves only while a program uses the second screen",
+    value: false,
+  },
+  {
+    test: "modes.mouse-all",
+    kind: "term",
+    check: /^Warp reports buttonless mouse moves on both the normal screen and the second screen$/,
+    on: "no",
+    expected: "Every mouse move is reported on both the normal screen and the second screen",
+    expectedCode: null,
+    no: "Warp reports these moves only while a program uses the second screen",
+    value: false,
+  },
   // A reset can also take a style away that it should leave: bold here, italic for the reset of bold and faint.
   ...(
     [

@@ -959,11 +959,25 @@ export async function createDarwinInput(options: DarwinInputOptions): Promise<In
     try {
       const seen = await provePointer(proving, terminal, grid)
       pointerRefusal = undefined
-      const moves = await open("move", proveMove(proving, terminal, grid))
-      const drags = unlimited.drag
-        ? await open("drag", proveDrag(proving, terminal, grid))
-        : "drags refused: this mechanism has no drag in one post"
-      return `clicks proved: ${seen}; ${moves}; ${drags}`
+      // #34529 Piece 97: Warp reports 1002/1003 moves only on its alternate screen (AltScreenElement); prove
+      // CGEvent move/drag delivery there for Warp alone so dual-screen probes can run. Other apps change by 0 bytes.
+      const proveOnAltScreen = options.appName === "warp"
+      if (proveOnAltScreen) {
+        terminal.write("\x1b[?1049h")
+        if ((await terminal.queryCursorPosition()) === null) throw new Error("the position question got no answer")
+      }
+      try {
+        const moves = await open("move", proveMove(proving, terminal, grid))
+        const drags = unlimited.drag
+          ? await open("drag", proveDrag(proving, terminal, grid))
+          : "drags refused: this mechanism has no drag in one post"
+        return `clicks proved: ${seen}; ${moves}; ${drags}`
+      } finally {
+        if (proveOnAltScreen) {
+          terminal.write("\x1b[?1049l")
+          await terminal.queryCursorPosition()
+        }
+      }
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error)
       pointerRefusal = `this run could not prove a click: ${reason}`

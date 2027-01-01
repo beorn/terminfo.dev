@@ -17,6 +17,7 @@ import {
   WARP_SEMANTIC_PROMPTS_NOT_HANDLED,
 } from "@terminfo/probe-defs"
 import { gradeParserTrace } from "../../probe-defs/src/console-facts.ts"
+import { appSemanticDeclarations } from "./app-semantic-state.ts"
 import * as terminalOwnership from "./owned-terminal.ts"
 import { runProbeBatch } from "./probes/unified.ts"
 import {
@@ -529,5 +530,76 @@ describe("Warp ANSI debug-log grading rules (Rules 1-5)", () => {
     const look = extractWarpParserLogLook(reversedLog, plan, "stderr")
     expect(look.entries).toBeUndefined()
     expect(look.note).toMatch(/fence markers/)
+  })
+
+  test("Piece 97 Part B: real caller with both Warp appDeclarations and debug log grades 133 A/B/P Untestable while keeping semantic-prompts No", async () => {
+    const look = await runSimulatedLook(
+      [...TRACED_COMMANDS["extensions.semantic-prompts"]!, ...TRACED_COMMANDS["extensions.osc133-p"]!],
+      { style: "stderr-color", injectPrivacyNoise: true },
+    )
+    const subject = {
+      kind: "term" as const,
+      id: "warp",
+      version: "v0.2026.12.09.08.19.stable_01",
+      os: "macos" as const,
+    }
+    const ownedSpy = vi.spyOn(terminalOwnership, "ownedTerminalVerifiedFor").mockReturnValue(true)
+    const origWrite = process.stdout.write
+    process.stdout.write = ((chunk: string | Uint8Array) => {
+      const text = typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8")
+      if (text.includes("\x1b[6n")) queueMicrotask(() => process.stdin.emit("data", Buffer.from("\x1b[1;1R")))
+      else if (text.includes("\x1b[c")) queueMicrotask(() => process.stdin.emit("data", Buffer.from("\x1b[?62c")))
+      return true
+    }) as typeof process.stdout.write
+    try {
+      const batch = await runProbeBatch({
+        ids: [
+          "extensions.osc133-a",
+          "extensions.osc133-b",
+          "extensions.osc133-c",
+          "extensions.osc133-d",
+          "extensions.osc133-p",
+          "extensions.semantic-prompts",
+        ],
+        subject,
+        appDeclarations: appSemanticDeclarations(subject),
+        ownedTerminal: {
+          kind: "disposable",
+          appPid: 4242,
+          hostedAppId: "warp",
+          geometryAtGrant: { status: "measured", rows: 24, cols: 80 },
+          geometrySource: "fixture",
+          summary: "warp fixture",
+          readGeometry: async () => ({ status: "measured", rows: 24, cols: 80 }),
+          dispose: async () => {},
+        } as unknown as Parameters<typeof runProbeBatch>[0]["ownedTerminal"],
+        readParserTrace: async (cmds) => warpParserTraceReading(look, cmds, { nonce: "nonce-grade-1" }),
+      })
+
+      for (const id of PROMPT_MARKER_OPEN_PROBES) {
+        const row = batch.results.find((r) => r.featureId === id)
+        expect(row, id).toMatchObject({ status: "untestable" })
+        expect(row!.reason, id).toContain("Warp reads this mark only in the shell's own prompt, not from a running program.")
+        expect(row!.reason, id).toContain("727a73297312")
+        expect(row!.reason, id).toContain("7c3f1f9e7850")
+        expect(batch.ungradedDiagnostics[id], id).toBeUndefined()
+        // Debug-log evidence stays recorded in callbackResponse while declaration decides Untestable.
+        expect(batch.rawReplies[`${id}.callbackResponse`], id).toContain(WARP_LOG_SWITCH)
+      }
+      // semantic-prompts still reads A & B taken from the log and stays Unsupported (No) by C & D.
+      expect(batch.results.find((r) => r.featureId === "extensions.semantic-prompts")).toMatchObject({
+        status: "unsupported",
+        reason: WARP_SEMANTIC_PROMPTS_NOT_HANDLED,
+      })
+      for (const id of ["extensions.osc133-c", "extensions.osc133-d"] as const) {
+        expect(batch.results.find((r) => r.featureId === id)).toMatchObject({
+          status: "unsupported",
+          reason: WARP_LOG_NOT_HANDLED,
+        })
+      }
+    } finally {
+      process.stdout.write = origWrite
+      ownedSpy.mockRestore()
+    }
   })
 })

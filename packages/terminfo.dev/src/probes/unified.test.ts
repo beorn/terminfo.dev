@@ -347,10 +347,17 @@ describe("Warp v0.2026.12.09.08.19.stable_01 on macOS has no observable for OSC 
   }
   const ids = ["extensions.osc176-app-id", "extensions.osc3008-context", "extensions.osc666-termprop"] as const
 
-  it("selects only the three reviewed no-way rows plus the two reviewed notification rows for this exact Warp build on macOS", () => {
+  it("selects only the three reviewed no-way rows plus the two reviewed notification rows and three prompt-mark rows for this exact Warp build on macOS", () => {
     const selected = appSemanticDeclarations(warp)
     expect(Object.keys(selected).sort()).toEqual(
-      [...ids, "extensions.notifications", "extensions.osc777-notify"].sort(),
+      [
+        ...ids,
+        "extensions.notifications",
+        "extensions.osc777-notify",
+        "extensions.osc133-a",
+        "extensions.osc133-b",
+        "extensions.osc133-p",
+      ].sort(),
     )
     for (const id of ids) {
       expect(selected[id]).toContain("Warp v0.2026.12.09.08.19.stable_01")
