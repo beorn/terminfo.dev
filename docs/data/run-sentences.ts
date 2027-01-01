@@ -1207,8 +1207,9 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     kind: "mux",
     check: /whole window unchanged after OSC 9;4;1;50/,
     on: "no",
-    expected: "The multiplexer passes the command on",
-    no: "The multiplexer doesn't pass the command on",
+    expected: "The window shows the progress",
+    no: "The window doesn't change; Herdr uses this command only for coding agents it knows",
+    step: /^ESC \]9;4;1;50/,
     value: false,
   },
   {

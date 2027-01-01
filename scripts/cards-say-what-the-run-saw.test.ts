@@ -3191,9 +3191,10 @@ describe("Piece 82 Point 4: Herdr extensions.osc9-progress (#34529)", () => {
       assertions: [{ kind: "negative", expected, observed: JSON.stringify(callback) }],
     }) as unknown as StoredEvidence
 
-  it("renders the decided Actual and clipboard+text+window evidence", () => {
+  it("renders the decided Expected, Actual and clipboard+text+window evidence", () => {
     const stored = storedForProgress(graded)
     const evidence = evidenceSentences("extensions.osc9-progress", evidenceFacts(stored))
+    const events = stored.writes.map((sequence) => ({ kind: "write" as const, sequence }))
     const model = buildCardModel({
       status: "unsupported",
       featureId: "extensions.osc9-progress",
@@ -3204,10 +3205,13 @@ describe("Piece 82 Point 4: Herdr extensions.osc9-progress (#34529)", () => {
       declaredSequence: "",
       expectedSentence: "",
       traceEvidence: evidence,
-      exchange: { status: "unsupported", evidence, writes: stored.writes, events: [], assertions: stored.assertions },
+      exchange: { status: "unsupported", evidence, writes: stored.writes, events, assertions: stored.assertions },
     } as never)
-    expect(model.expected?.words).toBe("The multiplexer passes the command on")
-    expect(model.received?.words).toBe("The multiplexer doesn't pass the command on")
+    expect(model.expected?.words).toBe("The window shows the progress")
+    expect(model.received?.words).toBe(
+      "The window doesn't change; Herdr uses this command only for coding agents it knows",
+    )
+    expect(model.steps.find((s) => s.result === "fail")?.code).toBe("ESC ]9;4;1;50 BEL")
     expect(evidence[1]).toBe(
       "The OSC 9;4 command did not reach the terminal around it, but the clipboard command and the text sent after it did. Nothing changed in the window.",
     )
