@@ -8,7 +8,13 @@
 import { decidedOn } from "./deciding-calls.ts"
 import { notTestedResult, parserStateResult, replyFailure, reportsDecidedOutcome } from "./helpers.ts"
 import { settledTitle } from "./title-settle.ts"
-import type { ParserTraceReading, ProbeCallbackResult, ProbeDefinition, TermProbeSource } from "./types.ts"
+import type {
+  ParserTraceReading,
+  ProbeCallbackResult,
+  ProbeDefinition,
+  ProbeTestInput,
+  TermProbeSource,
+} from "./types.ts"
 
 /** Why the title is all there is to read, as Microsoft documents a window. It goes into the result's record. */
 export const ONE_WINDOW_TITLE =
@@ -190,6 +196,51 @@ async function oneTitleResult(
 /** Ends the collector's message when a picture's background isn't the calibrated one, as after OSC 11 in a console. */
 export const BACKGROUND_NOT_CALIBRATED = "differs from calibrated background anchor"
 
+function appendTraceReason(ownReason: string, traceReason: string): string {
+  const first = ownReason.trim()
+  const rest = traceReason.trim().replace(/^Open:\s*/i, "")
+  if (!rest) return first
+  const second = rest.replace(/^./, (c) => c.toUpperCase())
+  const sep = /[.!?]$/.test(first) ? " " : ". "
+  const end = /[.!?]$/.test(second) ? "" : "."
+  return `${first}${sep}${second}${end}`
+}
+
+function withTodoReason<T extends ProbeTestInput>(test: T, reason: string): T {
+  return test.status === "probe-todo" ? { ...test, reason } : test
+}
+
+/** Keeps an Open row's own reason and stored answer while adding what the parser trace said as a second sentence. */
+function keepOwnOpenWithTrace(own: ProbeCallbackResult, traced: ProbeCallbackResult): ProbeCallbackResult {
+  const ownReason = own.note ?? own.tests?.find((t) => t.status === "probe-todo")?.reason ?? own.notTested?.noObservable
+  if (!ownReason) return traced
+  const traceReason = traced.note ?? traced.notTested?.noObservable ?? ""
+  if (!traceReason) return own
+  const combined = appendTraceReason(ownReason, traceReason)
+  if (own.observation) {
+    return {
+      ...own,
+      note: combined,
+      ...(own.tests && { tests: own.tests.map((test) => withTodoReason(test, combined)) }),
+      observation: { ...own.observation, note: combined },
+    }
+  }
+  if (own.notTested) {
+    return {
+      ...own,
+      note: combined,
+      ...(own.tests && { tests: own.tests.map((test) => withTodoReason(test, combined)) }),
+      notTested: { ...own.notTested, noObservable: combined },
+    }
+  }
+  const [first, ...rest] = own.tests
+  return {
+    ...own,
+    note: combined,
+    tests: [withTodoReason(first, combined), ...rest.map((test) => withTodoReason(test, combined))],
+  }
+}
+
 /** An App's own test comes first. The trace then decides a row it left open, and never one whose effect was seen. */
 export function withConsoleFacts(definition: ProbeDefinition): ProbeDefinition {
   const { id, term } = definition
@@ -223,7 +274,7 @@ export function withConsoleFacts(definition: ProbeDefinition): ProbeDefinition {
       const supported = own.pass === true || own.observation?.outcome === "supported"
       if (reportsDecidedOutcome(own) && !supported) return own
       const { reading, traced, notHandled } = await trace()
-      if (!notHandled) return supported || "unavailable" in reading ? own : traced
+      if (!notHandled) return supported || "unavailable" in reading ? own : keepOwnOpenWithTrace(own, traced)
       const reporter = "unavailable" in reading ? "the console" : (reading.source ?? "the console")
       return supported
         ? notTestedResult(`Open: this run saw the command work, but ${reporter} reports it as not handled`, {
