@@ -23,7 +23,7 @@ import { macOsc555StreamResult } from "./mac-osc555-stream.ts"
 import { cmuxOsc9ProgressResult } from "./cmux-osc9-progress.ts"
 import { macOsc440AudioResult } from "./mac-osc440-audio.ts"
 import { editorOsc9NotificationResult } from "./editor-osc9-notifications.ts"
-import { windowsOsc8LinkResult } from "./windows-osc8-link.ts"
+import { windowsOpenedBetween, windowsOsc8LinkResult } from "./windows-osc8-link.ts"
 import { macOsc5522WriteResult } from "./mac-osc5522-write.ts"
 import { macOsc22PointerResult } from "./mac-osc22-pointer.ts"
 import { createHash } from "node:crypto"
@@ -7589,7 +7589,6 @@ async function liveClipboardProbe(
       const windowCheck = ctx.conhostOsc52ReadWindowCheck
       windowCheck.assertOwned()
       const beforeWindows = await windowCheck.listVisibleWindows()
-      const beforeKeys = new Set(beforeWindows.map((win) => win.hwnd))
       const conhostNonce = `terminfo-osc52-${sourceRandomUUID(ctx)}`
       await fixture.writeText(conhostNonce)
       const readBackBefore = await fixture.readText()
@@ -7599,52 +7598,48 @@ async function liveClipboardProbe(
           { clipboardMatchedBefore: false, beforeWindowCount: beforeWindows.length },
         )
       }
-      const cprPattern = /\x1b\[\d+;\d+R/
-      const bel = await ctx.queryOutcome("\x1b]52;c;?\x07\x1b[6n", cprPattern)
-      answer = bel
-      const belOsc52 = osc52Reply.exec(bel.raw)
-      if (belOsc52) {
-        return clipboardQueryResult({ ...bel, match: belOsc52, reason: "reply" }, conhostNonce)
+      // Only what kind of reply came goes on, never its bytes. Any reply but the cursor position alone stays Open.
+      const ask = async (end: string) => {
+        const outcome = await ctx.queryOutcome(`\x1b]52;c;?${end}\x1b[6n`, /\x1b\[\d+;\d+R/)
+        answer = outcome
+        const text = osc52Reply.exec(outcome.raw)
+        const reply =
+          outcome.raw.length === 0
+            ? "silent"
+            : /^\x1b\[\d+;\d+R$/.test(outcome.raw)
+              ? "cursor only"
+              : text && osc52Frame({ ...outcome, match: text, reason: "reply" })?.encoded === btoa(conhostNonce)
+                ? "our text"
+                : "other"
+        return { bytes: outcome.raw.length, reply }
       }
-      const st = await ctx.queryOutcome("\x1b]52;c;?\x1b\\\x1b[6n", cprPattern)
-      answer = st
-      const stOsc52 = osc52Reply.exec(st.raw)
-      if (stOsc52) {
-        return clipboardQueryResult({ ...st, match: stOsc52, reason: "reply" }, conhostNonce)
-      }
+      const bel = await ask("\x07")
+      const st = await ask("\x1b\\")
       const readBackAfter = await fixture.readText()
       windowCheck.assertOwned()
       const afterWindows = await windowCheck.listVisibleWindows()
-      // Normalize nested window keys alphabetically so viprobe replay serializes `summary` identically.
-      const newWindows = afterWindows
-        .filter((win) => !beforeKeys.has(win.hwnd))
-        .map(({ className, height, hwnd, ownerPid, width }) => ({ className, height, hwnd, ownerPid, width }))
-      const belCprOnly = /^\x1b\[\d+;\d+R$/.test(bel.raw)
-      const stCprOnly = /^\x1b\[\d+;\d+R$/.test(st.raw)
+      const { incomplete, opened: newWindows } = windowsOpenedBetween(beforeWindows, afterWindows)
       const summary = {
-        bel: { raw: bel.raw, cprOnly: belCprOnly },
-        st: { raw: st.raw, cprOnly: stCprOnly },
+        bel,
+        st,
         clipboardMatchedBefore: true,
         clipboardMatchedAfter: readBackAfter === conhostNonce,
         beforeWindowCount: beforeWindows.length,
         afterWindowCount: afterWindows.length,
         newWindows,
       }
-      if (!belCprOnly) {
-        return notTestedResult(
-          bel.raw.length === 0
-            ? "Open: cursor position was not answered after OSC 52 read (BEL)"
-            : "Open: unexpected reply bytes arrived beside cursor position after OSC 52 read (BEL)",
-          summary,
-        )
-      }
-      if (!stCprOnly) {
-        return notTestedResult(
-          st.raw.length === 0
-            ? "Open: cursor position was not answered after OSC 52 read (ESC \\)"
-            : "Open: unexpected reply bytes arrived beside cursor position after OSC 52 read (ESC \\)",
-          summary,
-        )
+      if (incomplete) return notTestedResult(`Open: ${incomplete}`, summary)
+      for (const [asked, name] of [
+        [bel, "BEL"],
+        [st, "ESC \\"],
+      ] as const) {
+        if (asked.reply === "cursor only") continue
+        const what = {
+          silent: "cursor position was not answered",
+          "our text": "our text came back; look at the run",
+          other: "unexpected reply bytes arrived beside cursor position",
+        }[asked.reply as "silent" | "our text" | "other"]
+        return notTestedResult(`Open: ${what} after OSC 52 read (${name})`, summary)
       }
       if (readBackAfter !== conhostNonce) {
         return notTestedResult("Open: Windows clipboard no longer held our invented text after OSC 52 read", summary)
@@ -7656,7 +7651,7 @@ async function liveClipboardProbe(
         return notTestedResult(`Open: a new Windows window appeared during OSC 52 read (${described})`, summary)
       }
       const note =
-        "Invented text was written to and read back from the Windows clipboard, both OSC 52 read queries (BEL and ESC \\) returned only the cursor-position reply behind them, the clipboard still held that text afterwards, and no new window appeared."
+        "Invented text was written to and read back from the Windows clipboard, both OSC 52 read queries (BEL and ESC \\) returned only the cursor-position reply behind them, the clipboard still held that text afterwards, and the list of visible windows then held no new one."
       return {
         pass: false,
         response: JSON.stringify(summary),
@@ -7667,7 +7662,7 @@ async function liveClipboardProbe(
             assertionType: "query_reply" as const,
             kind: "negative" as const,
             expected: "OSC 52 c returns the independently written invented text",
-            observed: `clipboard=verified-before-and-after; bel=${JSON.stringify(bel.raw)}; st=${JSON.stringify(st.raw)}; newWindows=0`,
+            observed: `clipboard=verified-before-and-after; bel=${bel.reply}; st=${st.reply}; newWindows=0`,
           },
         ],
       }

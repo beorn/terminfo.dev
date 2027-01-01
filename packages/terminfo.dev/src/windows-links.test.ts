@@ -45,8 +45,8 @@ const OWNED_TERMINAL = {
 }
 
 const BASELINE_WINDOWS: readonly WindowsOsc8VisibleWindow[] = [
-  { className: "ConsoleWindowClass", height: 404, hwnd: "0x30182", ownerPid: 660, width: 660 },
-  { className: "Shell_TrayWnd", height: 48, hwnd: "0x10010", ownerPid: 100, width: 1920 },
+  { className: "ConsoleWindowClass", height: 404, hwnd: "0x30182", own: true, ownerPid: 660, width: 660 },
+  { className: "Shell_TrayWnd", height: 48, hwnd: "0x10010", own: false, ownerPid: 100, width: 1920 },
 ]
 
 const spies: Array<{ mockRestore(): void }> = []
@@ -62,6 +62,8 @@ interface Osc8SimOptions {
   osc8ChangesOnHover?: boolean
   ctrlClickOpensLink?: boolean
   newWindowOnCtrlClick?: boolean
+  otherAddressOnCtrlClick?: boolean
+  lists?: "both-empty" | "last-empty"
   directOpenPromptBlocks?: boolean
   waitAfterCtrlClickMs?: number
   lateOsc8HitDuringDirectOpen?: boolean
@@ -85,6 +87,7 @@ async function runWindowsOsc8Sim(opts: Osc8SimOptions = {}) {
   let clickCount = 0
   let ctrlClickCount = 0
   let windowAppeared = false
+  let listCalls = 0
   let captureCount = 0
   const serverHits: Array<{ url: string; pathname: string; atMs: number }> = []
 
@@ -195,6 +198,9 @@ async function runWindowsOsc8Sim(opts: Osc8SimOptions = {}) {
           atMs: fakeClockMs + 30,
         })
       }
+      if (opts.otherAddressOnCtrlClick) {
+        serverHits.push({ url: "http://127.0.0.1:49152/other", pathname: "/other", atMs: fakeClockMs + 30 })
+      }
       if (opts.newWindowOnCtrlClick) {
         windowAppeared = true
       }
@@ -204,13 +210,16 @@ async function runWindowsOsc8Sim(opts: Osc8SimOptions = {}) {
         process.stdin.emit("data", Buffer.from(keys))
       })
     },
-    listVisibleWindows: async () =>
-      windowAppeared
+    listVisibleWindows: async () => {
+      listCalls += 1
+      if (opts.lists === "both-empty" || (opts.lists === "last-empty" && listCalls > 1)) return []
+      return windowAppeared
         ? [
             ...BASELINE_WINDOWS,
-            { className: "Chrome_WidgetWin_1", height: 700, hwnd: "0x99999", ownerPid: 8888, width: 1000 },
+            { className: "Chrome_WidgetWin_1", height: 700, hwnd: "0x99999", own: false, ownerPid: 8888, width: 1000 },
           ]
-        : BASELINE_WINDOWS,
+        : BASELINE_WINDOWS
+    },
   })
 
   const capture = async (request: { role: ObservationFrame["role"]; label: string }) => {
@@ -306,14 +315,15 @@ describe("Generic Windows URL opener, loopback link catcher, and Ctrl+click inpu
 
     const posted: Win32InputEvent[][] = []
     let cursor = { x: 0, y: 0 }
-    let shortNextClick = false
+    let fault: "throw" | "focus lost" | "failed release" | number | undefined
+    let frontPid = 660
     const hwnd = 0x30182n
     const os: Win32InputOs = {
       currentThreadId: () => 1,
       lastError: () => 0,
       desktops: () => ({ input: "Default", thread: "Default" }),
       integrityLevel: () => 0x2000,
-      foreground: () => ({ hwnd, pid: 660, tid: 2 }),
+      foreground: () => ({ hwnd: frontPid === 660 ? hwnd : 0x777n, pid: frontPid, tid: 2 }),
       windowAt: () => hwnd,
       focusedWindow: () => ({ hwnd, pid: 660 }),
       rootOf: () => hwnd,
@@ -330,24 +340,20 @@ describe("Generic Windows URL opener, loopback link catcher, and Ctrl+click inpu
         if (events.length === 1 && events[0]!.kind === "mouse") {
           cursor = { x: 180, y: 160 }
         }
-        if (shortNextClick && events.length === 4) {
-          shortNextClick = false
-          return 2 // short insert -> must trigger safety release
-        }
-        return events.length
+        if (fault === undefined || events.length !== 4)
+          return fault === "failed release" && events.length === 2 ? 1 : events.length
+        if (fault === "throw") throw new Error("lost")
+        if (fault === "focus lost") frontPid = 999
+        return typeof fault === "number" ? fault : 2
       },
     }
-    const { ctrlClick } = createWindowsInputMechanism({
-      pid: 660,
-      os,
-      consoleWindow: {
-        hwnd,
-        ownerPid: 660,
-        assertOwned: () => {},
-        lost: new AbortController(),
-      },
-    })
-    await ctrlClick(80, 60)
+    const fresh = () =>
+      createWindowsInputMechanism({
+        pid: 660,
+        os,
+        consoleWindow: { hwnd, ownerPid: 660, assertOwned: () => {}, lost: new AbortController() },
+      }).ctrlClick
+    await fresh()(80, 60)
     expect(posted).toHaveLength(2)
     expect(posted[1]!).toEqual([
       { kind: "key", vk: 0x11, scan: 0x1d, flags: 0 },
@@ -356,13 +362,29 @@ describe("Generic Windows URL opener, loopback link catcher, and Ctrl+click inpu
       { kind: "key", vk: 0x11, scan: 0x1d, flags: 0x0002 },
     ])
 
-    shortNextClick = true
-    await expect(ctrlClick(80, 60)).rejects.toThrow(/Ctrl\+click/)
-    // Safety release batch posted both LEFTUP and VK_CONTROL KEYUP
-    expect(posted.at(-1)).toEqual([
-      { kind: "mouse", dx: 0, dy: 0, mouseData: 0, flags: 0x0004 },
-      { kind: "key", vk: 0x11, scan: 0x1d, flags: 0x0002 },
-    ])
+    const buttonUp = { kind: "mouse", dx: 0, dy: 0, mouseData: 0, flags: 0x0004 }
+    const ctrlUp = { kind: "key", vk: 0x11, scan: 0x1d, flags: 0x0002 }
+    // Move, click, and exactly one release of exactly what is still held; nothing at all once another window is in front.
+    for (const [what, released, says] of [
+      [0, [], /inserted 0 of 4 events for a Ctrl\+click \(GetLastError 0\); insertion/],
+      [1, [[ctrlUp]], /released 1 of 1 owed presses; insertion/],
+      [2, [[buttonUp, ctrlUp]], /released 2 of 2 owed presses; insertion/],
+      [3, [[ctrlUp]], /released 1 of 1 owed presses; insertion/],
+      ["throw", [[buttonUp, ctrlUp]], /SendInput threw for a Ctrl\+click.*released 2 of 2 owed presses/],
+      ["failed release", [[buttonUp, ctrlUp]], /released 1 of 2 owed presses; a key or button may still be held/],
+      ["focus lost", [], /the release threw.*a key or button may still be held/],
+    ] as const) {
+      posted.length = 0
+      frontPid = 660
+      fault = what
+      const ctrlClick = fresh()
+      await expect(ctrlClick(80, 60), String(what)).rejects.toThrow(says)
+      expect(posted.slice(2), String(what)).toEqual(released)
+      // The first failure ends all input of the run: another click posts nothing and names the same failure.
+      const sofar = posted.length
+      await expect(ctrlClick(80, 60), `${what} again`).rejects.toThrow()
+      expect(posted, `${what} again`).toHaveLength(sofar)
+    }
   })
 })
 
@@ -494,6 +516,19 @@ describe("Hosted Windows OSC 8 probe (#34529 Piece 80 point 6)", () => {
     expect(printChanged.row.status).toBe("probe-todo")
     expect(printChanged.row.tests[0]?.reason).toMatch(/differed from plain text/i)
     expect(printChanged.batch.observations.find((o) => o.featureId === "extensions.osc8")?.screenshotRef).toBeTruthy()
+
+    // The link's own address arriving decides nothing beside a new window or another address.
+    for (const beside of ["newWindowOnCtrlClick", "otherAddressOnCtrlClick"] as const) {
+      const both = await runWindowsOsc8Sim({ ctrlClickOpensLink: true, [beside]: true })
+      expect(both.row.status, beside).toBe("probe-todo")
+    }
+    for (const lists of ["both-empty", "last-empty"] as const) {
+      for (const ctrlClickOpensLink of [true, false]) {
+        const incomplete = await runWindowsOsc8Sim({ lists, ctrlClickOpensLink })
+        expect(incomplete.row.status, lists).toBe("probe-todo")
+        expect(incomplete.row.tests[0]?.reason).toContain("lacks our own console window")
+      }
+    }
 
     const wrongCell = await runWindowsOsc8Sim({ pointerOffsetCol: 4 })
     expect(wrongCell.row.status).toBe("probe-todo")

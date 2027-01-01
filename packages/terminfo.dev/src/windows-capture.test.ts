@@ -806,7 +806,10 @@ test("Piece 74 Part C Condition 4: per-round ownership failure immediately purge
   // Round 1 had already allocated retained buffers for blank/control/held; every single one MUST be zero-filled in memory!
   expect(res.allocatedBuffers.length).toBeGreaterThanOrEqual(2)
   for (const { slot, buf } of res.allocatedBuffers) {
-    expect(buf.every((byte) => byte === 0), `slot ${slot} must be zero-filled on ownership loss`).toBe(true)
+    expect(
+      buf.every((byte) => byte === 0),
+      `slot ${slot} must be zero-filled on ownership loss`,
+    ).toBe(true)
   }
   const evidence = JSON.parse(res.batch.rawReplies["modes.synchronized-output.callbackResponse"] ?? "{}")
   expect(evidence.frames).toEqual([])
@@ -917,7 +920,9 @@ test("Part C GDI hardening: openFastWindowReader checks GdiFlush, SelectObject H
     }),
   )
   const disposeReader = disposeOs.openFastWindowReader!(STORED_CONHOST_HWND, 8, 4)
-  expect(() => disposeReader.dispose()).toThrow(/GDI cleanup failed.*SelectObject\(restore\) failed.*DeleteObject failed/)
+  expect(() => disposeReader.dispose()).toThrow(
+    /GDI cleanup failed.*SelectObject\(restore\) failed.*DeleteObject failed/,
+  )
 
   // 4. Setup failure + cleanup failure keeps BOTH errors (never masks primary error).
   const bothOs = loadWin32CaptureOs(
@@ -1004,7 +1009,9 @@ test("Part C GDI hardening: createWindowsSyncOutputStreamDriver preserves prior 
         probeClearEndMs: 3,
         rounds: [],
       })),
-    ).rejects.toThrow(/window ownership failed \(after series\): window lost after series; Windows fast capture: GDI cleanup failed.*DeleteDC failed/)
+    ).rejects.toThrow(
+      /window ownership failed \(after series\): window lost after series; Windows fast capture: GDI cleanup failed.*DeleteDC failed/,
+    )
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
@@ -1044,12 +1051,54 @@ test("Piece 80 point 5 repair (d): consoleWindow.listVisibleWindows throws when 
       },
     })
     expect(withDesktopEnum.consoleWindow!.listVisibleWindows()).toEqual([
-      { hwnd: "0x30182", ownerPid: CONSOLE_PID, className: "ConsoleWindowClass", width: 800, height: 600 },
-      { hwnd: "0x5555", ownerPid: 9999, className: "#32770", width: 320, height: 180 },
+      { own: true, hwnd: "0x30182", ownerPid: CONSOLE_PID, className: "ConsoleWindowClass", width: 800, height: 600 },
+      { own: false, hwnd: "0x5555", ownerPid: 9999, className: "#32770", width: 320, height: 180 },
     ])
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+test("a list of visible windows counts only when it reads the same twice and holds the run's own console", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "terminfo-win-list-twice-"))
+  const own = { hwnd: CONSOLE_HWND, ownerPid: CONSOLE_PID, className: "ConsoleWindowClass", width: 800, height: 600 }
+  const popup = { hwnd: 0x5555n, ownerPid: 9999, className: "#32770", width: 320, height: 180 }
+  const listing = async (walks: (typeof own)[][]) => {
+    const owned = consoleWindow()
+    let n = 0
+    const made = await createWindowsCapture(dir, {
+      appPid: APP_PID,
+      consoleHwnd: CONSOLE_HWND,
+      readConsoleIdentity: () => String(CONSOLE_HWND),
+      onRetained: () => {},
+      os: {
+        enumerateOwnedWindows: () => [owned],
+        windowTitle: () => "Windows PowerShell",
+        captureClientBgra: () => new Uint8Array(owned.client.width * owned.client.height * 4),
+        enumerateVisibleWindows: () => walks[Math.min(n++, walks.length - 1)]!,
+      },
+    })
+    return () => made.consoleWindow!.listVisibleWindows().map((row) => row.hwnd)
+  }
+  try {
+    // The first walk was cut short by a closing window; the popup behind it is found all the same.
+    expect((await listing([[own], [own, popup], [own, popup]]))()).toEqual(["0x30182", "0x5555"])
+    expect(await listing([[popup]])).toThrow(/lacks the run's own console/)
+    expect(await listing([[]])).toThrow(/lacks the run's own console/)
+    const changing = [[own], [own, popup], [own], [own, popup], [own], [own, popup], [own]]
+    expect(await listing(changing)).toThrow(/never read the same twice/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("a walk over the visible windows throws when it is empty or comes back to a window it had seen", () => {
+  const empty = loadWin32CaptureOs(createFakeWin32CaptureFfi({ getTopWindow: () => 0n, getWindow: () => 0n }))
+  expect(() => empty.enumerateVisibleWindows!()).toThrow(/found no window at all/)
+  const circle = loadWin32CaptureOs(
+    createFakeWin32CaptureFfi({ getTopWindow: () => 10n, getWindow: (hwnd) => (hwnd === 10n ? 11n : 10n) }),
+  )
+  expect(() => circle.enumerateVisibleWindows!()).toThrow(/came back to a window it had seen/)
 })
 
 test("Piece 80 point 5 repair (e): enumerateVisibleWindows throws when MAX_TOP_LEVEL_WINDOWS is reached instead of truncating silently", () => {

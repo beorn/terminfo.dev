@@ -17,7 +17,12 @@ const OWNED_TERMINAL = {
   geometrySource: "GetConsoleScreenBufferInfo on test console",
   geometryAtGrant: { status: "measured" as const, rows: 30, cols: 100, source: "GetConsoleScreenBufferInfo" },
   summary: "{}",
-  readGeometry: async () => ({ status: "measured" as const, rows: 30, cols: 100, source: "GetConsoleScreenBufferInfo" }),
+  readGeometry: async () => ({
+    status: "measured" as const,
+    rows: 30,
+    cols: 100,
+    source: "GetConsoleScreenBufferInfo",
+  }),
   dispose: async () => {},
 }
 
@@ -33,6 +38,7 @@ interface ConhostOsc52SimOpts {
   stReply?: "cpr-only" | "osc52-nonce" | "extra-bytes" | "timeout"
   corruptClipboardAfterRead?: boolean
   newWindowAppears?: boolean
+  lists?: "both-empty" | "last-empty" | "last-without-console"
 }
 
 async function runConhostOsc52Read(opts: ConhostOsc52SimOpts = {}) {
@@ -117,8 +123,15 @@ async function runConhostOsc52Read(opts: ConhostOsc52SimOpts = {}) {
     return true
   }) as typeof process.stdout.write
 
-  const baselineWin = { hwnd: "0x9004c2", ownerPid: 4242, className: "ConsoleWindowClass", width: 800, height: 600 }
-  const popupWin = { hwnd: "0xdeadbeef", ownerPid: 7777, className: "#32770", width: 320, height: 180 }
+  const baselineWin = {
+    own: true,
+    hwnd: "0x9004c2",
+    ownerPid: 4242,
+    className: "ConsoleWindowClass",
+    width: 800,
+    height: 600,
+  }
+  const popupWin = { own: false, hwnd: "0xdeadbeef", ownerPid: 7777, className: "#32770", width: 320, height: 180 }
 
   try {
     const batch = await runProbeBatch({
@@ -134,6 +147,8 @@ async function runConhostOsc52Read(opts: ConhostOsc52SimOpts = {}) {
         assertOwned: () => {},
         listVisibleWindows: async () => {
           windowCheckCalls += 1
+          if (opts.lists === "both-empty") return []
+          if (opts.lists && windowCheckCalls > 1) return opts.lists === "last-empty" ? [] : [popupWin]
           return opts.newWindowAppears && windowCheckCalls > 1 ? [baselineWin, popupWin] : [baselineWin]
         },
       },
@@ -163,8 +178,8 @@ describe("Classic Windows conhost OSC 52 read (#34529 Piece 80 point 5)", () => 
     expect(joined).toContain("\x1b]52;c;?\x1b\\\x1b[6n")
     const summary = JSON.parse(batch.rawReplies["extensions.osc52-read.callbackResponse"]!)
     expect(summary).toMatchObject({
-      bel: { raw: "\x1b[1;1R", cprOnly: true },
-      st: { raw: "\x1b[1;1R", cprOnly: true },
+      bel: { reply: "cursor only", bytes: 6 },
+      st: { reply: "cursor only", bytes: 6 },
       clipboardMatchedBefore: true,
       clipboardMatchedAfter: true,
       newWindows: [],
@@ -242,9 +257,28 @@ describe("Classic Windows conhost OSC 52 read (#34529 Piece 80 point 5)", () => 
     expect(parsedRun.results?.find((r) => r.featureId === "extensions.osc52-read")?.status).toBe("unsupported")
   })
 
-  test("grades Supported (Yes) if BEL or ST returns the invented clipboard text", async () => {
-    expect((await runConhostOsc52Read({ belReply: "osc52-nonce" })).row.status).toBe("supported")
-    expect((await runConhostOsc52Read({ stReply: "osc52-nonce" })).row.status).toBe("supported")
+  test("an answer with our own text stays Open, after every check has run, and its bytes stay out of the row", async () => {
+    for (const which of ["belReply", "stReply"] as const) {
+      const { batch, row, queryCount } = await runConhostOsc52Read({ [which]: "osc52-nonce" })
+      expect(row.status).toBe("probe-todo")
+      expect(row.tests[0]?.reason).toContain("our text came back")
+      expect(queryCount).toBe(2)
+      const summary = JSON.parse(batch.rawReplies["extensions.osc52-read.callbackResponse"]!)
+      expect(JSON.stringify(summary)).toContain('"reply":"our text"')
+      expect(JSON.stringify([summary, row, batch.observations])).not.toMatch(/\]52;c;|terminfo-osc52-/)
+      const windowToo = await runConhostOsc52Read({ [which]: "osc52-nonce", newWindowAppears: true })
+      expect(windowToo.row.status).toBe("probe-todo")
+    }
+    const noise = await runConhostOsc52Read({ belReply: "extra-bytes" })
+    expect(JSON.stringify([noise.row, noise.batch.observations])).not.toContain("noise")
+  })
+
+  test("a list of windows that is empty or lacks our own console is never a No", async () => {
+    for (const lists of ["both-empty", "last-empty", "last-without-console"] as const) {
+      const { row } = await runConhostOsc52Read({ lists })
+      expect(row.status, lists).toBe("probe-todo")
+      expect(row.tests[0]?.reason).toContain("lacks our own console window")
+    }
   })
 
   test("stays Open (probe-todo) if CPR fails, extra bytes arrive, clipboard changes, or a new window appears", async () => {

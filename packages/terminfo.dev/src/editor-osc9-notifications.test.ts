@@ -56,6 +56,8 @@ interface EditorSimOptions {
   dropCprOnStep?: number // 1-indexed CPR drop (1=open99, 2=osc9-bel, 3=osc9-st, 4=close99)
   macWindowAppearsOn?: "initial-prompt" | "open99" | "osc9-bel" | "osc9-st" | "close99" | "app-other-window"
   appOtherWindowOnOsc9?: boolean
+  /** The four gaps @dev/43 found on Dec 31: each once graded No. */
+  gap?: "popup while closing" | "window at the very end" | "flicker" | "slow looks"
 }
 
 async function runEditorOsc9(opts: EditorSimOptions = {}) {
@@ -79,6 +81,8 @@ async function runEditorOsc9(opts: EditorSimOptions = {}) {
   let captureCount = 0
   let baselineUnstableTicks = 0
   let closeFlickerTicks = 0
+  let closeShots = 0
+  let openShots = 0
   const refBytes = new Map<string, Uint8Array>()
 
   const origWrite = process.stdout.write.bind(process.stdout)
@@ -118,6 +122,10 @@ async function runEditorOsc9(opts: EditorSimOptions = {}) {
       return "clean-editor-window"
     }
     const elapsed = fakeClockMs - phaseSentAt
+    if (activePhase === "open99" && opts.gap === "flicker") {
+      // Shown, gone, shown, gone: never two equal pictures of the message in a row.
+      return openShots++ % 2 === 0 ? "osc99-open-toast-visible" : "clean-editor-window"
+    }
     if (activePhase === "open99") {
       if (!openControlShows) return "clean-editor-window"
       if (elapsed < openControlAppearDelayMs) return "clean-editor-window"
@@ -170,6 +178,9 @@ async function runEditorOsc9(opts: EditorSimOptions = {}) {
           { owner: "NotificationCenter", ownerPid: 808, windowNumber: 777, width: 360, height: 96 },
         ]
       }
+      if (opts.gap === "window at the very end" && closeShots > 0 && fakeClockMs - phaseSentAt > 2_900) {
+        return [...BASELINE_WINDOWS, { owner: "Finder", ownerPid: 12, windowNumber: 901, width: 300, height: 200 }]
+      }
       return BASELINE_WINDOWS
     },
   }
@@ -178,6 +189,10 @@ async function runEditorOsc9(opts: EditorSimOptions = {}) {
     if (opts.appOtherWindowOnOsc9 && activePhase === "osc9-bel" && request.noOtherWindow) {
       throw new Error(`${OTHER_WINDOW_OPENED} (260x224, title null, picture other-window-44.png)`)
     }
+    if (activePhase === "close99") closeShots += 1
+    if (opts.gap === "popup while closing" && activePhase === "close99" && fakeClockMs - phaseSentAt > 2_000) {
+      throw new Error(`${OTHER_WINDOW_OPENED} (260x224, title null, picture other-window-45.png)`)
+    }
     captureCount += 1
     // Small simulated capture latency so openControlAppearMs is realistic when delay is 0.
     fakeClockMs += 50
@@ -185,11 +200,13 @@ async function runEditorOsc9(opts: EditorSimOptions = {}) {
     const d = digest(visual)
     const ref = digest(`${request.label}#${captureCount}`)
     refBytes.set(ref, new TextEncoder().encode(visual))
+    const capturedAt = fakeClockMs
+    if (opts.gap === "slow looks" && activePhase.startsWith("osc9")) fakeClockMs += 3_090
     return {
       frame: {
         role: request.role,
         label: request.label,
-        capturedAt: fakeClockMs,
+        capturedAt,
         ref,
         pixelsDigest: d,
         regionDigest: d,
@@ -425,6 +442,27 @@ describe("VS Code and Cursor OSC 9 whole-window picture probe (#34529 Piece 80 p
     const otherWin = await runEditorOsc9({ appOtherWindowOnOsc9: true })
     expect(otherWin.row.status).toBe("probe-todo")
     expect(otherWin.row.tests[0]?.reason).toContain("other-window-44.png")
+  })
+
+  test.each([
+    ["popup while closing", "other-window-45.png"],
+    ["window at the very end", "Finder#901"],
+    ["flicker", "did not come to rest"],
+    ["slow looks", "long enough to miss a message"],
+  ] as const)("%s is Open, never a No", async (gap, says) => {
+    const { row } = await runEditorOsc9({ gap })
+    expect(row.status).toBe("probe-todo")
+    expect(row.tests[0]?.reason).toContain(says)
+  })
+
+  test("the last picture after each OSC 9 starts at or after the whole wait", async () => {
+    const { batch } = await runEditorOsc9()
+    const reading = decodeReply(batch.rawReplies)
+    for (const step of reading.steps.slice(1, 3)) {
+      expect(step.polls).toBeGreaterThanOrEqual(4)
+      expect(step.longestGapMs).toBeLessThanOrEqual(2_500)
+    }
+    expect(reading.closingControlWentAway).toBe(true)
   })
 
   test("non-editor macOS app does not attach editorOsc9Notification and keeps default hostGap", async () => {

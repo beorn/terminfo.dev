@@ -141,7 +141,7 @@ async function runOsc440Audio(opts: AudioSimOpts = {}) {
 // @failure CoreAudio OSC 440 probe skips Ping.aiff, fails to wait silent before every step, claims Untestable on bell failure, or uses BEL on OSCs.
 // @consumer serve.ts -> runProbeBatch -> extensions.ts -> macOsc440AudioResult.
 describe("Read-only macOS CoreAudio output-running OSC 440 probe (Piece 45 point 5)", () => {
-  it.each(["cmux", "terminal-app", "warp"] as const)(
+  it.each(["terminal-app", "warp"] as const)(
     "declares %s Untestable (no setup) when CoreAudio reports zero output devices",
     async (appId) => {
       const { row, sent, waitCount } = await runOsc440Audio({ appId, hasOutputDevice: false })
@@ -174,8 +174,17 @@ describe("Read-only macOS CoreAudio output-running OSC 440 probe (Piece 45 point
   })
 
   it("grades supported (Yes) when bell.wav is heard even if Ping.aiff stays silent", async () => {
-    const { row } = await runOsc440Audio({ appId: "cmux", osc440BellRunning: true, osc440PingRunning: false })
+    const { row } = await runOsc440Audio({ appId: "terminal-app", osc440BellRunning: true, osc440PingRunning: false })
     expect(row?.status).toBe("supported")
+  })
+
+  it("never starts the sound test in cmux, even when a reader is there: no bell, no 7999", async () => {
+    const { sent, waitCount } = await runOsc440Audio({ appId: "cmux" })
+    expect(waitCount).toBe(0)
+    // All it sends: clear the line, the command itself, and the cursor question.
+    expect(sent.join("")).toContain("\x1b[1;1H\x1b[2K\x1b]440;bell.wav\x07")
+    expect(sent.join("").split("\x07")).toHaveLength(2)
+    expect(sent.join("")).not.toMatch(/7999|Ping/)
   })
 
   it("stays open (never Untestable) when any safeguard fails", async () => {

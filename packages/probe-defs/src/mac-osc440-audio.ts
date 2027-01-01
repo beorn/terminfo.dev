@@ -21,7 +21,8 @@
 import { declaredUntestableResult, notTestedResult } from "./helpers.ts"
 import type { ProbeCallbackResult, TermProbeSource } from "./types.ts"
 
-export const MAC_OSC440_AUDIO_APPS: ReadonlySet<string> = new Set(["cmux", "terminal-app", "warp"])
+/** cmux isn't here: its exact source shows 440 as unknown, so its row is reviewed Untestable (app-semantic-state.ts). */
+export const MAC_OSC440_AUDIO_APPS: ReadonlySet<string> = new Set(["terminal-app", "warp"])
 
 export const MAC_NO_SOUND_OUTPUT_REASON = "Untestable (no setup): this machine has no sound output."
 

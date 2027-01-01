@@ -591,7 +591,10 @@ export function createWindowsInputMechanism(options: WindowsInputOptions): {
           (inserted === null
             ? `SendInput threw for ${what}: ${failure}`
             : `SendInput inserted ${inserted} of ${events.length} events for ${what} (GetLastError ${code})`) +
-            (owed.length > 0 ? `; released ${released} of ${owed.length} owed presses` : "") +
+            (owed.length > 0
+              ? `; released ${released} of ${owed.length} owed presses` +
+                (released === String(owed.length) ? "" : "; a key or button may still be held")
+              : "") +
             "; insertion is not delivery, and a short insert is harness evidence, never the terminal's answer",
         )
       }
@@ -746,7 +749,7 @@ export function createWindowsInputMechanism(options: WindowsInputOptions): {
         }),
     }),
   }
-  /** Move to (x, y) inside the owned window, verify placement, and post atomic Ctrl+left-click with release guard. */
+  /** Move to (x, y) inside the owned window, verify placement, and post Ctrl, press, release, Ctrl in one batch. */
   const ctrlClick = (x: number, y: number): Promise<void> =>
     later(() =>
       releasingHeld(() => {
@@ -770,16 +773,8 @@ export function createWindowsInputMechanism(options: WindowsInputOptions): {
           { kind: "mouse", dx: 0, dy: 0, mouseData: 0, flags: MOUSEEVENTF_LEFTUP },
           { kind: "key", vk: VK_CONTROL, scan: ctrlScan, flags: KEYEVENTF_KEYUP },
         ]
-        try {
-          insert(events, "a Ctrl+click")
-        } catch (error) {
-          // Release both primary button and Ctrl if SendInput partially inserted or threw.
-          os.sendInput([
-            { kind: "mouse", dx: 0, dy: 0, mouseData: 0, flags: MOUSEEVENTF_LEFTUP },
-            { kind: "key", vk: VK_CONTROL, scan: ctrlScan, flags: KEYEVENTF_KEYUP },
-          ])
-          throw error
-        }
+        // A short or failed post releases what is still held in `send`, which checks the window first and reports it.
+        insert(events, "a Ctrl+click")
       }),
     )
   return { mechanism, binding, ctrlClick }

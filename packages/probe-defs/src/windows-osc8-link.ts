@@ -13,22 +13,17 @@
  *    - SGR 4 underlined control vs plain control (proves the capture sees an underline on those exact cells).
  *    - Printed OSC 8 link with an unguessable single-use loopback URL -> must match plain (no underline).
  *    - Hover over the OSC 8 link cell -> must match printed (no change on hover).
- * 4. Ctrl+click at that cell (no other click anywhere): wait, check 0 loopback hits and 0 new visible desktop
- *    windows (if the hidden OSC 8 URL hits our catcher -> Supported; if a new window/prompt appears -> press
- *    nothing, Open).
+ * 4. Ctrl+click at that cell (no other click anywhere): wait, then read our catcher and the list of visible windows.
+ *    A new window or any other address -> Open, nothing pressed, also when the link's own address arrived. Only the
+ *    hidden address alone and no new window -> Supported.
  * 5. Direct open as catcher proof LAST (so browser focus-steal never disturbs the terminal): open a fresh
- *    single-use loopback URL directly through the Windows URL handler; if it does not arrive (e.g. Edge
- *    first-run prompt) -> press nothing, Open. Otherwise grade Unsupported (No) with all pictures retained.
+ *    single-use loopback URL directly through the Windows URL handler; if it does not arrive (e.g. the
+ *    default browser asks something first) -> press nothing, Open. Otherwise grade Unsupported (No) with all pictures retained.
  */
 import { notTestedResult } from "./helpers.ts"
 import { beginCaptureLifecycle, endCaptureLifecycle } from "./region-readback.ts"
 import { sourceNow, sourceRandomUUID } from "./source-clock.ts"
-import {
-  frameDigests,
-  type ObservationFrame,
-  type ProbeCallbackResult,
-  type TermProbeSource,
-} from "./types.ts"
+import { frameDigests, type ObservationFrame, type ProbeCallbackResult, type TermProbeSource } from "./types.ts"
 
 export const WINDOWS_OSC8_WORD = "link-word"
 export const WINDOWS_OSC8_SETTLE_MS = 300
@@ -41,8 +36,26 @@ export interface WindowsOsc8VisibleWindow {
   readonly className: string
   readonly height: number
   readonly hwnd: string
+  /** The run's own terminal window. A list without it is incomplete. */
+  readonly own: boolean
   readonly ownerPid: number
   readonly width: number
+}
+
+/** The windows of `after` that `before` doesn't have, or why the two lists can't say it. */
+export function windowsOpenedBetween(
+  before: readonly WindowsOsc8VisibleWindow[],
+  after: readonly WindowsOsc8VisibleWindow[],
+): { readonly incomplete?: string; readonly opened: readonly WindowsOsc8VisibleWindow[] } {
+  const without = [before, after].findIndex((list) => !list.some((win) => win.own))
+  if (without >= 0) {
+    return {
+      incomplete: `the list of visible windows ${without === 0 ? "before" : "after"} it lacks our own console window`,
+      opened: [],
+    }
+  }
+  const known = new Set(before.map((win) => win.hwnd))
+  return { opened: after.filter((win) => !known.has(win.hwnd)).map(normalizeWindow) }
 }
 
 export interface WindowsOsc8CatcherHit {
@@ -78,6 +91,7 @@ const normalizeWindow = (win: WindowsOsc8VisibleWindow): WindowsOsc8VisibleWindo
   className: win.className,
   height: win.height,
   hwnd: win.hwnd,
+  own: win.own,
   ownerPid: win.ownerPid,
   width: win.width,
 })
@@ -139,7 +153,12 @@ export async function windowsOsc8LinkResult(ctx: TermProbeSource): Promise<Probe
       controlCells: blankCells,
     })
 
-  const openWithFrame = (reason: string, evidence: Record<string, unknown>, frames?: ObservationFrame[], targetRef?: string): ProbeCallbackResult => {
+  const openWithFrame = (
+    reason: string,
+    evidence: Record<string, unknown>,
+    frames?: ObservationFrame[],
+    targetRef?: string,
+  ): ProbeCallbackResult => {
     if (frames && targetRef) {
       return {
         pass: false,
@@ -237,9 +256,7 @@ export async function windowsOsc8LinkResult(ctx: TermProbeSource): Promise<Probe
             step: "pointer-click-cpr",
           })
         }
-        clickRaw = (
-          await ctx.readInjected(/\x1b\[<0;\d+;\d+m$/, 2000, () => driver.injectClick(1, point))
-        ).raw
+        clickRaw = (await ctx.readInjected(/\x1b\[<0;\d+;\d+m$/, 2000, () => driver.injectClick(1, point))).raw
       }
       const clickMatch = /^(?:\x1b\[<35;\d+;\d+[Mm])*\x1b\[<0;(\d+);(\d+)M\x1b\[<0;\1;\2m$/.exec(clickRaw)
       if (!clickMatch) {
@@ -333,7 +350,9 @@ export async function windowsOsc8LinkResult(ctx: TermProbeSource): Promise<Probe
     const osc8Path = `/osc8-${shortId()}`
     const osc8Url = `${baseUrl}${osc8Path}`
 
-    ctx.write(`\x1b[0m\x1b[2J\x1b[${targetRow};${wordLeft}H\x1b]8;;${osc8Url}\x07${WINDOWS_OSC8_WORD}\x1b]8;;\x07\x1b[1;1H`)
+    ctx.write(
+      `\x1b[0m\x1b[2J\x1b[${targetRow};${wordLeft}H\x1b]8;;${osc8Url}\x07${WINDOWS_OSC8_WORD}\x1b]8;;\x07\x1b[1;1H`,
+    )
     if (!(await ctx.queryCursorPosition())) {
       return notTestedResult("Open: cursor position was not answered after printing OSC 8 link", {
         step: "printed-osc8",
@@ -347,7 +366,11 @@ export async function windowsOsc8LinkResult(ctx: TermProbeSource): Promise<Probe
     if (!printedDigest) {
       return notTestedResult("Open: printed OSC 8 capture lacked cell digest", { step: "printed-osc8" })
     }
-    if (beforeBlankDigest !== undefined && printedBlankDigest !== undefined && printedBlankDigest !== beforeBlankDigest) {
+    if (
+      beforeBlankDigest !== undefined &&
+      printedBlankDigest !== undefined &&
+      printedBlankDigest !== beforeBlankDigest
+    ) {
       return notTestedResult("Open: blank cells beside the printed OSC 8 word changed from baseline", {
         beforeBlankDigest,
         printedBlankDigest,
@@ -387,8 +410,9 @@ export async function windowsOsc8LinkResult(ctx: TermProbeSource): Promise<Probe
     }
 
     // 3. Ctrl+click on the OSC 8 link (mouse reports OFF; no other click anywhere).
-    const windowsBefore = (await driver.listVisibleWindows()).map(normalizeWindow)
-    const baselineHwnds = new Set(windowsBefore.map((win) => win.hwnd))
+    const windowsBefore = await driver.listVisibleWindows()
+    const listed = windowsOpenedBetween(windowsBefore, windowsBefore)
+    if (listed.incomplete) return notTestedResult(`Open: ${listed.incomplete}`, { step: "windows-before" })
     const hitsBeforeClick = await driver.readCatcherHits()
     if (hitsBeforeClick.length > 0) {
       return notTestedResult("Open: loopback link catcher already had hits before Ctrl+click", {
@@ -404,9 +428,29 @@ export async function windowsOsc8LinkResult(ctx: TermProbeSource): Promise<Probe
     const hitsAfterClick = await driver.readCatcherHits()
     const osc8Hit = hitsAfterClick.find((hit) => hit.pathname === osc8Path)
     const frames: ObservationFrame[] = [beforeFrame, underlineFrame, plainFrame, printedFrame, hoverFrame]
+    const { incomplete, opened } = windowsOpenedBetween(windowsBefore, await driver.listVisibleWindows())
+    if (incomplete) return openWithFrame(`Open: ${incomplete}`, { step: "windows-after" }, frames, hoverFrame.ref)
+    if (opened.length > 0) {
+      return openWithFrame(
+        `Open: a new visible desktop window appeared after Ctrl+click (${opened[0]!.className} ${opened[0]!.width}x${opened[0]!.height}); nothing pressed`,
+        { addressArrived: osc8Hit !== undefined, newWindows: opened },
+        frames,
+        hoverFrame.ref,
+      )
+    }
+    if (hitsAfterClick.some((hit) => hit.pathname !== osc8Path)) {
+      return openWithFrame(
+        "Open: Ctrl+click triggered an unexpected loopback path",
+        { hits: hitsAfterClick.map((hit) => hit.pathname) },
+        frames,
+        hoverFrame.ref,
+      )
+    }
+    if (!(await ctx.queryCursorPosition())) {
+      return notTestedResult("Open: cursor position was not answered after Ctrl+click", { step: "post-ctrl-click-cpr" })
+    }
     if (osc8Hit) {
-      const note =
-        "Ctrl+click on the OSC 8 link opened the exact hidden loopback address in our catcher."
+      const note = "Ctrl+click on the OSC 8 link opened the exact hidden loopback address in our catcher."
       const observed = JSON.stringify({
         hoverOsc8: frameEvidence(hoverFrame),
         openedPath: osc8Hit.pathname,
@@ -443,29 +487,8 @@ export async function windowsOsc8LinkResult(ctx: TermProbeSource): Promise<Probe
         ],
       }
     }
-    if (hitsAfterClick.length > 0) {
-      return notTestedResult("Open: Ctrl+click triggered an unexpected loopback path", {
-        hits: hitsAfterClick.map((h) => h.pathname),
-      })
-    }
-
-    const windowsAfter = (await driver.listVisibleWindows()).map(normalizeWindow)
-    const newWindows = windowsAfter.filter((win) => !baselineHwnds.has(win.hwnd))
-    if (newWindows.length > 0) {
-      return openWithFrame(
-        `Open: a new visible desktop window appeared after Ctrl+click (${newWindows[0]!.className} ${newWindows[0]!.width}x${newWindows[0]!.height}); nothing pressed`,
-        { newWindows },
-        frames,
-        hoverFrame.ref,
-      )
-    }
-
-    if (!(await ctx.queryCursorPosition())) {
-      return notTestedResult("Open: cursor position was not answered after Ctrl+click", { step: "post-ctrl-click-cpr" })
-    }
-
     // 4. Direct open as proof of our own catcher LAST (browser taking focus cannot disturb the terminal).
-    // If Edge asks something on its first start, nothing is pressed and the row stays Open.
+    // If the default browser asks something on its first start, nothing is pressed and the row stays Open.
     const selfTestPath = `/selftest-${shortId()}`
     const direct = await driver.openDirect(selfTestPath, directOpenTimeoutMs)
     if (!direct.arrived) {
@@ -501,8 +524,8 @@ export async function windowsOsc8LinkResult(ctx: TermProbeSource): Promise<Probe
     const note =
       `Pointer move and click arrived at the link cell (${targetCol},${targetRow}) with mouse reports on; ` +
       `with reports off, OSC 8 matched plain text (no underline, while SGR 4 underlined visibly), ` +
-      `hover left the cells unchanged, Ctrl+click opened nothing across ${ctrlClickWaitedMs} ms ` +
-      `(0 catcher hits, 0 new desktop windows), and opening a link directly reached our catcher in ${direct.elapsedMs} ms.`
+      `hover left the cells unchanged, ${ctrlClickWaitedMs} ms after the Ctrl+click nothing had reached our catcher ` +
+      `and the list of visible windows held no new one, and opening a link directly reached our catcher in ${direct.elapsedMs} ms.`
     const observed = JSON.stringify({
       before: frameEvidence(beforeFrame),
       ctrlClickWaitedMs,

@@ -3175,6 +3175,7 @@ export interface TermProbeSource {
         readonly className: string
         readonly height: number
         readonly hwnd: string
+        readonly own: boolean
         readonly ownerPid: number
         readonly width: number
       }[]
@@ -3201,6 +3202,7 @@ export interface TermProbeSource {
     readonly listVisibleWindows: () => Promise<
       readonly {
         readonly hwnd: string
+        readonly own: boolean
         readonly ownerPid: number
         readonly className: string
         readonly width: number

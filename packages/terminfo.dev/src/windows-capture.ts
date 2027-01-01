@@ -576,6 +576,11 @@ export function loadWin32CaptureOs(ffiOverride?: Win32CaptureFfi): Win32CaptureO
         }
         hwnd = user32.GetWindow(handle(hwnd), num(GW_HWNDNEXT))
       }
+      if (hwnd !== 0n || seen.size === 0) {
+        throw new Error(
+          `Windows capture: enumerateVisibleWindows ${seen.size === 0 ? "found no window at all" : "came back to a window it had seen"}; window census is incomplete`,
+        )
+      }
       return results
     },
 
@@ -974,7 +979,28 @@ export async function createWindowsCapture(
                 "Windows capture: enumerateVisibleWindows is unavailable; refusing to fall back to owned windows alone",
               )
             }
-            return winOs.enumerateVisibleWindows().map((row) => ({
+            // A window closing under the walk cuts it short without an error, so only two equal walks count.
+            const walk = () => winOs.enumerateVisibleWindows!()
+            const names = (rows: readonly Win32VisibleWindow[]) =>
+              rows
+                .map((row) => String(row.hwnd))
+                .sort()
+                .join()
+            let rows = walk()
+            for (let tries = 1; ; tries += 1) {
+              const again = walk()
+              const same = names(again) === names(rows)
+              rows = again
+              if (same) break
+              if (tries === 5) {
+                throw new Error("Windows capture: the list of visible windows never read the same twice")
+              }
+            }
+            if (!rows.some((row) => row.hwnd === target.hwnd)) {
+              throw new Error("Windows capture: the list of visible windows lacks the run's own console")
+            }
+            return rows.map((row) => ({
+              own: row.hwnd === target.hwnd,
               hwnd: formatHwnd(row.hwnd),
               ownerPid: row.ownerPid,
               className: row.className,
