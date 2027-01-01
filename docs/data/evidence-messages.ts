@@ -223,6 +223,8 @@ export type EvidenceFacts =
   | { kind: "app-state"; read: "mac-pointer"; changed: boolean; both: boolean; resetName?: "text" | "default" }
   /** Shell marks read by a triple click, which selects only text of the same kind (Ghostty, cmux; #34529). */
   | { kind: "app-state"; read: "selected-text"; protocol: string; marks: number; cut: boolean }
+  /** Whole prompt set decided No because its first mark A is No in the same run (#34529 Piece 81.4). */
+  | { kind: "app-state"; read: "prompt-set-needs-a"; protocol: "133" | "633"; appName: string }
   /** The clipboard after a write that changed nothing: still the text the run had put there itself. */
   | { kind: "app-state"; read: "clipboard-kept" }
   /** `listed`: read from the app's own list of notifications, not on the desktop. */
@@ -3031,6 +3033,46 @@ const MAC_ICON_SEEN: Readonly<Record<MacIconPlace, string>> = {
   none: "Its text appeared in none of them.",
 }
 
+const PROMPT_SET_FIRST_MARK_ID: Readonly<Record<string, { readonly markId: string; readonly protocol: "133" | "633" }>> = {
+  "extensions.semantic-prompts": { markId: "extensions.osc133-a", protocol: "133" },
+  "extensions.osc-633-vscode": { markId: "extensions.osc633-a", protocol: "633" },
+}
+
+const PROMPT_SET_APP_NAMES: Readonly<Record<string, string>> = {
+  "terminal-app": "Terminal",
+  iterm2: "iTerm2",
+  warp: "Warp",
+  cmux: "cmux",
+  "com.microsoft.VSCode": "VS Code",
+  "com.todesktop.230313mzl4w4u92": "Cursor",
+  kitty: "Kitty",
+  ghostty: "Ghostty",
+  alacritty: "Alacritty",
+  wezterm: "WezTerm",
+  xterm: "xterm",
+  conhost: "Windows Console",
+  "windows-terminal": "Windows Terminal",
+  tmux: "tmux",
+  screen: "Screen",
+  zellij: "Zellij",
+  herdr: "Herdr",
+}
+
+/** Prompt set (`semantic-prompts` or `osc-633-vscode`) decided No because its first mark A is No (#34529 Piece 81.4). */
+function promptSetNeedsAReading(stored: StoredEvidence): EvidenceFacts | undefined {
+  if (stored.status !== "unsupported") return undefined
+  const spec = PROMPT_SET_FIRST_MARK_ID[stored.featureId]
+  if (!spec) return undefined
+  const expectedLine = `${stored.featureId} requires its first mark (${spec.markId}) to be supported`
+  const assertion = stored.assertions.find((a) => a.kind === "negative" && a.expected === expectedLine)
+  if (!assertion) return undefined
+  if (!assertion.observed.includes(`First mark ${spec.markId}:`)) {
+    fail(stored, "app-state", `a prompt-set No missing its first mark (${spec.markId}) reading`)
+  }
+  const appName = PROMPT_SET_APP_NAMES[stored.subjectId ?? ""] ?? "The app"
+  return { kind: "app-state", read: "prompt-set-needs-a", protocol: spec.protocol, appName }
+}
+
 /** Each mark was tried in two lines: did the selection stop at it? The known mark must cut and a made-up command must not. */
 function selectedText(stored: StoredEvidence): EvidenceFacts | undefined {
   const detail = at(stored.callback, "detail")
@@ -3296,6 +3338,8 @@ export function evidenceFacts(stored: StoredEvidence): EvidenceFacts {
   if (xresNotSet) return xresNotSet
   const bareRead = bareRecordReading(stored)
   if (bareRead) return bareRead
+  const setNeedsA = promptSetNeedsAReading(stored)
+  if (setNeedsA) return setNeedsA
   if (heldView(stored)) return { kind: "app-state", read: "held-view" }
   // A No from the app's own command log, also when the test had taken pictures before it asked the log.
   const log = stored.status === "unsupported" ? (consoleTrace(stored) ?? ownTrace(stored)) : undefined
@@ -4059,6 +4103,12 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
         facts.cut
           ? "Only the text after the mark was selected; with a made-up command, the text before it was too."
           : `The text before the mark was selected too; with ${known}, it wasn't.`,
+      ]
+    }
+    if (facts.read === "prompt-set-needs-a") {
+      return [
+        `Tested the command that marks the start of a prompt (OSC ${facts.protocol};A) first, since the set cannot work without it.`,
+        `${facts.appName} doesn't take the command that marks the start of a prompt (A), and the set needs it.`,
       ]
     }
     if (facts.read === "clipboard-kept") {

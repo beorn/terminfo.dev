@@ -22,6 +22,7 @@ import { cardProofViolations, proveRedCard } from "../docs/.vitepress/theme/card
 import { appSuppliesNote } from "../docs/data/app-supplies.ts"
 import { currentTrace, macFolderCommands } from "../docs/data/run-trace.ts"
 import { runTraceFacts } from "@terminfo/run-parser"
+import { storedRow } from "./stored-row.fixture.ts"
 
 interface Stored {
   readonly status: "supported" | "unsupported"
@@ -2045,6 +2046,71 @@ describe("Piece 70: cards for the five new picture tests (#34529)", () => {
         evidenceFacts(storedFor("erase.screen.scrollback", "supported", { ...paintedSample, ...bad })),
       ).toThrow(/painted-over mouse-wheel erase/)
     }
+  })
+
+  it("6g. Piece 81.4: prompt set decided No because first mark A is No (real Terminal runs 16b66ec2 & 6d9bbd08)", () => {
+    const features = JSON.parse(readFileSync("content/features.json", "utf8")) as Record<
+      string,
+      { name: string; sequence?: string; expected?: string }
+    >
+    for (const path of [
+      "content/probes-apps/terminal-app-2.15-macos-16b66ec268e36b8b51739293374658f2.json",
+      "content/probes-apps/terminal-app-2.15-macos-6d9bbd08de553a243320f78a46bfbf77.json",
+    ]) {
+      for (const [featureId, protocol] of [
+        ["extensions.semantic-prompts", "133"],
+        ["extensions.osc-633-vscode", "633"],
+      ] as const) {
+        const loaded = storedRow(path, featureId)
+        const cell = loaded.traceCell()
+        const feat = features[featureId]!
+        const model = buildCardModel({
+          status: cell.status,
+          featureId,
+          featureName: feat.name,
+          shortSubjectName: "Terminal",
+          subjectKind: "term",
+          assertionType: cell.assertionType,
+          declaredSequence: feat.sequence ?? "",
+          expectedSentence: feat.expected ?? "",
+          traceEvidence: cell.evidence ?? [],
+          exchange: cell,
+        } as never)
+        expect(cell.evidence).toEqual([
+          `Tested the command that marks the start of a prompt (OSC ${protocol};A) first, since the set cannot work without it.`,
+          "Terminal doesn't take the command that marks the start of a prompt (A), and the set needs it.",
+        ])
+        expect(cell.evidence!.join(" ")).not.toMatch(forbidden)
+        expect(model.received?.words).toBe(
+          "Terminal doesn't take the command that marks the start of a prompt (A), and the set needs it",
+        )
+        expect(model.expected?.words).toBe("Terminal takes the command that marks the start of a prompt (A)")
+      }
+    }
+
+    // Refusal when the assertion claims first-mark requirement without naming the first mark reading.
+    expect(() =>
+      evidenceFacts({
+        runId: "test",
+        featureId: "extensions.semantic-prompts",
+        subjectKind: "term",
+        subjectId: "terminal-app",
+        os: "macos",
+        status: "unsupported",
+        assertionType: "screenshot",
+        frameKinds: [],
+        writes: [],
+        queries: [],
+        exchangeExtra: {},
+        assertions: [
+          {
+            kind: "negative",
+            expected: "extensions.semantic-prompts requires its first mark (extensions.osc133-a) to be supported",
+            observed: "missing first-mark reference",
+          },
+        ],
+      }),
+    ).toThrow(/prompt-set No missing its first mark/)
   })
 
   it("7. cmux moving images (d9bfb6f7535): says the image shows but doesn't move, plain reason without file names", () => {
