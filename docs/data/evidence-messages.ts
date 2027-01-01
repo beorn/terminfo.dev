@@ -77,6 +77,7 @@ export type ScreenDetail =
       resetRestored: boolean
     }
   | { kind: "altscreen-1047-empties" }
+  | { kind: "tmux-client-sgr"; capability: "overline" | "usstyle" }
 
 export type ScreenOutcome =
   | "unchanged"
@@ -1720,10 +1721,43 @@ function altScreen1047RetentionEmpties(stored: StoredEvidence): ScreenResult | u
   return { region, outcome: "expected", detail: { kind: "altscreen-1047-empties" } }
 }
 
+function tmuxClientSgrScreen(stored: StoredEvidence): ScreenResult | undefined {
+  if (
+    (stored.featureId !== "sgr.overline" && stored.featureId !== "sgr.underline-color-indexed") ||
+    stored.status !== "supported"
+  ) {
+    return undefined
+  }
+  const nestedCapture = parseEmbeddedJson(at(stored.callback, "capture"))
+  const observedObj = parseEmbeddedJson(stored.assertions[0]?.observed)
+  const payload = [stored.callback, nestedCapture, observedObj].find(
+    (entry) => isRecord(entry) && at(entry, "tmuxClient") !== undefined,
+  )
+  if (!payload || !isRecord(payload)) return undefined
+  const capability = stored.featureId === "sgr.overline" ? "overline" : "usstyle"
+  const features = at(payload, "tmuxClient.features")
+  const hasFeature = Array.isArray(features) && features.includes(capability)
+  const colors = at(payload, "colors")
+  const hasColors =
+    capability === "overline" ||
+    (Array.isArray(colors) &&
+      colors.length >= 2 &&
+      colors.every((c) => isRecord(c) && Number.isSafeInteger(c.index) && c.apart === true))
+  if (!hasFeature || !hasColors) {
+    fail(stored, "screen", "a tmux client capability reading whose feature list or palette check is missing")
+  }
+  return {
+    region: readRegion(at(payload, "picture.region")) ?? regionOf(stored),
+    outcome: "expected",
+    detail: { kind: "tmux-client-sgr", capability },
+  }
+}
+
 function screenResult(stored: StoredEvidence, kind: "screen" | "text-readback"): ScreenResult {
   const captures = captureObjects(stored.callback)
   const resolved =
     altScreen1047RetentionEmpties(stored) ??
+    tmuxClientSgrScreen(stored) ??
     ligatureScreen(stored, captures[0]) ??
     flagScreen(stored) ??
     nearestColorScreen(stored) ??
@@ -3997,6 +4031,16 @@ function screenDetailSentences(detail: ScreenDetail, region?: Region): string[] 
         region ? `Compared ${rows(region)} of the screen with the expected result.` : "Checked the screen after the test.",
         "Mode 47 empties the second screen too, so we can't tell which command did it here.",
       ]
+    case "tmux-client-sgr":
+      return detail.capability === "overline"
+        ? [
+            "Compared the drawn text on screen and checked tmux's list of what the terminal around it supports.",
+            "The line above the text matched, and the terminal around tmux lists overline support.",
+          ]
+        : [
+            "Compared the colored underlines on screen and checked tmux's list of what the terminal around it supports.",
+            "The palette underline colors matched, and the terminal around tmux accepts palette underline colors.",
+          ]
     case "blink":
       return [
         `Sampled ${region ? rows(region) : "the styled cells"} ${detail.samples} times across ${detail.spanMs} ms.`,

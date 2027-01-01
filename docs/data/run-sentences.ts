@@ -152,6 +152,25 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     no: "The library doesn’t answer",
     step: /^ESC \[ \?7 \$ p$/,
   },
+  // tmux overline & indexed underline color (#34529 Piece 91): depends on the outer terminal's advertised capability.
+  {
+    test: "sgr.overline",
+    kind: "mux",
+    when: /terminal around tmux lists overline support/,
+    on: "ok",
+    expected: "tmux draws the line when the terminal around it says that it can",
+    yes: "tmux draws the line when the terminal around it says that it can",
+    value: false,
+  },
+  {
+    test: "sgr.underline-color-indexed",
+    kind: "mux",
+    when: /terminal around tmux accepts palette underline colors/,
+    on: "ok",
+    expected: "tmux passes the palette number on when the terminal around it says that it takes one",
+    yes: "tmux passes the palette number on when the terminal around it says that it takes one",
+    value: false,
+  },
   // Terminal.app draws a plain underline, but none once the color command comes: "The line doesn’t have the chosen
   // color" spoke of a line that isn’t in the picture (page review of Dec 26, #45888). Warp keeps the line.
   ...["sgr.underline-color-rgb", "sgr.underline.color"].map((test) => ({

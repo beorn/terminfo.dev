@@ -3244,6 +3244,72 @@ describe("Piece 82 Point 4: Herdr extensions.osc9-progress (#34529)", () => {
   })
 })
 
+describe("Piece 91: tmux sgr.overline and sgr.underline-color-indexed client capability (#34529)", () => {
+  const mkTmuxSgr = (featureId: "sgr.overline" | "sgr.underline-color-indexed", features: string[]) => {
+    const inner = {
+      picture: { region: { top: 3, left: 3, bottom: 3, right: 10 } },
+      tmuxClient: { terminal: "ghostty 1.4.0", features },
+      ...(featureId === "sgr.underline-color-indexed"
+        ? {
+            colors: [
+              { index: 2, outer: "181,189,104", tmux: "0,128,0", apart: true },
+              { index: 6, outer: "138,190,183", tmux: "0,128,128", apart: true },
+            ],
+          }
+        : {}),
+    }
+    const callback = featureId === "sgr.overline" ? { sgr: "16", capture: JSON.stringify(inner) } : inner
+    return {
+      runId: "piece91-tmux-sgr",
+      featureId,
+      subjectKind: "mux",
+      os: "linux",
+      status: "supported",
+      assertionType: "screenshot",
+      writes: [],
+      queries: [],
+      frameKinds: ["pixels"],
+      exchangeExtra: {},
+      callback,
+      assertions: [{ kind: "positive", expected: featureId, observed: JSON.stringify(inner) }],
+    } as unknown as StoredEvidence
+  }
+
+  it("renders decided tmux Yes sentences without naming the outer terminal", () => {
+    for (const [id, want] of [
+      ["sgr.overline", "tmux draws the line when the terminal around it says that it can"],
+      [
+        "sgr.underline-color-indexed",
+        "tmux passes the palette number on when the terminal around it says that it takes one",
+      ],
+    ] as const) {
+      const stored = mkTmuxSgr(id, ["256", "RGB", "overline", "usstyle"])
+      const ev = evidenceSentences(id, evidenceFacts(stored))
+      expect(ev.join(" ").toLowerCase()).not.toContain("ghostty")
+      const m = buildCardModel({
+        status: "supported",
+        featureId: id,
+        featureName: id,
+        shortSubjectName: "tmux",
+        subjectKind: "mux",
+        assertionType: "screenshot",
+        declaredSequence: "",
+        expectedSentence: "",
+        traceEvidence: ev,
+        exchange: { status: "supported", evidence: ev, writes: [], events: [], assertions: stored.assertions },
+      } as never)
+      expect(m.received?.words).toBe(want)
+    }
+  })
+
+  it("refuses tmux client SGR reading when the required capability is missing", () => {
+    expect(() => evidenceFacts(mkTmuxSgr("sgr.overline", ["256", "RGB"]))).toThrow(/tmux client capability reading/)
+    expect(() => evidenceFacts(mkTmuxSgr("sgr.underline-color-indexed", ["256", "overline"]))).toThrow(
+      /tmux client capability reading/,
+    )
+  })
+})
+
 describe("Piece 91: multiplexer extensions.osc52-read Yes and outer-log No (#34529)", () => {
   it("renders decided mux Yes (with allow profile) and outer-log No sentences", () => {
     const mYes = buildCardModel({
