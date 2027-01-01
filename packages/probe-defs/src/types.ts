@@ -1979,6 +1979,8 @@ export interface InputFixture {
   injectMove?(x: number, y: number): Promise<void>
   /** Button-event (1002) motion. Absent adapters stay click-only. */
   injectDrag?(button: 1): Promise<void>
+  /** Ctrl+primary-click in owned-window pixels (e.g. Windows OSC 8 link test). */
+  injectCtrlClick?(position: { readonly x: number; readonly y: number }): Promise<void>
 }
 
 export type TermFeaturesReading =
@@ -3158,6 +3160,36 @@ export interface TermProbeSource {
     readonly setProgressControl: (fraction: number) => Promise<{ readonly ok: boolean; readonly error?: string }>
     readonly clearProgressControl: () => Promise<{ readonly ok: boolean; readonly error?: string }>
     readonly waitMs?: (ms: number) => Promise<void>
+  }
+  /**
+   * #34529 Piece 80 point 6: generic hosted Windows OSC 8 picture + pointer + Ctrl+click +
+   * direct-catcher-last verification driver.
+   */
+  windowsOsc8Link?: {
+    readonly injectMove: (x: number, y: number) => Promise<void>
+    readonly injectClick: (button: 1, position: { readonly x: number; readonly y: number }) => Promise<void>
+    readonly injectCtrlClick: (position: { readonly x: number; readonly y: number }) => Promise<void>
+    readonly injectKey: (keys: string) => Promise<void>
+    readonly listVisibleWindows: () => Promise<
+      readonly {
+        readonly className: string
+        readonly height: number
+        readonly hwnd: string
+        readonly ownerPid: number
+        readonly width: number
+      }[]
+    >
+    readonly startCatcher: () => Promise<{ readonly baseUrl: string }>
+    readonly readCatcherHits: () => Promise<readonly { readonly atMs: number; readonly pathname: string }[]>
+    readonly openDirect: (
+      pathname: string,
+      timeoutMs: number,
+    ) => Promise<{ readonly arrived: boolean; readonly elapsedMs: number }>
+    readonly closeCatcher: () => Promise<void>
+    readonly sleepMs?: (ms: number) => Promise<void>
+    readonly settleAfterWriteMs?: number
+    readonly waitAfterCtrlClickMs?: number
+    readonly directOpenTimeoutMs?: number
   }
   /**
    * #34529 Piece 80 point 5: Windows visible-window and console-ownership check for classic `conhost`

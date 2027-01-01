@@ -1251,6 +1251,7 @@ async function runProbeBatchInRun(
     cmuxOsc9Progress?: TermProbeSource["cmuxOsc9Progress"]
     /** Windows visible-window & ownership check for classic `conhost` `extensions.osc52-read` (#34529 Piece 80 point 5). */
     conhostOsc52ReadWindowCheck?: TermProbeSource["conhostOsc52ReadWindowCheck"]
+    windowsOsc8Link?: TermProbeSource["windowsOsc8Link"]
     /** Read-only macOS visible-window driver for VS Code & Cursor OSC 9 whole-window picture probe (#34529 Piece 80 point 4). */
     editorOsc9Notification?: TermProbeSource["editorOsc9Notification"]
     /** Read-only CoreAudio output-running reader for OSC 440 (#34529 Piece 45 point 5). */
@@ -1347,7 +1348,7 @@ async function runProbeBatchInRun(
   const { expected, selected } = selectAppProbes(
     options.ids,
     options.subject?.id,
-    options.macLinkClick !== undefined,
+    options.macLinkClick !== undefined || options.windowsOsc8Link !== undefined,
     options.macOsc1 !== undefined,
   )
   // #39690: wall-stopped rows' timing, re-serialized into collector.rowTiming whenever a row hits its wall.
@@ -2096,6 +2097,14 @@ async function runProbeBatchInRun(
         probe.id === "extensions.osc52-read"
       ) {
         probeSource.conhostOsc52ReadWindowCheck = options.conhostOsc52ReadWindowCheck
+      }
+      if (
+        options.windowsOsc8Link &&
+        options.subject?.kind === "term" &&
+        options.subject.os === "windows" &&
+        probe.id === "extensions.osc8"
+      ) {
+        probeSource.windowsOsc8Link = options.windowsOsc8Link
       }
       if (
         options.editorOsc9Notification &&
