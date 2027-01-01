@@ -1934,6 +1934,7 @@ describe("Piece 70: cards for the five new picture tests (#34529)", () => {
     expect(yes150.evidence.join(" ")).not.toMatch(forbidden)
     expect(yes150.evidence[1]).toContain("left open, the app lets go by itself after about 150 ms.")
     expect(yes150.model.received?.words).toBe("Output stays hidden until synchronized output is turned off")
+    expect(yes150.model.received?.codeNote).toBe("Left open, it lets go by itself after about 150 ms")
     expect(yes150.model.steps.find((s) => s.result === "pass")?.code).toBe("ESC [ ?2026 h")
 
     const yesLong = fullCard(
@@ -4838,8 +4839,8 @@ describe("Piece 83 Point 1: extensions.notifications in VS Code and Cursor (#345
       },
     })
     expect(model.expected?.words).toBe("A notification arrives")
-    expect(model.received?.words).toBe("No message appears, although the terminal shows one for OSC 99")
-    expect(model.verdict?.text).toBe("No message appears, although the terminal shows one for OSC 99.")
+    expect(model.received?.words).toBe("No message appears, although the terminal shows Kitty's notifications (OSC 99)")
+    expect(model.verdict?.text).toBe("No message appears, although the terminal shows Kitty's notifications (OSC 99).")
     expect(model.steps.find((s) => s.result === "fail")?.code).toMatch(/^ESC \]9;/)
   })
 
@@ -4963,6 +4964,59 @@ describe("Piece 83 Point 2: extensions.osc52-read on Windows console (#34529)", 
     expect(model.received?.words).toBe("The terminal doesn't answer when a program asks for the clipboard")
     expect(model.verdict?.text).toBe("The terminal doesn't answer when a program asks for the clipboard.")
     expect(model.steps.find((s) => s.result === "fail")?.code).toBe("ESC ]52;c;? ESC \\")
+  })
+
+  it("Windows clipboard step omits 'by our fixture' and states our test put the text on the clipboard, while fixture runs keep theirs", () => {
+    const stored = makeStored(graderCallback)
+    const evidence = evidenceSentences("extensions.osc52-read", evidenceFacts(stored))
+    const winCard = buildCardModel({
+      status: "unsupported",
+      featureId: "extensions.osc52-read",
+      featureName: "Clipboard read (OSC 52)",
+      subjectKind: "term",
+      shortSubjectName: "Windows Console",
+      assertionType: "query_reply",
+      traceEvidence: evidence,
+      exchange: {
+        events: [
+          { kind: "query", sequence: "\x1b]52;c;?\x07\x1b[6n", reason: "reply", match: ["\x1b[1;1R"] },
+          { kind: "query", sequence: "\x1b]52;c;?\x1b\\\x1b[6n", reason: "reply", match: ["\x1b[1;1R"] },
+        ],
+        assertions: [
+          {
+            kind: "negative",
+            expected: "OSC 52 c returns the independently written invented text",
+            observed: "clipboard=verified-before-and-after; bel=cursor only; st=cursor only; newWindows=0",
+          },
+        ],
+      },
+    })
+    expect(winCard.steps[0]?.words).toBe("Put our test text on the clipboard")
+    expect(winCard.steps[0]?.codeMuted).toBeUndefined()
+    expect(winCard.steps[0]?.note).toBe("Our test put this text on the clipboard before it asked the terminal.")
+
+    const fixtureCard = buildCardModel({
+      status: "unsupported",
+      featureId: "extensions.osc52-read",
+      featureName: "Clipboard read (OSC 52)",
+      subjectKind: "term",
+      shortSubjectName: "xterm",
+      assertionType: "query_reply",
+      exchange: {
+        events: [{ kind: "query", sequence: "\x1b]52;c;?\x07\x1b[c", reason: "sentinel", match: null }],
+        assertions: [
+          {
+            kind: "negative",
+            expected: "OSC 52 c returns the independently written nonce",
+            observed: "sentinel",
+          },
+        ],
+      },
+    })
+    expect(fixtureCard.steps[0]?.codeMuted).toBe("by our fixture")
+    expect(fixtureCard.steps[0]?.note).toBe(
+      "The clipboard is the test’s own, so the text is there before the terminal is asked",
+    )
   })
 
   it("refuses non-cursor-only replies, raw bytes, supported status, clipboard drift, missing window list, or new windows", () => {
@@ -5357,10 +5411,16 @@ describe("Piece 99: Warp mouse, Warp 133 A/B/P, and console taskbar cards (#3452
       expect(proved.withMarkedStep).toBe(true)
       expect(proved.markFrom).toBe("reply")
       expect(proved.model.expected?.words).toBe(expWords)
-      expect(proved.model.received?.words).toBe("Warp reports these moves only while a program uses the second screen")
+      expect(proved.model.received?.words).toBe(
+        mode === "1002"
+          ? "Warp reports drags only while a program uses the second screen"
+          : "Warp reports mouse moves only while a program uses the second screen",
+      )
       // Without bytes or "nothing" here the site build stops (validate-style5-cards.ts, rule 8a).
-      expect([proved.model.received?.code, proved.model.received?.codeMuted]).toEqual(
-        mode === "1002" ? ["ESC [<0;48;16M ESC [<0;52;16m", undefined] : [undefined, "nothing"],
+      expect([proved.model.received?.code, proved.model.received?.codeMuted, proved.model.received?.codeNote]).toEqual(
+        mode === "1002"
+          ? ["ESC [<0;48;16M ESC [<0;52;16m", undefined, "Press and release only, no drag"]
+          : [undefined, "nothing", undefined],
       )
       expect(proved.model.steps.map((s) => s.result)).toEqual([undefined, undefined, "pass", undefined, undefined, "fail"])
       expect(JSON.stringify(proved.model.steps)).not.toContain("alternate screen with saved cursor")
@@ -5445,7 +5505,9 @@ describe("Piece 99: Warp mouse, Warp 133 A/B/P, and console taskbar cards (#3452
         untestableCause: cause,
         traceEvidence: ev,
       })
-      expect(model.closing).toBe("Warp reads this mark only in the shell's own prompt, not from a running program.")
+      expect(model.closing).toBe(
+        "Warp reads this mark only in the shell's own prompt, not from a running program. What Warp does with it is read in its newest public source code, which may not match this version exactly.",
+      )
       expect(JSON.stringify(model)).not.toMatch(/blocks\.rs|honor_ps1|7c3f1f9e7850|727a73297312/)
     }
   })

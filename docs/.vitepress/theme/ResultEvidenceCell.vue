@@ -1363,6 +1363,7 @@ onBeforeUnmount(() => {
                     <span v-else-if="!card.actual.codeNote" class="rc-none">No answer</span>
                     <span v-if="card.actual.codeNote" class="rc-none rc-code-note">{{ card.actual.codeNote }}</span>
                   </div>
+                  <p v-else-if="card.actual.codeNote" class="rc-none rc-code-note">{{ card.actual.codeNote }}</p>
                 </div>
               </div>
             </li>

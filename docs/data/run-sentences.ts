@@ -692,7 +692,7 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     check: /^OSC 9 shows a message inside the editor's own window like the OSC 99 controls$/,
     on: "no",
     expected: "A notification arrives",
-    no: "No message appears, although {who} shows one for OSC 99",
+    no: "No message appears, although {who} shows Kitty's notifications (OSC 99)",
     value: false,
     step: /^ESC \]9;/,
   },
@@ -1544,7 +1544,7 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     on: "both",
     expected: "Dragging the mouse is reported on the normal screen and on the second screen",
     yes: "Dragging the mouse is reported on both screens",
-    no: "Warp reports these moves only while a program uses the second screen",
+    no: "Warp reports drags only while a program uses the second screen",
     receivedCode: null,
   },
   {
@@ -1553,7 +1553,7 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     on: "both",
     expected: "Every mouse move is reported on the normal screen and on the second screen",
     yes: "Every mouse move is reported on both screens",
-    no: "Warp reports these moves only while a program uses the second screen",
+    no: "Warp reports mouse moves only while a program uses the second screen",
     receivedCode: null,
   },
   {
