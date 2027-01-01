@@ -627,7 +627,18 @@ test.each([
     reason: "no-response",
     assertionType: "query_reply",
   })
-  expect(headless).toStrictEqual(await term(replayingLive(outcomes)))
+  const live = replayingLive(outcomes)
+  const asked: string[] = []
+  if (id === "device.tertiary-da") {
+    // Two DA1 answers in a row may be the app's own answer to CSI = c, so live asks a status report (CSI 5 n) first
+    // (#34529). Here that stays silent, so nothing is proven and the result stays the headless one.
+    live.queryOutcome = async (sequence) => {
+      asked.push(sequence)
+      return { raw: "", match: null, elapsedMs: 250, reason: "timeout" }
+    }
+  }
+  expect(headless).toStrictEqual(await term(live))
+  expect(asked).toEqual(id === "device.tertiary-da" ? ["\x1b[5n"] : [])
 })
 
 test("extensions.kitty-keyboard: once detection answers, a silent flags query records the same probe result as live", async () => {
