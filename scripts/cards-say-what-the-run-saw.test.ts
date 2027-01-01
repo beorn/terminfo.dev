@@ -4312,6 +4312,8 @@ describe("Piece 113: Screen modes.color-scheme-reporting outer-log (#34529)", ()
       exchange: { status: "unsupported", evidence: ev, writes, events, assertions: stored.assertions },
     } as never)
     expect(m.expected?.words).toBe("The program learns whether the terminal is light or dark")
+    expect(m.expected?.code).toBe("ESC [ ?997;1 n")
+    expect(m.expected?.codeNote).toBe("1 = dark, 2 = light")
     expect(m.received?.words).toBe(
       "The multiplexer doesn't say whether it's light or dark, and doesn't pass the request on to the terminal around it",
     )
