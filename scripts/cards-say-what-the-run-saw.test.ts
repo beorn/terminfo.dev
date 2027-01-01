@@ -2793,7 +2793,7 @@ describe("Piece 70: cards for the five new picture tests (#34529)", () => {
       })[1],
     ).toContain("changed its shape for “crosshair”")
 
-    // 9. modes.decsclm (samples form)
+    // 9. modes.decsclm (samples & pace forms)
     expect(
       say("modes.decsclm", "unsupported", {
         samples: [
@@ -2805,6 +2805,76 @@ describe("Piece 70: cards for the five new picture tests (#34529)", () => {
         ],
       })[1],
     ).toContain("jumped straight to the end")
+    expect(
+      say("modes.decsclm", "unsupported", {
+        snapshot: 0,
+        afterSet: 0,
+        samples: [
+          { label: "marker at bottom", y: 464 },
+          { label: "paced control at 3 lines", y: 416 },
+          { label: "paced control at 9 lines", y: 320 },
+          { label: "trial 1, mode off: scroll", y: 320 },
+          { label: "trial 1, mode on: scroll", y: 320 },
+        ],
+      })[1],
+    ).toBe(
+      "With mode 4 on, the marker jumped straight to the end just as with it off. Asked about mode 4, the terminal answers 0: it doesn't know it.",
+    )
+    expect(
+      say("modes.decsclm", "supported", {
+        snapshot: 2,
+        afterSet: 1,
+        samples: [
+          { label: "marker at bottom", y: 464 },
+          { label: "paced control at 3 lines", y: 416 },
+          { label: "paced control at 9 lines", y: 320 },
+          { label: "trial 1, mode off: scroll", y: 320 },
+          { label: "trial 1, mode on: scroll", y: 400 },
+          { label: "trial 1, mode on: scroll", y: 320 },
+          { label: "trial 2, mode off: scroll", y: 320 },
+          { label: "trial 2, mode on: scroll", y: 400 },
+          { label: "trial 2, mode on: scroll", y: 320 },
+          { label: "trial 3, mode off: scroll", y: 320 },
+          { label: "trial 3, mode on: scroll", y: 400 },
+          { label: "trial 3, mode on: scroll", y: 320 },
+        ],
+      })[1],
+    ).toContain("With the mode on, the text moves one line at a time")
+    expect(
+      say("modes.decsclm", "supported", {
+        snapshot: 2,
+        afterSet: 1,
+        pace: {
+          verdict: "slower",
+          pairs: [
+            { on: 450, off: 12 },
+            { on: 460, off: 14 },
+            { on: 455, off: 13 },
+          ],
+        },
+      }),
+    ).toEqual([
+      "Scrolled 400 lines three times with mode 4 off and three times with it on, and timed each scroll.",
+      "With the mode on, each scroll took at least twice as long and at least 20 ms longer (450 ms on, 12 ms off; 460 ms on, 14 ms off; 455 ms on, 13 ms off).",
+    ])
+    expect(() =>
+      evidenceFacts(
+        storedFor("modes.decsclm", "supported", {
+          snapshot: 2,
+          afterSet: 1,
+          pace: { verdict: "same", pairs: [{ on: 20, off: 20 }, { on: 20, off: 20 }, { on: 20, off: 20 }] },
+        }),
+      ),
+    ).toThrow(/400-line pace/)
+    expect(() =>
+      evidenceFacts(
+        storedFor("modes.decsclm", "supported", {
+          snapshot: 2,
+          afterSet: 1,
+          pace: { verdict: "slower", pairs: [{ on: 20, off: 5 }, { on: 20, off: 5 }, { on: 20, off: 5 }] },
+        }),
+      ),
+    ).toThrow(/400-line pace/)
 
     // 10. OSC 104 as linux134-zellij stored it, OSC 111 as win-osc111 did
     const pic = (seed: string, after: string) => ({

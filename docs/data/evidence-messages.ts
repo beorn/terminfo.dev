@@ -235,8 +235,9 @@ export type EvidenceFacts =
   | { kind: "app-state"; read: "osc112-cursor-reset"; restored: boolean }
   /** OSC 22 pointer pixel capture with off-window move, made-up name, and crosshair (#34529). */
   | { kind: "app-state"; read: "osc22-pointer-pixels"; away: "outside" | "key" }
-  /** DECSCLM marker-position samples against a paced scroll (#34529). */
-  | { kind: "app-state"; read: "decsclm-samples" }
+  /** DECSCLM marker-position samples against a paced scroll, or 400-line pace when mode 4 slows it (#34529). */
+  | { kind: "app-state"; read: "decsclm-samples"; smooth?: true; answeredZero?: true }
+  | { kind: "app-state"; read: "decsclm-pace"; pairs: readonly { readonly on: number; readonly off: number }[] }
   /** macOS: what the Mac's own sound output did after the app's bell and after the command (#34529). */
   | { kind: "app-state"; read: "mac-sound"; played: boolean }
   /** macOS: the shape of the mouse pointer over our window, asked from the system (#34529). */
@@ -3032,8 +3033,41 @@ function bareRecordReading(stored: StoredEvidence): EvidenceFacts | undefined {
     }
   }
 
-  // 9. modes.decsclm: marker-position samples against a paced scroll (win-decsclm shape).
-  if (stored.featureId === "modes.decsclm" && stored.status === "unsupported" && Array.isArray(cb.samples)) {
+  // 9a. modes.decsclm: 400-line scroll pace Yes (scrollPace: on >= 2 * off && on - off >= 20 in all 3 pairs).
+  if (stored.featureId === "modes.decsclm" && stored.status === "supported" && isRecord(cb.pace)) {
+    const rawPairs = cb.pace.pairs
+    const claimed = [cb.snapshot, cb.afterSet].some((ps) => ps === 1 || ps === 2 || ps === 3)
+    const pairs: { on: number; off: number }[] = []
+    const pairsOk =
+      cb.pace.verdict === "slower" &&
+      Array.isArray(rawPairs) &&
+      rawPairs.length === 3 &&
+      rawPairs.every((p) => {
+        const [on, off] = [at(p, "on"), at(p, "off")]
+        if (
+          typeof on !== "number" ||
+          typeof off !== "number" ||
+          !Number.isFinite(on) ||
+          !Number.isFinite(off) ||
+          off < 0 ||
+          on < off * 2 ||
+          on - off < 20
+        ) {
+          return false
+        }
+        pairs.push({ on: Math.round(on), off: Math.round(off) })
+        return true
+      })
+    if (!claimed || !pairsOk) refuse("DECSCLM 400-line pace reading whose pairs or mode answer don't fit")
+    return { kind: "app-state", read: "decsclm-pace", pairs }
+  }
+
+  // 9b. modes.decsclm: marker-position samples against a paced scroll (win-decsclm & Linux scrollCadence shape).
+  if (
+    stored.featureId === "modes.decsclm" &&
+    (stored.status === "unsupported" || stored.status === "supported") &&
+    Array.isArray(cb.samples)
+  ) {
     const samples = cb.samples as unknown[]
     const yOf = (label: string) =>
       at(
@@ -3056,11 +3090,31 @@ function bareRecordReading(stored: StoredEvidence): EvidenceFacts | undefined {
       offScrolls.length > 0 &&
       onScrolls.length > 0
     ) {
-      const pacedMid = paced3Y > Math.min(bottomY, paced9Y) && paced3Y < Math.max(bottomY, paced9Y)
+      const [lo, hi] = [Math.min(bottomY, paced9Y), Math.max(bottomY, paced9Y)]
+      const pacedMid = paced3Y > lo && paced3Y < hi
+      if (stored.status === "supported") {
+        const offJumped = offScrolls.every((s) => at(s, "y") === paced9Y)
+        const trials = new Map<string, number[]>()
+        for (const s of onScrolls) {
+          const label = at(s, "label") as string
+          const y = at(s, "y")
+          if (typeof y !== "number") refuse("DECSCLM marker-position sample without a y coordinate")
+          const key = label.split(",")[0] ?? label
+          trials.set(key, [...(trials.get(key) ?? []), y as number])
+        }
+        const everyTrialSmooth =
+          trials.size >= 3 &&
+          [...trials.values()].every((ys) => ys.some((y) => y > lo && y < hi) && ys.at(-1) === paced9Y)
+        if (!pacedMid || !offJumped || !everyTrialSmooth) {
+          refuse("DECSCLM marker-position samples that don't show intermediate motion with mode 4 on")
+        }
+        return { kind: "app-state", read: "decsclm-samples", smooth: true }
+      }
       const allJumped =
         offScrolls.every((s) => at(s, "y") === paced9Y) && onScrolls.every((s) => at(s, "y") === paced9Y)
       if (!pacedMid || !allJumped) refuse("DECSCLM marker-position samples that don't show an immediate jump")
-      return { kind: "app-state", read: "decsclm-samples" }
+      const answeredZero = cb.snapshot === 0 && (cb.afterSet === 0 || cb.afterSet === undefined)
+      return { kind: "app-state", read: "decsclm-samples", ...(answeredZero && { answeredZero: true }) }
     }
   }
 
@@ -4465,10 +4519,21 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
         "The pointer changed its shape for “crosshair”, and the made-up name changed nothing.",
       ]
     }
+    if (facts.read === "decsclm-pace") {
+      const times = facts.pairs.map((p) => `${p.on} ms on, ${p.off} ms off`).join("; ")
+      return [
+        "Scrolled 400 lines three times with mode 4 off and three times with it on, and timed each scroll.",
+        `With the mode on, each scroll took at least twice as long and at least 20 ms longer (${times}).`,
+      ]
+    }
     if (facts.read === "decsclm-samples") {
       return [
         "Scrolled nine lines with mode 4 off and with mode 4 on, comparing where the marker landed against a paced scroll.",
-        "With mode 4 on, the marker jumped straight to the end just as with it off.",
+        facts.smooth
+          ? "With the mode on, the text moves one line at a time; with it off, the marker jumped straight to the end."
+          : facts.answeredZero
+            ? "With mode 4 on, the marker jumped straight to the end just as with it off. Asked about mode 4, the terminal answers 0: it doesn't know it."
+            : "With mode 4 on, the marker jumped straight to the end just as with it off.",
       ]
     }
     if (facts.read === "mac-progress") {

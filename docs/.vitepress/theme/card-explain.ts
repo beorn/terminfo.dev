@@ -2299,7 +2299,10 @@ function untestableNoReadbackWords(featureId: string, exchange?: ExchangeInput):
     return "The terminal doesn’t answer questions about mode 2031, and we didn’t change the theme here."
   }
   if (featureId === "modes.decsclm") {
-    return "The terminal doesn’t answer questions about mode 4, and we couldn’t see its scroll speed."
+    const answeredZero = exchange?.queries?.some((q) => q.match?.some((m) => /^\x1b\[\?4;0\$y$/.test(m)))
+    return answeredZero
+      ? "Asked about mode 4, the terminal answers 0: it doesn't know it, and we couldn’t see its scroll speed."
+      : "The terminal doesn’t answer questions about mode 4, and we couldn’t see its scroll speed."
   }
   if (featureId === "extensions.osc9-progress") {
     return "Progress bars appear in the tab bar or taskbar outside the text grid, where our screenshots cannot observe them."
@@ -9933,9 +9936,10 @@ export function runSentence(
     text.replace(/\{who\}/g, (_match, offset: number) => (offset === 0 ? who : who.toLowerCase()))
   const { code, fullCode, codeNote, differs, ...plain } = model.expected ?? { words: "" }
   const kept = { ...(code ? { code } : {}), ...(fullCode ? { fullCode } : {}), ...(codeNote ? { codeNote } : {}) }
-  const { value, codeMuted, modeValue, ...seen } = model.received
+  const { value, codeMuted, modeValue, code: recCode, fullCode: recFullCode, codeNote: recCodeNote, silent: recSilent, ...seen } = model.received
   const own = tone === "ok" ? row.yes : typeof row.no === "function" ? row.no(seen.words) : row.no
   const said = fillWho(own ?? seen.words)
+  const keepReply = row.receivedCode !== null
   return {
     ...model,
     ...(row.step ? { steps: moveMark(model.steps, row.step, tone === "ok" ? "pass" : "fail", row.stepAfter) } : {}),
@@ -9952,10 +9956,14 @@ export function runSentence(
       : {}),
     received: {
       ...seen,
+      ...(keepReply && recCode !== undefined ? { code: recCode } : {}),
+      ...(keepReply && recFullCode !== undefined ? { fullCode: recFullCode } : {}),
+      ...(keepReply && recCodeNote !== undefined ? { codeNote: recCodeNote } : {}),
+      ...(keepReply && recSilent !== undefined ? { silent: recSilent } : {}),
       ...(modeValue !== undefined && row.modeValue !== false ? { modeValue } : {}),
       ...(value !== undefined && row.value !== false ? { value } : {}),
       // A row that names the bytes that came replaces "nothing" (Zellij's keypad, #34529).
-      ...(row.receivedCode ? { code: row.receivedCode } : codeMuted ? { codeMuted } : {}),
+      ...(row.receivedCode ? { code: row.receivedCode } : keepReply && codeMuted ? { codeMuted } : {}),
       words: said,
     },
     verdict: { tone, text: `${said}.` },

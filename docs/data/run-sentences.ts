@@ -27,8 +27,8 @@ export interface RunSentence {
   readonly yes?: string
   /** What Actual says on a failed card. */
   readonly no?: string | ((words: string) => string)
-  /** The reply Actual shows, when the card had picked another one. */
-  readonly receivedCode?: string
+  /** The reply Actual shows, when the card had picked another one; null clears an unrelated reply code. */
+  readonly receivedCode?: string | null
   /** false: the line under Actual belongs to another comparison and goes. */
   readonly value?: false
   /** false: a mode-question reply stored beside a picture test does not decide the card and goes. */
@@ -1438,11 +1438,27 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
   },
   {
     test: "modes.decsclm",
+    check: /^400 lines take at least twice as long with mode 4 on, in all three pairs$/,
+    on: "ok",
+    expected: "With the mode on, the text moves one line at a time",
+    expectedCode: null,
+    yes: "With the mode on, the text moves one line at a time",
+    receivedCode: null,
+    step: /^ESC \[ \?4 h/,
+    value: false,
+    modeValue: false,
+  },
+  {
+    test: "modes.decsclm",
     check: /^Only mode 4 shows intermediate motion/,
     on: "both",
     expected: "With mode 4 on, the text scrolls smoothly",
+    expectedCode: null,
     yes: "With mode 4 on, the text scrolls smoothly",
     no: "The text jumps, with the mode on just as without it",
+    step: /^ESC \[ \?4 h/,
+    value: false,
+    modeValue: false,
   },
   {
     test: "modes.decsclm",
