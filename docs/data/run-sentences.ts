@@ -1072,6 +1072,15 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
   },
   {
     test: "extensions.osc9-progress",
+    kind: "mux",
+    check: /whole window unchanged after OSC 9;4;1;50/,
+    on: "no",
+    expected: "The multiplexer passes the command on",
+    no: "The multiplexer doesn't pass the command on",
+    value: false,
+  },
+  {
+    test: "extensions.osc9-progress",
     check: /stores the last report's state/,
     expected: "The progress is stored, and no progress once it’s cleared",
     yes: "The progress is stored, and no progress once it’s cleared",

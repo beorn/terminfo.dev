@@ -3158,3 +3158,88 @@ describe("Piece 82 Point 1: multiplexer scrollback.viewport-hold-output (#34529)
     expect(() => cardFor("supported", shortQuiet)).toThrow(/multiplexer viewport-hold phases/)
   })
 })
+
+describe("Piece 82 Point 4: Herdr extensions.osc9-progress (#34529)", () => {
+  // Exact output from muxOsc9ProgressGrade (packages/probe-defs/src/mux-outer-rows.ts:962-1045, 899102ad23).
+  const expected =
+    "whole window unchanged after OSC 9;4;1;50, and outer log shows same-run OSC 52 clipboard command and printed text with no OSC 9;4"
+  const graded = {
+    outerCommands: {
+      status: "measured",
+      outer: { app: "kitty", version: "0.51.1" },
+      target: "OSC 9;4 (progress)",
+      targetSent: false,
+      findings: { clipboardArrived: true },
+      trace: { lines: 12, sha256: "a".repeat(64) },
+      detail: { nonce: "tdv-prog-1", commands: { control: 10, clipboard: 8 }, unknown: { lines: [] } },
+    },
+    seen: { herdrProgressCheck: true, wholeWindowUnchanged: true, fenceAnswered: true },
+  }
+  const storedForProgress = (callback: unknown) =>
+    ({
+      runId: "piece82-p4",
+      featureId: "extensions.osc9-progress",
+      subjectKind: "mux",
+      os: "linux",
+      status: "unsupported",
+      assertionType: "buffer_state",
+      writes: ["\x1b]9;4;1;50\x07", "\x1b]52;c;dGVzdA==\x07", "tdv-prog-1"],
+      queries: [],
+      frameKinds: [],
+      exchangeExtra: {},
+      callback,
+      assertions: [{ kind: "negative", expected, observed: JSON.stringify(callback) }],
+    }) as unknown as StoredEvidence
+
+  it("renders the decided Actual and clipboard+text+window evidence", () => {
+    const stored = storedForProgress(graded)
+    const evidence = evidenceSentences("extensions.osc9-progress", evidenceFacts(stored))
+    const model = buildCardModel({
+      status: "unsupported",
+      featureId: "extensions.osc9-progress",
+      featureName: "Progress indicator",
+      shortSubjectName: "Herdr",
+      subjectKind: "mux",
+      assertionType: "buffer_state",
+      declaredSequence: "",
+      expectedSentence: "",
+      traceEvidence: evidence,
+      exchange: { status: "unsupported", evidence, writes: stored.writes, events: [], assertions: stored.assertions },
+    } as never)
+    expect(model.expected?.words).toBe("The multiplexer passes the command on")
+    expect(model.received?.words).toBe("The multiplexer doesn't pass the command on")
+    expect(evidence[1]).toBe(
+      "The OSC 9;4 command did not reach the terminal around it, but the clipboard command and the text sent after it did. Nothing changed in the window.",
+    )
+  })
+
+  it("refuses when clipboardArrived, printed text control, or wholeWindowUnchanged is missing", () => {
+    expect(() =>
+      evidenceFacts(
+        storedForProgress({
+          ...graded,
+          outerCommands: { ...graded.outerCommands, findings: { clipboardArrived: false } },
+        }),
+      ),
+    ).toThrow(/progress outer-log reading/)
+    expect(() =>
+      evidenceFacts(
+        storedForProgress({
+          ...graded,
+          seen: { ...graded.seen, wholeWindowUnchanged: false },
+        }),
+      ),
+    ).toThrow(/progress outer-log reading/)
+    expect(() =>
+      evidenceFacts(
+        storedForProgress({
+          ...graded,
+          outerCommands: {
+            ...graded.outerCommands,
+            detail: { nonce: "tdv-prog-1", commands: { clipboard: 8 }, unknown: { lines: [] } },
+          },
+        }),
+      ),
+    ).toThrow(/progress outer-log reading/)
+  })
+})

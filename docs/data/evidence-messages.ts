@@ -206,6 +206,8 @@ export type EvidenceFacts =
   | { kind: "app-state"; read: "held-osc720"; scrolled: boolean; lines?: number }
   /** Multiplexer scrollback.viewport-hold-output: first visible line before/after ordinary and synchronized output (#34529 Piece 82.1). */
   | { kind: "app-state"; read: "mux-viewport-hold"; held: boolean; snapped: boolean; inSync: boolean }
+  /** Herdr OSC 9;4 progress bar: unchanged whole window + outer log with clipboard and printed text (#34529 Piece 82.4). */
+  | { kind: "app-state"; read: "herdr-progress" }
   | { kind: "app-state"; read: "wheel-erase" }
   | { kind: "app-state"; read: "color-reset-pictures"; back: boolean; madeUp: boolean }
   | { kind: "app-state"; read: "counted-alt-screen"; before: number; after: number }
@@ -1881,6 +1883,32 @@ function declaredFacts(stored: StoredEvidence, read: AppStateRead): EvidenceFact
     }
   }
   const sent = at(stored.callback, "outerCommands.targetSent")
+  // Herdr OSC 9;4 (#34529 Piece 43 Step 6 / Piece 82.4): whole-window unchanged + outer log shows clipboard & text.
+  if (stored.featureId === "extensions.osc9-progress" && at(stored.callback, "seen.herdrProgressCheck") === true) {
+    const nonce = at(stored.callback, "outerCommands.detail.nonce")
+    const lines = at(stored.callback, "outerCommands.detail.unknown.lines")
+    const controls = at(stored.callback, "outerCommands.detail.commands.control")
+    const controlArrived =
+      (typeof controls === "number" && Number.isSafeInteger(controls) && controls >= 0) ||
+      (typeof nonce === "string" &&
+        Array.isArray(lines) &&
+        wroteIt(nonce, stored) &&
+        lines.some((line) => typeof line === "string" && line.includes(nonce)))
+    if (
+      stored.status !== "unsupported" ||
+      sent !== false ||
+      at(stored.callback, "outerCommands.findings.clipboardArrived") !== true ||
+      !controlArrived ||
+      at(stored.callback, "seen.wholeWindowUnchanged") !== true
+    ) {
+      fail(
+        stored,
+        "app-state",
+        "a progress outer-log reading without clipboardArrived, the printed text control, and wholeWindowUnchanged",
+      )
+    }
+    return { kind: "app-state", read: "herdr-progress" }
+  }
   // The checksum request (#34529): the title's own place in the stored bytes proves everything before it was read, and
   // the same terminal, started directly, received this very command.
   if (at(stored.callback, "outerCommands.findings.rawBytes") === true) {
@@ -3814,6 +3842,12 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
       return [
         "Read the outer terminal's own log of the commands it got, and the colours of eight blank cells.",
         `${route}; the blank cells read ${facts.reversed ? "reversed" : "unchanged"}, and ESC[?5l ${facts.restored ? "restored the original colours" : "did not restore them"}.`,
+      ]
+    }
+    if (facts.read === "herdr-progress") {
+      return [
+        "Read the outer terminal's own log of the commands it got.",
+        "The OSC 9;4 command did not reach the terminal around it, but the clipboard command and the text sent after it did. Nothing changed in the window.",
       ]
     }
     if (facts.read === "outer-log") {
