@@ -1542,6 +1542,187 @@ describe("Piece 70: cards for the five new picture tests (#34529)", () => {
     ).toThrow(/synchronized-output reading/)
   })
 
+  it("3b. Piece 81.2: Windows Console modes.synchronized-output No from 1bae72a50b grader over run 53055755607 stored frames", () => {
+    const expected =
+      "In all three rounds (round 2 held first), paint stays off screen across the held wait (min(300 ms, T/2) >= 2x slowest control, >= 3 pictures) and appears after CSI ? 2026 l at least 40 ms before T"
+    const writes = ["\x1b[?25l\x1b[?2026l\x1b[0m\x1b[2J\x1b[H", "\x1b[?2026hX", "\x1b[?2026l"]
+    // Produced verbatim by running gradeMacSyncOutputStream (1bae72a50b / edbc6fef4f) over the stored 144 frames
+    // and callLog moments of win32-conhost run 53055755607 with an invented 2nd after-flash try that catches the flash.
+    const graded53055755607 = {
+      reader: "win32-printwindow-sync-output",
+      permission: true,
+      promptDetected: false,
+      streamStopped: false,
+      requireFlashChecks: true,
+      flashBefore: {
+        tryNumber: 1,
+        sentMs: 127,
+        flashEndMs: 193,
+        clearSentMs: 193,
+        clearPosAnswered: true,
+        clearEndMs: 360,
+        caught: true,
+      },
+      flashAfter: {
+        tryNumber: 2,
+        sentMs: 5035,
+        flashEndMs: 5085,
+        clearSentMs: 5085,
+        clearPosAnswered: true,
+        clearEndMs: 5240,
+        caught: true,
+      },
+      flashBeforeTries: [
+        {
+          tryNumber: 1,
+          sentMs: 127,
+          flashEndMs: 193,
+          clearSentMs: 193,
+          clearPosAnswered: true,
+          clearEndMs: 360,
+          caught: true,
+        },
+      ],
+      flashAfterTries: [
+        {
+          tryNumber: 1,
+          sentMs: 4796,
+          flashEndMs: 4872,
+          clearSentMs: 4872,
+          clearPosAnswered: true,
+          clearEndMs: 5031,
+          caught: false,
+        },
+        {
+          tryNumber: 2,
+          sentMs: 5035,
+          flashEndMs: 5085,
+          clearSentMs: 5085,
+          clearPosAnswered: true,
+          clearEndMs: 5240,
+          caught: true,
+        },
+      ],
+      ownershipChecks: [
+        { ok: true, step: "before series" },
+        { ok: true, step: "after series" },
+      ],
+      snapshot: 0,
+      snapshotEndAnswered: true,
+      selfReleaseProbeMs: 43.22,
+      selfReleaseLabel: "40",
+      selfReleaseNote: "Windows Console shows held output after about 40 ms even without the end.",
+      slowestControlMs: 133,
+      roundHeldWaitMs: 200,
+      maxHeldGapMs: 78.27,
+      worstAppearedMs: 60.44,
+      maxFrameGapMs: 89.99,
+      blankRef: "sha256:a783aeec47d0d9c65ba2e04a8f4e5d770eefdc61476a8fdf484e4203604c2c64",
+      controlRef: "sha256:0444d504f3444b5920e5fa458c581441c6e732f4c1cecaf569849ec1f0b04b8e",
+      heldRef: "sha256:0444d504f3444b5920e5fa458c581441c6e732f4c1cecaf569849ec1f0b04b8e",
+      frameCount: 147,
+      rounds: [
+        {
+          round: 1,
+          heldFirst: false,
+          controlLatencyMs: 133,
+          controlSettled: true,
+          controlCleared: true,
+          heldDurationMs: 234,
+          heldFrameCount: 6,
+          heldShowedMarker: true,
+          heldFirstMarkerMs: 29.89,
+          heldGapMs: 61.39,
+          releasedShowedMarker: true,
+          releasedFromPaintMs: 278.64,
+          releasedSettled: true,
+          heldCleared: true,
+          unknownFrames: 0,
+          allPositionsAnswered: true,
+        },
+        {
+          round: 2,
+          heldFirst: true,
+          controlLatencyMs: 76.17,
+          controlSettled: true,
+          controlCleared: true,
+          heldDurationMs: 203,
+          heldFrameCount: 6,
+          heldShowedMarker: true,
+          heldFirstMarkerMs: 60.44,
+          heldGapMs: 60.29,
+          releasedShowedMarker: true,
+          releasedFromPaintMs: 216.61,
+          releasedSettled: true,
+          heldCleared: true,
+          unknownFrames: 0,
+          allPositionsAnswered: true,
+        },
+        {
+          round: 3,
+          heldFirst: false,
+          controlLatencyMs: 56.61,
+          controlSettled: true,
+          controlCleared: true,
+          heldDurationMs: 221,
+          heldFrameCount: 6,
+          heldShowedMarker: true,
+          heldFirstMarkerMs: 44.35,
+          heldGapMs: 78.27,
+          releasedShowedMarker: true,
+          releasedFromPaintMs: 280.36,
+          releasedSettled: true,
+          heldCleared: true,
+          unknownFrames: 0,
+          allPositionsAnswered: true,
+        },
+      ],
+    }
+
+    const card = fullCard("modes.synchronized-output", "unsupported", graded53055755607, expected, writes)
+    expect(card.evidence.join(" ")).not.toMatch(/\b(marker|round|rounds|stream)\b/i)
+    expect(card.evidence[1]).toBe("The text appears at once, although the program asked the terminal to hold it back.")
+    expect(card.model.received?.words).toBe(
+      "The text appears at once, although the program asked the terminal to hold it back",
+    )
+    expect(card.model.expected?.codeNote).toBe("Watched three times, with the mode on and off")
+    expect(card.model.steps.find((s) => s.result === "fail")?.code).toBe("ESC [ ?2026 h")
+
+    // Refusals: missing caught flash, "not read" selfReleaseLabel, worstAppearedMs > 100, or snapshot === 2.
+    expect(() =>
+      evidenceFacts(
+        storedFor("modes.synchronized-output", "unsupported", {
+          ...graded53055755607,
+          flashAfterTries: [graded53055755607.flashAfterTries[0]],
+        }),
+      ),
+    ).toThrow(/Windows synchronized-output reading/)
+    expect(() =>
+      evidenceFacts(
+        storedFor("modes.synchronized-output", "unsupported", {
+          ...graded53055755607,
+          selfReleaseLabel: "not read",
+        }),
+      ),
+    ).toThrow(/Windows synchronized-output reading/)
+    expect(() =>
+      evidenceFacts(
+        storedFor("modes.synchronized-output", "unsupported", {
+          ...graded53055755607,
+          worstAppearedMs: 101,
+        }),
+      ),
+    ).toThrow(/Windows synchronized-output reading/)
+    expect(() =>
+      evidenceFacts(
+        storedFor("modes.synchronized-output", "unsupported", {
+          ...graded53055755607,
+          snapshot: 2,
+        }),
+      ),
+    ).toThrow(/Windows synchronized-output reading/)
+  })
+
   it("4. extensions.osc7-cwd Warp new tabs: Yes, No, 4 steps with OSC 7 command, and refusal", () => {
     const base = {
       reader: "warp-new-tab-osc7",
