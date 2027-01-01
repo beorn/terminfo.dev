@@ -47,7 +47,7 @@ export type ScreenDetail =
   | { kind: "blink"; samples: number; spanMs: number }
   | { kind: "smooth-scroll"; settledRow: number; firstElapsedMs: number; throttledMs: number }
   /** How many operator pairs changed when they stood together, and the font, when the run named it. */
-  | { kind: "ligatures"; pairs?: number; changed?: number; font?: string }
+  | { kind: "ligatures"; pairs?: number; changed?: number; font?: string; fontVerified?: true }
   /** Two flags in an app: one character each, one picture over two characters, or the letters side by side (#34529). */
   | { kind: "flags"; drawn: "character" | "picture" | "letters"; font?: string }
   /** Light and dark, switched four times: a report with the mode on, or how the app showed that it followed (#34529). */
@@ -1562,9 +1562,23 @@ function ligatureScreen(
   ).length
   if (changed > 0 !== passed) fail(stored, "screen", "operator pairs that don't fit their result")
   const font = capture.configuredLigatureFont === "JetBrains Mono" ? { font: "JetBrains Mono" } : {}
+  const fontProof = capture.fontProof
+  let fontVerified = false
+  if (fontProof !== undefined) {
+    if (
+      !isRecord(fontProof) ||
+      fontProof.font !== capture.configuredLigatureFont ||
+      at(fontProof, "shapeMatch.qualified") !== true ||
+      typeof capture.qualifiedLigatureFont !== "string" ||
+      !capture.qualifiedLigatureFont.startsWith(`${fontProof.font} (`)
+    ) {
+      fail(stored, "screen", "ligature font-in-use proof whose shape match did not qualify")
+    }
+    fontVerified = true
+  }
   return {
     outcome: passed ? "expected" : "unchanged",
-    detail: { kind: "ligatures", pairs: first.size, changed, ...font },
+    detail: { kind: "ligatures", pairs: first.size, changed, ...font, ...(fontVerified && { fontVerified: true }) },
   }
 }
 
@@ -3944,11 +3958,13 @@ function screenDetailSentences(detail: ScreenDetail, region?: Region): string[] 
       ]
     case "ligatures":
       if (detail.pairs !== undefined) {
-        const { pairs, changed, font } = detail
+        const { pairs, changed, font, fontVerified } = detail
         return [
           `Compared ${pairs} pairs of characters with the same characters drawn apart${font ? `, in ${font}, a font with ligatures` : ""}.`,
           changed === 0
-            ? "None of the pairs looked different when drawn together."
+            ? fontVerified
+              ? "None of the pairs looked different when drawn together. Another check showed that the font was in use."
+              : "None of the pairs looked different when drawn together."
             : `${changed === pairs ? `All ${pairs}` : `Only ${changed} of the ${pairs}`} pairs looked different when drawn together.`,
         ]
       }

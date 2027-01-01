@@ -1063,6 +1063,43 @@ describe("ligatures: each pair against its characters drawn apart (#34529)", () 
     expect(() => say("supported", ["a", "c", "b", "d"])).toThrow(/don't fit/)
     expect(() => say("unsupported", ["e", "c", "b", "d"])).toThrow(/don't fit/)
   })
+
+  it("notes the font-in-use check on a No with fontProof and refuses an unqualified fontProof (#34529 Piece 90)", () => {
+    const row = (phase: string, from: number, letters: readonly string[], step: number) =>
+      letters.map((letter, index) => ({ phase, column: from + index * step, digest: digest(letter) }))
+    const pairs = ["a", "c", "b", "d"].map((letter, index) => ({
+      phase: "target",
+      column: 3 + Math.floor(index / 2) * 3 + (index % 2),
+      digest: digest(letter),
+    }))
+    const samples = [...row("first", 3, ["a", "b"], 3), ...row("second", 4, ["c", "d"], 3), ...pairs]
+    const withProof = (qualified: boolean, fontName = "JetBrains Mono") =>
+      ({
+        runId: "r",
+        featureId: "extensions.font-ligatures",
+        subjectKind: "app",
+        os: "linux",
+        status: "unsupported",
+        writes: [],
+        frameKinds: ["pixels"],
+        queries: [],
+        exchangeExtra: {},
+        assertionType: "screenshot",
+        assertions: [{ kind: "negative", expected: "", observed: "{}" }],
+        callback: {
+          samples,
+          configuredLigatureFont: "JetBrains Mono",
+          qualifiedLigatureFont: `${fontName} (${"a".repeat(64)})`,
+          fontProof: { font: fontName, shapeMatch: { qualified } },
+        },
+      }) as unknown as StoredEvidence
+    expect(evidenceSentences("extensions.font-ligatures", evidenceFacts(withProof(true)))).toEqual([
+      "Compared 2 pairs of characters with the same characters drawn apart, in JetBrains Mono, a font with ligatures.",
+      "None of the pairs looked different when drawn together. Another check showed that the font was in use.",
+    ])
+    expect(() => evidenceFacts(withProof(false))).toThrow(/shape match/)
+    expect(() => evidenceFacts(withProof(true, "DejaVu Sans Mono"))).toThrow(/shape match/)
+  })
 })
 
 describe("country flags in an app say how they were drawn (#34529)", () => {
