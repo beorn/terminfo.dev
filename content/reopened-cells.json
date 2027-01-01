@@ -2140,27 +2140,6 @@
       ]
     },
     {
-      "kind": "term",
-      "id": "warp",
-      "os": "macos",
-      "featureId": "input.button-event-mouse",
-      "graded": "unsupported",
-      "reason": "Our test can’t make this movement in Warp reliably",
-      "reopenedOn": "2026-12-30",
-      "ruling": "@cpo/term 2026-12-30, issue 34529; found by @dev/15 (0d4e7d4f-5fa8-420f-8f98-340a5f0a73d3)",
-      "evidence": "in seven runs the first drag reported its movement every time and none of the 65 later ones did, also with two end cells in turn (runs 52868409334, 52868433188)",
-      "exit": {
-        "kind": "remeasured",
-        "suiteIds": ["2ce97085a45a"]
-      },
-      "witnesses": [
-        {
-          "runId": "dc0596148773e6074d1dc75c885a3256",
-          "assertionIndex": 4
-        }
-      ]
-    },
-    {
       "kind": "mux",
       "id": "tmux",
       "os": "linux",
