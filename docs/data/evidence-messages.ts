@@ -76,6 +76,7 @@ export type ScreenDetail =
       /** False when the reset afterwards did not return the bold sample to its default frame. */
       resetRestored: boolean
     }
+  | { kind: "altscreen-1047-empties" }
 
 export type ScreenOutcome =
   | "unchanged"
@@ -1668,9 +1669,32 @@ function scrollRateScreen(stored: StoredEvidence, cb: Record<string, unknown> | 
   }
 }
 
+function altScreen1047RetentionEmpties(stored: StoredEvidence): ScreenResult | undefined {
+  if (stored.featureId !== "modes.altscreen-1047" || stored.status !== "supported") return undefined
+  if (!Array.isArray(stored.callback) || stored.callback.length !== 3) return undefined
+  const partOutcome = (part: unknown): string | undefined => {
+    const tests = at(part, "tests")
+    if (Array.isArray(tests)) {
+      const first = tests.find((t) => isRecord(t) && typeof t.status === "string") as { status?: string } | undefined
+      if (first?.status) return first.status
+    }
+    const resp = parseEmbeddedJson(at(part, "response"))
+    const match = at(resp, "match")
+    if (match === "expected") return "supported"
+    if (match === "ignored" || match === "unchanged") return "unsupported"
+    return undefined
+  }
+  const [restore, retention, cleared] = stored.callback.map(partOutcome)
+  if (restore !== "supported" || retention !== "unsupported" || cleared !== "supported") return undefined
+  const clearedResp = parseEmbeddedJson(at(stored.callback[2], "response"))
+  const region = (isRecord(clearedResp) ? readRegion(clearedResp.region) : undefined) ?? regionOf(stored)
+  return { region, outcome: "expected", detail: { kind: "altscreen-1047-empties" } }
+}
+
 function screenResult(stored: StoredEvidence, kind: "screen" | "text-readback"): ScreenResult {
   const captures = captureObjects(stored.callback)
   const resolved =
+    altScreen1047RetentionEmpties(stored) ??
     ligatureScreen(stored, captures[0]) ??
     flagScreen(stored) ??
     nearestColorScreen(stored) ??
@@ -3645,6 +3669,11 @@ function cursorReplySentence(probeId: string, replies: readonly CardValue[]): st
 
 function screenDetailSentences(detail: ScreenDetail, region?: Region): string[] {
   switch (detail.kind) {
+    case "altscreen-1047-empties":
+      return [
+        region ? `Compared ${rows(region)} of the screen with the expected result.` : "Checked the screen after the test.",
+        "Mode 47 empties the second screen too, so we can't tell which command did it here.",
+      ]
     case "blink":
       return [
         `Sampled ${region ? rows(region) : "the styled cells"} ${detail.samples} times across ${detail.spanMs} ms.`,

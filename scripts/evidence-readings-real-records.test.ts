@@ -305,6 +305,7 @@ const REAL_RECORDS: Readonly<Record<string, readonly [gitPath: string, featureId
  */
 const WAITS_FOR_PLACEMENT: Readonly<Record<string, string>> = {
   "app-state:outer-reverse": "piece8 runs 150–151 (Zellij modes.reverse-video)",
+  "screen-detail:altscreen-1047-empties": "piece49 #3 runs 203–204 (tmux modes.altscreen-1047 with mode 47 also emptying)",
   "app-state:warp-wheel-erase": "Warp macOS mouse-wheel erase.screen.scrollback run",
   "app-state:warp-wheel-erase-painted": "next Warp macOS painted-over erase.screen.scrollback run (from 1bae72a50b)",
   "app-state:herdr-progress": "piece43 #16 (Herdr extensions.osc9-progress)",

@@ -3486,3 +3486,53 @@ describe("Piece 82 Point 8: Zellij shell marks record and 133;Z / 633;Z sent pat
     expect(c633.model.expected?.words).toBe("Both commands are recorded as running")
   })
 })
+
+describe("Piece 82 Point 9: modes.altscreen-1047 with retentionEmpties (#34529)", () => {
+  it("puts the mode-47 note as the second evidence sentence word for word", () => {
+    // 3-part array shape produced by primaryRestoreCapture (packages/probe-defs/src/modes.ts:325-413, 899102ad23).
+    const callback = [
+      {
+        response: JSON.stringify({ match: "expected", region: { top: 1, left: 1, bottom: 1, right: 8 } }),
+        tests: [{ id: "primary-marker-restored", status: "supported" }],
+      },
+      {
+        response: JSON.stringify({ match: "ignored", region: { top: 1, left: 1, bottom: 1, right: 8 } }),
+        tests: [{ id: "alternate-retained-on-reentry", status: "unsupported" }],
+      },
+      {
+        response: JSON.stringify({ match: "expected", region: { top: 1, left: 1, bottom: 1, right: 8 } }),
+        tests: [{ id: "alternate-cleared-on-exit", status: "supported" }],
+      },
+    ]
+    const stored = {
+      runId: "piece82-p9",
+      featureId: "modes.altscreen-1047",
+      subjectKind: "mux",
+      os: "linux",
+      status: "supported",
+      assertionType: "screenshot",
+      writes: [],
+      queries: [],
+      frameKinds: ["pixels"],
+      exchangeExtra: {},
+      callback,
+      assertions: [{ kind: "positive", expected: "primary-marker-restored", observed: "{}" }],
+    } as unknown as StoredEvidence
+    const evidence = evidenceSentences("modes.altscreen-1047", evidenceFacts(stored))
+    expect(evidence).toEqual([
+      "Compared row 1, columns 1–8 of the screen with the expected result.",
+      "Mode 47 empties the second screen too, so we can't tell which command did it here.",
+    ])
+
+    // Normal 1047 (where mode 47 retained) keeps the ordinary screen evidence.
+    const normal = {
+      ...stored,
+      callback: [
+        callback[0],
+        { ...callback[1], tests: [{ id: "alternate-retained-on-reentry", status: "supported" }] },
+        callback[2],
+      ],
+    } as unknown as StoredEvidence
+    expect(evidenceSentences("modes.altscreen-1047", evidenceFacts(normal))[1]).not.toContain("Mode 47 empties")
+  })
+})
