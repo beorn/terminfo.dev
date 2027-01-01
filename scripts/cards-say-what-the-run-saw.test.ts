@@ -424,6 +424,238 @@ describe("a card says what its run saw", () => {
     expect(words("extensions.osc-633-vscode", "mux")).toContain("whether the multiplexer stores VS Code’s shell marks")
   })
 
+  it("reads Herdr resize shell marks (133 A/B/D/P/set and 633 A/B/D/set) without Zellij bleed and refuses bad controls (#34529 Piece 90)", () => {
+    const wholeRows = "Herdr works with whole rows here; the column wasn't tested."
+    const makeMarkDetail = (
+      featureId: string,
+      effect: "position" | "phase",
+      worked: boolean,
+      overrides?: { note?: string; histAfter?: string; unknownAfter?: string; handledAfter?: string },
+    ) => {
+      const before = effect === "position" ? "above and first and second" : featureId.endsWith("-b") ? "$ kept" : "cleared"
+      const expected0 = effect === "position" ? "above" : featureId.endsWith("-b") ? "$ input" : "$ output"
+      const expected1 =
+        effect === "position" ? "above and first" : featureId.endsWith("-b") ? "long-prompt$ input" : "long-prompt$ output"
+      const before1 = effect === "position" ? "above and first and second" : featureId.endsWith("-b") ? "long-prompt$ kept" : "cleared"
+      const mkSample = (b: string, e: string) => ({
+        status: "measured",
+        reader: "state",
+        detail: {
+          prompt: "133;A;redraw=1",
+          ...(effect === "position" ? { note: overrides?.note ?? wholeRows } : {}),
+        },
+        unknown: { before: b, after: overrides?.unknownAfter ?? b },
+        handled: { before: b, after: overrides?.handledAfter ?? e, expected: e },
+        target: { before: b, after: worked ? e : b, expected: e },
+      })
+      return {
+        featureId,
+        effect,
+        control: "mark",
+        settings: "default",
+        history: { before: "history-11223344", after: overrides?.histAfter ?? "history-11223344" },
+        samples: [mkSample(before, expected0), mkSample(before1, expected1)],
+      }
+    }
+    const makeStored = (featureId: string, status: "supported" | "unsupported", detail: Record<string, unknown>): StoredEvidence => ({
+      runId: "test-herdr-mark",
+      featureId,
+      subjectKind: "mux",
+      subjectId: "herdr",
+      os: "linux",
+      status,
+      assertionType: "buffer_state",
+      frameKinds: [],
+      writes: ["\x1b]7999;D\x07", "\x1b]133;A;redraw=1\x07"],
+      queries: [],
+      exchangeExtra: {},
+      callback: { status: "measured", reader: "state", detail },
+      assertions: [
+        {
+          kind: status === "supported" ? "positive" : "negative",
+          expected: "App stores this row's semantic state; unknown command leaves it unchanged",
+          observed: JSON.stringify({ status: "measured", reader: "state", detail }),
+        },
+      ],
+    })
+
+    // Single marks: 133 A, P, B, D (Yes) and 633 A, B, D (No)
+    const aYes = evidenceSentences("extensions.osc133-a", evidenceFacts(makeStored("extensions.osc133-a", "supported", makeMarkDetail("extensions.osc133-a", "position", true))))
+    expect(aYes[1]).toBe("When the window changes size, Herdr clears the prompt from the marked line down, so the shell can draw it again.")
+
+    const aNo = evidenceSentences("extensions.osc633-a", evidenceFacts(makeStored("extensions.osc633-a", "unsupported", makeMarkDetail("extensions.osc633-a", "position", false))))
+    const aNoCard = card(
+      "extensions.osc633-a",
+      {
+        status: "unsupported",
+        assertionType: "buffer_state",
+        declaredSequence: "ESC ] 633 ; A BEL",
+        parserState: undefined,
+        evidence: aNo.join(" "),
+        writes: ["\x1b]7999;A\x07", "\x1b]633;A\x07"],
+        observed: "measured",
+      },
+      {
+        subjectKind: "mux",
+        shortSubjectName: "Herdr",
+        exchange: {
+          status: "unsupported",
+          writes: ["\x1b]7999;A\x07", "\x1b]633;A\x07"],
+          evidence: aNo,
+          assertions: [{ kind: "negative", expected: "App semantic control changes; target leaves state unchanged", observed: "measured" }],
+          withheldReply: false,
+        },
+      },
+    )
+    expect(aNoCard.received?.words).toBe("When the window changes size, the prompt stays")
+
+    const bYes = evidenceSentences("extensions.osc133-b", evidenceFacts(makeStored("extensions.osc133-b", "supported", makeMarkDetail("extensions.osc133-b", "phase", true))))
+    expect(bYes[1]).toContain("B starts the input, so the text after it no longer counts as output")
+
+    const dYes = evidenceSentences("extensions.osc133-d", evidenceFacts(makeStored("extensions.osc133-d", "supported", makeMarkDetail("extensions.osc133-d", "phase", true))))
+    expect(dYes[1]).toContain("D ends the input, so the text after it counts as output")
+    const dYesCard = card(
+      "extensions.osc133-d",
+      {
+        status: "supported",
+        assertionType: "buffer_state",
+        declaredSequence: "ESC ] 133 ; D BEL",
+        parserState: undefined,
+        evidence: dYes.join(" "),
+        writes: ["\x1b]7999;D\x07", "\x1b]133;A;redraw=1\x07", "\x1b]133;D\x07"],
+        observed: "measured",
+      },
+      {
+        subjectKind: "mux",
+        shortSubjectName: "Herdr",
+        exchange: {
+          status: "supported",
+          writes: ["\x1b]7999;D\x07", "\x1b]133;A;redraw=1\x07", "\x1b]133;D\x07"],
+          evidence: dYes,
+          assertions: [
+            {
+              kind: "positive",
+              expected: "App stores this row's semantic state; unknown command leaves it unchanged",
+              observed: "measured",
+            },
+          ],
+          withheldReply: false,
+        },
+      },
+    )
+    expect(dYesCard.expected?.words).toBe("D ends the input, so the text after it counts as output")
+    expect(dYesCard.received?.words).toBe("D ends the input, so the text after it counts as output")
+    expect(dYesCard.closing).not.toContain("exit codes 17 and 23")
+
+    const dNo = evidenceSentences("extensions.osc633-d", evidenceFacts(makeStored("extensions.osc633-d", "unsupported", makeMarkDetail("extensions.osc633-d", "phase", false))))
+    const dNoCard = card(
+      "extensions.osc633-d",
+      {
+        status: "unsupported",
+        assertionType: "buffer_state",
+        declaredSequence: "ESC ] 633 ; D BEL",
+        parserState: undefined,
+        evidence: dNo.join(" "),
+        writes: ["\x1b]7999;D\x07", "\x1b]133;A;redraw=1\x07", "\x1b]633;D\x07"],
+        observed: "measured",
+      },
+      {
+        subjectKind: "mux",
+        shortSubjectName: "Herdr",
+        exchange: {
+          status: "unsupported",
+          writes: ["\x1b]7999;D\x07", "\x1b]133;A;redraw=1\x07", "\x1b]633;D\x07"],
+          evidence: dNo,
+          assertions: [
+            {
+              kind: "negative",
+              expected: "App semantic control changes; target leaves state unchanged",
+              observed: "measured",
+            },
+          ],
+          withheldReply: false,
+        },
+      },
+    )
+    expect(dNoCard.expected?.words).toBe("D ends the input, so the text after it counts as output")
+    expect(dNoCard.received?.words).toBe("The text after D still counts as input")
+    expect(dNoCard.expected?.words).not.toContain("exit code 17")
+
+    // Sets: semantic-prompts Yes (derives Ev2 from all four samples) and osc-633-vscode No
+    const set133 = evidenceSentences(
+      "extensions.semantic-prompts",
+      evidenceFacts(
+        makeStored("extensions.semantic-prompts", "supported", {
+          marks: ["A", "B", "C", "D"],
+          readings: [
+            makeMarkDetail("extensions.osc133-a", "position", true),
+            makeMarkDetail("extensions.osc133-b", "phase", true),
+            makeMarkDetail("extensions.osc133-c", "phase", true),
+            makeMarkDetail("extensions.osc133-d", "phase", true),
+          ],
+        }),
+      ),
+    )
+    expect(set133).toEqual([
+      "Tested each of the four marks (A, B, C and D) by narrowing the window and reading the pane back.",
+      "On resize, A cleared the prompt from the marked line down, B cleared the text after it, and C and D kept the text after them.",
+    ])
+    const set133Card = card(
+      "extensions.semantic-prompts",
+      {
+        status: "supported",
+        assertionType: "buffer_state",
+        declaredSequence: "ESC ] 133 ; A BEL",
+        parserState: undefined,
+        evidence: set133.join(" "),
+        writes: ["\x1b]7999;A\x07", "\x1b]133;A;redraw=1\x07"],
+        observed: "measured",
+      },
+      {
+        subjectKind: "mux",
+        shortSubjectName: "Herdr",
+        exchange: {
+          status: "supported",
+          writes: ["\x1b]7999;A\x07", "\x1b]133;A;redraw=1\x07"],
+          evidence: set133,
+          assertions: [{ kind: "positive", expected: "App stores this row's semantic state; unknown command leaves it unchanged", observed: "measured" }],
+          withheldReply: false,
+        },
+      },
+    )
+    expect(set133Card.expected?.words).toBe("The prompt, the command, the output and the end are each marked")
+    expect(set133Card.received?.words).toBe("The prompt, the command, the output and the end are each marked")
+
+    const set633 = evidenceSentences(
+      "extensions.osc-633-vscode",
+      evidenceFacts(
+        makeStored("extensions.osc-633-vscode", "unsupported", {
+          marks: ["A", "C", "D"],
+          readings: [
+            makeMarkDetail("extensions.osc633-a", "position", false),
+            makeMarkDetail("extensions.osc633-c", "phase", false),
+            makeMarkDetail("extensions.osc633-d", "phase", false),
+          ],
+        }),
+      ),
+    )
+    expect(set633[0]).toContain("three marks (A, C and D)")
+
+    // Refusals: missing whole-row note on A, lost history anchor, disturbed unknown, failed control
+    expect(() =>
+      evidenceFacts(makeStored("extensions.osc133-a", "supported", makeMarkDetail("extensions.osc133-a", "position", true, { note: "" }))),
+    ).toThrow()
+    expect(() =>
+      evidenceFacts(makeStored("extensions.osc133-b", "supported", makeMarkDetail("extensions.osc133-b", "phase", true, { histAfter: "" }))),
+    ).toThrow()
+    expect(() =>
+      evidenceFacts(makeStored("extensions.osc133-d", "supported", makeMarkDetail("extensions.osc133-d", "phase", true, { unknownAfter: "$ output" }))),
+    ).toThrow()
+    expect(() =>
+      evidenceFacts(makeStored("extensions.osc633-d", "unsupported", makeMarkDetail("extensions.osc633-d", "phase", false, { handledAfter: "cleared" }))),
+    ).toThrow()
+  })
+
   it("explains a command-end mark whose window stayed unchanged in one plain sentence (#34529, runs 53056524360 and 53057775097)", () => {
     for (const [featureId, label, code] of [
       ["extensions.osc133-d", "OSC 133 D", "OSC 133;D"],
