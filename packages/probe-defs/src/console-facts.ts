@@ -203,8 +203,13 @@ function keepOwnOpenWithTrace(own: ProbeCallbackResult, traced: ProbeCallbackRes
   const note = `${sentence(ownReason)} ${sentence(traceReason)}`
   return {
     ...own,
-    ...((own.response === undefined || own.notTested !== undefined) &&
-      traced.response !== undefined && { response: traced.response }),
+    // A row that stays Open keeps both: the log's reading and, under "own", what our test read itself.
+    ...(traced.response !== undefined &&
+      (own.response === undefined
+        ? { response: traced.response }
+        : own.notTested && {
+            response: JSON.stringify({ ...(JSON.parse(traced.response) as object), own: own.response }),
+          })),
     note,
     ...(own.tests && {
       tests: own.tests.map((test) => (test.status === "probe-todo" ? { ...test, reason: note } : test)),

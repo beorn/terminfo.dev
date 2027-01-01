@@ -308,6 +308,6 @@ describe("Piece 93 #1: withConsoleFacts keeps our Open reason and stored answer 
     expect(result.notTested).toBeDefined()
     expect(result.note).toContain("No query returns OSC 133;A prompt state; cursor sanity check passed.")
     expect(result.note).toContain("Warp handles OSC 133;A")
-    expect(JSON.parse(result.response!)).toEqual(reading)
+    expect(JSON.parse(result.response!)).toEqual({ ...reading, own: ownOpen.response })
   })
 })
