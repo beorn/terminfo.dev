@@ -1188,7 +1188,7 @@ describe("Piece 77: pulled-picture limits (tBeforeMs/tAfterMs) for mode 2026 wit
         }
         if (r === 1) {
           const lastHeldT = opts.round1HeldBlankRelativeToRelease
-            ? releaseSentMs + opts.round1HeldBlankRelativeToRelease[0]![0]
+            ? releaseSentMs + opts.round1HeldBlankRelativeToRelease.findLast(([, end]) => end <= 0)![0]
             : releaseSentMs - 14
           heldPic = {
             ref: shaRef(HELD_BLANK_PNG),
@@ -1560,7 +1560,7 @@ describe("Piece 79: Windows pulled-picture No rules (1-7) & 6-try self-check fla
       ],
       blankPicture: { ref: shaRef(BLANK_PNG), pixelsSha256: BLANK_SHA, tMs: 108.13, capturedAt: baseEpoch + 122 },
       controlPicture: { ref: shaRef(CONTROL_PNG), pixelsSha256: MARKER_SHA, tMs: 1819.41, capturedAt: baseEpoch + 1819 },
-      heldPicture: { ref: shaRef(HELD_BLANK_PNG), pixelsSha256: MARKER_SHA, tMs: 2178.65, capturedAt: baseEpoch + 2179 },
+      heldPicture: { ref: shaRef(HELD_BLANK_PNG), pixelsSha256: MARKER_SHA, tMs: 2223.82, capturedAt: baseEpoch + 2224 },
       releasedPicture: { ref: shaRef(RELEASED_PNG), pixelsSha256: MARKER_SHA, tMs: 2477.56, capturedAt: baseEpoch + 2478 },
       ...opts.overrideInput,
     }
@@ -1589,6 +1589,29 @@ describe("Piece 79: Windows pulled-picture No rules (1-7) & 6-try self-check fla
       expect.objectContaining({ tryNumber: 1, caught: false }),
       expect.objectContaining({ tryNumber: 2, caught: true }),
     ])
+  })
+
+  test("a No whose stored held picture is blank, or isn't a frame of the hold, stays Open", () => {
+    const real = buildRun53055755607Input({ secondTryCaught: true })
+    expect(gradeMacSyncOutputStream(real).outcome).toBe("unsupported")
+    const last = real.frames.find((f) => f.tBeforeMs === 2181.85)!
+    expect(real.heldPicture).toMatchObject({ tMs: last.tMs, pixelsSha256: last.sha256 })
+
+    // The text shows in five pictures of round 1, then the last one before the release is blank and is the one kept.
+    const blankKept = gradeMacSyncOutputStream({
+      ...real,
+      frames: real.frames.map((f) =>
+        f === last ? { ...f, tMs: f.tBeforeMs!, markerY: null, markerPixels: 0, sha256: BLANK_SHA } : f,
+      ),
+      heldPicture: { ...real.heldPicture!, pixelsSha256: BLANK_SHA, tMs: last.tBeforeMs! },
+    })
+    expect(blankKept.outcome).toBe("open")
+    expect(blankKept.reason).toContain("missing a valid stored held picture")
+
+    // Same pixels, but the time of a picture taken after the release.
+    const otherFrame = gradeMacSyncOutputStream({ ...real, heldPicture: { ...real.heldPicture!, tMs: 2271.64 } })
+    expect(otherFrame.outcome).toBe("open")
+    expect(otherFrame.reason).toContain("missing a valid stored held picture")
   })
 
   test("Rules 1-6 removed one at a time all turn run 53055755607 into Open", () => {

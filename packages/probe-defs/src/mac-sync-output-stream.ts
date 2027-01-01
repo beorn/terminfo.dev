@@ -188,6 +188,23 @@ function validPicture(pic: MacOsc555RetainedPicture | null): pic is MacOsc555Ret
   )
 }
 
+/**
+ * A stored picture must BE a frame of its own phase: same time and same pixels, showing what it is kept for. The phase's
+ * last complete frame must show the same pixels. It may be a later one: a Mac stream hands that over after the phase ended.
+ */
+function picturesFrame(
+  pic: MacOsc555RetainedPicture | null,
+  phaseFrames: readonly AnnotatedSyncFrame[],
+  kind: "marker" | "blank",
+): pic is MacOsc555RetainedPicture {
+  if (!validPicture(pic)) return false
+  const same = phaseFrames.filter(
+    (f) => f.frame.status === "complete" && f.kind === kind && f.frame.sha256 === pic.pixelsSha256,
+  )
+  const last = phaseFrames.findLast((f) => f.frame.status === "complete")
+  return last !== undefined && same.includes(last) && same.some((f) => f.frame.tMs === pic.tMs)
+}
+
 function annotateSyncFrames(frames: readonly MacSmoothScrollFrameSummary[]): readonly AnnotatedSyncFrame[] {
   const rawSorted = [...frames].sort((a, b) => (a.tMs !== b.tMs ? a.tMs - b.tMs : a.index - b.index))
   let lastComplete: "marker" | "blank" | undefined
@@ -801,9 +818,9 @@ export function gradeMacSyncOutputStream(input: MacSyncOutputStreamInput): MacSy
   const roundPreHeldBlank: Array<{ readonly round: number; readonly blank: boolean }> = []
   const roundWholeHeldMarkerMs: Array<{ readonly round: number; readonly firstWholeMarkerMs: number | null }> = []
   let maxHeldGapMs: number | null = probeGapMs
-  let round1ControlLast: AnnotatedSyncFrame | undefined
-  let round1HeldLast: AnnotatedSyncFrame | undefined
-  let round1ReleaseLast: AnnotatedSyncFrame | undefined
+  let round1ControlFrames: readonly AnnotatedSyncFrame[] = []
+  let round1HeldFrames: readonly AnnotatedSyncFrame[] = []
+  let round1ReleaseFrames: readonly AnnotatedSyncFrame[] = []
 
   for (const round of input.rounds) {
     const allPositionsAnswered =
@@ -911,10 +928,9 @@ export function gradeMacSyncOutputStream(input: MacSyncOutputStreamInput): MacSy
     const heldClearCheck = checkPhaseSettled(heldClearFrames, "blank")
 
     if (round.round === 1) {
-      if (controlSettledCheck.ok) round1ControlLast = controlSettledCheck.lastComplete
-      const heldComplete = heldFrames.filter((f) => f.frame.status === "complete")
-      round1HeldLast = heldComplete[heldComplete.length - 1]
-      if (releaseSettledCheck.ok) round1ReleaseLast = releaseSettledCheck.lastComplete
+      if (controlSettledCheck.ok) round1ControlFrames = controlFrames
+      round1HeldFrames = heldFrames
+      if (releaseSettledCheck.ok) round1ReleaseFrames = releaseFrames
     }
 
     roundEvals.push({
@@ -1030,12 +1046,7 @@ export function gradeMacSyncOutputStream(input: MacSyncOutputStreamInput): MacSy
   }
 
   // Verify stored control & held pictures and real strictly increasing timestamps.
-  if (
-    !validPicture(input.controlPicture) ||
-    !hasFrameAtTMs(input.controlPicture.tMs) ||
-    !round1ControlLast ||
-    input.controlPicture.pixelsSha256 !== round1ControlLast.frame.sha256
-  ) {
+  if (!picturesFrame(input.controlPicture, round1ControlFrames, "marker")) {
     return open("Synchronized output stream is missing a valid stored control picture", {
       longHoldRead: true,
       rounds: roundEvals,
@@ -1045,12 +1056,8 @@ export function gradeMacSyncOutputStream(input: MacSyncOutputStreamInput): MacSy
       maxHeldGapMs,
     })
   }
-  if (
-    !validPicture(input.heldPicture) ||
-    !hasFrameAtTMs(input.heldPicture.tMs) ||
-    !round1HeldLast ||
-    input.heldPicture.pixelsSha256 !== round1HeldLast.frame.sha256
-  ) {
+  const round1HeldShowed = roundEvals.some((r) => r.round === 1 && r.heldShowedMarker)
+  if (!picturesFrame(input.heldPicture, round1HeldFrames, round1HeldShowed ? "marker" : "blank")) {
     return open("Synchronized output stream is missing a valid stored held picture", {
       longHoldRead: true,
       rounds: roundEvals,
@@ -1197,12 +1204,7 @@ export function gradeMacSyncOutputStream(input: MacSyncOutputStreamInput): MacSy
         )
       }
     }
-    if (
-      !validPicture(input.releasedPicture) ||
-      !hasFrameAtTMs(input.releasedPicture.tMs) ||
-      !round1ReleaseLast ||
-      input.releasedPicture.pixelsSha256 !== round1ReleaseLast.frame.sha256
-    ) {
+    if (!picturesFrame(input.releasedPicture, round1ReleaseFrames, "marker")) {
       return open("Synchronized output stream is missing a valid stored released picture", {
         longHoldRead: true,
         rounds: roundEvals,
