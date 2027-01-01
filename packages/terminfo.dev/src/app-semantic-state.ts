@@ -2306,98 +2306,49 @@ function configSetsOptionOn(content: string, option: string): boolean {
   })
 }
 
-type KittyBytesControlRecord = {
+type KittyControlRecordBase = {
   readonly terminalId: "kitty"
   readonly controlRunId: string
   readonly version: string
   readonly executableSha256: string | null
+  readonly commandPresent: true
+}
+
+type KittyBytesControlRecord = KittyControlRecordBase & {
   readonly bytesFileLength: number
   readonly bytesFileSha256: string
-  readonly commandPresent: true
 }
 
-function readKittyBytesControlRecord(
-  recordPath: string | undefined,
-  outerVersion: string,
-): { ok: true; record: KittyBytesControlRecord } | { ok: false; reason: string } {
-  if (!recordPath || recordPath.trim().length === 0) {
-    return {
-      ok: false,
-      reason:
-        "No direct Kitty raw-bytes control record (TERMINFO_OUTER_KITTY_BYTES_CONTROL_RECORD unset); keeping editing.decrqcra open.",
-    }
-  }
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(readFileSync(recordPath.trim(), "utf8"))
-  } catch (error) {
-    return {
-      ok: false,
-      reason: `Direct Kitty raw-bytes control record is unreadable (${error instanceof Error ? error.message : String(error)}).`,
-    }
-  }
-  if (!parsed || typeof parsed !== "object") {
-    return { ok: false, reason: "Direct Kitty raw-bytes control record is not a JSON object." }
-  }
-  const obj = parsed as Record<string, unknown>
-  if (typeof obj.missing === "string" && obj.missing.length > 0) {
-    return { ok: false, reason: `Direct Kitty raw-bytes control unavailable: ${obj.missing}.` }
-  }
-  if (obj.terminalId !== "kitty") {
-    return { ok: false, reason: "Direct Kitty raw-bytes control record is not for Kitty." }
-  }
-  if (typeof obj.controlRunId !== "string" || obj.controlRunId.length === 0) {
-    return { ok: false, reason: "Direct Kitty raw-bytes control record lacks controlRunId." }
-  }
-  if (obj.version !== outerVersion) {
-    return {
-      ok: false,
-      reason: `Direct Kitty raw-bytes control version (${String(obj.version)}) differs from outer Kitty ${outerVersion}.`,
-    }
-  }
-  if (typeof obj.bytesFileLength !== "number" || !Number.isSafeInteger(obj.bytesFileLength) || obj.bytesFileLength <= 0) {
-    return { ok: false, reason: "Direct Kitty raw-bytes control record has invalid bytesFileLength." }
-  }
-  if (typeof obj.bytesFileSha256 !== "string" || !/^[0-9a-f]{64}$/.test(obj.bytesFileSha256)) {
-    return { ok: false, reason: "Direct Kitty raw-bytes control record has invalid bytesFileSha256." }
-  }
-  if (obj.commandPresent !== true) {
-    return { ok: false, reason: "Direct Kitty raw-bytes control did not confirm DECRQCRA in its raw bytes file." }
-  }
-  const executableSha256 =
-    typeof obj.executableSha256 === "string" && obj.executableSha256.length > 0 ? obj.executableSha256 : null
-  return {
-    ok: true,
-    record: {
-      terminalId: "kitty",
-      controlRunId: obj.controlRunId,
-      version: obj.version,
-      executableSha256,
-      bytesFileLength: obj.bytesFileLength,
-      bytesFileSha256: obj.bytesFileSha256,
-      commandPresent: true,
-    },
-  }
-}
-
-type KittySyncControlRecord = {
-  readonly terminalId: "kitty"
-  readonly controlRunId: string
-  readonly version: string
-  readonly executableSha256: string | null
+type KittySyncControlRecord = KittyControlRecordBase & {
   readonly daemonLogSha256: string
-  readonly commandPresent: true
 }
 
-function readKittySyncControlRecord(
+const KITTY_CONTROL_SHA256 = /^[0-9a-f]{64}$/
+
+function readKittyControlRecord(
+  kind: "bytes",
   recordPath: string | undefined,
   outerVersion: string,
-): { ok: true; record: KittySyncControlRecord } | { ok: false; reason: string } {
+): { ok: true; record: KittyBytesControlRecord } | { ok: false; reason: string }
+function readKittyControlRecord(
+  kind: "sync",
+  recordPath: string | undefined,
+  outerVersion: string,
+): { ok: true; record: KittySyncControlRecord } | { ok: false; reason: string }
+function readKittyControlRecord(
+  kind: "bytes" | "sync",
+  recordPath: string | undefined,
+  outerVersion: string,
+): { ok: true; record: KittyBytesControlRecord | KittySyncControlRecord } | { ok: false; reason: string } {
+  const bytes = kind === "bytes"
+  const label = bytes ? "raw-bytes" : "sync-output"
+  const envVar = bytes ? "TERMINFO_OUTER_KITTY_BYTES_CONTROL_RECORD" : "TERMINFO_OUTER_KITTY_SYNC_CONTROL_RECORD"
+  const featureId = bytes ? "editing.decrqcra" : "modes.synchronized-output"
+  const prefix = `Direct Kitty ${label} control`
   if (!recordPath || recordPath.trim().length === 0) {
     return {
       ok: false,
-      reason:
-        "No direct Kitty sync-output control record (TERMINFO_OUTER_KITTY_SYNC_CONTROL_RECORD unset); keeping modes.synchronized-output open.",
+      reason: `No direct Kitty ${label} control record (${envVar} unset); keeping ${featureId} open.`,
     }
   }
   let parsed: unknown
@@ -2406,49 +2357,60 @@ function readKittySyncControlRecord(
   } catch (error) {
     return {
       ok: false,
-      reason: `Direct Kitty sync-output control record is unreadable (${error instanceof Error ? error.message : String(error)}).`,
+      reason: `${prefix} record is unreadable (${error instanceof Error ? error.message : String(error)}).`,
     }
   }
   if (!parsed || typeof parsed !== "object") {
-    return { ok: false, reason: "Direct Kitty sync-output control record is not a JSON object." }
+    return { ok: false, reason: `${prefix} record is not a JSON object.` }
   }
   const obj = parsed as Record<string, unknown>
   if (typeof obj.missing === "string" && obj.missing.length > 0) {
-    return { ok: false, reason: `Direct Kitty sync-output control unavailable: ${obj.missing}.` }
+    return { ok: false, reason: `${prefix} unavailable: ${obj.missing}.` }
   }
   if (obj.terminalId !== "kitty") {
-    return { ok: false, reason: "Direct Kitty sync-output control record is not for Kitty." }
+    return { ok: false, reason: `${prefix} record is not for Kitty.` }
   }
   if (typeof obj.controlRunId !== "string" || obj.controlRunId.length === 0) {
-    return { ok: false, reason: "Direct Kitty sync-output control record lacks controlRunId." }
+    return { ok: false, reason: `${prefix} record lacks controlRunId.` }
   }
   if (obj.version !== outerVersion) {
     return {
       ok: false,
-      reason: `Direct Kitty sync-output control version (${String(obj.version)}) differs from outer Kitty ${outerVersion}.`,
+      reason: `${prefix} version (${String(obj.version)}) differs from outer Kitty ${outerVersion}.`,
     }
   }
-  if (typeof obj.daemonLogSha256 !== "string" || !/^[0-9a-f]{64}$/.test(obj.daemonLogSha256)) {
-    return { ok: false, reason: "Direct Kitty sync-output control record has invalid daemonLogSha256." }
+  if (
+    bytes &&
+    (typeof obj.bytesFileLength !== "number" || !Number.isSafeInteger(obj.bytesFileLength) || obj.bytesFileLength <= 0)
+  ) {
+    return { ok: false, reason: `${prefix} record has invalid bytesFileLength.` }
+  }
+  const hashField = bytes ? "bytesFileSha256" : "daemonLogSha256"
+  const hashValue = obj[hashField]
+  if (typeof hashValue !== "string" || !KITTY_CONTROL_SHA256.test(hashValue)) {
+    return { ok: false, reason: `${prefix} record has invalid ${hashField}.` }
   }
   if (obj.commandPresent !== true) {
     return {
       ok: false,
-      reason: "Direct Kitty control run did not confirm screen_set_mode 2026 1 in Kitty's log.",
+      reason: bytes
+        ? "Direct Kitty raw-bytes control did not confirm DECRQCRA in its raw bytes file."
+        : "Direct Kitty control run did not confirm screen_set_mode 2026 1 in Kitty's log.",
     }
   }
-  const executableSha256 =
-    typeof obj.executableSha256 === "string" && obj.executableSha256.length > 0 ? obj.executableSha256 : null
+  const base: KittyControlRecordBase = {
+    terminalId: "kitty",
+    controlRunId: obj.controlRunId,
+    version: obj.version,
+    executableSha256:
+      typeof obj.executableSha256 === "string" && obj.executableSha256.length > 0 ? obj.executableSha256 : null,
+    commandPresent: true,
+  }
   return {
     ok: true,
-    record: {
-      terminalId: "kitty",
-      controlRunId: obj.controlRunId,
-      version: obj.version,
-      executableSha256,
-      daemonLogSha256: obj.daemonLogSha256,
-      commandPresent: true,
-    },
+    record: bytes
+      ? { ...base, bytesFileLength: obj.bytesFileLength as number, bytesFileSha256: hashValue }
+      : { ...base, daemonLogSha256: hashValue },
   }
 }
 
@@ -2597,7 +2559,7 @@ function beginKittyRawBytesChecksumRead(input: {
         const targetSent = exactTargetIndex !== -1 || anyStarYMatch !== null
         const madeUpSent =
           latin1.includes(MUX_CHECKSUM_MADE_UP) || /(?:\x1b\[|\x9b)[0-9;:?<>!=]*\*k/.test(latin1)
-        const directControl = readKittyBytesControlRecord(env.TERMINFO_OUTER_KITTY_BYTES_CONTROL_RECORD, outer.version)
+        const directControl = readKittyControlRecord("bytes", env.TERMINFO_OUTER_KITTY_BYTES_CONTROL_RECORD, outer.version)
 
         detail.titleAfterOffset = titleMatch ? titleMatch.index : null
         detail.exactTargetFound = exactTargetIndex !== -1
@@ -2766,7 +2728,8 @@ export function beginMuxSgrCommandRead(input: {
           const { target, targetSent, findings, passedOn } = plan.decide(parsed)
           let mergedFindings: Record<string, boolean> | undefined = findings
           if (input.featureId === "modes.synchronized-output" && subject.id === "screen") {
-            const directControl = readKittySyncControlRecord(
+            const directControl = readKittyControlRecord(
+              "sync",
               env.TERMINFO_OUTER_KITTY_SYNC_CONTROL_RECORD,
               outer.version,
             )
