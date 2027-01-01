@@ -259,7 +259,10 @@ export function withConsoleFacts(definition: ProbeDefinition): ProbeDefinition {
             own: own.response,
             reading,
           })
-        : traced
+        : // The log is asked about OSC 9;4;0 alone; what the taskbar left open stays open (@dev/43, 1573e8cb).
+          ctx.conhostTaskbarProgress
+          ? own
+          : traced
     },
   }
 }

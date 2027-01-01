@@ -101,6 +101,10 @@ interface HarnessOptions {
   loseOwnershipOnlyAtIdentityRead?: number
   blinkDuringFirstControlOn?: boolean
   unansweredQueryAtCall?: number
+  /** An extra window stands only while OSC 9;4;1;50 is on, and goes with each clear. */
+  windowDuringProgress?: boolean
+  /** Our own window is missing from the list only while OSC 9;4;1;50 is on. */
+  listGapDuringProgress?: boolean
   realClock?: boolean
 }
 
@@ -127,8 +131,11 @@ async function setupHarness(opts: HarnessOptions = {}) {
   let ownTitle = "PRIVATE_CONSOLE_CAPTION"
   let ownPicByte = 10
 
+  let listGap = false
   const visibleWindows = (): Win32VisibleWindow[] => [
-    { hwnd: CONSOLE_HWND, ownerPid: CONSOLE_PID, className: "ConsoleWindowClass", width: 20, height: 20 },
+    ...(listGap
+      ? []
+      : [{ hwnd: CONSOLE_HWND, ownerPid: CONSOLE_PID, className: "ConsoleWindowClass", width: 20, height: 20 }]),
     { hwnd: TASKBAR_HWND, ownerPid: 900, className: "Shell_TrayWnd", width: W, height: H },
     ...(extraWindow
       ? [{ hwnd: 0x99999n, ownerPid: 1234, className: "SecretDialogClass", width: 300, height: 200 }]
@@ -209,6 +216,10 @@ async function setupHarness(opts: HarnessOptions = {}) {
   const write = (seq: string) => {
     writes.push(seq)
     if (opts.failAllWrites) throw new Error("stdout write broken")
+    if (seq.startsWith("\x1b]9;4;")) {
+      if (opts.windowDuringProgress) extraWindow = seq.startsWith("\x1b]9;4;1;")
+      if (opts.listGapDuringProgress) listGap = seq.startsWith("\x1b]9;4;1;")
+    }
     if (seq === "\x1b]9;7999;1;50\x07") {
       oscBar = opts.unknownMode ?? "none"
     } else if (seq === "\x1b]9;4;1;50\x07") {
@@ -306,7 +317,7 @@ test("NO: both BEL and ST leave mask at rest over >= max(3s, 3*controlMs), own w
     expect(res.observation?.outcome).toBe("unsupported")
     expect(res.observation?.assertionType).toBe("buffer_state")
     expect(res.note).toBe(
-      "The console reads the command, but its taskbar button doesn't change. Our own progress signal showed there in the same run.",
+      "The console's taskbar button doesn't change. Our own progress signal showed there in the same run.",
     )
     const state = JSON.parse(res.response!)
     expect(state.controlMs).toBeGreaterThanOrEqual(1_500)
@@ -401,6 +412,29 @@ test("OPEN: a new window opened during the test (blocks both Yes and No)", async
     expect(res.notTested?.reason).toBe("no-semantic-observable")
     expect(res.note).toContain("new window")
     expect(JSON.parse(res.response!).windows[2]).toBe(1)
+  } finally {
+    h.cleanup()
+  }
+})
+
+test("OPEN: a window that comes with the progress and goes with each clear", async () => {
+  const h = await setupHarness({ windowDuringProgress: true })
+  try {
+    const res = await h.trial(h.write, h.queryPos)
+    expect(res.notTested?.reason).toBe("no-semantic-observable")
+    expect(res.note).toContain("a new window opened")
+    expect(JSON.parse(res.response!).windows).toEqual([2, 2, 1])
+  } finally {
+    h.cleanup()
+  }
+})
+
+test("no result at all from a window list that lacks our own window while the progress is on", async () => {
+  const h = await setupHarness({ listGapDuringProgress: true })
+  try {
+    await expect(h.trial(h.write, h.queryPos)).rejects.toThrow("lacks the run's own console")
+    expect(h.writes.at(-2)).toBe("\x1b]9;4;0\x07")
+    expect(h.progressCalls.at(-1)).toBeNull()
   } finally {
     h.cleanup()
   }
@@ -694,7 +728,7 @@ for (const verdict of ["yes", "no"] as const) {
         expect(model.verdict?.text).toBe("The taskbar button of the console shows the progress.")
       } else {
         expect(model.verdict?.text).toBe(
-          "The console reads the command, but its taskbar button doesn’t change. Our own progress signal showed there in the same run.",
+          "The console’s taskbar button doesn’t change. Our own progress signal showed there in the same run.",
         )
       }
     } finally {
@@ -741,3 +775,63 @@ test("real caller (runProbeBatch) stops run on MutationRestoreRefused without ru
     h.cleanup()
   }
 })
+
+// The collector's own log look asks about OSC 9;4;0 alone. A "not handled" there may not turn what the taskbar left
+// open into a No, and a Yes beside it is a contradiction (@dev/43, 1573e8cb).
+for (const [name, opts, status, reason] of [
+  ["an Open stays Open", { belMode: "control", stMode: "none" }, "probe-todo", "one ending changed"],
+  ["a window in between stays Open", { windowDuringProgress: true }, "probe-todo", "a new window opened"],
+  ["a No is the taskbar's own", {}, "unsupported", "taskbar button doesn't change"],
+  ["a Yes becomes Open", { belMode: "control", stMode: "control" }, "probe-todo", "this run saw the command work"],
+] as const)
+  test(`real caller with the console's log rejecting OSC 9;4;0: ${name}`, async () => {
+    const h = await setupHarness(opts)
+    const origWrite = process.stdout.write
+    vi.spyOn(terminalOwnership, "ownedTerminalVerifiedFor").mockReturnValue(true)
+    vi.spyOn(terminalOwnership, "ownedTerminalProcessBasisFor").mockReturnValue({
+      basis: "disposable",
+      scope: "process",
+    })
+    process.stdout.write = ((chunk: string | Uint8Array) => {
+      const text = typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8")
+      h.write(text)
+      if (text.includes("\x1b[6n"))
+        queueMicrotask(() => process.stdin.emit("data", Buffer.from("\x1b[1;1R\x1b[?61;1;6;7;21;22;23;24;28;32;42c")))
+      return true
+    }) as typeof process.stdout.write
+    const asked: string[][] = []
+    try {
+      const batch = await runProbeBatch({
+        ids: ["extensions.osc9-progress"],
+        subject: { kind: "term", id: "conhost", os: "windows", osVersion: "10.0.26100", version: "10.0.26100.34029" },
+        askReader: true,
+        conhostTaskbarProgress: h.trial,
+        readParserTrace: async (commands) => {
+          asked.push([...commands])
+          return {
+            known: { body: "2;title", bel: "OK", st: "OK", effect: true },
+            unknown: { body: "7779;made-up", bel: "FAIL", st: "FAIL" },
+            commands: commands.map((body) => ({ body, bel: "FAIL" as const, st: "FAIL" as const })),
+          }
+        },
+        ownedTerminal: {
+          kind: "disposable",
+          appPid: APP_PID,
+          hostedAppId: "conhost",
+          geometryAtGrant: { status: "measured", rows: 30, cols: 120 },
+          geometrySource: "fixture",
+          summary: "conhost fixture",
+          readGeometry: async () => ({ status: "measured", rows: 30, cols: 120 }),
+          dispose: async () => {},
+        } as unknown as Parameters<typeof runProbeBatch>[0]["ownedTerminal"],
+      })
+      const row = batch.results.find((r) => r.featureId === "extensions.osc9-progress")!
+      expect([row.status, batch.ungradedDiagnostics["extensions.osc9-progress"]]).toEqual([status, undefined])
+      expect(JSON.stringify([row, batch.notTested])).toContain(reason)
+      // The log was really there to be asked, except beside a No, which needs no second opinion.
+      expect(asked).toEqual(status === "unsupported" ? [] : [["9;4;0"]])
+    } finally {
+      process.stdout.write = origWrite
+      h.cleanup()
+    }
+  })

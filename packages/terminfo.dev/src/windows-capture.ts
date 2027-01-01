@@ -27,6 +27,7 @@ import {
   type MacSmoothScrollFrameSummary,
   type ObservationFrame,
   type TermProbeSource,
+  type WindowsOsc8VisibleWindow,
 } from "@terminfo/probe-defs"
 import { finishCapture, type CapturedFrame, type NamedTextOrigin, type OriginResolver } from "./capture-core.ts"
 import { duringSettleRefused, settleMsRefused } from "./darwin-capture.ts"
@@ -1073,8 +1074,17 @@ export async function createWindowsCapture(
           throw (lost = e ?? new Error("ownership lost"))
         }
       }
+      // Every look lists the windows too: one that came and went in between counts as new (@dev/43, 1573e8cb).
+      // A list that isn't whole, or lacks our own window, never gets here: listVisibleWindows throws.
+      let winBefore: readonly WindowsOsc8VisibleWindow[] | undefined
+      const newWindows = new Set<string>()
+      const windows = () => {
+        const now = (own(), consoleWindow!.listVisibleWindows())
+        for (const w of windowsOpenedBetween((winBefore ??= now), now).opened) newWindows.add(String(w.hwnd))
+        return now
+      }
       const shot = () => {
-        const [t, extra] = (own(), consoleWindow!.listVisibleWindows().filter((w) => w.className === "Shell_TrayWnd"))
+        const [t, extra] = windows().filter((w) => w.className === "Shell_TrayWnd")
         if (!t || extra) throw new Error(`Expected 1 Shell_TrayWnd, found ${t ? "several" : 0}`)
         const bgra = winOs.captureClientBgra(BigInt(t.hwnd), t.width, t.height)
         if (raw.push(bgra) > 1 && bgra.length !== raw[0]!.length) throw new Error("Taskbar size changed")
@@ -1101,7 +1111,7 @@ export async function createWindowsCapture(
       }
       const primary: unknown[] = []
       try {
-        const [winBefore, r1] = [(own(), consoleWindow!.listVisibleWindows()), shot()]
+        const [atStart, r1] = [windows(), shot()]
         const [b1, b2] = [r1.bgra, (await wait(), shot().bgra)]
         const blankTaskbar = !b1.some((v, i) => (i & 3) !== 3 && v !== b1[i & 3])
         const steady = [...Array(r1.w * r1.h).keys()].filter((p) => eq(b1, b2, p * 4))
@@ -1120,15 +1130,14 @@ export async function createWindowsCapture(
         const mask = c2 ? steady.filter(inMask) : []
         let controlMs = c1?.ms ?? null
         const finish = (why: string | undefined, yes: boolean, extra?: Record<string, unknown>) => {
-          const a = (own(), consoleWindow!.listVisibleWindows())
-          const d = windowsOpenedBetween(winBefore, a)
-          if (mask.length && (d.opened.length || d.incomplete)) why = "a new window opened or window list incomplete"
+          const a = windows()
+          if (mask.length && newWindows.size) why = "a new window opened"
           const state = { taskbarSize: [r1.w, r1.h], blankTaskbar, controlShowed: mask.length > 0 }
           Object.assign(state, { maskPixels: mask.length, controlMs, ...(ctrlErr && { controlError: ctrlErr }) }, extra)
-          Object.assign(state, { windows: [winBefore.length, a.length, d.opened.length, Boolean(d.incomplete)] })
+          Object.assign(state, { windows: [atStart.length, a.length, newWindows.size] })
           const exp = "The taskbar button of the console shows the progress"
           const no =
-            "The console reads the command, but its taskbar button doesn't change. Our own progress signal showed there in the same run."
+            "The console's taskbar button doesn't change. Our own progress signal showed there in the same run."
           return why ? notTestedResult(`Open: ${why}`, state) : parserStateResult(yes, exp, state, yes ? `${exp}.` : no)
         }
         if (!mask.length) {

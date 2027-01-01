@@ -801,7 +801,7 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     on: "both",
     expected: "The taskbar button of the console shows the progress",
     yes: "The taskbar button of the console shows the progress",
-    no: "The console reads the command, but its taskbar button doesn’t change. Our own progress signal showed there in the same run",
+    no: "The console’s taskbar button doesn’t change. Our own progress signal showed there in the same run",
   },
   {
     test: "extensions.osc9-progress",
