@@ -259,6 +259,7 @@ export {
   HEADLESS_OBSERVABLE_REVIEW,
   UNTESTABLE_ONLY_REVIEW_BRANCHES,
   DECLARED_UNTESTABLE_TEST,
+  withGuardedTerminalGeometry,
   FENCED_SILENCE,
   declaredUntestableResult,
   notTestedResult,

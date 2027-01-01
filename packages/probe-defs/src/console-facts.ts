@@ -203,7 +203,8 @@ function keepOwnOpenWithTrace(own: ProbeCallbackResult, traced: ProbeCallbackRes
   const note = `${sentence(ownReason)} ${sentence(traceReason)}`
   return {
     ...own,
-    ...(own.response === undefined && traced.response !== undefined && { response: traced.response }),
+    ...((own.response === undefined || own.notTested !== undefined) &&
+      traced.response !== undefined && { response: traced.response }),
     note,
     ...(own.tests && {
       tests: own.tests.map((test) => (test.status === "probe-todo" ? { ...test, reason: note } : test)),

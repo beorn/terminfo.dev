@@ -287,4 +287,27 @@ describe("Piece 93 #1: withConsoleFacts keeps our Open reason and stored answer 
     expect(result.note).toContain("Warp handles OSC 133;A")
     expect(JSON.parse(result.response!)).toMatchObject({ source: "Warp", commands: [{ body: "133;A", bel: "OK", st: "OK" }] })
   })
+
+  test("Piece 98 #1: keeps the trace reading when our own Open is a notTested cursor check", async () => {
+    const ownOpen = notTestedResult("No query returns OSC 133;A prompt state; cursor sanity check passed.", {
+      home: { row: 1, col: 1 },
+      target: { row: 1, col: 2 },
+      control: { row: 1, col: 1 },
+    })
+    const reading: Read = {
+      source: "Warp",
+      known: { body: "133;A & 2", bel: "OK", st: "OK", effect: true },
+      unknown: { body: "133;Z & 7999", bel: "FAIL", st: "FAIL" },
+      commands: [{ body: "133;A", bel: "OK", st: "OK" }],
+    }
+    const row = { id: "extensions.osc133-a", term: async () => ownOpen } as unknown as ProbeDefinition
+    const result = await withConsoleFacts(row).term!({
+      readParserTrace: async () => reading,
+    } as unknown as TermProbeSource)
+
+    expect(result.notTested).toBeDefined()
+    expect(result.note).toContain("No query returns OSC 133;A prompt state; cursor sanity check passed.")
+    expect(result.note).toContain("Warp handles OSC 133;A")
+    expect(JSON.parse(result.response!)).toEqual(reading)
+  })
 })

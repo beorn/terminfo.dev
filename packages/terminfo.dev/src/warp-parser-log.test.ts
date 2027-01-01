@@ -602,4 +602,165 @@ describe("Warp ANSI debug-log grading rules (Rules 1-5)", () => {
       ownedSpy.mockRestore()
     }
   })
+
+  test("Piece 98 #1: ops-53086335801 with pixel capture + advancing CPR + appDeclarations grades 133 A/B/P Untestable with log reading kept and zero screenshotRef/collision faults", async () => {
+    const look = await runSimulatedLook(
+      [
+        ...TRACED_COMMANDS["extensions.osc133-a"]!,
+        ...TRACED_COMMANDS["extensions.osc133-b"]!,
+        ...TRACED_COMMANDS["extensions.osc133-p"]!,
+        ...TRACED_COMMANDS["extensions.osc5522-clipboard"]!,
+      ],
+      { style: "stderr-color", injectPrivacyNoise: true },
+    )
+    const subject = {
+      kind: "term" as const,
+      id: "warp",
+      version: "v0.2026.12.09.08.19.stable_01",
+      os: "macos" as const,
+    }
+    const ownedSpy = vi.spyOn(terminalOwnership, "ownedTerminalVerifiedFor").mockReturnValue(true)
+    const origWrite = process.stdout.write
+    let cursorCol = 1
+    let captureCount = 0
+    process.stdout.write = ((chunk: string | Uint8Array) => {
+      const text = typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8")
+      if (text.includes("\x1b[H") || text.includes("\x1b[1;1H")) cursorCol = 1
+      if (text.includes("X")) cursorCol = 2
+      if (text.includes("\x1b[6n")) {
+        const reply = `\x1b[1;${cursorCol}R`
+        queueMicrotask(() => process.stdin.emit("data", Buffer.from(reply)))
+      } else if (text.includes("\x1b[c")) {
+        queueMicrotask(() => process.stdin.emit("data", Buffer.from("\x1b[?62c")))
+      }
+      return true
+    }) as typeof process.stdout.write
+    try {
+      const batch = await runProbeBatch({
+        ids: [
+          "extensions.osc133-a",
+          "extensions.osc133-b",
+          "extensions.osc133-p",
+          "extensions.osc5522-clipboard",
+        ],
+        subject,
+        appDeclarations: appSemanticDeclarations(subject),
+        captureGeometry: {
+          geometry: { cellWidth: 8, cellHeight: 16, textWidth: 984, textHeight: 624, originX: 17, originY: 46 },
+          source: "calibrated-pixel-geometry",
+        },
+        capture: async (req) => {
+          captureCount += 1
+          const ref = `sha256:${String(captureCount).padStart(64, "0")}`
+          return {
+            ref,
+            kind: "pixels",
+            role: req.role,
+            label: req.label,
+            capturedAt: Date.now(),
+            pixelsDigest: ref,
+            regionDigest: "sha256:510671d1c1348783e2a2c6a3e8fca810679f2e21ce8ba68ba326b90cb13c78aa",
+            regionRectangle: { x: 17, y: 78, width: 320, height: 48 },
+          }
+        },
+        ownedTerminal: {
+          kind: "disposable",
+          appPid: 7257,
+          hostedAppId: "warp",
+          geometryAtGrant: { status: "measured", rows: 39, cols: 123 },
+          geometrySource: "fixture",
+          summary: "warp ops-53086335801 fixture",
+          readGeometry: async () => ({ status: "measured", rows: 39, cols: 123 }),
+          dispose: async () => {},
+        } as unknown as Parameters<typeof runProbeBatch>[0]["ownedTerminal"],
+        readParserTrace: async (cmds) => warpParserTraceReading(look, cmds, { nonce: "nonce-grade-1" }),
+      })
+
+      // 133 A/B/P skip the 16-shot boundary picture test because their reviewed declaration + debug log cover them.
+      expect(captureCount).toBe(0)
+      for (const id of PROMPT_MARKER_OPEN_PROBES) {
+        const row = batch.results.find((r) => r.featureId === id)
+        expect(row, id).toMatchObject({ status: "untestable" })
+        expect(row!.reason, id).toContain("Warp reads this mark only in the shell's own prompt")
+        expect(batch.ungradedDiagnostics[id], id).toBeUndefined()
+        expect(batch.rawReplies[`${id}.declarationCollision`], id).toBeUndefined()
+        // Debug-log reading stays in callbackResponse even when cursorArm's real CPR check advanced 1;1 -> 1;2.
+        const saved = batch.rawReplies[`${id}.callbackResponse`]
+        expect(saved, id).toContain(WARP_LOG_SWITCH)
+        expect(saved, id).toMatch(/StartPrompt|EndPrompt/)
+      }
+      expect(batch.results.find((r) => r.featureId === "extensions.osc5522-clipboard")).toMatchObject({
+        status: "unsupported",
+        reason: WARP_LOG_NOT_HANDLED,
+      })
+    } finally {
+      process.stdout.write = origWrite
+      ownedSpy.mockRestore()
+    }
+  })
+
+  test("Piece 98 #1 audit: non-declared Warp prompt-mark row with inconclusive picture + Open debug log carries screenshotRef", async () => {
+    const subject = {
+      kind: "term" as const,
+      id: "warp",
+      version: "v0.2026.12.09.08.19.stable_01",
+      os: "macos" as const,
+    }
+    const ownedSpy = vi.spyOn(terminalOwnership, "ownedTerminalVerifiedFor").mockReturnValue(true)
+    const origWrite = process.stdout.write
+    let captureCount = 0
+    process.stdout.write = ((chunk: string | Uint8Array) => {
+      const text = typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8")
+      if (text.includes("\x1b[6n")) queueMicrotask(() => process.stdin.emit("data", Buffer.from("\x1b[1;1R")))
+      else if (text.includes("\x1b[c")) queueMicrotask(() => process.stdin.emit("data", Buffer.from("\x1b[?62c")))
+      return true
+    }) as typeof process.stdout.write
+    try {
+      const batch = await runProbeBatch({
+        ids: ["extensions.osc133-c"],
+        subject,
+        appDeclarations: appSemanticDeclarations(subject),
+        captureGeometry: {
+          geometry: { cellWidth: 8, cellHeight: 16, textWidth: 984, textHeight: 624, originX: 17, originY: 46 },
+          source: "calibrated-pixel-geometry",
+        },
+        capture: async (req) => {
+          captureCount += 1
+          const ref = `sha256:${String(captureCount).padStart(64, "a")}`
+          return {
+            ref,
+            kind: "pixels",
+            role: req.role,
+            label: req.label,
+            capturedAt: Date.now(),
+            pixelsDigest: ref,
+            regionDigest: "sha256:510671d1c1348783e2a2c6a3e8fca810679f2e21ce8ba68ba326b90cb13c78aa",
+            regionRectangle: { x: 17, y: 78, width: 320, height: 48 },
+          }
+        },
+        ownedTerminal: {
+          kind: "disposable",
+          appPid: 7257,
+          hostedAppId: "warp",
+          geometryAtGrant: { status: "measured", rows: 39, cols: 123 },
+          geometrySource: "fixture",
+          summary: "warp fixture",
+          readGeometry: async () => ({ status: "measured", rows: 39, cols: 123 }),
+          dispose: async () => {},
+        } as unknown as Parameters<typeof runProbeBatch>[0]["ownedTerminal"],
+        readParserTrace: async () => ({
+          source: "Warp",
+          known: { body: "133;A & 2", bel: "OK", st: "OK", effect: true },
+          unknown: { body: "133;Z & 7999", bel: "FAIL", st: "FAIL" },
+          commands: [{ body: "133;C", bel: "OK", st: "OK" }],
+        }),
+      })
+      const row = batch.results.find((r) => r.featureId === "extensions.osc133-c")
+      expect(row?.status).toBe("probe-todo")
+      expect(row?.reason).not.toContain("requires screenshotRef")
+    } finally {
+      process.stdout.write = origWrite
+      ownedSpy.mockRestore()
+    }
+  })
 })
