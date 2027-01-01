@@ -20,7 +20,7 @@ import {
 import { evidenceFacts, evidenceSentences, type StoredEvidence } from "../docs/data/evidence-messages.ts"
 import { cardProofViolations, proveRedCard } from "../docs/.vitepress/theme/card-proof.ts"
 import { appSuppliesNote } from "../docs/data/app-supplies.ts"
-import { currentTrace, macFolderCommands } from "../docs/data/run-trace.ts"
+import { classifyUntestableCause, currentTrace, macFolderCommands } from "../docs/data/run-trace.ts"
 import { runTraceFacts } from "@terminfo/run-parser"
 import { storedRow } from "./stored-row.fixture.ts"
 
@@ -409,6 +409,30 @@ describe("a card says what its run saw", () => {
       "Our test can’t see whether the terminal stores VS Code’s shell marks (OSC 633).",
     )
     expect(words("extensions.osc-633-vscode", "mux")).toContain("whether the multiplexer stores VS Code’s shell marks")
+  })
+
+  it("explains a command-end mark whose window stayed unchanged in one plain sentence (#34529, runs 53056524360 and 53057775097)", () => {
+    for (const [featureId, label, code] of [
+      ["extensions.osc133-d", "OSC 133 D", "OSC 133;D"],
+      ["extensions.osc633-d", "OSC 633 D", "OSC 633;D"],
+    ] as const) {
+      const rawReason =
+        `Untestable (no way): Terminal.app 2.15 (470.2) on macOS exposes no reply, menu, scripting property, or accessibility attribute that reads back an ${label} command-end mark, and the whole window with its title bar stayed unchanged in this run after D;0, D;17, and the made-up mark while Terminal's own mark and our own title showed and the title came back. Its scripting dictionary and menus match across macOS 26.6.2 (25G83) and 26.7.3 (25G342), though the accessibility tree was walked only on 25G83.`
+      const cause = classifyUntestableCause(featureId, "term", rawReason)
+      expect(cause).toBe("command-end-nowhere")
+      const card = buildCardModel({
+        status: "untestable",
+        featureId,
+        featureName: featureId,
+        shortSubjectName: "Terminal",
+        subjectKind: "term",
+        untestableCause: cause,
+      } as never)
+      expect(card.closing).toBe(
+        `Nothing changed in the window or its title bar after ${code}, and the terminal gives no other way to see whether it stored the end of a command.`,
+      )
+      expect(card.closing).not.toMatch(/scripting dictionary|accessibility|25G83/i)
+    }
   })
 
   it("says a multiplexer dropped an underline color only when its run shows that", () => {
