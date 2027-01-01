@@ -2299,6 +2299,8 @@ function untestableCauseExplanation(
       return "The terminal doesn’t answer questions about mode 2026, and the screen didn’t show whether it waited."
     case "no-separate-icon-label":
       return "The terminal keeps no icon label apart from the window title, so there’s nothing to read."
+    case "warp-shell-prompt-mark-only":
+      return "Warp reads this mark only in the shell’s own prompt, not from a running program."
     case "progress-outside-grid":
       return "Progress bars appear in the tab bar or taskbar outside the text grid, where our screenshots cannot observe them."
     case "no-decrqm-baseline":
