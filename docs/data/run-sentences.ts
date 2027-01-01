@@ -1625,6 +1625,7 @@ export const STEP_WORDS: readonly {
   { test: /./, code: /^ESC \[ 1 K/, words: "Clear the line up to the cursor" },
   { test: /./, code: /^ESC \[ 1 J/, words: "Clear the screen up to the cursor" },
   { test: /^cursor\.shape$/, code: /^ESC \[ 9[89] SP q/, words: "Set a made-up cursor shape, to compare" },
+  { test: /^sgr\.faint$/, code: /^ESC \[ 37;40 m$/, words: "Use light text on a black background" },
   { test: /./, code: /^ESC \[ (?:99|77[:;][\d:;]+) m/, words: "Set a made-up style, to compare" },
   { test: /./, code: /^ESC \[ \?9999 h/, words: "Turn on a made-up mode, to compare" },
   { test: /osc777/, code: /^ESC \]777;preexec/, words: "Send OSC 777 preexec, which must not notify" },

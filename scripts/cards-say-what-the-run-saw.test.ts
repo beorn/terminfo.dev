@@ -368,6 +368,19 @@ describe("a card says what its run saw", () => {
     expect(model.expected?.words).toBe(model.received?.words)
   })
 
+  it("words sgr.faint light-on-black step plainly without SGR 37;40 (#34529 Piece 90)", () => {
+    const model = card("sgr.faint", {
+      status: "supported",
+      assertionType: "screenshot",
+      declaredSequence: "ESC [ 2 m",
+      parserState: undefined,
+      writes: ["\x1b[2m", "\x1b[3;3H\x1b[37;40m\x1b[2mAaBb"],
+      observed: "{}",
+    })
+    expect(model.steps.some((s) => s.words === "Use light text on a black background")).toBe(true)
+    expect(model.steps.some((s) => s.words.includes("SGR 37;40"))).toBe(false)
+  })
+
   it("calls the Kitty keyboard protocol on only when a flag is on", () => {
     const words = (flags: number) =>
       card("input.csi-u", {
