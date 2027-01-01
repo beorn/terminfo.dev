@@ -319,68 +319,22 @@ extract_outer_kitty_animation_control_record() {
   fi
 }
 
-# #34529 Piece 50 step 4: extract direct Kitty raw-bytes control facts for editing.decrqcra from ONE stored
-# direct Kitty run JSON whose sibling kitty-bytes.bin was recorded with --dump-bytes. Verifies that the exact
-# DECRQCRA command bytes (\x1b[1;1;1;1;1;5*y) stand in that file and emits ONLY metadata (length + SHA-256, never raw bytes).
-extract_outer_kitty_bytes_control_record() {
-  local control_run=$1 output=$2
-  if [[ -z "$control_run" || ! -r "$control_run" ]]; then
-    jq -n --arg reason "stored direct Kitty raw-bytes control run is missing or unreadable" '{missing: $reason}' > "$output"
-    return 0
-  fi
-  local summary
-  if ! summary=$(jq -ce '
-    if (.runId | type) != "string" or (.runId | length) == 0 then
-      {missing: "control run lacks runId"}
-    elif (.subject.kind // null) != "term" or (.subject.mux // null) != null or (.subject.outerTerminal // null) != null then
-      {missing: "control run is not a direct terminal run"}
-    elif (.subject.id // null) != "kitty" then
-      {missing: "control run terminal is not kitty"}
-    elif (.subject.version | type) != "string" or (.subject.version | length) == 0 then
-      {missing: "control run lacks subject.version"}
-    else
-      {
-        terminalId: "kitty",
-        controlRunId: .runId,
-        version: .subject.version,
-        executableSha256: (.provenance.executable.sha256 // null)
-      }
-    end
-  ' "$control_run" 2>/dev/null); then
-    jq -n --arg reason "stored direct Kitty raw-bytes control run is not valid JSON" '{missing: $reason}' > "$output"
-    return 0
-  fi
-  if jq -e 'has("missing")' <<<"$summary" >/dev/null; then
-    printf '%s\n' "$summary" > "$output"
-    return 0
-  fi
-  local bytes_file
-  bytes_file="$(dirname "$control_run")/kitty-bytes.bin"
-  if [[ ! -r "$bytes_file" ]]; then
-    jq -n --arg reason "direct Kitty control kitty-bytes.bin is missing or unreadable" '{missing: $reason}' > "$output"
-    return 0
-  fi
-  local bytes_len bytes_sha
-  bytes_len=$(wc -c < "$bytes_file" | tr -d '[:space:]')
-  if [[ -z "$bytes_len" || "$bytes_len" -le 0 ]]; then
-    jq -n --arg reason "direct Kitty control kitty-bytes.bin is empty" '{missing: $reason}' > "$output"
-    return 0
-  fi
-  if ! LC_ALL=C grep -a -F -q $'\x1b[1;1;1;1;1;5*y' "$bytes_file"; then
-    jq -n --arg reason "direct Kitty control kitty-bytes.bin does not contain the DECRQCRA command" '{missing: $reason}' > "$output"
-    return 0
-  fi
-  bytes_sha=$(sha256sum "$bytes_file" | cut -d ' ' -f 1)
-  jq -c --argjson len "$bytes_len" --arg sha "$bytes_sha" \
-    '. + {bytesFileLength: $len, bytesFileSha256: $sha, commandPresent: true}' <<<"$summary" > "$output"
-}
+# #34529 Piece 50 step 4 & Piece 87 Part C: extract direct Kitty control facts for editing.decrqcra
+# (raw bytes in kitty-bytes.bin) or modes.synchronized-output (screen_set_mode 2026 1 in daemon.log).
+extract_outer_kitty_bytes_control_record() { extract_outer_kitty_control_record bytes "$1" "$2"; }
+extract_outer_kitty_sync_control_record() { extract_outer_kitty_control_record sync "$1" "$2"; }
 
-# #34529 Piece 87 Part C: extract direct Kitty `--dump-commands` control proof for DEC mode 2026
-# (synchronized output) from ONE stored direct Kitty control run (e.g. run 143) and its sibling daemon.log.
-extract_outer_kitty_sync_control_record() {
-  local control_input=$1 output=$2
-  local control_run=""
-  if [[ -z "$control_input" ]]; then
+extract_outer_kitty_control_record() {
+  local kind=$1 control_input=$2 output=$3
+  local label="sync-output" control_run=""
+  [[ "$kind" == "bytes" ]] && label="raw-bytes"
+  if [[ "$kind" == "bytes" ]]; then
+    if [[ -z "$control_input" || ! -r "$control_input" ]]; then
+      jq -n --arg reason "stored direct Kitty raw-bytes control run is missing or unreadable" '{missing: $reason}' > "$output"
+      return 0
+    fi
+    control_run="$control_input"
+  elif [[ -z "$control_input" ]]; then
     jq -n --arg reason "stored direct Kitty sync-output control run path is empty" '{missing: $reason}' > "$output"
     return 0
   elif [[ -d "$control_input" ]]; then
@@ -417,27 +371,45 @@ extract_outer_kitty_sync_control_record() {
       }
     end
   ' "$control_run" 2>/dev/null); then
-    jq -n --arg reason "stored direct Kitty sync-output control run is not valid JSON" '{missing: $reason}' > "$output"
+    jq -n --arg reason "stored direct Kitty $label control run is not valid JSON" '{missing: $reason}' > "$output"
     return 0
   fi
   if jq -e 'has("missing")' <<<"$summary" >/dev/null; then
     printf '%s\n' "$summary" > "$output"
     return 0
   fi
-  local daemon_log
-  daemon_log="$(dirname "$control_run")/daemon.log"
-  if [[ ! -r "$daemon_log" ]]; then
-    jq -n --arg reason "direct Kitty control daemon.log is missing or unreadable" '{missing: $reason}' > "$output"
+  local artifact_name="daemon.log"
+  [[ "$kind" == "bytes" ]] && artifact_name="kitty-bytes.bin"
+  local artifact_path
+  artifact_path="$(dirname "$control_run")/$artifact_name"
+  if [[ ! -r "$artifact_path" ]]; then
+    jq -n --arg reason "direct Kitty control $artifact_name is missing or unreadable" '{missing: $reason}' > "$output"
     return 0
   fi
-  if ! grep -qE '^screen_set_mode 2026 1$' "$daemon_log"; then
-    jq -n --arg reason "direct Kitty control daemon.log does not contain screen_set_mode 2026 1" '{missing: $reason}' > "$output"
-    return 0
+  local artifact_sha
+  if [[ "$kind" == "bytes" ]]; then
+    local bytes_len
+    bytes_len=$(wc -c < "$artifact_path" | tr -d '[:space:]')
+    if [[ -z "$bytes_len" || "$bytes_len" -le 0 ]]; then
+      jq -n --arg reason "direct Kitty control kitty-bytes.bin is empty" '{missing: $reason}' > "$output"
+      return 0
+    fi
+    if ! LC_ALL=C grep -a -F -q $'\x1b[1;1;1;1;1;5*y' "$artifact_path"; then
+      jq -n --arg reason "direct Kitty control kitty-bytes.bin does not contain the DECRQCRA command" '{missing: $reason}' > "$output"
+      return 0
+    fi
+    artifact_sha=$(sha256sum "$artifact_path" | cut -d ' ' -f 1)
+    jq -c --argjson len "$bytes_len" --arg sha "$artifact_sha" \
+      '. + {bytesFileLength: $len, bytesFileSha256: $sha, commandPresent: true}' <<<"$summary" > "$output"
+  else
+    if ! grep -qE '^screen_set_mode 2026 1$' "$artifact_path"; then
+      jq -n --arg reason "direct Kitty control daemon.log does not contain screen_set_mode 2026 1" '{missing: $reason}' > "$output"
+      return 0
+    fi
+    artifact_sha=$(sha256sum "$artifact_path" | cut -d ' ' -f 1)
+    jq -c --arg sha "$artifact_sha" \
+      '. + {daemonLogSha256: $sha, commandPresent: true}' <<<"$summary" > "$output"
   fi
-  local log_sha
-  log_sha=$(sha256sum "$daemon_log" | cut -d ' ' -f 1)
-  jq -c --arg sha "$log_sha" \
-    '. + {daemonLogSha256: $sha, commandPresent: true}' <<<"$summary" > "$output"
 }
 
 # #34529 Piece 54: extract xterm --enable-trace control facts from ONE stored control run and its sibling
