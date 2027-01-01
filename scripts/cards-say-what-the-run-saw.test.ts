@@ -5280,7 +5280,7 @@ describe("Piece 99: Warp mouse, Warp 133 A/B/P, and console taskbar cards (#3452
         "Warp reports button-held drags on both the normal screen and the second screen",
         warp1002Callback,
         "On the second screen each of 2 drags brought reports, such as ESC [<32;51;17M.",
-        "On the normal screen 3 drags brought the press and the release only.",
+        "On the normal screen 3 drags brought the press and the release only, such as ESC [<0;48;16M ESC [<0;52;16m.",
         "Dragging the mouse is reported on the normal screen and on the second screen",
         "Dragging the mouse is reported on both screens",
       ],
@@ -5336,7 +5336,10 @@ describe("Piece 99: Warp mouse, Warp 133 A/B/P, and console taskbar cards (#3452
       expect(proved.markFrom).toBe("reply")
       expect(proved.model.expected?.words).toBe(expWords)
       expect(proved.model.received?.words).toBe("Warp reports these moves only while a program uses the second screen")
-      expect(proved.model.received?.code).toBeUndefined()
+      // Without bytes or "nothing" here the site build stops (validate-style5-cards.ts, rule 8a).
+      expect([proved.model.received?.code, proved.model.received?.codeMuted]).toEqual(
+        mode === "1002" ? ["ESC [<0;48;16M ESC [<0;52;16m", undefined] : [undefined, "nothing"],
+      )
       expect(proved.model.steps.map((s) => s.result)).toEqual([undefined, undefined, "pass", undefined, undefined, "fail"])
       expect(JSON.stringify(proved.model.steps)).not.toContain("alternate screen with saved cursor")
 
@@ -5367,7 +5370,7 @@ describe("Piece 99: Warp mouse, Warp 133 A/B/P, and console taskbar cards (#3452
         exchange: { events, assertions: stored.assertions },
       })
       expect(yesCard.received?.words).toBe(yesWords)
-      expect(yesCard.received?.code).toBeUndefined()
+      expect(yesCard.received?.code).toBe(mode === "1002" ? "ESC [<32;49;16M" : "ESC [<35;60;17M")
       expect(yesCard.steps.map((s) => s.result)).toEqual([undefined, undefined, "pass", undefined, undefined, "pass"])
 
       const badStored: StoredEvidence = {

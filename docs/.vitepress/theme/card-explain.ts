@@ -10017,8 +10017,13 @@ function dualScreenMouseSteps(model: CardModel, input: BuildCardInput): CardMode
   const at = (screen: string) =>
     mode === "1002" ? `Drag the mouse on the ${screen}` : `Move the mouse on the ${screen}, no button pressed`
   const normalResult = input.status === "supported" ? ("pass" as const) : ("fail" as const)
+  // Received shows what the normal screen brought: the bytes its evidence sentence cites, or nothing.
+  const came = / such as (ESC \[<.+)\.$/.exec(input.traceEvidence?.[1] ?? "")?.[1]
   return {
     ...model,
+    ...(model.received && {
+      received: { ...model.received, ...(came ? { code: came } : { codeMuted: "nothing" as const }) },
+    }),
     steps: [
       { num: 1, code: "ESC [ ?1049 h", setup: true, words: "Switch to the second screen" },
       { num: 2, code: `ESC [ ?${mode} h`, setup: true, words: modeLabel },

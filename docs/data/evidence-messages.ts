@@ -4163,6 +4163,7 @@ function dualScreenMouseReading(stored: StoredEvidence): EvidenceFacts | undefin
     normalCount: normalOn.length,
     normalOutcome,
     ...(reported && { normalSample: formatControlBytes(normalSamples[0]!) }),
+    ...(normalOutcome === "press-release-only" && { normalSample: formatControlBytes(normalOn[0]!.slice(0, -1)) }),
   }
 }
 
@@ -4765,7 +4766,7 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
         facts.normalOutcome === "reported"
           ? `On the normal screen each of ${facts.normalCount} ${noun} brought reports too, such as ${facts.normalSample}.`
           : facts.normalOutcome === "press-release-only"
-            ? `On the normal screen ${facts.normalCount} drags brought the press and the release only.`
+            ? `On the normal screen ${facts.normalCount} drags brought the press and the release only, such as ${facts.normalSample}.`
             : `On the normal screen ${facts.normalCount} moves brought nothing; the key we pressed after each one arrived.`,
       ]
     }
