@@ -3244,6 +3244,66 @@ describe("Piece 82 Point 4: Herdr extensions.osc9-progress (#34529)", () => {
   })
 })
 
+describe("Piece 91: multiplexer extensions.osc52-read Yes and outer-log No (#34529)", () => {
+  it("renders decided mux Yes (with allow profile) and outer-log No sentences", () => {
+    const mYes = buildCardModel({
+      status: "supported",
+      featureId: "extensions.osc52-read",
+      featureName: "Clipboard read (OSC 52)",
+      shortSubjectName: "Zellij",
+      subjectKind: "mux",
+      assertionType: "query_reply",
+      reason: "allow: kitty -o clipboard_control=write-clipboard read-clipboard",
+      declaredSequence: "",
+      expectedSentence: "",
+      traceEvidence: ["The terminal sent back terminfo-osc52-1."],
+      exchange: {
+        status: "supported",
+        evidence: ["The terminal sent back terminfo-osc52-1."],
+        writes: [],
+        events: [],
+        assertions: [{ kind: "positive", expected: "OSC 52 c returns the independently written nonce", observed: "ok" }],
+      },
+    } as never)
+    expect(mYes.received?.words).toBe(
+      "The multiplexer passes the question on, and the terminal around it has to allow reading",
+    )
+
+    const evNo = [
+      "Read the log of the terminal around the multiplexer to see which commands it got.",
+      "The question for the clipboard did not reach it, but the text and the title sent after it did.",
+    ]
+    const mNo = buildCardModel({
+      status: "unsupported",
+      featureId: "extensions.osc52-read",
+      featureName: "Clipboard read (OSC 52)",
+      shortSubjectName: "Herdr",
+      subjectKind: "mux",
+      assertionType: "buffer_state",
+      declaredSequence: "",
+      expectedSentence: "",
+      traceEvidence: evNo,
+      exchange: {
+        status: "unsupported",
+        evidence: evNo,
+        writes: [],
+        events: [],
+        assertions: [
+          {
+            kind: "negative",
+            expected:
+              "the outer terminal's command record shows the text printed right after it and the window title, passed on the same way, and no the question for the clipboard (OSC 52) line",
+            observed: "{}",
+          },
+        ],
+      },
+    } as never)
+    expect(mNo.received?.words).toBe(
+      "The multiplexer lets a program write to the clipboard, but doesn't answer when it asks to read it",
+    )
+  })
+})
+
 describe("Piece 91: multiplexer modes.color-scheme-reporting portal switch (#34529)", () => {
   const mk2031 = (status: "supported" | "unsupported") => {
     const callback = {

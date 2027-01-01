@@ -641,6 +641,25 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     value: false,
     step: /^ESC \]9;/,
   },
+  // Multiplexer OSC 52 read (#34529 Piece 91): Yes needs outer allow; outer-log No proves write works while read is dropped.
+  {
+    test: "extensions.osc52-read",
+    kind: "mux",
+    check: /^OSC 52 c returns the independently written nonce$/,
+    when: /\ballow:/,
+    on: "ok",
+    expected: "The multiplexer passes the question on, and the terminal around it has to allow reading",
+    yes: "The multiplexer passes the question on, and the terminal around it has to allow reading",
+  },
+  {
+    test: "extensions.osc52-read",
+    kind: "mux",
+    check: /outer terminal's command record.*question for the clipboard/,
+    on: "no",
+    expected: "The multiplexer lets a program read the clipboard",
+    no: "The multiplexer lets a program write to the clipboard, but doesn't answer when it asks to read it",
+    value: false,
+  },
   // Windows console OSC 52 clipboard read (BEL + ST, cursor-only replies, clipboard intact, #34529 Piece 83.2).
   {
     test: "extensions.osc52-read",
