@@ -1402,6 +1402,15 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
   },
   {
     test: "modes.decsclm",
+    kind: "mux",
+    when: /Scrolling 400 lines took about as long with mode 4 on as off/,
+    on: "no",
+    expected: "With mode 4 on, the text scrolls smoothly",
+    no: "The multiplexer doesn't pass the mode on, and the text scrolls just as fast with it as without it",
+    value: false,
+  },
+  {
+    test: "modes.decsclm",
     check: /^Only mode 4 shows intermediate motion/,
     on: "both",
     expected: "With mode 4 on, the text scrolls smoothly",

@@ -208,6 +208,14 @@ export type EvidenceFacts =
   | { kind: "app-state"; read: "mux-viewport-hold"; held: boolean; snapped: boolean; inSync: boolean }
   /** Herdr OSC 9;4 progress bar: unchanged whole window + outer log with clipboard and printed text (#34529 Piece 82.4). */
   | { kind: "app-state"; read: "herdr-progress" }
+  /** Multiplexer DECSCLM smooth scrolling: outer log + 400-line equal pace times (#34529 Piece 82.7). */
+  | {
+      kind: "app-state"
+      read: "outer-decsclm"
+      pairs: readonly { readonly on: number; readonly off: number }[]
+      control: string
+      titleSetting?: string
+    }
   | { kind: "app-state"; read: "wheel-erase" }
   | { kind: "app-state"; read: "color-reset-pictures"; back: boolean; madeUp: boolean }
   | { kind: "app-state"; read: "counted-alt-screen"; before: number; after: number }
@@ -1931,6 +1939,59 @@ function declaredFacts(stored: StoredEvidence, read: AppStateRead): EvidenceFact
       sent: false,
       controlArrived: true,
       fromBytes: true,
+    }
+  }
+  // Multiplexer DECSCLM (#34529 Piece 82.7): outer log + measured 400-line pace pairs called equal ("same").
+  if (stored.featureId === "modes.decsclm") {
+    const nonce = at(stored.callback, "outerCommands.detail.nonce")
+    const lines = at(stored.callback, "outerCommands.detail.unknown.lines")
+    const controls = at(stored.callback, "outerCommands.detail.commands.control")
+    const passedOn = at(stored.callback, "outerCommands.passedOn")
+    const rawPairs = at(stored.callback, "seen.pace.pairs")
+    const validPairs =
+      Array.isArray(rawPairs) &&
+      rawPairs.length > 0 &&
+      rawPairs.every(
+        (p) =>
+          isRecord(p) &&
+          typeof p.on === "number" &&
+          Number.isFinite(p.on) &&
+          p.on >= 0 &&
+          typeof p.off === "number" &&
+          Number.isFinite(p.off) &&
+          p.off >= 0,
+      )
+    const controlArrived =
+      (typeof controls === "number" && Number.isSafeInteger(controls) && controls >= 0) ||
+      (typeof nonce === "string" &&
+        Array.isArray(lines) &&
+        wroteIt(nonce, stored) &&
+        lines.some((line) => typeof line === "string" && line.includes(nonce)))
+    if (
+      stored.status !== "unsupported" ||
+      sent !== false ||
+      !controlArrived ||
+      at(stored.callback, "seen.pace.verdict") !== "same" ||
+      !validPairs
+    ) {
+      fail(
+        stored,
+        "app-state",
+        "a smooth-scrolling outer-log reading without equal measured times for 400 lines",
+      )
+    }
+    const control =
+      passedOn === undefined
+        ? read.control
+        : passedOn === "nothing"
+          ? "the text printed after it"
+          : "the text and the title sent after it"
+    return {
+      kind: "app-state",
+      read: "outer-decsclm",
+      pairs: (rawPairs as Array<{ on: number; off: number }>).map(({ on, off }) => ({ on, off })),
+      control,
+      ...(passedOn === "title-by-setting" && { titleSetting: titleSetting(stored) }),
     }
   }
   const nonce = at(stored.callback, "outerCommands.detail.nonce")
@@ -3848,6 +3909,13 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
       return [
         "Read the outer terminal's own log of the commands it got.",
         "The OSC 9;4 command did not reach the terminal around it, but the clipboard command and the text sent after it did. Nothing changed in the window.",
+      ]
+    }
+    if (facts.read === "outer-decsclm") {
+      const times = facts.pairs.map((p) => `${p.on} ms on, ${p.off} ms off`).join("; ")
+      return [
+        `Read the outer terminal's own log of the commands it got: the command that turns mode 4 on did not reach it, while ${facts.control} did${facts.titleSetting ? `, with the multiplexer's ${facts.titleSetting} setting on` : ""}.`,
+        `Scrolling 400 lines took about as long with mode 4 on as off (${times}).`,
       ]
     }
     if (facts.read === "outer-log") {

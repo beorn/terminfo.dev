@@ -3243,3 +3243,90 @@ describe("Piece 82 Point 4: Herdr extensions.osc9-progress (#34529)", () => {
     ).toThrow(/progress outer-log reading/)
   })
 })
+
+describe("Piece 82 Point 7: multiplexer modes.decsclm outer-log + 400-line pace (#34529)", () => {
+  // Exact output from muxSmoothScrollGrade (packages/probe-defs/src/mux-outer-rows.ts:917-952, 899102ad23).
+  const expected =
+    "the outer terminal's command record shows the text printed right after it and the window title, passed on the same way, and no mode 4 (smooth scrolling) line"
+  const graded = {
+    outerCommands: {
+      status: "measured",
+      outer: { app: "kitty", version: "0.51.1" },
+      target: "mode 4 (smooth scrolling)",
+      targetSent: false,
+      passedOn: "title",
+      trace: { lines: 12, sha256: "a".repeat(64) },
+      detail: { nonce: "tdv-decsclm-1", commands: { control: 10, title: 11 }, unknown: { lines: [] } },
+    },
+    seen: {
+      fence: { row: 1, col: 1 },
+      claimed: false,
+      pace: {
+        verdict: "same",
+        pairs: [
+          { off: 18, on: 19 },
+          { off: 17, on: 18 },
+          { off: 19, on: 18 },
+        ],
+      },
+    },
+  }
+  const storedForDecsclm = (callback: unknown) =>
+    ({
+      runId: "piece82-p7",
+      featureId: "modes.decsclm",
+      subjectKind: "mux",
+      os: "linux",
+      status: "unsupported",
+      assertionType: "buffer_state",
+      writes: ["\x1b[?4h", "tdv-decsclm-1"],
+      queries: [],
+      frameKinds: [],
+      exchangeExtra: {},
+      callback,
+      assertions: [{ kind: "negative", expected, observed: JSON.stringify(callback) }],
+    }) as unknown as StoredEvidence
+
+  it("renders Expected, Actual, and the 400-line measured times sentence", () => {
+    const stored = storedForDecsclm(graded)
+    const evidence = evidenceSentences("modes.decsclm", evidenceFacts(stored))
+    const model = buildCardModel({
+      status: "unsupported",
+      featureId: "modes.decsclm",
+      featureName: "Smooth scrolling",
+      shortSubjectName: "Zellij",
+      subjectKind: "mux",
+      assertionType: "buffer_state",
+      declaredSequence: "",
+      expectedSentence: "",
+      traceEvidence: evidence,
+      exchange: { status: "unsupported", evidence, writes: stored.writes, events: [], assertions: stored.assertions },
+    } as never)
+    expect(model.expected?.words).toBe("With mode 4 on, the text scrolls smoothly")
+    expect(model.received?.words).toBe(
+      "The multiplexer doesn't pass the mode on, and the text scrolls just as fast with it as without it",
+    )
+    expect(evidence[1]).toBe(
+      "Scrolling 400 lines took about as long with mode 4 on as off (19 ms on, 18 ms off; 18 ms on, 17 ms off; 18 ms on, 19 ms off).",
+    )
+  })
+
+  it("refuses when pace verdict is not equal or measured times are missing", () => {
+    expect(() =>
+      evidenceFacts(
+        storedForDecsclm({
+          ...graded,
+          seen: { ...graded.seen, pace: { verdict: "mixed", pairs: graded.seen.pace.pairs } },
+        }),
+      ),
+    ).toThrow(/smooth-scrolling outer-log reading/)
+    expect(() =>
+      evidenceFacts(
+        storedForDecsclm({
+          ...graded,
+          seen: { ...graded.seen, pace: { verdict: "same", pairs: [] } },
+        }),
+      ),
+    ).toThrow(/smooth-scrolling outer-log reading/)
+  })
+})

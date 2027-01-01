@@ -309,6 +309,7 @@ const WAITS_FOR_PLACEMENT: Readonly<Record<string, string>> = {
   "app-state:warp-wheel-erase-painted": "next Warp macOS painted-over erase.screen.scrollback run (from 1bae72a50b)",
   "app-state:herdr-progress": "piece43 #16 (Herdr extensions.osc9-progress)",
   "app-state:mux-viewport-hold": "piece43 #12–15 (tmux, Screen, Zellij, Herdr scrollback.viewport-hold-output)",
+  "app-state:outer-decsclm": "piece8 runs 150–155 (Zellij, tmux, Herdr modes.decsclm)",
   "app-state:win-sync-output": "next Windows console mode 2026 run (from 1bae72a50b)",
   "reply-failure": "stored run with ReplyFailureEvidence on an assertion",
 }
