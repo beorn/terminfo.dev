@@ -30,6 +30,7 @@ import {
   MUX_OSC720_ROW,
   MUX_OUTER_LOG_ROWS,
   MUX_SMOOTH_SCROLL_ROW,
+  MUX_SCREEN_SYNC_OUTPUT_ROW,
   MUX_OUTER_UNDERLINE_COLOUR_ROWS,
   MUX_PRINTED_CONTROL_WRITE,
   MUX_TITLE_CONTROL_WRITE,
@@ -248,6 +249,7 @@ export const declarations: readonly AppSemanticCapability[] = [
         "extensions.osc720-scroll-up",
         "modes.alt-scroll-1007",
         "modes.focus-tracking",
+        "modes.synchronized-output",
         "modes.xtpushcolors",
         "modes.xtpopcolors",
         ...Object.keys(SCREEN_KITTY_LOG_ROWS),
@@ -2149,6 +2151,12 @@ const outerCommandMatchers: Readonly<Record<string, OuterCommandMatcher>> = {
     target: { write: MUX_SMOOTH_SCROLL_ROW.write, match: /^screen_(?:re)?set_mode 4 1$/ },
     artifact: "mux-outer-row",
   }),
+  // Kitty 0.51.1 logs mode 2026 as "screen_set_mode 2026 1" / "screen_reset_mode 2026 1" (#34529 Piece 87 Part C).
+  "modes.synchronized-output": controlTargetMatcher({
+    label: MUX_SCREEN_SYNC_OUTPUT_ROW.label,
+    target: { write: MUX_SCREEN_SYNC_OUTPUT_ROW.write, match: /^screen_(?:re)?set_mode 2026 1$/ },
+    artifact: "mux-outer-row",
+  }),
   // Kitty 0.51.1's parser, asked directly: "screen_push_colors 0" and "screen_pop_colors 0".
   ...Object.fromEntries(
     (["push", "pop"] as const).map((operation) => [
@@ -2367,6 +2375,78 @@ function readKittyBytesControlRecord(
       executableSha256,
       bytesFileLength: obj.bytesFileLength,
       bytesFileSha256: obj.bytesFileSha256,
+      commandPresent: true,
+    },
+  }
+}
+
+type KittySyncControlRecord = {
+  readonly terminalId: "kitty"
+  readonly controlRunId: string
+  readonly version: string
+  readonly executableSha256: string | null
+  readonly daemonLogSha256: string
+  readonly commandPresent: true
+}
+
+function readKittySyncControlRecord(
+  recordPath: string | undefined,
+  outerVersion: string,
+): { ok: true; record: KittySyncControlRecord } | { ok: false; reason: string } {
+  if (!recordPath || recordPath.trim().length === 0) {
+    return {
+      ok: false,
+      reason:
+        "No direct Kitty sync-output control record (TERMINFO_OUTER_KITTY_SYNC_CONTROL_RECORD unset); keeping modes.synchronized-output open.",
+    }
+  }
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(readFileSync(recordPath.trim(), "utf8"))
+  } catch (error) {
+    return {
+      ok: false,
+      reason: `Direct Kitty sync-output control record is unreadable (${error instanceof Error ? error.message : String(error)}).`,
+    }
+  }
+  if (!parsed || typeof parsed !== "object") {
+    return { ok: false, reason: "Direct Kitty sync-output control record is not a JSON object." }
+  }
+  const obj = parsed as Record<string, unknown>
+  if (typeof obj.missing === "string" && obj.missing.length > 0) {
+    return { ok: false, reason: `Direct Kitty sync-output control unavailable: ${obj.missing}.` }
+  }
+  if (obj.terminalId !== "kitty") {
+    return { ok: false, reason: "Direct Kitty sync-output control record is not for Kitty." }
+  }
+  if (typeof obj.controlRunId !== "string" || obj.controlRunId.length === 0) {
+    return { ok: false, reason: "Direct Kitty sync-output control record lacks controlRunId." }
+  }
+  if (obj.version !== outerVersion) {
+    return {
+      ok: false,
+      reason: `Direct Kitty sync-output control version (${String(obj.version)}) differs from outer Kitty ${outerVersion}.`,
+    }
+  }
+  if (typeof obj.daemonLogSha256 !== "string" || !/^[0-9a-f]{64}$/.test(obj.daemonLogSha256)) {
+    return { ok: false, reason: "Direct Kitty sync-output control record has invalid daemonLogSha256." }
+  }
+  if (obj.commandPresent !== true) {
+    return {
+      ok: false,
+      reason: "Direct Kitty control run did not confirm screen_set_mode 2026 1 in Kitty's log.",
+    }
+  }
+  const executableSha256 =
+    typeof obj.executableSha256 === "string" && obj.executableSha256.length > 0 ? obj.executableSha256 : null
+  return {
+    ok: true,
+    record: {
+      terminalId: "kitty",
+      controlRunId: obj.controlRunId,
+      version: obj.version,
+      executableSha256,
+      daemonLogSha256: obj.daemonLogSha256,
       commandPresent: true,
     },
   }
@@ -2645,6 +2725,8 @@ export function beginMuxSgrCommandRead(input: {
           commands?: unknown
           unknown?: UnknownRecordLines
           closedBy?: "match" | "deadline"
+          directControl?: KittySyncControlRecord
+          directControlError?: string
         } = { offset }
         try {
           if (callLog === undefined) throw new Error(`Missing same-run callback trace: ${input.featureId}.callLog`)
@@ -2682,6 +2764,19 @@ export function beginMuxSgrCommandRead(input: {
           }
           detail.closedBy = reading.complete ? "match" : "deadline"
           const { target, targetSent, findings, passedOn } = plan.decide(parsed)
+          let mergedFindings: Record<string, boolean> | undefined = findings
+          if (input.featureId === "modes.synchronized-output" && subject.id === "screen") {
+            const directControl = readKittySyncControlRecord(
+              env.TERMINFO_OUTER_KITTY_SYNC_CONTROL_RECORD,
+              outer.version,
+            )
+            if (directControl.ok) detail.directControl = directControl.record
+            else detail.directControlError = directControl.reason
+            mergedFindings = {
+              ...(findings ?? {}),
+              directKittyControlVerified: directControl.ok,
+            }
+          }
           // Custody of the retained window (33630): the digest and size of the bytes this read kept. The row's
           // evidence stays the control and target lines; this only lets a reason name the trace it read.
           const retained = Buffer.from(reading.text)
@@ -2700,7 +2795,7 @@ export function beginMuxSgrCommandRead(input: {
             status: "measured" as const,
             target,
             targetSent,
-            ...(findings === undefined ? {} : { findings }),
+            ...(mergedFindings === undefined ? {} : { findings: mergedFindings }),
             ...(passedOn === undefined ? {} : { passedOn }),
             outer,
             trace,

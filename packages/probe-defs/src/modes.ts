@@ -70,13 +70,18 @@ import {
   MUX_COLOR_STACK_ROWS,
   MUX_FOCUS_ROW,
   MUX_SMOOTH_SCROLL_ROW,
+  MUX_SCREEN_SYNC_OUTPUT_ROW,
+  SCREEN_SYNC_OUTPUT_SOURCE,
   muxAltScrollGrade,
   muxColorStackGrade,
   muxFocusGrade,
   muxReverseVideoGrade,
+  muxScreenSyncOutputGrade,
   muxSmoothScrollGrade,
   muxTitleControlNonce,
   muxTitleControlWrite,
+  waitingForOuterLog,
+  writeMuxOuterControls,
 } from "./mux-outer-rows.ts"
 
 /** One addressing fixture supplies both parser-state and capture-region observers. */
@@ -2840,15 +2845,41 @@ const modeDefinitions: ProbeDefinition[] = [
   },
 
   // Synchronized output
-  {
-    ...decrpmModeProbe(
+  (() => {
+    const base = decrpmModeProbe(
       "modes.synchronized-output",
       2026,
       headlessDecrpmArm(2026, "syncOutput", { requireReadback: true }),
       true,
-    ),
-    libAssertionType: undefined,
-  },
+    )
+    const baseTerm = base.term!
+    return {
+      ...base,
+      term: async (ctx: TermProbeSource): Promise<ProbeCallbackResult> => {
+        if (ctx.mux === "screen") {
+          if (ctx.outerCommandLog !== true) {
+            return notTestedResult(
+              "GNU Screen synchronized output is decided from outer Kitty's command log only; no outer command log is active.",
+              { mux: "screen", outerCommandLog: false },
+            )
+          }
+          ctx.write(MUX_SCREEN_SYNC_OUTPUT_ROW.write)
+          ctx.write("\u001b[?2026l")
+          const fence = await ctx.queryCursorPosition()
+          writeMuxOuterControls(ctx)
+          return waitingForOuterLog(MUX_SCREEN_SYNC_OUTPUT_ROW, {
+            screenSyncOutputLog: true,
+            command: MUX_SCREEN_SYNC_OUTPUT_ROW.write,
+            fence,
+            screenSource: SCREEN_SYNC_OUTPUT_SOURCE,
+          })
+        }
+        return baseTerm(ctx)
+      },
+      outerCommands: { branch: MUX_SCREEN_SYNC_OUTPUT_ROW.branch, grade: muxScreenSyncOutputGrade },
+      libAssertionType: undefined,
+    }
+  })(),
 
   // Origin mode
   ...regionReadbackProbes(modesReadbackRows),

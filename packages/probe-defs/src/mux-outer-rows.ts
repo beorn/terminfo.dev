@@ -1022,6 +1022,101 @@ export function muxOsc9ProgressGrade(read: OuterCommandRead, callback?: ProbeCal
   }
 }
 
+/** GNU Screen 5.0.3 SetMode private-mode dispatch source citation for mode 2026 (#34529 Piece 87 Part C). */
+export const SCREEN_SYNC_OUTPUT_SOURCE = "screen-5.0.3/ansi.c:1076-1196 (SetMode private dispatch, SHA256 941c98ff)"
+
+/**
+ * Synchronized output (DEC mode 2026) in GNU Screen 5.0.3 read from outer Kitty's `--dump-commands` log
+ * (#34529 Piece 87 Part C). Only Screen uses this arm; tmux, Zellij, Herdr, and direct apps keep their own paths.
+ */
+export const MUX_SCREEN_SYNC_OUTPUT_ROW: MuxOuterRow = {
+  branch: "screen-sync-output-mux-outer-command",
+  label: "DEC mode 2026 (synchronized output)",
+  write: "\u001b[?2026h",
+}
+
+/**
+ * Grades GNU Screen 5.0.3's `modes.synchronized-output` from outer Kitty's `--dump-commands` log.
+ * Unsupported ONLY when:
+ * - outer Kitty log was measured,
+ * - direct Kitty control run (e.g. 143) confirmed `screen_set_mode 2026 1` in Kitty's log (`directKittyControlVerified`),
+ * - `screen_set_mode 2026 1` / `screen_reset_mode 2026 1` did NOT arrive in Kitty's log during the Screen run
+ *   (if it arrived -> Open, never Yes),
+ * - the same-run OSC 2 title arrived through Screen (`passedOn === "title"`),
+ * - the CPR end marker behind `CSI ? 2026 h` was answered (`seen.fence` present).
+ */
+export function muxScreenSyncOutputGrade(read: OuterCommandRead, callback?: ProbeCallbackResult): ProbeCallbackResult {
+  const row = MUX_SCREEN_SYNC_OUTPUT_ROW
+  const seen: unknown = callback?.response ? JSON.parse(callback.response) : undefined
+  const detailObj =
+    read.status === "measured" && read.detail && typeof read.detail === "object"
+      ? (read.detail as {
+          directControl?: { controlRunId?: unknown; daemonLogSha256?: unknown }
+          directControlError?: unknown
+        })
+      : undefined
+  const state = {
+    outerCommands: read,
+    ...(seen !== undefined && { seen }),
+    screenSource: SCREEN_SYNC_OUTPUT_SOURCE,
+  }
+  const open = (status: "probe-todo" | "probe-invalid", reason: string): ProbeCallbackResult => ({
+    pass: false,
+    response: JSON.stringify(state),
+    criterionBranch: row.branch,
+    tests: [{ id: "outer-command-record", status, reason }],
+  })
+  if (read.status !== "measured") {
+    if (read.noReader) return open("probe-todo", MUX_OUTER_NO_READER)
+    if (read.noPrintedControl) return open("probe-todo", read.reason)
+    return open("probe-invalid", `${MUX_OUTER_NO_RECORD} ${read.reason}`)
+  }
+  const outer = `${read.outer.app} ${read.outer.version}`
+  if (read.targetSent) {
+    return open(
+      "probe-todo",
+      `Open: Screen passed ${row.label} on to ${outer}; whether ${outer} applied it was not read here.`,
+    )
+  }
+  const controlRunId = detailObj?.directControl?.controlRunId
+  if (read.findings?.directKittyControlVerified !== true || typeof controlRunId !== "string" || controlRunId.length === 0) {
+    const detail =
+      typeof detailObj?.directControlError === "string" && detailObj.directControlError.length > 0
+        ? detailObj.directControlError
+        : `Direct ${outer} control run did not confirm screen_set_mode 2026 1 in Kitty's log.`
+    return open("probe-todo", `Open: ${detail}`)
+  }
+  const trace = outerTrace(read)
+  if (trace === undefined) {
+    return open("probe-invalid", `${MUX_OUTER_NO_RECORD} The record carries no trace digest for this window.`)
+  }
+  if (read.passedOn !== "title") {
+    return open(
+      "probe-todo",
+      `Open: the outer terminal's log did not show this run's OSC 2 title arriving through Screen (${read.passedOn ?? "none"}).`,
+    )
+  }
+  if (!(seen as { fence?: unknown } | undefined)?.fence) {
+    return open(
+      "probe-todo",
+      `Open: no cursor-position answer came back after ${row.label}, so Screen may not have read the command yet.`,
+    )
+  }
+  const note =
+    `${SCREEN_KITTY_LOG_NOTE} (${SCREEN_SYNC_OUTPUT_SOURCE}; direct ${outer} control run ${controlRunId} logged screen_set_mode 2026 1; ` +
+    `outer terminal's command record shows ${muxOuterProof(read)}, and no ${row.label} line in that invocation's window: ` +
+    `${trace.lines} lines; trace sha256 ${trace.sha256}).`
+  return {
+    ...parserStateResult(
+      false,
+      `the outer terminal's command record shows ${muxOuterProof(read)}, and no ${row.label} line`,
+      state,
+      note,
+    ),
+    criterionBranch: row.branch,
+  }
+}
+
 /** A mux arm for one row: send the target, then the two shared controls, and let the collector read the outer record. */
 export function withMuxOuterRows(
   rows: Readonly<Record<string, MuxOuterRow>>,
