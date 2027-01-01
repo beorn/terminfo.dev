@@ -1329,6 +1329,15 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
   },
   {
     test: "modes.color-scheme-reporting",
+    kind: "mux",
+    when: /Switched the system between light and dark/,
+    on: "both",
+    expected: "The multiplexer tells the program when the terminal around it switches between light and dark",
+    yes: "The multiplexer tells the program when the terminal around it switches between light and dark",
+    no: "The multiplexer doesn't tell the program when the terminal around it switches between light and dark",
+  },
+  {
+    test: "modes.color-scheme-reporting",
     when: /Switched the system between light and dark/,
     on: "both",
     expected: "{who} reports each switch between light and dark",

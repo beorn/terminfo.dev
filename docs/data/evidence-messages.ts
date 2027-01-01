@@ -51,7 +51,7 @@ export type ScreenDetail =
   /** Two flags in an app: one character each, one picture over two characters, or the letters side by side (#34529). */
   | { kind: "flags"; drawn: "character" | "picture" | "letters" }
   /** Light and dark, switched four times: a report with the mode on, or how the app showed that it followed (#34529). */
-  | { kind: "theme-switch"; seen: "report" | "answer" | "background" }
+  | { kind: "theme-switch"; seen: "report" | "answer" | "background"; mux?: true }
   | {
       kind: "nearest-color"
       of: "images" | "erased" | "reversed"
@@ -1618,7 +1618,10 @@ function themeSwitchScreen(stored: StoredEvidence): ScreenResult | undefined {
   ) {
     fail(stored, "screen", "a light/dark reading that doesn't fit its result")
   }
-  return { outcome: passed ? "expected" : "changed", detail: { kind: "theme-switch", seen } }
+  return {
+    outcome: passed ? "expected" : "changed",
+    detail: { kind: "theme-switch", seen, ...(stored.subjectKind === "mux" && { mux: true as const }) },
+  }
 }
 
 /** A color that is right, but not to the last digit: the run names the one found and the one it is nearest to (#34529). */
@@ -4064,15 +4067,17 @@ function screenDetailSentences(detail: ScreenDetail, region?: Region): string[] 
           ? `In jump mode the red band was already on row ${detail.settledRow} at the first look; at 9 lines a second it had not arrived yet and reached row ${detail.settledRow} afterwards.`
           : `The red band was already on row ${detail.settledRow} at the first look, while a 9-lines-a-second scroll would still be running, just as in jump mode.`,
       ]
-    case "theme-switch":
+    case "theme-switch": {
+      const who = detail.mux ? "the multiplexer" : "the app"
       return [
         "Switched the system between light and dark four times, twice with the mode on, and listened after each switch.",
         detail.seen === "report"
           ? "The right report came both times the mode was on, and none while it was off."
           : detail.seen === "answer"
-            ? "No report came, although each time we asked, the app named the right theme."
-            : "No report came, although the app changed its own background each time.",
+            ? `No report came, although each time we asked, ${who} named the right theme.`
+            : `No report came, although ${who} changed its own background each time.`,
       ]
+    }
     case "scroll-up":
       return [
         "Captured the viewport at the bottom and scrolled into history before sending OSC 720.",

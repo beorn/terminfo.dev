@@ -3244,6 +3244,57 @@ describe("Piece 82 Point 4: Herdr extensions.osc9-progress (#34529)", () => {
   })
 })
 
+describe("Piece 91: multiplexer modes.color-scheme-reporting portal switch (#34529)", () => {
+  const mk2031 = (status: "supported" | "unsupported") => {
+    const callback = {
+      off: { report: "", answer: "1" },
+      on: [
+        { report: status === "supported" ? "\x1b[?997;2n" : "", answer: "2" },
+        { report: status === "supported" ? "\x1b[?997;1n" : "", answer: "1" },
+      ],
+      offAgain: { report: "", answer: "2" },
+    }
+    return {
+      runId: "piece91-2031",
+      featureId: "modes.color-scheme-reporting",
+      subjectKind: "mux",
+      os: "linux",
+      status,
+      assertionType: "query_reply",
+      writes: ["\x1b[?2031h", "\x1b[?2031l"],
+      queries: [],
+      frameKinds: [],
+      exchangeExtra: {},
+      callback,
+      assertions: [{ kind: status === "supported" ? "positive" : "negative", expected: "2031", observed: JSON.stringify(callback) }],
+    } as unknown as StoredEvidence
+  }
+
+  it("renders decided mux Yes, proposed mux No, and says multiplexer (not app) in evidence", () => {
+    for (const [status, want] of [
+      ["supported", "The multiplexer tells the program when the terminal around it switches between light and dark"],
+      ["unsupported", "The multiplexer doesn't tell the program when the terminal around it switches between light and dark"],
+    ] as const) {
+      const stored = mk2031(status)
+      const ev = evidenceSentences("modes.color-scheme-reporting", evidenceFacts(stored))
+      if (status === "unsupported") expect(ev[1]).toContain("the multiplexer named the right theme")
+      const m = buildCardModel({
+        status,
+        featureId: "modes.color-scheme-reporting",
+        featureName: "Color scheme reporting",
+        shortSubjectName: "Zellij",
+        subjectKind: "mux",
+        assertionType: "query_reply",
+        declaredSequence: "",
+        expectedSentence: "",
+        traceEvidence: ev,
+        exchange: { status, evidence: ev, writes: stored.writes, events: [], assertions: stored.assertions },
+      } as never)
+      expect(m.received?.words).toBe(want)
+    }
+  })
+})
+
 describe("Piece 91: Screen modes.alt-scroll-1007 single-screen outer-log (#34529)", () => {
   const samePic = `sha256:${"a".repeat(64)}`
   const graded = {
