@@ -419,7 +419,9 @@ it.each(
         ["fixed plain", "DECSTBM", "supported"],
         ["fixed bold", "DECSTBM", "supported"],
         ["colour index 1", "DECSTBM", "supported"],
-        ["conformance only", "", "inconclusive"],
+        ["conformance only", "", "unsupported"],
+        ["conformance changes", "DECSCL", "supported"],
+        ["conformance then refused", "", "inconclusive"],
         ["cursor only", "DECSCUSR", "supported"],
         ["fixed cursor", "", "inconclusive"],
         ["fixed margins", "", "inconclusive"],
@@ -435,11 +437,15 @@ it.each(
   let bold = false
   let margins = "1;24r"
   let cursor = "2 q"
+  let level = '62;1"p'
+  let decsclQueries = 0
   const apply = (text: string) => {
     if (text.includes("\x1b[0m")) bold = false
     if (text.includes("\x1b[1m")) bold = true
     if (text.includes("\x1b[3;6r")) margins = "3;6r"
     if (text.includes("\x1b[r")) margins = "1;24r"
+    if (text.includes('\x1b[63;1"p')) level = '63;1"p'
+    if (text.includes('\x1b[62;1"p')) level = '62;1"p'
     if (text.includes("\x1b[6 q")) cursor = "6 q"
     if (text.includes("\x1b[0 q")) cursor = "2 q"
   }
@@ -450,6 +456,12 @@ it.each(
       return text === "\x1bP$q q\x1b\\" ? reply(mode === "cursor only" ? cursor : "2 q") : refused
     }
     if (mode === "conformance only") return text === '\x1bP$q"p\x1b\\' ? reply('62;1"p') : refused
+    if (mode === "conformance changes") return text === '\x1bP$q"p\x1b\\' ? reply(level) : refused
+    if (mode === "conformance then refused") {
+      if (text !== '\x1bP$q"p\x1b\\') return refused
+      decsclQueries += 1
+      return decsclQueries === 1 ? reply('62;1"p') : refused
+    }
     if (text === "\x1bP$qr\x1b\\") return reply(mode === "fixed margins" ? "1;24r" : margins)
     if (text !== "\x1bP$qm\x1b\\") return refused
     if (mode === "colour index 1") return reply(bold ? "38;5;1m" : "0m")
@@ -475,7 +487,7 @@ it.each(
             }
           },
         } as unknown as TermProbeSource)
-  expect({ bold, margins, cursor }).toEqual({ bold: false, margins: "1;24r", cursor: "2 q" })
+  expect({ bold, margins, cursor, level }).toEqual({ bold: false, margins: "1;24r", cursor: "2 q", level: '62;1"p' })
   expect(result.observation?.outcome).toBe(outcome)
   if (selector) expect(result.observation?.note).toContain(selector + " reported")
   if (mode === "fixed plain") {
@@ -485,8 +497,10 @@ it.each(
   if (selector === "SGR") expect(result.assertions?.[0]?.observed).toBe(reply(mode === "bold" ? "0;1m" : "0;22;1m"))
   if (selector === "DECSTBM") expect(result.assertions?.[0]?.observed).toBe(reply("3;6r"))
   if (mode === "conformance only") {
-    expect(result.response).toContain(refused + refused + reply('62;1"p'))
-    expect(result.observation?.note).toContain("DECSCL")
+    expect(result.response).toContain(refused + refused + reply('62;1"p') + reply('62;1"p') + refused)
+    expect(result.observation?.note).toBe(
+      `The ${arm === "lib" ? "library" : "terminal"} answers that it can't report these settings. The only one it reports never changes.`,
+    )
   }
 })
 
