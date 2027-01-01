@@ -369,6 +369,71 @@ extract_outer_kitty_bytes_control_record() {
     '. + {bytesFileLength: $len, bytesFileSha256: $sha, commandPresent: true}' <<<"$summary" > "$output"
 }
 
+# #34529 Piece 87 Part C: extract direct Kitty `--dump-commands` control proof for DEC mode 2026
+# (synchronized output) from ONE stored direct Kitty control run (e.g. run 143) and its sibling daemon.log.
+extract_outer_kitty_sync_control_record() {
+  local control_input=$1 output=$2
+  local control_run=""
+  if [[ -z "$control_input" ]]; then
+    jq -n --arg reason "stored direct Kitty sync-output control run path is empty" '{missing: $reason}' > "$output"
+    return 0
+  elif [[ -d "$control_input" ]]; then
+    if [[ -r "$control_input/v3-run.draft.json" ]]; then
+      control_run="$control_input/v3-run.draft.json"
+    elif [[ -r "$control_input/raw/v3-run.draft.json" ]]; then
+      control_run="$control_input/raw/v3-run.draft.json"
+    else
+      jq -n --arg reason "stored direct Kitty sync-output control directory lacks readable v3-run.draft.json" '{missing: $reason}' > "$output"
+      return 0
+    fi
+  elif [[ -r "$control_input" ]]; then
+    control_run="$control_input"
+  else
+    jq -n --arg reason "stored direct Kitty sync-output control run is missing or unreadable" '{missing: $reason}' > "$output"
+    return 0
+  fi
+  local summary
+  if ! summary=$(jq -ce '
+    if (.runId | type) != "string" or (.runId | length) == 0 then
+      {missing: "control run lacks runId"}
+    elif (.subject.kind // null) != "term" or (.subject.mux // null) != null or (.subject.outerTerminal // null) != null then
+      {missing: "control run is not a direct terminal run"}
+    elif (.subject.id // null) != "kitty" then
+      {missing: "control run terminal is not kitty"}
+    elif (.subject.version | type) != "string" or (.subject.version | length) == 0 then
+      {missing: "control run lacks subject.version"}
+    else
+      {
+        terminalId: "kitty",
+        controlRunId: .runId,
+        version: .subject.version,
+        executableSha256: (.provenance.executable.sha256 // null)
+      }
+    end
+  ' "$control_run" 2>/dev/null); then
+    jq -n --arg reason "stored direct Kitty sync-output control run is not valid JSON" '{missing: $reason}' > "$output"
+    return 0
+  fi
+  if jq -e 'has("missing")' <<<"$summary" >/dev/null; then
+    printf '%s\n' "$summary" > "$output"
+    return 0
+  fi
+  local daemon_log
+  daemon_log="$(dirname "$control_run")/daemon.log"
+  if [[ ! -r "$daemon_log" ]]; then
+    jq -n --arg reason "direct Kitty control daemon.log is missing or unreadable" '{missing: $reason}' > "$output"
+    return 0
+  fi
+  if ! grep -qE '^screen_set_mode 2026 1$' "$daemon_log"; then
+    jq -n --arg reason "direct Kitty control daemon.log does not contain screen_set_mode 2026 1" '{missing: $reason}' > "$output"
+    return 0
+  fi
+  local log_sha
+  log_sha=$(sha256sum "$daemon_log" | cut -d ' ' -f 1)
+  jq -c --arg sha "$log_sha" \
+    '. + {daemonLogSha256: $sha, commandPresent: true}' <<<"$summary" > "$output"
+}
+
 # #34529 Piece 54: extract xterm --enable-trace control facts from ONE stored control run and its sibling
 # Trace-parent.out (beside daemon.log). Never guesses or falls back: any missing/invalid run, build metadata,
 # or trace file yields {missing: ...}, so delivered xterm rows stay open.
@@ -2812,6 +2877,11 @@ if [[ ( "$mux_kind" == screen || "$mux_kind" == tmux ) && -n "${TERMINFO_OUTER_K
   extract_outer_kitty_bytes_control_record "$TERMINFO_OUTER_KITTY_BYTES_CONTROL_RUN" "$prep/receipt/outer-kitty-bytes-control.json"
   outer_kitty_bytes_control_env=(--env "TERMINFO_OUTER_KITTY_BYTES_CONTROL_RECORD=/receipt/outer-kitty-bytes-control.json")
 fi
+outer_kitty_sync_control_env=()
+if [[ "$mux_kind" == screen && -n "${TERMINFO_OUTER_KITTY_SYNC_CONTROL_RUN:-}" ]]; then
+  extract_outer_kitty_sync_control_record "$TERMINFO_OUTER_KITTY_SYNC_CONTROL_RUN" "$prep/receipt/outer-kitty-sync-control.json"
+  outer_kitty_sync_control_env=(--env "TERMINFO_OUTER_KITTY_SYNC_CONTROL_RECORD=/receipt/outer-kitty-sync-control.json")
+fi
 xterm_trace_control_env=()
 if [[ "$target_id" == xterm && "$preset" == default && -z "$mux_kind" && -n "${TERMINFO_XTERM_TRACE_CONTROL_RUN:-}" ]]; then
   extract_xterm_trace_control_record "$TERMINFO_XTERM_TRACE_CONTROL_RUN" "$prep/receipt/xterm-trace-control.json"
@@ -2916,7 +2986,7 @@ container_id=$(docker create --user "$container_user" --network none --read-only
   --env "TERMINFO_TARGET_SOURCE_KIND=$proof_kind" \
   --env "TERMINFO_TARGET_SOURCE_NAR_SRI=$proof_nar_sri" \
   --env "TERMINFO_TARGET_SOURCE_REVISION=$proof_revision" \
-  "${grace_env[@]}" "${rootless_env[@]}" "${outer_image_control_env[@]}" "${outer_kitty_anim_control_env[@]}" "${outer_kitty_bytes_control_env[@]}" \
+  "${grace_env[@]}" "${rootless_env[@]}" "${outer_image_control_env[@]}" "${outer_kitty_anim_control_env[@]}" "${outer_kitty_bytes_control_env[@]}" "${outer_kitty_sync_control_env[@]}" \
   "${xterm_trace_control_env[@]}" "${xterm_configure_flags_env[@]}" "${ghostty_parser_control_env[@]}" \
   --env "TERMINFO_DISPOSABLE_RECEIPT=/receipt/host-measured.json" \
   "$image_id")
