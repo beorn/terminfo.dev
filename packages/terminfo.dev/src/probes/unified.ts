@@ -1342,6 +1342,11 @@ async function runProbeBatchInRun(
       readonly family: string
       readonly verify: NonNullable<TermProbeSource["verifyLigatureFont"]>
     }
+    /** Linux xterm ligature font setup + same-run "0gQ1&" shape verifier (#34529 Piece 86 C). */
+    linuxLigatureFont?: {
+      readonly family: string
+      readonly verify: NonNullable<TermProbeSource["verifyLigatureFont"]>
+    }
   } = {},
 ): Promise<ProbeBatch> {
   const out = options.out ?? process.stdout
@@ -2371,9 +2376,13 @@ async function runProbeBatchInRun(
     if (probe.id === "extensions.font-ligatures" && ownsTerminal && options.qualifiedLigatureFont) {
       Object.assign(probeSource, { qualifiedLigatureFont: options.qualifiedLigatureFont })
     }
-    const ligatureVerifier = options.darwinLigatureFont ?? options.windowsLigatureFont
+    const ligatureVerifier = options.darwinLigatureFont ?? options.windowsLigatureFont ?? options.linuxLigatureFont
     if (probe.id === "extensions.font-ligatures" && ownsTerminal && ligatureVerifier) {
-      const proofKey = options.windowsLigatureFont ? "collector.windowsFontProof" : "collector.darwinFontProof"
+      const proofKey = options.windowsLigatureFont
+        ? "collector.windowsFontProof"
+        : options.linuxLigatureFont
+          ? "collector.linuxFontProof"
+          : "collector.darwinFontProof"
       probeSource.configuredLigatureFont = ligatureVerifier.family
       probeSource.verifyLigatureFont = async (args) => {
         const res = await ligatureVerifier.verify(args)

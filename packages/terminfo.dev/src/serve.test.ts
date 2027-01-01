@@ -789,6 +789,7 @@ it.each([
         args: fixtureCase === "Alacritty missing family" ? [] : xterm ? ["-fa", "JetBrains Mono"]
           : ["--option", 'font.normal.family="JetBrains Mono"'] },
       source: { path: "/fixture/JetBrainsMono-Regular.ttf", sha256: digest("fixture font bytes") },
+      usualMono: { family: "DejaVu Sans Mono", path: "/fixture/DejaVuSansMono.ttf" },
       harfbuzz: { version: "fixture", text: "!= -> => <= ==", featuresOn: "liga=1,calt=1",
         featuresOff: "liga=0,calt=0", on: "fixture substituted clusters", off: "fixture separate clusters" } })
     const fontKey = "collector.fontSource", visualId = "extensions.font-ligatures"
@@ -869,8 +870,10 @@ it.each([
       return readingAt(grantedReadings.length + 1)
     } }))
     mock.module("./packages/terminfo.dev/src/probes/unified.ts", () => ({ ...unified, runProbeBatch: async options => {
-      assert.equal(options.qualifiedLigatureFont, fixtureCase === "qualified Alacritty" || xterm
+      assert.equal(options.qualifiedLigatureFont, fixtureCase === "qualified Alacritty"
         ? "JetBrains Mono (" + digest("fixture font bytes") + ")" : undefined)
+      assert.equal(options.linuxLigatureFont?.family, xterm ? "JetBrains Mono" : undefined)
+      assert.equal(typeof options.linuxLigatureFont?.verify, xterm ? "function" : "undefined")
       assert.equal(typeof options.prepareCapture, "function", "Linux serve installation must prepare capture before probe callbacks")
       source = { kind: "live", rows: 24, cols: 80 }
       const retained = []
@@ -1045,6 +1048,7 @@ it("selects a witnessed reverse screen per read and drops it on preparation and 
       fixture: "synthetic font-source receipt", proofState, reason: "synthetic source-control state",
       requestedFamily: "JetBrains Mono", face: "/fixture/JetBrainsMono-Regular.ttf",
       source: { path: "/fixture/JetBrainsMono-Regular.ttf", sha256: digest("fixture font bytes") },
+      usualMono: { family: "DejaVu Sans Mono", path: "/fixture/DejaVuSansMono.ttf" },
       harfbuzz: { version: "fixture", text: "!= -> => <= ==", featuresOn: "liga=1,calt=1",
         featuresOff: "liga=0,calt=0", on: "fixture substituted clusters", off: "fixture separate clusters" } })
     const fontKey = "collector.fontSource", visualId = "extensions.font-ligatures"

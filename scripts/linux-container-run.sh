@@ -81,7 +81,7 @@ prepare_font_control() {
   local output=$1 family=$2
   shift 2
   local font='' font_sha='' matched='' pin='' config='' version='' reason='' status=probe-todo proof_state=absent
-  local sample='!= -> => <= ==' args style styled_font
+  local usual_mono='' sample='!= -> => <= ==' args style styled_font
   mkdir -p "$output/font-source"
   : > "$output/font-on.json"
   : > "$output/font-off.json"
@@ -104,6 +104,10 @@ prepare_font_control() {
       styled_font=$(fc-match -f '%{file}\n' "$family:style=$style" 2>> "$output/font-control.stderr")
       ln -s "$(readlink -f "$styled_font")" "$output/font-source/${style// /-}.ttf"
     done
+    if [[ "$family" != 'DejaVu Sans Mono' ]]; then
+      usual_mono=$(fc-match -f '%{file}\n' 'DejaVu Sans Mono:style=Regular' 2>> "$output/font-control.stderr" || true)
+      [[ -z "$usual_mono" || ! -r "$usual_mono" ]] || usual_mono=$(readlink -f "$usual_mono")
+    fi
     config="$output/fontconfig.xml"
     printf '<fontconfig><dir>%s</dir><cachedir>%s</cachedir></fontconfig>\n' \
       "$output/font-source" "$output/font-cache" > "$config"
@@ -139,11 +143,13 @@ prepare_font_control() {
   if [[ -n "$reason" ]]; then printf '%s; font remains PROBE TODO, no typed review\n' "$reason" >&2; fi
   jq -n --arg status "$status" --arg reason "$reason" --arg proofState "$proof_state" --arg family "$family" --arg sample "$sample" \
     --arg path "$font" --arg sha "$font_sha" --arg pin "$pin" --arg config "$config" --arg matched "$matched" \
+    --arg usualMono "$usual_mono" \
     --argjson args "$args" --rawfile configBytes "$output/fontconfig.xml" \
     --arg version "$version" --rawfile on "$output/font-on.json" \
     --rawfile off "$output/font-off.json" --rawfile stderr "$output/font-control.stderr" '
     {control:"font control #32062",status:$status,reason:$reason,proofState:$proofState,
       requestedFamily:$family,face:$path,sample:$sample,source:{path:$path,sha256:$sha},
+      usualMono:(if $usualMono == "" then null else {family:"DejaVu Sans Mono",path:$usualMono} end),
       launch:{args:$args,path:$pin,fontconfig:$config,fontconfigBytes:$configBytes,matched:$matched},
       harfbuzz:{version:$version,featuresOn:"liga=1,calt=1",featuresOff:"liga=0,calt=0",on:$on,off:$off,stderr:$stderr}}
     ' > "$output/font.txt"
@@ -1848,12 +1854,13 @@ if [[ "${1:-}" == "--inside" ]]; then
       fc-match -f '%{family} | %{file}\n' "$primary_font"
       jq -r '"emoji: \(.family) \(.version) | \(.path) (\(.sha256))"' /out/emoji-font.json
     } > /out/font.txt
-  else
-    case "$target_id:${xterm_font:-}" in
-      kitty:*|ghostty:*|alacritty:*|xterm:'JetBrains Mono')
-        prepare_font_control /out 'JetBrains Mono' "${target_launch_args[@]}" ;;
-      *) fc-match -f '%{family} | %{file}\n' 'DejaVu Sans Mono' > /out/font.txt ;;
-    esac
+  fi
+  if [[ -z "${TERMINFO_EMOJI_FONT:-}" ]]; then
+  case "$target_id:${xterm_font:-}" in
+    kitty:*|ghostty:*|alacritty:*|xterm:'JetBrains Mono')
+      prepare_font_control /out 'JetBrains Mono' "${target_launch_args[@]}" ;;
+    *) fc-match -f '%{family} | %{file}\n' 'DejaVu Sans Mono' > /out/font.txt ;;
+  esac
   fi
 
   xvfb_pid=
