@@ -2395,6 +2395,8 @@ function untestableCauseExplanation(
       return "Progress bars appear in the tab bar or taskbar outside the text grid, where our screenshots cannot observe them."
     case "progress-nowhere":
       return "Nothing changed in the window, the tab bar, the title bar or the Dock, and the terminal gives no answer. Our test has nowhere else to look."
+    case "command-end-nowhere":
+      return `Nothing changed in the window or its title bar after ${featureId === "extensions.osc633-d" ? "OSC 633;D" : "OSC 133;D"}, and the terminal gives no other way to see whether it stored the end of a command.`
     case "macos-asks-first":
       return "macOS asks the person before an app may show notifications. Our test never presses Allow, so it can’t see whether one would arrive."
     case "no-decrqm-baseline":

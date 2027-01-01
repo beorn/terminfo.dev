@@ -966,6 +966,9 @@ export function classifyUntestableCause(featureId: string, subjectKind: string, 
   if (r.includes("no mode query in this run got a decrpm reply")) return "no-decrqm-baseline"
   if (r.includes("macos asks the person before an app may show notifications")) return "macos-asks-first"
   if (r.includes("left the window, tab bar, title bar and dock icon unchanged")) return "progress-nowhere"
+  if (r.includes("command-end mark") && r.includes("whole window with its title bar stayed unchanged")) {
+    return "command-end-nowhere"
+  }
   if (r.includes("deccara produces no attribute change")) return "prereq-deccara-absent"
   if (r.includes("kitty graphics transmit")) return "prereq-kitty-transmit-absent"
   if (featureId === "sgr.underline-color-reset" && r.includes("sgr 58 left the plain underline")) {
