@@ -41,6 +41,38 @@ const BASELINE_WINDOWS: readonly EditorVisibleWindow[] = [
   { owner: "Code", ownerPid: 54321, windowNumber: 42, width: 1000, height: 700 },
 ]
 
+const small = (windowNumber: number, over: Partial<EditorVisibleWindow> = {}): EditorVisibleWindow => ({
+  owner: "Window Server",
+  ownerPid: 158,
+  windowNumber,
+  width: 28,
+  height: 28,
+  ...over,
+})
+const TWO = [small(43), small(42)]
+const PICTURE_WINDOW_CASES: Record<
+  string,
+  {
+    before: EditorVisibleWindow[]
+    during9: EditorVisibleWindow[]
+    /** Left out, and the row says No. */ numbers?: number[]
+  }
+> = {
+  "the same two all along": { before: TWO, during9: TWO, numbers: [43, 42] },
+  "gone for a while": { before: TWO, during9: [], numbers: [43, 42] },
+  "back under new numbers": { before: TWO, during9: [small(61), small(60)], numbers: [43, 42, 61, 60] },
+  "a third one after a message": { before: TWO, during9: [small(61), ...TWO] },
+  "only after a message": { before: [], during9: [small(61)] },
+  "another process after a message": { before: TWO, during9: [small(61, { ownerPid: 159 })] },
+  "another size after a message": { before: TWO, during9: [small(61, { height: 29 })] },
+  "another size before it": { before: [small(43, { width: 27 })], during9: [] },
+  "another owner": { before: [small(43, { owner: "Finder" })], during9: [] },
+  "no height": { before: [small(43, { height: undefined })], during9: [] },
+  "a height of 0": { before: [small(43, { height: 0 })], during9: [] },
+  "no size at all": { before: [small(43, { width: undefined, height: undefined })], during9: [] },
+  "no process": { before: [small(43, { ownerPid: null })], during9: [] },
+}
+
 interface EditorSimOptions {
   appId?: "com.microsoft.VSCode" | "cursor" | "iterm2"
   unstableBaseline?: boolean
@@ -56,21 +88,8 @@ interface EditorSimOptions {
   dropCprOnStep?: number // 1-indexed CPR drop (1=open99, 2=osc9-bel, 3=osc9-st, 4=close99)
   macWindowAppearsOn?: "initial-prompt" | "open99" | "osc9-bel" | "osc9-st" | "close99" | "app-other-window"
   appOtherWindowOnOsc9?: boolean
-  /** Small macOS windows beside our pictures, as run 53067846385 listed them, and where a wrong one turns up. */
-  pictureWindows?:
-    | "with the first picture"
-    | "new numbers later"
-    | "only after a message"
-    | "other size later"
-    | "other owner"
-  /** The four gaps @dev/43 found on Dec 31: each once graded No. */
-  gap?:
-    | "popup while closing"
-    | "window at the very end"
-    | "flicker"
-    | "slow looks"
-    | "slow last picture"
-    | "message stays at the end"
+  /** The two small windows both runs of Dec 31 listed from the first picture on, and where a wrong one turns up. */
+  pictureWindows?: keyof typeof PICTURE_WINDOW_CASES
 }
 
 async function runEditorOsc9(opts: EditorSimOptions = {}) {
@@ -176,22 +195,9 @@ async function runEditorOsc9(opts: EditorSimOptions = {}) {
       fakeClockMs += ms
     },
     listVisibleWindows: async () => {
-      const small = (windowNumber: number, side = 28, owner = "Window Server") => ({
-        owner,
-        ownerPid: 158,
-        windowNumber,
-        width: side,
-        height: side,
-      })
-      const during9 = activePhase === "osc9-bel"
-      if (opts.pictureWindows === "other owner" && captureCount > 0)
-        return [small(43, 28, "Finder"), ...BASELINE_WINDOWS]
-      if (opts.pictureWindows === "only after a message")
-        return during9 ? [small(43), ...BASELINE_WINDOWS] : BASELINE_WINDOWS
       if (opts.pictureWindows && captureCount > 0) {
-        if (opts.pictureWindows === "new numbers later" && during9) return [small(61), small(60), ...BASELINE_WINDOWS]
-        if (opts.pictureWindows === "other size later" && during9) return [small(61, 40), ...BASELINE_WINDOWS]
-        return [small(43), small(42), ...BASELINE_WINDOWS]
+        const { before, during9 } = PICTURE_WINDOW_CASES[opts.pictureWindows]
+        return [...(activePhase === "osc9-bel" ? during9 : before), ...BASELINE_WINDOWS]
       }
       if (opts.macWindowAppearsOn === "initial-prompt") {
         return [
@@ -284,25 +290,21 @@ describe("VS Code and Cursor OSC 9 whole-window picture probe (#34529 Piece 80 p
     return outer.evidence ?? outer
   }
 
-  test.each([
-    ["with the first picture", "unsupported"],
-    ["new numbers later", "unsupported"],
-    ["only after a message", "probe-todo"],
-    ["other size later", "probe-todo"],
-    ["other owner", "probe-todo"],
-  ] as const)("small macOS windows %s: %s", async (pictureWindows, status) => {
-    const { batch, row } = await runEditorOsc9({ pictureWindows })
-    expect(row.status).toBe(status)
-    const reading = decodeReply(batch.rawReplies)
-    if (status === "unsupported") {
-      expect(reading.pictureWindows).toEqual(["28x28"])
-      expect(row.tests![0]!.reason).toContain(
-        "apart from macOS' own small windows (28x28) that came with the first pictures",
-      )
-    } else {
-      expect(reading.unexpectedWindow).toBeTruthy()
-    }
-  })
+  test.each(Object.keys(PICTURE_WINDOW_CASES) as (keyof typeof PICTURE_WINDOW_CASES)[])(
+    "small macOS windows, %s",
+    async (pictureWindows) => {
+      const { batch, row } = await runEditorOsc9({ pictureWindows })
+      const reading = decodeReply(batch.rawReplies)
+      const { numbers } = PICTURE_WINDOW_CASES[pictureWindows]
+      expect(row.status).toBe(numbers ? "unsupported" : "probe-todo")
+      if (numbers) {
+        expect(reading.pictureWindows).toEqual({ atMost: 2, ownerPid: 158, numbers })
+        expect(row.tests![0]!.reason).toContain(
+          "apart from windows of 28x28 that belong to macOS' Window Server: up to 2 at a time were there before the first message",
+        )
+      } else expect(reading.unexpectedWindow).toBeTruthy()
+    },
+  )
 
   test.each(["com.microsoft.VSCode", "cursor"] as const)(
     "%s: grades Unsupported (No) when both OSC 99 controls appear (first auto-closes), both OSC 9s stay silent >= max(3s, 3*appearMs), all 4 CPRs answer, and no macOS window appears; passes parseObservation, validateCurrentAssertions, and parseRun",
