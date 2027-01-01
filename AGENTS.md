@@ -10,14 +10,14 @@ TypeScript, Bun, VitePress, Termless (headless terminal testing), Vitest.
 
 ## Choose a checkout
 
-For text and code edits, keep the catalogs and skip about 11 GB of stored results and artifacts. Set `branch` to a new branch name and `tree` to a new worktree path, then run from a checkout with current `origin/main`.
+Leave out the stored evidence: about 11 GB of runs, moved replies, screenshots and text snapshots. Set `branch` to a new branch name and `tree` to a new worktree path, then run from a checkout with current `origin/main`.
 
 ```sh
 git worktree add --no-checkout -b "$branch" "$tree" origin/main
-git -C "$tree" sparse-checkout set --no-cone '/*' '!/content/*/' && git -C "$tree" checkout HEAD
+git -C "$tree" sparse-checkout set --no-cone '/*' '!/content/*/' '/content/suites/' && git -C "$tree" checkout HEAD
 ```
 
-A full checkout takes about 11 GB. Make one only for `bun run build`, probe collection or tests that read stored results, put `full` in its folder name, and run `git sparse-checkout set --no-cone '/*' '!/content/*/'` in it within the hour after that work. Keep at most one full checkout at a time. The sparse tree includes `content/*.json` but omits directories such as `content/probes-apps/`.
+Tests, validation, builds and placement work there too. `packages/admin/stored-files.ts` reads from Git what a checkout leaves out, so list, read and save stored evidence only through it; opening `content/probes-apps/` and its neighbours directly fails in such a checkout. `git sparse-checkout disable` in the tree brings the files back. Release builds use a full checkout.
 
 ## Before working on probes
 

@@ -24,10 +24,11 @@ import {
 } from "node:fs"
 import { createServer } from "node:net"
 import { tmpdir } from "node:os"
-import { dirname, join } from "node:path"
+import { dirname, join, relative } from "node:path"
 import { fileURLToPath } from "node:url"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { initializeRunDraft } from "@terminfo/probe-defs"
+import { CONTENT_DIR, storedRuns } from "../packages/admin/stored-files.ts"
 import { derivedSuiteManifest, probeSuiteSnapshot } from "../packages/admin/versions.ts"
 import { OWNED_LAYOUT } from "../packages/probes/fixtures/owned-layout.fixture.ts"
 import type { LinuxMuxAttachmentProof, CapturedRunDraft } from "@terminfo/probe-defs"
@@ -723,6 +724,33 @@ it.each(["preflight", "mux"])("registration copy names its failed read: %s", (st
     }
   }
 })
+
+// #47859: read from disk alone, a small checkout said "no placed record" for a terminal that has one.
+it("a mux run gets the outer terminal's stored record, or a reason that names what was looked for", () => {
+  const source = readFileSync(launcher, "utf8")
+  const start = source.indexOf('if [[ -n "$mux_kind" ]]; then\n  # Copied out through stored-files.ts')
+  const block = source.slice(start, source.indexOf("\nfi\n", start) + "\nfi\n".length)
+  const record = (id: string, version: string) => {
+    const vars = `mux_kind=tmux target_id=${id} target_version=${version} vendor_root=$1 script_dir=$1/scripts raw=$2\n`
+    const root = dirname(dirname(launcher))
+    const result = spawnSync("bash", ["-c", "set -euo pipefail\n" + vars + block, "_", root, dir], { encoding: "utf8" })
+    expect(result.status, result.stderr).toBe(0)
+    return JSON.parse(readFileSync(join(dir, "outer-colour-record.json"), "utf8")) as Record<string, unknown>
+  }
+  const found = record("kitty", "0.51.1")
+  expect(storedRuns(CONTENT_DIR).map((path) => relative(dirname(CONTENT_DIR), path))).toContain(found.recordPath)
+  expect(found).toMatchObject({
+    id: "kitty",
+    version: "0.51.1",
+    os: "linux",
+    statuses: { "sgr.bold": expect.any(String) },
+  })
+  // Picked by outer-record-select.jq: a hand-picked follow-up of this version is stored too, and is newer (#44173).
+  expect(found.selectionSource).not.toBe("explicit")
+  expect(record("kitty", "0.0.0")).toEqual({
+    missing: "no placed outer-terminal record matches content/probes-apps/kitty-0.0.0-linux-*.json",
+  })
+}, 30_000)
 
 // 35020: the daemon's keepalive is leading JSON whitespace and the client strips exactly that run at its
 // retention boundary. If the container hashes the unstripped body instead, container-receipt.json names a sha
