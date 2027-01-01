@@ -159,6 +159,8 @@ describe("clicks on a hosted Mac open only after this run proved one (#30723)", 
     /** What the position question brings right after the second screen was entered or left. */
     enter?: "missing" | "rejected"
     exit?: "missing" | "rejected"
+    /** The first write holding these bytes on the second screen fails. */
+    failAltWriteOf?: string
   }) => {
     const activeGrid = faults.gridOverride ?? grid
     const screens: ("enter" | "exit")[] = []
@@ -242,10 +244,14 @@ describe("clicks on a hosted Mac open only after this run proved one (#30723)", 
       reached,
       screens,
       sizeQueries,
+      altClicks: () => altClicks,
       prove: () =>
         run(
           {
             write: (text) => {
+              if (onAlt() && faults.failAltWriteOf && text.includes(faults.failAltWriteOf)) {
+                throw new Error("the writer is closed")
+              }
               if (text.includes("?1000h")) reports = true
               if (text.includes("?1000l")) reports = false
               if (text.includes("?1003h")) everyMove = true
@@ -491,6 +497,23 @@ describe("clicks on a hosted Mac open only after this run proved one (#30723)", 
       await expect(mac.prove()).rejects.toMatchObject({ name: "MutationRestoreRefused" })
       expect(mac.screens).toEqual(["enter", "exit"])
     }
+  })
+
+  it.each(["?1049l", "?1006l\x1b[?1000l", "?1006l\x1b[?1003l"])(
+    "ends the run when %j can't be written on the second screen",
+    async (failAltWriteOf) => {
+      const mac = await hosted({ appName: "warp", drag: "whole", failAltWriteOf })
+      await expect(mac.prove()).rejects.toMatchObject({ name: "MutationRestoreRefused" })
+    },
+  )
+
+  it.each([null, [1, 1]] as const)("clicks nothing on a second screen that gives %j as its size", async (altSize) => {
+    const mac = await hosted({ appName: "warp", drag: "whole", altSize })
+    const fact = await mac.prove()
+    expect(fact).toContain("moves refused:")
+    expect(fact).toContain("drags refused:")
+    expect(mac.altClicks()).toBe(0)
+    expect(mac.screens).toEqual(["enter", "exit"])
   })
 })
 

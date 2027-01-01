@@ -256,6 +256,9 @@ describe("Piece 97 Part A: Warp dual-screen 1002 drags and 1003 moves (#34529)",
       readonly dropPositionFrom?: number
       readonly dropSizeAt?: "before" | "after"
       readonly resizeDuringTest?: boolean
+      /** What the second screen gives as its size: nothing, or rows and columns of its own. */
+      readonly altSize?: readonly [rows: number, cols: number] | null
+      readonly failWriteOf?: string
       readonly sameAltEnd?: boolean
     } = {},
   ) {
@@ -278,6 +281,7 @@ describe("Piece 97 Part A: Warp dual-screen 1002 drags and 1003 moves (#34529)",
         captureGeometry,
         write: (bytes: string) => {
           writes.push(bytes)
+          if (opts.failWriteOf !== undefined && bytes.includes(opts.failWriteOf)) throw new Error("the writer is closed")
           for (const [, mode, state] of bytes.matchAll(/\?(\d+)([hl])/g)) {
             if (state === "h") modes.add(mode!)
             else modes.delete(mode!)
@@ -288,7 +292,9 @@ describe("Piece 97 Part A: Warp dual-screen 1002 drags and 1003 moves (#34529)",
             sizeCalls += 1
             if (opts.dropSizeAt === "before" && sizeCalls === 1) return null
             if (opts.dropSizeAt === "after" && !modes.has("1049") && sizeCalls >= 2) return null
-            return pattern.exec(`\x1b[8;${rows};80t`)
+            if (modes.has("1049") && opts.altSize === null) return null
+            const size = (modes.has("1049") && opts.altSize) || [rows, 80]
+            return pattern.exec(`\x1b[8;${size[0]};${size[1]}t`)
           }
           return null
         },
@@ -445,6 +451,30 @@ describe("Piece 97 Part A: Warp dual-screen 1002 drags and 1003 moves (#34529)",
       for (const dropPositionFrom of [1, 6]) {
         await expect(runWarpMouse(id, { dropPositionFrom })).rejects.toMatchObject({ name: "MutationRestoreRefused" })
       }
+    },
+  )
+
+  test.each(["input.button-event-mouse", "modes.mouse-all"] as const)(
+    "%s: a second screen of unknown or impossible size decides nothing; one of another size does",
+    async (id) => {
+      for (const altSize of [null, [1, 1], [24, 5]] as const) {
+        const { result, modes } = await runWarpMouse(id, { altSize })
+        expect(result.observation, String(altSize)).toBeUndefined()
+        expect(result.notTested?.noObservable).toMatch(/^Open: .*size/u)
+        expect(JSON.parse(result.response!).altScreen.on.length).toBeLessThanOrEqual(altSize?.[0] === 24 ? 1 : 0)
+        expect(modes.size).toBe(0)
+      }
+      const { result } = await runWarpMouse(id, { altSize: [26, 83] })
+      expect(result.observation?.outcome).toBe("unsupported")
+    },
+  )
+
+  test.each(["input.button-event-mouse", "modes.mouse-all"] as const)(
+    "%s: ends the run when the clean-up can't even be written",
+    async (id) => {
+      await expect(runWarpMouse(id, { failWriteOf: "\x1b[?1049l" })).rejects.toMatchObject({
+        name: "MutationRestoreRefused",
+      })
     },
   )
 

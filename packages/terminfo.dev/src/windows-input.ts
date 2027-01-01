@@ -42,7 +42,7 @@ import {
   type InputMechanism,
   type OwnedFrame,
 } from "./input-fixture.ts"
-import { POINTER_NOT_QUALIFIED, type InputFixture } from "@terminfo/probe-defs"
+import { isRestoreRefused, POINTER_NOT_QUALIFIED, type InputFixture } from "@terminfo/probe-defs"
 import { windowSteps } from "./darwin-input.ts"
 import type { ConsolePosition } from "./windows-console-ffi.ts"
 import { classifyPowerShellReply, runPowerShell, type PowerShellReply } from "./windows-terminal-text.ts"
@@ -1220,6 +1220,7 @@ export async function installWindowsInput(options: WindowsInputInstallOptions): 
       clicks = await provePointer(proving, terminal, grid)
     } catch (error) {
       consoleWindow.lost.signal.throwIfAborted()
+      if (isRestoreRefused(error)) throw error
       clickRefusal = `clicks refused: ${String(error)}`
       return clickRefusal
     }
@@ -1230,6 +1231,7 @@ export async function installWindowsInput(options: WindowsInputInstallOptions): 
       moveRefusal = undefined
     } catch (error) {
       consoleWindow.lost.signal.throwIfAborted()
+      if (isRestoreRefused(error)) throw error
       moves = moveRefusal = `moves refused: ${String(error)}`
     }
     let drags: string
@@ -1238,6 +1240,7 @@ export async function installWindowsInput(options: WindowsInputInstallOptions): 
       dragRefusal = undefined
     } catch (error) {
       consoleWindow.lost.signal.throwIfAborted()
+      if (isRestoreRefused(error)) throw error
       drags = dragRefusal = `drags refused: ${String(error)}`
     }
     return `clicks proved: ${clicks}; ${moves}; ${drags}`

@@ -1,4 +1,4 @@
-import type { InputFixture, TermProbeSource } from "@terminfo/probe-defs"
+import { type InputFixture, restoreRefused, type TermProbeSource } from "@terminfo/probe-defs"
 
 /** Where a click or drag starts and where a drag releases, in owned-window pixels. */
 export interface PointerAim {
@@ -206,6 +206,15 @@ async function applied(terminal: PointerTerminal): Promise<void> {
   if ((await terminal.queryCursorPosition()) === null) throw new Error("the position question got no answer")
 }
 
+/** Switch this proof's mouse reports off. If that can't even be written, the run ends: they would stay on. */
+function reportsOff(terminal: PointerTerminal, bytes: string): void {
+  try {
+    terminal.write(bytes)
+  } catch (error) {
+    throw restoreRefused("the mouse reports couldn't be switched off again, so the run stops", error)
+  }
+}
+
 /**
  * Prove that this run's clicks arrive where they are aimed (#30723, @cto 3acd596a), in the window the tests use:
  * 1. with mouse reports on, a click at each of two points far apart comes back as a press and a release of button 0,
@@ -250,7 +259,7 @@ export async function provePointer(
     }
     return `${seen.join("; ")}; with mouse reports off, the same click and the key a brought the key alone`
   } finally {
-    terminal.write("\x1b[?1006l\x1b[?1000l")
+    reportsOff(terminal, "\x1b[?1006l\x1b[?1000l")
   }
 }
 
@@ -273,8 +282,11 @@ export async function proveAltScreenShift(
   input: Pick<InputFixture, "injectClick">,
   terminal: PointerTerminal,
   grid: PointerGrid,
-  altSize?: GridSize | null,
+  altSize: GridSize | null,
 ): Promise<AltScreenShift> {
+  if (!altSize) throw new Error("the second screen didn't say how large it is")
+  // Both targets must fit into the size the second screen gives for itself, before anything is clicked there.
+  proofPoints({ ...grid, cols: altSize.cols, rows: altSize.rows })
   const targets = proofPoints(grid)
   const measured: { target: ProofPoint; col: number; row: number; dCol: number; dRow: number }[] = []
   try {
@@ -306,12 +318,9 @@ export async function proveAltScreenShift(
       measured.push({ target, col, row, dCol, dRow })
     }
   } finally {
-    terminal.write("\x1b[?1006l\x1b[?1000l")
+    reportsOff(terminal, "\x1b[?1006l\x1b[?1000l")
   }
-  const [first, second] = measured as [
-    (typeof measured)[number],
-    (typeof measured)[number],
-  ]
+  const [first, second] = measured as [(typeof measured)[number], (typeof measured)[number]]
   if (first.dCol !== second.dCol || first.dRow !== second.dRow) {
     throw new Error(
       `second-screen shifts disagreed: ${first.dCol},${first.dRow} at ${first.target.x},${first.target.y} (${first.col},${first.row} for ${first.target.column},${first.target.row}) vs ${second.dCol},${second.dRow} at ${second.target.x},${second.target.y} (${second.col},${second.row} for ${second.target.column},${second.target.row})`,
@@ -322,18 +331,18 @@ export async function proveAltScreenShift(
     x: grid.origin.x - dCol * grid.cell.width,
     y: grid.origin.y - dRow * grid.cell.height,
   }
-  const cols = Math.max(grid.cols, altSize?.cols ?? 0, first.col, second.col)
-  const rows = Math.max(grid.rows, altSize?.rows ?? 0, first.row, second.row)
   const shiftedGrid: PointerGrid = {
     origin: shiftedOrigin,
     cell: grid.cell,
-    cols,
-    rows,
+    cols: altSize.cols,
+    rows: altSize.rows,
     aim: {
       ...(grid.aim ?? DEFAULT_AIM),
       far: { x: second.target.x, y: second.target.y },
     },
   }
+  // The cells that answered must lie inside the size the second screen gave, too.
+  proofPoints(shiftedGrid)
   const signed = (n: number) => (n >= 0 ? `+${n}` : `${n}`)
   const summary =
     `shift ${signed(dCol)} cols, ${signed(dRow)} rows ` +
@@ -391,7 +400,7 @@ export async function proveMove(
     }
     return seen.join("; ")
   } finally {
-    terminal.write("\x1b[?1006l\x1b[?1003l")
+    reportsOff(terminal, "\x1b[?1006l\x1b[?1003l")
   }
 }
 
@@ -436,6 +445,6 @@ export async function proveDrag(
     if (report[1] === report[3]) throw new Error(`a drag began and ended in column ${report[1]}`)
     return `${landed("a press", from, report[1]!, report[2]!)}; ${landed("its release", to, report[3]!, report[4]!)}`
   } finally {
-    terminal.write("\x1b[?1006l\x1b[?1003l")
+    reportsOff(terminal, "\x1b[?1006l\x1b[?1003l")
   }
 }

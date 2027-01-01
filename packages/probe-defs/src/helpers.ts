@@ -5120,6 +5120,14 @@ export const POINTER_NOT_QUALIFIED = "pointer posts wait for this context's host
  */
 export const POSITION_UNANSWERED = "The terminal didn't answer the position question, so nothing was pressed"
 
+/** Ends the whole run: something this run switched on may still be on, so no later test could be trusted. */
+export function restoreRefused(reason: string, cause?: unknown): Error {
+  return Object.assign(new Error(reason, { cause }), { name: "MutationRestoreRefused" })
+}
+
+export const isRestoreRefused = (error: unknown): boolean =>
+  error instanceof Error && error.name === "MutationRestoreRefused"
+
 /**
  * The exact geometry access guard `createTermProbeSource` runs in live collection (#34529 Piece 98): any callback
  * that reads `ctx.rows` or `ctx.cols` without `termNeedsGeometry: true` (or without measured geometry) throws

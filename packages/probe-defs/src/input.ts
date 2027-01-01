@@ -31,6 +31,7 @@ import {
   NO_INPUT_ROUTE,
   libraryModeAnswer,
   parserStateResult,
+  restoreRefused,
 } from "./helpers.ts"
 import { DECIDED_ON } from "./deciding-calls.ts"
 import { hasAuditedOscInterfaceAbsence, unhandledOscReportResult } from "./extensions.ts"
@@ -2115,12 +2116,21 @@ async function warpDualScreenMouse(ctx: TermProbeSource, kind: "drag" | "move"):
     fail ??= `position question unanswered ${where}`
     return false
   }
-  const capture = async (where: string, act: () => Promise<void>): Promise<string | undefined> => {
+  // A report from a cell the screen doesn't have means that its own size answer is wrong, so nothing is decided by it.
+  const capture = async (
+    where: string,
+    act: () => Promise<void>,
+    size = record.sizes.before!,
+  ): Promise<string | undefined> => {
     if (!(await syncPos(`before ${where}`))) return undefined
     const raw = ctx.readInjected
       ? await ctx.readInjected(/a$/, 2000, act).then((out) => (out.raw.endsWith("a") ? out.raw : undefined))
       : (await readInput(/[\s\S]*a$/, 2000, act))?.[0]
     if (raw === undefined) fail = `${where} did not end with key a`
+    const cells = (raw?.match(new RegExp(SGR_MOUSE.source, "g")) ?? []).map(sgrMouseCoords)
+    if (cells.some((cell) => cell && (cell.x < 1 || cell.x > size.cols || cell.y < 1 || cell.y > size.rows))) {
+      fail ??= `${where} came from a cell outside the ${size.cols}x${size.rows} the screen gave as its size`
+    }
     return raw
   }
   const dragAct = async () => {
@@ -2141,14 +2151,17 @@ async function warpDualScreenMouse(ctx: TermProbeSource, kind: "drag" | "move"):
     ctx.write("\x1b[?1049h")
     onAltScreen = true
     if (await syncPos("after entering the second screen")) {
-      record.sizes.alt = await querySize()
-      ctx.write(modeOn)
+      const alt = (record.sizes.alt = await querySize())
+      if (!alt) fail = "window size question (CSI 18 t) unanswered on the second screen"
+      // Two points four cells apart must fit, as in the start-up check (proofPoints).
+      else if (alt.cols < 5 || alt.rows < 5) fail = `the second screen gave ${alt.cols}x${alt.rows} as its size`
+      else ctx.write(modeOn)
       for (let i = 0; i < 2 && !fail; i++) {
-        record.altScreen.on.push((await capture(`second-screen gesture ${i + 1}`, gestureAct(i))) ?? "")
+        record.altScreen.on.push((await capture(`second-screen gesture ${i + 1}`, gestureAct(i), alt!)) ?? "")
       }
       if (!fail) {
         ctx.write(modeOff)
-        record.altScreen.off = (await capture("second-screen mode-off gesture", gestureAct(0))) ?? ""
+        record.altScreen.off = (await capture("second-screen mode-off gesture", gestureAct(0), alt!)) ?? ""
       }
       ctx.write("\x1b[?1049l")
       onAltScreen = false
@@ -2165,12 +2178,14 @@ async function warpDualScreenMouse(ctx: TermProbeSource, kind: "drag" | "move"):
       }
     }
   } finally {
-    ctx.write(onAltScreen ? `${modeOff}\x1b[?1049l` : modeOff)
-    // Without this answer nobody knows which screen the next test would draw on, so the run ends here.
-    if ((await ctx.queryCursorPosition().catch(() => null)) === null) {
-      const left = new Error(`Warp ${mode}: the way back to the normal screen got no answer, so the run stops`)
-      left.name = "MutationRestoreRefused"
-      throw left
+    // A failed write or a missing answer: nobody knows which screen the next test would draw on, so the run ends here.
+    let failure: unknown
+    const back = await (async () => {
+      ctx.write(onAltScreen ? `${modeOff}\x1b[?1049l` : modeOff)
+      return ctx.queryCursorPosition()
+    })().catch((error: unknown) => ((failure = error), null))
+    if (back === null) {
+      throw restoreRefused(`Warp ${mode}: the way back to the normal screen wasn't confirmed, so the run stops`, failure)
     }
   }
   if (fail) return open(fail)

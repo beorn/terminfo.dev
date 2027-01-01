@@ -20,7 +20,7 @@ import { basename, dirname, isAbsolute, join, resolve } from "node:path"
 import { homedir, tmpdir } from "node:os"
 
 import type { InputFixture, ViewportScroll, ViewportStep } from "@terminfo/probe-defs"
-import { POINTER_NOT_QUALIFIED } from "@terminfo/probe-defs"
+import { isRestoreRefused, POINTER_NOT_QUALIFIED, restoreRefused } from "@terminfo/probe-defs"
 import { command } from "./capture-core.ts"
 import type { MacLinkAppId, MacLinkClickDriver, MacLinkDialogCheck } from "./mac-links.ts"
 import type { CmuxSelectionDriver } from "./ghostty-shell-marks.ts"
@@ -941,7 +941,7 @@ export async function createDarwinInput(options: DarwinInputOptions): Promise<In
       return `${verb}s proved: ${seen}`
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error)
-      if (reason.includes(POINTER_OVER_OTHER_WINDOW)) throw error
+      if (reason.includes(POINTER_OVER_OTHER_WINDOW) || isRestoreRefused(error)) throw error
       unproved[verb] = `this run could not prove a ${verb}: ${reason}`
       return `${verb}s refused: ${reason}`
     }
@@ -984,7 +984,7 @@ export async function createDarwinInput(options: DarwinInputOptions): Promise<In
             altFact = `; ${sizeFact}; second-screen ${shifted.summary}`
           } catch (error) {
             const reason = error instanceof Error ? error.message : String(error)
-            if (reason.includes(POINTER_OVER_OTHER_WINDOW)) throw error
+            if (reason.includes(POINTER_OVER_OTHER_WINDOW) || isRestoreRefused(error)) throw error
             unproved.move = `this run could not prove a move: ${reason}`
             unproved.drag = `this run could not prove a drag: ${reason}`
             return `clicks proved: ${seen}; ${sizeFact}; moves refused: ${reason}; drags refused: ${reason}`
@@ -997,21 +997,21 @@ export async function createDarwinInput(options: DarwinInputOptions): Promise<In
         return `clicks proved: ${seen}${altFact}; ${moves}; ${drags}`
       } finally {
         if (proveOnAltScreen) {
-          terminal.write("\x1b[?1049l")
-          // Without this answer nobody knows which screen the next tests would draw on, so the run ends here.
-          const back = await terminal.queryCursorPosition().catch(() => null)
+          // A failed write or a missing answer: nobody knows which screen the next tests would draw on, so the run ends.
+          let failure: unknown
+          const back = await (async () => {
+            terminal.write("\x1b[?1049l")
+            return terminal.queryCursorPosition()
+          })().catch((error: unknown) => ((failure = error), null))
           if (back === null) {
-            const left = new Error("the way back from the second screen got no answer, so the run stops")
-            left.name = "MutationRestoreRefused"
-            throw left
+            throw restoreRefused("the way back from the second screen wasn't confirmed, so the run stops", failure)
           }
         }
       }
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error)
       pointerRefusal = `this run could not prove a click: ${reason}`
-      if (reason.includes(POINTER_OVER_OTHER_WINDOW)) throw error
-      if (error instanceof Error && error.name === "MutationRestoreRefused") throw error
+      if (reason.includes(POINTER_OVER_OTHER_WINDOW) || isRestoreRefused(error)) throw error
       return `clicks refused: ${reason}`
     }
   })

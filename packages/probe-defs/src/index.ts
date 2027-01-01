@@ -260,6 +260,8 @@ export {
   UNTESTABLE_ONLY_REVIEW_BRANCHES,
   DECLARED_UNTESTABLE_TEST,
   withGuardedTerminalGeometry,
+  restoreRefused,
+  isRestoreRefused,
   FENCED_SILENCE,
   declaredUntestableResult,
   notTestedResult,
