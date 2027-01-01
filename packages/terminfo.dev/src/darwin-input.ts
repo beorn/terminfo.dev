@@ -1337,7 +1337,7 @@ function parseColorSchemeOutput(stdout: string, verb: string): DarwinColorScheme
 
 /**
  * Create the macOS Light/Dark appearance switcher backed by `darwin-input-helper color-scheme` (#34529).
- * Refuses by name everywhere except a disposable GitHub-hosted macOS runner (never runs on codimac or a kept Mac).
+ * Refuses by name everywhere except a disposable GitHub-hosted macOS runner (never runs on a kept Mac).
  */
 export function createDarwinColorSchemeSwitcher(options: {
   readonly helperPath?: string

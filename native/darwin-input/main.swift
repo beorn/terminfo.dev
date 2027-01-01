@@ -21,7 +21,7 @@
 // window) and, when a tab tty is given, the selected tab (Terminal's selected tab of that window has
 // the run's own tty, read by Apple events to Terminal). A key can still reach whatever that tab runs;
 // nothing here proves more than those three facts at post time (@cto 75732b9d,
-// 60e39dfc, 33587: codimac's console has other people's apps open). Mouse and wheel events go through
+// 60e39dfc, 33587: an owned Mac's console has other people's apps open). Mouse and wheel events go through
 // the HID tap, which lands by screen position, so every mouse verb now NAMES the pid and window and
 // proves that window is still this pid's, that the point is inside its re-read frame, AND that the
 // topmost window at that point is that same window — every other app's window, menu, banner and the
@@ -119,7 +119,7 @@ let characterKeyCodes: [Character: CGKeyCode] = [
     "m": 46, ".": 47, "`": 50,
 ]
 // CGEventPostToPid queues the event on the helper's own connection; exiting at once drops it (#30723).
-// Measured on codimac 2026-12-12, reader on the tab's own tty with the helper proofs green: a bare post
+// Measured on an owned Mac 2026-12-12, reader on the tab's own tty with the helper proofs green: a bare post
 // delivered 0 of 8, the same helper with only this settle delivered 2 of 2, and the hosted observe path
 // (which waits for its tap) 4 of 4. A settle that is ever too short surfaces as the self-test's refusal,
 // never as silence.
@@ -3606,7 +3606,7 @@ case "key":
     }
     // #30723: main.swift top-level code runs on the main thread but is nonisolated (it never awaits), so a call into
     // the @MainActor receiver is entered with assumeIsolated, checked at run time, never with an await that could
-    // reorder it against the post. Swift 6.3 (codimac, 2026-12-09) refused the bare calls as ActorIsolatedCall.
+    // reorder it against the post. Swift 6.3 (an owned Mac, 2026-12-09) refused the bare calls as ActorIsolatedCall.
     var control: [String: Any]? = nil
     if observe { MainActor.assumeIsolated { control = receiverControl(returnTo: pid) } }
     let observer = observe ? PassiveKeyTap(pid: pid, code: posted.keyCode) : nil

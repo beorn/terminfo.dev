@@ -1,6 +1,6 @@
 /**
  * @failure Hosted macOS mode 2031 switching decides No from window-frame recoloring alone, skips switching on
- *   apps that omit DECRPM or answer Ps 0, runs on a kept machine (codimac), or leaves the machine in the wrong
+ *   apps that omit DECRPM or answer Ps 0, runs on a kept Mac, or leaves the machine in the wrong
  *   appearance after an error (#34529).
  * @level l1
  * @consumer Real `runProbeBatch` caller -> `modes.color-scheme-reporting` -> `createDarwinColorSchemeSwitcher`.
