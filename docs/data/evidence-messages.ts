@@ -222,6 +222,8 @@ export type EvidenceFacts =
   | { kind: "app-state"; read: "editor-osc9" }
   /** Windows console OSC 52 clipboard read (BEL + ST, { reply: "cursor only", bytes }, clipboard intact, no new window) (#34529 Piece 83.2). */
   | { kind: "app-state"; read: "conhost-osc52-read" }
+  /** Hosted Windows OSC 8 link probe (underline/plain/OSC 8/hover pictures + Ctrl+click + direct open) (#34529 Piece 83.3). */
+  | { kind: "app-state"; read: "win-osc8-link"; opened: boolean }
   | { kind: "app-state"; read: "wheel-erase" }
   | { kind: "app-state"; read: "color-reset-pictures"; back: boolean; madeUp: boolean }
   | { kind: "app-state"; read: "counted-alt-screen"; before: number; after: number }
@@ -2465,6 +2467,65 @@ function conhostOsc52ReadReading(stored: StoredEvidence): EvidenceFacts | undefi
   return { kind: "app-state", read: "conhost-osc52-read" }
 }
 
+/** Hosted Windows OSC 8 picture + pointer + Ctrl+click + direct-catcher-last reading (windows-osc8-link.ts, #34529 Piece 83.3). */
+function windowsOsc8LinkReading(stored: StoredEvidence): EvidenceFacts | undefined {
+  if (stored.featureId !== "extensions.osc8" || (stored.status !== "unsupported" && stored.status !== "supported")) {
+    return undefined
+  }
+  const cb = stored.callback
+  if (!isRecord(cb)) return undefined
+  if (at(cb, "ctrlClickWaitedMs") === undefined && at(cb, "reportedClickCell") === undefined) return undefined
+
+  const refuse = (why: string): never => fail(stored, "app-state", `Windows OSC 8 link reading: ${why}`)
+  const validCell = (cell: unknown): boolean => {
+    const col = at(cell, "col")
+    const row = at(cell, "row")
+    return typeof col === "number" && Number.isInteger(col) && col > 0 && typeof row === "number" && Number.isInteger(row) && row > 0
+  }
+  if (!validCell(at(cb, "reportedMoveCell")) || !validCell(at(cb, "reportedClickCell"))) {
+    refuse("missing verified pointer move/click cell")
+  }
+  const waited = at(cb, "ctrlClickWaitedMs")
+  if (typeof waited !== "number" || !Number.isFinite(waited) || waited < 0) {
+    refuse("missing Ctrl+click wait time")
+  }
+  const newWinList = at(cb, "newWindows")
+  if (Array.isArray(newWinList) && newWinList.length > 0) {
+    refuse("a new window appeared after Ctrl+click")
+  }
+  const newWinCount = at(cb, "newWindowsAfterClick")
+  if (newWinCount !== undefined && newWinCount !== 0) {
+    refuse("a new window appeared after Ctrl+click")
+  }
+  const extraHits = at(cb, "hits")
+  if (Array.isArray(extraHits) && extraHits.length > 0) {
+    refuse("unexpected address arrived at our catcher")
+  }
+  if (stored.status === "supported") {
+    if (at(cb, "opened") !== true) refuse("supported result without opened=true")
+    const observed = parseEmbeddedJson(stored.assertions[0]?.observed)
+    if (isRecord(observed)) {
+      const openedPath = at(observed, "openedPath")
+      if (typeof openedPath !== "string" || !openedPath.startsWith("/osc8-")) {
+        refuse("supported result without our hidden OSC 8 path")
+      }
+    }
+    return { kind: "app-state", read: "win-osc8-link", opened: true }
+  }
+  if (at(cb, "underlineDifferedFromPlain") !== true) refuse("underline control did not differ from plain text")
+  if (at(cb, "printedMatchedPlain") !== true) refuse("printed OSC 8 link did not match plain text")
+  if (at(cb, "hoverMatchedPrinted") !== true) refuse("hovered OSC 8 link changed from printed")
+  if (newWinCount !== 0) refuse("missing zero newWindowsAfterClick check")
+  const directMs = at(cb, "directSelfTestMs")
+  if (typeof directMs !== "number" || !Number.isFinite(directMs) || directMs < 0) {
+    refuse("missing direct link open self-test time")
+  }
+  if ((waited as number) < Math.max(2000, (directMs as number) * 3)) {
+    refuse("Ctrl+click wait was shorter than 3x the direct link open time")
+  }
+  return { kind: "app-state", read: "win-osc8-link", opened: false }
+}
+
 /** Whole-window progress-bar pictures across 37%, 73%, 37% replay, clears, and two controls (#34529). */
 function osc9ProgressPixelsReading(stored: StoredEvidence): EvidenceFacts | undefined {
   if (stored.featureId !== "extensions.osc9-progress" || stored.status !== "supported") return undefined
@@ -3591,6 +3652,8 @@ export function evidenceFacts(stored: StoredEvidence): EvidenceFacts {
   if (editorOsc9) return editorOsc9
   const conhostOsc52 = conhostOsc52ReadReading(stored)
   if (conhostOsc52) return conhostOsc52
+  const winOsc8 = windowsOsc8LinkReading(stored)
+  if (winOsc8) return winOsc8
   const xresNotSet = xtgetxresAllNotSetReading(stored)
   if (xresNotSet) return xresNotSet
   const bareRead = bareRecordReading(stored)
@@ -4352,6 +4415,14 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
       return [
         "Put a made-up text on the clipboard and asked for it twice.",
         "Only the cursor question sent after each was answered, and the clipboard still held the text.",
+      ]
+    }
+    if (facts.read === "win-osc8-link") {
+      return [
+        "Compared pictures of the same word underlined, plain and as a link, also with the pointer on it, then clicked it with Ctrl held.",
+        facts.opened
+          ? "The link opened the hidden address."
+          : "Nothing opened, while a link opened directly afterwards reached our test.",
       ]
     }
     if (facts.read === "mac-flash") {

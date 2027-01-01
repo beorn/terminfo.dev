@@ -3761,3 +3761,138 @@ describe("Piece 83 Point 2: extensions.osc52-read on Windows console (#34529)", 
     ).toThrow()
   })
 })
+
+describe("Piece 83 Point 3: extensions.osc8 by windows-osc8-link.ts (#34529)", () => {
+  // Exact callback outputs produced by windowsOsc8LinkResult (packages/probe-defs/src/windows-osc8-link.ts, acfc8ebe17).
+  const graderNo = {
+    ctrlClickWaitedMs: 3000,
+    directSelfTestMs: 40,
+    hoverMatchedPrinted: true,
+    newWindowsAfterClick: 0,
+    printedMatchedPlain: true,
+    reportedClickCell: { col: 9, row: 4 },
+    reportedMoveCell: { col: 9, row: 4 },
+    underlineDifferedFromPlain: true,
+  }
+  const graderYes = {
+    ctrlClickWaitedMs: 3000,
+    opened: true,
+    reportedClickCell: { col: 9, row: 4 },
+    reportedMoveCell: { col: 9, row: 4 },
+  }
+
+  const makeStored = (status: "supported" | "unsupported", callback: Record<string, unknown>, observed = "{}") =>
+    ({
+      runId: "piece83-p3",
+      featureId: "extensions.osc8",
+      subjectKind: "term",
+      os: "windows",
+      status,
+      assertionType: "screenshot",
+      writes: [
+        "\x1b[0m\x1b[2J\x1b[4;5H\x1b[4mlink-word\x1b[24m\x1b[1;1H",
+        "\x1b[0m\x1b[2J\x1b[4;5Hlink-word\x1b[1;1H",
+        "\x1b[0m\x1b[2J\x1b[4;5H\x1b]8;;http://127.0.0.1:49152/osc8-22222222-222\x07link-word\x1b]8;;\x07\x1b[1;1H",
+      ],
+      queries: [],
+      frameKinds: ["pixels"],
+      exchangeExtra: {},
+      callback,
+      assertions: [
+        {
+          kind: status === "supported" ? "positive" : "negative",
+          expected:
+            status === "supported"
+              ? "Ctrl+click on the OSC 8 link opens the exact hidden loopback address"
+              : "OSC 8 underlines or highlights on hover or opens its hidden loopback link on Ctrl+click",
+          observed,
+        },
+      ],
+    }) as unknown as StoredEvidence
+
+  it("reads the Windows OSC 8 No and Yes cards with exact Expected, Actual and Evidence", () => {
+    const noEvidence = evidenceSentences("extensions.osc8", evidenceFacts(makeStored("unsupported", graderNo)))
+    expect(noEvidence).toEqual([
+      "Compared pictures of the same word underlined, plain and as a link, also with the pointer on it, then clicked it with Ctrl held.",
+      "Nothing opened, while a link opened directly afterwards reached our test.",
+    ])
+    const noModel = buildCardModel({
+      status: "unsupported",
+      featureId: "extensions.osc8",
+      featureName: "Hyperlinks (OSC 8)",
+      subjectKind: "app",
+      shortSubjectName: "Windows Console",
+      assertionType: "screenshot",
+      traceEvidence: noEvidence,
+      exchange: {
+        events: [
+          { kind: "write", sequence: "\x1b[0m\x1b[2J\x1b[4;5H\x1b[4mlink-word\x1b[24m\x1b[1;1H" },
+          { kind: "write", sequence: "\x1b[0m\x1b[2J\x1b[4;5Hlink-word\x1b[1;1H" },
+          { kind: "write", sequence: "\x1b[0m\x1b[2J\x1b[4;5H\x1b]8;;http://127.0.0.1:49152/osc8-22222222-222\x07link-word\x1b]8;;\x07\x1b[1;1H" },
+        ],
+        assertions: [
+          {
+            kind: "negative",
+            expected: "OSC 8 underlines or highlights on hover or opens its hidden loopback link on Ctrl+click",
+            observed: "{}",
+          },
+        ],
+      },
+    })
+    expect(noModel.expected?.words).toBe("The link opens when it’s clicked with Ctrl held")
+    expect(noModel.received?.words).toBe("The link looks like plain text, and a click with Ctrl held opens nothing")
+    expect(noModel.verdict?.text).toBe("The link looks like plain text, and a click with Ctrl held opens nothing.")
+    expect(noModel.steps.find((s) => s.result === "fail")?.words).toBe("Start hyperlink")
+
+    const yesEvidence = evidenceSentences(
+      "extensions.osc8",
+      evidenceFacts(makeStored("supported", graderYes, JSON.stringify({ openedPath: "/osc8-22222222-222" }))),
+    )
+    expect(yesEvidence).toEqual([
+      "Compared pictures of the same word underlined, plain and as a link, also with the pointer on it, then clicked it with Ctrl held.",
+      "The link opened the hidden address.",
+    ])
+    const yesModel = buildCardModel({
+      status: "supported",
+      featureId: "extensions.osc8",
+      featureName: "Hyperlinks (OSC 8)",
+      subjectKind: "app",
+      shortSubjectName: "Windows Console",
+      assertionType: "screenshot",
+      traceEvidence: yesEvidence,
+      exchange: {
+        events: [
+          { kind: "write", sequence: "\x1b[0m\x1b[2J\x1b[4;5H\x1b]8;;http://127.0.0.1:49152/osc8-22222222-222\x07link-word\x1b]8;;\x07\x1b[1;1H" },
+        ],
+        assertions: [
+          {
+            kind: "positive",
+            expected: "Ctrl+click on the OSC 8 link opens the exact hidden loopback address",
+            observed: JSON.stringify({ openedPath: "/osc8-22222222-222" }),
+          },
+        ],
+      },
+    })
+    expect(yesModel.expected?.words).toBe("The link opens when it’s clicked with Ctrl held")
+    expect(yesModel.received?.words).toBe("The link opens when it’s clicked with Ctrl held")
+    expect(yesModel.verdict?.text).toBe("The link opens when it’s clicked with Ctrl held.")
+  })
+
+  it("refuses No when wait < 3x direct open, hover changed, or new window appeared; refuses Yes on new window, unexpected hit, or missing opened=true", () => {
+    expect(() =>
+      evidenceFacts(makeStored("unsupported", { ...graderNo, ctrlClickWaitedMs: 2500, directSelfTestMs: 1000 })),
+    ).toThrow()
+    expect(() => evidenceFacts(makeStored("unsupported", { ...graderNo, hoverMatchedPrinted: false }))).toThrow()
+    expect(() => evidenceFacts(makeStored("unsupported", { ...graderNo, newWindowsAfterClick: 1 }))).toThrow()
+    expect(() => evidenceFacts(makeStored("supported", { ...graderYes, opened: false }))).toThrow()
+    expect(() =>
+      evidenceFacts(
+        makeStored("supported", {
+          ...graderYes,
+          newWindows: [{ className: "Chrome_WidgetWin_1", hwnd: "0x99999", ownerPid: 8888, width: 1000, height: 700 }],
+        }),
+      ),
+    ).toThrow()
+    expect(() => evidenceFacts(makeStored("supported", { ...graderYes, hits: ["/other"] }))).toThrow()
+  })
+})

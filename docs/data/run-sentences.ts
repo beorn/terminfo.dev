@@ -1555,6 +1555,17 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     no: "The link doesn’t open when it’s clicked with Ctrl held",
     value: false as const,
   })),
+  // Hosted Windows OSC 8 probe (windows-osc8-link.ts, #34529 Piece 83.3).
+  {
+    test: "extensions.osc8",
+    on: "both",
+    when: /Compared pictures of the same word underlined, plain and as a link, also with the pointer on it, then clicked it with Ctrl held/,
+    expected: "The link opens when it’s clicked with Ctrl held",
+    yes: "The link opens when it’s clicked with Ctrl held",
+    no: "The link looks like plain text, and a click with Ctrl held opens nothing",
+    value: false,
+    step: /^ESC \]8;;\S/,
+  },
   {
     test: "text.newline",
     check: /LF advances from row 3 to row 4/,
