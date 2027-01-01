@@ -22,6 +22,7 @@ import {
   SYNC_OUTPUT_FLASH_MAX_TRIES,
   isSyncOutputFlashTryCaught,
   notTestedResult,
+  parserStateResult,
   windowsOpenedBetween,
   type MacSmoothScrollFrameSummary,
   type ObservationFrame,
@@ -1060,123 +1061,141 @@ export async function createWindowsCapture(
       pollMs?: number
     }) =>
     async (write: (s: string) => void, queryPos: () => Promise<unknown>) => {
-      const now = o?.now ?? Date.now
-      const wait = () => (o?.sleepMs ?? sleep)(Math.max(1, o?.pollMs ?? 100))
+      const [now, wait] = [o?.now ?? Date.now, () => (o?.sleepMs ?? sleep)(Math.max(1, o?.pollMs ?? 100))]
       const setProg = o?.setProgress ?? ((p: number | null) => setWindowsTaskbarProgress(target.hwnd, p))
       const raw: Uint8Array[] = []
+      let [lost, cursorHidden]: [unknown, boolean] = [null, false]
+      const own = () => {
+        if (lost !== null) throw lost
+        try {
+          consoleWindow!.assertOwned()
+        } catch (e) {
+          throw (lost = e ?? new Error("ownership lost"))
+        }
+      }
       const shot = () => {
-        consoleWindow!.assertOwned()
-        const [t, extra] = consoleWindow!.listVisibleWindows().filter((w) => w.className === "Shell_TrayWnd")
+        const [t, extra] = (own(), consoleWindow!.listVisibleWindows().filter((w) => w.className === "Shell_TrayWnd"))
         if (!t || extra) throw new Error(`Expected 1 Shell_TrayWnd, found ${t ? "several" : 0}`)
         const bgra = winOs.captureClientBgra(BigInt(t.hwnd), t.width, t.height)
-        raw.push(bgra)
-        if (raw.length > 1 && bgra.length !== raw[0]!.length) throw new Error("Taskbar size changed during trial")
-        return { width: t.width, height: t.height, at: now(), bgra }
+        if (raw.push(bgra) > 1 && bgra.length !== raw[0]!.length) throw new Error("Taskbar size changed")
+        return { w: t.width, h: t.height, at: now(), bgra }
       }
-      const poll = async (mask: readonly number[], restD: string, wantRest: boolean) => {
-        const t0 = now()
-        const fs: ReturnType<typeof shot>[] = []
-        for (let ch = -1, prev = ""; ; await wait()) {
-          const cur = maskSha((fs.push(shot()), fs.at(-1)!.bgra), mask)
-          if (!wantRest && ch < 0 && cur !== restD) ch = fs.length - 1
-          if (
-            wantRest
-              ? fs.length >= 2 && ((cur === restD && prev === restD) || now() - t0 >= 1_500)
-              : ch >= 0
-                ? (fs.length - ch >= 2 && cur === prev) || fs.length - ch >= 6
-                : fs.length >= 2 && now() - t0 >= 3_000
-          )
-            return [fs.at(-1)!, fs, cur, ch >= 0 ? fs[ch]!.at - t0 : null] as const
+      const readOwn = () => {
+        const t = (own(), winOs.windowTitle(target.hwnd))
+        const b = (own(), winOs.captureClientBgra(target.hwnd, client.width, client.height))
+        return (raw.push(b), own(), [t, createHash("sha256").update(b).digest("hex")] as const)
+      }
+      const poll = async (m: readonly number[], r: string, rest: boolean, waitMs = 3_000) => {
+        const [t0, fs] = [now(), [] as Uint8Array[]]
+        for (let ch = -1, chAt = 0, prev = ""; ; await wait()) {
+          const f = shot()
+          const [cur, n] = [maskSha(f.bgra, m), fs.push(f.bgra)]
+          if (!rest && ch < 0 && cur !== r) [ch, chAt] = [n - 1, f.at - t0]
+          const stop = rest
+            ? n >= 2 && ((cur === r && prev === r) || now() - t0 >= 1_500)
+            : (ch >= 0 && ((n - ch >= 2 && cur === prev) || n - ch >= 6)) || (ch < 0 && n >= 2 && now() - t0 >= waitMs)
+          const out = rest && cur === r && prev !== r ? "unsettled" : cur
+          if (stop) return [f.bgra, fs.slice(-2), out, ch < 0 ? null : chAt] as const
           prev = cur
         }
       }
       const primary: unknown[] = []
       try {
-        consoleWindow!.assertOwned()
-        const winBefore = consoleWindow!.listVisibleWindows()
-        const r1 = shot()
-        await wait()
-        const r2 = shot()
-        const b1 = r1.bgra
+        const [winBefore, r1] = [(own(), consoleWindow!.listVisibleWindows()), shot()]
+        const [b1, b2] = [r1.bgra, (await wait(), shot().bgra)]
         const blankTaskbar = !b1.some((v, i) => (i & 3) !== 3 && v !== b1[i & 3])
-        const steady = [...Array(r1.width * r1.height).keys()].filter((p) => eq(b1, r2.bgra, p * 4))
+        const steady = [...Array(r1.w * r1.h).keys()].filter((p) => eq(b1, b2, p * 4))
         const steadyD = maskSha(b1, steady)
         let ctrlErr: string | undefined
-        const cycle = async () => {
-          consoleWindow!.assertOwned()
-          await setProg(50).catch((e) => (ctrlErr ??= errMsg(e)))
-          if (ctrlErr) return null
-          const [on, , , ms] = await poll(steady, steadyD, false)
-          consoleWindow!.assertOwned()
-          await setProg(null)
-          const [, off] = await poll(steady, steadyD, true)
-          return { on: on.bgra, off: off.slice(-2).map((f) => f.bgra), ms }
+        const cycle = async (m: readonly number[], d: string) => {
+          if ((own(), await setProg(50).catch((e) => (ctrlErr ??= errMsg(e)))) || ctrlErr) return null
+          const [on, , , ms] = await poll(m, d, false)
+          return { on, off: (own(), await setProg(null), (await poll(m, d, true))[1]), ms }
         }
-        const c1 = await cycle()
-        const c2 = c1 && (await cycle())
+        const c1 = await cycle(steady, steadyD)
+        const c2 = c1 && (await cycle(steady, steadyD))
         const off = c2 ? [...c1!.off, ...c2.off] : []
-        const ok = (p: number) =>
+        const inMask = (p: number) =>
           !eq(b1, c1!.on, p * 4) && eq(c1!.on, c2!.on, p * 4) && off.every((b) => eq(b1, b, p * 4))
-        const mask = c2 ? steady.filter(ok) : []
-        let extra: Record<string, unknown> = {}
-        let note = `Open: taskbar trial — the control didn't show (${blankTaskbar ? "taskbar PrintWindow picture was blank/uniform" : (ctrlErr ?? "taskbar picture was non-blank")})`
-        if (mask.length > 0) {
-          const restD = maskSha(b1, mask)
-          const ctrlD = maskSha(c1!.on, mask)
-          const send = async (s: string) => (consoleWindow!.assertOwned(), write(s), (await queryPos()) !== null)
-          const posSet = await send("\x1b]9;4;1;50\x07")
-          const [, , afterD] = await poll(mask, restD, false)
-          const posClear = await send("\x1b]9;4;0\x07")
-          const [, , clearedD] = await poll(mask, restD, true)
-          const afterOsc94 = afterD === restD ? "at rest" : afterD === ctrlD ? "like the control" : "different"
-          note = `Open: taskbar trial — mask ${mask.length} px (${c1!.ms ?? 0} ms), after 9;4;1;50: ${afterOsc94}, back at rest: ${clearedD === restD}`
-          extra = {
-            afterOsc94,
-            backAtRest: clearedD === restD,
-            positionAnswered: { set: posSet, clear: posClear },
-            digests: { rest: restD, control: ctrlD, after: afterD, cleared: clearedD },
-          }
+        const mask = c2 ? steady.filter(inMask) : []
+        let controlMs = c1?.ms ?? null
+        const finish = (why: string | undefined, yes: boolean, extra?: Record<string, unknown>) => {
+          const a = (own(), consoleWindow!.listVisibleWindows())
+          const d = windowsOpenedBetween(winBefore, a)
+          if (mask.length && (d.opened.length || d.incomplete)) why = "a new window opened or window list incomplete"
+          const state = { taskbarSize: [r1.w, r1.h], blankTaskbar, controlShowed: mask.length > 0 }
+          Object.assign(state, { maskPixels: mask.length, controlMs, ...(ctrlErr && { controlError: ctrlErr }) }, extra)
+          Object.assign(state, { windows: [winBefore.length, a.length, d.opened.length, Boolean(d.incomplete)] })
+          const exp = "The taskbar button of the console shows the progress"
+          const no =
+            "The console reads the command, but its taskbar button doesn't change. Our own progress signal showed there in the same run."
+          return why ? notTestedResult(`Open: ${why}`, state) : parserStateResult(yes, exp, state, yes ? `${exp}.` : no)
         }
-        const a = consoleWindow!.listVisibleWindows()
-        const d = windowsOpenedBetween(winBefore, a)
-        return notTestedResult(note, {
-          taskbarSize: { width: r1.width, height: r1.height },
-          blankTaskbar,
-          controlShowed: mask.length > 0,
-          maskPixels: mask.length,
-          controlMs: c1?.ms ?? null,
-          ...(ctrlErr && { controlError: ctrlErr }),
-          ...extra,
-          windowsBefore: winBefore.length,
-          windowsAfter: a.length,
-          newWindows: d.opened.length,
-          ...(d.incomplete && { windowsIncomplete: d.incomplete }),
+        if (!mask.length) {
+          const d = blankTaskbar ? "blank/uniform taskbar picture" : (ctrlErr ?? "non-blank taskbar picture")
+          return finish(`taskbar test — the control didn't show (${d})`, false)
+        }
+        const [restD, ctrlD] = [maskSha(b1, mask), maskSha(c1!.on, mask)]
+        controlMs = Math.max(c1!.ms ?? 0, c2!.ms ?? 0)
+        const send = async (s: string) => (own(), write(s), (await queryPos()) !== null)
+        const posHide = (own(), write("\x1b[?25l"), (cursorHidden = true), (await queryPos()) !== null)
+        const [own0, pos7999] = [readOwn(), await send("\x1b]9;7999;1;50\x07")]
+        const [, , unkD, unkMs] = await poll(mask, restD, false, 3_000)
+        const [Y, R] = ["like the control, back at rest", "at rest"]
+        const runEnd = async (end: string) => {
+          const p1 = await send(`\x1b]9;4;1;50${end}`)
+          const [, , d, ch] = await poll(mask, restD, false, Math.max(3_000, 3 * controlMs!))
+          const [ownA, p2] = [readOwn(), await send(`\x1b]9;4;0${end}`)]
+          const [, , clr] = await poll(mask, restD, true)
+          let s = d === restD ? "changed transiently" : "different"
+          if (ch === null && d === restD && clr === restD) s = R
+          else if (d === ctrlD) s = clr === restD ? Y : "like the control, did not clear"
+          return { pos: p1 && p2, d, s, ownA }
+        }
+        const [bel, st] = [await runEnd("\x07"), await runEnd("\x1b\\")]
+        const c3 = (own(), write("\x1b[?25h"), (cursorHidden = false), await cycle(mask, restD))
+        const endD = c3 ? maskSha(c3.on, mask) : null
+        const closingOk = Boolean(c3 && endD === ctrlD && c3.off.every((b) => maskSha(b, mask) === restD))
+        const [ownT, ownP] = [0, 1].map((i) => bel.ownA[i] === own0[i] && st.ownA[i] === own0[i])
+        const [unkOk, b, s, yes] = [unkMs === null && unkD === restD, bel.s, st.s, bel.s === Y && st.s === Y]
+        let why: string | undefined
+        if (!closingOk) why = "the closing control didn't match the starting control"
+        else if (!unkOk) why = "made-up OSC 9;7999 changed the taskbar mask"
+        else if (!(posHide && pos7999 && bel.pos && st.pos)) why = "a cursor position question went unanswered"
+        else if (b === R && s === R) why = ownT && ownP ? undefined : "our own console window changed"
+        else if ((b === Y && s === R) || (b === R && s === Y)) why = "one ending changed, the other left at rest"
+        else if (b === "different" || s === "different") why = "another picture appeared in the taskbar mask"
+        else if (b.includes("clear") || s.includes("clear")) why = "OSC 9;4;0 did not return to rest"
+        else if (!yes) why = "mask changed transiently"
+        const endNote = closingOk ? "same pixels and colors, back at rest" : "missing or changed"
+        return finish(why, yes, {
+          taskbarNotes: [unkOk ? R : "changed", b, s, endNote],
+          ownWindow: { title: ownT ? "unchanged" : "changed", picture: ownP ? "unchanged" : "changed" },
+          positionAnswered: [posHide, pos7999, bel.pos, st.pos],
+          digests: [restD, ctrlD, unkD, bel.d, st.d, endD, own0[1], bel.ownA[1], st.ownA[1]],
         })
       } catch (e) {
         primary.push(e)
       } finally {
         raw.forEach((b) => b.fill(0))
-        const errs: [string, unknown][] = []
-        let owned = true
-        const reset = async (label: string, fn: () => unknown) => {
-          if (!owned) return
-          let step = "clean-up incomplete: our window was no longer ours"
+        const lostMsg = "clean-up incomplete: our window was no longer ours"
+        const errs: [string, unknown][] = lost === null ? [] : [[lostMsg, lost]]
+        const run = async (label: string, fn: () => unknown) => {
+          if (lost !== null) return
+          let step = lostMsg
           try {
-            consoleWindow!.assertOwned()
-            step = label
-            await fn()
+            await ((own(), (step = label)), fn())
           } catch (e) {
-            if (step !== label) owned = false
             errs.push([step, e])
           }
         }
-        await reset("OSC 9;4;0 reset failed", () => write("\x1b]9;4;0\x07"))
-        await reset("ITaskbarList3 off reset failed", () => setProg(null))
-        if (errs.length > 0) {
+        await run("OSC 9;4;0 reset failed", () => write("\x1b]9;4;0\x07"))
+        await run("ITaskbarList3 off reset failed", () => setProg(null))
+        if (cursorHidden) await run("cursor restore failed", () => ((cursorHidden = false), write("\x1b[?25h")))
+        if (errs.length) {
           const msg = [...primary.map(errMsg), ...errs.map(([l, e]) => `${l}: ${errMsg(e)}`)].join("; ")
-          throw Object.assign(new AggregateError([...primary, ...errs.map(([, e]) => e)], msg), {
-            name: "MutationRestoreRefused",
-          })
+          const err = new AggregateError([...primary, ...errs.map(([, e]) => e)], msg)
+          throw ((err.name = "MutationRestoreRefused"), err)
         }
       }
       throw primary[0]
@@ -1198,22 +1217,21 @@ export async function setWindowsTaskbarProgress(hwnd: bigint, pct: number | null
   if (hwnd <= 0n || (pct !== null && (!Number.isSafeInteger(pct) || pct < 0 || pct > 100)))
     throw new Error("Invalid ITaskbarList3 arguments")
   const r = run(
-    `$ErrorActionPreference='Stop'\nAdd-Type -TypeDefinition @'\nusing System;using System.Runtime.InteropServices;\n[ComImport,Guid("ea1afb91-9e28-4b86-90e9-9e9f8a5eefaf"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]public interface ITbl3{[PreserveSig]int HrInit();[PreserveSig]int AddTab(IntPtr h);[PreserveSig]int DeleteTab(IntPtr h);[PreserveSig]int ActivateTab(IntPtr h);[PreserveSig]int SetActiveAlt(IntPtr h);[PreserveSig]int MarkFullscreenWindow(IntPtr h,[MarshalAs(UnmanagedType.Bool)]bool f);[PreserveSig]int SetProgressValue(IntPtr h,ulong c,ulong t);[PreserveSig]int SetProgressState(IntPtr h,int s);}\n[ComImport,Guid("56fdf344-fd6d-11d0-958a-006097c9a090"),ClassInterface(ClassInterfaceType.None)]public class Tbl3{}\npublic static class WinTbl{public static int Set(long h,int p){var t=(ITbl3)new Tbl3();try{int r=t.HrInit();return r<0?r:p<0?t.SetProgressState(new IntPtr(h),0):t.SetProgressValue(new IntPtr(h),(ulong)p,100UL);}finally{Marshal.ReleaseComObject(t);}}}\n'@\n[Console]::Write([WinTbl]::Set([int64]${hwnd.toString()},${pct === null ? -1 : pct}))`,
+    `$ErrorActionPreference='Stop'\nAdd-Type -TypeDefinition @'\nusing System;using System.Runtime.InteropServices;\n[ComImport,Guid("ea1afb91-9e28-4b86-90e9-9e9f8a5eefaf"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]public interface ITbl3{[PreserveSig]int HrInit();[PreserveSig]int AddTab(IntPtr h);[PreserveSig]int DeleteTab(IntPtr h);[PreserveSig]int ActivateTab(IntPtr h);[PreserveSig]int SetActiveAlt(IntPtr h);[PreserveSig]int MarkFullscreenWindow(IntPtr h,[MarshalAs(UnmanagedType.Bool)]bool f);[PreserveSig]int SetProgressValue(IntPtr h,ulong c,ulong t);[PreserveSig]int SetProgressState(IntPtr h,int s);}\n[ComImport,Guid("56fdf344-fd6d-11d0-958a-006097c9a090"),ClassInterface(ClassInterfaceType.None)]public class Tbl3{}\npublic static class WinTbl{public static int Set(long h,int p){var t=(ITbl3)new Tbl3();try{int r=t.HrInit();return r<0?r:p<0?t.SetProgressState(new IntPtr(h),0):t.SetProgressValue(new IntPtr(h),(ulong)p,100UL);}finally{Marshal.ReleaseComObject(t);}}}\n'@\n[Console]::Write([WinTbl]::Set([int64]${hwnd},${pct ?? -1}))`,
     15_000,
   )
-  const s = r.error || r.timedOut || r.status !== 0 ? "" : r.stdout.trim()
+  const s = !r.error && !r.timedOut && r.status === 0 ? r.stdout.trim() : ""
   const hr = /^-?\d+$/.test(s) ? Number(s) : Number.NaN
-  const msg = Number.isSafeInteger(hr) ? `0x${(hr >>> 0).toString(16)}` : `status ${r.status}`
-  if (!Number.isSafeInteger(hr) || hr < 0) throw new Error(`ITaskbarList3 failed (${msg})`)
+  const ok = Number.isSafeInteger(hr)
+  if (!ok || hr < 0)
+    throw new Error(`ITaskbarList3 failed (${ok ? `0x${(hr >>> 0).toString(16)}` : `status ${r.status}`})`)
 }
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e))
 const eq = (a: Uint8Array, b: Uint8Array, o: number) => a[o] === b[o] && a[o + 1] === b[o + 1] && a[o + 2] === b[o + 2]
 const maskSha = (bgra: Uint8Array, mask: readonly number[]) => {
   const b = new Uint8Array(mask.length * 3)
-  for (let i = 0; i < mask.length; i++) b.set(bgra.subarray(mask[i]! * 4, mask[i]! * 4 + 3), i * 3)
-  const h = createHash("sha256").update(b).digest("hex")
-  b.fill(0)
-  return h
+  mask.forEach((p, i) => b.set(bgra.subarray(p * 4, p * 4 + 3), i * 3))
+  return [createHash("sha256").update(b).digest("hex"), b.fill(0)][0] as string
 }
 
 const SYNC_MARKER_TOLERANCE = 12

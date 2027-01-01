@@ -2094,14 +2094,10 @@ async function runProbeBatchInRun(
       ) {
         probeSource.conhostOsc52ReadWindowCheck = options.conhostOsc52ReadWindowCheck
       }
-      if (
-        options.conhostTaskbarProgress &&
-        options.subject?.kind === "term" &&
-        options.subject.id === "conhost" &&
-        options.subject.os === "windows" &&
-        probe.id === "extensions.osc9-progress"
-      )
-        probeSource.conhostTaskbarProgress = options.conhostTaskbarProgress
+      if (options.conhostTaskbarProgress && probe.id === "extensions.osc9-progress") {
+        if (options.subject?.kind === "term" && options.subject.id === "conhost" && options.subject.os === "windows")
+          probeSource.conhostTaskbarProgress = options.conhostTaskbarProgress
+      }
       if (
         options.windowsOsc8Link &&
         options.subject?.kind === "term" &&

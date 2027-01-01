@@ -797,6 +797,14 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
   },
   {
     test: "extensions.osc9-progress",
+    check: /taskbar button of the console/,
+    on: "both",
+    expected: "The taskbar button of the console shows the progress",
+    yes: "The taskbar button of the console shows the progress",
+    no: "The console reads the command, but its taskbar button doesn’t change. Our own progress signal showed there in the same run",
+  },
+  {
+    test: "extensions.osc9-progress",
     check: /captured-window changes/,
     expected: "The window looks different at 37 % and 73 %, and as before once it’s cleared",
     yes: "The window looks different at 37 % and 73 %, and as before once it’s cleared",

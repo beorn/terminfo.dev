@@ -99,6 +99,7 @@ export type EvidenceFacts =
   | { kind: "app-state"; read: "sequence"; surface: string; set: number; matched: number; after: CardValue }
   | { kind: "app-state"; read: "counts"; surface: string; counts: Array<{ label: string; lines: number }> }
   | { kind: "app-state"; read: "mux-progress"; steps: Array<{ label: string; state: number; value: number | null }> }
+  | { kind: "app-state"; read: "taskbar-progress"; pixels: number; notes: readonly string[] }
   | { kind: "app-state"; read: "links"; linked: number; carried: number; beside: number; leaked: number }
   | { kind: "app-state"; read: "outer-log"; command: string; control: string; sent: boolean; controlArrived: boolean }
   | {
@@ -834,6 +835,7 @@ export type AppStateRead =
   | { read: "cursor"; command: string }
   /** A multiplexer's stored OSC 9;4 progress, read after each write (#44175). */
   | { read: "mux-progress" }
+  | { read: "taskbar-progress" }
   /** The link an app keeps for each character of the row, against the one the test put there (#44175). */
   | { read: "links" }
 
@@ -917,7 +919,7 @@ export const APP_STATE_READS: Readonly<Record<string, readonly AppStateRead[]>> 
   "extensions.osc7577-silent": [{ read: "cursor", command: "OSC 7577 program-resume report" }],
   "extensions.osc88-silent": [{ read: "cursor", command: "OSC 88 resume command" }],
   "extensions.osc8": [{ read: "links" }],
-  "extensions.osc9-progress": [{ read: "mux-progress" }],
+  "extensions.osc9-progress": [{ read: "mux-progress" }, { read: "taskbar-progress" }],
   "extensions.osc7501-silent": [{ read: "cursor", command: "OSC 7501 program-status report" }],
   "modes.reverse-video": [{ read: "outer-reverse" }],
   "extensions.osc22-pointer": [
@@ -1347,6 +1349,7 @@ function declaredRead(stored: StoredEvidence): AppStateRead | undefined {
     if (read.read === "cursor") return ["control", "readings"]
     if (read.read === "mux-progress")
       return ["before", "control", "secondControl", "indeterminate", "cleared", "restored"]
+    if (read.read === "taskbar-progress") return ["maskPixels", "taskbarNotes"]
     if (read.read === "links") return ["links"]
     if (read.read === "outer-reverse") return ["outerCommands.findings", "pixels"]
     return ["outerCommands"]
@@ -1475,6 +1478,15 @@ function declaredFacts(stored: StoredEvidence, read: AppStateRead): EvidenceFact
         return { label, state: state as number, value: value as number | null }
       }),
     }
+  }
+  if (read.read === "taskbar-progress") {
+    const [p, n] = [at(stored.callback, "maskPixels"), at(stored.callback, "taskbarNotes")]
+    const ok =
+      /^(at rest|changed( transiently)?|different|missing or changed|like the control, (back at rest|did not clear)|same pixels and colors, back at rest)$/
+    const isOk = (v: unknown) => typeof v === "string" && ok.test(v)
+    if (!Number.isSafeInteger(p) || !Array.isArray(n) || n.length !== 4 || !n.every(isOk))
+      fail(stored, "app-state", "a taskbar progress read with unexpected values")
+    return { kind: "app-state", read: "taskbar-progress", pixels: p as number, notes: n as string[] }
   }
   if (read.read === "outer-reverse") {
     const [held, blankReversed, drawnOnly, restored, lateSet] = [
@@ -1996,6 +2008,10 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
       )
       return [`Read the multiplexer's stored OSC 9;4 progress after each write — ${steps.join("; ")}.`]
     }
+    if (facts.read === "taskbar-progress")
+      return [
+        `Read the console's taskbar button (${facts.pixels} px from our own progress signal at start; at end: ${facts.notes[3]}). Made-up OSC 9;7999: ${facts.notes[0]}; OSC 9;4;1;50 (BEL): ${facts.notes[1]}; OSC 9;4;1;50 (ESC \\): ${facts.notes[2]}.`,
+      ]
     if (facts.read === "outer-reverse") {
       const route = {
         both: "The multiplexer passed ESC[?5h on to it and redrew the screen reversed",
