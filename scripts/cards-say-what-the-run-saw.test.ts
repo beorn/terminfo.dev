@@ -3035,3 +3035,126 @@ describe("Piece 70: cards for the five new picture tests (#34529)", () => {
     expect(model.steps.at(-1)?.words).toBe("Paste the test text with the console’s own menu (Edit > Paste)")
   })
 })
+
+describe("Piece 82 Point 1: multiplexer scrollback.viewport-hold-output (#34529)", () => {
+  // Exact outputs from gradeMuxViewportHold (packages/probe-defs/src/mux-viewport-hold.ts, 899102ad23).
+  const expected =
+    "ordinary and synchronized output keep the exact same first visible line number while scrolled back; snapping to bottom or following output by 1 line does not"
+  const yesReading = {
+    mux: "tmux",
+    route: "tmux delivered copy-mode keys (Ctrl+b [ then Page_Up; exit with q)",
+    phases: {
+      ordinary: {
+        phase: "ordinary",
+        bottomBeforeFirstLine: 20,
+        controlScrolledFirstLine: 5,
+        controlRestoredFirstLine: 20,
+        beforeOutputFirstLine: 5,
+        quietWaitMs: 250,
+        quietFirstLine: 5,
+        positionAnswered: true,
+        afterOutputFirstLine: 5,
+        afterOutputFirstLineConfirm: 5,
+        bottomAfterFirstLine: 21,
+      },
+      synchronized: {
+        phase: "synchronized",
+        bottomBeforeFirstLine: 20,
+        controlScrolledFirstLine: 5,
+        controlRestoredFirstLine: 20,
+        beforeOutputFirstLine: 5,
+        quietWaitMs: 250,
+        quietFirstLine: 5,
+        positionAnswered: true,
+        afterOutputFirstLine: 5,
+        afterOutputFirstLineConfirm: 5,
+        bottomAfterFirstLine: 21,
+      },
+    },
+  }
+  const followReading = {
+    mux: "screen",
+    route: "GNU Screen delivered copy-mode keys (Ctrl+a [ then Ctrl+b; exit with Escape)",
+    phases: {
+      ordinary: { ...yesReading.phases.ordinary, afterOutputFirstLine: 6, afterOutputFirstLineConfirm: 6 },
+      synchronized: yesReading.phases.synchronized,
+    },
+  }
+  const snapReading = {
+    mux: "zellij",
+    route: "Zellij delivered scroll commands (zellij action page-scroll-up; return with zellij action scroll-to-bottom)",
+    phases: {
+      ordinary: { ...yesReading.phases.ordinary, afterOutputFirstLine: 21, afterOutputFirstLineConfirm: 21 },
+      synchronized: yesReading.phases.synchronized,
+    },
+  }
+
+  const cardFor = (status: "supported" | "unsupported", callback: unknown) => {
+    const stored = {
+      runId: "piece82-p1",
+      featureId: "scrollback.viewport-hold-output",
+      subjectKind: "mux",
+      os: "linux",
+      status,
+      assertionType: "buffer_state",
+      writes: [],
+      queries: [],
+      frameKinds: [],
+      exchangeExtra: {},
+      callback,
+      assertions: [{ kind: status === "supported" ? "positive" : "negative", expected, observed: JSON.stringify(callback) }],
+    } as unknown as StoredEvidence
+    const evidence = evidenceSentences("scrollback.viewport-hold-output", evidenceFacts(stored))
+    const model = buildCardModel({
+      status,
+      featureId: "scrollback.viewport-hold-output",
+      featureName: "Viewport holds position on new output",
+      shortSubjectName: "tmux",
+      subjectKind: "mux",
+      assertionType: "buffer_state",
+      declaredSequence: "",
+      expectedSentence: "",
+      traceEvidence: evidence,
+      exchange: { status, evidence, writes: [], events: [], assertions: stored.assertions },
+    } as never)
+    return { evidence, model }
+  }
+
+  it("renders Yes, No (one line on), and No (jump) with the app sentences and multiplexer evidence", () => {
+    const yes = cardFor("supported", yesReading)
+    expect(yes.model.expected?.words).toBe("The view stays in place")
+    expect(yes.model.received?.words).toBe("The view stays in place")
+    expect(yes.evidence).toEqual([
+      "Scrolled back with the multiplexer's own keys, printed new lines, and compared the first visible line before and after.",
+      "The first visible line stayed in place for both ordinary and synchronized output.",
+    ])
+
+    const follow = cardFor("unsupported", followReading)
+    expect(follow.model.expected?.words).toBe("The view stays in place")
+    expect(follow.model.received?.words).toBe("The view moves with new output instead of staying in place")
+    expect(follow.evidence[0]).toBe(
+      "Scrolled back with the multiplexer's own keys, printed new lines, and compared the first visible line before and after.",
+    )
+
+    const snap = cardFor("unsupported", snapReading)
+    expect(snap.model.expected?.words).toBe("The view stays in place")
+    expect(snap.model.received?.words).toBe("The view jumps back down as soon as a new line is printed")
+  })
+
+  it("refuses drift, failed quiet control, and verdict mismatches", () => {
+    const drift = {
+      ...yesReading,
+      phases: {
+        ...yesReading.phases,
+        ordinary: { ...yesReading.phases.ordinary, afterOutputFirstLine: 9, afterOutputFirstLineConfirm: 9 },
+      },
+    }
+    expect(() => cardFor("unsupported", drift)).toThrow(/multiplexer viewport-hold phases/)
+    expect(() => cardFor("supported", snapReading)).toThrow(/multiplexer viewport-hold phases/)
+    const shortQuiet = {
+      ...yesReading,
+      phases: { ...yesReading.phases, ordinary: { ...yesReading.phases.ordinary, quietWaitMs: 50 } },
+    }
+    expect(() => cardFor("supported", shortQuiet)).toThrow(/multiplexer viewport-hold phases/)
+  })
+})

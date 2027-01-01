@@ -204,6 +204,8 @@ export type EvidenceFacts =
   | { kind: "app-state"; read: "held-alt-screen"; lines: number; keptSeparate: boolean }
   | { kind: "app-state"; read: "held-erase"; erased: boolean }
   | { kind: "app-state"; read: "held-osc720"; scrolled: boolean; lines?: number }
+  /** Multiplexer scrollback.viewport-hold-output: first visible line before/after ordinary and synchronized output (#34529 Piece 82.1). */
+  | { kind: "app-state"; read: "mux-viewport-hold"; held: boolean; snapped: boolean; inSync: boolean }
   | { kind: "app-state"; read: "wheel-erase" }
   | { kind: "app-state"; read: "color-reset-pictures"; back: boolean; madeUp: boolean }
   | { kind: "app-state"; read: "counted-alt-screen"; before: number; after: number }
@@ -2454,6 +2456,58 @@ function bareRecordReading(stored: StoredEvidence): EvidenceFacts | undefined {
         return { kind: "app-state", read: "held-osc720", scrolled: false }
       }
     }
+    if (stored.featureId === "scrollback.viewport-hold-output" && isRecord(cb.phases)) {
+      const classify = (phase: unknown, name: "ordinary" | "synchronized") => {
+        if (!isRecord(phase) || phase.phase !== name) return null
+        const bBefore = phase.bottomBeforeFirstLine
+        const cScroll = phase.controlScrolledFirstLine
+        const cRestore = phase.controlRestoredFirstLine
+        const before = phase.beforeOutputFirstLine
+        const quietMs = phase.quietWaitMs
+        const quiet = phase.quietFirstLine
+        const pos = phase.positionAnswered
+        const after = phase.afterOutputFirstLine
+        const confirm = phase.afterOutputFirstLineConfirm
+        const bAfter = phase.bottomAfterFirstLine
+        if (
+          !Number.isSafeInteger(bBefore) ||
+          (bBefore as number) < 10 ||
+          !Number.isSafeInteger(cScroll) ||
+          (cScroll as number) >= (bBefore as number) ||
+          cRestore !== bBefore ||
+          !Number.isSafeInteger(before) ||
+          (before as number) >= (bBefore as number) ||
+          typeof quietMs !== "number" ||
+          quietMs < 200 ||
+          quiet !== before ||
+          pos !== true ||
+          bAfter !== (bBefore as number) + 1 ||
+          !Number.isSafeInteger(after) ||
+          after !== confirm
+        ) {
+          return null
+        }
+        if (after === before) return "held" as const
+        if (after === bAfter) return "snapped" as const
+        if (after === (before as number) + 1) return "followed" as const
+        return null
+      }
+      const ordinary = classify(cb.phases.ordinary, "ordinary")
+      const synchronized = classify(cb.phases.synchronized, "synchronized")
+      if (ordinary === null || synchronized === null) {
+        refuse("multiplexer viewport-hold phases that don't satisfy the test's controls")
+      }
+      const held = ordinary === "held" && synchronized === "held"
+      if (passed !== held) refuse("multiplexer viewport-hold phases that don't match the verdict")
+      const failed = ordinary !== "held" ? ordinary : synchronized
+      return {
+        kind: "app-state",
+        read: "mux-viewport-hold",
+        held,
+        snapped: !held && failed === "snapped",
+        inSync: !held && ordinary === "held",
+      }
+    }
   }
 
   // 4b. The older CSI 3 J form: five pictures around a wheel turn before and after it. Where a multiplexer's own
@@ -3967,6 +4021,16 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
       return [
         "Wrote lines past the bottom of the screen, sent OSC 720, and matched the screen against the same lines drawn fresh.",
         `OSC 720 scrolled the view ${facts.lines} ${unit} up into the history.`,
+      ]
+    }
+    if (facts.read === "mux-viewport-hold") {
+      return [
+        "Scrolled back with the multiplexer's own keys, printed new lines, and compared the first visible line before and after.",
+        facts.held
+          ? "The first visible line stayed in place for both ordinary and synchronized output."
+          : facts.snapped
+            ? `As soon as the new line arrived${facts.inSync ? " inside a synchronized update" : ""}, the view jumped back to the bottom.`
+            : `The view moved down one line with the new output${facts.inSync ? " inside a synchronized update" : ""} instead of staying in place.`,
       ]
     }
     if (facts.read === "basic-sync-output") {

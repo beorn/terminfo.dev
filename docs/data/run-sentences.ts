@@ -186,7 +186,6 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
   {
     // New output printed while the view is scrolled up is what proves the view stayed put (#34529).
     test: "scrollback.viewport-hold-output",
-    kind: "term",
     on: "ok",
     sent: /^[0-9a-f]{4}-o\d+$/,
     step: /^[0-9a-f]{4}-o\d+$/,
@@ -194,7 +193,6 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
   {
     // Which output moved the view: the line printed while the view was held back, not the lines before it.
     test: "scrollback.viewport-hold-output",
-    kind: "term",
     on: "no",
     when: /moved down one line with the new output/,
     no: "The view moves with new output instead of staying in place",
@@ -204,7 +202,15 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
   {
     // Which output moved the view: the line printed while the view was held back, not the lines before it.
     test: "scrollback.viewport-hold-output",
-    kind: "term",
+    on: "no",
+    when: /jumped back to the bottom/,
+    no: "The view jumps back down as soon as a new line is printed",
+    step: /^[0-9a-f]{4}-o\d+$/,
+    value: false,
+  },
+  {
+    // Which output moved the view: the line printed while the view was held back, not the lines before it.
+    test: "scrollback.viewport-hold-output",
     on: "no",
     sent: /^[0-9a-f]{4}-o\d+$/,
     no: "The view jumps back down as soon as a new line is printed",
