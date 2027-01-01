@@ -804,26 +804,11 @@ export async function createDarwinCapture(
           rollback: removeIfCreated,
         }
       },
-      commit: (overrideDecoded?: CapturedFrame) => {
+      commit: () => {
         if (committed) {
           throw new Error(`Darwin raw capture ${checkpoint.label} was already committed`)
         }
         committed = true
-        if (overrideDecoded !== undefined) {
-          const redactedPng = encodeRedacted(overrideDecoded)
-          return finishCapture({
-            directory,
-            onRetained,
-            checkpoint: { ...checkpoint, cells: undefined, controlCells: undefined, pixelGeometry: undefined },
-            source: { ...source, bytes: redactedPng, width: overrideDecoded.width, height: overrideDecoded.height },
-            png: redactedPng,
-            decoded: overrideDecoded,
-            origin: () => {
-              throw new Error("Darwin calibration raw capture cannot map cells before a named origin")
-            },
-            trace,
-          })
-        }
         return finishCapture({
           directory,
           onRetained,

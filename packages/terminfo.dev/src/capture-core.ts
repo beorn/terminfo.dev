@@ -671,10 +671,12 @@ export async function convertCapture(input: ConvertCaptureInput): Promise<{ png:
     png = bytes
   }
   if (!png.subarray(0, 8).equals(PNG_SIGNATURE)) {
+    rgba.fill(0)
     throw new Error(`Capture conversion did not produce PNG bytes for ${featureId}`)
   }
   const expected = width * height * 4
   if (rgba.length !== expected) {
+    rgba.fill(0)
     if (input.extent !== undefined) {
       const captured = await readExtent()
       if (captured.width !== width || captured.height !== height) {

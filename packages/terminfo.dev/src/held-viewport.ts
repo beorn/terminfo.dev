@@ -67,7 +67,7 @@ export interface HeldViewportReaderOptions {
     readonly supportsRedactedCommit?: boolean
     readonly discard?: () => void
     readonly writeRedacted?: (overrideDecoded: CapturedFrame) => Promise<StagedRedactedFrame>
-    commit(overrideDecoded?: CapturedFrame): Promise<RecordedRawFrame>
+    commit(): Promise<RecordedRawFrame>
   }>
   /** The live TTY trace mark of the row this read runs in (tty.ts currentTTYTraceMark). */
   readonly mark: () => TTYTraceMark | undefined

@@ -1808,10 +1808,10 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                             }
                           },
                         }),
-                        commit: async (overrideDecoded?: CapturedFrame) => {
-                          const result = await acquired.commit(overrideDecoded)
+                        commit: async () => {
+                          const result = await acquired.commit()
                           record(result)
-                          return { recorded: result.frame, decoded: overrideDecoded ?? acquired.decoded }
+                          return { recorded: result.frame, decoded: acquired.decoded }
                         },
                       }
                     },
