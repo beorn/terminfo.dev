@@ -5121,6 +5121,30 @@ export const POINTER_NOT_QUALIFIED = "pointer posts wait for this context's host
 export const POSITION_UNANSWERED = "The terminal didn't answer the position question, so nothing was pressed"
 
 /**
+ * The exact geometry access guard `createTermProbeSource` runs in live collection (#34529 Piece 98): any callback
+ * that reads `ctx.rows` or `ctx.cols` without `termNeedsGeometry: true` (or without measured geometry) throws
+ * `UndeclaredTerminalGeometry`. Shared by live collection and test sources so fakes refuse what live runs refuse.
+ */
+export function withGuardedTerminalGeometry<T extends object>(
+  source: T,
+  probe: Pick<ProbeDefinition, "id" | "termNeedsGeometry">,
+  geometry?: { readonly rows: number; readonly cols: number },
+): T & { readonly rows: number; readonly cols: number } {
+  const size = () => {
+    if (probe.termNeedsGeometry !== true || !geometry) {
+      const error = new Error(`App callback ${probe.id} accessed undeclared or unavailable terminal geometry`)
+      error.name = "UndeclaredTerminalGeometry"
+      throw error
+    }
+    return geometry
+  }
+  return Object.defineProperties(source, {
+    cols: { configurable: true, enumerable: true, get: () => size().cols },
+    rows: { configurable: true, enumerable: true, get: () => size().rows },
+  }) as T & { readonly rows: number; readonly cols: number }
+}
+
+/**
  * A library or multiplexer result the operator declared Untestable (Nov 4 16:55 PST: no library can show it; D160 on
  * #32762: a multiplexer only emits text cells and shapes no glyphs). The calling probe writes its reason once, in its
  * own definition, and names any exception there; this carries no source reference.

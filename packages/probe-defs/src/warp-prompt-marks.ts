@@ -175,8 +175,10 @@ export async function warpPromptMarkAppResult(
   }
   const capture = ctx.capture
 
+  let targetBoundaryRef: string | undefined
   const read = async (label: string, row: number): Promise<VariantRead> => {
     const boundary = await readBand(capture, geometry, "target", label + " boundary", band(row))
+    targetBoundaryRef ??= boundary.ref
     const across = await readBand(capture, geometry, "target", label + " history", retainedHistory())
     return { label, boundary: digestOf(boundary), history: digestOf(across) }
   }
@@ -262,7 +264,12 @@ export async function warpPromptMarkAppResult(
     pass: false,
     response,
     tests: [{ id: "criterion", status: "probe-todo", reason: "inconclusive: " + reason }],
-    observation: { outcome: "inconclusive", reason: "insufficient-evidence", assertionType: "screenshot" },
+    observation: {
+      outcome: "inconclusive",
+      reason: "insufficient-evidence",
+      assertionType: "screenshot",
+      ...(targetBoundaryRef !== undefined && { screenshotRef: targetBoundaryRef }),
+    },
   })
   // @cto 171e1def item 1: every open reason of the seven positional rows says W §1 stays unmet and why,
   // and cites the overlay-visibility control by digest. It is text only: no grade follows from it.

@@ -31,6 +31,7 @@ import {
   storedAssertion,
   withDecidingCalls,
   declaredUntestableResult,
+  withGuardedTerminalGeometry,
   notTestedResult,
   parserStateResult,
   reportsDecidedOutcome,
@@ -195,15 +196,7 @@ export function createTermProbeSource({
     }
     return { source: "env", locale: null }
   }
-  const size = () => {
-    if (probe.termNeedsGeometry !== true || !geometry) {
-      const error = new Error(`App callback ${probe.id} accessed undeclared or unavailable terminal geometry`)
-      error.name = "UndeclaredTerminalGeometry"
-      throw error
-    }
-    return geometry
-  }
-  return {
+  const source: Omit<TermProbeSource, "cols" | "rows"> = {
     kind: "live",
     ...(backendName !== undefined && { backendName }),
     ...(backendVersion !== undefined && { backendVersion }),
@@ -228,17 +221,12 @@ export function createTermProbeSource({
     queryMode,
     readInput: (pattern, timeoutMs = 1000, inject) => readResponse(pattern, timeoutMs, inject),
     readInjected: (pattern, timeoutMs, inject) => readInjectedOutcome(pattern, timeoutMs, inject),
-    get cols() {
-      return size().cols
-    },
-    get rows() {
-      return size().rows
-    },
     utf8Decoding,
     locale: () => readLocale().locale,
     localeReading: readLocale,
     captureGeometryRefusal,
   }
+  return withGuardedTerminalGeometry(source, probe, geometry)
 }
 
 /** Preserve the applicable CLI inventory; execution goes through runProbeBatch. */
@@ -2404,7 +2392,7 @@ async function runProbeBatchInRun(
       const declaredFlushMs = declaredAlacrittySyncOutputFlushMs(options.subject)
       if (declaredFlushMs !== undefined) probeSource.syncOutputFlushMs = declaredFlushMs
     }
-    if (ownsTerminal && promptMarkBoundaryRendering(options.subject)) {
+    if (ownsTerminal && promptMarkBoundaryRendering(options.subject) && !options.appDeclarations?.[probe.id]) {
       probeSource.promptMarkBoundaryRendering = true
     }
     const isDirectLinuxApp =

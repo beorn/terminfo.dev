@@ -33,9 +33,11 @@ import {
   type PointerAim,
   type PointerGrid,
   type PointerTerminal,
+  proveAltScreenShift,
   proveDrag,
   proveMove,
   provePointer,
+  queryGridSize,
 } from "./input-fixture.ts"
 import { currentTTYTraceMark } from "./tty.ts"
 
@@ -959,19 +961,40 @@ export async function createDarwinInput(options: DarwinInputOptions): Promise<In
     try {
       const seen = await provePointer(proving, terminal, grid)
       pointerRefusal = undefined
-      // #34529 Piece 97: Warp reports 1002/1003 moves only on its alternate screen (AltScreenElement); prove
-      // CGEvent move/drag delivery there for Warp alone so dual-screen probes can run. Other apps change by 0 bytes.
+      // #34529 Piece 97 / Piece 98: Warp reports 1002/1003 moves only on its alternate screen (AltScreenElement),
+      // where its text origin can shift uniformly relative to the normal screen. Measure both screens' CSI 18 t
+      // sizes and the uniform cell shift on the second screen via two 1000+1006 clicks (<= 3 cells per axis,
+      // exact match between both clicks), then prove move/drag against the shifted origin with the strict 1-cell
+      // limit. Other apps change by 0 bytes.
       const proveOnAltScreen = options.appName === "warp"
+      const formatSize = (size: { cols: number; rows: number } | null) =>
+        size ? `${size.cols}x${size.rows}` : "unanswered"
+      const normalSize = proveOnAltScreen ? await queryGridSize(terminal) : null
       try {
+        let proveGrid: PointerGrid = grid
+        let altFact = ""
         if (proveOnAltScreen) {
           terminal.write("\x1b[?1049h")
           if ((await terminal.queryCursorPosition()) === null) throw new Error("the position question got no answer")
+          const altSize = await queryGridSize(terminal)
+          const sizeFact = `second-screen CSI 18 t ${formatSize(altSize)} (normal ${formatSize(normalSize)})`
+          try {
+            const shifted = await proveAltScreenShift(proving, terminal, grid, altSize)
+            proveGrid = shifted.grid
+            altFact = `; ${sizeFact}; second-screen ${shifted.summary}`
+          } catch (error) {
+            const reason = error instanceof Error ? error.message : String(error)
+            if (reason.includes(POINTER_OVER_OTHER_WINDOW)) throw error
+            unproved.move = `this run could not prove a move: ${reason}`
+            unproved.drag = `this run could not prove a drag: ${reason}`
+            return `clicks proved: ${seen}; ${sizeFact}; moves refused: ${reason}; drags refused: ${reason}`
+          }
         }
-        const moves = await open("move", proveMove(proving, terminal, grid))
+        const moves = await open("move", proveMove(proving, terminal, proveGrid))
         const drags = unlimited.drag
-          ? await open("drag", proveDrag(proving, terminal, grid))
+          ? await open("drag", proveDrag(proving, terminal, proveGrid))
           : "drags refused: this mechanism has no drag in one post"
-        return `clicks proved: ${seen}; ${moves}; ${drags}`
+        return `clicks proved: ${seen}${altFact}; ${moves}; ${drags}`
       } finally {
         if (proveOnAltScreen) {
           terminal.write("\x1b[?1049l")

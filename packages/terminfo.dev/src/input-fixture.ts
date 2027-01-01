@@ -147,7 +147,24 @@ export interface PointerGrid {
   readonly aim?: PointerAim
 }
 
-export type PointerTerminal = Required<Pick<TermProbeSource, "write" | "queryCursorPosition" | "readInjected">>
+export type PointerTerminal = Required<Pick<TermProbeSource, "write" | "queryCursorPosition" | "readInjected">> & {
+  readonly query?: TermProbeSource["query"]
+}
+
+export interface GridSize {
+  readonly cols: number
+  readonly rows: number
+}
+
+/** Query the terminal's text-grid size in cells via CSI 18 t (`\x1b[8;rows;colst`). */
+export async function queryGridSize(terminal: PointerTerminal): Promise<GridSize | null> {
+  if (!terminal.query) return null
+  const match = await terminal.query("\x1b[18t", /\x1b\[8;(\d+);(\d+)t/, 2000)
+  if (!match) return null
+  const rows = Number(match[1])
+  const cols = Number(match[2])
+  return Number.isInteger(rows) && rows > 0 && Number.isInteger(cols) && cols > 0 ? { cols, rows } : null
+}
 
 /** The point every test clicks and a second one far from it, each with the cell the measured grid puts there. */
 function proofPoints(grid: PointerGrid) {
@@ -235,6 +252,95 @@ export async function provePointer(
   } finally {
     terminal.write("\x1b[?1006l\x1b[?1000l")
   }
+}
+
+export interface AltScreenShift {
+  readonly dCol: number
+  readonly dRow: number
+  readonly grid: PointerGrid
+  readonly summary: string
+}
+
+const MAX_ALT_SCREEN_SHIFT_CELLS = 3
+
+/**
+ * Measure a uniform cell shift on the second screen (#34529 Piece 98): click the two normal-screen
+ * target points under 1000+1006, require each to land within 3 cells per axis AND both to shift by
+ * the exact same `(dCol, dRow)`, then return a shifted `PointerGrid` so `proveMove` and `proveDrag`
+ * keep the strict 1-cell limit against the measured second-screen origin.
+ */
+export async function proveAltScreenShift(
+  input: Pick<InputFixture, "injectClick">,
+  terminal: PointerTerminal,
+  grid: PointerGrid,
+  altSize?: GridSize | null,
+): Promise<AltScreenShift> {
+  const targets = proofPoints(grid)
+  const measured: { target: ProofPoint; col: number; row: number; dCol: number; dRow: number }[] = []
+  try {
+    terminal.write("\x1b[?1002l\x1b[?1003l\x1b[?1000h\x1b[?1006h")
+    for (const target of targets) {
+      let raw = ""
+      for (let attempt = 1; attempt <= 3 && raw === ""; attempt++) {
+        await applied(terminal)
+        raw = (
+          await terminal.readInjected(/^\x1b\[<0;\d+;\d+M\x1b\[<0;\d+;\d+m$/, 2000, () =>
+            input.injectClick(1, { x: target.x, y: target.y }),
+          )
+        ).raw
+      }
+      const report = /^\x1b\[<0;(\d+);(\d+)M\x1b\[<0;\1;\2m$/.exec(raw)
+      if (!report) {
+        const came = raw === "" ? "nothing" : JSON.stringify(raw)
+        throw new Error(`second-screen click at ${target.x},${target.y} came back as ${came}`)
+      }
+      const col = Number(report[1])
+      const row = Number(report[2])
+      const dCol = col - target.column
+      const dRow = row - target.row
+      if (Math.abs(dCol) > MAX_ALT_SCREEN_SHIFT_CELLS || Math.abs(dRow) > MAX_ALT_SCREEN_SHIFT_CELLS) {
+        throw new Error(
+          `second-screen shift at ${target.x},${target.y} (${dCol} cols, ${dRow} rows) exceeds ${MAX_ALT_SCREEN_SHIFT_CELLS} cells: aimed at cell ${target.column},${target.row} arrived in cell ${col},${row}`,
+        )
+      }
+      measured.push({ target, col, row, dCol, dRow })
+    }
+  } finally {
+    terminal.write("\x1b[?1006l\x1b[?1000l")
+  }
+  const [first, second] = measured as [
+    (typeof measured)[number],
+    (typeof measured)[number],
+  ]
+  if (first.dCol !== second.dCol || first.dRow !== second.dRow) {
+    throw new Error(
+      `second-screen shifts disagreed: ${first.dCol},${first.dRow} at ${first.target.x},${first.target.y} (${first.col},${first.row} for ${first.target.column},${first.target.row}) vs ${second.dCol},${second.dRow} at ${second.target.x},${second.target.y} (${second.col},${second.row} for ${second.target.column},${second.target.row})`,
+    )
+  }
+  const { dCol, dRow } = first
+  const shiftedOrigin = {
+    x: grid.origin.x - dCol * grid.cell.width,
+    y: grid.origin.y - dRow * grid.cell.height,
+  }
+  const cols = Math.max(grid.cols, altSize?.cols ?? 0, first.col, second.col)
+  const rows = Math.max(grid.rows, altSize?.rows ?? 0, first.row, second.row)
+  const shiftedGrid: PointerGrid = {
+    origin: shiftedOrigin,
+    cell: grid.cell,
+    cols,
+    rows,
+    aim: {
+      ...(grid.aim ?? DEFAULT_AIM),
+      far: { x: second.target.x, y: second.target.y },
+    },
+  }
+  const signed = (n: number) => (n >= 0 ? `+${n}` : `${n}`)
+  const summary =
+    `shift ${signed(dCol)} cols, ${signed(dRow)} rows ` +
+    `(origin ${shiftedOrigin.x},${shiftedOrigin.y} from ${grid.origin.x},${grid.origin.y}; ` +
+    `${first.target.x},${first.target.y} ${first.target.column},${first.target.row}->${first.col},${first.row}; ` +
+    `${second.target.x},${second.target.y} ${second.target.column},${second.target.row}->${second.col},${second.row})`
+  return { dCol, dRow, grid: shiftedGrid, summary }
 }
 
 /**

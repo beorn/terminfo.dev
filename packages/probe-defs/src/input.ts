@@ -2087,14 +2087,27 @@ async function warpDualScreenMouse(ctx: TermProbeSource, kind: "drag" | "move"):
   const moveXs = geom
     ? [Math.floor(geom.textWidth / 2 - geom.cellWidth), Math.floor(geom.textWidth / 2 + geom.cellWidth)]
     : [0, 0]
-  const startSize = { rows: ctx.rows, cols: ctx.cols }
+  const querySize = async (): Promise<{ rows: number; cols: number } | null> => {
+    const match = await ctx.query("\x1b[18t", /\x1b\[8;(\d+);(\d+)t/)
+    if (!match) return null
+    const rows = Number(match[1])
+    const cols = Number(match[2])
+    return Number.isInteger(rows) && rows > 0 && Number.isInteger(cols) && cols > 0 ? { rows, cols } : null
+  }
   const record = {
     mode,
     ...(kind === "move" ? { points: moveXs, y: moveY } : {}),
+    sizes: {
+      before: null as { rows: number; cols: number } | null,
+      alt: null as { rows: number; cols: number } | null,
+      after: null as { rows: number; cols: number } | null,
+    },
     altScreen: { on: [] as string[], off: "" },
     normalScreen: { clearingDrag: "", on: [] as string[], off: "" },
   }
   const open = (reason: string) => notTestedResult(`Open: ${reason}`, record)
+  record.sizes.before = await querySize()
+  if (!record.sizes.before) return open("window size question (CSI 18 t) unanswered before mouse test")
   let onAltScreen = false
   let fail: string | undefined
   const syncPos = async (where: string) => {
@@ -2128,6 +2141,7 @@ async function warpDualScreenMouse(ctx: TermProbeSource, kind: "drag" | "move"):
     ctx.write("\x1b[?1049h")
     onAltScreen = true
     if (await syncPos("after entering the second screen")) {
+      record.sizes.alt = await querySize()
       ctx.write(modeOn)
       for (let i = 0; i < 2 && !fail; i++) {
         record.altScreen.on.push((await capture(`second-screen gesture ${i + 1}`, gestureAct(i))) ?? "")
@@ -2160,7 +2174,11 @@ async function warpDualScreenMouse(ctx: TermProbeSource, kind: "drag" | "move"):
     }
   }
   if (fail) return open(fail)
-  if (ctx.rows !== startSize.rows || ctx.cols !== startSize.cols) return open("window size changed during mouse test")
+  record.sizes.after = await querySize()
+  if (!record.sizes.after) return open("window size question (CSI 18 t) unanswered after mouse test")
+  if (record.sizes.after.rows !== record.sizes.before.rows || record.sizes.after.cols !== record.sizes.before.cols) {
+    return open("window size changed during mouse test")
+  }
   if (record.altScreen.off !== "a" || record.normalScreen.off !== "a") {
     return open("mode-off gesture emitted bytes other than key a")
   }
