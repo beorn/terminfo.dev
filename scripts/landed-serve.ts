@@ -400,7 +400,7 @@ export function createSiteRebuilder(args: { runsDir?: string; outRoot: string; t
  */
 /** hh#37605 (@cto 86815108): every refusal about a landing's absent content names where content lives. */
 export const LANDING_CONTENT_RULE = "content is materialized only in the preview's pinned landing"
-/** Writing back 113k content files took about a minute on hab1; bounded well past that. */
+/** Writing back 113k content files took about a minute on the build host; bounded well past that. */
 const LANDING_CONTENT_FILL_TIMEOUT_MS = 10 * 60 * 1000
 /**
  * hh#39590 (@cto b4c29515): a release is a hardlink copy of its landing, so it keeps the landing's `.git` gitfile and
@@ -705,7 +705,7 @@ function linkObjectStore(store: string, into: string, relative = ""): void {
  * and an artifact absent (2026-11-29). So probe `git ls-files -d`, and after the disable write exactly the remaining
  * paths, which also heals a fill that was interrupted part-way.
  *
- * Asynchronous on purpose: the fill writes back ~113k files (about 20 s on hab1), and it runs in the process that
+ * Asynchronous on purpose: the fill writes back ~113k files (about 20 s on the build host), and it runs in the process that
  * serves the previous build. A synchronous fill froze that server past hab's 15 s health probe, so the follow read
  * the site as dead and rolled the pin back (landing 48f59313, 2026-11-26 05:43Z, @dev/4 d50473a3).
  */

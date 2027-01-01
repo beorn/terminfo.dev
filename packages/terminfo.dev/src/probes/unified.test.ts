@@ -9791,7 +9791,7 @@ it("the wall reason counts from the row's first capture; one capture has no gap 
 })
 
 /**
- * @failure On a host whose screenshots are slower than the hosted macOS baseline (~1s, e.g. codimac ~1.85s),
+ * @failure On a host whose screenshots are slower than the hosted macOS baseline (~1s, e.g. an owned macOS host ~1.85s),
  *   fixed probe.wallMs budgets cut capture-bound sgr/mode/extension rows mid-capture instead of scaling with
  *   the host's measured capture time (#39689).
  * @level l1
@@ -9832,15 +9832,15 @@ it("scales capture-eligible probe budgets from the named host capture measuremen
     samples: 3,
   })
 
-  // Slow host (codimac 058ae2575d43 ~1850ms): scales sgr/mode/extension walls proportionally,
+  // Slow host (measured owned macOS run ~1850ms): scales sgr/mode/extension walls proportionally,
   // and non-anchored single-frame pixel captures (osc555-flash ~890ms) never dilute anchored pixel timing.
-  const codimacTiming = {
+  const slowHostTiming = {
     captureKind: "pixels" as const,
     servedAnchoredPixelMs: [1_820, 1_850, 1_900],
     servedCaptureMs: [890, 893, 900, 885, 895],
     calibrationRawGapsMs: [700, 702],
   }
-  expect(effectiveProbeWallMs(undefined, codimacTiming)).toEqual({
+  expect(effectiveProbeWallMs(undefined, slowHostTiming)).toEqual({
     wallMs: 55_500,
     baseWallMs: 30_000,
     scale: 1.85,
@@ -9848,10 +9848,10 @@ it("scales capture-eligible probe budgets from the named host capture measuremen
     source: "served-anchored-captures",
     samples: 3,
   })
-  expect(effectiveProbeWallMs(45_000, codimacTiming).wallMs).toBe(83_250)
-  expect(effectiveProbeWallMs(60_000, codimacTiming).wallMs).toBe(111_000)
-  expect(effectiveProbeWallMs(105_000, codimacTiming).wallMs).toBe(194_250)
-  expect(effectiveProbeWallMs(120_000, codimacTiming).wallMs).toBe(222_000)
+  expect(effectiveProbeWallMs(45_000, slowHostTiming).wallMs).toBe(83_250)
+  expect(effectiveProbeWallMs(60_000, slowHostTiming).wallMs).toBe(111_000)
+  expect(effectiveProbeWallMs(105_000, slowHostTiming).wallMs).toBe(194_250)
+  expect(effectiveProbeWallMs(120_000, slowHostTiming).wallMs).toBe(222_000)
 
   // Before two served captures exist (e.g. single-probe run), pixel probes fall back to calibration raw frame gaps (2x raw).
   expect(

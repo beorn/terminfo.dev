@@ -174,12 +174,12 @@ vi.mock("./iterm2-launch.ts", () => ({
     suiteDomainPresentWhileLive: true,
     suiteDomainLiveReadBytes: 42,
     operatorPrefsBefore: {
-      path: "/Users/codi/Library/Preferences/com.googlecode.iterm2.plist",
+      path: "/Users/alice/Library/Preferences/com.googlecode.iterm2.plist",
       present: true,
       sha256: "a".repeat(64),
     },
     operatorPrefsAfter: {
-      path: "/Users/codi/Library/Preferences/com.googlecode.iterm2.plist",
+      path: "/Users/alice/Library/Preferences/com.googlecode.iterm2.plist",
       present: true,
       sha256: "a".repeat(64),
     },
@@ -469,13 +469,13 @@ test("the owned-window admission passes an iTerm2 run-scoped launch, with no liv
           marker: { flag: "-suite", value: suiteDomain },
           targets: {
             suiteDomain,
-            operatorPrefsPath: "/Users/codi/Library/Preferences/com.googlecode.iterm2.plist",
-            suitePrefsPath: `/Users/codi/Library/Preferences/${suiteDomain}.plist`,
-            appSupportDir: `/Users/codi/Library/Application Support/${suiteDomain}`,
-            dotSuiteDir: `/Users/codi/.${suiteDomain}`,
+            operatorPrefsPath: "/Users/alice/Library/Preferences/com.googlecode.iterm2.plist",
+            suitePrefsPath: `/Users/alice/Library/Preferences/${suiteDomain}.plist`,
+            appSupportDir: `/Users/alice/Library/Application Support/${suiteDomain}`,
+            dotSuiteDir: `/Users/alice/.${suiteDomain}`,
           },
           operatorPrefsBefore: {
-            path: "/Users/codi/Library/Preferences/com.googlecode.iterm2.plist",
+            path: "/Users/alice/Library/Preferences/com.googlecode.iterm2.plist",
             present: true,
             sha256: "a".repeat(64),
           },
@@ -655,7 +655,7 @@ describe("cmux owned window (#35161)", () => {
 describe("Rex owned session (#41973)", () => {
   const rexApp = "/Applications/Rex.app/Contents/MacOS/Rex"
   const rexServer =
-    "/Users/codi/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex"
+    "/Users/alice/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex"
   const rexLaunch: RexSessionLaunch = {
     runId: "private-run",
     commandPath: "/private/run/rex-command.sh",
@@ -887,7 +887,7 @@ test("an omitted selection sends no ids to the daemon", async () => {
   )
 })
 
-// The codimac census found a fresh untitled login window beside the daemon window.
+// The owned-Mac census found a fresh untitled login window beside the daemon window.
 test("an isolated iTerm2 CLI launch verifies -suite marker basis, per-run prefs isolation, and exact-token teardown", async () => {
   const suiteDomain = "dev.terminfo.iterm2.private-run"
   const marker = { flag: "-suite", value: suiteDomain }
@@ -896,13 +896,13 @@ test("an isolated iTerm2 CLI launch verifies -suite marker basis, per-run prefs 
     marker,
     targets: {
       suiteDomain,
-      operatorPrefsPath: "/Users/codi/Library/Preferences/com.googlecode.iterm2.plist",
-      suitePrefsPath: `/Users/codi/Library/Preferences/${suiteDomain}.plist`,
-      appSupportDir: `/Users/codi/Library/Application Support/${suiteDomain}`,
-      dotSuiteDir: `/Users/codi/.${suiteDomain}`,
+      operatorPrefsPath: "/Users/alice/Library/Preferences/com.googlecode.iterm2.plist",
+      suitePrefsPath: `/Users/alice/Library/Preferences/${suiteDomain}.plist`,
+      appSupportDir: `/Users/alice/Library/Application Support/${suiteDomain}`,
+      dotSuiteDir: `/Users/alice/.${suiteDomain}`,
     },
     operatorPrefsBefore: {
-      path: "/Users/codi/Library/Preferences/com.googlecode.iterm2.plist",
+      path: "/Users/alice/Library/Preferences/com.googlecode.iterm2.plist",
       present: true as const,
       sha256: "a".repeat(64),
     },
@@ -1002,13 +1002,13 @@ test("an iTerm2 run whose operator prefs sha256 changed refuses to save and stil
     marker,
     targets: {
       suiteDomain,
-      operatorPrefsPath: "/Users/codi/Library/Preferences/com.googlecode.iterm2.plist",
-      suitePrefsPath: `/Users/codi/Library/Preferences/${suiteDomain}.plist`,
-      appSupportDir: `/Users/codi/Library/Application Support/${suiteDomain}`,
-      dotSuiteDir: `/Users/codi/.${suiteDomain}`,
+      operatorPrefsPath: "/Users/alice/Library/Preferences/com.googlecode.iterm2.plist",
+      suitePrefsPath: `/Users/alice/Library/Preferences/${suiteDomain}.plist`,
+      appSupportDir: `/Users/alice/Library/Application Support/${suiteDomain}`,
+      dotSuiteDir: `/Users/alice/.${suiteDomain}`,
     },
     operatorPrefsBefore: {
-      path: "/Users/codi/Library/Preferences/com.googlecode.iterm2.plist",
+      path: "/Users/alice/Library/Preferences/com.googlecode.iterm2.plist",
       present: true as const,
       sha256: "a".repeat(64),
     },

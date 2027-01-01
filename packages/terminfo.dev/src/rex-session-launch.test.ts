@@ -25,7 +25,7 @@ import {
 
 const RUN_ID = "0123456789abcdef0123456789abcdef"
 const SERVER =
-  "/Users/codi/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex"
+  "/Users/alice/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex"
 const APP = "/Applications/Rex.app/Contents/MacOS/Rex"
 const PREFLIGHT_MS = 1_794_489_720_400
 const PREFLIGHT = 1_794_489_720
@@ -62,7 +62,7 @@ const EXECUTABLES: Record<number, string> = {
   1: "/sbin/launchd",
 }
 
-/** Our session as ps reads it on codimac (S3 facts.txt): worker -> -zsh -> /usr/bin/login -> Rex Server, one tty. */
+/** Our session as ps reads it on macOS: worker -> -zsh -> /usr/bin/login -> Rex Server, one tty. */
 const STARTED = PREFLIGHT + 2
 const LIVE: Record<number, RexProcessFacts> = {
   57129: { pid: 57129, ppid: 57125, tty: "/dev/ttys004", startedAtEpochSeconds: STARTED, executable: "/bin/bash" },
@@ -73,7 +73,7 @@ const LIVE: Record<number, RexProcessFacts> = {
 function launchDeps(f: ReturnType<typeof fixture>, overrides: Partial<RexLaunchDeps> = {}, markerText?: string) {
   const calls = { newSession: [] as [string, string][], closeSession: [] as [string, string][] }
   let started = false
-  // As measured on codimac (S3): the session environment names Rex and its own version.
+  // As measured on macOS: the session environment names Rex and its own version.
   const marker = markerText ?? "57129 57125 /dev/ttys004 rex 1.0.1\n"
   const deps: RexLaunchDeps = {
     appProcesses: () => (started ? [{ pid: 57115, startedAtEpochSeconds: PREFLIGHT + 1 }] : []),
@@ -253,7 +253,7 @@ const OWNER: RexSessionOwner = {
 }
 
 /**
- * Rex 1.0.1 as measured on codimac (S3 probe5.txt): Close Session unlists the session but leaves its login, shell and
+ * Rex 1.0.1 as measured on macOS: Close Session unlists the session but leaves its login, shell and
  * command running; they exit once our command and shell are hung up, and the tty is free when all three are gone.
  */
 function stopDeps(overrides: Partial<RexStopDeps> = {}) {
@@ -401,7 +401,7 @@ test("the close asks System Events, not AppleScript's is-running, whether Rex ru
 })
 
 test("a session tty whose device no longer exists is held by nobody: macOS removes a pty's node once its last holder exits", () => {
-  // Measured on codimac (S3 run 20261210-0124): after the hang-up, `lsof -- /dev/ttys004` exits 1 with
+  // Measured on macOS (2026-12-10): after the hang-up, `lsof -- /dev/ttys004` exits 1 with
   // "status error on /dev/ttys004: No such file or directory"; that is the tty freed, not a failed read.
   const gone = join(mkdtempSync(join(tmpdir(), "rex-tty-")), "ttys004")
   expect(defaultRexStopDeps().ttyHolders(gone)).toEqual([])

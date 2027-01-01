@@ -458,7 +458,7 @@ const darwinProof = () => {
     collector: { pid: collector, startedAtEpochSeconds: 1792678808, ttyRdev: 268435459 },
     attachedClient: { pid: 55802, startedAtEpochSeconds: 1792678808, ttyRdev: 268435456 },
     chain: [
-      hop(collector, server, 501, 1792678808, "/Users/codi/.bun/bin/bun", 268435459),
+      hop(collector, server, 501, 1792678808, "/Users/alice/.bun/bin/bun", 268435459),
       hop(server, shell, 501, 1792678808, "/usr/local/Cellar/tmux/3.7/bin/tmux", 268435456),
       hop(shell, login, 501, 1792678807, "/bin/bash", 268435456),
       hop(login, owner, 0, 1792678807, "/usr/bin/login", 268435456),
@@ -591,7 +591,7 @@ const screenProof = () => {
     collector: { pid: collector, startedAtEpochSeconds: 1792678808, ttyRdev: ttys003 },
     attachedClient: { pid: client, startedAtEpochSeconds: 1792678806, ttyRdev: ttys000 },
     chain: [
-      hop(collector, paneLogin, 501, 1792678808, "/Users/codi/.bun/bin/bun", ttys003, "/Users/codi/.bun/bin/bun"),
+      hop(collector, paneLogin, 501, 1792678808, "/Users/alice/.bun/bin/bun", ttys003, "/Users/alice/.bun/bin/bun"),
       hop(paneLogin, server, 0, 1792678808, "login", ttys003, "/usr/bin/login"),
       hop(server, client, 501, 1792678807, "/usr/bin/SCREEN", null, "/usr/bin/screen"),
       hop(client, shell, 501, 1792678806, "/usr/bin/screen", ttys000, "/usr/bin/screen"),

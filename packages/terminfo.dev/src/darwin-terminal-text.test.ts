@@ -11,14 +11,14 @@ import { ALL_PROBES, type TermProbeSource } from "@terminfo/probe-defs"
 import { terminalAppHistoryReader, type TerminalHistoryControl } from "./darwin-terminal-text.ts"
 
 /**
- * The tab as measured on the codimac Terminal.app tab on 2026-12-24: `ESC[2J` pushes the erased
+ * The tab as measured on a macOS Terminal.app tab on 2026-12-24: `ESC[2J` pushes the erased
  * screen's rows into history as blank rows, and a line written under a full screen pushes exactly one
  * row out of it. `residue` is how many blank rows that clear leaves behind; the tab kept 1, 2 and 25
  * of them in one session, which is why the number is a parameter and not a constant.
  */
 function tab(options: { rows: number; residue: number; skipMarker?: number; countMode?: "terminal-app" | "cmux" }) {
   const screen: string[] = Array.from({ length: options.rows }, () => "")
-  const history: string[] = ["codi@MacBookPro ~ %"]
+  const history: string[] = ["alice@MacBookPro ~ %"]
   let cursor = 0
   const trimEmpty = (lines: readonly string[]) => {
     const out = [...lines]

@@ -396,7 +396,7 @@ describe("verifyTerminalIdentity", () => {
   })
 
   it("measures Rex's version from its own XTVERSION reply, never from the session environment (#41973)", () => {
-    // Measured on codimac, S3 run 20261210-0139: Rex 1.0.1 answers "rex 1.0.1" ahead of the DA1 sentinel.
+    // Measured on macOS (2026-12-10): Rex 1.0.1 answers "rex 1.0.1" ahead of the DA1 sentinel.
     const rex = { "device.xtversion": "\x1bP>|rex 1.0.1\x1b\\\x1b[?62;22c" }
     expect(resolveMeasuredAppVersion("rex", "", rex)).toBe("1.0.1")
     expect(resolveMeasuredAppVersion("rex", "1.0.1", rex)).toBe("1.0.1")
@@ -435,7 +435,7 @@ describe("verifyTerminalIdentity", () => {
   })
 
   it("verifies herdr from its own libghostty replies and refuses Ghostty's under its name (#38759)", () => {
-    // herdr 0.9.5's pane emulator, measured 2026-11-26 with no outer terminal answering (/hh/var/@dev12/herdr-test).
+    // herdr 0.9.5's pane emulator, measured 2026-11-26 with no outer terminal answering.
     const herdr = {
       "device.primary-da": "\x1b[?62;22c",
       "device.secondary-da": "\x1b[>1;0;0c",
@@ -457,7 +457,7 @@ describe("verifyTerminalIdentity", () => {
   })
 
   it("verifies Zellij from its own replies and refuses herdr's under its name (#38759)", () => {
-    // Zellij 0.46.0, measured 2026-11-26 in an isolated session (/hh/var/@dev12/zellij-test).
+    // Zellij 0.46.0, measured 2026-11-26 in an isolated session.
     const zellij = {
       "device.primary-da": "\x1b[?62;4;52c",
       "device.secondary-da": "\x1b[>0;4600;1c",

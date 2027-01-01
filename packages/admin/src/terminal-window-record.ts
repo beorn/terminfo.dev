@@ -1,5 +1,4 @@
-// #33152 (@cto 56e401d9 point 3; conditions and wording agreed with @dev/11, packet /hh/var/@dev11/33152/packet.md):
-// the hosted Terminal.app run record carries the launch and the disposal of its owned window, or the job refuses by name.
+// #33152: the hosted Terminal.app run record carries the launch and the disposal of its owned window, or the job refuses by name.
 import { createHash } from "node:crypto"
 import { existsSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"

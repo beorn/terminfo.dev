@@ -157,7 +157,7 @@ test("the process owner claim accepts Rex as Rex Server's session plus Rex.app's
     provider: "rex",
     ownerPid: 68127,
     executablePath:
-      "/Users/codi/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex",
+      "/Users/alice/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex",
     basis: { kind: "session", name: `terminfo-rex-${"d".repeat(32)}` },
     tty: "/dev/ttys004",
     windowOwnerPid: 57115,

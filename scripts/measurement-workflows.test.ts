@@ -169,7 +169,7 @@ test("Windows qualifications upload only encrypted evidence, even when the quali
   }
 })
 
-// #39478 (@cto da0afd2c): the custody key is hab1's existing ssh-ed25519 key, which age encrypts to natively, so the
+// #39478: the custody key can be an existing ssh-ed25519 key, which age encrypts to natively, so the
 // seal step accepts exactly one native age1 recipient or one ssh-ed25519 line and refuses everything else.
 test("the Windows qualification recipient is one age1 recipient or one ssh-ed25519 line, nothing else", () => {
   const workflow = parse(readFileSync(join(root, ".github/workflows/windows-measurement.yml"), "utf8"))
@@ -180,12 +180,12 @@ test("the Windows qualification recipient is one age1 recipient or one ssh-ed255
   // .NET's \A and \z are JavaScript's ^ and $ without the m flag: neither matches before a trailing newline.
   const accepts = new RegExp(pattern!.replace(/^\\A/u, "^").replace(/\\z$/u, "$"), "u")
   const key = `ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI${"Ab1+/".repeat(8)}xyz`
-  for (const recipient of [`age1${"q".repeat(58)}`, key, `${key} hab1-hh`]) {
+  for (const recipient of [`age1${"q".repeat(58)}`, key, `${key} alice@host`]) {
     expect(accepts.test(recipient), recipient).toBe(true)
   }
   for (const recipient of [
     "",
-    `ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQ${"A".repeat(40)} hab1-hh`,
+    `ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQ${"A".repeat(40)} alice@host`,
     `${key}\n${key}`,
     `${key}\n`,
     `age1${"q".repeat(58)}\nage1${"q".repeat(58)}`,

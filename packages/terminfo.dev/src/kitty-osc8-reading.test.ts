@@ -14,9 +14,9 @@ import { join } from "node:path"
 import { gradeAppSemanticState } from "../../probe-defs/src/app-semantic-state.ts"
 
 /**
- * The screen Kitty holds and the export its own remote control makes of it, shaped by the real bytes
- * (@cpo/term's look, /hh/var/@cpo/term/round2/kitty-osc8-look/): every line starts with an SGR reset, the end mark
- * comes back as ST, the id comes back unchanged, and the lines are LF-only.
+ * The screen Kitty holds and the export its own remote control makes of it, shaped by real Kitty output:
+ * every line starts with an SGR reset, the end mark comes back as ST, the id comes back unchanged,
+ * and the lines are LF-only.
  */
 function kittyScreen(blanks = "") {
   type Piece = { text: string; link?: { id?: string; uri: string } }

@@ -243,8 +243,7 @@ it("records which kind of build wrote the marker, so a run leftover never pages 
 
 it("writes the marker into a state root that does not exist yet (first start, 28268 AC4)", () => {
   // The unit's FIRST start writes the marker before the first build, and nothing creates the state root
-  // (/hh/var/terminfo-site did not exist). A missing root must not throw ENOENT here, or the unit restart-loops
-  // before it ever builds (@cto 0dc097ac).
+  // beforehand. A missing root must not throw ENOENT here, or the unit restart-loops before it ever builds.
   const parent = mkdtempSync(join(tmpdir(), "terminfo-site-marker-absent-"))
   const root = join(parent, "not-yet-created")
   try {
