@@ -51,7 +51,7 @@ export type ScreenDetail =
   /** Two flags in an app: one character each, one picture over two characters, or the letters side by side (#34529). */
   | { kind: "flags"; drawn: "character" | "picture" | "letters"; font?: string }
   /** Light and dark, switched four times: a report with the mode on, or how the app showed that it followed (#34529). */
-  | { kind: "theme-switch"; seen: "report" | "answer" | "background" }
+  | { kind: "theme-switch"; seen: "report" | "answer" | "background"; mux?: true }
   | {
       kind: "nearest-color"
       of: "images" | "erased" | "reversed"
@@ -77,6 +77,7 @@ export type ScreenDetail =
       resetRestored: boolean
     }
   | { kind: "altscreen-1047-empties" }
+  | { kind: "tmux-client-sgr"; capability: "overline" | "usstyle" }
 
 export type ScreenOutcome =
   | "unchanged"
@@ -126,6 +127,8 @@ export type EvidenceFacts =
       titleSetting?: string
       /** Read from the bytes the outer terminal received: it answers this command itself, so its log can't tell. */
       fromBytes?: true
+      /** Screen 5.0.3 alt-scroll: no second screen as delivered, so the wheel was tried on the one screen it has. */
+      singleScreen?: true
     }
   | {
       kind: "app-state"
@@ -133,6 +136,15 @@ export type EvidenceFacts =
       route: "held" | "redrawn" | "both" | "late" | "drawn-only" | "none"
       restored: boolean
       reversed: boolean
+    }
+  | {
+      kind: "app-state"
+      read: "mux-outer-title"
+      asks: "title-and-icon" | "icon" | "title" | "restore"
+      title: boolean
+      icon: boolean
+      restored: boolean
+      titleSetting?: string
     }
   | {
       kind: "app-state"
@@ -188,6 +200,8 @@ export type EvidenceFacts =
   | { kind: "app-state"; read: "warp-wheel-erase-painted"; lines: number; shiftRows: number }
   /** Direct app whose own source refuses Kitty animation commands silently while pictures show nothing moves (#34529). */
   | { kind: "app-state"; read: "animation-source-refusal" }
+  /** Multiplexer that accepts Kitty animation commands and shows only the first frame (#34529 Piece 43 / Piece 91). */
+  | { kind: "app-state"; read: "mux-animation-first-frame" }
   /** Whole-window pictures across 37%, 73%, 37% replay, clears, and made-up/plain controls (#34529). */
   | { kind: "app-state"; read: "osc9-progress-window" }
   /** XTGETXRES where every asked setting and a made-up control name answered "not set" (#34529). */
@@ -206,8 +220,8 @@ export type EvidenceFacts =
   | { kind: "app-state"; read: "held-alt-screen"; lines: number; keptSeparate: boolean }
   | { kind: "app-state"; read: "held-erase"; erased: boolean }
   | { kind: "app-state"; read: "held-osc720"; scrolled: boolean; lines?: number }
-  /** Multiplexer scrollback.viewport-hold-output: first visible line before/after ordinary and synchronized output (#34529 Piece 82.1). */
-  | { kind: "app-state"; read: "mux-viewport-hold"; held: boolean; snapped: boolean; inSync: boolean }
+  /** Multiplexer scrollback.viewport-hold-output: first visible line before/after ordinary and synchronized output (#34529 Piece 82.1 / Piece 91). */
+  | { kind: "app-state"; read: "mux-viewport-hold"; held: boolean; snapped: boolean; inSync: boolean; scrollAction: string }
   /** Herdr OSC 9;4 progress bar: unchanged whole window + outer log with clipboard and printed text (#34529 Piece 82.4). */
   | { kind: "app-state"; read: "herdr-progress" }
   /** Multiplexer DECSCLM smooth scrolling: outer log + 400-line equal pace times (#34529 Piece 82.7). */
@@ -1002,6 +1016,8 @@ export type AppStateRead =
   | { read: "outer-log"; command: string; control: string }
   /** #33630: Screen's reverse video, read from the outer record's findings beside the row's own pixel outcome. */
   | { read: "outer-reverse" }
+  /** #34529: titles and icon names a multiplexer passes on, read from the outer terminal's log. */
+  | { read: "mux-outer-title"; asks: "title-and-icon" | "icon" | "title" | "restore" }
   /** A command that must print nothing: a printed control moves the cursor, then each report must leave it. */
   | { read: "cursor"; command: string }
   /** A multiplexer's stored OSC 9;4 progress, read after each write (#44175). */
@@ -1062,12 +1078,18 @@ const outerLog = (command: string): AppStateRead => ({
 })
 
 export const APP_STATE_READS: Readonly<Record<string, readonly AppStateRead[]>> = {
-  "extensions.osc0-icon-title": [ICON_AND_TITLE, TITLE_BESIDE_CONTROLS, ICON_AND_TITLE_STORED],
-  "extensions.osc1-icon": [ICON_AND_TITLE, TITLE_BESIDE_CONTROLS],
-  "device.xtwinops-22": [TITLE_STACK],
-  "device.xtwinops-23": [TITLE_STACK],
+  "extensions.osc0-icon-title": [
+    ICON_AND_TITLE,
+    TITLE_BESIDE_CONTROLS,
+    ICON_AND_TITLE_STORED,
+    { read: "mux-outer-title", asks: "title-and-icon" },
+  ],
+  "extensions.osc1-icon": [ICON_AND_TITLE, TITLE_BESIDE_CONTROLS, { read: "mux-outer-title", asks: "icon" }],
+  "device.xtwinops-22": [TITLE_STACK, { read: "mux-outer-title", asks: "restore" }],
+  "device.xtwinops-23": [TITLE_STACK, { read: "mux-outer-title", asks: "restore" }],
   "extensions.osc2-title": [
     { read: "sequence", surface: "window title", set: "values", readings: "readings", after: "negative" },
+    { read: "mux-outer-title", asks: "title" },
   ],
   "extensions.osc7-cwd": [
     { read: "sequence", surface: "working directory", set: "paths", readings: "readings", after: "negative" },
@@ -1140,6 +1162,7 @@ export const APP_STATE_READS: Readonly<Record<string, readonly AppStateRead[]>> 
   "modes.alt-scroll-1007": [outerLog("The command that turns the mode on")],
   "modes.decsclm": [outerLog("The command that turns the mode on")],
   "modes.focus-tracking": [outerLog("The command that turns the mode on")],
+  "modes.synchronized-output": [outerLog("The command that turns synchronized output on")],
   "modes.xtpushcolors": [outerLog("The command that saves the color")],
   "modes.xtpopcolors": [outerLog("The command that brings the saved color back")],
   "extensions.osc7501-silent": [{ read: "cursor", command: "OSC 7501 program-status report" }],
@@ -1637,7 +1660,10 @@ function themeSwitchScreen(stored: StoredEvidence): ScreenResult | undefined {
   ) {
     fail(stored, "screen", "a light/dark reading that doesn't fit its result")
   }
-  return { outcome: passed ? "expected" : "changed", detail: { kind: "theme-switch", seen } }
+  return {
+    outcome: passed ? "expected" : "changed",
+    detail: { kind: "theme-switch", seen, ...(stored.subjectKind === "mux" && { mux: true as const }) },
+  }
 }
 
 /** A color that is right, but not to the last digit: the run names the one found and the one it is nearest to (#34529). */
@@ -1736,10 +1762,43 @@ function altScreen1047RetentionEmpties(stored: StoredEvidence): ScreenResult | u
   return { region, outcome: "expected", detail: { kind: "altscreen-1047-empties" } }
 }
 
+function tmuxClientSgrScreen(stored: StoredEvidence): ScreenResult | undefined {
+  if (
+    (stored.featureId !== "sgr.overline" && stored.featureId !== "sgr.underline-color-indexed") ||
+    stored.status !== "supported"
+  ) {
+    return undefined
+  }
+  const nestedCapture = parseEmbeddedJson(at(stored.callback, "capture"))
+  const observedObj = parseEmbeddedJson(stored.assertions[0]?.observed)
+  const payload = [stored.callback, nestedCapture, observedObj].find(
+    (entry) => isRecord(entry) && at(entry, "tmuxClient") !== undefined,
+  )
+  if (!payload || !isRecord(payload)) return undefined
+  const capability = stored.featureId === "sgr.overline" ? "overline" : "usstyle"
+  const features = at(payload, "tmuxClient.features")
+  const hasFeature = Array.isArray(features) && features.includes(capability)
+  const colors = at(payload, "colors")
+  const hasColors =
+    capability === "overline" ||
+    (Array.isArray(colors) &&
+      colors.length >= 2 &&
+      colors.every((c) => isRecord(c) && Number.isSafeInteger(c.index) && c.apart === true))
+  if (!hasFeature || !hasColors) {
+    fail(stored, "screen", "a tmux client capability reading whose feature list or palette check is missing")
+  }
+  return {
+    region: readRegion(at(payload, "picture.region")) ?? regionOf(stored),
+    outcome: "expected",
+    detail: { kind: "tmux-client-sgr", capability },
+  }
+}
+
 function screenResult(stored: StoredEvidence, kind: "screen" | "text-readback"): ScreenResult {
   const captures = captureObjects(stored.callback)
   const resolved =
     altScreen1047RetentionEmpties(stored) ??
+    tmuxClientSgrScreen(stored) ??
     ligatureScreen(stored, captures[0]) ??
     flagScreen(stored) ??
     nearestColorScreen(stored) ??
@@ -1778,6 +1837,7 @@ function declaredRead(stored: StoredEvidence): AppStateRead | undefined {
     if (read.read === "links") return ["links"]
     if (read.read === "link-clicks") return ["detail.opener", "detail.steps"]
     if (read.read === "outer-reverse") return ["outerCommands.findings", "pixels"]
+    if (read.read === "mux-outer-title") return ["outerCommands.findings"]
     return ["outerCommands"]
   }
   return APP_STATE_READS[stored.featureId]?.find((read) =>
@@ -2019,6 +2079,46 @@ function declaredFacts(stored: StoredEvidence, read: AppStateRead): EvidenceFact
       reversed: pixels === "supported",
     }
   }
+  if (read.read === "mux-outer-title") {
+    const [first, made, title, icon, restored, other, closed] = [
+      "first",
+      "made",
+      "title",
+      "icon",
+      "restored",
+      "other",
+      "closed",
+    ].map((key) => at(stored.callback, `outerCommands.findings.${key}`))
+    const passed = stored.status === "supported"
+    const failed = stored.status === "unsupported"
+    const allBool = [first, made, title, icon, restored, other, closed].every((value) => typeof value === "boolean")
+    const fits =
+      allBool &&
+      first === true &&
+      made === false &&
+      ((read.asks === "title-and-icon" &&
+        ((passed && title === true && icon === true) || (failed && closed === true && title === true && icon === false))) ||
+        (read.asks === "icon" &&
+          ((passed && icon === true && title === false) ||
+            (failed && (title === true || (closed === true && icon === false))))) ||
+        (read.asks === "title" && passed && title === true) ||
+        (read.asks === "restore" &&
+          ((passed && title === true && restored === true && other === false) ||
+            (failed && closed === true && restored === false))))
+    if (!fits) {
+      fail(stored, "app-state", "a multiplexer title log reading whose controls don't fit its result")
+    }
+    const passedOn = at(stored.callback, "outerCommands.passedOn")
+    return {
+      kind: "app-state",
+      read: "mux-outer-title",
+      asks: read.asks,
+      title: title as boolean,
+      icon: icon as boolean,
+      restored: restored as boolean,
+      ...(passedOn === "title-by-setting" && { titleSetting: titleSetting(stored) }),
+    }
+  }
   const sent = at(stored.callback, "outerCommands.targetSent")
   // Herdr OSC 9;4 (#34529 Piece 43 Step 6 / Piece 82.4): whole-window unchanged + outer log shows clipboard & text.
   if (stored.featureId === "extensions.osc9-progress" && at(stored.callback, "seen.herdrProgressCheck") === true) {
@@ -2123,6 +2223,92 @@ function declaredFacts(stored: StoredEvidence, read: AppStateRead): EvidenceFact
       ...(passedOn === "title-by-setting" && { titleSetting: titleSetting(stored) }),
     }
   }
+  // GNU Screen modes.synchronized-output (#34529 Piece 87 Part C): Kitty outer log + direct Kitty control + CPR fence.
+  if (stored.featureId === "modes.synchronized-output") {
+    const nonce = at(stored.callback, "outerCommands.detail.nonce")
+    const lines = at(stored.callback, "outerCommands.detail.unknown.lines")
+    const controls = at(stored.callback, "outerCommands.detail.commands.control")
+    const passedOn = at(stored.callback, "outerCommands.passedOn")
+    const fenceRow = at(stored.callback, "seen.fence.row")
+    const fenceCol = at(stored.callback, "seen.fence.col")
+    const controlArrived =
+      (typeof controls === "number" && Number.isSafeInteger(controls) && controls >= 0) ||
+      (typeof nonce === "string" &&
+        Array.isArray(lines) &&
+        wroteIt(nonce, stored) &&
+        lines.some((line) => typeof line === "string" && line.includes(nonce)))
+    if (
+      stored.status !== "unsupported" ||
+      sent !== false ||
+      (passedOn !== "title" && passedOn !== "title-by-setting") ||
+      at(stored.callback, "outerCommands.findings.directKittyControlVerified") !== true ||
+      at(stored.callback, "outerCommands.detail.directControl.commandPresent") !== true ||
+      !Number.isSafeInteger(fenceRow) ||
+      !Number.isSafeInteger(fenceCol) ||
+      !controlArrived
+    ) {
+      fail(
+        stored,
+        "app-state",
+        "a synchronized-output outer-log reading without its direct control, title, or cursor fence",
+      )
+    }
+    return {
+      kind: "app-state",
+      read: "outer-log",
+      command: read.command,
+      control: "the text and the title sent after it",
+      ...(passedOn === "title-by-setting" && { titleSetting: titleSetting(stored) }),
+      sent: false,
+      controlArrived: true,
+    }
+  }
+  // Screen single-screen modes.alt-scroll-1007 (#34529 Piece 43 / Piece 91): all 3 pictures match, wheel sends arrows off/on/off, mode 1007 absent from outer log.
+  if (stored.featureId === "modes.alt-scroll-1007" && at(stored.callback, "seen.screenSingleScreen") === true) {
+    const nonce = at(stored.callback, "outerCommands.detail.nonce")
+    const lines = at(stored.callback, "outerCommands.detail.unknown.lines")
+    const controls = at(stored.callback, "outerCommands.detail.commands.control")
+    const passedOn = at(stored.callback, "outerCommands.passedOn")
+    const picMain = at(stored.callback, "seen.pictures.main")
+    const picAlt = at(stored.callback, "seen.pictures.alternate")
+    const picRestored = at(stored.callback, "seen.pictures.restored")
+    const ctrl = at(stored.callback, "seen.control")
+    const turns = ["reset", "set", "again"].map((k) => at(stored.callback, `seen.${k}`))
+    const controlArrived =
+      (typeof controls === "number" && Number.isSafeInteger(controls) && controls >= 0) ||
+      (typeof nonce === "string" &&
+        Array.isArray(lines) &&
+        wroteIt(nonce, stored) &&
+        lines.some((line) => typeof line === "string" && line.includes(nonce)))
+    if (
+      stored.status !== "unsupported" ||
+      sent !== false ||
+      !controlArrived ||
+      at(stored.callback, "seen.pictures.switches") !== false ||
+      !isDigest(picMain) ||
+      picAlt !== picMain ||
+      picRestored !== picMain ||
+      typeof ctrl !== "string" ||
+      !ctrl.startsWith("\x1b[<64;") ||
+      turns.some((t) => typeof t !== "string" || !/^\x1b[[O]A/.test(t))
+    ) {
+      fail(
+        stored,
+        "app-state",
+        "a single-screen alt-scroll reading whose pictures, wheel replies, or outer log controls don't fit",
+      )
+    }
+    return {
+      kind: "app-state",
+      read: "outer-log",
+      command: read.command,
+      control: "the text and the title sent after it",
+      ...(passedOn === "title-by-setting" && { titleSetting: titleSetting(stored) }),
+      sent: false,
+      controlArrived: true,
+      singleScreen: true,
+    }
+  }
   const nonce = at(stored.callback, "outerCommands.detail.nonce")
   const lines = at(stored.callback, "outerCommands.detail.unknown.lines")
   const controls = at(stored.callback, "outerCommands.detail.commands.control")
@@ -2150,7 +2336,7 @@ function declaredFacts(stored: StoredEvidence, read: AppStateRead): EvidenceFact
     ...(passedOn === "title-by-setting" && { titleSetting: titleSetting(stored) }),
     sent,
     controlArrived:
-      (controls as number) > 0 ||
+      (controls as number) >= 0 ||
       (wroteIt(nonce, stored) && lines.some((line) => typeof line === "string" && line.includes(nonce))),
   }
 }
@@ -2461,6 +2647,66 @@ function animationSourceRefusalReading(stored: StoredEvidence): EvidenceFacts | 
     refuse("moving-image pictures whose still image, playback, or hand selection don't fit")
   }
   return { kind: "app-state", read: "animation-source-refusal" }
+}
+
+/** Multiplexer that accepts Kitty animation commands and shows only the first frame while its outer terminal plays it (#34529 Piece 91). */
+function muxAnimationFirstFrameReading(stored: StoredEvidence): EvidenceFacts | undefined {
+  if (
+    stored.featureId !== "extensions.kitty-graphics.animation" ||
+    stored.status !== "unsupported" ||
+    stored.subjectKind !== "mux"
+  ) {
+    return undefined
+  }
+  const read = (path: string) => at(stored.callback, path)
+  const outer = read("outerPlaysAnimation")
+  if (outer === undefined) return undefined
+  const refuse = (what: string) => fail(stored, "app-state", what)
+  const outerOk =
+    isRecord(outer) &&
+    typeof outer.controlRunId === "string" &&
+    outer.controlRunId.trim().length > 0 &&
+    typeof outer.terminalId === "string" &&
+    outer.terminalId.trim().length > 0 &&
+    typeof outer.version === "string" &&
+    outer.version.trim().length > 0
+  const blank = read("digests.blank")
+  const reference = read("digests.reference")
+  const still = read("digests.still")
+  const clientFrame = read("digests.clientFrame")
+  const clientFrameWhole = read("digests.clientFrameWhole")
+  const samples = read("playbackSamples")
+  const replies = read("replies")
+  const stillOk =
+    Array.isArray(still) &&
+    still.length === 2 &&
+    isDigest(still[0]) &&
+    still[0] === still[1] &&
+    isDigest(blank) &&
+    still[0] !== blank &&
+    isDigest(reference) &&
+    still[0] === reference
+  const samplesOk =
+    Array.isArray(samples) &&
+    samples.length >= 5 &&
+    samples.every((s) => isDigest(at(s, "digest")) && at(s, "digest") === (still as unknown[])[0]) &&
+    samples.every((s) => isDigest(at(s, "wholeDigest")) && at(s, "wholeDigest") === at(samples[0], "wholeDigest"))
+  const handOk =
+    Array.isArray(clientFrame) &&
+    clientFrame.length === 2 &&
+    clientFrame[0] === (still as unknown[])[0] &&
+    clientFrame[1] === (still as unknown[])[0] &&
+    Array.isArray(clientFrameWhole) &&
+    clientFrameWhole.length === 2 &&
+    isDigest(clientFrameWhole[0]) &&
+    clientFrameWhole[0] === clientFrameWhole[1]
+  const refused =
+    Array.isArray(replies) &&
+    replies.some((reply) => isRecord(reply) && isRecord(reply.readback) && Boolean(refusalWords(reply.readback.match)))
+  if (!outerOk || !stillOk || !samplesOk || !handOk || refused) {
+    refuse("multiplexer moving-image pictures whose still image, playback, hand selection, or outer control don't fit")
+  }
+  return { kind: "app-state", read: "mux-animation-first-frame" }
 }
 
 /** Whole-window picture proof for VS Code / Cursor `extensions.notifications` (editor-osc9-notifications.ts, #34529 Piece 83.1). */
@@ -2876,6 +3122,13 @@ function bareRecordReading(stored: StoredEvidence): EvidenceFacts | undefined {
       if (ordinary === null || synchronized === null) {
         refuse("multiplexer viewport-hold phases that don't satisfy the test's controls")
       }
+      const routeRaw = typeof cb.route === "string" ? cb.route.trim() : ""
+      const routeMatch =
+        /delivered (?:copy-mode keys|scroll commands) \(([^;()]+);\s*(?:exit|return) with [^;()]+\)$/.exec(routeRaw)
+      const scrollAction = routeMatch?.[1]?.trim().replace(/\bPage_?Up\b/g, "Page Up")
+      if (!scrollAction || /\b(?:kitty|wezterm|ghostty|alacritty|xterm)\b/i.test(scrollAction)) {
+        refuse("multiplexer viewport-hold reading without a recognized scroll key or command in route")
+      }
       const held = ordinary === "held" && synchronized === "held"
       if (passed !== held) refuse("multiplexer viewport-hold phases that don't match the verdict")
       const failed = ordinary !== "held" ? ordinary : synchronized
@@ -2885,6 +3138,7 @@ function bareRecordReading(stored: StoredEvidence): EvidenceFacts | undefined {
         held,
         snapped: !held && failed === "snapped",
         inSync: !held && ordinary === "held",
+        scrollAction,
       }
     }
   }
@@ -3952,6 +4206,8 @@ export function evidenceFacts(stored: StoredEvidence): EvidenceFacts {
   if (warpWheel) return warpWheel
   const animSource = animationSourceRefusalReading(stored)
   if (animSource) return animSource
+  const muxAnimFirst = muxAnimationFirstFrameReading(stored)
+  if (muxAnimFirst) return muxAnimFirst
   const progressWindow = osc9ProgressPixelsReading(stored)
   if (progressWindow) return progressWindow
   const editorOsc9 = editorOsc9NotificationReading(stored)
@@ -4153,6 +4409,16 @@ function screenDetailSentences(detail: ScreenDetail, region?: Region): string[] 
         region ? `Compared ${rows(region)} of the screen with the expected result.` : "Checked the screen after the test.",
         "Mode 47 empties the second screen too, so we can't tell which command did it here.",
       ]
+    case "tmux-client-sgr":
+      return detail.capability === "overline"
+        ? [
+            "Compared the drawn text on screen and checked tmux's list of what the terminal around it supports.",
+            "The line above the text matched, and the terminal around tmux lists overline support.",
+          ]
+        : [
+            "Compared the colored underlines on screen and checked tmux's list of what the terminal around it supports.",
+            "The palette underline colors matched, and the terminal around tmux accepts palette underline colors.",
+          ]
     case "blink":
       return [
         `Sampled ${region ? rows(region) : "the styled cells"} ${detail.samples} times across ${detail.spanMs} ms.`,
@@ -4225,15 +4491,17 @@ function screenDetailSentences(detail: ScreenDetail, region?: Region): string[] 
           ? `In jump mode the red band was already on row ${detail.settledRow} at the first look; at 9 lines a second it had not arrived yet and reached row ${detail.settledRow} afterwards.`
           : `The red band was already on row ${detail.settledRow} at the first look, while a 9-lines-a-second scroll would still be running, just as in jump mode.`,
       ]
-    case "theme-switch":
+    case "theme-switch": {
+      const who = detail.mux ? "the multiplexer" : "the app"
       return [
         "Switched the system between light and dark four times, twice with the mode on, and listened after each switch.",
         detail.seen === "report"
           ? "The right report came both times the mode was on, and none while it was off."
           : detail.seen === "answer"
-            ? "No report came, although each time we asked, the app named the right theme."
-            : "No report came, although the app changed its own background each time.",
+            ? `No report came, although each time we asked, ${who} named the right theme.`
+            : `No report came, although ${who} changed its own background each time.`,
       ]
+    }
     case "scroll-up":
       return [
         "Captured the viewport at the bottom and scrolled into history before sending OSC 720.",
@@ -4425,6 +4693,39 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
         `${route}; the blank cells read ${facts.reversed ? "reversed" : "unchanged"}, and ESC[?5l ${facts.restored ? "restored the original colours" : "did not restore them"}.`,
       ]
     }
+    if (facts.read === "mux-outer-title") {
+      const setting = facts.titleSetting ? `, with the multiplexer's ${facts.titleSetting} setting on` : ""
+      const first = `Read the log of the terminal around the multiplexer to see which titles and icon names it got${setting}.`
+      if (facts.asks === "title-and-icon") {
+        return [
+          first,
+          facts.icon
+            ? "Both the window title and the icon name reached it, while a made-up command did not."
+            : "The window title reached it, but the icon name did not, while the closing text and title did.",
+        ]
+      }
+      if (facts.asks === "icon") {
+        return [
+          first,
+          facts.icon && !facts.title
+            ? "The icon name reached it without changing the window title, while a made-up command did not."
+            : facts.title && facts.icon
+              ? "The name we sent arrived as the window title and as the icon name."
+              : facts.title
+                ? "The name we sent arrived as the window title, not as the icon name."
+                : "The icon name did not reach it, while earlier titles and the closing text did.",
+        ]
+      }
+      if (facts.asks === "title") {
+        return [first, "The window title reached it, while a made-up command did not."]
+      }
+      return [
+        first,
+        facts.restored
+          ? "After the push and pop, the saved window title reached it again."
+          : "After the push and pop, the saved window title did not come back, while the closing text and title did.",
+      ]
+    }
     if (facts.read === "herdr-progress") {
       return [
         "Read the log of the terminal around the multiplexer to see which commands it got.",
@@ -4439,6 +4740,12 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
       ]
     }
     if (facts.read === "outer-log") {
+      if (facts.singleScreen) {
+        return [
+          `Read the log of the terminal around the multiplexer to see which commands it got: ${facts.command.toLowerCase()} did not reach it, while ${facts.control} did.`,
+          "Screen has no second screen as delivered, so the wheel was tried on the one it has; it sent arrow keys whether mode 1007 was on or off.",
+        ]
+      }
       return [
         facts.fromBytes
           ? "Read every byte the outer terminal got."
@@ -4532,6 +4839,12 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
       return [
         "The still image showed, nothing moved across several turns, and asking for the second picture changed nothing either.",
         "This version's own code refuses the animation commands without sending an answer back.",
+      ]
+    }
+    if (facts.read === "mux-animation-first-frame") {
+      return [
+        "Sent a two-frame animation and checked both timed playback and manual frame selection.",
+        "The first image showed, and neither timed playback nor selecting the second frame changed it.",
       ]
     }
     if (facts.read === "osc9-progress-window") {
@@ -4648,11 +4961,11 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
     }
     if (facts.read === "mux-viewport-hold") {
       return [
-        "Scrolled back with the multiplexer's own keys, printed new lines, and compared the first visible line before and after.",
+        `Scrolled back with ${facts.scrollAction}, printed new lines, and compared the first visible line before and after.`,
         facts.held
           ? "The first visible line stayed in place for both ordinary and synchronized output."
           : facts.snapped
-            ? `As soon as the new line arrived${facts.inSync ? " inside a synchronized update" : ""}, the view jumped back to the bottom.`
+            ? `As soon as the new line arrived${facts.inSync ? " inside a synchronized update" : ""}, the view jumped to the bottom.`
             : `The view moved down one line with the new output${facts.inSync ? " inside a synchronized update" : ""} instead of staying in place.`,
       ]
     }

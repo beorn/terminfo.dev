@@ -5498,8 +5498,10 @@ function buildCardModelInner(input: BuildCardInput, partWords: ReturnType<typeof
   })
 
   // Collapse calibration/control/negative/restore writes on window-title/icon/cwd probes (Rule 6)
-  // The folder test on macOS sends the made-up command first; what comes after it is the test itself (#34529).
-  const madeUpComesFirst = /^\x1b\]7654;file:/.test(activeSteps[0]?.sequence ?? "")
+  // The folder test on macOS and the multiplexer outer-title log tests send the made-up command before the command under test (#34529).
+  const madeUpComesFirst =
+    /^\x1b\]7654;file:/.test(activeSteps[0]?.sequence ?? "") ||
+    activeSteps.some((s) => /^\x1b\]7654;tdv-made-/.test(s.sequence))
   if (isTitleOrCwdCalibrationProbe && activeSteps.length > 1 && !madeUpComesFirst) {
     const negIdx = activeSteps.findIndex((s) => /\x1b\]7654;/.test(s.sequence))
     const preNeg = negIdx >= 0 ? activeSteps.slice(0, negIdx) : activeSteps
@@ -6929,7 +6931,7 @@ export function variationSelectorNamesItsFailure(
  * pairing earns the sentence; anything else keeps the words it has.
  */
 const MUX_NOT_FORWARDED =
-  /The (?:OSC \d+ \S+ query|SGR 5[89] .+ command) did not reach it, but the title change sent after it did\.|did not reach it, but the text (?:and the title sent|printed) after it did\b/
+  /The (?:OSC \d+ \S+ query|SGR 5[89] .+ (?:command|reset)) did not reach it, but the title change sent after it did\.|did not reach it, but the text (?:and the title sent|printed) after it did\b/
 
 /**
  * D7 (@cpo/term, repairs-1225-2 part D, 25 Dec): a screenshot card whose trace keeps no cell contents answered with
