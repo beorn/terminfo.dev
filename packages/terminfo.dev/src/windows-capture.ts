@@ -52,7 +52,7 @@ const DIB_RGB_COLORS = 0
 const BI_RGB = 0
 const ERROR_ACCESS_DENIED = 5
 const HGDI_ERROR = 0xffffffffffffffffn
-const MAX_TOP_LEVEL_WINDOWS = 4096
+export const MAX_TOP_LEVEL_WINDOWS = 4096
 
 const isSelectObjectFailure = (handleValue: bigint): boolean => handleValue === 0n || handleValue === HGDI_ERROR
 /** With the picture's own 30 ms this keeps the 38 to 63 ms after which every second picture was right. */
@@ -497,7 +497,12 @@ export function loadWin32CaptureOs(ffiOverride?: Win32CaptureFfi): Win32CaptureO
       const classBuf = new Uint8Array(512)
 
       let hwnd = user32.GetTopWindow(handle(0n))
-      while (hwnd !== 0n && !seen.has(hwnd) && seen.size < MAX_TOP_LEVEL_WINDOWS) {
+      while (hwnd !== 0n && !seen.has(hwnd)) {
+        if (seen.size >= MAX_TOP_LEVEL_WINDOWS) {
+          throw new Error(
+            `Windows capture: enumerateVisibleWindows reached MAX_TOP_LEVEL_WINDOWS (${MAX_TOP_LEVEL_WINDOWS}); window census is incomplete`,
+          )
+        }
         seen.add(hwnd)
         pidView.setUint32(0, 0, true)
         user32.GetWindowThreadProcessId(handle(hwnd), ptr(pidBuf))
@@ -543,7 +548,12 @@ export function loadWin32CaptureOs(ffiOverride?: Win32CaptureFfi): Win32CaptureO
       const classBuf = new Uint8Array(512)
 
       let hwnd = user32.GetTopWindow(handle(0n))
-      while (hwnd !== 0n && !seen.has(hwnd) && seen.size < MAX_TOP_LEVEL_WINDOWS) {
+      while (hwnd !== 0n && !seen.has(hwnd)) {
+        if (seen.size >= MAX_TOP_LEVEL_WINDOWS) {
+          throw new Error(
+            `Windows capture: enumerateVisibleWindows reached MAX_TOP_LEVEL_WINDOWS (${MAX_TOP_LEVEL_WINDOWS}); window census is incomplete`,
+          )
+        }
         seen.add(hwnd)
         const visible = user32.IsWindowVisible(handle(hwnd)) !== 0
         const iconic = user32.IsIconic(handle(hwnd)) !== 0
@@ -959,19 +969,12 @@ export async function createWindowsCapture(
           ownerPid: target.ownerPid,
           assertOwned: assertConsole,
           listVisibleWindows() {
-            const rows = winOs.enumerateVisibleWindows
-              ? winOs.enumerateVisibleWindows()
-              : winOs
-                  .enumerateOwnedWindows(appPid, consoleHwnd)
-                  .filter((row) => row.visible && !row.iconic)
-                  .map((row) => ({
-                    hwnd: row.hwnd,
-                    ownerPid: row.ownerPid,
-                    className: row.className,
-                    width: row.window.width,
-                    height: row.window.height,
-                  }))
-            return rows.map((row) => ({
+            if (!winOs.enumerateVisibleWindows) {
+              throw new Error(
+                "Windows capture: enumerateVisibleWindows is unavailable; refusing to fall back to owned windows alone",
+              )
+            }
+            return winOs.enumerateVisibleWindows().map((row) => ({
               hwnd: formatHwnd(row.hwnd),
               ownerPid: row.ownerPid,
               className: row.className,
