@@ -3244,6 +3244,102 @@ describe("Piece 82 Point 4: Herdr extensions.osc9-progress (#34529)", () => {
   })
 })
 
+describe("Piece 91: Screen modes.synchronized-output outer-log & SGR 59 reset (#34529)", () => {
+  const graded = {
+    outerCommands: {
+      status: "measured",
+      outer: { app: "kitty", version: "0.51.1" },
+      target: "DEC mode 2026 (synchronized output)",
+      targetSent: false,
+      findings: { directKittyControlVerified: true },
+      passedOn: "title",
+      trace: { lines: 2, sha256: "a".repeat(64) },
+      detail: {
+        nonce: "tdv-title-sync1",
+        commands: { control: 1, title: 1 },
+        unknown: { lines: [] },
+        directControl: { commandPresent: true, controlRunId: "14300000000000000000000000000143" },
+      },
+    },
+    seen: { screenSyncOutputLog: true, fence: { row: 1, col: 1 } },
+  }
+  const mkSync = (callback: unknown) =>
+    ({
+      runId: "piece91-sync",
+      featureId: "modes.synchronized-output",
+      subjectKind: "mux",
+      os: "linux",
+      status: "unsupported",
+      assertionType: "buffer_state",
+      writes: ["\x1b[?2026h", "tdv-title-sync1"],
+      queries: [],
+      frameKinds: [],
+      exchangeExtra: {},
+      callback,
+      assertions: [
+        {
+          kind: "negative",
+          expected:
+            "the outer terminal's command record shows the text printed right after it and the window title, passed on the same way, and no DEC mode 2026 (synchronized output) line",
+          observed: JSON.stringify(callback),
+        },
+      ],
+    }) as unknown as StoredEvidence
+
+  it("renders Screen synchronized-output outer-log No and SGR 59 reset outer-log No", () => {
+    const stored = mkSync(graded)
+    const ev = evidenceSentences("modes.synchronized-output", evidenceFacts(stored))
+    expect(ev[1]).toBe(
+      "The command that turns synchronized output on did not reach it, but the text and the title sent after it did.",
+    )
+    const m = buildCardModel({
+      status: "unsupported",
+      featureId: "modes.synchronized-output",
+      featureName: "Synchronized output",
+      shortSubjectName: "Screen",
+      subjectKind: "mux",
+      assertionType: "buffer_state",
+      declaredSequence: "",
+      expectedSentence: "",
+      traceEvidence: ev,
+      exchange: { status: "unsupported", evidence: ev, writes: stored.writes, events: [], assertions: stored.assertions },
+    } as never)
+    expect(m.received?.words).toBe("The multiplexer doesn’t pass the command on")
+
+    const sgr59Ev = [
+      "Read the log of the terminal around the multiplexer to see which commands it got.",
+      "The SGR 59 underline-colour reset did not reach it, but the title change sent after it did.",
+    ]
+    const m59 = buildCardModel({
+      status: "unsupported",
+      featureId: "sgr.underline-color-reset",
+      featureName: "Reset underline color",
+      shortSubjectName: "Screen",
+      subjectKind: "mux",
+      assertionType: "buffer_state",
+      declaredSequence: "",
+      expectedSentence: "",
+      traceEvidence: sgr59Ev,
+      exchange: { status: "unsupported", evidence: sgr59Ev, writes: [], events: [], assertions: [] },
+    } as never)
+    expect(m59.received?.words).toBe("The multiplexer doesn’t pass the command on")
+  })
+
+  it("refuses Screen synchronized-output outer-log reading without direct control or fence", () => {
+    expect(() =>
+      evidenceFacts(
+        mkSync({
+          ...graded,
+          outerCommands: { ...graded.outerCommands, findings: { directKittyControlVerified: false } },
+        }),
+      ),
+    ).toThrow(/synchronized-output outer-log reading/)
+    expect(() => evidenceFacts(mkSync({ ...graded, seen: { screenSyncOutputLog: true } }))).toThrow(
+      /synchronized-output outer-log reading/,
+    )
+  })
+})
+
 describe("Piece 91: multiplexer outer-title log rows (OSC 0/1/2, XTWINOPS 22/23) (#34529)", () => {
   const mk = (
     featureId: string,

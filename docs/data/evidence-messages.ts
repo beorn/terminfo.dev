@@ -1144,6 +1144,7 @@ export const APP_STATE_READS: Readonly<Record<string, readonly AppStateRead[]>> 
   "modes.alt-scroll-1007": [outerLog("The command that turns the mode on")],
   "modes.decsclm": [outerLog("The command that turns the mode on")],
   "modes.focus-tracking": [outerLog("The command that turns the mode on")],
+  "modes.synchronized-output": [outerLog("The command that turns synchronized output on")],
   "modes.xtpushcolors": [outerLog("The command that saves the color")],
   "modes.xtpopcolors": [outerLog("The command that brings the saved color back")],
   "extensions.osc7501-silent": [{ read: "cursor", command: "OSC 7501 program-status report" }],
@@ -2081,6 +2082,46 @@ function declaredFacts(stored: StoredEvidence, read: AppStateRead): EvidenceFact
       pairs: (rawPairs as Array<{ on: number; off: number }>).map(({ on, off }) => ({ on, off })),
       control,
       ...(passedOn === "title-by-setting" && { titleSetting: titleSetting(stored) }),
+    }
+  }
+  // GNU Screen modes.synchronized-output (#34529 Piece 87 Part C): Kitty outer log + direct Kitty control + CPR fence.
+  if (stored.featureId === "modes.synchronized-output") {
+    const nonce = at(stored.callback, "outerCommands.detail.nonce")
+    const lines = at(stored.callback, "outerCommands.detail.unknown.lines")
+    const controls = at(stored.callback, "outerCommands.detail.commands.control")
+    const passedOn = at(stored.callback, "outerCommands.passedOn")
+    const fenceRow = at(stored.callback, "seen.fence.row")
+    const fenceCol = at(stored.callback, "seen.fence.col")
+    const controlArrived =
+      (typeof controls === "number" && Number.isSafeInteger(controls) && controls >= 0) ||
+      (typeof nonce === "string" &&
+        Array.isArray(lines) &&
+        wroteIt(nonce, stored) &&
+        lines.some((line) => typeof line === "string" && line.includes(nonce)))
+    if (
+      stored.status !== "unsupported" ||
+      sent !== false ||
+      (passedOn !== "title" && passedOn !== "title-by-setting") ||
+      at(stored.callback, "outerCommands.findings.directKittyControlVerified") !== true ||
+      at(stored.callback, "outerCommands.detail.directControl.commandPresent") !== true ||
+      !Number.isSafeInteger(fenceRow) ||
+      !Number.isSafeInteger(fenceCol) ||
+      !controlArrived
+    ) {
+      fail(
+        stored,
+        "app-state",
+        "a synchronized-output outer-log reading without its direct control, title, or cursor fence",
+      )
+    }
+    return {
+      kind: "app-state",
+      read: "outer-log",
+      command: read.command,
+      control: "the text and the title sent after it",
+      ...(passedOn === "title-by-setting" && { titleSetting: titleSetting(stored) }),
+      sent: false,
+      controlArrived: true,
     }
   }
   const nonce = at(stored.callback, "outerCommands.detail.nonce")
