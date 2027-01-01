@@ -19,7 +19,7 @@ import { TMUX_SET_TITLES_CONFIG } from "./disposable-receipt.ts"
 afterEach(() => vi.unstubAllEnvs())
 
 const RUN = "d".repeat(32)
-const VERSIONS = { tmux: "3.8a", zellij: "0.46.1", herdr: "0.9.5" } as const
+const VERSIONS = { tmux: "3.8a", screen: "5.0.3", zellij: "0.46.1", herdr: "0.9.5" } as const
 const MARKER = "\x1b[?1;2c"
 
 type MuxId = keyof typeof VERSIONS
@@ -197,6 +197,8 @@ test(
       runDecsclm({ mux: "herdr", version: "0.9.6" }),
       // Unaudited mux naming mode 4 (e.g. if Zellij ever returned Ps=2) -> open because not in SCROLL_MODE_READ
       runDecsclm({ mux: "zellij", decrpm: [2, 1] }),
+      // GNU Screen 5.0.3 (silent DECRPM, same times, native title, no screen_set_mode 4 1) -> Unsupported (Piece 112)
+      runDecsclm({ mux: "screen" }),
     ])
     expect(results[0]).toMatch(/^unsupported: The multiplexer neither slows scrolling with mode 4 on.*a setting asks/)
     expect(results[1]).toMatch(/^unsupported: The multiplexer neither slows scrolling with mode 4 on/)
@@ -209,5 +211,7 @@ test(
     expect(results[8]).toMatch(/^probe-todo: The time for 400 lines didn't settle whether mode 4 works/)
     expect(results[9]).toMatch(/^unavailable:/)
     expect(results[10]).toMatch(/^probe-todo: The multiplexer names mode 4.*source has not been read/)
+    expect(results[11]).toMatch(/^unsupported: The multiplexer neither slows scrolling with mode 4 on/)
+    expect(results[11]).not.toMatch(/a setting asks/)
   },
 )

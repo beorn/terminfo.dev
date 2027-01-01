@@ -22,6 +22,7 @@ import {
   headlessDecrpmArm,
   parserStateResult,
   notTestedResult,
+  onlySentinelAnswered,
   declaredUntestableResult,
   recognizedNotTestedResult,
   NO_SAME_PATH_CONTROL,
@@ -71,11 +72,13 @@ import {
   MUX_FOCUS_ROW,
   MUX_SMOOTH_SCROLL_ROW,
   MUX_SCREEN_SYNC_OUTPUT_ROW,
+  MUX_SCREEN_COLOR_SCHEME_ROW,
   SCREEN_SYNC_OUTPUT_SOURCE,
   muxAltScrollGrade,
   muxColorStackGrade,
   muxFocusGrade,
   muxReverseVideoGrade,
+  muxScreenColorSchemeGrade,
   muxScreenSyncOutputGrade,
   muxSmoothScrollGrade,
   muxTitleControlNonce,
@@ -2010,10 +2013,7 @@ async function decsscls(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
       // Apply the held-view rest rule: take up to 6 looks until two in a row have the exact same witness
       // digest and settled marker band; if still not at rest after 6 looks, leave the row open.
       const atRest = () =>
-        sameRectangle &&
-        first.cells === second.cells &&
-        firstBand.cells === markerRef &&
-        secondBand.cells === markerRef
+        sameRectangle && first.cells === second.cells && firstBand.cells === markerRef && secondBand.cells === markerRef
       for (let look = 3; look <= DECSSCLS_CONTROL_SETTLE_LOOKS && sameRectangle && !atRest(); look++) {
         await new Promise<void>((resolve) => {
           setTimeout(resolve, settleMs)
@@ -3558,18 +3558,50 @@ const modeDefinitions: ProbeDefinition[] = [
 
   // Mode 2031 — color scheme reporting (dark/light mode notifications)
   // Adopted by: iTerm2, tmux 3.6, Contour, foot, kitty
-  {
-    ...probe(
-      "modes.color-scheme-reporting",
-      headlessDecrpmArm(2031, "colorSchemeReporting", { requireReadback: true }),
-      decrpmModeProbe("modes.color-scheme-reporting", 2031, null, true).term,
-      "query_reply",
-    ),
-    termNeedsDisposable: true,
-    // Four 2 s report waits, four 996 n queries, switches, and four captures.
-    wallMs: 45_000,
-    libAssertionType: "query_reply",
-  },
+  (() => {
+    const baseTerm = decrpmModeProbe("modes.color-scheme-reporting", 2031, null, true).term!
+    return {
+      ...probe(
+        "modes.color-scheme-reporting",
+        headlessDecrpmArm(2031, "colorSchemeReporting", { requireReadback: true }),
+        async (ctx: TermProbeSource): Promise<ProbeCallbackResult> => {
+          if (ctx.mux === "screen") {
+            if (ctx.outerCommandLog !== true) {
+              return notTestedResult(
+                "GNU Screen color scheme reporting is decided from outer Kitty's command log only; no outer command log is active.",
+                { mux: "screen", outerCommandLog: false },
+              )
+            }
+            const scheme = await ctx.queryWithSentinelOutcome("\u001b[?996n", /\u001b\[\?997;[12]n/)
+            const schemeSilent = scheme.reason === "sentinel" && !scheme.match && onlySentinelAnswered(scheme.raw)
+            ctx.write(MUX_SCREEN_COLOR_SCHEME_ROW.write)
+            ctx.write("\u001b[?2031l")
+            const postMode = await ctx.queryWithSentinelOutcome("\u001b[6n", /\u001b\[(\d+);(\d+)R/)
+            const fence = postMode.match ? { row: Number(postMode.match[1]), col: Number(postMode.match[2]) } : null
+            const noReport997 = !/\u001b\[\?997;/.test(scheme.raw) && !/\u001b\[\?997;/.test(postMode.raw)
+            writeMuxOuterControls(ctx)
+            return waitingForOuterLog(MUX_SCREEN_COLOR_SCHEME_ROW, {
+              screenColorSchemeLog: true,
+              command: MUX_SCREEN_COLOR_SCHEME_ROW.write,
+              schemeQuery: "\u001b[?996n",
+              schemeRaw: scheme.raw,
+              schemeSilent,
+              noReport997,
+              postModeRaw: postMode.raw,
+              fence,
+            })
+          }
+          return baseTerm(ctx)
+        },
+        "query_reply",
+      ),
+      outerCommands: { branch: MUX_SCREEN_COLOR_SCHEME_ROW.branch, grade: muxScreenColorSchemeGrade },
+      termNeedsDisposable: true,
+      // Four 2 s report waits, four 996 n queries, switches, and four captures.
+      wallMs: 45_000,
+      libAssertionType: "query_reply",
+    }
+  })(),
 
   // XTPUSHSGR — push SGR stack (CSI # {)
   // Headless: cell read-back of the push/pop roundtrip; terminal: pixel capture of the same frame.

@@ -23,6 +23,7 @@ import {
 } from "@terminfo/probe-defs"
 import { parseObservation } from "@terminfo/run-parser"
 import type { MuxAttachmentProof } from "./disposable-receipt.ts"
+import { appSemanticDeclarations } from "./app-semantic-state.ts"
 import * as terminalOwnership from "./owned-terminal.ts"
 import { runProbeBatch } from "./probes/unified.ts"
 
@@ -291,5 +292,154 @@ describe("GNU Screen 5.0.3 modes.synchronized-output via Kitty log (Piece 87 Par
     expect(captureSeries).not.toHaveBeenCalled()
     expect(row.status).toBe("probe-todo")
     expect(row.reason).toContain("no outer command log is active")
+  })
+
+  test("Piece 112: GNU Screen 5.0.3 modes.color-scheme-reporting via Kitty log + Ghostty 1.4.0 osc3008 review", async () => {
+    const runScheme = async (opts: {
+      controlMode?: "valid" | "lacks-command" | "missing-obj" | "version-mismatch" | "unset"
+      extraKittyLines?: readonly string[]
+      schemeReply?: string
+      postModeReply?: string
+      omitTitleInLog?: boolean
+      omitCpr?: boolean
+    }) => {
+      const dir = mkdtempSync(join(tmpdir(), "screen-color-scheme-"))
+      const artifacts = join(dir, "artifacts")
+      mkdirSync(artifacts)
+      const daemonLog = join(dir, "daemon.log")
+      writeFileSync(daemonLog, "")
+      const controlMode = opts.controlMode ?? "valid"
+      if (controlMode !== "unset") {
+        const controlPath = join(dir, "outer-kitty-color-scheme-control.json")
+        const payload =
+          controlMode === "valid"
+            ? {
+                terminalId: "kitty",
+                controlRunId: CTRL_RUN_ID,
+                version: "0.51.1",
+                executableSha256: "c".repeat(64),
+                daemonLogSha256: "d".repeat(64),
+                commandPresent: true,
+              }
+            : controlMode === "lacks-command"
+              ? {
+                  terminalId: "kitty",
+                  controlRunId: CTRL_RUN_ID,
+                  version: "0.51.1",
+                  executableSha256: "c".repeat(64),
+                  daemonLogSha256: "d".repeat(64),
+                  commandPresent: false,
+                }
+              : controlMode === "missing-obj"
+                ? { missing: "direct Kitty control daemon.log does not contain screen_set_mode 2031 1" }
+                : {
+                    terminalId: "kitty",
+                    controlRunId: CTRL_RUN_ID,
+                    version: "0.49.2",
+                    executableSha256: "c".repeat(64),
+                    daemonLogSha256: "d".repeat(64),
+                    commandPresent: true,
+                  }
+        writeFileSync(controlPath, JSON.stringify(payload))
+        vi.stubEnv("TERMINFO_OUTER_KITTY_COLOR_SCHEME_CONTROL_RECORD", controlPath)
+      } else {
+        vi.stubEnv("TERMINFO_OUTER_KITTY_COLOR_SCHEME_CONTROL_RECORD", "")
+      }
+      vi.stubEnv("TERMINFO_CAPTURE_DIRECTORY", artifacts)
+      vi.stubEnv("TERMINFO_RUN_ID", RUN_ID)
+      vi.stubEnv("TERMINFO_MUX_KIND", "screen")
+      vi.stubEnv("TERMINFO_TARGET_ID", "kitty")
+      vi.stubEnv("TERMINFO_TARGET_VERSION", "0.51.1")
+      vi.spyOn(terminalOwnership, "ownedTerminalVerifiedFor").mockReturnValue(true)
+      vi.spyOn(terminalOwnership, "ownedTerminalProcessBasisFor").mockReturnValue({
+        basis: "disposable",
+        scope: "process",
+      })
+      let fakeNow = Date.now()
+      vi.spyOn(Date, "now").mockImplementation(() => fakeNow)
+      vi.spyOn(Bun, "sleep").mockImplementation(async (ms) => {
+        fakeNow += typeof ms === "number" ? ms : 25
+      })
+      const capture = vi.fn(async () => {
+        throw new Error("capture must never run for Screen modes.color-scheme-reporting")
+      })
+      const cpr = "\x1b[1;1R"
+      const da1 = "\x1b[?62;c"
+      const pending: string[] = [...(opts.extraKittyLines ?? [])]
+      const write = (chunk: string | Uint8Array): boolean => {
+        const text = typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8")
+        const printed = MUX_PRINTED_CONTROL_WRITE.exec(text)?.[1]
+        if (printed) {
+          for (const line of pending.splice(0)) appendFileSync(daemonLog, `${line}\n`)
+          appendFileSync(daemonLog, `draw ${printed}\n`)
+        }
+        const titled = MUX_TITLE_CONTROL_WRITE.exec(text)?.[1]
+        if (titled && !opts.omitTitleInLog) appendFileSync(daemonLog, `set_title ${titled}\n`)
+        if (text.includes("\x1b[?996n")) {
+          const reply = opts.schemeReply ?? da1
+          queueMicrotask(() => process.stdin.emit("data", Buffer.from(reply)))
+        } else if (text.includes("\x1b[6n") && text.includes("\x1b[c")) {
+          const reply = opts.postModeReply ?? (opts.omitCpr ? da1 : `${cpr}${da1}`)
+          queueMicrotask(() => process.stdin.emit("data", Buffer.from(reply)))
+        } else if (text.includes("\x1b[6n")) {
+          if (!opts.omitCpr) queueMicrotask(() => process.stdin.emit("data", Buffer.from(opts.postModeReply ?? cpr)))
+        } else if (text.includes("\x1b[c")) {
+          queueMicrotask(() => process.stdin.emit("data", Buffer.from(da1)))
+        }
+        return true
+      }
+      process.stdout.write = write as typeof process.stdout.write
+      try {
+        const batch = await runProbeBatch({
+          ids: ["modes.color-scheme-reporting"],
+          subject: { kind: "mux", id: "screen", version: "5.0.3", os: "linux", outerTerminal: "kitty" },
+          captureRunId: RUN_ID,
+          ownedTerminal: ownedMuxTerminal("screen", RUN_ID) as never,
+          capture: capture as never,
+        })
+        const row = batch.results.find((entry) => entry.featureId === "modes.color-scheme-reporting")!
+        return { batch, row, capture }
+      } finally {
+        rmSync(dir, { recursive: true, force: true })
+      }
+    }
+
+    const valid = await runScheme({ controlMode: "valid" })
+    expect(valid.capture).not.toHaveBeenCalled()
+    expect(valid.row.status).toBe("unsupported")
+    expect(valid.row.criterionBranch).toBe("screen-color-scheme-mux-outer-command")
+    expect(valid.row.reason).toContain(CTRL_RUN_ID)
+    expect(valid.row.reason).toContain("trace sha256 ")
+
+    const passedOn = await runScheme({ controlMode: "valid", extraKittyLines: ["screen_set_mode 2031 1"] })
+    expect(passedOn.row.status).toBe("probe-todo")
+    expect(passedOn.row.reason).toMatch(/passed.*2031/i)
+
+    const sent997 = await runScheme({ controlMode: "valid", schemeReply: "\x1b[?997;1n\x1b[?62;c" })
+    expect(sent997.row.status).toBe("probe-todo")
+
+    const post997 = await runScheme({ controlMode: "valid", postModeReply: "\x1b[?997;2n\x1b[1;1R\x1b[?62;c" })
+    expect(post997.row.status).toBe("probe-todo")
+
+    const noCtrl = await runScheme({ controlMode: "unset" })
+    expect(noCtrl.row.status).toBe("probe-todo")
+
+    const lacksCtrl = await runScheme({ controlMode: "lacks-command" })
+    expect(lacksCtrl.row.status).toBe("probe-todo")
+
+    const noTitle = await runScheme({ controlMode: "valid", omitTitleInLog: true })
+    expect(noTitle.row.status).toBe("probe-todo")
+
+    const noCpr = await runScheme({ controlMode: "valid", omitCpr: true })
+    expect(noCpr.row.status).toBe("probe-todo")
+
+    // Ghostty 1.4.0 Linux OSC 3008 reviewed Untestable (exact build only)
+    const ghostty14 = appSemanticDeclarations({ kind: "term", id: "ghostty", version: "1.4.0", os: "linux" })
+    expect(ghostty14["extensions.osc3008-context"]).toContain("Untestable (no way)")
+    expect(
+      appSemanticDeclarations({ kind: "term", id: "ghostty", version: "1.4.1", os: "linux" })[
+        "extensions.osc3008-context"
+      ],
+    ).toBeUndefined()
   })
 })
