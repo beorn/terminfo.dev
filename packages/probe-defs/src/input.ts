@@ -2152,7 +2152,12 @@ async function warpDualScreenMouse(ctx: TermProbeSource, kind: "drag" | "move"):
     }
   } finally {
     ctx.write(onAltScreen ? `${modeOff}\x1b[?1049l` : modeOff)
-    await syncPos("during teardown")
+    // Without this answer nobody knows which screen the next test would draw on, so the run ends here.
+    if ((await ctx.queryCursorPosition().catch(() => null)) === null) {
+      const left = new Error(`Warp ${mode}: the way back to the normal screen got no answer, so the run stops`)
+      left.name = "MutationRestoreRefused"
+      throw left
+    }
   }
   if (fail) return open(fail)
   if (ctx.rows !== startSize.rows || ctx.cols !== startSize.cols) return open("window size changed during mouse test")

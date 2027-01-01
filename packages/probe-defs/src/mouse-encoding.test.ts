@@ -248,6 +248,7 @@ describe("Piece 97 Part A: Warp dual-screen 1002 drags and 1003 moves (#34529)",
       readonly modeOffLeak?: "alt" | "normal"
       readonly dropNormalRelease?: boolean
       readonly dropPositionAt?: number
+      readonly dropPositionFrom?: number
       readonly resizeDuringTest?: boolean
       readonly sameAltEnd?: boolean
     } = {},
@@ -283,7 +284,7 @@ describe("Piece 97 Part A: Warp dual-screen 1002 drags and 1003 moves (#34529)",
       queryWithSentinel: async () => null,
       queryCursorPosition: async () => {
         posCalls += 1
-        if (opts.dropPositionAt === posCalls) return null
+        if (opts.dropPositionAt === posCalls || posCalls >= (opts.dropPositionFrom ?? Infinity)) return null
         return { row: 1, col: 1 }
       },
       input: {
@@ -411,6 +412,15 @@ describe("Piece 97 Part A: Warp dual-screen 1002 drags and 1003 moves (#34529)",
     expect(result.observation?.outcome).toBeUndefined()
     expect(result.notTested).toBeDefined()
   })
+
+  test.each(["input.button-event-mouse", "modes.mouse-all"] as const)(
+    "%s: ends the run when nobody can say which screen is open afterwards",
+    async (id) => {
+      for (const dropPositionFrom of [1, 6]) {
+        await expect(runWarpMouse(id, { dropPositionFrom })).rejects.toMatchObject({ name: "MutationRestoreRefused" })
+      }
+    },
+  )
 
   test("non-Warp apps never enter the alternate screen during 1002 or 1003 probes", async () => {
     const { writes } = await runWarpMouse("input.button-event-mouse", { backendName: "kitty" })
