@@ -1251,6 +1251,7 @@ async function runProbeBatchInRun(
     cmuxOsc9Progress?: TermProbeSource["cmuxOsc9Progress"]
     /** Windows visible-window & ownership check for classic `conhost` `extensions.osc52-read` (#34529 Piece 80 point 5). */
     conhostOsc52ReadWindowCheck?: TermProbeSource["conhostOsc52ReadWindowCheck"]
+    conhostTaskbarProgress?: TermProbeSource["conhostTaskbarProgress"]
     windowsOsc8Link?: TermProbeSource["windowsOsc8Link"]
     /** Read-only macOS visible-window driver for VS Code & Cursor OSC 9 whole-window picture probe (#34529 Piece 80 point 4). */
     editorOsc9Notification?: TermProbeSource["editorOsc9Notification"]
@@ -2105,6 +2106,20 @@ async function runProbeBatchInRun(
       ) {
         probeSource.conhostOsc52ReadWindowCheck = options.conhostOsc52ReadWindowCheck
       }
+      if (
+        options.conhostTaskbarProgress &&
+        options.subject?.kind === "term" &&
+        options.subject.id === "conhost" &&
+        options.subject.os === "windows" &&
+        probe.id === "extensions.osc9-progress"
+      )
+        probeSource.conhostTaskbarProgress = async (w, q) => {
+          const res = await options.conhostTaskbarProgress!(w, q)
+          for (const frame of res.observation?.frames ?? [])
+            recordCapture(probe.id, captures, { frame, trace: { adapter: "win32-taskbar", label: frame.label } })
+          captureAttempted ||= Boolean(res.observation?.frames?.length)
+          return res
+        }
       if (
         options.windowsOsc8Link &&
         options.subject?.kind === "term" &&

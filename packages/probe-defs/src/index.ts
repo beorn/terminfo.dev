@@ -705,6 +705,7 @@ export {
   WINDOWS_OSC8_SETTLE_MS,
   WINDOWS_OSC8_CLICK_WAIT_MS,
   WINDOWS_OSC8_DIRECT_OPEN_TIMEOUT_MS,
+  windowsOpenedBetween,
   windowsOsc8LinkResult,
   type WindowsOsc8VisibleWindow,
   type WindowsOsc8CatcherHit,
