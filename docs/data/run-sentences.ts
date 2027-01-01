@@ -1401,6 +1401,15 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     step: /^ESC \[ \?5 h/,
   },
   {
+    test: "modes.focus-tracking",
+    kind: "mux",
+    check: /outer terminal's command record.*no mode 1004 line/,
+    on: "no",
+    expected: "Losing and gaining focus are reported",
+    no: "The multiplexer doesn't pass the mode on, so the program gets no focus reports",
+    value: false,
+  },
+  {
     test: "modes.decsclm",
     kind: "mux",
     when: /Scrolling 400 lines took about as long with mode 4 on as off/,

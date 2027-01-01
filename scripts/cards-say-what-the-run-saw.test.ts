@@ -3330,3 +3330,57 @@ describe("Piece 82 Point 7: multiplexer modes.decsclm outer-log + 400-line pace 
     ).toThrow(/smooth-scrolling outer-log reading/)
   })
 })
+
+describe("Piece 82 Point 6: multiplexer modes.focus-tracking outer-log (#34529, watching-139)", () => {
+  it("keeps Expected and uses the decided Actual sentence for Screen's mode 1004 outer-log No", () => {
+    // Exact assertion & outerCommands fields from stored 34529-watching-139 (Screen 5.0.3).
+    const expected =
+      "the outer terminal's command record shows the text printed right after it and the window title, passed on the same way, and no mode 1004 line"
+    const callback = {
+      outerCommands: {
+        status: "measured",
+        target: "mode 1004",
+        targetSent: false,
+        findings: { mouse: true },
+        passedOn: "title",
+        outer: { app: "kitty", version: "0.51.1" },
+        trace: { sha256: "bca9ea06d4784781119ed1cc22da1fb10359217acbc33262b57198e167ec673b", lines: 11 },
+        detail: {
+          nonce: "tdv-title-372248a96ffb44219da1a308",
+          commands: { control: 278, title: 381, also: { mouse: true } },
+          unknown: { count: 0, lines: [] },
+        },
+      },
+      seen: { decrpm: null, enabled: "a", reset: "a" },
+    }
+    const stored = {
+      runId: "24415b95f27726f8e450d503d7561904",
+      featureId: "modes.focus-tracking",
+      subjectKind: "mux",
+      os: "linux",
+      status: "unsupported",
+      assertionType: "buffer_state",
+      writes: ["\x1b[?1004h", "\x1b[?1004l", "\x1b]2;tdv-title-372248a96ffb44219da1a308\x1b\\"],
+      queries: [],
+      frameKinds: [],
+      exchangeExtra: {},
+      callback,
+      assertions: [{ kind: "negative", expected, observed: JSON.stringify(callback) }],
+    } as unknown as StoredEvidence
+    const evidence = evidenceSentences("modes.focus-tracking", evidenceFacts(stored))
+    const model = buildCardModel({
+      status: "unsupported",
+      featureId: "modes.focus-tracking",
+      featureName: "Focus tracking",
+      shortSubjectName: "GNU Screen",
+      subjectKind: "mux",
+      assertionType: "buffer_state",
+      declaredSequence: "",
+      expectedSentence: "",
+      traceEvidence: evidence,
+      exchange: { status: "unsupported", evidence, writes: stored.writes, events: [], assertions: stored.assertions },
+    } as never)
+    expect(model.expected?.words).toBe("Losing and gaining focus are reported")
+    expect(model.received?.words).toBe("The multiplexer doesn't pass the mode on, so the program gets no focus reports")
+  })
+})
