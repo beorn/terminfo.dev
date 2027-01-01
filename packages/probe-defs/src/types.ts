@@ -3177,6 +3177,18 @@ export interface TermProbeSource {
     readonly injectClick: (button: 1, position: { readonly x: number; readonly y: number }) => Promise<void>
     readonly injectCtrlClick: (position: { readonly x: number; readonly y: number }) => Promise<void>
     readonly injectKey: (keys: string) => Promise<void>
+    /**
+     * Send one guarded key after Ctrl+click and read stdin back WITHOUT asking for the cursor (`CSI 6n`) first
+     * (#34529 Piece 89 A): with QuickEdit on, a mouse click with reports off may start a console selection
+     * (`CONSOLE_SELECTING`) that holds back every console write until a key arrives, so `readPressed`'s pre-press
+     * `CSI 6n` would hang before the key is sent.
+     */
+    readonly readKeyAfterClick: (
+      key: string,
+      timeoutMs: number,
+    ) => Promise<{ readonly raw: string; readonly reason: string }>
+    /** Write a plain diagnostic line to stderr (`collector.log`), never to the console. */
+    readonly logWarning?: (line: string) => void
     readonly listVisibleWindows: () => Promise<
       readonly {
         readonly className: string

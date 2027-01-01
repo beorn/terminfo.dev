@@ -9,6 +9,7 @@ import { execFile } from "node:child_process"
 import { promisify } from "node:util"
 import type { WindowsOsc8CatcherHit, WindowsOsc8LinkDriver, WindowsOsc8VisibleWindow } from "@terminfo/probe-defs"
 import { createLoopbackLinkServer, type LoopbackLinkServer } from "./mac-links.ts"
+import { readInjectedOutcome } from "./tty.ts"
 
 const execFileAsync = promisify(execFile)
 
@@ -111,6 +112,11 @@ export interface CreateWindowsOsc8LinkDriverOptions extends WindowsLinkCatcherOp
   readonly injectClick: (button: 1, position: { readonly x: number; readonly y: number }) => Promise<void>
   readonly injectCtrlClick: (position: { readonly x: number; readonly y: number }) => Promise<void>
   readonly injectKey: (keys: string) => Promise<void>
+  readonly readKeyAfterClick?: (
+    key: string,
+    timeoutMs: number,
+  ) => Promise<{ readonly raw: string; readonly reason: string }>
+  readonly logWarning?: (line: string) => void
   readonly listVisibleWindows: () => Promise<readonly WindowsOsc8VisibleWindow[]>
   readonly settleAfterWriteMs?: number
   readonly waitAfterCtrlClickMs?: number
@@ -125,6 +131,16 @@ export function createWindowsOsc8LinkDriver(options: CreateWindowsOsc8LinkDriver
     injectClick: options.injectClick,
     injectCtrlClick: options.injectCtrlClick,
     injectKey: options.injectKey,
+    // Uses readInjectedOutcome + the existing guarded injectKey directly (no pre-press CSI 6n from readPressed):
+    // in classic conhost with QuickEdit on, a click with mouse reports off may enter CONSOLE_SELECTING and hold
+    // back every console write until a key arrives (#34529 Piece 89 A).
+    readKeyAfterClick:
+      options.readKeyAfterClick ??
+      (async (key: string, timeoutMs: number) => {
+        const outcome = await readInjectedOutcome(new RegExp(`${key}$`), timeoutMs, () => options.injectKey(key))
+        return { raw: outcome.raw, reason: outcome.reason }
+      }),
+    logWarning: options.logWarning ?? ((line: string) => process.stderr.write(line)),
     listVisibleWindows: options.listVisibleWindows,
     startCatcher: catcher.startCatcher,
     readCatcherHits: catcher.readCatcherHits,
