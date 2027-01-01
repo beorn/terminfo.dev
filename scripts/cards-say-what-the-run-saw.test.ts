@@ -3244,6 +3244,81 @@ describe("Piece 82 Point 4: Herdr extensions.osc9-progress (#34529)", () => {
   })
 })
 
+describe("Piece 91: Herdr extensions.kitty-graphics.animation first-frame-only (#34529)", () => {
+  const blank = `sha256:${"0".repeat(64)}`
+  const frame1 = `sha256:${"1".repeat(64)}`
+  const whole = `sha256:${"2".repeat(64)}`
+  const baseCb = {
+    playbackElapsedMs: 300,
+    playbackSamples: Array.from({ length: 5 }, (_, i) => ({ digest: frame1, wholeDigest: whole, completedAtMs: 1000 + i * 300 })),
+    outerPlaysAnimation: { controlRunId: "539844bd99c5080400e866d488ea4923", terminalId: "kitty", version: "0.51.1" },
+    replies: [{ label: "start playback", readback: { match: ["\x1b_Gi=173534041;OK\x1b\\", "i=173534041", "OK"], reason: "reply" } }],
+    digests: {
+      blank,
+      reference: frame1,
+      still: [frame1, frame1],
+      clientFrame: [frame1, frame1],
+      clientFrameWhole: [whole, whole],
+    },
+  }
+  const mkAnim = (callback: unknown) =>
+    ({
+      runId: "piece91-herdr-anim",
+      featureId: "extensions.kitty-graphics.animation",
+      subjectKind: "mux",
+      os: "linux",
+      status: "unsupported",
+      assertionType: "screenshot",
+      writes: ["\x1b_Ga=t,i=173534041,f=24,s=16,v=32;/wAA\x1b\\"],
+      queries: [],
+      frameKinds: ["pixels"],
+      exchangeExtra: {},
+      callback,
+      assertions: [{ kind: "negative", expected: "The static image matches...", observed: JSON.stringify(callback) }],
+    }) as unknown as StoredEvidence
+
+  it("renders decided Herdr animation No without naming the outer terminal or run id", () => {
+    const stored = mkAnim(baseCb)
+    const ev = evidenceSentences("extensions.kitty-graphics.animation", evidenceFacts(stored))
+    expect(ev).toEqual([
+      "Sent a two-frame animation and checked both timed playback and manual frame selection.",
+      "The first image showed, and neither timed playback nor selecting the second frame changed it.",
+    ])
+    expect(ev.join(" ").toLowerCase()).not.toContain("kitty")
+    const events = [
+      { kind: "write" as const, sequence: "\x1b_Ga=t,i=173534041,f=24,s=16,v=32;/wAA\x1b\\" },
+      { kind: "query" as const, sequence: "\x1b_Ga=a,i=173534041,s=3,v=1\x1b\\", reason: "reply", raw: "\x1b_Gi=173534041;OK\x1b\\", match: ["\x1b_Gi=173534041;OK\x1b\\"] },
+    ]
+    const m = buildCardModel({
+      status: "unsupported",
+      featureId: "extensions.kitty-graphics.animation",
+      featureName: "Kitty graphics animation",
+      shortSubjectName: "Herdr",
+      subjectKind: "mux",
+      assertionType: "screenshot",
+      declaredSequence: "",
+      expectedSentence: "",
+      traceEvidence: ev,
+      exchange: { status: "unsupported", evidence: ev, writes: stored.writes, events, assertions: stored.assertions },
+    } as never)
+    expect(m.expected?.words).toBe("The animation plays")
+    expect(m.received?.words).toBe("Herdr accepts the animation, but only the first image shows")
+    expect(m.steps.find((s) => s.result === "fail")?.code).toMatch(/^ESC _Ga=a,.*\bs=3/)
+  })
+
+  it("refuses mux animation reading when outer control, playback samples, or hand selection are missing", () => {
+    expect(() => evidenceFacts(mkAnim({ ...baseCb, outerPlaysAnimation: { controlRunId: "", terminalId: "kitty", version: "0.51.1" } }))).toThrow(
+      /multiplexer moving-image pictures/,
+    )
+    expect(() => evidenceFacts(mkAnim({ ...baseCb, playbackSamples: baseCb.playbackSamples.slice(0, 2) }))).toThrow(
+      /multiplexer moving-image pictures/,
+    )
+    expect(() =>
+      evidenceFacts(mkAnim({ ...baseCb, digests: { ...baseCb.digests, clientFrame: [frame1, blank] } })),
+    ).toThrow(/multiplexer moving-image pictures/)
+  })
+})
+
 describe("Piece 91: tmux sgr.overline and sgr.underline-color-indexed client capability (#34529)", () => {
   const mkTmuxSgr = (featureId: "sgr.overline" | "sgr.underline-color-indexed", features: string[]) => {
     const inner = {

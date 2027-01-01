@@ -596,6 +596,16 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     step: /^ESC _Ga=a,.*\bs=3/,
     value: false,
   },
+  {
+    test: "extensions.kitty-graphics.animation",
+    kind: "mux",
+    when: /The first image showed, and neither timed playback nor selecting the second frame changed it/,
+    on: "no",
+    expected: "The animation plays",
+    no: "Herdr accepts the animation, but only the first image shows",
+    step: /^ESC _Ga=a,.*\bs=3/,
+    value: false,
+  },
   ...(
     [
       [/\?(?:8|9) u/, "{who} answers that flag 8 is on, but flag 16 is off"],

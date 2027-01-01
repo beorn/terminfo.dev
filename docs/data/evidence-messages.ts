@@ -200,6 +200,8 @@ export type EvidenceFacts =
   | { kind: "app-state"; read: "warp-wheel-erase-painted"; lines: number; shiftRows: number }
   /** Direct app whose own source refuses Kitty animation commands silently while pictures show nothing moves (#34529). */
   | { kind: "app-state"; read: "animation-source-refusal" }
+  /** Multiplexer that accepts Kitty animation commands and shows only the first frame (#34529 Piece 43 / Piece 91). */
+  | { kind: "app-state"; read: "mux-animation-first-frame" }
   /** Whole-window pictures across 37%, 73%, 37% replay, clears, and made-up/plain controls (#34529). */
   | { kind: "app-state"; read: "osc9-progress-window" }
   /** XTGETXRES where every asked setting and a made-up control name answered "not set" (#34529). */
@@ -2549,6 +2551,66 @@ function animationSourceRefusalReading(stored: StoredEvidence): EvidenceFacts | 
   return { kind: "app-state", read: "animation-source-refusal" }
 }
 
+/** Multiplexer that accepts Kitty animation commands and shows only the first frame while its outer terminal plays it (#34529 Piece 91). */
+function muxAnimationFirstFrameReading(stored: StoredEvidence): EvidenceFacts | undefined {
+  if (
+    stored.featureId !== "extensions.kitty-graphics.animation" ||
+    stored.status !== "unsupported" ||
+    stored.subjectKind !== "mux"
+  ) {
+    return undefined
+  }
+  const read = (path: string) => at(stored.callback, path)
+  const outer = read("outerPlaysAnimation")
+  if (outer === undefined) return undefined
+  const refuse = (what: string) => fail(stored, "app-state", what)
+  const outerOk =
+    isRecord(outer) &&
+    typeof outer.controlRunId === "string" &&
+    outer.controlRunId.trim().length > 0 &&
+    typeof outer.terminalId === "string" &&
+    outer.terminalId.trim().length > 0 &&
+    typeof outer.version === "string" &&
+    outer.version.trim().length > 0
+  const blank = read("digests.blank")
+  const reference = read("digests.reference")
+  const still = read("digests.still")
+  const clientFrame = read("digests.clientFrame")
+  const clientFrameWhole = read("digests.clientFrameWhole")
+  const samples = read("playbackSamples")
+  const replies = read("replies")
+  const stillOk =
+    Array.isArray(still) &&
+    still.length === 2 &&
+    isDigest(still[0]) &&
+    still[0] === still[1] &&
+    isDigest(blank) &&
+    still[0] !== blank &&
+    isDigest(reference) &&
+    still[0] === reference
+  const samplesOk =
+    Array.isArray(samples) &&
+    samples.length >= 5 &&
+    samples.every((s) => isDigest(at(s, "digest")) && at(s, "digest") === (still as unknown[])[0]) &&
+    samples.every((s) => isDigest(at(s, "wholeDigest")) && at(s, "wholeDigest") === at(samples[0], "wholeDigest"))
+  const handOk =
+    Array.isArray(clientFrame) &&
+    clientFrame.length === 2 &&
+    clientFrame[0] === (still as unknown[])[0] &&
+    clientFrame[1] === (still as unknown[])[0] &&
+    Array.isArray(clientFrameWhole) &&
+    clientFrameWhole.length === 2 &&
+    isDigest(clientFrameWhole[0]) &&
+    clientFrameWhole[0] === clientFrameWhole[1]
+  const refused =
+    Array.isArray(replies) &&
+    replies.some((reply) => isRecord(reply) && isRecord(reply.readback) && Boolean(refusalWords(reply.readback.match)))
+  if (!outerOk || !stillOk || !samplesOk || !handOk || refused) {
+    refuse("multiplexer moving-image pictures whose still image, playback, hand selection, or outer control don't fit")
+  }
+  return { kind: "app-state", read: "mux-animation-first-frame" }
+}
+
 /** Whole-window picture proof for VS Code / Cursor `extensions.notifications` (editor-osc9-notifications.ts, #34529 Piece 83.1). */
 function editorOsc9NotificationReading(stored: StoredEvidence): EvidenceFacts | undefined {
   if (stored.featureId !== "extensions.notifications" || stored.status !== "unsupported") return undefined
@@ -3830,6 +3892,8 @@ export function evidenceFacts(stored: StoredEvidence): EvidenceFacts {
   if (warpWheel) return warpWheel
   const animSource = animationSourceRefusalReading(stored)
   if (animSource) return animSource
+  const muxAnimFirst = muxAnimationFirstFrameReading(stored)
+  if (muxAnimFirst) return muxAnimFirst
   const progressWindow = osc9ProgressPixelsReading(stored)
   if (progressWindow) return progressWindow
   const editorOsc9 = editorOsc9NotificationReading(stored)
@@ -4458,6 +4522,12 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
       return [
         "The still image showed, nothing moved across several turns, and asking for the second picture changed nothing either.",
         "This version's own code refuses the animation commands without sending an answer back.",
+      ]
+    }
+    if (facts.read === "mux-animation-first-frame") {
+      return [
+        "Sent a two-frame animation and checked both timed playback and manual frame selection.",
+        "The first image showed, and neither timed playback nor selecting the second frame changed it.",
       ]
     }
     if (facts.read === "osc9-progress-window") {
