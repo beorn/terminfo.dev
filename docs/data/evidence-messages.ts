@@ -218,6 +218,12 @@ export type EvidenceFacts =
       control: string
       titleSetting?: string
     }
+  /** VS Code / Cursor whole-window picture proof for extensions.notifications (OSC 9 vs OSC 99) (#34529 Piece 83.1). */
+  | { kind: "app-state"; read: "editor-osc9" }
+  /** Windows console OSC 52 clipboard read (BEL + ST, { reply: "cursor only", bytes }, clipboard intact, no new window) (#34529 Piece 83.2). */
+  | { kind: "app-state"; read: "conhost-osc52-read" }
+  /** Hosted Windows OSC 8 link probe (underline/plain/OSC 8/hover pictures + Ctrl+click + direct open) (#34529 Piece 83.3). */
+  | { kind: "app-state"; read: "win-osc8-link"; opened: boolean }
   | { kind: "app-state"; read: "wheel-erase" }
   | { kind: "app-state"; read: "color-reset-pictures"; back: boolean; madeUp: boolean }
   | { kind: "app-state"; read: "counted-alt-screen"; before: number; after: number }
@@ -2359,6 +2365,167 @@ function animationSourceRefusalReading(stored: StoredEvidence): EvidenceFacts | 
   return { kind: "app-state", read: "animation-source-refusal" }
 }
 
+/** Whole-window picture proof for VS Code / Cursor `extensions.notifications` (editor-osc9-notifications.ts, #34529 Piece 83.1). */
+function editorOsc9NotificationReading(stored: StoredEvidence): EvidenceFacts | undefined {
+  if (stored.featureId !== "extensions.notifications" || stored.status !== "unsupported") return undefined
+  const cb = stored.callback
+  if (!isRecord(cb)) return undefined
+  const steps = at(cb, "steps")
+  const hasOsc9Steps =
+    Array.isArray(steps) &&
+    steps.some((s) => typeof at(s, "kind") === "string" && /^osc9(?:9)?-/.test(String(at(s, "kind"))))
+  if (at(cb, "baselineDigest") === undefined && !hasOsc9Steps) return undefined
+
+  const refuse = (why: string): never => fail(stored, "app-state", `editor OSC 9 reading: ${why}`)
+  if (at(cb, "unexpectedWindow") !== undefined) refuse("unexpected window appeared")
+  if (!isDigest(at(cb, "baselineDigest")) || !isDigest(at(cb, "restDigest"))) {
+    refuse("missing baseline or rest window digest")
+  }
+  const osc9WaitMs = at(cb, "osc9WaitMs")
+  if (typeof osc9WaitMs !== "number" || !Number.isFinite(osc9WaitMs) || osc9WaitMs <= 0) {
+    refuse("missing OSC 9 wait duration")
+  }
+  if (at(cb, "closingControlWentAway") !== true) {
+    refuse("closing OSC 99 control did not go away on its own")
+  }
+  const expectedKinds = ["osc99-open", "osc9-bel", "osc9-st", "osc99-close"] as const
+  if (!Array.isArray(steps) || steps.length !== 4) refuse("expected four notification steps")
+  for (let i = 0; i < expectedKinds.length; i++) {
+    const step = steps[i]
+    const kind = expectedKinds[i]
+    if (!isRecord(step) || at(step, "kind") !== kind) refuse(`step ${i + 1} must be ${kind}`)
+    if (at(step, "cprAnswered") !== true) refuse(`step ${kind} did not answer cursor position`)
+    const changed = at(step, "changed")
+    if (kind === "osc99-open") {
+      if (changed !== true || at(step, "closedOnItsOwn") !== true) {
+        refuse("opening OSC 99 did not appear and close on its own")
+      }
+    } else if (kind === "osc99-close") {
+      if (changed !== true) refuse("closing OSC 99 did not appear")
+    } else {
+      const elapsedMs = at(step, "elapsedMs")
+      const waitTargetMs = at(step, "waitTargetMs")
+      const longestGapMs = at(step, "longestGapMs")
+      const polls = at(step, "polls")
+      if (changed !== false) refuse(`${kind} changed the window`)
+      if (
+        typeof waitTargetMs !== "number" ||
+        !Number.isFinite(waitTargetMs) ||
+        waitTargetMs < (osc9WaitMs as number) ||
+        typeof elapsedMs !== "number" ||
+        !Number.isFinite(elapsedMs) ||
+        elapsedMs < waitTargetMs ||
+        typeof polls !== "number" ||
+        polls < 1
+      ) {
+        refuse(`${kind} did not stay unchanged over its full waiting time`)
+      }
+      if (
+        typeof longestGapMs !== "number" ||
+        !Number.isFinite(longestGapMs) ||
+        longestGapMs < 0 ||
+        longestGapMs > 2500
+      ) {
+        refuse(`${kind} had a gap longer than 2500 ms between pictures`)
+      }
+    }
+  }
+  return { kind: "app-state", read: "editor-osc9" }
+}
+
+/** Windows console OSC 52 clipboard read: invented text written, asked twice (BEL + ST) with cursor-only replies (#34529 Piece 83.2). */
+function conhostOsc52ReadReading(stored: StoredEvidence): EvidenceFacts | undefined {
+  if (stored.featureId !== "extensions.osc52-read") return undefined
+  const cb = stored.callback
+  if (!isRecord(cb)) return undefined
+  if (at(cb, "clipboardMatchedBefore") === undefined && at(cb, "bel") === undefined) return undefined
+
+  const refuse = (why: string): never => fail(stored, "app-state", `conhost OSC 52 read: ${why}`)
+  if (stored.status !== "unsupported") refuse("only a No is graded for this reading")
+  if (at(cb, "clipboardMatchedBefore") !== true) refuse("clipboard did not match invented text before asking")
+  if (at(cb, "clipboardMatchedAfter") !== true) refuse("clipboard did not keep invented text after asking")
+  for (const key of ["bel", "st"] as const) {
+    const part = at(cb, key)
+    if (!isRecord(part)) refuse(`missing ${key} summary`)
+    if (at(part, "raw") !== undefined) refuse(`${key} must not store raw reply bytes`)
+    const reply = at(part, "reply")
+    const bytes = at(part, "bytes")
+    if (reply !== "cursor only") refuse(`${key} reply was ${JSON.stringify(reply)}, expected "cursor only"`)
+    if (typeof bytes !== "number" || !Number.isInteger(bytes) || bytes <= 0) {
+      refuse(`${key} missing positive reply byte count`)
+    }
+  }
+  const beforeCount = at(cb, "beforeWindowCount")
+  const afterCount = at(cb, "afterWindowCount")
+  if (typeof beforeCount !== "number" || beforeCount < 1 || typeof afterCount !== "number" || afterCount < 1) {
+    refuse("missing verified visible-window list counts")
+  }
+  const newWindows = at(cb, "newWindows")
+  if (!Array.isArray(newWindows) || newWindows.length !== 0) {
+    refuse("a new window appeared during the clipboard read")
+  }
+  return { kind: "app-state", read: "conhost-osc52-read" }
+}
+
+/** Hosted Windows OSC 8 picture + pointer + Ctrl+click + direct-catcher-last reading (windows-osc8-link.ts, #34529 Piece 83.3). */
+function windowsOsc8LinkReading(stored: StoredEvidence): EvidenceFacts | undefined {
+  if (stored.featureId !== "extensions.osc8" || (stored.status !== "unsupported" && stored.status !== "supported")) {
+    return undefined
+  }
+  const cb = stored.callback
+  if (!isRecord(cb)) return undefined
+  if (at(cb, "ctrlClickWaitedMs") === undefined && at(cb, "reportedClickCell") === undefined) return undefined
+
+  const refuse = (why: string): never => fail(stored, "app-state", `Windows OSC 8 link reading: ${why}`)
+  const validCell = (cell: unknown): boolean => {
+    const col = at(cell, "col")
+    const row = at(cell, "row")
+    return typeof col === "number" && Number.isInteger(col) && col > 0 && typeof row === "number" && Number.isInteger(row) && row > 0
+  }
+  if (!validCell(at(cb, "reportedMoveCell")) || !validCell(at(cb, "reportedClickCell"))) {
+    refuse("missing verified pointer move/click cell")
+  }
+  const waited = at(cb, "ctrlClickWaitedMs")
+  if (typeof waited !== "number" || !Number.isFinite(waited) || waited < 0) {
+    refuse("missing Ctrl+click wait time")
+  }
+  const newWinList = at(cb, "newWindows")
+  if (Array.isArray(newWinList) && newWinList.length > 0) {
+    refuse("a new window appeared after Ctrl+click")
+  }
+  const newWinCount = at(cb, "newWindowsAfterClick")
+  if (newWinCount !== undefined && newWinCount !== 0) {
+    refuse("a new window appeared after Ctrl+click")
+  }
+  const extraHits = at(cb, "hits")
+  if (Array.isArray(extraHits) && extraHits.length > 0) {
+    refuse("unexpected address arrived at our catcher")
+  }
+  if (stored.status === "supported") {
+    if (at(cb, "opened") !== true) refuse("supported result without opened=true")
+    const observed = parseEmbeddedJson(stored.assertions[0]?.observed)
+    if (isRecord(observed)) {
+      const openedPath = at(observed, "openedPath")
+      if (typeof openedPath !== "string" || !openedPath.startsWith("/osc8-")) {
+        refuse("supported result without our hidden OSC 8 path")
+      }
+    }
+    return { kind: "app-state", read: "win-osc8-link", opened: true }
+  }
+  if (at(cb, "underlineDifferedFromPlain") !== true) refuse("underline control did not differ from plain text")
+  if (at(cb, "printedMatchedPlain") !== true) refuse("printed OSC 8 link did not match plain text")
+  if (at(cb, "hoverMatchedPrinted") !== true) refuse("hovered OSC 8 link changed from printed")
+  if (newWinCount !== 0) refuse("missing zero newWindowsAfterClick check")
+  const directMs = at(cb, "directSelfTestMs")
+  if (typeof directMs !== "number" || !Number.isFinite(directMs) || directMs < 0) {
+    refuse("missing direct link open self-test time")
+  }
+  if ((waited as number) < Math.max(2000, (directMs as number) * 3)) {
+    refuse("Ctrl+click wait was shorter than 3x the direct link open time")
+  }
+  return { kind: "app-state", read: "win-osc8-link", opened: false }
+}
+
 /** Whole-window progress-bar pictures across 37%, 73%, 37% replay, clears, and two controls (#34529). */
 function osc9ProgressPixelsReading(stored: StoredEvidence): EvidenceFacts | undefined {
   if (stored.featureId !== "extensions.osc9-progress" || stored.status !== "supported") return undefined
@@ -3481,6 +3648,12 @@ export function evidenceFacts(stored: StoredEvidence): EvidenceFacts {
   if (animSource) return animSource
   const progressWindow = osc9ProgressPixelsReading(stored)
   if (progressWindow) return progressWindow
+  const editorOsc9 = editorOsc9NotificationReading(stored)
+  if (editorOsc9) return editorOsc9
+  const conhostOsc52 = conhostOsc52ReadReading(stored)
+  if (conhostOsc52) return conhostOsc52
+  const winOsc8 = windowsOsc8LinkReading(stored)
+  if (winOsc8) return winOsc8
   const xresNotSet = xtgetxresAllNotSetReading(stored)
   if (xresNotSet) return xresNotSet
   const bareRead = bareRecordReading(stored)
@@ -4230,6 +4403,26 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
         facts.followed
           ? "The new tabs opened in the two folders we sent; before and after the made-up command, they stayed in the start folder."
           : "Every new tab stayed in the start folder, even though new tabs otherwise open in the active tab's folder.",
+      ]
+    }
+    if (facts.read === "editor-osc9") {
+      return [
+        "Sent one message with OSC 99, two with OSC 9 and one more with OSC 99, and compared pictures of the whole window.",
+        "Only the two OSC 99 messages appeared.",
+      ]
+    }
+    if (facts.read === "conhost-osc52-read") {
+      return [
+        "Put a made-up text on the clipboard and asked for it twice.",
+        "Only the cursor question sent after each was answered, and the clipboard still held the text.",
+      ]
+    }
+    if (facts.read === "win-osc8-link") {
+      return [
+        "Compared pictures of the same word underlined, plain and as a link, also with the pointer on it, then clicked it with Ctrl held.",
+        facts.opened
+          ? "The link opened the hidden address."
+          : "Nothing opened, while a link opened directly afterwards reached our test.",
       ]
     }
     if (facts.read === "mac-flash") {

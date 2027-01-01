@@ -3536,3 +3536,497 @@ describe("Piece 82 Point 9: modes.altscreen-1047 with retentionEmpties (#34529)"
     expect(evidenceSentences("modes.altscreen-1047", evidenceFacts(normal))[1]).not.toContain("Mode 47 empties")
   })
 })
+
+describe("Piece 83 Point 1: extensions.notifications in VS Code and Cursor (#34529)", () => {
+  // Exact callback output produced by editorOsc9NotificationResult (packages/probe-defs/src/editor-osc9-notifications.ts, 7839c87533).
+  const graderCallback = {
+    baselineDigest: "sha256:1c171e25d3fa4fb46e6936aa0ddcb6e8a81f569c2ebf26faff7478e139b44ff2",
+    restDigest: "sha256:1c171e25d3fa4fb46e6936aa0ddcb6e8a81f569c2ebf26faff7478e139b44ff2",
+    restMatchedInitialBaseline: true,
+    openControlAppearMs: 350,
+    osc9WaitMs: 3000,
+    closingControlWentAway: true,
+    windowChecks: 38,
+    steps: [
+      { elapsedMs: 350, kind: "osc99-open", cprAnswered: true, polls: 12, changed: true, closedOnItsOwn: true, closedElapsedMs: 2450 },
+      { elapsedMs: 3050, kind: "osc9-bel", cprAnswered: true, polls: 5, changed: false, waitTargetMs: 3000, longestGapMs: 850 },
+      { elapsedMs: 3050, kind: "osc9-st", cprAnswered: true, polls: 5, changed: false, waitTargetMs: 3000, longestGapMs: 850 },
+      { elapsedMs: 650, kind: "osc99-close", cprAnswered: true, polls: 3, changed: true },
+    ],
+  }
+
+  const makeStored = (callback: Record<string, unknown>) =>
+    ({
+      runId: "piece83-p1",
+      featureId: "extensions.notifications",
+      subjectKind: "term",
+      os: "macos",
+      status: "unsupported",
+      assertionType: "screenshot",
+      writes: [
+        "\x1b]99;i=ti-open-00000000:w=2500;terminfo-osc99-open-00000000\x1b\\",
+        "\x1b]9;terminfo-osc9-00000000\x07",
+        "\x1b]9;terminfo-osc9-00000000\x1b\\",
+        "\x1b]99;i=ti-close-00000000:w=2500;terminfo-osc99-close-00000000\x1b\\",
+      ],
+      queries: [],
+      frameKinds: ["pixels"],
+      exchangeExtra: {},
+      callback,
+      assertions: [
+        {
+          kind: "negative",
+          expected: "OSC 9 shows a message inside the editor's own window like the OSC 99 controls",
+          observed: "{}",
+        },
+      ],
+    }) as unknown as StoredEvidence
+
+  it("reads the editor OSC 9 No card with exact Expected, Actual and Evidence", () => {
+    const stored = makeStored(graderCallback)
+    const evidence = evidenceSentences("extensions.notifications", evidenceFacts(stored))
+    expect(evidence).toEqual([
+      "Sent one message with OSC 99, two with OSC 9 and one more with OSC 99, and compared pictures of the whole window.",
+      "Only the two OSC 99 messages appeared.",
+    ])
+    const model = buildCardModel({
+      status: "unsupported",
+      featureId: "extensions.notifications",
+      featureName: "Desktop notifications (OSC 9)",
+      subjectKind: "app",
+      shortSubjectName: "VS Code",
+      assertionType: "screenshot",
+      traceEvidence: evidence,
+      exchange: {
+        events: [
+          { kind: "write", sequence: "\x1b]99;i=ti-open-00000000:w=2500;terminfo-osc99-open-00000000\x1b\\" },
+          { kind: "write", sequence: "\x1b]9;terminfo-osc9-00000000\x07" },
+          { kind: "write", sequence: "\x1b]9;terminfo-osc9-00000000\x1b\\" },
+          { kind: "write", sequence: "\x1b]99;i=ti-close-00000000:w=2500;terminfo-osc99-close-00000000\x1b\\" },
+        ],
+        assertions: [
+          {
+            kind: "negative",
+            expected: "OSC 9 shows a message inside the editor's own window like the OSC 99 controls",
+            observed: "{}",
+          },
+        ],
+      },
+    })
+    expect(model.expected?.words).toBe("A notification arrives")
+    expect(model.received?.words).toBe("No message appears, although the terminal shows one for OSC 99")
+    expect(model.verdict?.text).toBe("No message appears, although the terminal shows one for OSC 99.")
+    expect(model.steps.find((s) => s.result === "fail")?.code).toMatch(/^ESC \]9;/)
+  })
+
+  it("refuses unless all 4 CPRs answered, both OSC 99s changed, OSC 9s stayed unchanged with longestGapMs <= 2500, closingControlWentAway present, and no unexpected window", () => {
+    expect(() =>
+      evidenceFacts(
+        makeStored({
+          ...graderCallback,
+          steps: graderCallback.steps.map((s, i) => (i === 1 ? { ...s, cprAnswered: false } : s)),
+        }),
+      ),
+    ).toThrow()
+    expect(() =>
+      evidenceFacts(
+        makeStored({
+          ...graderCallback,
+          steps: graderCallback.steps.map((s, i) => (i === 3 ? { ...s, changed: false } : s)),
+        }),
+      ),
+    ).toThrow()
+    expect(() =>
+      evidenceFacts(
+        makeStored({
+          ...graderCallback,
+          steps: graderCallback.steps.map((s, i) => (i === 1 ? { ...s, changed: true } : s)),
+        }),
+      ),
+    ).toThrow()
+    expect(() =>
+      evidenceFacts(
+        makeStored({
+          ...graderCallback,
+          steps: graderCallback.steps.map((s, i) => (i === 2 ? { ...s, elapsedMs: 1500 } : s)),
+        }),
+      ),
+    ).toThrow()
+    expect(() =>
+      evidenceFacts(
+        makeStored({
+          ...graderCallback,
+          steps: graderCallback.steps.map((s, i) => (i === 1 ? { ...s, longestGapMs: 2501 } : s)),
+        }),
+      ),
+    ).toThrow()
+    const { closingControlWentAway: _omit, ...withoutClosing } = graderCallback
+    expect(() => evidenceFacts(makeStored(withoutClosing))).toThrow()
+    expect(() => evidenceFacts(makeStored({ ...graderCallback, closingControlWentAway: false }))).toThrow()
+    expect(() =>
+      evidenceFacts(makeStored({ ...graderCallback, unexpectedWindow: { owner: "NotificationCenter", windowNumber: 7 } })),
+    ).toThrow()
+  })
+})
+
+describe("Piece 83 Point 2: extensions.osc52-read on Windows console (#34529)", () => {
+  // Exact callback output produced by conhostOsc52ReadWindowCheck in liveClipboardProbe (extensions.ts, acfc8ebe17).
+  const graderCallback = {
+    bel: { bytes: 6, reply: "cursor only" },
+    st: { bytes: 6, reply: "cursor only" },
+    clipboardMatchedBefore: true,
+    clipboardMatchedAfter: true,
+    beforeWindowCount: 1,
+    afterWindowCount: 1,
+    newWindows: [],
+  }
+
+  const makeStored = (callback: Record<string, unknown>, status: "unsupported" | "supported" = "unsupported") =>
+    ({
+      runId: "piece83-p2",
+      featureId: "extensions.osc52-read",
+      subjectKind: "term",
+      os: "windows",
+      status,
+      assertionType: "query_reply",
+      writes: [],
+      queries: [
+        { sequence: "\x1b]52;c;?\x07\x1b[6n", reason: "reply", match: ["\x1b[1;1R"], raw: "\x1b[1;1R" },
+        { sequence: "\x1b]52;c;?\x1b\\\x1b[6n", reason: "reply", match: ["\x1b[1;1R"], raw: "\x1b[1;1R" },
+      ],
+      frameKinds: [],
+      exchangeExtra: {},
+      callback,
+      assertions: [
+        {
+          kind: "negative",
+          expected: "OSC 52 c returns the independently written invented text",
+          observed: "clipboard=verified-before-and-after; bel=cursor only; st=cursor only; newWindows=0",
+        },
+      ],
+    }) as unknown as StoredEvidence
+
+  it("reads the Windows console OSC 52 read No card with exact Expected, Actual and Evidence", () => {
+    const stored = makeStored(graderCallback)
+    const evidence = evidenceSentences("extensions.osc52-read", evidenceFacts(stored))
+    expect(evidence).toEqual([
+      "Put a made-up text on the clipboard and asked for it twice.",
+      "Only the cursor question sent after each was answered, and the clipboard still held the text.",
+    ])
+    const model = buildCardModel({
+      status: "unsupported",
+      featureId: "extensions.osc52-read",
+      featureName: "Clipboard read (OSC 52)",
+      subjectKind: "app",
+      shortSubjectName: "Windows Console",
+      assertionType: "query_reply",
+      traceEvidence: evidence,
+      exchange: {
+        events: [
+          { kind: "query", sequence: "\x1b]52;c;?\x07\x1b[6n", reason: "reply", match: ["\x1b[1;1R"] },
+          { kind: "query", sequence: "\x1b]52;c;?\x1b\\\x1b[6n", reason: "reply", match: ["\x1b[1;1R"] },
+        ],
+        assertions: [
+          {
+            kind: "negative",
+            expected: "OSC 52 c returns the independently written invented text",
+            observed: "clipboard=verified-before-and-after; bel=cursor only; st=cursor only; newWindows=0",
+          },
+        ],
+      },
+    })
+    expect(model.expected?.words).toBe("The terminal answers with the text that was written")
+    expect(model.received?.words).toBe("The terminal doesn't answer when a program asks for the clipboard")
+    expect(model.verdict?.text).toBe("The terminal doesn't answer when a program asks for the clipboard.")
+    expect(model.steps.find((s) => s.result === "fail")?.code).toBe("ESC ]52;c;? ESC \\")
+  })
+
+  it("refuses non-cursor-only replies, raw bytes, supported status, clipboard drift, missing window list, or new windows", () => {
+    expect(() => evidenceFacts(makeStored({ ...graderCallback, bel: { bytes: 20, reply: "our text" } }))).toThrow()
+    expect(() => evidenceFacts(makeStored({ ...graderCallback, st: { bytes: 12, reply: "other" } }))).toThrow()
+    expect(() => evidenceFacts(makeStored({ ...graderCallback, st: { bytes: 0, reply: "silent" } }))).toThrow()
+    expect(() =>
+      evidenceFacts(makeStored({ ...graderCallback, bel: { bytes: 6, reply: "cursor only", raw: "\x1b[1;1R" } })),
+    ).toThrow()
+    expect(() => evidenceFacts(makeStored(graderCallback, "supported"))).toThrow()
+    expect(() => evidenceFacts(makeStored({ ...graderCallback, clipboardMatchedAfter: false }))).toThrow()
+    expect(() => evidenceFacts(makeStored({ ...graderCallback, beforeWindowCount: 0 }))).toThrow()
+    expect(() =>
+      evidenceFacts(
+        makeStored({
+          ...graderCallback,
+          newWindows: [{ className: "#32770", hwnd: "0xdeadbeef", ownerPid: 7777, width: 320, height: 180 }],
+        }),
+      ),
+    ).toThrow()
+  })
+})
+
+describe("Piece 83 Point 3: extensions.osc8 by windows-osc8-link.ts (#34529)", () => {
+  // Exact callback outputs produced by windowsOsc8LinkResult (packages/probe-defs/src/windows-osc8-link.ts, acfc8ebe17).
+  const graderNo = {
+    ctrlClickWaitedMs: 3000,
+    directSelfTestMs: 40,
+    hoverMatchedPrinted: true,
+    newWindowsAfterClick: 0,
+    printedMatchedPlain: true,
+    reportedClickCell: { col: 9, row: 4 },
+    reportedMoveCell: { col: 9, row: 4 },
+    underlineDifferedFromPlain: true,
+  }
+  const graderYes = {
+    ctrlClickWaitedMs: 3000,
+    opened: true,
+    reportedClickCell: { col: 9, row: 4 },
+    reportedMoveCell: { col: 9, row: 4 },
+  }
+
+  const makeStored = (status: "supported" | "unsupported", callback: Record<string, unknown>, observed = "{}") =>
+    ({
+      runId: "piece83-p3",
+      featureId: "extensions.osc8",
+      subjectKind: "term",
+      os: "windows",
+      status,
+      assertionType: "screenshot",
+      writes: [
+        "\x1b[0m\x1b[2J\x1b[4;5H\x1b[4mlink-word\x1b[24m\x1b[1;1H",
+        "\x1b[0m\x1b[2J\x1b[4;5Hlink-word\x1b[1;1H",
+        "\x1b[0m\x1b[2J\x1b[4;5H\x1b]8;;http://127.0.0.1:49152/osc8-22222222-222\x07link-word\x1b]8;;\x07\x1b[1;1H",
+      ],
+      queries: [],
+      frameKinds: ["pixels"],
+      exchangeExtra: {},
+      callback,
+      assertions: [
+        {
+          kind: status === "supported" ? "positive" : "negative",
+          expected:
+            status === "supported"
+              ? "Ctrl+click on the OSC 8 link opens the exact hidden loopback address"
+              : "OSC 8 underlines or highlights on hover or opens its hidden loopback link on Ctrl+click",
+          observed,
+        },
+      ],
+    }) as unknown as StoredEvidence
+
+  it("reads the Windows OSC 8 No and Yes cards with exact Expected, Actual and Evidence", () => {
+    const noEvidence = evidenceSentences("extensions.osc8", evidenceFacts(makeStored("unsupported", graderNo)))
+    expect(noEvidence).toEqual([
+      "Compared pictures of the same word underlined, plain and as a link, also with the pointer on it, then clicked it with Ctrl held.",
+      "Nothing opened, while a link opened directly afterwards reached our test.",
+    ])
+    const noModel = buildCardModel({
+      status: "unsupported",
+      featureId: "extensions.osc8",
+      featureName: "Hyperlinks (OSC 8)",
+      subjectKind: "app",
+      shortSubjectName: "Windows Console",
+      assertionType: "screenshot",
+      traceEvidence: noEvidence,
+      exchange: {
+        events: [
+          { kind: "write", sequence: "\x1b[0m\x1b[2J\x1b[4;5H\x1b[4mlink-word\x1b[24m\x1b[1;1H" },
+          { kind: "write", sequence: "\x1b[0m\x1b[2J\x1b[4;5Hlink-word\x1b[1;1H" },
+          { kind: "write", sequence: "\x1b[0m\x1b[2J\x1b[4;5H\x1b]8;;http://127.0.0.1:49152/osc8-22222222-222\x07link-word\x1b]8;;\x07\x1b[1;1H" },
+        ],
+        assertions: [
+          {
+            kind: "negative",
+            expected: "OSC 8 underlines or highlights on hover or opens its hidden loopback link on Ctrl+click",
+            observed: "{}",
+          },
+        ],
+      },
+    })
+    expect(noModel.expected?.words).toBe("The link opens when it’s clicked with Ctrl held")
+    expect(noModel.received?.words).toBe("The link looks like plain text, and a click with Ctrl held opens nothing")
+    expect(noModel.verdict?.text).toBe("The link looks like plain text, and a click with Ctrl held opens nothing.")
+    expect(noModel.steps.find((s) => s.result === "fail")?.words).toBe("Start hyperlink")
+
+    const yesEvidence = evidenceSentences(
+      "extensions.osc8",
+      evidenceFacts(makeStored("supported", graderYes, JSON.stringify({ openedPath: "/osc8-22222222-222" }))),
+    )
+    expect(yesEvidence).toEqual([
+      "Compared pictures of the same word underlined, plain and as a link, also with the pointer on it, then clicked it with Ctrl held.",
+      "The link opened the hidden address.",
+    ])
+    const yesModel = buildCardModel({
+      status: "supported",
+      featureId: "extensions.osc8",
+      featureName: "Hyperlinks (OSC 8)",
+      subjectKind: "app",
+      shortSubjectName: "Windows Console",
+      assertionType: "screenshot",
+      traceEvidence: yesEvidence,
+      exchange: {
+        events: [
+          { kind: "write", sequence: "\x1b[0m\x1b[2J\x1b[4;5H\x1b]8;;http://127.0.0.1:49152/osc8-22222222-222\x07link-word\x1b]8;;\x07\x1b[1;1H" },
+        ],
+        assertions: [
+          {
+            kind: "positive",
+            expected: "Ctrl+click on the OSC 8 link opens the exact hidden loopback address",
+            observed: JSON.stringify({ openedPath: "/osc8-22222222-222" }),
+          },
+        ],
+      },
+    })
+    expect(yesModel.expected?.words).toBe("The link opens when it’s clicked with Ctrl held")
+    expect(yesModel.received?.words).toBe("The link opens when it’s clicked with Ctrl held")
+    expect(yesModel.verdict?.text).toBe("The link opens when it’s clicked with Ctrl held.")
+  })
+
+  it("refuses No when wait < 3x direct open, hover changed, or new window appeared; refuses Yes on new window, unexpected hit, or missing opened=true", () => {
+    expect(() =>
+      evidenceFacts(makeStored("unsupported", { ...graderNo, ctrlClickWaitedMs: 2500, directSelfTestMs: 1000 })),
+    ).toThrow()
+    expect(() => evidenceFacts(makeStored("unsupported", { ...graderNo, hoverMatchedPrinted: false }))).toThrow()
+    expect(() => evidenceFacts(makeStored("unsupported", { ...graderNo, newWindowsAfterClick: 1 }))).toThrow()
+    expect(() => evidenceFacts(makeStored("supported", { ...graderYes, opened: false }))).toThrow()
+    expect(() =>
+      evidenceFacts(
+        makeStored("supported", {
+          ...graderYes,
+          newWindows: [{ className: "Chrome_WidgetWin_1", hwnd: "0x99999", ownerPid: 8888, width: 1000, height: 700 }],
+        }),
+      ),
+    ).toThrow()
+    expect(() => evidenceFacts(makeStored("supported", { ...graderYes, hits: ["/other"] }))).toThrow()
+  })
+})
+
+describe("Piece 83 Point 4: device.decrqss for vterm.js (#34529)", () => {
+  // Exact 5 replies + writes produced by decrqssFacilityProbe (packages/probe-defs/src/device.ts, acfc8ebe17).
+  const vtermReplies =
+    '\x1bP0$r\x1b\\\x1b[?62;4c\x1bP0$r\x1b\\\x1b[?62;4c\x1bP1$r62;1"p\x1b\\\x1b[?62;4c\x1bP1$r62;1"p\x1b\\\x1b[?62;4c\x1bP0$r\x1b\\\x1b[?62;4c'
+  const writes = [
+    "\x1b[0m\x1b[1m",
+    "\x1bP$qm\x1b\\",
+    "\x1b[0m",
+    "\x1b[3;6r",
+    "\x1bP$qr\x1b\\",
+    "\x1b[r",
+    '\x1bP$q"p\x1b\\',
+    '\x1b[63;1"p',
+    '\x1bP$q"p\x1b\\',
+    '\x1b[62;1"p',
+    "\x1b[6 q",
+    "\x1bP$q q\x1b\\",
+    "\x1b[0 q",
+  ]
+  const assertions = [
+    {
+      kind: "negative" as const,
+      expected: "complete DECRQSS status 1 DECSCUSR reply ending SP q and ST",
+      observed: "\x1bP0$r\x1b\\",
+    },
+  ]
+
+  it("reads the vterm.js DECRQSS No card in {who} form, keeps Expected, and shows each question with its refusal/reply", () => {
+    const model = buildCardModel({
+      status: "unsupported",
+      featureId: "device.decrqss",
+      featureName: "Request status string (DECRQSS)",
+      subjectKind: "lib",
+      shortSubjectName: "vterm.js",
+      assertionType: "query_reply",
+      parserState: vtermReplies,
+      exchange: { writes, assertions },
+    })
+    expect(model.expected?.words).toBe("The library answers with the current setting")
+    expect(model.received?.words).toBe(
+      "The library answers that it can't report these settings. The only one it reports never changes",
+    )
+    expect(model.verdict?.text).toBe(
+      "The library answers that it can't report these settings. The only one it reports never changes.",
+    )
+    expect(model.received?.code).toBe("ESC P 0 $ r ESC \\")
+    const asked = model.steps.filter((s) => /^ESC P \$ q /.test(s.fullCode ?? s.code))
+    expect(asked.map((s) => [s.words, s.note, s.result])).toEqual([
+      ["Ask for the current text style", "Refused (ESC P 0 $ r ESC \\)", undefined],
+      ["Ask for the scroll region", "Refused (ESC P 0 $ r ESC \\)", undefined],
+      ["Ask for the conformance level", 'Answered ESC P 1 $ r 62;1 " p ESC \\', undefined],
+      ["Ask for the conformance level", 'Still answered ESC P 1 $ r 62;1 " p ESC \\', undefined],
+      ["Ask for the cursor shape", "Refused (ESC P 0 $ r ESC \\)", "fail"],
+    ])
+  })
+
+  it("uses {who} ('The terminal') for app runs and refuses to fire if DECSCL changed", () => {
+    const appModel = buildCardModel({
+      status: "unsupported",
+      featureId: "device.decrqss",
+      featureName: "Request status string (DECRQSS)",
+      subjectKind: "app",
+      shortSubjectName: "Example",
+      assertionType: "query_reply",
+      exchange: {
+        events: [
+          { kind: "query", sequence: "\x1bP$qm\x1b\\", reason: "reply", match: ["\x1bP0$r\x1b\\"] },
+          { kind: "query", sequence: "\x1bP$qr\x1b\\", reason: "reply", match: ["\x1bP0$r\x1b\\"] },
+          { kind: "query", sequence: '\x1bP$q"p\x1b\\', reason: "reply", match: ['\x1bP1$r62;1"p\x1b\\'] },
+          { kind: "query", sequence: '\x1bP$q"p\x1b\\', reason: "reply", match: ['\x1bP1$r62;1"p\x1b\\'] },
+          { kind: "query", sequence: "\x1bP$q q\x1b\\", reason: "reply", match: ["\x1bP0$r\x1b\\"] },
+        ],
+        assertions,
+      },
+    })
+    expect(appModel.received?.words).toBe(
+      "The terminal answers that it can't report these settings. The only one it reports never changes",
+    )
+
+    const changedLevel = vtermReplies.replace('62;1"p\x1b\\\x1b[?62;4c\x1bP1$r62;1"p', '62;1"p\x1b\\\x1b[?62;4c\x1bP1$r63;1"p')
+    const notConstant = buildCardModel({
+      status: "unsupported",
+      featureId: "device.decrqss",
+      featureName: "Request status string (DECRQSS)",
+      subjectKind: "lib",
+      shortSubjectName: "vterm.js",
+      assertionType: "query_reply",
+      parserState: changedLevel,
+      exchange: { writes, assertions },
+    })
+    expect(notConstant.received?.words).not.toContain("never changes")
+  })
+})
+
+describe("Piece 83 Point 5: reviewed Untestable causes (#34529)", () => {
+  it("gives Kitty's library clipboard rows their own cause and exact sentence, and keeps cmux 176/666/440 on the same cause", () => {
+    const kittyReason =
+      "Untestable: Kitty's library asks a person before answering a clipboard read, and our adapter grants reads in the app's place."
+    for (const featureId of ["extensions.osc52-read", "extensions.osc52-clipboard"] as const) {
+      const cause = classifyUntestableCause(featureId, "lib", kittyReason)
+      expect(cause).toBe("lib-clipboard-asks-person")
+      const model = buildCardModel({
+        status: "untestable",
+        featureId,
+        featureName: featureId,
+        subjectKind: "lib",
+        shortSubjectName: "Kitty",
+        untestableCause: cause,
+      })
+      expect(model.closing).toBe(
+        "Whether a program may read the clipboard is up to the app around the library, and in our test that app is our own.",
+      )
+    }
+
+    const cmuxCauses = (
+      [
+        [
+          "extensions.osc176-app-id",
+          "Untestable (no way): cmux 0.65.2 on macOS drops an application id (OSC 176) silently inside its embedded parser with no reply, screen change, log line, or control-socket read.",
+        ],
+        [
+          "extensions.osc666-termprop",
+          "Untestable (no way): cmux 0.65.2 on macOS drops a terminal property (OSC 666) silently inside its embedded parser with no reply, screen change, log line, or control-socket read.",
+        ],
+        [
+          "extensions.osc440-audio",
+          "Untestable (no way): cmux 0.65.2 on macOS drops OSC 440 silently inside its embedded Ghostty parser.",
+        ],
+      ] as const
+    ).map(([id, reason]) => classifyUntestableCause(id, "app", reason))
+    expect(cmuxCauses).toEqual(["no-readback-surface", "no-readback-surface", "no-readback-surface"])
+  })
+})

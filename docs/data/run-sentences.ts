@@ -613,6 +613,26 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     yes: "The library stores the message",
     value: false,
   },
+  // VS Code and Cursor whole-window OSC 9 vs OSC 99 notification proof (editor-osc9-notifications.ts, #34529 Piece 83.1).
+  {
+    test: "extensions.notifications",
+    check: /^OSC 9 shows a message inside the editor's own window like the OSC 99 controls$/,
+    on: "no",
+    expected: "A notification arrives",
+    no: "No message appears, although {who} shows one for OSC 99",
+    value: false,
+    step: /^ESC \]9;/,
+  },
+  // Windows console OSC 52 clipboard read (BEL + ST, cursor-only replies, clipboard intact, #34529 Piece 83.2).
+  {
+    test: "extensions.osc52-read",
+    check: /^OSC 52 c returns the independently written invented text$/,
+    when: /Put a made-up text on the clipboard and asked for it twice/,
+    on: "no",
+    no: "{who} doesn't answer when a program asks for the clipboard",
+    value: false,
+    step: /^ESC \]52;c;\?/,
+  },
   // Herdr clears the prompt when its pane gets narrower and keeps what comes after the mark (#34529).
   ...(["extensions.osc133-c", "extensions.osc633-c"] as const).map((test) => ({
     test,
@@ -1535,6 +1555,17 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     no: "The link doesn’t open when it’s clicked with Ctrl held",
     value: false as const,
   })),
+  // Hosted Windows OSC 8 probe (windows-osc8-link.ts, #34529 Piece 83.3).
+  {
+    test: "extensions.osc8",
+    on: "both",
+    when: /Compared pictures of the same word underlined, plain and as a link, also with the pointer on it, then clicked it with Ctrl held/,
+    expected: "The link opens when it’s clicked with Ctrl held",
+    yes: "The link opens when it’s clicked with Ctrl held",
+    no: "The link looks like plain text, and a click with Ctrl held opens nothing",
+    value: false,
+    step: /^ESC \]8;;\S/,
+  },
   {
     test: "text.newline",
     check: /LF advances from row 3 to row 4/,

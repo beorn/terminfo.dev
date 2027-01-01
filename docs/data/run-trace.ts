@@ -1049,6 +1049,7 @@ export function classifyUntestableCause(featureId: string, subjectKind: string, 
         return "lib-marks-no-end"
       }
     }
+    if (r.includes("asks a person before answering a clipboard read")) return "lib-clipboard-asks-person"
     if (featureId.includes("osc52") || r.includes("clipboard")) {
       // Only xterm.js's write and read carry this reason (probe-defs appJobHandoff, library-app-rows.ts).
       return r.includes("@xterm/headless 6.0.0 has no clipboard") ? "lib-no-clipboard-add-on" : "lib-no-clipboard"
