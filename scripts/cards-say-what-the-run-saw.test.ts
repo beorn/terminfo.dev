@@ -3244,6 +3244,76 @@ describe("Piece 82 Point 4: Herdr extensions.osc9-progress (#34529)", () => {
   })
 })
 
+describe("Piece 91: Screen modes.alt-scroll-1007 single-screen outer-log (#34529)", () => {
+  const samePic = `sha256:${"a".repeat(64)}`
+  const graded = {
+    outerCommands: {
+      status: "measured",
+      outer: { app: "kitty", version: "0.51.1" },
+      target: "mode 1007",
+      targetSent: false,
+      passedOn: "title",
+      detail: { nonce: "tdv-title-1007", commands: { control: 1, title: 2 }, unknown: { lines: [] } },
+    },
+    seen: {
+      control: "\x1b[<64;31;11Ma",
+      reset: "\x1b[A\x1b[A\x1b[Aa",
+      set: "\x1b[A\x1b[A\x1b[Aa",
+      again: "\x1b[A\x1b[A\x1b[Aa",
+      pictures: { main: samePic, alternate: samePic, restored: samePic, switches: false },
+      screenSingleScreen: true,
+    },
+  }
+  const mk1007 = (callback: unknown) =>
+    ({
+      runId: "piece91-1007",
+      featureId: "modes.alt-scroll-1007",
+      subjectKind: "mux",
+      os: "linux",
+      status: "unsupported",
+      assertionType: "buffer_state",
+      writes: ["\x1b[?1007h", "tdv-title-1007"],
+      queries: [],
+      frameKinds: [],
+      exchangeExtra: {},
+      callback,
+      assertions: [{ kind: "negative", expected: "no mode 1007 line", observed: JSON.stringify(callback) }],
+    }) as unknown as StoredEvidence
+
+  it("renders Screen single-screen alt-scroll No and note", () => {
+    const stored = mk1007(graded)
+    const ev = evidenceSentences("modes.alt-scroll-1007", evidenceFacts(stored))
+    const m = buildCardModel({
+      status: "unsupported",
+      featureId: "modes.alt-scroll-1007",
+      featureName: "Alternate scroll",
+      shortSubjectName: "Screen",
+      subjectKind: "mux",
+      assertionType: "buffer_state",
+      declaredSequence: "",
+      expectedSentence: "",
+      traceEvidence: ev,
+      exchange: { status: "unsupported", evidence: ev, writes: stored.writes, events: [], assertions: stored.assertions },
+    } as never)
+    expect(m.received?.words).toBe("The wheel sends arrow keys here whether the mode is on or off")
+    expect(m.contextNote).toBe("Screen has no second screen as delivered, so the wheel was tried on the one it has.")
+  })
+
+  it("refuses Screen single-screen alt-scroll reading when pictures differ or wheel replies are missing", () => {
+    expect(() =>
+      evidenceFacts(
+        mk1007({
+          ...graded,
+          seen: { ...graded.seen, pictures: { ...graded.seen.pictures, alternate: `sha256:${"b".repeat(64)}` } },
+        }),
+      ),
+    ).toThrow(/single-screen alt-scroll reading/)
+    expect(() => evidenceFacts(mk1007({ ...graded, seen: { ...graded.seen, set: "a" } }))).toThrow(
+      /single-screen alt-scroll reading/,
+    )
+  })
+})
+
 describe("Piece 91: Screen modes.synchronized-output outer-log & SGR 59 reset (#34529)", () => {
   const graded = {
     outerCommands: {

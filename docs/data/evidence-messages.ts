@@ -126,6 +126,8 @@ export type EvidenceFacts =
       titleSetting?: string
       /** Read from the bytes the outer terminal received: it answers this command itself, so its log can't tell. */
       fromBytes?: true
+      /** Screen 5.0.3 alt-scroll: no second screen as delivered, so the wheel was tried on the one screen it has. */
+      singleScreen?: true
     }
   | {
       kind: "app-state"
@@ -2122,6 +2124,52 @@ function declaredFacts(stored: StoredEvidence, read: AppStateRead): EvidenceFact
       ...(passedOn === "title-by-setting" && { titleSetting: titleSetting(stored) }),
       sent: false,
       controlArrived: true,
+    }
+  }
+  // Screen single-screen modes.alt-scroll-1007 (#34529 Piece 43 / Piece 91): all 3 pictures match, wheel sends arrows off/on/off, mode 1007 absent from outer log.
+  if (stored.featureId === "modes.alt-scroll-1007" && at(stored.callback, "seen.screenSingleScreen") === true) {
+    const nonce = at(stored.callback, "outerCommands.detail.nonce")
+    const lines = at(stored.callback, "outerCommands.detail.unknown.lines")
+    const controls = at(stored.callback, "outerCommands.detail.commands.control")
+    const passedOn = at(stored.callback, "outerCommands.passedOn")
+    const picMain = at(stored.callback, "seen.pictures.main")
+    const picAlt = at(stored.callback, "seen.pictures.alternate")
+    const picRestored = at(stored.callback, "seen.pictures.restored")
+    const ctrl = at(stored.callback, "seen.control")
+    const turns = ["reset", "set", "again"].map((k) => at(stored.callback, `seen.${k}`))
+    const controlArrived =
+      (typeof controls === "number" && Number.isSafeInteger(controls) && controls >= 0) ||
+      (typeof nonce === "string" &&
+        Array.isArray(lines) &&
+        wroteIt(nonce, stored) &&
+        lines.some((line) => typeof line === "string" && line.includes(nonce)))
+    if (
+      stored.status !== "unsupported" ||
+      sent !== false ||
+      !controlArrived ||
+      at(stored.callback, "seen.pictures.switches") !== false ||
+      !isDigest(picMain) ||
+      picAlt !== picMain ||
+      picRestored !== picMain ||
+      typeof ctrl !== "string" ||
+      !ctrl.startsWith("\x1b[<64;") ||
+      turns.some((t) => typeof t !== "string" || !/^\x1b[[O]A/.test(t))
+    ) {
+      fail(
+        stored,
+        "app-state",
+        "a single-screen alt-scroll reading whose pictures, wheel replies, or outer log controls don't fit",
+      )
+    }
+    return {
+      kind: "app-state",
+      read: "outer-log",
+      command: read.command,
+      control: "the text and the title sent after it",
+      ...(passedOn === "title-by-setting" && { titleSetting: titleSetting(stored) }),
+      sent: false,
+      controlArrived: true,
+      singleScreen: true,
     }
   }
   const nonce = at(stored.callback, "outerCommands.detail.nonce")
@@ -4263,6 +4311,12 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
       ]
     }
     if (facts.read === "outer-log") {
+      if (facts.singleScreen) {
+        return [
+          `Read the log of the terminal around the multiplexer to see which commands it got: ${facts.command.toLowerCase()} did not reach it, while ${facts.control} did.`,
+          "Screen has no second screen as delivered, so the wheel was tried on the one it has; it sent arrow keys whether mode 1007 was on or off.",
+        ]
+      }
       return [
         facts.fromBytes
           ? "Read every byte the outer terminal got."
