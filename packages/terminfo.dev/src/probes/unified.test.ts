@@ -10999,7 +10999,7 @@ describe("34961: the rendered hold runs on the collector's own probe source", ()
     "34568: no-DECRPM rendered hold replays through viprobe call-log and finalizes cleanly (%s)",
     async (mode) => {
       const { source } = holdSource({ cellWidth: 10, cellHeight: 22, textWidth: 800, textHeight: 528 })
-      source.mux = "screen"
+      source.mux = "tmux"
       source.queryWithSentinel = async () => null
       if (mode === "ignores-hold") {
         let shown = false
@@ -11062,11 +11062,8 @@ describe("34961: the rendered hold runs on the collector's own probe source", ()
         expect(finalized.assertionType).toBe("screenshot")
         expect(finalized.reason).toContain("no DECRPM 2026 reply; decided by same-run paint pair")
       } else {
-        expect(finalized.status).toBe("untestable")
-        expect(isDeclaredUntestable(finalized)).toBe(true)
-        expect(finalized.reason).toContain("DECRPM 2026 got no reply")
-        expect(finalized.reason).toContain("same-run paint pair showed no hold")
-        expect(finalized.reason).toContain("under screen")
+        expect(finalized.status).toBe("probe-todo")
+        expect(finalized.reason).toContain("are required to rule out a hold")
       }
     },
   )
