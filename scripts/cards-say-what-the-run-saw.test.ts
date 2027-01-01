@@ -14,6 +14,7 @@ import {
   themeSwitchesAreShown,
   muxForwardingNamesItsFailure,
   reverseWrapMarksWhatDecided,
+  reverseWrapNamesItsFailure,
   runSentence,
   testedMethodOf,
 } from "../docs/.vitepress/theme/card-explain.ts"
@@ -1191,6 +1192,31 @@ describe("reverse wrap marks the question that decided (#34529)", () => {
     const model = reverseWrapMarksWhatDecided(card("no"), "cursor.reverse-wrap", terminal)
     expect(marked(model)[4]).toBe("fail")
     expect(model.received?.code).toBe("ESC [ 1;120 R")
+  })
+
+  // @failure Library runs of Dec 31 stopped the site build, and a cursor that stayed in row 2 was said to have gone back.
+  it("in a library's run, which counts rows from 0 and asks no questions", () => {
+    const at = (row: number, col: number) => ({ row, col })
+    const library = (cursor: object, held: object, decidedBy?: string) =>
+      JSON.stringify({ cols: 80, cursor, held, hardRows: [5, 6], ...(decidedBy && { decidedBy }) })
+    const model = (tone: "ok" | "no") => {
+      const codes = ["ESC [ ?45 h", "BS BS", "ESC [ ?45 l", "BS BS", "ESC [ ?45 h", "BS", "ESC [ ?45 l", "BS"]
+      const steps = codes.map((code, i) => ({ words: code, code, ...(i === 4 && { result: "pass" }) }))
+      return { ...card(tone), steps } as ReturnType<typeof card>
+    }
+    const read = (tone: "ok" | "no", stored: string) => {
+      const named = reverseWrapNamesItsFailure(model(tone), "cursor.reverse-wrap", stored)
+      const done = reverseWrapMarksWhatDecided(named, "cursor.reverse-wrap", stored)
+      return [done.received?.words, ...done.steps.flatMap((step, i) => (step.result ? [`${i} ${step.result}`] : []))]
+    }
+    // vt100-rust 0.18.1 stays in row 2 with the mode on; Kitty 0.51.1 goes back with it off too.
+    expect(read("no", library(at(1, 0), at(1, 0)))).toEqual(["r", "1 fail"])
+    expect(read("no", library(at(0, 79), at(0, 79)))).toEqual([
+      "The cursor went back to row 1, column 80, although reverse wrap is off",
+      "3 fail",
+    ])
+    expect(read("ok", library(at(0, 79), at(1, 0), "both"))).toEqual(["r", "1 pass"])
+    expect(read("ok", library(at(0, 79), at(0, 79), "line break"))).toEqual(["r", "5 pass"])
   })
 
   it("leaves older runs and a card with other questions alone", () => {

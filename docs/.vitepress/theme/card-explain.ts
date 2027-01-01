@@ -6736,8 +6736,8 @@ export function reverseWrapNamesItsFailure(
   } catch {
     return model
   }
-  const firstRow = held?.row === 1 || held?.row === 0
-  if (!held || !firstRow || typeof held.col !== "number") return model
+  // A library counts rows from 0, an app's answer from 1. A cursor that stayed in row 2 failed the other way round.
+  if (!held || held.row !== (library ? 0 : 1) || typeof held.col !== "number") return model
   if (library) {
     // A library sends no answer: its cursor was read from its own state, so the strips carry words and no bytes.
     const back = `The cursor went back to row 1, column ${held.col + 1}, although reverse wrap is off`
@@ -8704,7 +8704,8 @@ function reverseWrapShowsTheWrap(model: CardModel, featureId: string): CardModel
 /**
  * Since #34529 the reverse-wrap test repeats its two reads over a real line break, because iTerm2 goes back over a line
  * it wrapped itself in both modes. Its answers and the card's position questions come in the same order, so the card
- * marks the question that decided. Its sentence is in run-sentences.ts.
+ * marks the question that decided. Its sentence is in run-sentences.ts. A library's run reads the cursor directly and
+ * asks no questions (its record has no `measured` list), so there the mark stands on the backspaces that decided.
  */
 export function reverseWrapMarksWhatDecided(
   model: CardModel,
@@ -8714,9 +8715,22 @@ export function reverseWrapMarksWhatDecided(
   const tone = model.verdict?.tone
   if (featureId !== "cursor.reverse-wrap" || (tone !== "ok" && tone !== "no") || !model.received) return model
   if (!observed?.startsWith("{") || !observed.includes('"hardRows"')) return model
-  const { measured, decidedBy } = JSON.parse(observed) as {
-    measured: ReadonlyArray<{ step: string; report: { row: number; col: number } | null }>
+  const { measured, decidedBy, held } = JSON.parse(observed) as {
+    measured?: ReadonlyArray<{ step: string; report: { row: number; col: number } | null }>
     decidedBy?: string
+    held?: { row: number }
+  }
+  if (!measured) {
+    // In this order: the wrapped line with the mode on, then off, the line break with it on, then off.
+    const backs = model.steps.flatMap((step, i) => (/^BS/.test(step.code) ? [i] : []))
+    if (backs.length !== 4) return model
+    const decided = backs[tone === "ok" ? (decidedBy === "line break" ? 2 : 0) : held?.row === 0 ? 1 : 0]
+    return {
+      ...model,
+      steps: model.steps.map(({ result: _result, ...step }, i) =>
+        i === decided ? { ...step, result: tone === "ok" ? ("pass" as const) : ("fail" as const) } : step,
+      ),
+    }
   }
   const asks = model.steps.flatMap((step, i) => (step.words.startsWith("Ask where the cursor is") ? [i] : []))
   if (asks.length !== measured.length) return model
