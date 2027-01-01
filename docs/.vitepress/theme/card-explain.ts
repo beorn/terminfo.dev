@@ -1263,6 +1263,7 @@ export function explainSentCommand(
     if (code === "7") return { words: "Report working folder", fallback: false }
     if (code === "8") return { words: arg.includes("://") ? "Start hyperlink" : "End hyperlink", fallback: false }
     if (code === "9") {
+      if (arg.startsWith("7999;")) return { words: "Send an unknown command, to compare", fallback: false }
       return { words: arg.startsWith("4;") ? "Set progress bar" : "Send notification (OSC 9)", fallback: false }
     }
     if (code === "10") return { words: arg === "?" ? "Ask for the text color" : "Set text color", fallback: false }

@@ -2008,10 +2008,19 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
       )
       return [`Read the multiplexer's stored OSC 9;4 progress after each write — ${steps.join("; ")}.`]
     }
-    if (facts.read === "taskbar-progress")
+    if (facts.read === "taskbar-progress") {
+      const [madeUp, bel, st] = facts.notes.map((note) =>
+        note === "at rest"
+          ? "no change"
+          : note === "like the control, back at rest"
+            ? "the same change, then back"
+            : note,
+      )
       return [
-        `Read the console's taskbar button (${facts.pixels} px from our own progress signal at start; at end: ${facts.notes[3]}). Made-up OSC 9;7999: ${facts.notes[0]}; OSC 9;4;1;50 (BEL): ${facts.notes[1]}; OSC 9;4;1;50 (ESC \\): ${facts.notes[2]}.`,
+        `Our own progress signal changed ${facts.pixels} pixels of the console's taskbar button, at the start and at the end. ` +
+          `Made-up OSC 9;7999: ${madeUp}; OSC 9;4;1;50 ended by BEL: ${bel}; ended by ESC \\: ${st}.`,
       ]
+    }
     if (facts.read === "outer-reverse") {
       const route = {
         both: "The multiplexer passed ESC[?5h on to it and redrew the screen reversed",

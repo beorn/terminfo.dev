@@ -683,6 +683,13 @@ for (const verdict of ["yes", "no"] as const) {
         exchange: feat as never,
       })
       expect(cardProofViolations(model, `conhost-${verdict}`)).toEqual([])
+      const words = JSON.stringify(model)
+      expect(words).toContain("Send an unknown command, to compare")
+      expect(words).not.toContain("Send notification (OSC 9)")
+      const seen = verdict === "yes" ? "the same change, then back" : "no change"
+      expect(words).toContain(
+        `Made-up OSC 9;7999: no change; OSC 9;4;1;50 ended by BEL: ${seen}; ended by ESC \\\\: ${seen}`,
+      )
       if (verdict === "yes") {
         expect(model.verdict?.text).toBe("The taskbar button of the console shows the progress.")
       } else {
