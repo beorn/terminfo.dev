@@ -30,7 +30,10 @@ import {
 
 export const EDITOR_OSC9_NOTIFICATION_APPS: ReadonlySet<string> = new Set(["com.microsoft.VSCode", "cursor"])
 
-export const EDITOR_OSC9_CONTROL_AUTOCLOSE_MS = 2_500
+/** How long our own OSC 99 message asks to stay: long enough for two pictures on a slow Mac (run 53074343504 got one). */
+export const EDITOR_OSC9_CONTROL_AUTOCLOSE_MS = 6_000
+/** After OSC 9, at most this long from the start of one picture to the end of the next. */
+export const EDITOR_OSC9_LONGEST_GAP_MS = 2_500
 export const EDITOR_OSC9_APPEAR_TIMEOUT_MS = 5_000
 export const EDITOR_OSC9_CLOSE_TIMEOUT_MS = 20_000
 export const EDITOR_OSC9_MIN_SILENT_WAIT_MS = 3_000
@@ -357,7 +360,7 @@ export async function editorOsc9NotificationResult(ctx: TermProbeSource): Promis
       finish({ changed: osc9ShownFrame !== undefined, waitTargetMs: osc9WaitMs, longestGapMs })
       retainedFrames.push(lastOsc9Frame)
       if (osc9ShownFrame) break
-      if (longestGapMs > EDITOR_OSC9_CONTROL_AUTOCLOSE_MS) {
+      if (longestGapMs > EDITOR_OSC9_LONGEST_GAP_MS) {
         return open(
           `Open: after the ${label} up to ${longestGapMs} ms passed without a finished picture, long enough to miss a message`,
         )

@@ -100,7 +100,7 @@ async function runEditorOsc9(opts: EditorSimOptions = {}) {
   const openControlShows = opts.openControlShows ?? true
   const openControlAppearDelayMs = opts.openControlAppearDelayMs ?? 250
   const openControlAutoCloses = opts.openControlAutoCloses ?? true
-  const openControlCloseAfterMs = opts.openControlCloseAfterMs ?? 2500
+  let openControlCloseAfterMs = opts.openControlCloseAfterMs ?? 0
   const osc9ShowsOn = opts.osc9ShowsOn ?? "none"
   const closeControlShows = opts.closeControlShows ?? true
 
@@ -123,6 +123,11 @@ async function runEditorOsc9(opts: EditorSimOptions = {}) {
   process.stdout.write = ((chunk: string | Uint8Array) => {
     const text = typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8")
     writes.push(text)
+    // The editor keeps a message for as long as it asks for; on a slow Mac that time runs while it is still being drawn.
+    const asked = /\]99;[^;]*:w=(\d+);/.exec(text)?.[1]
+    if (asked && opts.openControlCloseAfterMs === undefined) {
+      openControlCloseAfterMs = Number(asked) - (opts.gap === "slow Mac" ? openControlAppearDelayMs : 0)
+    }
     if (text.includes("\x1b]99;i=ti-open-")) {
       activePhase = "open99"
       phaseSentAt = fakeClockMs
@@ -247,7 +252,7 @@ async function runEditorOsc9(opts: EditorSimOptions = {}) {
     const capturedAt = fakeClockMs
     if (opts.gap === "slow looks" && activePhase.startsWith("osc9")) fakeClockMs += 3_090
     // 935 ms for each look, as on GitHub's Mac in run 53072366789.
-    if (opts.gap === "slow Mac" && activePhase.startsWith("osc9")) fakeClockMs += 885
+    if (opts.gap === "slow Mac") fakeClockMs += 885
     return {
       frame: {
         role: request.role,
@@ -324,10 +329,10 @@ describe("VS Code and Cursor OSC 9 whole-window picture probe (#34529 Piece 80 p
       const joined = writes.join("")
       expect(joined).toContain("\x1b[?25l")
       expect(joined).toContain("\x1b[?25h")
-      expect(joined).toMatch(/\x1b\]99;i=ti-open-[^;]+:w=2500;terminfo-osc99-open-/)
+      expect(joined).toMatch(/\x1b\]99;i=ti-open-[^;]+:w=6000;terminfo-osc99-open-/)
       expect(joined).toMatch(/\x1b\]9;terminfo-osc9-[^\x07]+\x07/)
       expect(joined).toMatch(/\x1b\]9;terminfo-osc9-[^\x1b]+\x1b\\/)
-      expect(joined).toMatch(/\x1b\]99;i=ti-close-[^;]+:w=2500;terminfo-osc99-close-/)
+      expect(joined).toMatch(/\x1b\]99;i=ti-close-[^;]+:w=6000;terminfo-osc99-close-/)
       // Never sends an OSC 99 p=close command.
       expect(joined).not.toContain("p=close")
 
@@ -519,9 +524,10 @@ describe("VS Code and Cursor OSC 9 whole-window picture probe (#34529 Piece 80 p
     expect(row.tests[0]?.reason).toContain(says)
   })
 
-  // @failure Our own pause between two looks pushed a slow Mac over the gap limit (#34529, run 53072366789: 2,621 ms).
+  // @failure Our own pause between two looks pushed a slow Mac over the gap limit (#34529, run 53072366789: 2,621 ms),
+  //   and our comparison message was gone after one picture (run 53074343504).
   test("a Mac that needs 935 ms for each look still looks often enough", async () => {
-    const { batch, row } = await runEditorOsc9({ gap: "slow Mac" })
+    const { batch, row } = await runEditorOsc9({ gap: "slow Mac", openControlAppearDelayMs: 1_300 })
     expect(row.status).toBe("unsupported")
     for (const step of decodeReply(batch.rawReplies).steps.slice(1, 3)) {
       expect(step.longestGapMs).toBeGreaterThan(1_870)
