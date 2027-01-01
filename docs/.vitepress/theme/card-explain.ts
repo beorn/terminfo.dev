@@ -2407,7 +2407,7 @@ function untestableCauseExplanation(
     case "macos-asks-first":
       return "macOS asks the person before an app may show notifications. Our test never presses Allow, so it can’t see whether one would arrive."
     case "warp-prompt-mark-shell-only":
-      return "Warp reads this mark only in the shell's own prompt, not from a running program."
+      return "Warp reads this mark only in the shell's own prompt, not from a running program. We read this in Warp's newest public source code, which may not match this version exactly."
     case "no-decrqm-baseline":
       return "The terminal never answers questions about modes, so silence here doesn’t tell us anything."
     case "prereq-deccara-absent":
@@ -4902,19 +4902,43 @@ function clipboardReadNamesItsFixture(
   model: CardModel,
   featureId: string,
   subjectKind: string | undefined,
-  exchange: { readonly events?: readonly { readonly kind: string }[] } | undefined,
+  exchange:
+    | {
+        readonly events?: readonly { readonly kind: string }[]
+        readonly assertions?: readonly { readonly expected?: string }[]
+        readonly evidence?: readonly string[]
+      }
+    | undefined,
+  traceEvidence?: readonly string[],
 ): CardModel {
   if (featureId !== "extensions.osc52-read" || subjectKind === "lib" || !model.measured) return model
   if ((exchange?.events ?? []).some((event) => event.kind === "write")) return model
   if (model.steps.length === 0) return model
-  const fixture: CardStepRow = {
-    num: 1,
-    code: "",
-    codeMuted: "by our fixture",
-    words: "Put our test text on the clipboard",
-    note: "The clipboard is the test’s own, so the text is there before the terminal is asked",
-    setup: true,
-  }
+  // The Windows real-clipboard probe writes and restores the OS clipboard rather than a test-owned fixture clipboard;
+  // tell it apart from the run's own record (its assertion and evidence), not from a program name (#34529 Piece 111b).
+  const realClipboard =
+    (exchange?.assertions ?? []).some(
+      (assertion) => assertion.expected === "OSC 52 c returns the independently written invented text",
+    ) ||
+    [...(traceEvidence ?? []), ...(exchange?.evidence ?? [])].some((line) =>
+      /^Put a made-up text on the clipboard and asked for it twice\.$/.test(line),
+    )
+  const fixture: CardStepRow = realClipboard
+    ? {
+        num: 1,
+        code: "",
+        words: "Put our test text on the clipboard",
+        note: "Our test put this text on the clipboard before it asked the terminal",
+        setup: true,
+      }
+    : {
+        num: 1,
+        code: "",
+        codeMuted: "by our fixture",
+        words: "Put our test text on the clipboard",
+        note: "The clipboard is the test’s own, so the text is there before the terminal is asked",
+        setup: true,
+      }
   return { ...model, steps: [fixture, ...model.steps.map((row, index) => ({ ...row, num: index + 2 }))] }
 }
 
@@ -10030,10 +10054,17 @@ function dualScreenMouseSteps(model: CardModel, input: BuildCardInput): CardMode
   const normalResult = input.status === "supported" ? ("pass" as const) : ("fail" as const)
   // Received shows what the normal screen brought: the bytes its evidence sentence cites, or nothing.
   const came = / such as (ESC \[<.+)\.$/.exec(input.traceEvidence?.[1] ?? "")?.[1]
+  const pressReleaseOnly =
+    mode === "1002" && /brought the press and the release only/.test(input.traceEvidence?.[1] ?? "")
   return {
     ...model,
     ...(model.received && {
-      received: { ...model.received, ...(came ? { code: came } : { codeMuted: "nothing" as const, notReported: true as const }) },
+      received: {
+        ...model.received,
+        ...(came
+          ? { code: came, ...(pressReleaseOnly && { codeNote: "Press and release only, no drag" }) }
+          : { codeMuted: "nothing" as const, notReported: true as const }),
+      },
     }),
     steps: [
       { num: 1, code: "ESC [ ?1049 h", setup: true, words: "Switch to the second screen" },
@@ -10399,7 +10430,7 @@ export function buildCardModel(input: BuildCardInput): CardModel {
     (m) => applyTopLine(m, input.featureId, input.hasPicture === true),
     (m) => saidOsc99OtherForm(m, input),
     (m) => marginPrintCarriesTheMark(m, input.featureId),
-    (m) => clipboardReadNamesItsFixture(m, input.featureId, input.subjectKind, input.exchange),
+    (m) => clipboardReadNamesItsFixture(m, input.featureId, input.subjectKind, input.exchange, input.traceEvidence),
     (m) => kittyKeyReportNamesItsDelivery(m, input.featureId, pick('"flags"')),
     (m) => imageQueryNamesNoReply(m, input.featureId, joined, input.subjectKind),
     (m) => alwaysOffModeNamesItsAnswer(m, input.featureId, joined),
@@ -10494,10 +10525,29 @@ export function buildCardModel(input: BuildCardInput): CardModel {
   )
   const clicked = linkClickCarriesTheMark(withoutUnmadeClick(named, storedChecks(input)), input.featureId)
   const evidence = input.exchange?.evidence ?? input.traceEvidence
+  const noted = syncOutputSelfReleaseNote(clicked, input, evidence)
   return shortListSaysSo(
-    reflowTellsItsTwoTries(clicked, input.featureId, evidence, input.exchange?.events),
+    reflowTellsItsTwoTries(noted, input.featureId, evidence, input.exchange?.events),
     input.exchange,
   )
+}
+
+/** When a passing synchronized-output run measured a self-release timeout, keep it as a small note under Actual without altering the green sentence (#34529 Piece 111b). */
+function syncOutputSelfReleaseNote(
+  model: CardModel,
+  input: BuildCardInput,
+  evidence: readonly string[] | undefined,
+): CardModel {
+  if (input.featureId !== "modes.synchronized-output" || model.verdict?.tone !== "ok" || !model.received) return model
+  if (model.received.codeNote) return model
+  const ms = (evidence ?? [])
+    .map((line) => /left open, the app lets go by itself after about (\d+) ms\./.exec(line)?.[1])
+    .find(Boolean)
+  if (!ms) return model
+  return {
+    ...model,
+    received: { ...model.received, codeNote: `If the mode stays on, the output appears by itself after about ${ms} ms` },
+  }
 }
 
 /** The width tests judge the answer right after the character; the "A" and the question after it only prove that the terminal went on. */

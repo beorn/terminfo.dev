@@ -524,14 +524,16 @@ describe("the result box finds its step", () => {
       "Button-event mouse (1002)",
       "Warp reports button-held drags on both the normal screen and the second screen",
       "Dragging the mouse is reported on the normal screen and on the second screen",
+      "Warp reports drags only while a program uses the second screen",
     ],
     [
       "modes.mouse-all",
       "All-motion mouse (1003)",
       "Warp reports buttonless mouse moves on both the normal screen and the second screen",
       "Every mouse move is reported on the normal screen and on the second screen",
+      "Warp reports mouse moves only while a program uses the second screen",
     ],
-  ] as const)("says Warp reports moves only on the second screen for %s", (featureId, featureName, check, expected) => {
+  ] as const)("says Warp reports moves only on the second screen for %s", (featureId, featureName, check, expected, actual) => {
     const model = buildCardModel({
       status: "unsupported",
       featureId,
@@ -548,10 +550,10 @@ describe("the result box finds its step", () => {
       },
     } as never)
     expect(model.expected?.words).toBe(expected)
-    expect(model.received?.words).toBe("Warp reports these moves only while a program uses the second screen")
+    expect(model.received?.words).toBe(actual)
     expect(model.verdict).toEqual({
       tone: "no",
-      text: "Warp reports these moves only while a program uses the second screen.",
+      text: `${actual}.`,
     })
   })
 
@@ -576,7 +578,7 @@ describe("the result box finds its step", () => {
         untestableCause: cause,
       } as never)
       expect(model.closing, featureId).toBe(
-        "Warp reads this mark only in the shell's own prompt, not from a running program.",
+        "Warp reads this mark only in the shell's own prompt, not from a running program. We read this in Warp's newest public source code, which may not match this version exactly.",
       )
     }
   })
