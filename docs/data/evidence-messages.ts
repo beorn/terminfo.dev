@@ -170,6 +170,7 @@ export type EvidenceFacts =
   | { kind: "app-state"; read: "mac-smooth-scroll"; smooth: boolean; namedMode: boolean }
   /** macOS: rapid pictures of a colored block with synchronized output on and off, plus how long it holds left open (#34529). */
   | { kind: "app-state"; read: "mac-sync-output"; held: boolean; selfReleaseMs?: number }
+  | { kind: "app-state"; read: "win-sync-output"; held: boolean; worstAppearedMs?: number; selfReleaseMs?: number }
   /** macOS, cmux: the window and the app's own progress after each command, beside its own way to show one (#34529). */
   | { kind: "app-state"; read: "mac-progress" }
   /** The view scrolled up, with new lines printed below it, once plainly and once inside a synchronized update (#34529). */
@@ -2913,6 +2914,75 @@ function macReading(stored: StoredEvidence): EvidenceFacts | undefined {
       ...(selfReleaseMs !== undefined && { selfReleaseMs }),
     }
   }
+  if (reader === "win32-printwindow-sync-output" && stored.featureId === "modes.synchronized-output") {
+    const rounds = read("rounds")
+    const probeMs = read("selfReleaseProbeMs")
+    const selfReleaseLabel = read("selfReleaseLabel")
+    const worstAppearedMs = read("worstAppearedMs")
+    const snapshot = read("snapshot")
+    const flashBeforeTries = read("flashBeforeTries")
+    const flashAfterTries = read("flashAfterTries")
+    const ownershipChecks = read("ownershipChecks")
+    const flashSideOk = (tries: unknown) =>
+      Array.isArray(tries) &&
+      tries.length >= 1 &&
+      tries.length <= 6 &&
+      tries.every((t) => at(t, "clearPosAnswered") === true && typeof at(t, "caught") === "boolean") &&
+      tries.some((t) => at(t, "caught") === true)
+    const ownershipOk =
+      ownershipChecks === undefined ||
+      (Array.isArray(ownershipChecks) && ownershipChecks.every((c) => at(c, "ok") === true))
+    const ok =
+      read("permission") === true &&
+      read("promptDetected") !== true &&
+      read("streamStopped") === false &&
+      read("requireFlashChecks") === true &&
+      flashSideOk(flashBeforeTries) &&
+      flashSideOk(flashAfterTries) &&
+      ownershipOk &&
+      typeof selfReleaseLabel === "string" &&
+      selfReleaseLabel !== "not read" &&
+      Array.isArray(rounds) &&
+      rounds.length === 3 &&
+      rounds.every(
+        (round) =>
+          typeof at(round, "controlLatencyMs") === "number" &&
+          at(round, "controlSettled") === true &&
+          at(round, "controlCleared") === true &&
+          at(round, "heldCleared") === true &&
+          at(round, "unknownFrames") === 0 &&
+          at(round, "allPositionsAnswered") === true &&
+          (passed
+            ? at(round, "heldShowedMarker") === false &&
+              typeof at(round, "heldFrameCount") === "number" &&
+              (at(round, "heldFrameCount") as number) >= 3 &&
+              at(round, "releasedShowedMarker") === true &&
+              at(round, "releasedSettled") === true &&
+              typeof at(round, "releasedFromPaintMs") === "number"
+            : at(round, "heldShowedMarker") === true &&
+              typeof at(round, "heldFirstMarkerMs") === "number" &&
+              (at(round, "heldFirstMarkerMs") as number) <= 100),
+      ) &&
+      (passed
+        ? typeof read("releasedRef") === "string" &&
+          (probeMs === null || (typeof probeMs === "number" && probeMs > 100))
+        : typeof worstAppearedMs === "number" &&
+          worstAppearedMs > 0 &&
+          worstAppearedMs <= 100 &&
+          typeof probeMs === "number" &&
+          probeMs <= 100 &&
+          snapshot !== 2 &&
+          (snapshot !== null || read("snapshotEndAnswered") === true))
+    if (!ok) refuse("a Windows synchronized-output reading whose flashes, rounds or result don't fit")
+    const selfReleaseMs = passed && typeof probeMs === "number" ? Math.round(probeMs / 10) * 10 : undefined
+    return {
+      kind: "app-state",
+      read: "win-sync-output",
+      held: passed,
+      ...(!passed && { worstAppearedMs: worstAppearedMs as number }),
+      ...(selfReleaseMs !== undefined && { selfReleaseMs }),
+    }
+  }
   return undefined
 }
 
@@ -3920,6 +3990,16 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
             ? `The block stayed hidden while the mode was on and appeared once it was turned off, all three times; left open, the app lets go by itself after about ${facts.selfReleaseMs} ms.`
             : "The block stayed hidden while the mode was on and appeared once it was turned off, all three times."
           : "The block appeared right away while the mode was still on, all three times, just as without it.",
+      ]
+    }
+    if (facts.read === "win-sync-output") {
+      return [
+        "Drew a colored block three times with synchronized output on and three times with it off, changing the order once, and took pictures of the window each time.",
+        facts.held
+          ? facts.selfReleaseMs !== undefined
+            ? `The block stayed hidden while the mode was on and appeared once it was turned off, all three times; left open, the app lets go by itself after about ${facts.selfReleaseMs} ms.`
+            : "The block stayed hidden while the mode was on and appeared once it was turned off, all three times."
+          : "The text appears at once, although the program asked the terminal to hold it back.",
       ]
     }
     if (facts.read === "mac-sound") {
