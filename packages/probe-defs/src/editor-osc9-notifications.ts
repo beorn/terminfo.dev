@@ -241,6 +241,7 @@ export async function editorOsc9NotificationResult(ctx: TermProbeSource): Promis
 
     let openShownFrame: ObservationFrame | undefined
     let openShownDigest = ""
+    let openShownSettled = false
     let openPolls = 0
     for (;;) {
       const unexpected = await checkMacWindows()
@@ -258,10 +259,13 @@ export async function editorOsc9NotificationResult(ctx: TermProbeSource): Promis
         return open(`Open: ${shot.opened}`, shot.opened)
       }
       if (shot.digest !== baselineDigest) {
-        openControlAppearMs = Math.max(1, sourceNow(ctx) - openSentAt)
+        openControlAppearMs ??= Math.max(1, sourceNow(ctx) - openSentAt)
+        // The message fades in, so its picture counts once two in a row are equal. A half-faded one would make the
+        // fully shown message look like "gone" below.
+        openShownSettled = openShownFrame !== undefined && shot.digest === openShownDigest
         openShownFrame = shot.frame
         openShownDigest = shot.digest
-        break
+        if (openShownSettled) break
       }
       const elapsed = sourceNow(ctx) - openSentAt
       if (elapsed >= appearTimeoutMs) break
@@ -278,6 +282,9 @@ export async function editorOsc9NotificationResult(ctx: TermProbeSource): Promis
       return open("Open: the opening OSC 99 control message did not appear in the editor window")
     }
     retainedFrames.push(openShownFrame)
+    if (!openShownSettled) {
+      return open("Open: the opening OSC 99 control message did not come to rest in the editor window")
+    }
 
     // Wait for the opening OSC 99 message to disappear on its own (editor's own timeout — never click, never send p=close).
     // Gone = two equal pictures in a row that differ from the message picture (a status-bar bell dot may remain).

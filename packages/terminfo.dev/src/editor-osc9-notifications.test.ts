@@ -46,6 +46,7 @@ interface EditorSimOptions {
   unstableBaseline?: boolean
   openControlShows?: boolean
   openControlAppearDelayMs?: number
+  openControlFadeInMs?: number
   openControlAutoCloses?: boolean
   openControlCloseAfterMs?: number
   openControlRestVisual?: string
@@ -127,6 +128,8 @@ async function runEditorOsc9(opts: EditorSimOptions = {}) {
         }
         return opts.openControlRestVisual ?? "clean-editor-window"
       }
+      const shownFor = elapsed - openControlAppearDelayMs
+      if (shownFor < (opts.openControlFadeInMs ?? 0)) return `osc99-open-toast-fading-${shownFor}`
       return "osc99-open-toast-visible"
     }
     const restVisual = opts.openControlRestVisual ?? "clean-editor-window"
@@ -389,6 +392,16 @@ describe("VS Code and Cursor OSC 9 whole-window picture probe (#34529 Piece 80 p
     const transient = await runEditorOsc9({ openControlTransientOnly: true })
     expect(transient.row.status).toBe("probe-todo")
     expect(transient.row.tests[0]?.reason).toContain("did not close on its own")
+  })
+
+  test("a message that fades in is waited for: the fully shown message is never taken for 'gone'", async () => {
+    const { batch, row } = await runEditorOsc9({ openControlFadeInMs: 200 })
+    expect(row.status).toBe("unsupported")
+    const reading = decodeReply(batch.rawReplies)
+    expect(reading.restMatchedInitialBaseline).toBe(true)
+    const neverAtRest = await runEditorOsc9({ openControlFadeInMs: 60_000, openControlAutoCloses: false })
+    expect(neverAtRest.row.status).toBe("probe-todo")
+    expect(neverAtRest.row.tests[0]?.reason).toContain("did not come to rest")
   })
 
   test("stays Open (probe-todo) when any control or safeguard fails", async () => {
