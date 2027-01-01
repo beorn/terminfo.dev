@@ -19,7 +19,7 @@ import {
   WINDOW_SIZE_LOST,
 } from "./darwin-input.ts"
 import { uniqueRowShift, cropRows } from "./held-viewport.ts"
-import type { InputMechanism } from "./input-fixture.ts"
+import type { InputMechanism, PointerGrid } from "./input-fixture.ts"
 
 const spy = () => {
   const reached: string[] = []
@@ -135,6 +135,19 @@ describe("clicks on a hosted Mac open only after this run proved one (#30723)", 
   /** A terminal whose text starts at `drawnAt`, reporting each click the way DECSET 1000 with 1006 does. */
   const hosted = async (faults: {
     drawnAt?: { x: number; y: number }
+    /** Measured grid passed to `prove`; defaults to the suite's 80x24 fixture grid. */
+    gridOverride?: PointerGrid
+    /** Text origin on the second screen (Warp); defaults to `drawnAt`. */
+    altDrawnAt?: { x: number; y: number }
+    /** Extra shift applied ONLY to the second target click on the second screen (simulates non-uniform shift). */
+    altSecondClickShift?: { cols: number; rows: number }
+    /** Extra cell offset applied to moves on the second screen (tests the strict 1-cell limit after shift). */
+    altMoveCellOffset?: { cols: number; rows: number }
+    /** Drop click reports on the second screen. */
+    altDeaf?: boolean
+    /** CSI 18 t answers on normal and second screen (`[cols, rows]` or `null` for unanswered). */
+    normalSize?: readonly [number, number] | null
+    altSize?: readonly [number, number] | null
     deaf?: boolean
     loseFirst?: boolean
     alwaysReports?: boolean
@@ -147,16 +160,26 @@ describe("clicks on a hosted Mac open only after this run proved one (#30723)", 
     enter?: "missing" | "rejected"
     exit?: "missing" | "rejected"
   }) => {
+    const activeGrid = faults.gridOverride ?? grid
     const screens: ("enter" | "exit")[] = []
+    const sizeQueries: ("normal" | "alt")[] = []
     let asked: "enter" | "exit" | undefined
-    const drawnAt = faults.drawnAt ?? grid.origin
+    const drawnAt = faults.drawnAt ?? activeGrid.origin
+    const altDrawnAt = faults.altDrawnAt ?? drawnAt
     const { reached, mechanism } = spy()
     let pointer = { x: 0, y: 0 }
     let reports = false
     let everyMove = false
     let heldMove = false
-    const cellAt = ({ x, y }: { x: number; y: number }) =>
-      `${Math.floor((x - drawnAt.x) / 7) + 1};${Math.floor((y - drawnAt.y) / 17) + 1}`
+    let altClicks = 0
+    const onAlt = () => screens.at(-1) === "enter"
+    const cellCoords = ({ x, y }: { x: number; y: number }, extra = { cols: 0, rows: 0 }) => {
+      const origin = onAlt() ? altDrawnAt : drawnAt
+      const col = Math.floor((x - origin.x) / activeGrid.cell.width) + 1 + extra.cols
+      const row = Math.floor((y - origin.y) / activeGrid.cell.height) + 1 + extra.rows
+      return `${col};${row}`
+    }
+    const cellAt = (point: { x: number; y: number }, extra?: { cols: number; rows: number }) => cellCoords(point, extra)
     let arrived = ""
     let lose = faults.loseFirst ?? false
     let prove: Prove | undefined
@@ -170,13 +193,18 @@ describe("clicks on a hosted Mac open only after this run proved one (#30723)", 
       pointer: (given) => (prove = given),
       mechanism: {
         ...mechanism,
-        geometry: async () => ({ x: 200, y: 100, width: 562, height: 455 }),
+        geometry: async () => ({
+          x: 200,
+          y: 100,
+          width: Math.max(562, activeGrid.origin.x + activeGrid.cols * activeGrid.cell.width + 20),
+          height: Math.max(455, activeGrid.origin.y + activeGrid.rows * activeGrid.cell.height + 20),
+        }),
         moveTo: async (x, y) => {
           reached.push(`move:${x},${y}`)
           pointer = { x, y }
-          if (!everyMove || (faults.appName === "warp" && screens.at(-1) !== "enter")) return
+          if (!everyMove || (faults.appName === "warp" && !onAlt())) return
           if (faults.coveredMove) throw new Error(faults.coveredMove)
-          if (!faults.movesLost) arrived += `\x1b[<35;${cellAt(pointer)}M`
+          if (!faults.movesLost) arrived += `\x1b[<35;${cellAt(pointer, onAlt() ? faults.altMoveCellOffset : undefined)}M`
         },
         click: async (button) => {
           reached.push(`click:${button}`)
@@ -185,8 +213,9 @@ describe("clicks on a hosted Mac open only after this run proved one (#30723)", 
             lose = false
             return
           }
-          if (faults.deaf || !(reports || faults.alwaysReports)) return
-          arrived += `\x1b[<0;${cellAt(pointer)}M\x1b[<0;${cellAt(pointer)}m`
+          if (faults.deaf || (onAlt() && faults.altDeaf) || !(reports || faults.alwaysReports)) return
+          const extra = onAlt() && ++altClicks === 2 ? faults.altSecondClickShift : undefined
+          arrived += `\x1b[<0;${cellAt(pointer, extra)}M\x1b[<0;${cellAt(pointer, extra)}m`
         },
         key: async (keys) => {
           reached.push(`key:${keys}`)
@@ -212,6 +241,7 @@ describe("clicks on a hosted Mac open only after this run proved one (#30723)", 
       input,
       reached,
       screens,
+      sizeQueries,
       prove: () =>
         run(
           {
@@ -230,13 +260,27 @@ describe("clicks on a hosted Mac open only after this run proved one (#30723)", 
               if (fault === "rejected") throw new Error("the reader is closed")
               return fault ? null : { row: 1, col: 1 }
             },
+            query: async (seq, pattern) => {
+              if (seq !== "\x1b[18t") return null
+              const screen = onAlt() ? "alt" : "normal"
+              sizeQueries.push(screen)
+              const size =
+                screen === "alt"
+                  ? faults.altSize === undefined
+                    ? [activeGrid.cols, activeGrid.rows]
+                    : faults.altSize
+                  : faults.normalSize === undefined
+                    ? [activeGrid.cols, activeGrid.rows]
+                    : faults.normalSize
+              return size ? pattern.exec(`\x1b[8;${size[1]};${size[0]}t`) : null
+            },
             readInjected: async (_pattern, _timeout, inject) => {
               arrived = ""
               await inject()
               return { match: null, reason: arrived ? "reply" : "timeout", raw: arrived, rawBase64: btoa(arrived) }
             },
           },
-          grid,
+          activeGrid,
         ),
     }
   }
@@ -353,12 +397,85 @@ describe("clicks on a hosted Mac open only after this run proved one (#30723)", 
 
   it("proves Warp's moves and drag on the second screen, and no other app's", async () => {
     const warp = await hosted({ appName: "warp", drag: "whole" })
-    expect(await warp.prove()).toMatch(/moves proved: .*drags proved: /u)
+    const fact = await warp.prove()
+    expect(fact).toMatch(/second-screen CSI 18 t 80x25 \(normal 80x25\).*shift \+0 cols, \+0 rows.*moves proved: .*drags proved: /u)
     expect(warp.screens).toEqual(["enter", "exit"])
+    expect(warp.sizeQueries).toEqual(["normal", "alt"])
     await warp.input.injectMove!(50, 60)
     const other = await hosted({ drag: "whole" })
     await other.prove()
     expect(other.screens).toEqual([])
+    expect(other.sizeQueries).toEqual([])
+  })
+
+  it("Piece 98 #3: measures Warp's +2 cols, +1 row second-screen shift (ops-53086335801 values), records both CSI 18 t sizes, and proves moves and drags against the shifted origin", async () => {
+    // Exact geometry from ops-53086335801: origin=(17,46), cell=(8,16), 123x39; clicks (400,300)->48,16 and (757,518)->93,30
+    // on normal screen, shifting to 50,17 and 95,31 (+2 cols, +1 row, origin=(1,30)) on Warp's second screen.
+    const warpGrid: PointerGrid = { origin: { x: 17, y: 46 }, cell: { width: 8, height: 16 }, cols: 123, rows: 39 }
+    const warp = await hosted({
+      appName: "warp",
+      drag: "whole",
+      gridOverride: warpGrid,
+      altDrawnAt: { x: 1, y: 30 },
+      normalSize: [123, 39],
+      altSize: [125, 40],
+    })
+    const fact = await warp.prove()
+    expect(fact).toContain("a click at 400,300 aimed at cell 48,16 arrived in cell 48,16")
+    expect(fact).toContain("a click at 757,518 aimed at cell 93,30 arrived in cell 93,30")
+    expect(fact).toContain("second-screen CSI 18 t 125x40 (normal 123x39)")
+    expect(fact).toContain("shift +2 cols, +1 rows (origin 1,30 from 17,46; 400,300 48,16->50,17; 757,518 93,30->95,31)")
+    expect(fact).toContain("moves proved: a move at 757,518 aimed at cell 95,31 arrived in cell 95,31")
+    expect(fact).toContain("drags proved: a press at 400,300 aimed at cell 50,17 arrived in cell 50,17")
+    expect(warp.screens).toEqual(["enter", "exit"])
+    expect(warp.sizeQueries).toEqual(["normal", "alt"])
+    await warp.input.injectMove!(50, 60)
+    await warp.input.injectDrag!(1)
+  })
+
+  it.each([
+    [
+      "different shifts between the two clicks",
+      { altDrawnAt: { x: 1, y: 30 }, altSecondClickShift: { cols: -1, rows: 0 } },
+      /second-screen shifts disagreed/u,
+    ],
+    [
+      "shift exceeds 3 cells",
+      { altDrawnAt: { x: -15, y: 30 } },
+      /exceeds 3 cells/u,
+    ],
+    [
+      "no click report on second screen",
+      { altDeaf: true },
+      /second-screen click at 400,300 came back as nothing/u,
+    ],
+  ])("Piece 98 #3: refuses Warp moves and drags when %s while keeping normal clicks proved", async (_name, extra, reason) => {
+    const warpGrid: PointerGrid = { origin: { x: 17, y: 46 }, cell: { width: 8, height: 16 }, cols: 123, rows: 39 }
+    const warp = await hosted({ appName: "warp", drag: "whole", gridOverride: warpGrid, ...extra })
+    const fact = await warp.prove()
+    expect(fact).toMatch(/^clicks proved: /u)
+    expect(fact).toMatch(reason)
+    expect(fact).toContain("moves refused:")
+    expect(fact).toContain("drags refused:")
+    expect(warp.screens).toEqual(["enter", "exit"])
+    await warp.input.injectClick(1)
+    await expect(warp.input.injectMove!(50, 60)).rejects.toThrow(POINTER_NOT_QUALIFIED)
+    await expect(warp.input.injectDrag!(1)).rejects.toThrow(POINTER_NOT_QUALIFIED)
+  })
+
+  it("Piece 98 #3: keeps the strict 1-cell move limit after applying the measured second-screen shift", async () => {
+    const warpGrid: PointerGrid = { origin: { x: 17, y: 46 }, cell: { width: 8, height: 16 }, cols: 123, rows: 39 }
+    const warp = await hosted({
+      appName: "warp",
+      drag: "whole",
+      gridOverride: warpGrid,
+      altDrawnAt: { x: 1, y: 30 },
+      altMoveCellOffset: { cols: 2, rows: 0 },
+    })
+    const fact = await warp.prove()
+    expect(fact).toContain("shift +2 cols, +1 rows")
+    expect(fact).toContain("moves refused: a move at 757,518 aimed at cell 95,31 arrived in cell 97,31")
+    await expect(warp.input.injectMove!(50, 60)).rejects.toThrow(POINTER_NOT_QUALIFIED)
   })
 
   it.each(["missing", "rejected"] as const)("leaves the second screen when its first reply is %s", async (enter) => {

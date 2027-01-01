@@ -1993,6 +1993,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                 write: (text) => probeSource.write(text),
                 queryCursorPosition: () => probeSource.queryCursorPosition(),
                 readInjected,
+                query: (seq, pat, timeoutMs) => probeSource.query(seq, pat, timeoutMs),
               },
               {
                 origin: textOrigin.origin,
