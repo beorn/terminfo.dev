@@ -244,6 +244,10 @@ const REAL_RECORDS: Readonly<Record<string, readonly [gitPath: string, featureId
     "content/probes-apps/ghostty-1.4.0-linux-37bc6aba294c38277ae80edd7fa15b6a.json",
     "extensions.osc-633-vscode",
   ],
+  "app-state:prompt-set-needs-a": [
+    "content/probes-apps/terminal-app-2.15-macos-16b66ec268e36b8b51739293374658f2.json",
+    "extensions.semantic-prompts",
+  ],
   "app-state:readings": [
     "content/probes-apps/conhost-10.0.26100.34029-windows-6d9aaf28bd59dbb7a5abbe9bb7ff29b1.json",
     "device.xtwinops-22",

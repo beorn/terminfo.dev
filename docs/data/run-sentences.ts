@@ -638,6 +638,14 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     expected: words,
     yes: words,
   })),
+  ...(["extensions.semantic-prompts", "extensions.osc-633-vscode"] as const).map((test) => ({
+    test,
+    check: /^extensions\.(?:semantic-prompts|osc-633-vscode) requires its first mark \(extensions\.osc(?:133|633)-a\) to be supported$/,
+    on: "no" as const,
+    expected: "{app} takes the command that marks the start of a prompt (A)",
+    no: "{app} doesn't take the command that marks the start of a prompt (A), and the set needs it",
+    value: false as const,
+  })),
   {
     test: "extensions.osc-633-vscode",
     kind: "term",
