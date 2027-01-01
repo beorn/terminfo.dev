@@ -1204,7 +1204,7 @@ export const declarations: readonly AppSemanticCapability[] = [
     version: "v0.2026.12.09.08.19.stable_01",
     os: "macos",
     featureId,
-    reason: `Untestable (no way): Warp reads this mark only in the shell's own prompt, not from a running program. Warp v0.2026.12.09.08.19.stable_01 on macOS (Warp.dmg SHA-256 727a73297312; warpdotdev/warp commit 7c3f1f9e7850) ignores ${mark} while a command runs (blocks.rs:4037-4044), and between commands with default honor_ps1=false (session_settings.rs:299-308) draws its own prompt instead (block_list_element.rs:2554-2565,3345) with no external action, PTY reply, or default log (block.rs:3373-3395, native.rs:600-620); text between P/A and B goes only to a hidden prompt grid Warp doesn't draw (header_grid.rs:30-69), which only the shell's own prompt could bring about.`,
+    reason: `Untestable (no way): Warp reads this mark only in the shell's own prompt, not from a running program. Warp v0.2026.12.09.08.19.stable_01 on macOS (Warp.dmg SHA-256 727a73297312; warpdotdev/warp commit 7c3f1f9e7850) ignores ${mark} while a command runs (blocks.rs:4037-4044), and between commands with default honor_ps1=false (session_settings.rs:299-308) draws its own prompt instead (block_list_element.rs:2554-2565,3345) with no external action, PTY reply, or default log (block.rs:3373-3395, native.rs:600-620); text between P/A and B goes only to a hidden prompt grid Warp doesn't draw (header_grid.rs:30-69), which only the shell's own prompt could bring about. Warp publishes no source tag for this build; that commit is the newest public one before it, and we assume the build matches it.`,
     reviewed: {
       on: "2026-12-31",
       build:
