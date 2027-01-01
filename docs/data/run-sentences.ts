@@ -516,6 +516,16 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
   {
     test: "erase.screen.scrollback",
     check: /^ED3 erases the lines above the screen while leaving the screen unchanged$/,
+    when: /We painted over what was above our own lines\./,
+    on: "ok",
+    expected: "The older lines are gone, and the screen stays as it was",
+    yes: "The older lines are gone, and the screen stays as it was",
+    step: /^ESC \[ 3 J$/,
+    value: false,
+  },
+  {
+    test: "erase.screen.scrollback",
+    check: /^ED3 erases the lines above the screen while leaving the screen unchanged$/,
     on: "both",
     expected: "After erasing, scrolling up no longer shows the old lines",
     yes: "After erasing, scrolling up no longer shows the old lines",
