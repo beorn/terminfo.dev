@@ -7,6 +7,7 @@ import { execFileSync, spawn } from "node:child_process"
 import {
   closeSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   openSync,
@@ -52,9 +53,14 @@ export function trackedContent(contentDir = CONTENT_DIR): Tracked {
   return files
 }
 
+/** The tracked index entry for a stored file (`H` or `S`, present or deleted on disk); stored files lie one folder below content/. */
+function trackedEntry(path: string): { blob: string; leftOut: boolean } | undefined {
+  return trackedContent(path.startsWith(CONTENT_DIR + sep) ? CONTENT_DIR : dirname(dirname(path))).get(path)
+}
+
 /** The blob of a file its checkout left out; stored files lie one folder below content/. */
 function leftOut(path: string): string | undefined {
-  const file = trackedContent(path.startsWith(CONTENT_DIR + sep) ? CONTENT_DIR : dirname(dirname(path))).get(path)
+  const file = trackedEntry(path)
   return file?.leftOut ? file.blob : undefined
 }
 
@@ -100,20 +106,57 @@ export function readStored(path: string): Buffer | undefined {
 
 export const isStored = (path: string): boolean => existsSync(path) || leftOut(resolve(path)) !== undefined
 
-/** Refuse to put different bytes in a stored file's place, also when the checkout left that file out. */
-export function refuseDifferent(path: string, bytes: Uint8Array, what: string): void {
-  if (readStored(path)?.equals(bytes) === false) {
-    throw new Error(`Refusing to overwrite a different ${what} at ${path}`)
+type DiskTarget =
+  | { kind: "absent" }
+  | { kind: "file"; bytes: Buffer }
+  | { kind: "non-file"; what: string }
+
+function readDiskForSave(path: string): DiskTarget {
+  const stat = lstatSync(path, { throwIfNoEntry: false })
+  if (stat === undefined) return { kind: "absent" }
+  if (!stat.isFile()) {
+    const what = stat.isSymbolicLink() ? "symlink" : stat.isDirectory() ? "directory" : "non-regular file"
+    return { kind: "non-file", what }
   }
+  return { kind: "file", bytes: readFileSync(path) }
+}
+
+function checkSaveTarget(path: string, bytes: Uint8Array, what: string): DiskTarget {
+  const resolved = resolve(path)
+  const indexed = trackedEntry(resolved)
+  const gitDiffers = indexed !== undefined && !readBlob(resolved, indexed.blob).equals(bytes)
+  const disk = readDiskForSave(resolved)
+  if (disk.kind === "non-file") {
+    const side = gitDiffers ? "Git index and disk" : "disk"
+    throw new Error(`Refusing to overwrite a ${disk.what} with ${what} at ${path} (${side})`)
+  }
+  const diskDiffers = disk.kind === "file" && !disk.bytes.equals(bytes)
+  if (gitDiffers || diskDiffers) {
+    const side = gitDiffers && diskDiffers ? "Git index and disk" : gitDiffers ? "Git index" : "disk"
+    throw new Error(`Refusing to overwrite a different ${what} at ${path} (differs from ${side})`)
+  }
+  return disk
+}
+
+/**
+ * Refuse to put different bytes in a stored file's place: checks BOTH Git's index (whenever tracked, whether on disk,
+ * left out by sparse-checkout, or deleted by hand) and any existing entry on disk, naming the path and whichever
+ * side(s) differ. Symlinks and directories on disk are refused as non-files.
+ */
+export function refuseDifferent(path: string, bytes: Uint8Array, what: string): void {
+  checkSaveTarget(path, bytes, what)
 }
 
 /**
  * Save a stored file exclusively. Concurrent placement of the same bytes succeeds: two branches placing the same hash
- * must both compose, so "exists and verifies" is never a conflict. Different bytes at the same name are loud. A file
- * the checkout left out is written too, because `git add` refuses a path that is not on disk.
+ * must both compose, so "exists and verifies" is never a conflict. Different bytes in Git's index or on disk are loud.
+ * A file the checkout left out is written too, because `git add` refuses a path that is not on disk; a tracked file
+ * deleted by hand is written back with the same bytes and reports "created" (matching `isStored === false`). On EEXIST
+ * only a real on-disk regular file with identical bytes counts as "existing".
  */
 export function saveStored(path: string, bytes: Uint8Array, what: string): "created" | "existing" {
-  refuseDifferent(path, bytes, what)
+  const initial = checkSaveTarget(path, bytes, what)
+  if (initial.kind === "file") return "existing"
   const outcome = isStored(path) ? "existing" : "created"
   mkdirSync(dirname(path), { recursive: true })
   let descriptor: number
@@ -122,7 +165,10 @@ export function saveStored(path: string, bytes: Uint8Array, what: string): "crea
   } catch (cause) {
     if ((cause as NodeJS.ErrnoException).code !== "EEXIST")
       throw new Error(`Cannot place ${what} at ${path}`, { cause })
-    refuseDifferent(path, bytes, what)
+    const disk = checkSaveTarget(path, bytes, what)
+    if (disk.kind !== "file") {
+      throw new Error(`Refusing to treat missing destination as existing ${what} at ${path} (disk)`)
+    }
     return "existing"
   }
   try {

@@ -8,7 +8,7 @@
  */
 import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
@@ -19,6 +19,7 @@ import {
   isStored,
   readBlob,
   readStored,
+  refuseDifferent,
   RUN_DIRS,
   saveStored,
   storedRuns,
@@ -86,10 +87,81 @@ describe("a checkout with two stored runs", () => {
     expect(git("status", "--porcelain")).toBe("A  content/probes-apps/c.json\n")
     expect(storedRuns(content)).toEqual([a, b, c])
     expect(() => saveStored(b, Buffer.from("b, second\n"), "collected run")).toThrow(
-      `Refusing to overwrite a different collected run at ${b}`,
+      `Refusing to overwrite a different collected run at ${b} (differs from ${size === "small" ? "Git index" : "Git index and disk"})`,
     )
     expect(readStored(b)!.toString()).toBe("b, first\n")
   })
+
+  test.each(["full", "small"])(
+    "refuses index-vs-disk mismatch on save in a %s checkout while keeping ordinary reads disk-first",
+    (size) => {
+      if (size === "small") leaveOut()
+      // Tracked (H in full, S in small): index has "a, first\n", disk has "a, second\n".
+      mkdirSync(join(content, RUN_DIRS.term), { recursive: true })
+      writeFileSync(a, "a, second\n")
+      expect(readStored(a)!.toString()).toBe("a, second\n")
+      expect(() => refuseDifferent(a, Buffer.from("a, second\n"), "collected run")).toThrow(
+        `Refusing to overwrite a different collected run at ${a} (differs from Git index)`,
+      )
+      expect(() => saveStored(a, Buffer.from("a, second\n"), "collected run")).toThrow(
+        `Refusing to overwrite a different collected run at ${a} (differs from Git index)`,
+      )
+      expect(() => saveStored(a, Buffer.from("a, first\n"), "collected run")).toThrow(
+        `Refusing to overwrite a different collected run at ${a} (differs from disk)`,
+      )
+      expect(() => saveStored(a, Buffer.from("a, third\n"), "collected run")).toThrow(
+        `Refusing to overwrite a different collected run at ${a} (differs from Git index and disk)`,
+      )
+    },
+  )
+
+  test("tracked and deleted by hand refuses different bytes against Git index, and restores identical bytes as created", () => {
+    rmSync(a)
+    expect(isStored(a)).toBe(false)
+    expect(readStored(a)).toBeUndefined()
+    expect(() => saveStored(a, Buffer.from("a, second\n"), "collected run")).toThrow(
+      `Refusing to overwrite a different collected run at ${a} (differs from Git index)`,
+    )
+    expect(existsSync(a)).toBe(false)
+    expect(saveStored(a, Buffer.from("a, first\n"), "collected run")).toBe("created")
+    expect(readFileSync(a, "utf8")).toBe("a, first\n")
+    expect(git("status", "--porcelain")).toBe("")
+  })
+
+  test.each(["full", "small"])("untracked file on disk in a %s checkout refuses different bytes and keeps matching bytes", (size) => {
+    if (size === "small") leaveOut()
+    const c = join(content, RUN_DIRS.term, "c.json")
+    mkdirSync(join(content, RUN_DIRS.term), { recursive: true })
+    writeFileSync(c, "c, first\n")
+    expect(() => saveStored(c, Buffer.from("c, second\n"), "collected run")).toThrow(
+      `Refusing to overwrite a different collected run at ${c} (differs from disk)`,
+    )
+    expect(saveStored(c, Buffer.from("c, first\n"), "collected run")).toBe("existing")
+  })
+
+  test.each(["full", "small"])(
+    "refuses dangling and live symlinks at an untracked destination in a %s checkout",
+    (size) => {
+      if (size === "small") leaveOut()
+      const dir = join(content, RUN_DIRS.term)
+      mkdirSync(dir, { recursive: true })
+      const dangling = join(dir, "dangling.json")
+      symlinkSync(join(root, "missing-target.json"), dangling)
+      expect(isStored(dangling)).toBe(false)
+      expect(() => saveStored(dangling, Buffer.from("d, first\n"), "collected run")).toThrow(
+        `Refusing to overwrite a symlink with collected run at ${dangling} (disk)`,
+      )
+      expect(existsSync(dangling)).toBe(false)
+
+      const target = join(root, "live-target.json")
+      writeFileSync(target, "e, first\n")
+      const live = join(dir, "live.json")
+      symlinkSync(target, live)
+      expect(() => saveStored(live, Buffer.from("e, first\n"), "collected run")).toThrow(
+        `Refusing to overwrite a symlink with collected run at ${live} (disk)`,
+      )
+    },
+  )
 })
 
 test("Git returns a stored file byte for byte, small or large", () => {
