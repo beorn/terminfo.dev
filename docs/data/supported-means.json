@@ -483,7 +483,8 @@
   "erase.screen.scrollback": {
     "app": [
       "The scroll history is empty",
-      "After erasing, scrolling up no longer shows the old lines"
+      "After erasing, scrolling up no longer shows the old lines",
+      "The older lines are gone, and the screen stays as it was"
     ],
     "lib": [
       "The scroll history is empty"

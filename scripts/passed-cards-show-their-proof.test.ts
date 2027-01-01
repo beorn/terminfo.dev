@@ -1102,7 +1102,7 @@ describe("the seventh reading's last places (#45888)", () => {
     const tmux = drawn("extensions.kitty-graphics", "mux", "unsupported", {
       assertionType: "buffer_state",
       evidence: [
-        "Read the log of the terminal around the multiplexer of the commands it got.",
+        "Read the log of the terminal around the multiplexer to see which commands it got.",
         "The Kitty graphics query did not reach it, but the title change sent after it did.",
       ],
       events: [write("\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\"), write("\x1b]2;tdv-title-1a81e7dd\x1b\\")],

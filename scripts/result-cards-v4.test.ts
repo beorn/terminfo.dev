@@ -2438,7 +2438,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
       received: { words: "The multiplexer doesn’t answer" },
     }
     const proof = [
-      "Read the log of the terminal around the multiplexer of the commands it got.",
+      "Read the log of the terminal around the multiplexer to see which commands it got.",
       "The OSC 701 locale query did not reach it, but the title change sent after it did.",
     ]
     const read = muxForwardingNamesItsFailure(fail, "extensions.osc701-locale", proof, "mux")
@@ -2452,7 +2452,7 @@ describe("card-explain #38777 — command under test, deciding values, library s
       muxForwardingNamesItsFailure(
         fail,
         "extensions.osc701-locale",
-        ["Read the log of the terminal around the multiplexer of the commands it got.", "The title change arrived."],
+        ["Read the log of the terminal around the multiplexer to see which commands it got.", "The title change arrived."],
         "mux",
       ),
     ).toBe(fail)
@@ -4937,7 +4937,7 @@ describe("derived.parts (osc52-clipboard) and outerAbsent mux-demoted cards (#39
       shortSubjectName: "tmux",
       assertionType: "buffer_state",
       traceEvidence: [
-        "Read the log of the terminal around the multiplexer of the commands it got.",
+        "Read the log of the terminal around the multiplexer to see which commands it got.",
         "The OSC 776 cell-size query did not reach it, but the title change sent after it did.",
       ],
       exchange: {
