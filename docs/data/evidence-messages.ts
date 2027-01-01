@@ -115,6 +115,17 @@ export type EvidenceFacts =
   | { kind: "app-state"; read: "sequence"; surface: string; set: number; matched: number; after: CardValue }
   | { kind: "app-state"; read: "counts"; surface: string; counts: Array<{ label: string; lines: number }> }
   | { kind: "app-state"; read: "mux-progress"; steps: Array<{ label: string; state: number; value: number | null }> }
+  | { kind: "app-state"; read: "taskbar-progress"; pixels: number; notes: readonly string[] }
+  | {
+      kind: "app-state"
+      read: "dual-screen-mouse"
+      gesture: "drag" | "move"
+      altCount: number
+      altSample: string
+      normalCount: number
+      normalOutcome: "reported" | "press-release-only" | "key-only"
+      normalSample?: string
+    }
   | { kind: "app-state"; read: "links"; linked: number; carried: number; beside: number; leaked: number }
   | {
       kind: "app-state"
@@ -283,7 +294,7 @@ export type EvidenceFacts =
   | { kind: "app-state"; read: "clipboard-kept" }
   /** `listed`: read from the app's own list of notifications, not on the desktop. */
   | { kind: "notification"; text: CardValue; delivered: boolean; deadlineMs: number; listed?: true; forms?: number }
-  | { kind: "untestable"; sent: number; answered: number; reasonCode?: string }
+  | { kind: "untestable"; sent: number; answered: number; reasonCode?: string; warpPrompt?: "logged" | "declared" }
   | { kind: "library-state"; state: CardValue | { block: true }; clipboardHeld?: true }
   | {
       kind: "reply-failure"
@@ -1029,6 +1040,7 @@ export type AppStateRead =
   | { read: "cursor"; command: string }
   /** A multiplexer's stored OSC 9;4 progress, read after each write (#44175). */
   | { read: "mux-progress" }
+  | { read: "taskbar-progress" }
   /** The link an app keeps for each character of the row, against the one the test put there (#44175). */
   | { read: "links" }
   /** Herdr keeps no link per character that a run can read, so the run clicks and notes what gets opened (#34529). */
@@ -1138,7 +1150,7 @@ export const APP_STATE_READS: Readonly<Record<string, readonly AppStateRead[]>> 
   "extensions.osc7577-silent": [{ read: "cursor", command: "OSC 7577 program-resume report" }],
   "extensions.osc88-silent": [{ read: "cursor", command: "OSC 88 resume command" }],
   "extensions.osc8": [{ read: "links" }, { read: "link-clicks" }, outerLog("The OSC 8 command")],
-  "extensions.osc9-progress": [{ read: "mux-progress" }, outerLog("The OSC 9;4 progress command")],
+  "extensions.osc9-progress": [{ read: "mux-progress" }, { read: "taskbar-progress" }, outerLog("The OSC 9;4 progress command")],
   // #34529: Zellij and Herdr, from the outer log. Other subjects keep their own evidence.
   "extensions.osc113-reset-pointer-fg": [outerLog("The OSC 113 command")],
   "extensions.osc114-reset-pointer-bg": [outerLog("The OSC 114 command")],
@@ -1841,6 +1853,7 @@ function declaredRead(stored: StoredEvidence): AppStateRead | undefined {
     if (read.read === "cursor") return ["control", "readings"]
     if (read.read === "mux-progress")
       return ["before", "control", "secondControl", "indeterminate", "cleared", "restored"]
+    if (read.read === "taskbar-progress") return ["maskPixels", "taskbarNotes"]
     if (read.read === "links") return ["links"]
     if (read.read === "link-clicks") return ["detail.opener", "detail.steps"]
     if (read.read === "outer-reverse") return ["outerCommands.findings", "pixels"]
@@ -2051,6 +2064,15 @@ function declaredFacts(stored: StoredEvidence, read: AppStateRead): EvidenceFact
         return { label, state: state as number, value: value as number | null }
       }),
     }
+  }
+  if (read.read === "taskbar-progress") {
+    const [p, n] = [at(stored.callback, "maskPixels"), at(stored.callback, "taskbarNotes")]
+    const ok =
+      /^(at rest|changed( transiently)?|different|missing or changed|like the control, (back at rest|did not clear)|same pixels and colors, back at rest)$/
+    const isOk = (v: unknown) => typeof v === "string" && ok.test(v)
+    if (!Number.isSafeInteger(p) || !Array.isArray(n) || n.length !== 4 || !n.every(isOk))
+      fail(stored, "app-state", "a taskbar progress read with unexpected values")
+    return { kind: "app-state", read: "taskbar-progress", pixels: p as number, notes: n as string[] }
   }
   if (read.read === "outer-reverse") {
     const [held, blankReversed, drawnOnly, restored, lateSet] = [
@@ -4108,6 +4130,42 @@ function macSound(stored: StoredEvidence): EvidenceFacts | undefined {
   }
 }
 
+function dualScreenMouseReading(stored: StoredEvidence): EvidenceFacts | undefined {
+  if (stored.featureId !== "input.button-event-mouse" && stored.featureId !== "modes.mouse-all") return undefined
+  const altOn = at(stored.callback, "altScreen.on")
+  const normalOn = at(stored.callback, "normalScreen.on")
+  if (altOn === undefined || normalOn === undefined || at(stored.callback, "sizes") === undefined) return undefined
+  const drag = stored.featureId === "input.button-event-mouse"
+  const ok = (v: unknown): v is string[] => Array.isArray(v) && v.length > 0 && v.every((s) => typeof s === "string")
+  if (at(stored.callback, "mode") !== (drag ? "1002" : "1003") || !ok(altOn) || !ok(normalOn))
+    fail(stored, "app-state", "a dual-screen mouse record with unexpected mode or screen arrays")
+  const motion = drag ? /\x1b\[<32;\d+;\d+M/ : /\x1b\[<35;\d+;\d+M/
+  const altSamples = altOn.map((raw) => motion.exec(raw)?.[0])
+  if (altSamples.some((s) => s === undefined))
+    fail(stored, "app-state", "a dual-screen mouse record missing second-screen motion reports")
+  const normalSamples = normalOn.map((raw) => motion.exec(raw)?.[0])
+  const reported = normalSamples.every((s) => s !== undefined)
+  const normalOutcome = reported
+    ? "reported"
+    : drag && normalOn.every((raw) => /^\x1b\[<0;\d+;\d+M\x1b\[<0;\d+;\d+ma$/.test(raw))
+      ? "press-release-only"
+      : !drag && normalOn.every((raw) => raw === "a")
+        ? "key-only"
+        : fail(stored, "app-state", "a dual-screen mouse record with unexpected normal-screen bytes")
+  if ((stored.status === "supported") !== reported)
+    fail(stored, "app-state", "a dual-screen mouse record whose normal-screen bytes disagree with its status")
+  return {
+    kind: "app-state",
+    read: "dual-screen-mouse",
+    gesture: drag ? "drag" : "move",
+    altCount: altOn.length,
+    altSample: formatControlBytes(altSamples[0]!),
+    normalCount: normalOn.length,
+    normalOutcome,
+    ...(reported && { normalSample: formatControlBytes(normalSamples[0]!) }),
+  }
+}
+
 function notification(stored: StoredEvidence): EvidenceFacts {
   const listed = cmuxNotification(stored) ?? macSound(stored)
   if (listed) return listed
@@ -4181,11 +4239,15 @@ export function evidenceFacts(stored: StoredEvidence): EvidenceFacts {
     }
   }
   if (stored.status === "untestable") {
+    const warp = stored.subjectId === "warp" && /^extensions\.osc133-[abp]$/.test(stored.featureId)
+    const cmds = warp && at(stored.callback, "source") === "Warp" ? at(stored.callback, "commands") : undefined
+    const logged = Array.isArray(cmds) && cmds.length > 0 && cmds.every((c) => at(c, "bel") === "OK" && at(c, "st") === "OK")
     return {
       kind: "untestable",
       sent: stored.writes.length + stored.queries.length,
       answered: stored.queries.filter(answered).length,
       ...(stored.reasonCode !== undefined && { reasonCode: stored.reasonCode }),
+      ...(warp && { warpPrompt: logged ? "logged" : "declared" }),
     }
   }
   if (stored.subjectKind === "lib") {
@@ -4234,6 +4296,8 @@ export function evidenceFacts(stored: StoredEvidence): EvidenceFacts {
   if (bareRead) return bareRead
   const setNeedsA = promptSetNeedsAReading(stored)
   if (setNeedsA) return setNeedsA
+  const dualMouse = dualScreenMouseReading(stored)
+  if (dualMouse) return dualMouse
   if (heldView(stored)) return { kind: "app-state", read: "held-view" }
   // A No from the app's own command log, also when the test had taken pictures before it asked the log.
   const log = stored.status === "unsupported" ? (consoleTrace(stored) ?? ownTrace(stored)) : undefined
@@ -4684,6 +4748,26 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
         ({ label, state, value }) => `${label}: state ${state}${value === null ? ", no value" : ` at ${value}%`}`,
       )
       return [`Read the multiplexer's stored OSC 9;4 progress after each write — ${steps.join("; ")}.`]
+    }
+    if (facts.read === "taskbar-progress") {
+      const [madeUp, bel, st] = facts.notes.map((n) =>
+        n === "at rest" ? "no change" : n === "like the control, back at rest" ? "the same change, then back" : n,
+      )
+      return [
+        `Our own progress signal changed ${facts.pixels} pixels of the console's taskbar button, at the start and at the end. ` +
+          `Made-up OSC 9;7999: ${madeUp}; OSC 9;4;1;50 ended by BEL: ${bel}; ended by ESC \\: ${st}.`,
+      ]
+    }
+    if (facts.read === "dual-screen-mouse") {
+      const noun = facts.gesture === "drag" ? "drags" : "moves"
+      return [
+        `On the second screen each of ${facts.altCount} ${noun} brought reports, such as ${facts.altSample}.`,
+        facts.normalOutcome === "reported"
+          ? `On the normal screen each of ${facts.normalCount} ${noun} brought reports too, such as ${facts.normalSample}.`
+          : facts.normalOutcome === "press-release-only"
+            ? `On the normal screen ${facts.normalCount} drags brought the press and the release only.`
+            : `On the normal screen ${facts.normalCount} moves brought nothing; the key we pressed after each one arrived.`,
+      ]
     }
     if (facts.read === "outer-reverse") {
       const first =
@@ -5278,7 +5362,15 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
         ? `It reached the desktop within ${deadlineMs} ms.`
         : `No notification with that text reached the desktop within ${deadlineMs} ms.`,
   ],
-  untestable: ({ sent, answered: replies, reasonCode }) => {
+  untestable: ({ sent, answered: replies, reasonCode, warpPrompt }, probeId) => {
+    if (warpPrompt) {
+      const mark = `OSC 133;${probeId.slice(-1).toUpperCase()}`
+      return [
+        warpPrompt === "logged"
+          ? `Warp's debug log saw ${mark} arrive, but only the shell's own prompt can trigger it.`
+          : "Warp reads this mark only in the shell's own prompt, not from a running program.",
+      ]
+    }
     const why = reasonCode === undefined ? undefined : UNTESTABLE_REASON[reasonCode]
     if (reasonCode !== undefined && why === undefined) throw new Error(`no wording for reason code ${reasonCode}`)
     if (why) return [`Not run: ${why}.`]

@@ -5232,3 +5232,279 @@ describe("Piece 83 Point 5: reviewed Untestable causes (#34529)", () => {
     expect(cmuxCauses).toEqual(["no-readback-surface", "no-readback-surface", "no-readback-surface"])
   })
 })
+
+describe("Piece 99: Warp mouse, Warp 133 A/B/P, and console taskbar cards (#34529)", () => {
+  const warp1002Callback = {
+    mode: "1002",
+    sizes: { before: { rows: 39, cols: 123 }, alt: { rows: 39, cols: 123 }, after: { rows: 39, cols: 123 } },
+    altScreen: {
+      on: [
+        "\x1b[<0;50;17M\x1b[<32;51;17M\x1b[<32;54;17M\x1b[<0;54;17ma",
+        "\x1b[<0;50;17M\x1b[<32;52;17M\x1b[<32;57;17M\x1b[<0;57;17ma",
+      ],
+      off: "a",
+    },
+    normalScreen: {
+      clearingDrag: "\x1b[<0;48;16M\x1b[<0;55;16ma",
+      on: ["\x1b[<0;48;16M\x1b[<0;52;16ma", "\x1b[<0;48;16M\x1b[<0;55;16ma", "\x1b[<0;48;16M\x1b[<0;52;16ma"],
+      off: "a",
+    },
+  }
+  const warp1003Callback = {
+    mode: "1003",
+    points: [484, 500],
+    y: 312,
+    sizes: { before: { rows: 39, cols: 123 }, alt: { rows: 39, cols: 123 }, after: { rows: 39, cols: 123 } },
+    altScreen: {
+      on: ["\x1b[<35;62;18M\x1b[<35;61;18Ma", "\x1b[<35;64;18M\x1b[<35;63;18Ma"],
+      off: "a",
+    },
+    normalScreen: { clearingDrag: "\x1b[<0;48;16M\x1b[<0;52;16ma", on: ["a", "a", "a"], off: "a" },
+  }
+  const dualEvents = (mode: "1002" | "1003") => [
+    { kind: "query" as const, sequence: "\x1b[18t", match: ["\x1b[8;39;123t"] },
+    { kind: "write" as const, sequence: "\x1b[?1049h" },
+    { kind: "query" as const, sequence: "\x1b[6n", match: ["\x1b[1;1R"] },
+    { kind: "write" as const, sequence: `\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?${mode}h\x1b[?1006h` },
+    { kind: "query" as const, sequence: "", match: ["a"] },
+    { kind: "write" as const, sequence: "\x1b[?1049l" },
+    { kind: "write" as const, sequence: `\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?${mode}h\x1b[?1006h` },
+    { kind: "query" as const, sequence: "", match: ["a"] },
+  ]
+
+  it("A: Warp 1002 and 1003 No cards drop stray 'a', order both screens, pass proveRedCard, and handle Yes", () => {
+    for (const [featureId, mode, expectedCheck, callback, ev1, ev2, expWords, yesWords] of [
+      [
+        "input.button-event-mouse",
+        "1002",
+        "Warp reports button-held drags on both the normal screen and the second screen",
+        warp1002Callback,
+        "On the second screen each of 2 drags brought reports, such as ESC [<32;51;17M.",
+        "On the normal screen 3 drags brought the press and the release only.",
+        "Dragging the mouse is reported on the normal screen and on the second screen",
+        "Dragging the mouse is reported on both screens",
+      ],
+      [
+        "modes.mouse-all",
+        "1003",
+        "Warp reports buttonless mouse moves on both the normal screen and the second screen",
+        warp1003Callback,
+        "On the second screen each of 2 moves brought reports, such as ESC [<35;62;18M.",
+        "On the normal screen 3 moves brought nothing; the key we pressed after each one arrived.",
+        "Every mouse move is reported on the normal screen and on the second screen",
+        "Every mouse move is reported on both screens",
+      ],
+    ] as const) {
+      const events = dualEvents(mode)
+      const stored: StoredEvidence = {
+        runId: "849efe51efb5e1172994d4afca5ea366",
+        featureId,
+        subjectKind: "term",
+        subjectId: "warp",
+        os: "macos",
+        status: "unsupported",
+        assertionType: "input_bytes",
+        frameKinds: [],
+        writes: events.filter((e) => e.kind === "write").map((e) => e.sequence),
+        queries: events.filter((e) => e.kind === "query"),
+        exchangeExtra: {},
+        callback,
+        assertions: [{ kind: "negative", expected: expectedCheck, observed: JSON.stringify(callback) }],
+      }
+      const sentences = evidenceSentences(featureId, evidenceFacts(stored))
+      expect(sentences).toEqual([ev1, ev2])
+      expect(sentences.join(" ")).not.toMatch(/39x123|123x39|250 ms|cursor/)
+
+      const built = buildCardModel({
+        status: "unsupported",
+        featureId,
+        featureName: featureId,
+        shortSubjectName: "Warp",
+        subjectKind: "term",
+        assertionType: "input_bytes",
+        traceEvidence: sentences,
+        exchange: { events, assertions: stored.assertions },
+      })
+      const proved = proveRedCard(built, featureId, {
+        events,
+        assertionType: "input_bytes",
+        subject: "warp",
+        status: "unsupported",
+      })
+      expect(cardProofViolations(proved.model, featureId)).toEqual([])
+      expect(proved.withMarkedStep).toBe(true)
+      expect(proved.markFrom).toBe("reply")
+      expect(proved.model.expected?.words).toBe(expWords)
+      expect(proved.model.received?.words).toBe("Warp reports these moves only while a program uses the second screen")
+      expect(proved.model.received?.code).toBeUndefined()
+      expect(proved.model.steps.map((s) => s.result)).toEqual([undefined, undefined, "pass", undefined, undefined, "fail"])
+      expect(JSON.stringify(proved.model.steps)).not.toContain("alternate screen with saved cursor")
+
+      const yesCallback =
+        mode === "1002"
+          ? {
+              ...callback,
+              normalScreen: {
+                ...callback.normalScreen,
+                on: ["\x1b[<0;48;16M\x1b[<32;49;16M\x1b[<0;52;16ma", "\x1b[<0;48;16M\x1b[<32;50;16M\x1b[<0;55;16ma"],
+              },
+            }
+          : {
+              ...callback,
+              normalScreen: { ...callback.normalScreen, on: ["\x1b[<35;60;17Ma", "\x1b[<35;62;17Ma"] },
+            }
+      const yesStored: StoredEvidence = { ...stored, status: "supported", callback: yesCallback }
+      const yesSentences = evidenceSentences(featureId, evidenceFacts(yesStored))
+      expect(yesSentences[1]).toContain("On the normal screen each of 2")
+      const yesCard = buildCardModel({
+        status: "supported",
+        featureId,
+        featureName: featureId,
+        shortSubjectName: "Warp",
+        subjectKind: "term",
+        assertionType: "input_bytes",
+        traceEvidence: yesSentences,
+        exchange: { events, assertions: stored.assertions },
+      })
+      expect(yesCard.received?.words).toBe(yesWords)
+      expect(yesCard.received?.code).toBeUndefined()
+      expect(yesCard.steps.map((s) => s.result)).toEqual([undefined, undefined, "pass", undefined, undefined, "pass"])
+
+      const badStored: StoredEvidence = {
+        ...stored,
+        callback: { ...callback, altScreen: { on: ["a"], off: "a" } },
+      }
+      expect(() => evidenceFacts(badStored)).toThrow(/missing second-screen motion reports/)
+    }
+  })
+
+  it("B: Warp 133 A/B/P cards use the exact plain closing line with no Rust details or 6-sequences noise", () => {
+    const rawReason =
+      "Untestable (no way): Warp reads this mark only in the shell's own prompt, not from a running program. Warp v0.2026.12.09.08.19.stable_01 on macOS (Warp.dmg SHA-256 727a73297312; warpdotdev/warp commit 7c3f1f9e7850) ignores OSC 133;A while a command runs (blocks.rs:4037-4044), and between commands with default honor_ps1=false."
+    for (const featureId of ["extensions.osc133-a", "extensions.osc133-b", "extensions.osc133-p"] as const) {
+      const cause = classifyUntestableCause(featureId, "term", rawReason)
+      expect(cause).toBe("warp-prompt-mark-shell-only")
+      const ev = evidenceSentences(
+        featureId,
+        evidenceFacts({
+          runId: "849efe51efb5e1172994d4afca5ea366",
+          featureId,
+          subjectKind: "term",
+          subjectId: "warp",
+          os: "macos",
+          status: "untestable",
+          frameKinds: [],
+          writes: ["\x1b[1;1H\x1b[2K", "\x1b]133;A\x07X", "\x1b[1;1H"],
+          queries: [
+            { sequence: "\x1b[6n", match: ["\x1b[1;1R"] },
+            { sequence: "\x1b[6n", match: ["\x1b[1;2R"] },
+            { sequence: "\x1b[6n", match: ["\x1b[1;1R"] },
+          ],
+          exchangeExtra: {},
+          callback: { source: "Warp", commands: [{ body: "133;A", bel: "OK", st: "OK" }] },
+          assertions: [],
+        }),
+      )
+      expect(ev.join(" ")).not.toContain("sent 6 sequences")
+      expect(ev.join(" ")).not.toMatch(/blocks\.rs|honor_ps1|7c3f1f9e7850/)
+      const model = buildCardModel({
+        status: "untestable",
+        featureId,
+        featureName: featureId,
+        shortSubjectName: "Warp",
+        subjectKind: "term",
+        reason: rawReason,
+        untestableCause: cause,
+        traceEvidence: ev,
+      })
+      expect(model.closing).toBe("Warp reads this mark only in the shell's own prompt, not from a running program.")
+      expect(JSON.stringify(model)).not.toMatch(/blocks\.rs|honor_ps1|7c3f1f9e7850|727a73297312/)
+    }
+  })
+
+  it("C: console taskbar OSC 9;4 Yes/No cards match 2018ff9f0b words, pass proveRedCard, and refuse bad records", () => {
+    const writes = ["\x1b[?25l", "\x1b]9;7999;1;50\x07", "\x1b]9;4;1;50\x07", "\x1b]9;4;0\x07", "\x1b]9;4;1;50\x1b\\", "\x1b]9;4;0\x1b\\", "\x1b[?25h"]
+    const events = writes.map((sequence) => ({ kind: "write" as const, sequence }))
+    for (const verdict of ["supported", "unsupported"] as const) {
+      const notes =
+        verdict === "supported"
+          ? ["at rest", "like the control, back at rest", "like the control, back at rest", "same pixels and colors, back at rest"]
+          : ["at rest", "at rest", "at rest", "same pixels and colors, back at rest"]
+      const callback = { maskPixels: 4, taskbarNotes: notes }
+      const stored: StoredEvidence = {
+        runId: "96000000000000000000000000009600",
+        featureId: "extensions.osc9-progress",
+        subjectKind: "term",
+        subjectId: "conhost",
+        os: "windows",
+        status: verdict,
+        assertionType: "buffer_state",
+        frameKinds: [],
+        writes,
+        queries: [],
+        exchangeExtra: {},
+        callback,
+        assertions: [
+          {
+            kind: verdict === "supported" ? "positive" : "negative",
+            expected: "The taskbar button of the console shows the progress",
+            observed: JSON.stringify(callback),
+          },
+        ],
+      }
+      const ev = evidenceSentences("extensions.osc9-progress", evidenceFacts(stored))
+      const seen = verdict === "supported" ? "the same change, then back" : "no change"
+      expect(ev).toEqual([
+        `Our own progress signal changed 4 pixels of the console's taskbar button, at the start and at the end. Made-up OSC 9;7999: no change; OSC 9;4;1;50 ended by BEL: ${seen}; ended by ESC \\: ${seen}.`,
+      ])
+      const built = buildCardModel({
+        status: verdict,
+        featureId: "extensions.osc9-progress",
+        featureName: "OSC 9;4 progress bar",
+        shortSubjectName: "Windows Console",
+        subjectKind: "term",
+        assertionType: "buffer_state",
+        traceEvidence: ev,
+        exchange: { events, assertions: stored.assertions },
+      })
+      const model =
+        verdict === "unsupported"
+          ? proveRedCard(built, "extensions.osc9-progress", {
+              events,
+              assertionType: "buffer_state",
+              subject: "conhost",
+              status: "unsupported",
+            }).model
+          : built
+      expect(cardProofViolations(model, `conhost-${verdict}`)).toEqual([])
+      expect(model.expected?.words).toBe("The taskbar button of the console shows the progress")
+      expect(model.received?.words).toBe(
+        verdict === "supported"
+          ? "The taskbar button of the console shows the progress"
+          : "The console’s taskbar button doesn’t change. Our own progress signal showed there in the same run",
+      )
+      expect(model.steps.some((s) => s.words === "Send an unknown command, to compare")).toBe(true)
+      expect(JSON.stringify(model.steps)).not.toContain("Send notification (OSC 9)")
+      if (verdict === "unsupported") {
+        expect(model.steps.find((s) => s.result === "fail")?.code).toBe("ESC ]9;4;1;50 BEL")
+      }
+    }
+    expect(() =>
+      evidenceFacts({
+        runId: "96000000000000000000000000009600",
+        featureId: "extensions.osc9-progress",
+        subjectKind: "term",
+        subjectId: "conhost",
+        os: "windows",
+        status: "unsupported",
+        assertionType: "buffer_state",
+        frameKinds: [],
+        writes: [],
+        queries: [],
+        exchangeExtra: {},
+        callback: { maskPixels: 4, taskbarNotes: ["at rest", "unexpected-note", "at rest", "at rest"] },
+        assertions: [],
+      }),
+    ).toThrow(/unexpected values/)
+  })
+})

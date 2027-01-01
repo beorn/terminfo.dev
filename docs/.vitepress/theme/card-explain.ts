@@ -1284,6 +1284,7 @@ export function explainSentCommand(
     if (code === "7") return { words: "Report working folder", fallback: false }
     if (code === "8") return { words: arg.includes("://") ? "Start hyperlink" : "End hyperlink", fallback: false }
     if (code === "9") {
+      if (arg.startsWith("7999;")) return { words: "Send an unknown command, to compare", fallback: false }
       if (arg.startsWith("4;")) {
         const parts = arg.slice(2).split(";")
         const state = parts[0] ?? ""
@@ -2406,6 +2407,8 @@ function untestableCauseExplanation(
       return `Nothing changed in the window or its title bar after ${featureId === "extensions.osc633-d" ? "OSC 633;D" : "OSC 133;D"}, and the terminal gives no other way to see whether it stored the end of a command.`
     case "macos-asks-first":
       return "macOS asks the person before an app may show notifications. Our test never presses Allow, so it can’t see whether one would arrive."
+    case "warp-prompt-mark-shell-only":
+      return "Warp reads this mark only in the shell's own prompt, not from a running program."
     case "no-decrqm-baseline":
       return "The terminal never answers questions about modes, so silence here doesn’t tell us anything."
     case "prereq-deccara-absent":
@@ -5001,7 +5004,7 @@ function buildCardModelInner(input: BuildCardInput, partWords: ReturnType<typeof
       causeSlug === "prereq-color-setup-absent" && featureId !== "sgr.underline-color-reset"
         ? unansweredColorQueryCode(exchange, parserState)
         : undefined
-    const specific = cleanReview
+    const specific = cleanReview && causeSlug !== "warp-prompt-mark-shell-only"
       ? capitalizeFirst(/[.!?]$/.test(cleanReview) ? cleanReview : `${cleanReview}.`)
       : unansweredColorQuery
         ? `${subjectKind === "lib" ? "This library" : "This terminal"} did not answer the OSC ${unansweredColorQuery} color query, so there was no starting color to change and reset.`
@@ -10003,6 +10006,30 @@ function storedChecks(input: BuildCardInput): string {
   return checks.map((one) => (signs ? (one.kind === "negative" ? "-" : "+") : "") + (one.expected ?? "")).join("\n")
 }
 
+function dualScreenMouseSteps(model: CardModel, input: BuildCardInput): CardModel {
+  if (input.featureId !== "input.button-event-mouse" && input.featureId !== "modes.mouse-all") return model
+  if (!/on both the normal screen and the second screen/.test(storedChecks(input))) return model
+  const events = input.exchange?.events ?? []
+  const mode = input.featureId === "input.button-event-mouse" ? "1002" : "1003"
+  const wrote = (re: RegExp) => events.some((e) => e.kind === "write" && re.test(e.sequence ?? ""))
+  if (!wrote(/\?1049h/) || !wrote(/\?1049l/) || !wrote(new RegExp(`\\?${mode}h`))) return model
+  const modeLabel = mode === "1002" ? "Turn on drag reporting" : "Turn on reporting for every mouse move"
+  const at = (screen: string) =>
+    mode === "1002" ? `Drag the mouse on the ${screen}` : `Move the mouse on the ${screen}, no button pressed`
+  const normalResult = input.status === "supported" ? ("pass" as const) : ("fail" as const)
+  return {
+    ...model,
+    steps: [
+      { num: 1, code: "ESC [ ?1049 h", setup: true, words: "Switch to the second screen" },
+      { num: 2, code: `ESC [ ?${mode} h`, setup: true, words: modeLabel },
+      { num: 3, code: "", words: at("second screen"), result: "pass" },
+      { num: 4, code: "ESC [ ?1049 l", setup: true, words: "Switch back to the normal screen" },
+      { num: 5, code: `ESC [ ?${mode} h`, setup: true, words: modeLabel },
+      { num: 6, code: "", words: at("normal screen"), result: normalResult },
+    ],
+  }
+}
+
 /** The general words of a command are wrong on the cards of some tests (STEP_WORDS). */
 export function stepsSayWhatTheyDo(model: CardModel, featureId: string, kind: string | undefined): CardModel {
   const steps = model.steps.map((step, index) => {
@@ -10421,7 +10448,7 @@ export function buildCardModel(input: BuildCardInput): CardModel {
     storedChecks(input),
   )
   const named = theWidthIsReadAtTheSample(
-    expectedEndsLikeTheReply(stepsSayWhatTheyDo(judged, input.featureId, input.subjectKind)),
+    expectedEndsLikeTheReply(stepsSayWhatTheyDo(dualScreenMouseSteps(judged, input), input.featureId, input.subjectKind)),
     input.featureId,
   )
   const clicked = linkClickCarriesTheMark(withoutUnmadeClick(named, storedChecks(input)), input.featureId)
