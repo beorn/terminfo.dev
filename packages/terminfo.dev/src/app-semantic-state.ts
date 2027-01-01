@@ -938,14 +938,13 @@ export const declarations: readonly AppSemanticCapability[] = [
       reason:
         'Untestable (no way): cmux 0.65.2 has no OSC 633 parser — the fork OSC command table lists 133 and no 633 — so the sequence is dropped without a target-state reading or a report. Read tag v0.65.2 (9d01f956c51cd895e10e7d56b6dd7b5f6fcce625) and the vendored ghostty fork cb1ef7091cdef0b581ee2cbd83742b653253523e: src/terminal/osc.zig:371 lists @"133" in the command table (with @"8" at :335) and the file has zero occurrences of 633. No read surface carries a mark: the control-socket read plane (ControlCommandExecutionPolicy+ReadPlane.swift) enumerates only surface/workspace/window/pane/system list-and-text methods, cmux-tui/spec/sdk-schema.json (protocol 12, 118 commands, 50 events) has zero case-insensitive "prompt", and docs/cli-contract.md has no mark verb (read-screen returns {text}, vt-state returns the PTY byte stream, jump-to-last-prompt only focuses).',
     })),
-    // #34529 Piece 45 point 4 (@cpo/term Dec 31): cmux 0.65.2 (build 113, cmux.dmg SHA-256
+    // #34529 Piece 45 point 4 & Piece 80 point 3 (@cpo/term Dec 31): cmux 0.65.2 (build 113, cmux.dmg SHA-256
     // 18e8848e19d4e08ff0aefb30f180fdb3eafb3f32f0b361394351a58e505d397f, executable SHA-256
     // 5976e09cd8d5af3f3f165728bd2b67118b4935f2395fbd8e71cf2d2988cfe667, tag v0.65.2 9d01f956c51c) embeds
     // manaflow-ai/ghostty@cb1ef7091cdef0b581ee2cbd83742b653253523e. Its OSC parser drops 176 (src/terminal/osc.zig:578,
-    // 619,656,670-672), 666 (:583,695-696,701-705), and 633 (:583,695-698) into state .invalid (:555 ignores remaining
-    // bytes; :797 returns null with zero log.* calls) so Parser.zig:270-273 emits null and never reaches
-    // stream.zig:2410's log.debug("unimplemented OSC callback: {}", .{cmd}) (unlike OSC 3008 .context_signal at :2408).
-    // OSC 440 is NOT declared Untestable here: mac-osc440-audio.ts checks CoreAudio output devices and BEL controls live.
+    // 619,656,670-672), 440 (:320-365,576-588,651-673), 666 (:583,695-696,701-705), and 633 (:583,695-698) into state
+    // .invalid (:555 ignores remaining bytes; :797 returns null with zero log.* calls) so Parser.zig:270-273 emits
+    // null and never reaches stream.zig:2410's log.debug("unimplemented OSC callback: {}", .{cmd}) (unlike OSC 3008).
     ...(
       [
         ["extensions.osc176-app-id", "an application id (OSC 176)"],
@@ -965,6 +964,25 @@ export const declarations: readonly AppSemanticCapability[] = [
           "cmux 0.65.2 (build 113, v0.65.2 9d01f956c51c, vendored ghostty@cb1ef7091, executable SHA-256 5976e09cd8d5af3f3f165728bd2b67118b4935f2395fbd8e71cf2d2988cfe667, cmux.dmg SHA-256 18e8848e19d4e08ff0aefb30f180fdb3eafb3f32f0b361394351a58e505d397f)",
       },
     })),
+    // #34529 Piece 80 point 3 (@cpo/term Dec 31): cmux 0.65.2 embeds ghostty@cb1ef7091cdef0b581ee2cbd83742b653253523e,
+    // whose OSC parser drops OSC 440 silently into .invalid (src/terminal/osc.zig:320-365,576-588,651-673) while
+    // bell-features defaults to system=false, audio=false (src/config/Config.zig:3148,9176-9181; cmux
+    // Sources/GhosttyTerminalView.swift:2833-2888 & TerminalBellService.swift:37-51), so CoreAudio BEL stays silent.
+    // The "bell silent = open" rule in mac-osc440-audio.ts stays unchanged for apps whose exact source does not show
+    // OSC 440 as unknown.
+    {
+      kind: "term" as const,
+      id: "cmux",
+      version,
+      os: "macos",
+      featureId: "extensions.osc440-audio",
+      reason: `Untestable (no way): cmux ${version} on macOS drops OSC 440 silently inside its embedded Ghostty parser (manaflow-ai/ghostty@cb1ef7091cdef0b581ee2cbd83742b653253523e src/terminal/osc.zig:320-365 lists no 44/440 state, :576-588 enters .@"4", and :651-673 accepts only ';' before transitioning to .invalid, returning null with zero log calls), while bell-features defaults to system: false, audio: false (src/config/Config.zig:3148,9176-9181; Sources/GhosttyTerminalView.swift:2833-2888, TerminalBellService.swift:37-51) so BEL makes no CoreAudio sound as delivered.`,
+      reviewed: {
+        on: "2026-12-31",
+        build:
+          "cmux 0.65.2 (build 113, v0.65.2 9d01f956c51c, vendored ghostty@cb1ef7091cdef0b581ee2cbd83742b653253523e: src/terminal/osc.zig:320-365,576-588,651-673, src/config/Config.zig:3148,9176-9181, Sources/GhosttyTerminalView.swift:2833-2888, TerminalBellService.swift:37-51; executable SHA-256 5976e09cd8d5af3f3f165728bd2b67118b4935f2395fbd8e71cf2d2988cfe667, cmux.dmg SHA-256 18e8848e19d4e08ff0aefb30f180fdb3eafb3f32f0b361394351a58e505d397f)",
+      },
+    },
     // #34529 Piece 66 point 1 (@cpo/term Dec 31): cmux 0.65.2's embedded ghostty@cb1ef7091 parses OSC 3008 into
     // .context_signal and hits src/terminal/stream.zig:2408-2410 log.debug("unimplemented OSC callback: {}", .{cmd}).
     // src/main_c.zig:32 sets pub const std_options = main.std_options, and src/main_ghostty.zig:179-182 fixes

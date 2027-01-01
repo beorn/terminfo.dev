@@ -100,6 +100,34 @@ export const LIBRARY_APP_ROWS: Readonly<Record<string, readonly AppRows[]>> = {
       ids: ["device.xtwinops-22", "device.xtwinops-23"],
       stands: "neither",
     },
+    {
+      // #48916 (@cto ee7eb947, 6010b286) & #34529 Piece 80 point 1: kitty/options/definition.py:3243-3244 ships
+      // clipboard_control with read-clipboard-ask (clipboard.py:624-635 asks a human), while our adapter pre-grants reads.
+      reason:
+        "Untestable: Kitty's library asks a person before answering a clipboard read, and our adapter grants reads in the app's place.",
+      ids: ["extensions.osc52-clipboard", "extensions.osc52-read"],
+      stands: "neither",
+    },
+  ],
+  vt100: [
+    {
+      // Same no-setup rule as xterm above (#34529 Piece 80 point 1): vt100/src/screen.ts:598-616 ignores all OSCs (no
+      // OSC 4 palette), :253-259 drops #-intermediate CSIs, and :586-587 only reports hardcoded #P/#Q (fails CSI 12345 # Z).
+      reason:
+        "Untestable (no setup): OSC 4 colour setup does not work on this library, so this command has nothing to act on.",
+      ids: ["modes.xtpushcolors", "modes.xtpopcolors"],
+      stands: "yes or no",
+    },
+  ],
+  vt220: [
+    {
+      // Same no-setup rule as xterm above (#34529 Piece 80 point 1): vt220/src/screen.ts:793-811 ignores all OSCs (no
+      // OSC 4 palette), :412-423 drops #-intermediate CSIs, and :763-764 only reports hardcoded #P/#Q (fails CSI 12345 # Z).
+      reason:
+        "Untestable (no setup): OSC 4 colour setup does not work on this library, so this command has nothing to act on.",
+      ids: ["modes.xtpushcolors", "modes.xtpopcolors"],
+      stands: "yes or no",
+    },
   ],
 }
 

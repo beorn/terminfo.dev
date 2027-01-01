@@ -992,7 +992,7 @@ function decrqssFacilityProbe(): ProbeDefinition {
 
   // Shared byte-for-byte state machine for both library and live app runs: every mutating
   // query is paired with its restore sequence so the caller wraps it in try/finally.
-  function* program(): Generator<DecrqssStep, ProbeCallbackResult, TerminalQueryOutcome> {
+  function* program(subject: "library" | "terminal"): Generator<DecrqssStep, ProbeCallbackResult, TerminalQueryOutcome> {
     const sgr = yield { set: "\x1b[0m\x1b[1m", restore: "\x1b[0m", sequence: DECRQSS_SGR.query, pattern: sgrPattern }
     const refused = refusedFrame(DECRQSS_SGR, replyFrame(sgr))
     let earlier = sgr.raw
@@ -1037,20 +1037,66 @@ function decrqssFacilityProbe(): ProbeDefinition {
     earlier += second.raw
     const third = yield { sequence: DECRQSS_DECSCL.query, pattern: decsclPattern }
     const levelRefused = refusedFrame(DECRQSS_DECSCL, replyFrame(third))
+    let levelUnchangedAfterChange = false
+    let levelRaw = third.raw
     if (!levelRefused) {
       const level = decrqssAfterRefusal(DECRQSS_DECSCL, third, previous, earlier)
       if (!level.pass) return level
+      // #34529 Piece 80 point 2: try changing the conformance level (keeping 7-bit controls Pc=1) and restore it.
+      const initialLevel = replyFrame(third)
+      const parsedLevel = /^\x1bP1\$r([0-9]+);([0-9]+)"p\x1b\\$/.exec(initialLevel ?? "")
+      if (parsedLevel) {
+        const [, initialPl, initialPc] = parsedLevel
+        const targetPl = initialPl === "62" ? "63" : "62"
+        const changed = yield {
+          set: `\x1b[${targetPl};1"p`,
+          restore: `\x1b[${initialPl};${initialPc}"p`,
+          sequence: DECRQSS_DECSCL.query,
+          pattern: decsclPattern,
+        }
+        levelRaw += changed.raw
+        const changedFrame = replyFrame(changed)
+        if (changedFrame === `\x1bP1$r${targetPl};1"p\x1b\\` && changedFrame !== initialLevel) {
+          const changedResult = decrqssAfterRefusal(DECRQSS_DECSCL, changed, previous, earlier + third.raw)
+          if (changedResult.pass) return describeDeviceReply(changedResult, "DECSCL reported the changed level")
+        }
+        if (changedFrame === initialLevel && !refusedFrame(DECRQSS_DECSCL, changedFrame)) {
+          levelUnchangedAfterChange = true
+        }
+      }
     }
     // A fixed DECSCL answer says nothing about a change. Try a setting we can change and restore.
-    const prior = previous + (levelRefused ? "; DECSCL refused" : "; DECSCL answered without a change of level")
+    const prior =
+      previous +
+      (levelRefused
+        ? "; DECSCL refused"
+        : levelUnchangedAfterChange
+          ? "; DECSCL stayed unchanged after a change attempt"
+          : "; DECSCL answered without a change of level")
     const fourth = yield {
       set: "\x1b[6 q",
       restore: "\x1b[0 q",
       sequence: DECRQSS_DECSCUSR.query,
       pattern: decscusrPattern,
     }
-    const cursor = decrqssAfterRefusal(DECRQSS_DECSCUSR, fourth, prior, earlier + third.raw)
-    // Only four explicit refusals establish that the whole facility was refused.
+    const cursor = decrqssAfterRefusal(DECRQSS_DECSCUSR, fourth, prior, earlier + levelRaw)
+    // #34529 Piece 80 point 2: all three changeable settings (SGR, DECSTBM, DECSCUSR) explicitly refused with 0$r
+    // AND the one answered setting (DECSCL) stayed the exact same text after a change attempt -> Unsupported (No).
+    if (
+      refused &&
+      marginsRefused &&
+      !levelRefused &&
+      levelUnchangedAfterChange &&
+      cursor.observation?.outcome === "unsupported"
+    ) {
+      const note = `The ${subject} answers that it can't report these settings. The only one it reports never changes.`
+      return {
+        ...cursor,
+        note,
+        observation: { ...cursor.observation, note },
+      }
+    }
+    // Only four explicit refusals (or three refusals plus a DECSCL constant proven unchanged above) refuse the facility.
     const staleCursor = cursor.pass && cursor.assertions?.[0]?.observed !== "\x1bP1$r6 q\x1b\\"
     if (
       staleCursor ||
@@ -1080,7 +1126,7 @@ function decrqssFacilityProbe(): ProbeDefinition {
         const match = pattern.exec(raw)
         return { raw, rawBase64: Buffer.from(raw).toString("base64"), match, reason: match ? "reply" : "sentinel" }
       }
-      const run = program()
+      const run = program("library")
       let step = run.next()
       while (!step.done) {
         const { set, restore, sequence, pattern } = step.value
@@ -1096,7 +1142,7 @@ function decrqssFacilityProbe(): ProbeDefinition {
       return step.value
     },
     async (ctx) => {
-      const run = program()
+      const run = program("terminal")
       let step = run.next()
       while (!step.done) {
         const { set, restore, sequence, pattern } = step.value

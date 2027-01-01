@@ -292,6 +292,25 @@ describe("Piece 66: cmux osc3008-context, Terminal.app osc666-termprop, after-D 
     expect(batch.results.find((r) => r.featureId === "extensions.osc3008-context")?.status).toBe("untestable")
   })
 
+  test("Piece 80 point 3: cmux 0.65.2 declares extensions.osc440-audio Untestable quoting osc.zig lines, without leaking to other versions", async () => {
+    const cmux = { kind: "term" as const, id: "cmux", version: "0.65.2", os: "macos" as const }
+    const decls = appSemanticDeclarations(cmux)
+    expect(decls["extensions.osc440-audio"]).toContain("Untestable (no way)")
+    expect(decls["extensions.osc440-audio"]).toContain("src/terminal/osc.zig:320-365")
+    expect(decls["extensions.osc440-audio"]).toContain("576-588")
+    expect(decls["extensions.osc440-audio"]).toContain("651-673")
+    expect(appSemanticDeclarations({ ...cmux, version: "0.65.2.2" })["extensions.osc440-audio"]).toContain(
+      "src/terminal/osc.zig:320-365",
+    )
+    expect(appSemanticDeclarations({ ...cmux, version: "0.66.0" })["extensions.osc440-audio"]).toBeUndefined()
+    const { batch } = await runTerminalPromptSetBatch({
+      ids: ["extensions.osc440-audio"],
+      subjectId: "cmux",
+      subjectVersion: "0.65.2",
+    })
+    expect(batch.results.find((r) => r.featureId === "extensions.osc440-audio")?.status).toBe("untestable")
+  })
+
   test("Point 2: Terminal.app 2.15 declares extensions.osc666-termprop Untestable with same 25G83/25G342 proof", async () => {
     const decls = appSemanticDeclarations(terminalApp)
     expect(decls["extensions.osc666-termprop"]).toContain("terminal property (OSC 666)")
