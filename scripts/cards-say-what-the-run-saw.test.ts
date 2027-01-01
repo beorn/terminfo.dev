@@ -3990,3 +3990,43 @@ describe("Piece 83 Point 4: device.decrqss for vterm.js (#34529)", () => {
     expect(notConstant.received?.words).not.toContain("never changes")
   })
 })
+
+describe("Piece 83 Point 5: reviewed Untestable causes (#34529)", () => {
+  it("gives Kitty's library clipboard rows their own cause and exact sentence, and keeps cmux 176/666/440 on the same cause", () => {
+    const kittyReason =
+      "Untestable: Kitty's library asks a person before answering a clipboard read, and our adapter grants reads in the app's place."
+    for (const featureId of ["extensions.osc52-read", "extensions.osc52-clipboard"] as const) {
+      const cause = classifyUntestableCause(featureId, "lib", kittyReason)
+      expect(cause).toBe("lib-clipboard-asks-person")
+      const model = buildCardModel({
+        status: "untestable",
+        featureId,
+        featureName: featureId,
+        subjectKind: "lib",
+        shortSubjectName: "Kitty",
+        untestableCause: cause,
+      })
+      expect(model.closing).toBe(
+        "Whether a program may read the clipboard is up to the app around the library, and in our test that app is our own.",
+      )
+    }
+
+    const cmuxCauses = (
+      [
+        [
+          "extensions.osc176-app-id",
+          "Untestable (no way): cmux 0.65.2 on macOS drops an application id (OSC 176) silently inside its embedded parser with no reply, screen change, log line, or control-socket read.",
+        ],
+        [
+          "extensions.osc666-termprop",
+          "Untestable (no way): cmux 0.65.2 on macOS drops a terminal property (OSC 666) silently inside its embedded parser with no reply, screen change, log line, or control-socket read.",
+        ],
+        [
+          "extensions.osc440-audio",
+          "Untestable (no way): cmux 0.65.2 on macOS drops OSC 440 silently inside its embedded Ghostty parser.",
+        ],
+      ] as const
+    ).map(([id, reason]) => classifyUntestableCause(id, "app", reason))
+    expect(cmuxCauses).toEqual(["no-readback-surface", "no-readback-surface", "no-readback-surface"])
+  })
+})

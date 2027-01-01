@@ -2443,6 +2443,8 @@ function untestableCauseExplanation(
       return featureId === "extensions.osc-633-vscode"
         ? "The library keeps the marks for prompt, command and output, but not the end of a command (D) or its text (E)."
         : "The library keeps the marks for prompt, command and output, but not the end of a command (D)."
+    case "lib-clipboard-asks-person":
+      return "Whether a program may read the clipboard is up to the app around the library, and in our test that app is our own."
     case "lib-no-clipboard-add-on":
     case "lib-no-clipboard":
       return "The library has no clipboard of its own; the app that uses it has to bring one."
