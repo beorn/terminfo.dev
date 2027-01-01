@@ -1934,7 +1934,7 @@ describe("Piece 70: cards for the five new picture tests (#34529)", () => {
     expect(yes150.evidence.join(" ")).not.toMatch(forbidden)
     expect(yes150.evidence[1]).toContain("left open, the app lets go by itself after about 150 ms.")
     expect(yes150.model.received?.words).toBe("Output stays hidden until synchronized output is turned off")
-    expect(yes150.model.received?.codeNote).toBe("Left open, it lets go by itself after about 150 ms")
+    expect(yes150.model.received?.codeNote).toBe("If the mode stays on, the output appears by itself after about 150 ms")
     expect(yes150.model.steps.find((s) => s.result === "pass")?.code).toBe("ESC [ ?2026 h")
 
     const yesLong = fullCard(
@@ -4993,7 +4993,7 @@ describe("Piece 83 Point 2: extensions.osc52-read on Windows console (#34529)", 
     })
     expect(winCard.steps[0]?.words).toBe("Put our test text on the clipboard")
     expect(winCard.steps[0]?.codeMuted).toBeUndefined()
-    expect(winCard.steps[0]?.note).toBe("Our test put this text on the clipboard before it asked the terminal.")
+    expect(winCard.steps[0]?.note).toBe("Our test put this text on the clipboard before it asked the terminal")
 
     const fixtureCard = buildCardModel({
       status: "unsupported",
@@ -5506,7 +5506,7 @@ describe("Piece 99: Warp mouse, Warp 133 A/B/P, and console taskbar cards (#3452
         traceEvidence: ev,
       })
       expect(model.closing).toBe(
-        "Warp reads this mark only in the shell's own prompt, not from a running program. What Warp does with it is read in its newest public source code, which may not match this version exactly.",
+        "Warp reads this mark only in the shell's own prompt, not from a running program. We read this in Warp's newest public source code, which may not match this version exactly.",
       )
       expect(JSON.stringify(model)).not.toMatch(/blocks\.rs|honor_ps1|7c3f1f9e7850|727a73297312/)
     }

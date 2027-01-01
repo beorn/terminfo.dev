@@ -578,7 +578,7 @@ describe("the result box finds its step", () => {
         untestableCause: cause,
       } as never)
       expect(model.closing, featureId).toBe(
-        "Warp reads this mark only in the shell's own prompt, not from a running program. What Warp does with it is read in its newest public source code, which may not match this version exactly.",
+        "Warp reads this mark only in the shell's own prompt, not from a running program. We read this in Warp's newest public source code, which may not match this version exactly.",
       )
     }
   })

@@ -2407,7 +2407,7 @@ function untestableCauseExplanation(
     case "macos-asks-first":
       return "macOS asks the person before an app may show notifications. Our test never presses Allow, so it can’t see whether one would arrive."
     case "warp-prompt-mark-shell-only":
-      return "Warp reads this mark only in the shell's own prompt, not from a running program. What Warp does with it is read in its newest public source code, which may not match this version exactly."
+      return "Warp reads this mark only in the shell's own prompt, not from a running program. We read this in Warp's newest public source code, which may not match this version exactly."
     case "no-decrqm-baseline":
       return "The terminal never answers questions about modes, so silence here doesn’t tell us anything."
     case "prereq-deccara-absent":
@@ -4928,7 +4928,7 @@ function clipboardReadNamesItsFixture(
         num: 1,
         code: "",
         words: "Put our test text on the clipboard",
-        note: "Our test put this text on the clipboard before it asked the terminal.",
+        note: "Our test put this text on the clipboard before it asked the terminal",
         setup: true,
       }
     : {
@@ -10546,7 +10546,7 @@ function syncOutputSelfReleaseNote(
   if (!ms) return model
   return {
     ...model,
-    received: { ...model.received, codeNote: `Left open, it lets go by itself after about ${ms} ms` },
+    received: { ...model.received, codeNote: `If the mode stays on, the output appears by itself after about ${ms} ms` },
   }
 }
 
