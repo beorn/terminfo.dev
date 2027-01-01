@@ -31,6 +31,7 @@ import {
   MUX_OUTER_LOG_ROWS,
   MUX_SMOOTH_SCROLL_ROW,
   MUX_SCREEN_SYNC_OUTPUT_ROW,
+  MUX_SCREEN_COLOR_SCHEME_ROW,
   MUX_OUTER_UNDERLINE_COLOUR_ROWS,
   MUX_PRINTED_CONTROL_WRITE,
   MUX_TITLE_CONTROL_WRITE,
@@ -248,6 +249,8 @@ export const declarations: readonly AppSemanticCapability[] = [
         "extensions.osc12-cursor-color",
         "extensions.osc720-scroll-up",
         "modes.alt-scroll-1007",
+        "modes.color-scheme-reporting",
+        "modes.decsclm",
         "modes.focus-tracking",
         "modes.synchronized-output",
         "modes.xtpushcolors",
@@ -727,15 +730,6 @@ export const declarations: readonly AppSemanticCapability[] = [
       "Untestable (no way): GNU Screen 5.0.2 exposes no smooth-scrolling state or public readback for DECSCLM. Read SetMode in ansi.c:1090-1122 in screen-5.0.2.tar.gz (SHA256 ca9a2c7e): case 4 SCLM is commented out between cases 3 and 5. A static capture cannot read scroll timing, and the outer terminal cannot supply Screen's missing own mode reading.",
   },
   {
-    kind: "mux",
-    id: "screen",
-    version: "5.0.3",
-    os: "linux",
-    featureId: "modes.decsclm",
-    reason:
-      "Untestable (no way): GNU Screen 5.0.3 exposes no smooth-scrolling state or public readback for DECSCLM. Read SetMode in ansi.c:1076-1125 in screen-5.0.3.tar.gz (SHA256 941c98ff): case 4 SCLM is commented out at :1108 between cases 3 and 5. A static capture cannot read scroll timing, and the outer terminal cannot supply Screen's missing own mode reading.",
-  },
-  {
     kind: "term",
     id: "ghostty",
     version: "1.4.0",
@@ -743,6 +737,11 @@ export const declarations: readonly AppSemanticCapability[] = [
     featureId: "extensions.osc3008-context",
     reason:
       "Untestable (no way): Ghostty 1.4.0 parses OSC 3008 but keeps no context state and exposes no readback. In ghostty-xpli4r8n1mqrzhbgxmkj4jfbpsjsqm3m-derived-source-tar (SHA256 d692bb9b), osc.zig:1170 sends 3008 to parsers.hierarchical_context.parse, which validates the uapi start=<id>/end=<id> form and warns at hierarchical_context.zig:274; the parsed command then reaches stream.zig:2968, which lists .hierarchical_context among unimplemented OSC callbacks and only runs log.debug at :2970 (absent from the shipped binary: strings finds 0), a level main_ghostty.zig:203-211 pins off in every non-debug build. No context stack, environment, reply or public readback exists in src. A spec-valid payload leaves no observable trace, and the parser warning a malformed payload produces is payload validation, not a command-specific refusal.",
+    reviewed: {
+      on: "2027-01-01",
+      build:
+        "Ghostty 1.4.0 (delivered binary SHA-256 4e3f3865fed594a9, derived source archive ghostty-xpli4r8n1mqrzhbgxmkj4jfbpsjsqm3m-derived-source-tar SHA-256 d692bb9b9fd9f056); source tag v1.4.0: src/terminal/osc.zig (SHA-256 87044bfbde4738eb) :1170 -> src/terminal/osc/parsers/hierarchical_context.zig (SHA-256 69256b43eade8086) :253-321 -> src/terminal/stream.zig (SHA-256 084e0d3f5d10bd84) :2968-2971 calls only log.debug('unimplemented OSC callback'), compiled out of release builds by src/main_ghostty.zig (SHA-256 ed9cdca065500d45) :208-211 (strings on delivered binary finds 0 occurrences of 'unimplemented OSC'); nothing is stored, shown, run or reported",
+    },
   },
   {
     kind: "mux",
@@ -752,15 +751,6 @@ export const declarations: readonly AppSemanticCapability[] = [
     featureId: "modes.color-scheme-reporting",
     reason:
       "Untestable (no way): GNU Screen 5.0.2 has no private-mode 2031 handler. Read the complete private SetMode dispatch in ansi.c:1071-1191 in screen-5.0.2.tar.gz (SHA256 ca9a2c7e): CSI ?2031h has no dispatch case, so this version exposes no color-scheme-reporting test path. A silent query is not an observed negative.",
-  },
-  {
-    kind: "mux",
-    id: "screen",
-    version: "5.0.3",
-    os: "linux",
-    featureId: "modes.color-scheme-reporting",
-    reason:
-      "Untestable (no way): GNU Screen 5.0.3 has no private-mode 2031 handler. Read the complete private SetMode dispatch in ansi.c:1076-1196 in screen-5.0.3.tar.gz (SHA256 941c98ff): CSI ?2031h has no dispatch case, so this version exposes no color-scheme-reporting test path. A silent query is not an observed negative.",
   },
   {
     kind: "mux",
@@ -1271,7 +1261,14 @@ export const declarations: readonly AppSemanticCapability[] = [
       "Untestable (no way): Kitty 0.49.2 has no OSC 133 P arm in its prompt-mark parser and logs no command-specific refusal for an unknown letter on handled OSC 133. Read tag v0.49.2 kitty/vt-parser.c:630-638, kitty/screen.c:3589-3612 (switches on A, C, D only) and docs/shell-integration.rst:438-440 (Kitty uses 133;A;k=s for secondary prompts).",
   },
   // #34529 Piece 56B: Kitty 0.51.1 OSC 133 P is measured directly through the same kitty-prompt reader as 133 A.
-  { kind: "term", id: "kitty", version: "0.51.1", os: "linux", featureId: "extensions.osc133-p", reader: "kitty-prompt" },
+  {
+    kind: "term",
+    id: "kitty",
+    version: "0.51.1",
+    os: "linux",
+    featureId: "extensions.osc133-p",
+    reader: "kitty-prompt",
+  },
   ...["0.49.2", "0.51.1"].flatMap((version) =>
     ["extensions.osc133-a", "extensions.osc133-c", "extensions.osc133-d", "extensions.semantic-prompts"].map(
       (featureId) => ({
@@ -2196,6 +2193,12 @@ const outerCommandMatchers: Readonly<Record<string, OuterCommandMatcher>> = {
     target: { write: MUX_SCREEN_SYNC_OUTPUT_ROW.write, match: /^screen_(?:re)?set_mode 2026 1$/ },
     artifact: "mux-outer-row",
   }),
+  // Kitty 0.51.1 logs mode 2031 as "screen_set_mode 2031 1" / "screen_reset_mode 2031 1" (#34529 Piece 112).
+  "modes.color-scheme-reporting": controlTargetMatcher({
+    label: MUX_SCREEN_COLOR_SCHEME_ROW.label,
+    target: { write: MUX_SCREEN_COLOR_SCHEME_ROW.write, match: /^screen_(?:re)?set_mode 2031 1$/ },
+    artifact: "mux-outer-row",
+  }),
   // Kitty 0.51.1's parser, asked directly: "screen_push_colors 0" and "screen_pop_colors 0".
   ...Object.fromEntries(
     (["push", "pop"] as const).map((operation) => [
@@ -2370,19 +2373,27 @@ function readKittyControlRecord(
   outerVersion: string,
 ): { ok: true; record: KittyBytesControlRecord } | { ok: false; reason: string }
 function readKittyControlRecord(
-  kind: "sync",
+  kind: "sync" | "color-scheme",
   recordPath: string | undefined,
   outerVersion: string,
 ): { ok: true; record: KittySyncControlRecord } | { ok: false; reason: string }
 function readKittyControlRecord(
-  kind: "bytes" | "sync",
+  kind: "bytes" | "sync" | "color-scheme",
   recordPath: string | undefined,
   outerVersion: string,
 ): { ok: true; record: KittyBytesControlRecord | KittySyncControlRecord } | { ok: false; reason: string } {
   const bytes = kind === "bytes"
-  const label = bytes ? "raw-bytes" : "sync-output"
-  const envVar = bytes ? "TERMINFO_OUTER_KITTY_BYTES_CONTROL_RECORD" : "TERMINFO_OUTER_KITTY_SYNC_CONTROL_RECORD"
-  const featureId = bytes ? "editing.decrqcra" : "modes.synchronized-output"
+  const label = bytes ? "raw-bytes" : kind === "sync" ? "sync-output" : "color-scheme"
+  const envVar = bytes
+    ? "TERMINFO_OUTER_KITTY_BYTES_CONTROL_RECORD"
+    : kind === "sync"
+      ? "TERMINFO_OUTER_KITTY_SYNC_CONTROL_RECORD"
+      : "TERMINFO_OUTER_KITTY_COLOR_SCHEME_CONTROL_RECORD"
+  const featureId = bytes
+    ? "editing.decrqcra"
+    : kind === "sync"
+      ? "modes.synchronized-output"
+      : "modes.color-scheme-reporting"
   const prefix = `Direct Kitty ${label} control`
   if (!recordPath || recordPath.trim().length === 0) {
     return {
@@ -2434,7 +2445,9 @@ function readKittyControlRecord(
       ok: false,
       reason: bytes
         ? "Direct Kitty raw-bytes control did not confirm DECRQCRA in its raw bytes file."
-        : "Direct Kitty control run did not confirm screen_set_mode 2026 1 in Kitty's log.",
+        : kind === "sync"
+          ? "Direct Kitty control run did not confirm screen_set_mode 2026 1 in Kitty's log."
+          : "Direct Kitty control run did not confirm screen_set_mode 2031 1 in Kitty's log.",
     }
   }
   const base: KittyControlRecordBase = {
@@ -2518,7 +2531,9 @@ function beginKittyRawBytesChecksumRead(input: {
         }
         detail.nonce = nonce
 
-        const titleRegex = new RegExp(`\\x1b\\](?:0|2);[^\\x07\\x1b\\x9c]*${nonce}[^\\x07\\x1b\\x9c]*(?:\\x07|\\x1b\\\\|\\x9c)`)
+        const titleRegex = new RegExp(
+          `\\x1b\\](?:0|2);[^\\x07\\x1b\\x9c]*${nonce}[^\\x07\\x1b\\x9c]*(?:\\x07|\\x1b\\\\|\\x9c)`,
+        )
         const deadline = Date.now() + 5000
         let fullBuf: Buffer | undefined
         let windowBuf: Buffer | undefined
@@ -2596,9 +2611,12 @@ function beginKittyRawBytesChecksumRead(input: {
         const exactTargetIndex = latin1.indexOf(MUX_CHECKSUM_ROW.write)
         const anyStarYMatch = /(?:\x1b\[|\x9b)[0-9;:?<>!=]*\*y/.exec(latin1)
         const targetSent = exactTargetIndex !== -1 || anyStarYMatch !== null
-        const madeUpSent =
-          latin1.includes(MUX_CHECKSUM_MADE_UP) || /(?:\x1b\[|\x9b)[0-9;:?<>!=]*\*k/.test(latin1)
-        const directControl = readKittyControlRecord("bytes", env.TERMINFO_OUTER_KITTY_BYTES_CONTROL_RECORD, outer.version)
+        const madeUpSent = latin1.includes(MUX_CHECKSUM_MADE_UP) || /(?:\x1b\[|\x9b)[0-9;:?<>!=]*\*k/.test(latin1)
+        const directControl = readKittyControlRecord(
+          "bytes",
+          env.TERMINFO_OUTER_KITTY_BYTES_CONTROL_RECORD,
+          outer.version,
+        )
 
         detail.titleAfterOffset = titleMatch ? titleMatch.index : null
         detail.exactTargetFound = exactTargetIndex !== -1
@@ -2700,7 +2718,9 @@ export function beginMuxSgrCommandRead(input: {
     const outer = { app: subject.outerTerminal, version: env.TERMINFO_TARGET_VERSION }
     if (input.featureId === "editing.decrqcra") {
       if (subject.id !== "screen" && subject.id !== "tmux") {
-        throw new Error(`Kitty raw-bytes reader for editing.decrqcra is restricted to screen and tmux (got ${String(subject.id)})`)
+        throw new Error(
+          `Kitty raw-bytes reader for editing.decrqcra is restricted to screen and tmux (got ${String(subject.id)})`,
+        )
       }
       return beginKittyRawBytesChecksumRead({
         mux: subject.id,
@@ -2766,10 +2786,16 @@ export function beginMuxSgrCommandRead(input: {
           detail.closedBy = reading.complete ? "match" : "deadline"
           const { target, targetSent, findings, passedOn } = plan.decide(parsed)
           let mergedFindings: Record<string, boolean> | undefined = findings
-          if (input.featureId === "modes.synchronized-output" && subject.id === "screen") {
+          if (
+            subject.id === "screen" &&
+            (input.featureId === "modes.synchronized-output" || input.featureId === "modes.color-scheme-reporting")
+          ) {
+            const isSync = input.featureId === "modes.synchronized-output"
             const directControl = readKittyControlRecord(
-              "sync",
-              env.TERMINFO_OUTER_KITTY_SYNC_CONTROL_RECORD,
+              isSync ? "sync" : "color-scheme",
+              isSync
+                ? env.TERMINFO_OUTER_KITTY_SYNC_CONTROL_RECORD
+                : env.TERMINFO_OUTER_KITTY_COLOR_SCHEME_CONTROL_RECORD,
               outer.version,
             )
             if (directControl.ok) detail.directControl = directControl.record

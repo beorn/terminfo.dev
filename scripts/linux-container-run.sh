@@ -319,15 +319,18 @@ extract_outer_kitty_animation_control_record() {
   fi
 }
 
-# #34529 Piece 50 step 4 & Piece 87 Part C: extract direct Kitty control facts for editing.decrqcra
-# (raw bytes in kitty-bytes.bin) or modes.synchronized-output (screen_set_mode 2026 1 in daemon.log).
+# #34529 Piece 50 step 4, Piece 87 Part C & Piece 112: extract direct Kitty control facts for editing.decrqcra
+# (raw bytes in kitty-bytes.bin), modes.synchronized-output (screen_set_mode 2026 1 in daemon.log),
+# or modes.color-scheme-reporting (screen_set_mode 2031 1 in daemon.log).
 extract_outer_kitty_bytes_control_record() { extract_outer_kitty_control_record bytes "$1" "$2"; }
 extract_outer_kitty_sync_control_record() { extract_outer_kitty_control_record sync "$1" "$2"; }
+extract_outer_kitty_color_scheme_control_record() { extract_outer_kitty_control_record color-scheme "$1" "$2"; }
 
 extract_outer_kitty_control_record() {
   local kind=$1 control_input=$2 output=$3
   local label="sync-output" control_run=""
   [[ "$kind" == "bytes" ]] && label="raw-bytes"
+  [[ "$kind" == "color-scheme" ]] && label="color-scheme"
   if [[ "$kind" == "bytes" ]]; then
     if [[ -z "$control_input" || ! -r "$control_input" ]]; then
       jq -n --arg reason "stored direct Kitty raw-bytes control run is missing or unreadable" '{missing: $reason}' > "$output"
@@ -335,7 +338,7 @@ extract_outer_kitty_control_record() {
     fi
     control_run="$control_input"
   elif [[ -z "$control_input" ]]; then
-    jq -n --arg reason "stored direct Kitty sync-output control run path is empty" '{missing: $reason}' > "$output"
+    jq -n --arg reason "stored direct Kitty $label control run path is empty" '{missing: $reason}' > "$output"
     return 0
   elif [[ -d "$control_input" ]]; then
     if [[ -r "$control_input/v3-run.draft.json" ]]; then
@@ -343,13 +346,13 @@ extract_outer_kitty_control_record() {
     elif [[ -r "$control_input/raw/v3-run.draft.json" ]]; then
       control_run="$control_input/raw/v3-run.draft.json"
     else
-      jq -n --arg reason "stored direct Kitty sync-output control directory lacks readable v3-run.draft.json" '{missing: $reason}' > "$output"
+      jq -n --arg reason "stored direct Kitty $label control directory lacks readable v3-run.draft.json" '{missing: $reason}' > "$output"
       return 0
     fi
   elif [[ -r "$control_input" ]]; then
     control_run="$control_input"
   else
-    jq -n --arg reason "stored direct Kitty sync-output control run is missing or unreadable" '{missing: $reason}' > "$output"
+    jq -n --arg reason "stored direct Kitty $label control run is missing or unreadable" '{missing: $reason}' > "$output"
     return 0
   fi
   local summary
@@ -402,8 +405,10 @@ extract_outer_kitty_control_record() {
     jq -c --argjson len "$bytes_len" --arg sha "$artifact_sha" \
       '. + {bytesFileLength: $len, bytesFileSha256: $sha, commandPresent: true}' <<<"$summary" > "$output"
   else
-    if ! grep -qE '^screen_set_mode 2026 1$' "$artifact_path"; then
-      jq -n --arg reason "direct Kitty control daemon.log does not contain screen_set_mode 2026 1" '{missing: $reason}' > "$output"
+    local mode_num="2026"
+    [[ "$kind" == "color-scheme" ]] && mode_num="2031"
+    if ! grep -qE "^screen_set_mode ${mode_num} 1$" "$artifact_path"; then
+      jq -n --arg reason "direct Kitty control daemon.log does not contain screen_set_mode ${mode_num} 1" '{missing: $reason}' > "$output"
       return 0
     fi
     artifact_sha=$(sha256sum "$artifact_path" | cut -d ' ' -f 1)
@@ -2090,7 +2095,7 @@ if [[ "${1:-}" == "--inside" ]]; then
   # Mode 2031 reports a switch of the desktop between light and dark, and terminals read that setting from the desktop
   # portal (#34529, @cpo/term 00cda484). Only a run that names the row starts one, on this run's own bus. The portal
   # reads the setting from a file in this container's HOME, and the row's test switches it by rewriting that file.
-  if [[ "${selected_ids-null}" == *'"modes.color-scheme-reporting"'* && -n "${TERMINFO_PORTAL_GTK:-}" ]]; then
+  if [[ "${selected_ids-null}" == *'"modes.color-scheme-reporting"'* && -n "${TERMINFO_PORTAL_GTK:-}" && "${TERMINFO_MUX_KIND:-}" != screen && "${TERMINFO_DUMP_COMMANDS:-}" != 1 ]]; then
     portal_home="$HOME/portal"
     export TERMINFO_COLOR_SCHEME_FILE="$portal_home/glib-2.0/settings/keyfile"
     mkdir -p "$portal_home/portals" "${TERMINFO_COLOR_SCHEME_FILE%/*}"
@@ -2940,6 +2945,11 @@ if [[ "$mux_kind" == screen && -n "${TERMINFO_OUTER_KITTY_SYNC_CONTROL_RUN:-}" ]
   extract_outer_kitty_sync_control_record "$TERMINFO_OUTER_KITTY_SYNC_CONTROL_RUN" "$prep/receipt/outer-kitty-sync-control.json"
   outer_kitty_sync_control_env=(--env "TERMINFO_OUTER_KITTY_SYNC_CONTROL_RECORD=/receipt/outer-kitty-sync-control.json")
 fi
+outer_kitty_color_scheme_control_env=()
+if [[ "$mux_kind" == screen && -n "${TERMINFO_OUTER_KITTY_COLOR_SCHEME_CONTROL_RUN:-}" ]]; then
+  extract_outer_kitty_color_scheme_control_record "$TERMINFO_OUTER_KITTY_COLOR_SCHEME_CONTROL_RUN" "$prep/receipt/outer-kitty-color-scheme-control.json"
+  outer_kitty_color_scheme_control_env=(--env "TERMINFO_OUTER_KITTY_COLOR_SCHEME_CONTROL_RECORD=/receipt/outer-kitty-color-scheme-control.json")
+fi
 xterm_trace_control_env=()
 if [[ "$target_id" == xterm && "$preset" == default && -z "$mux_kind" && -n "${TERMINFO_XTERM_TRACE_CONTROL_RUN:-}" ]]; then
   extract_xterm_trace_control_record "$TERMINFO_XTERM_TRACE_CONTROL_RUN" "$prep/receipt/xterm-trace-control.json"
@@ -3044,7 +3054,7 @@ container_id=$(docker create --user "$container_user" --network none --read-only
   --env "TERMINFO_TARGET_SOURCE_KIND=$proof_kind" \
   --env "TERMINFO_TARGET_SOURCE_NAR_SRI=$proof_nar_sri" \
   --env "TERMINFO_TARGET_SOURCE_REVISION=$proof_revision" \
-  "${grace_env[@]}" "${rootless_env[@]}" "${outer_image_control_env[@]}" "${outer_kitty_anim_control_env[@]}" "${outer_kitty_bytes_control_env[@]}" "${outer_kitty_sync_control_env[@]}" \
+  "${grace_env[@]}" "${rootless_env[@]}" "${outer_image_control_env[@]}" "${outer_kitty_anim_control_env[@]}" "${outer_kitty_bytes_control_env[@]}" "${outer_kitty_sync_control_env[@]}" "${outer_kitty_color_scheme_control_env[@]}" \
   "${xterm_trace_control_env[@]}" "${xterm_configure_flags_env[@]}" "${ghostty_parser_control_env[@]}" \
   --env "TERMINFO_DISPOSABLE_RECEIPT=/receipt/host-measured.json" \
   "$image_id")

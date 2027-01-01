@@ -538,7 +538,10 @@ export function muxChecksumGrade(read: OuterCommandRead, callback?: ProbeCallbac
     return open("probe-todo", "Open: Kitty raw-bytes grading for editing.decrqcra applies only to Screen or tmux.")
   }
   if (seen?.checksumAnswered !== false || seen?.sentinelAnswered !== true) {
-    return open("probe-todo", "Open: checksum silence with a clean sentinel was not established before reading raw bytes.")
+    return open(
+      "probe-todo",
+      "Open: checksum silence with a clean sentinel was not established before reading raw bytes.",
+    )
   }
   const fence = seen?.fence as { row?: unknown; col?: unknown } | null | undefined
   if (!fence || typeof fence.row !== "number" || typeof fence.col !== "number") {
@@ -548,7 +551,10 @@ export function muxChecksumGrade(read: OuterCommandRead, callback?: ProbeCallbac
     )
   }
   if (read.findings?.rawBytes !== true) {
-    return open("probe-todo", "Open: editing.decrqcra requires Kitty's raw bytes file (--dump-bytes), not --dump-commands.")
+    return open(
+      "probe-todo",
+      "Open: editing.decrqcra requires Kitty's raw bytes file (--dump-bytes), not --dump-commands.",
+    )
   }
   if (read.findings?.directKittyControlVerified !== true) {
     return open(
@@ -565,7 +571,12 @@ export function muxChecksumGrade(read: OuterCommandRead, callback?: ProbeCallbac
   const detail = read.detail as
     | {
         bytesFile?: { length?: unknown; sha256?: unknown }
-        directControl?: { controlRunId?: unknown; version?: unknown; bytesFileLength?: unknown; bytesFileSha256?: unknown }
+        directControl?: {
+          controlRunId?: unknown
+          version?: unknown
+          bytesFileLength?: unknown
+          bytesFileSha256?: unknown
+        }
       }
     | undefined
   const bytesFile = detail?.bytesFile
@@ -1079,7 +1090,11 @@ export function muxScreenSyncOutputGrade(read: OuterCommandRead, callback?: Prob
     )
   }
   const controlRunId = detailObj?.directControl?.controlRunId
-  if (read.findings?.directKittyControlVerified !== true || typeof controlRunId !== "string" || controlRunId.length === 0) {
+  if (
+    read.findings?.directKittyControlVerified !== true ||
+    typeof controlRunId !== "string" ||
+    controlRunId.length === 0
+  ) {
     const detail =
       typeof detailObj?.directControlError === "string" && detailObj.directControlError.length > 0
         ? detailObj.directControlError
@@ -1104,6 +1119,109 @@ export function muxScreenSyncOutputGrade(read: OuterCommandRead, callback?: Prob
   }
   const note =
     `${SCREEN_KITTY_LOG_NOTE} (${SCREEN_SYNC_OUTPUT_SOURCE}; direct ${outer} control run ${controlRunId} logged screen_set_mode 2026 1; ` +
+    `outer terminal's command record shows ${muxOuterProof(read)}, and no ${row.label} line in that invocation's window: ` +
+    `${trace.lines} lines; trace sha256 ${trace.sha256}).`
+  return {
+    ...parserStateResult(
+      false,
+      `the outer terminal's command record shows ${muxOuterProof(read)}, and no ${row.label} line`,
+      state,
+      note,
+    ),
+    criterionBranch: row.branch,
+  }
+}
+
+/**
+ * GNU Screen 5.0.3 `modes.color-scheme-reporting` via outer Kitty's `--dump-commands` log (#34529 Piece 112).
+ * Only Screen uses this arm; tmux, Zellij, Herdr, and direct apps keep their portal-switch paths.
+ */
+export const MUX_SCREEN_COLOR_SCHEME_ROW: MuxOuterRow = {
+  branch: "screen-color-scheme-mux-outer-command",
+  label: "DEC mode 2031 (color scheme reporting)",
+  write: "\u001b[?2031h",
+}
+
+/**
+ * Grades GNU Screen 5.0.3's `modes.color-scheme-reporting` from outer Kitty's `--dump-commands` log.
+ * Unsupported ONLY when:
+ * - Screen does not answer `CSI ? 996 n` (`seen.schemeSilent === true`) and answers the cursor question right after it (`seen.fence`),
+ * - Screen sends no `CSI ? 997` report (`seen.noReport997 === true`),
+ * - outer Kitty log shows this run's printed text and OSC 2 title (`passedOn === "title"`), and no mode 2031 line (`targetSent === false`),
+ * - a direct Kitty control run confirmed `screen_set_mode 2031 1` in Kitty's log (`directKittyControlVerified === true`).
+ * If mode 2031 arrives in Kitty's log -> Open (never Yes or No).
+ */
+export function muxScreenColorSchemeGrade(read: OuterCommandRead, callback?: ProbeCallbackResult): ProbeCallbackResult {
+  const row = MUX_SCREEN_COLOR_SCHEME_ROW
+  const seen: unknown = callback?.response ? JSON.parse(callback.response) : undefined
+  const seenObj = seen && typeof seen === "object" ? (seen as Record<string, unknown>) : undefined
+  const detailObj =
+    read.status === "measured" && read.detail && typeof read.detail === "object"
+      ? (read.detail as {
+          directControl?: { controlRunId?: unknown; daemonLogSha256?: unknown }
+          directControlError?: unknown
+        })
+      : undefined
+  const state = {
+    outerCommands: read,
+    ...(seen !== undefined && { seen }),
+  }
+  const open = (status: "probe-todo" | "probe-invalid", reason: string): ProbeCallbackResult => ({
+    pass: false,
+    response: JSON.stringify(state),
+    criterionBranch: row.branch,
+    tests: [{ id: "outer-command-record", status, reason }],
+  })
+  if (read.status !== "measured") {
+    if (read.noReader) return open("probe-todo", MUX_OUTER_NO_READER)
+    if (read.noPrintedControl) return open("probe-todo", read.reason)
+    return open("probe-invalid", `${MUX_OUTER_NO_RECORD} ${read.reason}`)
+  }
+  const outer = `${read.outer.app} ${read.outer.version}`
+  if (read.targetSent) {
+    return open(
+      "probe-todo",
+      `Open: Screen passed ${row.label} on to ${outer}; whether ${outer} applied it was not read here.`,
+    )
+  }
+  const controlRunId = detailObj?.directControl?.controlRunId
+  if (
+    read.findings?.directKittyControlVerified !== true ||
+    typeof controlRunId !== "string" ||
+    controlRunId.length === 0
+  ) {
+    const detail =
+      typeof detailObj?.directControlError === "string" && detailObj.directControlError.length > 0
+        ? detailObj.directControlError
+        : `Direct ${outer} control run did not confirm screen_set_mode 2031 1 in Kitty's log.`
+    return open("probe-todo", `Open: ${detail}`)
+  }
+  const trace = outerTrace(read)
+  if (trace === undefined) {
+    return open("probe-invalid", `${MUX_OUTER_NO_RECORD} The record carries no trace digest for this window.`)
+  }
+  if (read.passedOn !== "title") {
+    return open(
+      "probe-todo",
+      `Open: the outer terminal's log did not show this run's OSC 2 title arriving through Screen (${read.passedOn ?? "none"}).`,
+    )
+  }
+  if (seenObj?.noReport997 !== true) {
+    return open("probe-todo", "Open: Screen sent a CSI ? 997 color-scheme report to the program.")
+  }
+  if (seenObj?.schemeSilent !== true) {
+    return open("probe-todo", "Open: CSI ? 996 n was not cleanly silent before the end marker.")
+  }
+  const fence = seenObj?.fence as { row?: unknown; col?: unknown } | null | undefined
+  if (!fence || typeof fence.row !== "number" || typeof fence.col !== "number") {
+    return open(
+      "probe-todo",
+      `Open: no cursor-position answer came back after ${row.label}, so Screen may not have read the command yet.`,
+    )
+  }
+  const note =
+    `Screen neither answers the color scheme question (CSI ? 996 n) nor passes mode 2031 on ` +
+    `(direct ${outer} control run ${controlRunId} logged screen_set_mode 2031 1; ` +
     `outer terminal's command record shows ${muxOuterProof(read)}, and no ${row.label} line in that invocation's window: ` +
     `${trace.lines} lines; trace sha256 ${trace.sha256}).`
   return {
