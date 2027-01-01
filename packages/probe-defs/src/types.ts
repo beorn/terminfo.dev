@@ -3160,6 +3160,23 @@ export interface TermProbeSource {
     readonly waitMs?: (ms: number) => Promise<void>
   }
   /**
+   * #34529 Piece 80 point 5: Windows visible-window and console-ownership check for classic `conhost`
+   * `extensions.osc52-read` (write invented text, read it back, ask twice BEL+ST with CPR, verify clipboard
+   * unchanged and no new window appeared).
+   */
+  conhostOsc52ReadWindowCheck?: {
+    readonly assertOwned: () => void
+    readonly listVisibleWindows: () => Promise<
+      readonly {
+        readonly hwnd: string
+        readonly ownerPid: number
+        readonly className: string
+        readonly width: number
+        readonly height: number
+      }[]
+    >
+  }
+  /**
    * #34529 Piece 80 point 4: read-only macOS visible-window check for VS Code and Cursor whole-window
    * OSC 9 notification picture probe (OSC 99 opening/closing controls + two OSC 9 sends, zero clicks).
    */

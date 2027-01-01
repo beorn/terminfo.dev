@@ -38,9 +38,9 @@ function setup() {
     close: () => {
       state.open = false
     },
-    content() {
+    content(readText = true) {
       whileOpen()
-      return { formats: state.formats, owner: state.owner, text: state.text }
+      return { formats: state.formats, owner: state.owner, text: readText ? state.text : null }
     },
     holder() {
       whileOpen()

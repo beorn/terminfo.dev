@@ -92,6 +92,14 @@ export interface Win32FastWindowReader {
   dispose(): void
 }
 
+export interface Win32VisibleWindow {
+  readonly hwnd: bigint
+  readonly ownerPid: number
+  readonly className: string
+  readonly width: number
+  readonly height: number
+}
+
 export interface Win32CaptureOs {
   /**
    * Top-level windows owned by `appPid`, plus `consoleHwnd` when this run is bound to a console
@@ -99,6 +107,8 @@ export interface Win32CaptureOs {
    * name, and rects.
    */
   enumerateOwnedWindows(appPid: number, consoleHwnd?: bigint): Win32CaptureWindow[]
+  /** Optional desktop-wide census of visible non-iconic top-level windows (#34529 Piece 80 point 5). */
+  enumerateVisibleWindows?(): Win32VisibleWindow[]
   windowTitle(hwnd: bigint): string
   /**
    * Capture `hwnd`'s client area via `PrintWindow(hwnd, hdcMem, PW_CLIENTONLY | PW_RENDERFULLCONTENT)`
@@ -524,6 +534,41 @@ export function loadWin32CaptureOs(ffiOverride?: Win32CaptureFfi): Win32CaptureO
       return results
     },
 
+    enumerateVisibleWindows(): Win32VisibleWindow[] {
+      const results: Win32VisibleWindow[] = []
+      const seen = new Set<bigint>()
+      const pidBuf = new Uint8Array(4)
+      const pidView = new DataView(pidBuf.buffer)
+      const winBuf = new Uint8Array(16)
+      const classBuf = new Uint8Array(512)
+
+      let hwnd = user32.GetTopWindow(handle(0n))
+      while (hwnd !== 0n && !seen.has(hwnd) && seen.size < MAX_TOP_LEVEL_WINDOWS) {
+        seen.add(hwnd)
+        const visible = user32.IsWindowVisible(handle(hwnd)) !== 0
+        const iconic = user32.IsIconic(handle(hwnd)) !== 0
+        if (visible && !iconic) {
+          pidView.setUint32(0, 0, true)
+          user32.GetWindowThreadProcessId(handle(hwnd), ptr(pidBuf))
+          const ownerPid = pidView.getUint32(0, true)
+          const winOk = user32.GetWindowRect(handle(hwnd), ptr(winBuf)) !== 0
+          const winRect = winOk ? readRect(winBuf) : { left: 0, top: 0, right: 0, bottom: 0 }
+          const classChars = user32.GetClassNameW(handle(hwnd), ptr(classBuf), num(256))
+          const className =
+            classChars > 0 ? new TextDecoder("utf-16le").decode(classBuf.subarray(0, classChars * 2)) : ""
+          results.push({
+            hwnd,
+            ownerPid,
+            className,
+            width: winRect.right - winRect.left,
+            height: winRect.bottom - winRect.top,
+          })
+        }
+        hwnd = user32.GetWindow(handle(hwnd), num(GW_HWNDNEXT))
+      }
+      return results
+    },
+
     captureClientBgra(hwnd: bigint, width: number, height: number): Uint8Array {
       const bmi = encodeBitmapInfoHeader(width, height)
       // Use the desktop screen DC (0n) to build the compatible bitmap, matching spike run 46296222836
@@ -913,6 +958,27 @@ export async function createWindowsCapture(
           hwnd: target.hwnd,
           ownerPid: target.ownerPid,
           assertOwned: assertConsole,
+          listVisibleWindows() {
+            const rows = winOs.enumerateVisibleWindows
+              ? winOs.enumerateVisibleWindows()
+              : winOs
+                  .enumerateOwnedWindows(appPid, consoleHwnd)
+                  .filter((row) => row.visible && !row.iconic)
+                  .map((row) => ({
+                    hwnd: row.hwnd,
+                    ownerPid: row.ownerPid,
+                    className: row.className,
+                    width: row.window.width,
+                    height: row.window.height,
+                  }))
+            return rows.map((row) => ({
+              hwnd: formatHwnd(row.hwnd),
+              ownerPid: row.ownerPid,
+              className: row.className,
+              width: row.width,
+              height: row.height,
+            }))
+          },
           resized(size: { readonly width: number; readonly height: number }) {
             client = { width: size.width, height: size.height }
           },

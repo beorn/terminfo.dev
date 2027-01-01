@@ -7581,6 +7581,96 @@ async function liveClipboardProbe(
       }
       if ((await fixture.readText()) === written) ownWriteNonce = written
     }
+    if (kind === "read" && !mux && ctx.conhostOsc52ReadWindowCheck) {
+      // #34529 Piece 80 point 5 (@cpo/term 046284f0): set invented text on the Windows clipboard, read it back,
+      // ask OSC 52;c;? twice (BEL and ESC \) with CPR answered after each, and verify the clipboard still holds
+      // that exact text and no new visible window appeared. Pre-existing clipboard contents are never read or stored.
+      const windowCheck = ctx.conhostOsc52ReadWindowCheck
+      windowCheck.assertOwned()
+      const beforeWindows = await windowCheck.listVisibleWindows()
+      const beforeKeys = new Set(beforeWindows.map((win) => win.hwnd))
+      const conhostNonce = `terminfo-osc52-${sourceRandomUUID(ctx)}`
+      await fixture.writeText(conhostNonce)
+      const readBackBefore = await fixture.readText()
+      if (readBackBefore !== conhostNonce) {
+        return notTestedResult(
+          "Open: Windows clipboard did not read back our invented text before asking OSC 52",
+          { clipboardMatchedBefore: false, beforeWindowCount: beforeWindows.length },
+        )
+      }
+      const cprPattern = /\x1b\[\d+;\d+R/
+      const bel = await ctx.queryOutcome("\x1b]52;c;?\x07\x1b[6n", cprPattern)
+      answer = bel
+      const belOsc52 = osc52Reply.exec(bel.raw)
+      if (belOsc52) {
+        return clipboardQueryResult({ ...bel, match: belOsc52, reason: "reply" }, conhostNonce)
+      }
+      const st = await ctx.queryOutcome("\x1b]52;c;?\x1b\\\x1b[6n", cprPattern)
+      answer = st
+      const stOsc52 = osc52Reply.exec(st.raw)
+      if (stOsc52) {
+        return clipboardQueryResult({ ...st, match: stOsc52, reason: "reply" }, conhostNonce)
+      }
+      const readBackAfter = await fixture.readText()
+      windowCheck.assertOwned()
+      const afterWindows = await windowCheck.listVisibleWindows()
+      // Normalize nested window keys alphabetically so viprobe replay serializes `summary` identically.
+      const newWindows = afterWindows
+        .filter((win) => !beforeKeys.has(win.hwnd))
+        .map(({ className, height, hwnd, ownerPid, width }) => ({ className, height, hwnd, ownerPid, width }))
+      const belCprOnly = /^\x1b\[\d+;\d+R$/.test(bel.raw)
+      const stCprOnly = /^\x1b\[\d+;\d+R$/.test(st.raw)
+      const summary = {
+        bel: { raw: bel.raw, cprOnly: belCprOnly },
+        st: { raw: st.raw, cprOnly: stCprOnly },
+        clipboardMatchedBefore: true,
+        clipboardMatchedAfter: readBackAfter === conhostNonce,
+        beforeWindowCount: beforeWindows.length,
+        afterWindowCount: afterWindows.length,
+        newWindows,
+      }
+      if (!belCprOnly) {
+        return notTestedResult(
+          bel.raw.length === 0
+            ? "Open: cursor position was not answered after OSC 52 read (BEL)"
+            : "Open: unexpected reply bytes arrived beside cursor position after OSC 52 read (BEL)",
+          summary,
+        )
+      }
+      if (!stCprOnly) {
+        return notTestedResult(
+          st.raw.length === 0
+            ? "Open: cursor position was not answered after OSC 52 read (ESC \\)"
+            : "Open: unexpected reply bytes arrived beside cursor position after OSC 52 read (ESC \\)",
+          summary,
+        )
+      }
+      if (readBackAfter !== conhostNonce) {
+        return notTestedResult("Open: Windows clipboard no longer held our invented text after OSC 52 read", summary)
+      }
+      if (newWindows.length > 0) {
+        const described = newWindows
+          .map((win) => `${win.className || "window"} (${win.hwnd}, pid ${win.ownerPid}, ${win.width}x${win.height})`)
+          .join("; ")
+        return notTestedResult(`Open: a new Windows window appeared during OSC 52 read (${described})`, summary)
+      }
+      const note =
+        "Invented text was written to and read back from the Windows clipboard, both OSC 52 read queries (BEL and ESC \\) returned only the cursor-position reply behind them, the clipboard still held that text afterwards, and no new window appeared."
+      return {
+        pass: false,
+        response: JSON.stringify(summary),
+        note,
+        observation: { outcome: "unsupported", assertionType: "query_reply", note },
+        assertions: [
+          {
+            assertionType: "query_reply" as const,
+            kind: "negative" as const,
+            expected: "OSC 52 c returns the independently written invented text",
+            observed: `clipboard=verified-before-and-after; bel=${JSON.stringify(bel.raw)}; st=${JSON.stringify(st.raw)}; newWindows=0`,
+          },
+        ],
+      }
+    }
     const nonce = `terminfo-osc52-${sourceRandomUUID(ctx)}`
     await fixture.writeText(nonce)
     const settleOptions = { ownEarlierNonce: ownWriteNonce, deadlineMs, pollMs, now: () => sourceNow(ctx) }

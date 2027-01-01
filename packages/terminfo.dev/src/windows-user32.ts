@@ -596,10 +596,11 @@ export function loadWin32ClipboardOs(
     close() {
       if (user32.CloseClipboard() === 0) throw failed("CloseClipboard")
     },
-    content() {
+    content(readText = true) {
       const formats = user32.CountClipboardFormats()
       const owner = user32.GetClipboardOwner()
-      const memory = formats === 0 ? 0n : user32.GetClipboardData(CF_UNICODETEXT)
+      if (!readText || formats === 0) return { formats, owner, text: null }
+      const memory = user32.GetClipboardData(CF_UNICODETEXT)
       const bytes = memory === 0n ? 0 : Number(kernel32.GlobalSize(memory))
       if (bytes === 0 || bytes > TEST_TEXT_BYTES) return { formats, owner, text: null }
       const copy = Buffer.alloc(bytes)
