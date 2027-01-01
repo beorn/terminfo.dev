@@ -32,7 +32,9 @@ import {
 
 export const WINDOWS_OSC8_WORD = "link-word"
 export const WINDOWS_OSC8_SETTLE_MS = 300
-export const WINDOWS_OSC8_CLICK_WAIT_MS = 3_000
+/** Long, because the browser's own first start is only measured afterwards, by the direct opening. */
+export const WINDOWS_OSC8_CLICK_WAIT_MS = 30_000
+export const WINDOWS_OSC8_MIN_CLICK_WAIT_MS = 2_000
 export const WINDOWS_OSC8_DIRECT_OPEN_TIMEOUT_MS = 30_000
 
 export interface WindowsOsc8VisibleWindow {
@@ -470,6 +472,17 @@ export async function windowsOsc8LinkResult(ctx: TermProbeSource): Promise<Probe
       return openWithFrame(
         "Open: direct link open did not reach our loopback catcher (browser may have prompted on first start); nothing pressed",
         { directElapsedMs: direct.elapsedMs, directOpenTimeoutMs },
+        frames,
+        hoverFrame.ref,
+      )
+    }
+
+    // Nothing opened counts only after three times as long as a link really takes here.
+    const neededWaitMs = Math.max(WINDOWS_OSC8_MIN_CLICK_WAIT_MS, direct.elapsedMs * 3)
+    if (ctrlClickWaitedMs < neededWaitMs) {
+      return openWithFrame(
+        `Open: opening a link directly took ${direct.elapsedMs} ms, so ${ctrlClickWaitedMs} ms after the Ctrl+click was too short`,
+        { ctrlClickWaitedMs, directElapsedMs: direct.elapsedMs, neededWaitMs },
         frames,
         hoverFrame.ref,
       )

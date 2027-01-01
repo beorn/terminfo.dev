@@ -4,8 +4,8 @@
 // outside collector wiring (#34529 Piece 80 point 6).
 // @consumer serve.ts -> runProbeBatch -> extensions.ts -> windowsOsc8LinkResult + windows-links.ts + windows-input.ts.
 import { createHash } from "node:crypto"
-import { resolve } from "node:path"
-import { afterEach, describe, expect, spyOn, test } from "bun:test"
+import { fileURLToPath } from "node:url"
+import { afterEach, describe, expect, test, vi } from "vitest"
 import type { CapturePixelGeometry, ObservationFrame, WindowsOsc8VisibleWindow } from "@terminfo/probe-defs"
 import { parseObservation, validateCurrentAssertions } from "../../run-parser/src/observations.ts"
 import { parseRun } from "@terminfo/run-parser"
@@ -20,7 +20,7 @@ import {
 } from "./windows-input.ts"
 import { createWindowsLinkCatcher, createWindowsOsc8LinkDriver, openWindowsUrl } from "./windows-links.ts"
 
-const ROOT = resolve(import.meta.dir, "../../..")
+const ROOT = fileURLToPath(new URL("../../..", import.meta.url))
 
 const digest = (seed: string) => `sha256:${createHash("sha256").update(seed).digest("hex")}`
 
@@ -63,12 +63,13 @@ interface Osc8SimOptions {
   ctrlClickOpensLink?: boolean
   newWindowOnCtrlClick?: boolean
   directOpenPromptBlocks?: boolean
+  waitAfterCtrlClickMs?: number
   lateOsc8HitDuringDirectOpen?: boolean
   conhostLowercaseMotion?: boolean
 }
 
 async function runWindowsOsc8Sim(opts: Osc8SimOptions = {}) {
-  spies.push(spyOn(terminalOwnership, "ownedTerminalVerifiedFor").mockReturnValue(true))
+  spies.push(vi.spyOn(terminalOwnership, "ownedTerminalVerifiedFor").mockReturnValue(true))
   const subjectId = opts.subjectId ?? "conhost"
   let fakeClockMs = 2_000_000
   const origDateNow = Date.now
@@ -142,7 +143,7 @@ async function runWindowsOsc8Sim(opts: Osc8SimOptions = {}) {
       fakeClockMs += ms
     },
     settleAfterWriteMs: 10,
-    waitAfterCtrlClickMs: 500,
+    waitAfterCtrlClickMs: opts.waitAfterCtrlClickMs ?? 3000,
     directOpenTimeoutMs: 1000,
     pollMs: 25,
     openUrl: async (url: string) => {
@@ -475,6 +476,10 @@ describe("Hosted Windows OSC 8 probe (#34529 Piece 80 point 6)", () => {
     const promptBlocked = await runWindowsOsc8Sim({ directOpenPromptBlocks: true })
     expect(promptBlocked.row.status).toBe("probe-todo")
     expect(promptBlocked.row.tests[0]?.reason).toMatch(/prompted on first start.*nothing pressed/i)
+
+    const tooShort = await runWindowsOsc8Sim({ waitAfterCtrlClickMs: 500 })
+    expect(tooShort.row.status).toBe("probe-todo")
+    expect(tooShort.row.tests[0]?.reason).toMatch(/after the Ctrl\+click was too short/)
 
     const newWin = await runWindowsOsc8Sim({ newWindowOnCtrlClick: true })
     expect(newWin.row.status).toBe("probe-todo")

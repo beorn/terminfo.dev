@@ -431,6 +431,7 @@ async function bringToFront(os: Win32InputOs, hwnd: bigint): Promise<void> {
 export function createWindowsInputMechanism(options: WindowsInputOptions): {
   mechanism: InputMechanism
   binding: WindowsInputBinding
+  ctrlClick(x: number, y: number): Promise<void>
 } {
   const { pid, os } = options
   const windowKind = options.consoleWindow ? "console" : "WindowsTerminal"
