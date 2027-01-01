@@ -1239,6 +1239,7 @@ async function runProbeBatchInRun(
     cmuxOsc9Progress?: TermProbeSource["cmuxOsc9Progress"]
     /** Windows visible-window & ownership check for classic `conhost` `extensions.osc52-read` (#34529 Piece 80 point 5). */
     conhostOsc52ReadWindowCheck?: TermProbeSource["conhostOsc52ReadWindowCheck"]
+    conhostTaskbarProgress?: TermProbeSource["conhostTaskbarProgress"]
     windowsOsc8Link?: TermProbeSource["windowsOsc8Link"]
     /** Read-only macOS visible-window driver for VS Code & Cursor OSC 9 whole-window picture probe (#34529 Piece 80 point 4). */
     editorOsc9Notification?: TermProbeSource["editorOsc9Notification"]
@@ -2092,6 +2093,10 @@ async function runProbeBatchInRun(
         probe.id === "extensions.osc52-read"
       ) {
         probeSource.conhostOsc52ReadWindowCheck = options.conhostOsc52ReadWindowCheck
+      }
+      if (options.conhostTaskbarProgress && probe.id === "extensions.osc9-progress") {
+        if (options.subject?.kind === "term" && options.subject.id === "conhost" && options.subject.os === "windows")
+          probeSource.conhostTaskbarProgress = options.conhostTaskbarProgress
       }
       if (
         options.windowsOsc8Link &&

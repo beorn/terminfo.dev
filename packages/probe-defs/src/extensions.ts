@@ -12185,6 +12185,7 @@ const extensionDefinitions: ProbeDefinition[] = [
       // Screen/Zellij read Kitty's outer log directly; Herdr runs whole-window capture + OSC 52 outer log
       // (#34529 Piece 43 Step 6); other terminal apps keep the pixel capture.
       (ctx) => {
+        if (ctx.conhostTaskbarProgress) return ctx.conhostTaskbarProgress(ctx.write, ctx.queryCursorPosition)
         if (ctx.readMuxProgress) return measureMuxOsc94Progress(ctx, ctx.readMuxProgress)
         if (ctx.outerCommandLog === true && ctx.herdrProgressOuterCheck !== true) {
           const row = MUX_OUTER_LOG_ROWS["extensions.osc9-progress"]!
@@ -12200,6 +12201,7 @@ const extensionDefinitions: ProbeDefinition[] = [
       grade: muxOsc9ProgressGrade,
     },
     termNeedsGeometry: true,
+    wallMs: 90_000,
     libAssertionType: "buffer_state",
   },
 

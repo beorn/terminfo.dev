@@ -3229,6 +3229,7 @@ export interface TermProbeSource {
       }[]
     >
   }
+  conhostTaskbarProgress?: (w: (s: string) => void, q: () => Promise<unknown>) => Promise<ProbeCallbackResult>
   /**
    * #34529 Piece 80 point 4: read-only macOS visible-window check for VS Code and Cursor whole-window
    * OSC 9 notification picture probe (OSC 99 opening/closing controls + two OSC 9 sends, zero clicks).

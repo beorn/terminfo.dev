@@ -3575,6 +3575,15 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                 ...(macOsc9Progress && { macOsc9Progress }),
                 ...(cmuxOsc9Progress && { cmuxOsc9Progress }),
                 ...(conhostOsc52ReadWindowCheck && { conhostOsc52ReadWindowCheck }),
+                ...(kind === "windowsHosted" &&
+                  !muxSubject &&
+                  measuredTerminal.name === "conhost" &&
+                  process.env.GITHUB_ACTIONS === "true" &&
+                  process.env.RUNNER_ENVIRONMENT === "github-hosted" &&
+                  selectedIds.includes("extensions.osc9-progress") &&
+                  consoleCapture?.createTaskbarProgress && {
+                    conhostTaskbarProgress: consoleCapture.createTaskbarProgress(),
+                  }),
                 ...(windowsOsc8Link && { windowsOsc8Link }),
                 ...(editorOsc9Notification && { editorOsc9Notification }),
                 ...(macOsc440Audio && { macOsc440Audio }),
