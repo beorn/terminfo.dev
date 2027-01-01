@@ -745,7 +745,43 @@ export function createWindowsInputMechanism(options: WindowsInputOptions): {
         }),
     }),
   }
-  return { mechanism, binding }
+  /** Move to (x, y) inside the owned window, verify placement, and post atomic Ctrl+left-click with release guard. */
+  const ctrlClick = (x: number, y: number): Promise<void> =>
+    later(() =>
+      releasingHeld(() => {
+        const { point, event } = moveInto(x, y)
+        insert([event], "a pointer move for Ctrl+click")
+        if (options.consoleWindow) {
+          destinations = [point]
+          pointerInside(target(true), "a Ctrl+click")
+        } else {
+          const cursor = os.cursor()
+          if (!cursor || Math.abs(cursor.x - point.x) > 1 || Math.abs(cursor.y - point.y) > 1) {
+            throw new WindowsInputRefused(
+              `Ctrl+click refused: the pointer read back at ${cursor ? `${cursor.x},${cursor.y}` : "an unreadable position"}, not ${point.x},${point.y}`,
+            )
+          }
+        }
+        const ctrlScan = os.scanCode(VK_CONTROL)
+        const events: Win32InputEvent[] = [
+          { kind: "key", vk: VK_CONTROL, scan: ctrlScan, flags: 0 },
+          { kind: "mouse", dx: 0, dy: 0, mouseData: 0, flags: MOUSEEVENTF_LEFTDOWN },
+          { kind: "mouse", dx: 0, dy: 0, mouseData: 0, flags: MOUSEEVENTF_LEFTUP },
+          { kind: "key", vk: VK_CONTROL, scan: ctrlScan, flags: KEYEVENTF_KEYUP },
+        ]
+        try {
+          insert(events, "a Ctrl+click")
+        } catch (error) {
+          // Release both primary button and Ctrl if SendInput partially inserted or threw.
+          os.sendInput([
+            { kind: "mouse", dx: 0, dy: 0, mouseData: 0, flags: MOUSEEVENTF_LEFTUP },
+            { kind: "key", vk: VK_CONTROL, scan: ctrlScan, flags: KEYEVENTF_KEYUP },
+          ])
+          throw error
+        }
+      }),
+    )
+  return { mechanism, binding, ctrlClick }
 }
 
 /** The fixture over the Windows mechanism: the one adapter body, labelled SendInput in refusals. */
@@ -875,6 +911,7 @@ const consoleKeys = new Set([
   "sgr.blink",
 ])
 const consolePointer = new Set([
+  "extensions.osc8",
   "input.button-event-mouse",
   "input.kitty-click-events",
   "input.pixel-mouse",
@@ -1129,7 +1166,7 @@ export interface WindowsInputInstallOptions {
 export async function installWindowsInput(options: WindowsInputInstallOptions): Promise<InputFixture> {
   // user32 is loaded only here, so importing this module makes no native call off Windows.
   const os = options.os ?? (await import("./windows-user32.ts")).loadWin32InputOs()
-  const { mechanism: windowKeys, binding } = createWindowsInputMechanism({
+  const { mechanism: windowKeys, binding, ctrlClick } = createWindowsInputMechanism({
     pid: options.pid,
     os,
     ...(options.consoleWindow
@@ -1228,6 +1265,10 @@ export async function installWindowsInput(options: WindowsInputInstallOptions): 
       if (clickRefusal) return refuse(clickRefusal)
       if (dragRefusal) return refuse(dragRefusal)
       return proving.injectDrag!(button)
+    },
+    async injectCtrlClick(position) {
+      if (clickRefusal) return refuse(clickRefusal)
+      return ctrlClick(position.x, position.y)
     },
   }
 }

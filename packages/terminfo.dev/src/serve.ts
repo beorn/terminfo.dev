@@ -185,6 +185,7 @@ import {
   installWindowsInput,
   WINDOWS_INPUT_ENV,
 } from "./windows-input.ts"
+import { createWindowsOsc8LinkDriver } from "./windows-links.ts"
 import type { TerminalTextRead } from "./darwin-terminal-text.ts"
 import { holdLaunchSettle, stampMsAfterLaunchSettle } from "./launch-settle.ts"
 import {
@@ -3218,6 +3219,24 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                       listVisibleWindows: async () => consoleCapture!.consoleWindow!.listVisibleWindows(),
                     }
                   : undefined
+              const windowsOsc8Link =
+                kind === "windowsHosted" &&
+                !muxSubject &&
+                measuredTerminal.name === "conhost" &&
+                consoleSelection === "pointer" &&
+                consoleCapture?.consoleWindow !== undefined &&
+                input !== undefined &&
+                input.injectMove !== undefined &&
+                input.injectCtrlClick !== undefined &&
+                selectedIds.includes("extensions.osc8")
+                  ? createWindowsOsc8LinkDriver({
+                      injectMove: input.injectMove.bind(input),
+                      injectClick: (button, position) => input!.injectClick(button, position),
+                      injectCtrlClick: input.injectCtrlClick.bind(input),
+                      injectKey: input.injectKey.bind(input),
+                      listVisibleWindows: async () => consoleCapture!.consoleWindow!.listVisibleWindows(),
+                    })
+                  : undefined
               const editorOsc9Notification =
                 kind === "darwinHosted" &&
                 !muxSubject &&
@@ -3529,6 +3548,7 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                 ...(macOsc9Progress && { macOsc9Progress }),
                 ...(cmuxOsc9Progress && { cmuxOsc9Progress }),
                 ...(conhostOsc52ReadWindowCheck && { conhostOsc52ReadWindowCheck }),
+                ...(windowsOsc8Link && { windowsOsc8Link }),
                 ...(editorOsc9Notification && { editorOsc9Notification }),
                 ...(macOsc440Audio && { macOsc440Audio }),
                 ...(macOsc5522Write && { macOsc5522Write }),

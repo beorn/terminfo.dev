@@ -23,6 +23,7 @@ import { macOsc555StreamResult } from "./mac-osc555-stream.ts"
 import { cmuxOsc9ProgressResult } from "./cmux-osc9-progress.ts"
 import { macOsc440AudioResult } from "./mac-osc440-audio.ts"
 import { editorOsc9NotificationResult } from "./editor-osc9-notifications.ts"
+import { windowsOsc8LinkResult } from "./windows-osc8-link.ts"
 import { macOsc5522WriteResult } from "./mac-osc5522-write.ts"
 import { macOsc22PointerResult } from "./mac-osc22-pointer.ts"
 import { createHash } from "node:crypto"
@@ -10470,6 +10471,7 @@ const extensionDefinitions: ProbeDefinition[] = [
             ],
           }
         }
+        if (ctx.windowsOsc8Link) return windowsOsc8LinkResult(ctx)
         const pos = await ctx.queryCursorPosition()
         if (!pos) {
           return {

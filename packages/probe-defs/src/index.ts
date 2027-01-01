@@ -696,3 +696,13 @@ export {
   type GhosttyOscParserControlRecord,
   type GhosttyDeliveredBuild,
 } from "./ghostty-osc-parser.ts"
+export {
+  WINDOWS_OSC8_WORD,
+  WINDOWS_OSC8_SETTLE_MS,
+  WINDOWS_OSC8_CLICK_WAIT_MS,
+  WINDOWS_OSC8_DIRECT_OPEN_TIMEOUT_MS,
+  windowsOsc8LinkResult,
+  type WindowsOsc8VisibleWindow,
+  type WindowsOsc8CatcherHit,
+  type WindowsOsc8LinkDriver,
+} from "./windows-osc8-link.ts"
