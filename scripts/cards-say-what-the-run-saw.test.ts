@@ -3668,3 +3668,96 @@ describe("Piece 83 Point 1: extensions.notifications in VS Code and Cursor (#345
     ).toThrow()
   })
 })
+
+describe("Piece 83 Point 2: extensions.osc52-read on Windows console (#34529)", () => {
+  // Exact callback output produced by conhostOsc52ReadWindowCheck in liveClipboardProbe (extensions.ts, acfc8ebe17).
+  const graderCallback = {
+    bel: { bytes: 6, reply: "cursor only" },
+    st: { bytes: 6, reply: "cursor only" },
+    clipboardMatchedBefore: true,
+    clipboardMatchedAfter: true,
+    beforeWindowCount: 1,
+    afterWindowCount: 1,
+    newWindows: [],
+  }
+
+  const makeStored = (callback: Record<string, unknown>, status: "unsupported" | "supported" = "unsupported") =>
+    ({
+      runId: "piece83-p2",
+      featureId: "extensions.osc52-read",
+      subjectKind: "term",
+      os: "windows",
+      status,
+      assertionType: "query_reply",
+      writes: [],
+      queries: [
+        { sequence: "\x1b]52;c;?\x07\x1b[6n", reason: "reply", match: ["\x1b[1;1R"], raw: "\x1b[1;1R" },
+        { sequence: "\x1b]52;c;?\x1b\\\x1b[6n", reason: "reply", match: ["\x1b[1;1R"], raw: "\x1b[1;1R" },
+      ],
+      frameKinds: [],
+      exchangeExtra: {},
+      callback,
+      assertions: [
+        {
+          kind: "negative",
+          expected: "OSC 52 c returns the independently written invented text",
+          observed: "clipboard=verified-before-and-after; bel=cursor only; st=cursor only; newWindows=0",
+        },
+      ],
+    }) as unknown as StoredEvidence
+
+  it("reads the Windows console OSC 52 read No card with exact Expected, Actual and Evidence", () => {
+    const stored = makeStored(graderCallback)
+    const evidence = evidenceSentences("extensions.osc52-read", evidenceFacts(stored))
+    expect(evidence).toEqual([
+      "Put a made-up text on the clipboard and asked for it twice.",
+      "Only the cursor question sent after each was answered, and the clipboard still held the text.",
+    ])
+    const model = buildCardModel({
+      status: "unsupported",
+      featureId: "extensions.osc52-read",
+      featureName: "Clipboard read (OSC 52)",
+      subjectKind: "app",
+      shortSubjectName: "Windows Console",
+      assertionType: "query_reply",
+      traceEvidence: evidence,
+      exchange: {
+        events: [
+          { kind: "query", sequence: "\x1b]52;c;?\x07\x1b[6n", reason: "reply", match: ["\x1b[1;1R"] },
+          { kind: "query", sequence: "\x1b]52;c;?\x1b\\\x1b[6n", reason: "reply", match: ["\x1b[1;1R"] },
+        ],
+        assertions: [
+          {
+            kind: "negative",
+            expected: "OSC 52 c returns the independently written invented text",
+            observed: "clipboard=verified-before-and-after; bel=cursor only; st=cursor only; newWindows=0",
+          },
+        ],
+      },
+    })
+    expect(model.expected?.words).toBe("The terminal answers with the text that was written")
+    expect(model.received?.words).toBe("The terminal doesn't answer when a program asks for the clipboard")
+    expect(model.verdict?.text).toBe("The terminal doesn't answer when a program asks for the clipboard.")
+    expect(model.steps.find((s) => s.result === "fail")?.code).toBe("ESC ]52;c;? ESC \\")
+  })
+
+  it("refuses non-cursor-only replies, raw bytes, supported status, clipboard drift, missing window list, or new windows", () => {
+    expect(() => evidenceFacts(makeStored({ ...graderCallback, bel: { bytes: 20, reply: "our text" } }))).toThrow()
+    expect(() => evidenceFacts(makeStored({ ...graderCallback, st: { bytes: 12, reply: "other" } }))).toThrow()
+    expect(() => evidenceFacts(makeStored({ ...graderCallback, st: { bytes: 0, reply: "silent" } }))).toThrow()
+    expect(() =>
+      evidenceFacts(makeStored({ ...graderCallback, bel: { bytes: 6, reply: "cursor only", raw: "\x1b[1;1R" } })),
+    ).toThrow()
+    expect(() => evidenceFacts(makeStored(graderCallback, "supported"))).toThrow()
+    expect(() => evidenceFacts(makeStored({ ...graderCallback, clipboardMatchedAfter: false }))).toThrow()
+    expect(() => evidenceFacts(makeStored({ ...graderCallback, beforeWindowCount: 0 }))).toThrow()
+    expect(() =>
+      evidenceFacts(
+        makeStored({
+          ...graderCallback,
+          newWindows: [{ className: "#32770", hwnd: "0xdeadbeef", ownerPid: 7777, width: 320, height: 180 }],
+        }),
+      ),
+    ).toThrow()
+  })
+})

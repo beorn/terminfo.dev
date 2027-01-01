@@ -220,6 +220,8 @@ export type EvidenceFacts =
     }
   /** VS Code / Cursor whole-window picture proof for extensions.notifications (OSC 9 vs OSC 99) (#34529 Piece 83.1). */
   | { kind: "app-state"; read: "editor-osc9" }
+  /** Windows console OSC 52 clipboard read (BEL + ST, { reply: "cursor only", bytes }, clipboard intact, no new window) (#34529 Piece 83.2). */
+  | { kind: "app-state"; read: "conhost-osc52-read" }
   | { kind: "app-state"; read: "wheel-erase" }
   | { kind: "app-state"; read: "color-reset-pictures"; back: boolean; madeUp: boolean }
   | { kind: "app-state"; read: "counted-alt-screen"; before: number; after: number }
@@ -2429,6 +2431,40 @@ function editorOsc9NotificationReading(stored: StoredEvidence): EvidenceFacts | 
   return { kind: "app-state", read: "editor-osc9" }
 }
 
+/** Windows console OSC 52 clipboard read: invented text written, asked twice (BEL + ST) with cursor-only replies (#34529 Piece 83.2). */
+function conhostOsc52ReadReading(stored: StoredEvidence): EvidenceFacts | undefined {
+  if (stored.featureId !== "extensions.osc52-read") return undefined
+  const cb = stored.callback
+  if (!isRecord(cb)) return undefined
+  if (at(cb, "clipboardMatchedBefore") === undefined && at(cb, "bel") === undefined) return undefined
+
+  const refuse = (why: string): never => fail(stored, "app-state", `conhost OSC 52 read: ${why}`)
+  if (stored.status !== "unsupported") refuse("only a No is graded for this reading")
+  if (at(cb, "clipboardMatchedBefore") !== true) refuse("clipboard did not match invented text before asking")
+  if (at(cb, "clipboardMatchedAfter") !== true) refuse("clipboard did not keep invented text after asking")
+  for (const key of ["bel", "st"] as const) {
+    const part = at(cb, key)
+    if (!isRecord(part)) refuse(`missing ${key} summary`)
+    if (at(part, "raw") !== undefined) refuse(`${key} must not store raw reply bytes`)
+    const reply = at(part, "reply")
+    const bytes = at(part, "bytes")
+    if (reply !== "cursor only") refuse(`${key} reply was ${JSON.stringify(reply)}, expected "cursor only"`)
+    if (typeof bytes !== "number" || !Number.isInteger(bytes) || bytes <= 0) {
+      refuse(`${key} missing positive reply byte count`)
+    }
+  }
+  const beforeCount = at(cb, "beforeWindowCount")
+  const afterCount = at(cb, "afterWindowCount")
+  if (typeof beforeCount !== "number" || beforeCount < 1 || typeof afterCount !== "number" || afterCount < 1) {
+    refuse("missing verified visible-window list counts")
+  }
+  const newWindows = at(cb, "newWindows")
+  if (!Array.isArray(newWindows) || newWindows.length !== 0) {
+    refuse("a new window appeared during the clipboard read")
+  }
+  return { kind: "app-state", read: "conhost-osc52-read" }
+}
+
 /** Whole-window progress-bar pictures across 37%, 73%, 37% replay, clears, and two controls (#34529). */
 function osc9ProgressPixelsReading(stored: StoredEvidence): EvidenceFacts | undefined {
   if (stored.featureId !== "extensions.osc9-progress" || stored.status !== "supported") return undefined
@@ -3553,6 +3589,8 @@ export function evidenceFacts(stored: StoredEvidence): EvidenceFacts {
   if (progressWindow) return progressWindow
   const editorOsc9 = editorOsc9NotificationReading(stored)
   if (editorOsc9) return editorOsc9
+  const conhostOsc52 = conhostOsc52ReadReading(stored)
+  if (conhostOsc52) return conhostOsc52
   const xresNotSet = xtgetxresAllNotSetReading(stored)
   if (xresNotSet) return xresNotSet
   const bareRead = bareRecordReading(stored)
@@ -4308,6 +4346,12 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
       return [
         "Sent one message with OSC 99, two with OSC 9 and one more with OSC 99, and compared pictures of the whole window.",
         "Only the two OSC 99 messages appeared.",
+      ]
+    }
+    if (facts.read === "conhost-osc52-read") {
+      return [
+        "Put a made-up text on the clipboard and asked for it twice.",
+        "Only the cursor question sent after each was answered, and the clipboard still held the text.",
       ]
     }
     if (facts.read === "mac-flash") {

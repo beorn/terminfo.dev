@@ -623,6 +623,16 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     value: false,
     step: /^ESC \]9;/,
   },
+  // Windows console OSC 52 clipboard read (BEL + ST, cursor-only replies, clipboard intact, #34529 Piece 83.2).
+  {
+    test: "extensions.osc52-read",
+    check: /^OSC 52 c returns the independently written invented text$/,
+    when: /Put a made-up text on the clipboard and asked for it twice/,
+    on: "no",
+    no: "{who} doesn't answer when a program asks for the clipboard",
+    value: false,
+    step: /^ESC \]52;c;\?/,
+  },
   // Herdr clears the prompt when its pane gets narrower and keeps what comes after the mark (#34529).
   ...(["extensions.osc133-c", "extensions.osc633-c"] as const).map((test) => ({
     test,
