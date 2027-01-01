@@ -227,3 +227,42 @@ describe("Piece 71: classic Windows console trace covers extensions.osc8 and ext
     expect(outcome(mixedResult)).toBe("open")
   })
 })
+
+describe("Piece 93 #1: withConsoleFacts keeps our Open reason and stored answer beside an OK trace (#34529)", () => {
+  test("run 53077125924 values: keeps the 10662 ms direct-open reason and stored answer, with the trace sentence second", async () => {
+    // Real values from ops-53077125924 (win32-conhost-53077125924-1/run.json): openDirect elapsedMs=10662, wait=30000.
+    const ownReason = "Open: opening a link directly took 10662 ms, so 30000 ms after the Ctrl+click was too short"
+    const ownAnswer = { ctrlClickWaitedMs: 30000, directElapsedMs: 10662, neededWaitMs: 31986 }
+    const ownOpen: ProbeCallbackResult = {
+      pass: false,
+      note: ownReason,
+      response: JSON.stringify(ownAnswer),
+      tests: [{ id: "criterion", status: "probe-todo", reason: ownReason }],
+      observation: {
+        outcome: "inconclusive",
+        reason: "insufficient-evidence",
+        assertionType: "screenshot",
+        frames: [],
+        note: ownReason,
+      },
+    }
+    const reading: Read = {
+      known: { body: "2;terminfo-trace-0127838449e21c3c67e2954fbee070df", bel: "OK", st: "OK", effect: true },
+      unknown: { body: "7779;0127838449e21c3c67e2954fbee070df", bel: "FAIL", st: "FAIL" },
+      commands: [{ body: "8;;https://example.com/terminfo-osc8", bel: "OK", st: "OK" }],
+    }
+    const row = { id: "extensions.osc8", term: async () => ownOpen } as unknown as ProbeDefinition
+    const result = await withConsoleFacts(row).term!({
+      readParserTrace: async () => reading,
+    } as unknown as TermProbeSource)
+
+    expect(outcome(result)).toBe("inconclusive")
+    expect(result.note).toBe(
+      "Open: opening a link directly took 10662 ms, so 30000 ms after the Ctrl+click was too short. " +
+        "The console handles OSC 8;;https://example.com/terminfo-osc8, which doesn't show that it has an effect.",
+    )
+    expect(result.tests?.[0]?.reason).toBe(result.note)
+    expect(result.observation?.note).toBe(result.note)
+    expect(JSON.parse(result.response!)).toEqual(ownAnswer)
+  })
+})

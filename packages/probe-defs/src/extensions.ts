@@ -7393,6 +7393,9 @@ async function realKeyEventBeforeWrite(
 }
 
 const QUESTION_WAIT_MS = 1000
+// Wait 1,000 ms after the last OSC 52 read answer before taking the final list of visible windows so a
+// permission dialog that opens a moment later is not missed (#34529 Piece 93).
+const CONHOST_OSC52_LATE_WINDOW_WAIT_MS = 1_000
 
 /**
  * Pictures of the empty screen around a clipboard query, for an app whose own answer to a silent read is written down
@@ -7616,6 +7619,9 @@ async function liveClipboardProbe(
       const bel = await ask("\x07")
       const st = await ask("\x1b\\")
       const readBackAfter = await fixture.readText()
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, CONHOST_OSC52_LATE_WINDOW_WAIT_MS)
+      })
       windowCheck.assertOwned()
       const afterWindows = await windowCheck.listVisibleWindows()
       const { incomplete, opened: newWindows } = windowsOpenedBetween(beforeWindows, afterWindows)
