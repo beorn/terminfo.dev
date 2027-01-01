@@ -2841,7 +2841,7 @@ async function syncOutputRenderedHold(ctx: TermProbeSource, snapshot: DecrpmPs |
     reads: typeof reads
   } = { snapshot, cell, rgb: sentinel.rgb, form: sentinel.form, writes, reads }
   const direct = !ctx.mux && !ctx.insideMultiplexer
-  const seriesCapture = ctx.mux === "screen" ? undefined : ctx.captureSeries
+  const seriesCapture = ctx.captureSeries
   const allowEarlyPaintNo = direct || Boolean(seriesCapture)
   const claimed = allowEarlyPaintNo && snapshot === 2
   let checkEarlyPaint = allowEarlyPaintNo && (snapshot === null || snapshot === 0)
@@ -3231,7 +3231,7 @@ async function syncOutputRenderedHold(ctx: TermProbeSource, snapshot: DecrpmPs |
   if (measured.kind === "unresolved") {
     return open(`synchronized-output rendered hold unresolved: ${measured.reason}`, response)
   }
-  if (measured.kind === "not-held" && earlyPaintMs.length !== 3 && (snapshot !== null || ctx.mux !== "screen")) {
+  if (measured.kind === "not-held" && earlyPaintMs.length !== 3) {
     return open(
       `The picture ${capturedAfter(measured.held, measured.heldAt)} ms after DECSET 2026 showed the paint. Three matching controls within 100 ms ${claimed ? "" : "and an unrecognized or unavailable mode "}are required to rule out a hold.`,
       response,
@@ -3245,7 +3245,7 @@ async function syncOutputRenderedHold(ctx: TermProbeSource, snapshot: DecrpmPs |
     )
   }
   if (typeof restored === "string") return open(`synchronized-output restoration unproven: ${restored}`, response)
-  if (earlyPaintMs.length > 0) {
+  if (measured.kind === "not-held" || earlyPaintMs.length > 0) {
     if (
       earlyPaintMs.length !== 3 ||
       measured.kind !== "not-held" ||
@@ -3279,19 +3279,6 @@ async function syncOutputRenderedHold(ctx: TermProbeSource, snapshot: DecrpmPs |
         },
       ],
     }
-  }
-  if (measured.kind === "not-held") {
-    const controlMs = measured.control.returnedMs - measured.controlAt
-    const heldMs = capturedAfter(measured.held, measured.heldAt)
-    const muxNote = ctx.mux
-      ? ` (and under ${ctx.mux}, an unheld paint cannot separate mux drop from outer-terminal behaviour)`
-      : ""
-    return declaredUntestableResult(
-      `Untestable (no way to tell): DECRPM 2026 got no reply, and the same-run paint pair showed no hold ` +
-        `(no-set control painted ${controlMs} ms after its write; paint after DECSET 2026 appeared ${heldMs} ms after its write); ` +
-        `silence and an unheld paint cannot prove synchronized output is unsupported${muxNote}`,
-      response,
-    )
   }
   const { held, heldAt, latency } = measured
   const decrpmClause = snapshot === null ? " (no DECRPM 2026 reply; decided by same-run paint pair)" : ""

@@ -70,6 +70,12 @@ interface Osc8SimOptions {
   conhostLowercaseMotion?: boolean
   /** A link that something before this test opened and never closed; this console underlines every linked word. */
   linkLeftOpen?: boolean
+  /** Stand-in for classic conhost QuickEdit: a click with mouse reports off holds back every console write until a key arrives (#34529 Piece 89 A). */
+  quickEditSelectOnClick?: boolean
+  /** Guard refuses the post-Ctrl+click key. */
+  refusePostClickKey?: boolean
+  /** Post-Ctrl+click key answers a different byte (or empty string on timeout) instead of "a". */
+  postClickKeyReply?: string
 }
 
 async function runWindowsOsc8Sim(opts: Osc8SimOptions = {}) {
@@ -87,8 +93,15 @@ async function runWindowsOsc8Sim(opts: Osc8SimOptions = {}) {
   let openLink = opts.linkLeftOpen === true
   let printedOsc8Url: string | undefined
   let hovering = false
+  let moveCount = 0
   let clickCount = 0
   let ctrlClickCount = 0
+  let keyCount = 0
+  let postClickKeyCount = 0
+  let ctrlClicked = false
+  let consoleSelecting = false
+  let writesWhileSelecting = 0
+  const warnings: string[] = []
   let windowAppeared = false
   let listCalls = 0
   let captureCount = 0
@@ -97,6 +110,12 @@ async function runWindowsOsc8Sim(opts: Osc8SimOptions = {}) {
   const origWrite = process.stdout.write.bind(process.stdout)
   process.stdout.write = ((chunk: string | Uint8Array) => {
     const text = typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8")
+    if (consoleSelecting) {
+      // QuickEdit CONSOLE_SELECTING holds back WriteConsoleWImpl until a key arrives: drop CPR replies to simulate block without hanging tests forever.
+      writesWhileSelecting += 1
+      eventOrder.push(`write-while-selecting:${JSON.stringify(text)}`)
+      return true
+    }
     if (text.includes("\x1b[?1000h")) mouse1000 = true
     if (text.includes("\x1b[?1000l")) mouse1000 = false
     if (text.includes("\x1b[?1003h")) mouse1003 = true
@@ -140,6 +159,76 @@ async function runWindowsOsc8Sim(opts: Osc8SimOptions = {}) {
     row: Math.floor((y - TEXT_ORIGIN.y) / GEOMETRY.cellHeight) + 1,
   })
 
+  const injectKey = async (keys: string) => {
+    keyCount += 1
+    if (ctrlClicked) {
+      postClickKeyCount += 1
+      eventOrder.push(`postClickKey:${keys}`)
+      if (opts.refusePostClickKey) throw new Error("guard refused post-click key")
+      if (opts.postClickKeyReply !== undefined) {
+        if (opts.postClickKeyReply !== "") {
+          queueMicrotask(() => {
+            process.stdin.emit("data", Buffer.from(opts.postClickKeyReply!))
+          })
+        }
+        return
+      }
+      consoleSelecting = false
+    } else {
+      eventOrder.push(`key:${keys}`)
+    }
+    queueMicrotask(() => {
+      process.stdin.emit("data", Buffer.from(keys))
+    })
+  }
+
+  const injectMove = async (x: number, y: number) => {
+    moveCount += 1
+    const { col, row } = cellFor(x, y)
+    eventOrder.push(`move:${col},${row}:${mouse1003 ? "on" : "off"}`)
+    hovering = row >= 2 && col >= 5 && col <= 13
+    if (mouse1003 && mouse1006) {
+      const suffix = opts.conhostLowercaseMotion === false ? "M" : "m"
+      queueMicrotask(() => {
+        process.stdin.emit("data", Buffer.from(`\x1b[<35;${col};${row}${suffix}`))
+      })
+    }
+  }
+
+  const injectClick = async (_button: 1, position: { readonly x: number; readonly y: number }) => {
+    clickCount += 1
+    const { col, row } = cellFor(position.x, position.y)
+    eventOrder.push(`click:${col},${row}:${mouse1000 ? "on" : "off"}`)
+    if (mouse1000 && mouse1006) {
+      queueMicrotask(() => {
+        process.stdin.emit("data", Buffer.from(`\x1b[<0;${col};${row}M\x1b[<0;${col};${row}m`))
+      })
+    }
+  }
+
+  const injectCtrlClick = async (position: { readonly x: number; readonly y: number }) => {
+    ctrlClickCount += 1
+    ctrlClicked = true
+    const { col, row } = cellFor(position.x, position.y)
+    eventOrder.push(`ctrlClick:${col},${row}`)
+    if (opts.quickEditSelectOnClick !== false && !mouse1000) {
+      consoleSelecting = true
+    }
+    if (opts.ctrlClickOpensLink && printedOsc8Url) {
+      serverHits.push({
+        url: printedOsc8Url,
+        pathname: new URL(printedOsc8Url).pathname,
+        atMs: fakeClockMs + 30,
+      })
+    }
+    if (opts.otherAddressOnCtrlClick) {
+      serverHits.push({ url: "http://127.0.0.1:49152/other", pathname: "/other", atMs: fakeClockMs + 30 })
+    }
+    if (opts.newWindowOnCtrlClick) {
+      windowAppeared = true
+    }
+  }
+
   const driver = createWindowsOsc8LinkDriver({
     createServer: () => ({
       baseUrl: "http://127.0.0.1:49152",
@@ -173,49 +262,18 @@ async function runWindowsOsc8Sim(opts: Osc8SimOptions = {}) {
         })
       }
     },
-    injectMove: async (x: number, y: number) => {
-      const { col, row } = cellFor(x, y)
-      eventOrder.push(`move:${col},${row}:${mouse1003 ? "on" : "off"}`)
-      hovering = row >= 2 && col >= 5 && col <= 13
-      if (mouse1003 && mouse1006) {
-        const suffix = opts.conhostLowercaseMotion === false ? "M" : "m"
-        queueMicrotask(() => {
-          process.stdin.emit("data", Buffer.from(`\x1b[<35;${col};${row}${suffix}`))
-        })
-      }
-    },
-    injectClick: async (_button: 1, position) => {
-      clickCount += 1
-      const { col, row } = cellFor(position.x, position.y)
-      eventOrder.push(`click:${col},${row}:${mouse1000 ? "on" : "off"}`)
-      if (mouse1000 && mouse1006) {
-        queueMicrotask(() => {
-          process.stdin.emit("data", Buffer.from(`\x1b[<0;${col};${row}M\x1b[<0;${col};${row}m`))
-        })
-      }
-    },
-    injectCtrlClick: async (position) => {
-      ctrlClickCount += 1
-      const { col, row } = cellFor(position.x, position.y)
-      eventOrder.push(`ctrlClick:${col},${row}`)
-      if (opts.ctrlClickOpensLink && printedOsc8Url) {
-        serverHits.push({
-          url: printedOsc8Url,
-          pathname: new URL(printedOsc8Url).pathname,
-          atMs: fakeClockMs + 30,
-        })
-      }
-      if (opts.otherAddressOnCtrlClick) {
-        serverHits.push({ url: "http://127.0.0.1:49152/other", pathname: "/other", atMs: fakeClockMs + 30 })
-      }
-      if (opts.newWindowOnCtrlClick) {
-        windowAppeared = true
-      }
-    },
-    injectKey: async (keys: string) => {
-      queueMicrotask(() => {
-        process.stdin.emit("data", Buffer.from(keys))
-      })
+    injectMove,
+    injectClick,
+    injectCtrlClick,
+    injectKey,
+    ...(opts.postClickKeyReply !== undefined && {
+      readKeyAfterClick: async (key: string) => {
+        await injectKey(key)
+        return { raw: opts.postClickKeyReply!, reason: opts.postClickKeyReply === "" ? "timeout" : "reply" }
+      },
+    }),
+    logWarning: (line: string) => {
+      warnings.push(line)
     },
     listVisibleWindows: async () => {
       listCalls += 1
@@ -265,6 +323,13 @@ async function runWindowsOsc8Sim(opts: Osc8SimOptions = {}) {
       ids: ["extensions.osc8"],
       subject: { kind: "term", id: subjectId, version: "10.0.26100.34029", os: "windows" },
       ownedTerminal: OWNED_TERMINAL,
+      // Pass real options.input so unified.ts installs its real readPressed wrapper (CSI 6n before inject).
+      input: {
+        injectKey,
+        injectClick: (button, position) => injectClick(button as 1, position ?? { x: 0, y: 0 }),
+        injectMove,
+        injectCtrlClick,
+      } as never,
       capture,
       prepareCapture: async ({ source }) => {
         source.captureGeometry = {
@@ -279,8 +344,13 @@ async function runWindowsOsc8Sim(opts: Osc8SimOptions = {}) {
       batch,
       row: batch.results.find((r) => r.featureId === "extensions.osc8")!,
       eventOrder,
+      moveCount,
       clickCount,
       ctrlClickCount,
+      keyCount,
+      postClickKeyCount,
+      writesWhileSelecting,
+      warnings,
     }
   } finally {
     process.stdout.write = origWrite
@@ -555,5 +625,81 @@ describe("Hosted Windows OSC 8 probe (#34529 Piece 80 point 6)", () => {
     const lateHit = await runWindowsOsc8Sim({ lateOsc8HitDuringDirectOpen: true })
     expect(lateHit.row.status).toBe("probe-todo")
     expect(lateHit.row.tests[0]?.reason).toMatch(/arrived late/i)
+  })
+
+  // @failure On classic conhost with QuickEdit on, a Ctrl+click with mouse reports off holds back every console write
+  //   until a key arrives; writing CSI 6n (via queryCursorPosition or readPressed) or endCaptureLifecycle hangs forever
+  //   (#34529 Piece 89 A, run 53069241607).
+  test("QuickEdit selection after Ctrl+click: ordinary readPressed would write CSI 6n into a held-back console, while readKeyAfterClick sends 'a' first and unblocks writes", async () => {
+    // 1. Prove the real caller with options.input + QuickEdit selection-on-click finishes cleanly with ZERO writes while selecting.
+    const noRun = await runWindowsOsc8Sim({ subjectId: "conhost", quickEditSelectOnClick: true })
+    expect(noRun.row.status).toBe("unsupported")
+    expect(noRun.writesWhileSelecting).toBe(0)
+    expect(noRun.warnings).toEqual([])
+    expect(noRun.moveCount).toBe(6)
+    expect(noRun.clickCount).toBe(1)
+    expect(noRun.ctrlClickCount).toBe(1)
+    expect(noRun.keyCount).toBe(3)
+    expect(noRun.postClickKeyCount).toBe(1)
+    const ctrlIdx = noRun.eventOrder.findIndex((e) => e.startsWith("ctrlClick:"))
+    const postKeyIdx = noRun.eventOrder.indexOf("postClickKey:a")
+    expect(postKeyIdx).toBeGreaterThan(ctrlIdx)
+
+    // 2. Prove that unified.ts's real readPressed (installed whenever options.input is present) writes CSI 6n
+    //    into a held-back console BEFORE calling injectKey, so using ctx.readInjected after Ctrl+click would hang.
+    let selecting = true
+    let blockedWrite = false
+    let keySent = false
+    const origWrite = process.stdout.write.bind(process.stdout)
+    process.stdout.write = ((chunk: string | Uint8Array) => {
+      const text = typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8")
+      if (selecting && text.includes("\x1b[6n")) {
+        blockedWrite = true
+        // Bounded stand-in: drop reply so queryCursorPosition times out cleanly instead of hanging forever.
+        return true
+      }
+      return origWrite(chunk)
+    }) as typeof process.stdout.write
+    try {
+      const batch = await runProbeBatch({
+        ids: ["input.xtest-key"],
+        subject: { kind: "term", id: "conhost", version: "10.0.26100.34029", os: "windows" },
+        ownedTerminal: OWNED_TERMINAL,
+        input: {
+          injectKey: async () => {
+            keySent = true
+            selecting = false
+          },
+          injectClick: async () => {},
+        } as never,
+      })
+      expect(blockedWrite).toBe(true)
+      expect(keySent).toBe(false)
+      expect(batch.results.find((r) => r.featureId === "input.xtest-key")?.status).toBe("probe-todo")
+    } finally {
+      process.stdout.write = origWrite
+    }
+  })
+
+  test("no-key exits after Ctrl+click send no key on new window/incomplete list/foreign hit, skip endCaptureLifecycle writes, and log one plain sentence to stderr", async () => {
+    for (const [label, opts, expectPostKey] of [
+      ["new window", { newWindowOnCtrlClick: true }, 0],
+      ["incomplete window list", { lists: "last-empty" as const }, 0],
+      ["foreign address", { otherAddressOnCtrlClick: true }, 0],
+      ["guard refuses key", { refusePostClickKey: true }, 1],
+      ["key answers wrong byte", { postClickKeyReply: "b" }, 1],
+      ["key answers empty", { postClickKeyReply: "" }, 1],
+    ] as const) {
+      const res = await runWindowsOsc8Sim({ subjectId: "conhost", quickEditSelectOnClick: true, ...opts })
+      expect(res.row.status, label).toBe("probe-todo")
+      expect(res.postClickKeyCount, label).toBe(expectPostKey)
+      expect(res.writesWhileSelecting, label).toBe(0)
+      expect(res.warnings, label).toHaveLength(1)
+      expect(res.warnings[0], label).toContain("exited after Ctrl+click without sending a key")
+      expect(res.warnings[0], label).toContain("may still hold back writes")
+      if (label === "new window") expect(res.keyCount).toBe(2)
+      if (label === "guard refuses key") expect(res.row.tests[0]?.reason).toMatch(/guarded key after Ctrl\+click was refused/)
+      if (label === "key answers wrong byte") expect(res.row.tests[0]?.reason).toMatch(/answered "b" instead of "a"/)
+    }
   })
 })

@@ -14,7 +14,10 @@
  *    - Printed OSC 8 link with an unguessable single-use loopback URL -> must match plain (no underline).
  *    - Hover over the OSC 8 link cell -> must match printed (no change on hover).
  * 4. Ctrl+click at that cell (no other click anywhere): wait, then read our catcher and the list of visible windows.
- *    A new window or any other address -> Open, nothing pressed, also when the link's own address arrived. Only the
+ *    A new window or any other address -> Open, nothing pressed, also when the link's own address arrived. Otherwise,
+ *    before the cursor question or any other write, send one guarded key "a" and read it back without writing first:
+ *    in classic conhost with QuickEdit on, a click with mouse reports off may start a text selection that holds back
+ *    every console write until a key arrives (explaining the run 53069241607 hang; not yet proven by a run). Only the
  *    hidden address alone and no new window -> Supported.
  * 5. Direct open as catcher proof LAST (so browser focus-steal never disturbs the terminal): open a fresh
  *    single-use loopback URL directly through the Windows URL handler; if it does not arrive (e.g. the
@@ -68,6 +71,18 @@ export interface WindowsOsc8LinkDriver {
   readonly injectClick: (button: 1, position: { readonly x: number; readonly y: number }) => Promise<void>
   readonly injectCtrlClick: (position: { readonly x: number; readonly y: number }) => Promise<void>
   readonly injectKey: (keys: string) => Promise<void>
+  /**
+   * Send one guarded key after Ctrl+click and read stdin back WITHOUT asking for the cursor (`CSI 6n`) first
+   * (#34529 Piece 89 A): with QuickEdit on, a mouse click with reports off may start a console selection
+   * (`CONSOLE_SELECTING`) that holds back every console write until a key arrives, so `readPressed`'s pre-press
+   * `CSI 6n` would hang before the key is sent.
+   */
+  readonly readKeyAfterClick: (
+    key: string,
+    timeoutMs: number,
+  ) => Promise<{ readonly raw: string; readonly reason: string }>
+  /** Write a plain diagnostic line to stderr (`collector.log`), never to the console. */
+  readonly logWarning?: (line: string) => void
   readonly listVisibleWindows: () => Promise<readonly WindowsOsc8VisibleWindow[]>
   readonly startCatcher: () => Promise<{ readonly baseUrl: string }>
   readonly readCatcherHits: () => Promise<readonly WindowsOsc8CatcherHit[]>
@@ -181,6 +196,16 @@ export async function windowsOsc8LinkResult(ctx: TermProbeSource): Promise<Probe
   const shortId = () => sourceRandomUUID(ctx).slice(0, 12)
   let catcherStarted = false
   let mouseReportsOn = false
+  let ctrlClickSent = false
+  let postClickKeyArrived = false
+  let warnedHeldBack = false
+  const warnHeldBack = () => {
+    if (warnedHeldBack) return
+    warnedHeldBack = true
+    driver.logWarning?.(
+      "Windows OSC 8 probe exited after Ctrl+click without sending a key; the console may still hold back writes and the run may end without a record.\n",
+    )
+  }
 
   beginCaptureLifecycle(ctx)
   try {
@@ -421,6 +446,7 @@ export async function windowsOsc8LinkResult(ctx: TermProbeSource): Promise<Probe
     }
 
     const ctrlClickSentAt = sourceNow(ctx)
+    ctrlClickSent = true
     await driver.injectCtrlClick(point)
     await sleep(waitAfterClickMs)
     const ctrlClickWaitedMs = Math.max(0, sourceNow(ctx) - ctrlClickSentAt)
@@ -429,8 +455,12 @@ export async function windowsOsc8LinkResult(ctx: TermProbeSource): Promise<Probe
     const osc8Hit = hitsAfterClick.find((hit) => hit.pathname === osc8Path)
     const frames: ObservationFrame[] = [beforeFrame, underlineFrame, plainFrame, printedFrame, hoverFrame]
     const { incomplete, opened } = windowsOpenedBetween(windowsBefore, await driver.listVisibleWindows())
-    if (incomplete) return openWithFrame(`Open: ${incomplete}`, { step: "windows-after" }, frames, hoverFrame.ref)
+    if (incomplete) {
+      warnHeldBack()
+      return openWithFrame(`Open: ${incomplete}`, { step: "windows-after" }, frames, hoverFrame.ref)
+    }
     if (opened.length > 0) {
+      warnHeldBack()
       return openWithFrame(
         `Open: a new visible desktop window appeared after Ctrl+click (${opened[0]!.className} ${opened[0]!.width}x${opened[0]!.height}); nothing pressed`,
         { addressArrived: osc8Hit !== undefined, newWindows: opened },
@@ -439,6 +469,7 @@ export async function windowsOsc8LinkResult(ctx: TermProbeSource): Promise<Probe
       )
     }
     if (hitsAfterClick.some((hit) => hit.pathname !== osc8Path)) {
+      warnHeldBack()
       return openWithFrame(
         "Open: Ctrl+click triggered an unexpected loopback path",
         { hits: hitsAfterClick.map((hit) => hit.pathname) },
@@ -446,6 +477,28 @@ export async function windowsOsc8LinkResult(ctx: TermProbeSource): Promise<Probe
         hoverFrame.ref,
       )
     }
+    let postClickKey: { readonly raw: string; readonly reason: string }
+    try {
+      postClickKey = await driver.readKeyAfterClick("a", 2000)
+    } catch (error) {
+      warnHeldBack()
+      return openWithFrame(
+        `Open: the guarded key after Ctrl+click was refused (${error instanceof Error ? error.message : String(error)})`,
+        { step: "post-ctrl-click-key-refused" },
+        frames,
+        hoverFrame.ref,
+      )
+    }
+    if (postClickKey.raw !== "a") {
+      warnHeldBack()
+      return openWithFrame(
+        `Open: the key 'a' after Ctrl+click answered ${JSON.stringify(postClickKey.raw)} instead of "a"`,
+        { raw: postClickKey.raw, reason: postClickKey.reason, step: "post-ctrl-click-key" },
+        frames,
+        hoverFrame.ref,
+      )
+    }
+    postClickKeyArrived = true
     if (!(await ctx.queryCursorPosition())) {
       return notTestedResult("Open: cursor position was not answered after Ctrl+click", { step: "post-ctrl-click-cpr" })
     }
@@ -568,12 +621,17 @@ export async function windowsOsc8LinkResult(ctx: TermProbeSource): Promise<Probe
       ],
     }
   } finally {
+    if (ctrlClickSent && !postClickKeyArrived) {
+      warnHeldBack()
+    }
     if (mouseReportsOn) {
       ctx.write("\x1b[?1006l\x1b[?1003l\x1b[?1000l")
     }
     if (catcherStarted) {
       await driver.closeCatcher()
     }
-    endCaptureLifecycle(ctx)
+    if (!ctrlClickSent || postClickKeyArrived) {
+      endCaptureLifecycle(ctx)
+    }
   }
 }

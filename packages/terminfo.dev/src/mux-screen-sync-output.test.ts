@@ -264,4 +264,32 @@ describe("GNU Screen 5.0.3 modes.synchronized-output via Kitty log (Piece 87 Par
     expect(noCpr.row.status).toBe("probe-todo")
     expect(noCpr.row.reason).toMatch(/cursor-position/i)
   })
+
+  test("even without an outer command log, GNU Screen never reaches syncOutputRenderedHold (0 capture and 0 captureSeries calls)", async () => {
+    vi.spyOn(terminalOwnership, "ownedTerminalVerifiedFor").mockReturnValue(true)
+    vi.spyOn(terminalOwnership, "ownedTerminalProcessBasisFor").mockReturnValue({
+      basis: "disposable",
+      scope: "process",
+    })
+    const capture = vi.fn(async () => {
+      throw new Error("GNU Screen must never reach syncOutputRenderedHold capture")
+    })
+    const captureSeries = vi.fn(async () => {
+      throw new Error("GNU Screen must never reach syncOutputRenderedHold captureSeries")
+    })
+    process.stdout.write = (() => true) as typeof process.stdout.write
+    const batch = await runProbeBatch({
+      ids: ["modes.synchronized-output"],
+      captureRunId: RUN_ID,
+      subject: { kind: "mux", id: "screen", version: "5.0.3", os: "linux", outerTerminal: "kitty" },
+      ownedTerminal: ownedMuxTerminal("screen", RUN_ID) as never,
+      capture: capture as never,
+      captureSeries: captureSeries as never,
+    })
+    const row = batch.results.find((entry) => entry.featureId === "modes.synchronized-output")!
+    expect(capture).not.toHaveBeenCalled()
+    expect(captureSeries).not.toHaveBeenCalled()
+    expect(row.status).toBe("probe-todo")
+    expect(row.reason).toContain("no outer command log is active")
+  })
 })
