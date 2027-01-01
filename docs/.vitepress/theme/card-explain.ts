@@ -2178,7 +2178,7 @@ function sgrExpectedStyleName(featureId: string, sentCommands: readonly string[]
 }
 
 const METHOD_DESCRIPTION_RE =
-  /(?:\bfrom the terminal's own text snapshot\b|\bfrom the console host's buffer\b|\bnot from its pixels\b|^Read rows?\b|^Compared rows?\b|^Checked (?:rows?|the screen)\b|^Sampled (?:rows?|the)\b|^Compared the\b|^Captured the\b|^Resized the terminal\b|^Scrolled into history\b|^Read the (?:app's own record|outer terminal's own log)\b|^Set the (?:window title|working directory)\b|^Read the (?:icon name|window title)\b|^Printed two letters\b|^The terminal sent back \d+ replies:|^The terminal sent back ESC \[)/i
+  /(?:\bfrom the terminal's own text snapshot\b|\bfrom the console host's buffer\b|\bnot from its pixels\b|^Read rows?\b|^Compared rows?\b|^Checked (?:rows?|the screen)\b|^Sampled (?:rows?|the)\b|^Compared the\b|^Captured the\b|^Resized the terminal\b|^Scrolled into history\b|^Read the (?:(?:app|multiplexer)'s own record|outer terminal's own log|log of the terminal around the multiplexer)\b|^Set the (?:window title|working directory)\b|^Read the (?:icon name|window title)\b|^Printed two letters\b|^The terminal sent back \d+ replies:|^The terminal sent back ESC \[)/i
 
 function isMethodDescription(text: string | undefined): boolean {
   return Boolean(text && METHOD_DESCRIPTION_RE.test(text.trim()))

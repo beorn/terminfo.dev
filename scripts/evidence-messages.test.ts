@@ -987,7 +987,7 @@ describe("rows decided from the outer terminal's command record (#33630)", () =>
     ["sgr.underline-color-reset", "The SGR 59 underline-colour reset"],
   ])("%s words the outer log: the command did not reach it, the title change did", (featureId, command) => {
     expect(evidenceSentences(featureId, evidenceFacts(record(featureId)))).toEqual([
-      "Read the outer terminal's own log of the commands it got.",
+      "Read the log of the terminal around the multiplexer of the commands it got.",
       `${command} did not reach it, but the title change sent after it did.`,
     ])
   })
@@ -1009,7 +1009,7 @@ describe("rows decided from the outer terminal's command record (#33630)", () =>
     const stored = { ...record("extensions.osc440-audio"), subjectId }
     ;(stored.callback as { outerCommands: Record<string, unknown> }).outerCommands.passedOn = passedOn
     expect(evidenceSentences("extensions.osc440-audio", evidenceFacts(stored))).toEqual([
-      "Read the outer terminal's own log of the commands it got.",
+      "Read the log of the terminal around the multiplexer of the commands it got.",
       `The OSC 440 command did not reach it, but ${rest}.`,
     ])
   })
@@ -1363,7 +1363,7 @@ describe("Screen reverse video read from the outer record (#33630)", () => {
     expect(
       evidenceSentences("modes.reverse-video", evidenceFacts(record({ ...base, lateSet: true }, "unsupported"))),
     ).toEqual([
-      "Read the outer terminal's own log of the commands it got, and the colours of eight blank cells.",
+      "Read the log of the terminal around the multiplexer of the commands it got, and the colours of eight blank cells.",
       "The multiplexer passed ESC[?5h on only after the next control, so not while the screen was read; the blank cells read unchanged, and ESC[?5l restored the original colours.",
     ])
   })

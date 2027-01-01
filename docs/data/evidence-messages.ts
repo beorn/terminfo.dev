@@ -3923,7 +3923,8 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
       return [`Read the multiplexer's stored OSC 9;4 progress after each write — ${steps.join("; ")}.`]
     }
     if (facts.read === "outer-reverse") {
-      const first = "Read the outer terminal's own log of the commands it got, and the colours of eight blank cells."
+      const first =
+        "Read the log of the terminal around the multiplexer of the commands it got, and the colours of eight blank cells."
       if (facts.route === "none" && !facts.reversed) {
         return [
           first,
@@ -3945,14 +3946,14 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
     }
     if (facts.read === "herdr-progress") {
       return [
-        "Read the outer terminal's own log of the commands it got.",
+        "Read the log of the terminal around the multiplexer of the commands it got.",
         "The OSC 9;4 command did not reach the terminal around it, but the clipboard command and the text sent after it did. Nothing changed in the window.",
       ]
     }
     if (facts.read === "outer-decsclm") {
       const times = facts.pairs.map((p) => `${p.on} ms on, ${p.off} ms off`).join("; ")
       return [
-        `Read the outer terminal's own log of the commands it got: the command that turns mode 4 on did not reach it, while ${facts.control} did${facts.titleSetting ? `, with the multiplexer's ${facts.titleSetting} setting on` : ""}.`,
+        `Read the log of the terminal around the multiplexer of the commands it got: the command that turns mode 4 on did not reach it, while ${facts.control} did${facts.titleSetting ? `, with the multiplexer's ${facts.titleSetting} setting on` : ""}.`,
         `Scrolling 400 lines took about as long with mode 4 on as off (${times}).`,
       ]
     }
@@ -3960,7 +3961,7 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
       return [
         facts.fromBytes
           ? "Read every byte the outer terminal got."
-          : "Read the outer terminal's own log of the commands it got.",
+          : "Read the log of the terminal around the multiplexer of the commands it got.",
         `${facts.command} ${facts.sent ? "reached it" : "did not reach it"}${
           facts.controlArrived
             ? `${facts.sent ? ", and" : ", but"} ${facts.control} did${facts.titleSetting ? `, with the multiplexer's ${facts.titleSetting} setting on` : ""}.`
