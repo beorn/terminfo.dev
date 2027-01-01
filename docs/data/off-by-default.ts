@@ -213,6 +213,36 @@ export function offByDefaultOf(
   })
 }
 
+/**
+ * The setting that turns on Kitty image transmission for a library whose display card is Untestable at default
+ * settings because no image could be sent (#34529). Never produces an "off by default" row mark.
+ */
+export function kittyTransmitSettingForDisplay(ask: {
+  readonly page?: string
+  readonly subjectKind?: string
+  readonly featureId: string
+  readonly status?: string
+  readonly version?: string
+  readonly os?: string | null
+  readonly nonDefaultSetting?: Parameters<typeof nonDefaultSettingQualifier>[0]
+}): string | undefined {
+  if (
+    ask.subjectKind !== "lib" ||
+    ask.featureId !== "extensions.kitty-graphics.display" ||
+    ask.status !== "untestable" ||
+    !ask.page ||
+    ask.nonDefaultSetting !== undefined
+  ) {
+    return undefined
+  }
+  return offByDefaultFor({
+    page: ask.page,
+    feature: "extensions.kitty-graphics.transmit",
+    version: ask.version,
+    os: ask.os ?? undefined,
+  })?.setting
+}
+
 /** The part of the site's data the list is held against. */
 export interface OffByDefaultSite {
   readonly features: readonly { readonly id: string }[]
