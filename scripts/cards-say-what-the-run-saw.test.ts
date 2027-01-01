@@ -2017,19 +2017,13 @@ describe("Piece 70: cards for the five new picture tests (#34529)", () => {
       comparison: "exact comparison of the text area without the scrollbar strip",
       paintedOver: "rows above ours painted over",
     }
-    const erasePainted = fullCard(
-      "erase.screen.scrollback",
-      "supported",
-      paintedSample,
-      eraseExpected,
-      eraseWrites,
-    )
+    const erasePainted = fullCard("erase.screen.scrollback", "supported", paintedSample, eraseExpected, eraseWrites)
     expect(erasePainted.evidence.join(" ")).not.toMatch(forbidden)
     expect(erasePainted.evidence[0]).toBe(
       "Read back 3 lines of history with the mouse wheel, sent ESC [ 3 J, and tried the mouse wheel again.",
     )
     expect(erasePainted.evidence[1]).toBe(
-      "The older lines are gone, and the screen stays as it was. We painted over what was above our own lines.",
+      "The older lines are gone, and the screen stays as it was. In the picture, lines above that are not from our test are painted over.",
     )
     expect(erasePainted.model.received?.words).toBe("The older lines are gone, and the screen stays as it was")
     expect(erasePainted.model.steps.find((s) => s.result === "pass")?.code).toBe("ESC [ 3 J")

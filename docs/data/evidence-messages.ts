@@ -2156,7 +2156,7 @@ function warpWheelReading(stored: StoredEvidence): EvidenceFacts | undefined {
         refuse("a mouse-wheel erase Yes whose control shift or post-erase pictures don't fit")
       }
       if (hasPaintedFields) {
-        const shiftRows = read("shiftRows") ?? read("n")
+        const shiftRows = read("n")
         const matchedOwnRows = read("matchedOwnRows")
         const bandsAboveChecked = read("bandsAboveChecked")
         const matchedHistoryRows = read("matchedHistoryRows")
@@ -3826,7 +3826,7 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
       const unit = facts.lines === 1 ? "line" : "lines"
       return [
         `Read back ${facts.lines} ${unit} of history with the mouse wheel, sent ESC [ 3 J, and tried the mouse wheel again.`,
-        "The older lines are gone, and the screen stays as it was. We painted over what was above our own lines.",
+        "The older lines are gone, and the screen stays as it was. In the picture, lines above that are not from our test are painted over.",
       ]
     }
     if (facts.read === "animation-source-refusal") {
