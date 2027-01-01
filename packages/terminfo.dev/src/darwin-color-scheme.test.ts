@@ -289,9 +289,29 @@ describe("createDarwinColorSchemeSwitcher guard and scheduling (#34529)", () => 
     expect(ordered.map((probe) => probe.id)).toEqual([
       "modes.auto-wrap",
       "modes.color-scheme-reporting",
-      "extensions.osc110-reset-fg",
       "extensions.iterm2-images",
+      "extensions.osc110-reset-fg",
       "extensions.osc52-read",
+    ])
+  })
+
+  test("scheduleAppProbes keeps textColour before clipboard and consent on non-iTerm2 apps", () => {
+    const ordered = scheduleAppProbes(
+      [
+        { id: "extensions.osc52-read" },
+        { id: "extensions.osc110-reset-fg" },
+        { id: "modes.color-scheme-reporting" },
+        { id: "modes.auto-wrap" },
+        { id: "extensions.iterm2-images" },
+      ],
+      "cmux",
+    )
+    expect(ordered.map((probe) => probe.id)).toEqual([
+      "modes.auto-wrap",
+      "modes.color-scheme-reporting",
+      "extensions.osc110-reset-fg",
+      "extensions.osc52-read",
+      "extensions.iterm2-images",
     ])
   })
 })

@@ -13,7 +13,7 @@
 // the job. The other macOS arms read AXIsProcessTrusted=true from rows the runner image seeds for the hosted agent,
 // whose matched identity is UNKNOWN. This helper only reports what it observes (`access` prints Accessibility,
 // event posting and event listening as three separate readings) and refuses by name when the grant is missing.
-// NEVER run a TCC write from this file, and never write such a row on a Codimac or on any machine we keep.
+// NEVER run a TCC write from this file, and never write such a row on any machine we keep.
 //
 // Keys are posted to the measured app's pid only (CGEvent.postToPid), never to the HID or session
 // tap. What each key post proves, in the same call and immediately before the post: the process (the

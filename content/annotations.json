@@ -1005,6 +1005,6 @@
     "url": "https://github.com/gnachman/iTerm2/blob/v3.7.9/sources/Settings/iTermAdvancedSettingsModel.m#L551"
   },
   "iterm2:extensions.iterm2-images": {
-    "note": "Default-config iTerm2 3.7.9 prompts \"Allow Terminal-Initiated Display?\" before displaying an OSC 1337 inline image, dimming the window over the grid and blocking PTY replies until answered (codimac run 5ed559c9, diag/last.png). Scheduled last in the app batch so earlier rows run unmodified; remains unmeasured (probe-invalid) under default config rather than unsupported."
+    "note": "Default-config iTerm2 3.7.9 prompts \"Allow Terminal-Initiated Display?\" before displaying an OSC 1337 inline image, dimming the window over the grid and blocking PTY replies until answered (run 5ed559c9, diag/last.png). Scheduled last in the app batch so earlier rows run unmodified; remains unmeasured (probe-invalid) under default config rather than unsupported."
   }
 }
