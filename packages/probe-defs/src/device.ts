@@ -1091,9 +1091,11 @@ function decrqssFacilityProbe(): ProbeDefinition {
     ) {
       const note = `The ${subject} answers that it can't report these settings. The only one it reports never changes.`
       return {
-        ...cursor,
+        pass: false,
+        response: cursor.response,
         note,
-        observation: { ...cursor.observation, note },
+        observation: { outcome: "unsupported", assertionType: "query_reply", note },
+        assertions: cursor.assertions,
       }
     }
     // Only four explicit refusals (or three refusals plus a DECSCL constant proven unchanged above) refuse the facility.
