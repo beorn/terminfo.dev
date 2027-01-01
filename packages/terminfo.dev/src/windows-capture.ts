@@ -21,6 +21,8 @@ import {
   SYNC_OUTPUT_FLASH_DURATION_MS,
   SYNC_OUTPUT_FLASH_MAX_TRIES,
   isSyncOutputFlashTryCaught,
+  notTestedResult,
+  windowsOpenedBetween,
   type MacSmoothScrollFrameSummary,
   type ObservationFrame,
   type TermProbeSource,
@@ -35,6 +37,7 @@ import {
   readConsoleTitle,
   readWindowsConsoleIdentity,
 } from "./windows-console-ffi.ts"
+import { runPowerShell } from "./windows-terminal-text.ts"
 import { DPI_PER_MONITOR_AWARE_V2 } from "./windows-user32.ts"
 
 /** `PrintWindow` flag: capture only the client area of the window (zero titlebar/border chrome). */
@@ -1049,6 +1052,136 @@ export async function createWindowsCapture(
                   },
           })
 
+  const runTaskbarTrial =
+    (o?: {
+      setProgress?: (p: number | null) => Promise<void>
+      now?: () => number
+      sleepMs?: (m: number) => Promise<void>
+      pollMs?: number
+    }) =>
+    async (write: (s: string) => void, queryPos: () => Promise<unknown>) => {
+      const now = o?.now ?? Date.now
+      const wait = () => (o?.sleepMs ?? sleep)(Math.max(1, o?.pollMs ?? 100))
+      const setProg = o?.setProgress ?? ((p: number | null) => setWindowsTaskbarProgress(target.hwnd, p))
+      const raw: Uint8Array[] = []
+      const shot = () => {
+        consoleWindow!.assertOwned()
+        const [t, extra] = consoleWindow!.listVisibleWindows().filter((w) => w.className === "Shell_TrayWnd")
+        if (!t || extra) throw new Error(`Expected 1 Shell_TrayWnd, found ${t ? "several" : 0}`)
+        const bgra = winOs.captureClientBgra(BigInt(t.hwnd), t.width, t.height)
+        raw.push(bgra)
+        if (raw.length > 1 && bgra.length !== raw[0]!.length) throw new Error("Taskbar size changed during trial")
+        return { width: t.width, height: t.height, at: now(), bgra }
+      }
+      const poll = async (mask: readonly number[], restD: string, wantRest: boolean) => {
+        const t0 = now()
+        const fs: ReturnType<typeof shot>[] = []
+        for (let ch = -1, prev = ""; ; await wait()) {
+          const cur = maskSha((fs.push(shot()), fs.at(-1)!.bgra), mask)
+          if (!wantRest && ch < 0 && cur !== restD) ch = fs.length - 1
+          if (
+            wantRest
+              ? fs.length >= 2 && ((cur === restD && prev === restD) || now() - t0 >= 1_500)
+              : ch >= 0
+                ? (fs.length - ch >= 2 && cur === prev) || fs.length - ch >= 6
+                : fs.length >= 2 && now() - t0 >= 3_000
+          )
+            return [fs.at(-1)!, fs, cur, ch >= 0 ? fs[ch]!.at - t0 : null] as const
+          prev = cur
+        }
+      }
+      const primary: unknown[] = []
+      try {
+        consoleWindow!.assertOwned()
+        const winBefore = consoleWindow!.listVisibleWindows()
+        const r1 = shot()
+        await wait()
+        const r2 = shot()
+        const b1 = r1.bgra
+        const blankTaskbar = !b1.some((v, i) => (i & 3) !== 3 && v !== b1[i & 3])
+        const steady = [...Array(r1.width * r1.height).keys()].filter((p) => eq(b1, r2.bgra, p * 4))
+        const steadyD = maskSha(b1, steady)
+        let ctrlErr: string | undefined
+        const cycle = async () => {
+          consoleWindow!.assertOwned()
+          await setProg(50).catch((e) => (ctrlErr ??= errMsg(e)))
+          if (ctrlErr) return null
+          const [on, , , ms] = await poll(steady, steadyD, false)
+          consoleWindow!.assertOwned()
+          await setProg(null)
+          const [, off] = await poll(steady, steadyD, true)
+          return { on: on.bgra, off: off.slice(-2).map((f) => f.bgra), ms }
+        }
+        const c1 = await cycle()
+        const c2 = c1 && (await cycle())
+        const off = c2 ? [...c1!.off, ...c2.off] : []
+        const ok = (p: number) =>
+          !eq(b1, c1!.on, p * 4) && eq(c1!.on, c2!.on, p * 4) && off.every((b) => eq(b1, b, p * 4))
+        const mask = c2 ? steady.filter(ok) : []
+        let extra: Record<string, unknown> = {}
+        let note = `Open: taskbar trial — the control didn't show (${blankTaskbar ? "taskbar PrintWindow picture was blank/uniform" : (ctrlErr ?? "taskbar picture was non-blank")})`
+        if (mask.length > 0) {
+          const restD = maskSha(b1, mask)
+          const ctrlD = maskSha(c1!.on, mask)
+          const send = async (s: string) => (consoleWindow!.assertOwned(), write(s), (await queryPos()) !== null)
+          const posSet = await send("\x1b]9;4;1;50\x07")
+          const [, , afterD] = await poll(mask, restD, false)
+          const posClear = await send("\x1b]9;4;0\x07")
+          const [, , clearedD] = await poll(mask, restD, true)
+          const afterOsc94 = afterD === restD ? "at rest" : afterD === ctrlD ? "like the control" : "different"
+          note = `Open: taskbar trial — mask ${mask.length} px (${c1!.ms ?? 0} ms), after 9;4;1;50: ${afterOsc94}, back at rest: ${clearedD === restD}`
+          extra = {
+            afterOsc94,
+            backAtRest: clearedD === restD,
+            positionAnswered: { set: posSet, clear: posClear },
+            digests: { rest: restD, control: ctrlD, after: afterD, cleared: clearedD },
+          }
+        }
+        const a = consoleWindow!.listVisibleWindows()
+        const d = windowsOpenedBetween(winBefore, a)
+        return notTestedResult(note, {
+          taskbarSize: { width: r1.width, height: r1.height },
+          blankTaskbar,
+          controlShowed: mask.length > 0,
+          maskPixels: mask.length,
+          controlMs: c1?.ms ?? null,
+          ...(ctrlErr && { controlError: ctrlErr }),
+          ...extra,
+          windowsBefore: winBefore.length,
+          windowsAfter: a.length,
+          newWindows: d.opened.length,
+          ...(d.incomplete && { windowsIncomplete: d.incomplete }),
+        })
+      } catch (e) {
+        primary.push(e)
+      } finally {
+        raw.forEach((b) => b.fill(0))
+        const errs: [string, unknown][] = []
+        let owned = true
+        const reset = async (label: string, fn: () => unknown) => {
+          if (!owned) return
+          let step = "clean-up incomplete: our window was no longer ours"
+          try {
+            consoleWindow!.assertOwned()
+            step = label
+            await fn()
+          } catch (e) {
+            if (step !== label) owned = false
+            errs.push([step, e])
+          }
+        }
+        await reset("OSC 9;4;0 reset failed", () => write("\x1b]9;4;0\x07"))
+        await reset("ITaskbarList3 off reset failed", () => setProg(null))
+        if (errs.length > 0) {
+          const msg = [...primary.map(errMsg), ...errs.map(([l, e]) => `${l}: ${errMsg(e)}`)].join("; ")
+          throw Object.assign(new AggregateError([...primary, ...errs.map(([, e]) => e)], msg), {
+            name: "MutationRestoreRefused",
+          })
+        }
+      }
+      throw primary[0]
+    }
+
   return {
     capture,
     captureRaw,
@@ -1056,8 +1189,31 @@ export async function createWindowsCapture(
     readTitle,
     consoleWindow,
     createSyncOutputStream,
+    createTaskbarProgress: consoleWindow ? runTaskbarTrial : undefined,
     writesDuringSettle: false,
   }
+}
+
+export async function setWindowsTaskbarProgress(hwnd: bigint, pct: number | null, run = runPowerShell) {
+  if (hwnd <= 0n || (pct !== null && (!Number.isSafeInteger(pct) || pct < 0 || pct > 100)))
+    throw new Error("Invalid ITaskbarList3 arguments")
+  const r = run(
+    `$ErrorActionPreference='Stop'\nAdd-Type -TypeDefinition @'\nusing System;using System.Runtime.InteropServices;\n[ComImport,Guid("ea1afb91-9e28-4b86-90e9-9e9f8a5eefaf"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]public interface ITbl3{[PreserveSig]int HrInit();[PreserveSig]int AddTab(IntPtr h);[PreserveSig]int DeleteTab(IntPtr h);[PreserveSig]int ActivateTab(IntPtr h);[PreserveSig]int SetActiveAlt(IntPtr h);[PreserveSig]int MarkFullscreenWindow(IntPtr h,[MarshalAs(UnmanagedType.Bool)]bool f);[PreserveSig]int SetProgressValue(IntPtr h,ulong c,ulong t);[PreserveSig]int SetProgressState(IntPtr h,int s);}\n[ComImport,Guid("56fdf344-fd6d-11d0-958a-006097c9a090"),ClassInterface(ClassInterfaceType.None)]public class Tbl3{}\npublic static class WinTbl{public static int Set(long h,int p){var t=(ITbl3)new Tbl3();try{int r=t.HrInit();return r<0?r:p<0?t.SetProgressState(new IntPtr(h),0):t.SetProgressValue(new IntPtr(h),(ulong)p,100UL);}finally{Marshal.ReleaseComObject(t);}}}\n'@\n[Console]::Write([WinTbl]::Set([int64]${hwnd.toString()},${pct === null ? -1 : pct}))`,
+    15_000,
+  )
+  const s = r.error || r.timedOut || r.status !== 0 ? "" : r.stdout.trim()
+  const hr = /^-?\d+$/.test(s) ? Number(s) : Number.NaN
+  const msg = Number.isSafeInteger(hr) ? `0x${(hr >>> 0).toString(16)}` : `status ${r.status}`
+  if (!Number.isSafeInteger(hr) || hr < 0) throw new Error(`ITaskbarList3 failed (${msg})`)
+}
+const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e))
+const eq = (a: Uint8Array, b: Uint8Array, o: number) => a[o] === b[o] && a[o + 1] === b[o + 1] && a[o + 2] === b[o + 2]
+const maskSha = (bgra: Uint8Array, mask: readonly number[]) => {
+  const b = new Uint8Array(mask.length * 3)
+  for (let i = 0; i < mask.length; i++) b.set(bgra.subarray(mask[i]! * 4, mask[i]! * 4 + 3), i * 3)
+  const h = createHash("sha256").update(b).digest("hex")
+  b.fill(0)
+  return h
 }
 
 const SYNC_MARKER_TOLERANCE = 12
