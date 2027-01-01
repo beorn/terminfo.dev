@@ -203,7 +203,7 @@ export async function windowsOsc8LinkResult(ctx: TermProbeSource): Promise<Probe
     if (warnedHeldBack) return
     warnedHeldBack = true
     driver.logWarning?.(
-      "Windows OSC 8 probe exited after Ctrl+click without sending a key; the console may still hold back writes and the run may end without a record.\n",
+      "Windows OSC 8 probe exited after Ctrl+click and no key came back; the console may still hold back writes and the run may end without a record.\n",
     )
   }
 

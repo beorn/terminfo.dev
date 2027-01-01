@@ -695,10 +695,11 @@ describe("Hosted Windows OSC 8 probe (#34529 Piece 80 point 6)", () => {
       expect(res.postClickKeyCount, label).toBe(expectPostKey)
       expect(res.writesWhileSelecting, label).toBe(0)
       expect(res.warnings, label).toHaveLength(1)
-      expect(res.warnings[0], label).toContain("exited after Ctrl+click without sending a key")
+      expect(res.warnings[0], label).toContain("exited after Ctrl+click and no key came back")
       expect(res.warnings[0], label).toContain("may still hold back writes")
       if (label === "new window") expect(res.keyCount).toBe(2)
-      if (label === "guard refuses key") expect(res.row.tests[0]?.reason).toMatch(/guarded key after Ctrl\+click was refused/)
+      if (label === "guard refuses key")
+        expect(res.row.tests[0]?.reason).toMatch(/guarded key after Ctrl\+click was refused/)
       if (label === "key answers wrong byte") expect(res.row.tests[0]?.reason).toMatch(/answered "b" instead of "a"/)
     }
   })
