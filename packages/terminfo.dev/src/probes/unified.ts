@@ -2353,6 +2353,21 @@ async function runProbeBatchInRun(
       }
     }
     if (captureGeometry) probeSource.captureGeometry = captureGeometry
+    if (probe.id === "text.wide.emoji-flags" && process.env.TERMINFO_EMOJI_FONT) {
+      try {
+        const parsed = JSON.parse(process.env.TERMINFO_EMOJI_FONT) as Record<string, unknown>
+        if (typeof parsed.family === "string" && typeof parsed.version === "string") {
+          probeSource.emojiFont = {
+            family: parsed.family,
+            version: parsed.version,
+            ...(typeof parsed.path === "string" ? { path: parsed.path } : {}),
+            ...(typeof parsed.sha256 === "string" ? { sha256: parsed.sha256 } : {}),
+          }
+        }
+      } catch {
+        // Malformed env is ignored rather than fabricating a font receipt.
+      }
+    }
     if (probe.id === "extensions.font-ligatures" && ownsTerminal && options.qualifiedLigatureFont) {
       Object.assign(probeSource, { qualifiedLigatureFont: options.qualifiedLigatureFont })
     }

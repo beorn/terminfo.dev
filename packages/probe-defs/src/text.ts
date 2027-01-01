@@ -397,6 +397,30 @@ type DeclaredWidthSample = {
 const FLAGS_NEED_SCREENSHOT =
   "Flag drawing needs a screenshot route: a cursor advance of two cannot tell one flag from two narrow letters"
 
+function parseHexRgb(hex: string | undefined): readonly [number, number, number] | undefined {
+  const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex ?? "")
+  return m ? [parseInt(m[1]!, 16), parseInt(m[2]!, 16), parseInt(m[3]!, 16)] : undefined
+}
+
+/** True only when a captured emoji crop carries genuinely chromatic (non-grayscale) foreground pixels (#34529 Piece 86 B). */
+function hasColorEmojiPixels(rendering: ObservationFrame["rendering"]): boolean {
+  if (!rendering || rendering.inkCount <= 0) return false
+  const bg = parseHexRgb(rendering.background) ?? [0, 0, 0]
+  if (rendering.rgb && rendering.rgb.length >= 3) {
+    let chromatic = 0
+    for (let i = 0; i + 2 < rendering.rgb.length; i += 3) {
+      const r = rendering.rgb[i]!
+      const g = rendering.rgb[i + 1]!
+      const b = rendering.rgb[i + 2]!
+      if (Math.abs(r - bg[0]) + Math.abs(g - bg[1]) + Math.abs(b - bg[2]) < 40) continue
+      if (Math.max(r, g, b) - Math.min(r, g, b) >= 40) chromatic++
+    }
+    return chromatic >= 4 && chromatic * 10 >= rendering.inkCount
+  }
+  const ink = parseHexRgb(rendering.inkColour)
+  return ink !== undefined && Math.max(...ink) - Math.min(...ink) >= 40
+}
+
 /** Two flags share their first scalar. Separate letters keep the same first cell
  * when the second is overwritten. One double-width drawing clears both cells.
  * Compare both halves in the same frame so a missing glyph cannot pass by width. */
@@ -407,11 +431,14 @@ async function flagDrawing(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
   const refusal = tooSmall(ctx, 4, 10) ?? (await utf8DecodingRefusal(ctx, "text.wide.emoji-flags"))
   if (refusal) return refusal
   const frames: ObservationFrame[] = []
+  const row2Frames: ObservationFrame[] = []
   const cells = { top: 2, left: 3, bottom: 2, right: 3 }
   const controlCells = { ...cells, left: 4, right: 4 }
+  const emojiCells = { top: 3, left: 3, bottom: 3, right: 4 }
   const shot = async (label: string, role: ObservationFrame["role"]) => {
     const frame = await capture({ label, role, cells, controlCells, pixelGeometry: geometry })
     frames.push(frame)
+    row2Frames.push(frame)
     return { left: frame.regionDigest, right: frame.controlRegionDigest, ref: frame.ref }
   }
   const home = "\x1b[2;3H"
@@ -429,6 +456,21 @@ async function flagDrawing(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
   }
   beginCaptureLifecycle(ctx)
   try {
+    ctx.write("\x1b[3;3H    ")
+    const emojiBlankFrame = await capture({
+      label: "Empty color emoji control",
+      role: "control",
+      cells: emojiCells,
+      pixelGeometry: geometry,
+    })
+    ctx.write("\x1b[3;3H    \x1b[3;3H\u{1F600}")
+    const emojiFrame = await capture({
+      label: "Color emoji control",
+      role: "control",
+      cells: emojiCells,
+      pixelGeometry: geometry,
+    })
+    frames.push(emojiBlankFrame, emojiFrame)
     ctx.write(home + "    ")
     const blank = await shot("Empty pair", "control")
     const firstLetter = await lone("First letter", "A ")
@@ -441,9 +483,21 @@ async function flagDrawing(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
     const wide = await draw("Wide character", "中", "control")
     const us = await draw("US flag", "\u{1F1FA}\u{1F1F8}", "target")
     const ua = await draw("UA flag", "\u{1F1FA}\u{1F1E6}", "target")
-    const evidence = { blank, firstLetter, loneU, loneS, loneA, letters, wide, us, ua }
+    const colorEmojiDrawn =
+      emojiFrame.regionDigest !== undefined &&
+      emojiBlankFrame.regionDigest !== undefined &&
+      emojiFrame.regionDigest !== emojiBlankFrame.regionDigest
+    const colorEmojiInColor = colorEmojiDrawn && hasColorEmojiPixels(emojiFrame.rendering)
+    const colorEmojiControl = {
+      blankRef: emojiBlankFrame.ref,
+      ref: emojiFrame.ref,
+      drawn: colorEmojiDrawn,
+      inColor: colorEmojiInColor,
+      ...(ctx.emojiFont ? { font: ctx.emojiFont } : {}),
+    }
+    const evidence = { blank, firstLetter, loneU, loneS, loneA, letters, wide, us, ua, colorEmojiControl }
     const open = (reason: string) => notTestedResult(reason, evidence)
-    const origin = frames[0]?.regionRectangle
+    const origin = row2Frames[0]?.regionRectangle
     const sameCell = (rect: ObservationFrame["regionRectangle"], offset: number) =>
       origin &&
       rect &&
@@ -451,14 +505,23 @@ async function flagDrawing(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
       rect.x === origin.x + offset &&
       rect.width === geometry.cellWidth &&
       rect.height === geometry.cellHeight
+    const sameEmojiRect = (rect: ObservationFrame["regionRectangle"]) =>
+      origin &&
+      rect &&
+      rect.y === origin.y + geometry.cellHeight &&
+      rect.x === origin.x &&
+      rect.width === geometry.cellWidth * 2 &&
+      rect.height === geometry.cellHeight
     if (
-      !frames.every(
+      !row2Frames.every(
         (f) =>
           f.regionDigest &&
           f.controlRegionDigest &&
           sameCell(f.regionRectangle, 0) &&
           sameCell(f.controlRegionRectangle, geometry.cellWidth),
-      )
+      ) ||
+      !sameEmojiRect(emojiBlankFrame.regionRectangle) ||
+      !sameEmojiRect(emojiFrame.regionRectangle)
     )
       return open("The flag comparison needs the same two measured cell rectangles throughout")
     const visibleStart = (pair: typeof letters) =>
@@ -507,6 +570,9 @@ async function flagDrawing(ctx: TermProbeSource): Promise<ProbeCallbackResult> {
     const separate = fourColumns || (splitFlag(us) && splitFlag(ua) && us.before.left === ua.before.left)
     const supported = joined || shaped
     if (!supported && !separate) return open("The two flag drawings did not agree on a single or split character")
+    if (!supported && !colorEmojiInColor) {
+      return open("The color emoji control (U+1F600) was not drawn in color, so split flags stay open")
+    }
     const response = JSON.stringify(evidence)
     return {
       pass: supported,

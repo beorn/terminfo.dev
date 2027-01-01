@@ -1200,6 +1200,42 @@ verify_container_identity() {
   }
 }
 
+needs_emoji_fontconfig() {
+  local target_id=$1
+  local mux_kind=${2:-}
+  local selected_ids=${3:-null}
+  [[ -z "$mux_kind" && ( "$target_id" == kitty || "$target_id" == xterm || "$target_id" == alacritty ) ]] || return 1
+  [[ "$selected_ids" == '["text.wide.emoji-flags"]' ]]
+}
+
+activate_emoji_fontconfig() {
+  local output=$1
+  local emoji_conf=${TERMINFO_EMOJI_FONTCONFIG:-}
+  local emoji_ver=${TERMINFO_EMOJI_FONT_VERSION:-}
+  [[ -n "$emoji_conf" && -r "$emoji_conf" ]] || {
+    echo "Emoji fontconfig is missing or unreadable: ${emoji_conf:-unset}" >&2
+    return 2
+  }
+  export FONTCONFIG_FILE="$emoji_conf"
+  local match_line family file sha
+  if ! match_line=$(fc-match -f '%{family}|%{file}\n' 'Noto Color Emoji' 2>"$output/emoji-font.stderr"); then
+    echo "fc-match failed for Noto Color Emoji under $FONTCONFIG_FILE" >&2
+    cat "$output/emoji-font.stderr" >&2
+    return 2
+  fi
+  family=${match_line%%|*}
+  file=${match_line#*|}
+  if [[ "$family" != *'Noto Color Emoji'* || -z "$file" || ! -r "$file" ]]; then
+    echo "Noto Color Emoji not found by fontconfig ($FONTCONFIG_FILE): got ${match_line:-empty}" >&2
+    return 2
+  fi
+  file=$(readlink -f "$file")
+  sha=$(sha256sum "$file" | cut -d ' ' -f 1)
+  jq -cn --arg family "$family" --arg version "$emoji_ver" --arg path "$file" --arg sha "$sha" --arg fontconfig "$FONTCONFIG_FILE" \
+    '{family:$family,version:$version,path:$path,sha256:$sha,fontconfig:$fontconfig}' > "$output/emoji-font.json"
+  export TERMINFO_EMOJI_FONT="$(cat "$output/emoji-font.json")"
+}
+
 needs_direct_link_recorder() {
   local target_id=$1
   local mux_kind=${2:-}
@@ -1804,11 +1840,21 @@ if [[ "${1:-}" == "--inside" ]]; then
   # several numbers is refused by name. The line kept is the one parse_version reads, and the full
   # report stays in /out/executable-version.txt and in the app's own daemon log.
   executable_version=$(head -n 1 /out/executable-version.txt)
-  case "$target_id:${xterm_font:-}" in
-    kitty:*|ghostty:*|alacritty:*|xterm:'JetBrains Mono')
-      prepare_font_control /out 'JetBrains Mono' "${target_launch_args[@]}" ;;
-    *) fc-match -f '%{family} | %{file}\n' 'DejaVu Sans Mono' > /out/font.txt ;;
-  esac
+  if needs_emoji_fontconfig "$target_id" "${TERMINFO_MUX_KIND:-}" "$selected_ids"; then
+    activate_emoji_fontconfig /out || exit 2
+    primary_font='JetBrains Mono'
+    [[ "$target_id" != xterm ]] || primary_font='DejaVu Sans Mono'
+    {
+      fc-match -f '%{family} | %{file}\n' "$primary_font"
+      jq -r '"emoji: \(.family) \(.version) | \(.path) (\(.sha256))"' /out/emoji-font.json
+    } > /out/font.txt
+  else
+    case "$target_id:${xterm_font:-}" in
+      kitty:*|ghostty:*|alacritty:*|xterm:'JetBrains Mono')
+        prepare_font_control /out 'JetBrains Mono' "${target_launch_args[@]}" ;;
+      *) fc-match -f '%{family} | %{file}\n' 'DejaVu Sans Mono' > /out/font.txt ;;
+    esac
+  fi
 
   xvfb_pid=
   focus_helper_pid=

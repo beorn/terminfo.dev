@@ -30,20 +30,53 @@ const fourColumns: Record<string, [string[], string[]]> = {
     ["  ", "  "],
   ],
 }
-async function measure(fault: string) {
+type EmojiControlMode = "color" | "mono" | "empty" | "no-rendering"
+const colorRgb = (r: number, g: number, b: number, count = 20) => {
+  const buf = new Uint8Array(count * 3)
+  for (let i = 0; i < count; i++) {
+    buf[i * 3] = r
+    buf[i * 3 + 1] = g
+    buf[i * 3 + 2] = b
+  }
+  return buf
+}
+async function measure(fault: string, emojiMode: EmojiControlMode = "color") {
   const writes: string[] = []
   let count = 0
   const source = {
     rows: 20,
     cols: 60,
+    emojiFont: { family: "Noto Color Emoji", version: "2.051" },
     captureGeometry: { geometry: { cellWidth: 10, cellHeight: 20, textWidth: 600, textHeight: 400 } },
     write: (bytes: string) => writes.push(bytes),
-    // Blank + firstLetter + loneU + loneS + loneA take 5 frames with no cursor query; letters/wide ask after 5 & 7, flags after 9 & 11.
+    // 2 emoji control frames + 5 row-2 baseline frames take 7 frames; letters/wide ask after 7 & 9, flags after 11 & 13.
     queryCursorPosition: async () => ({
       row: 2,
-      col: count === 11 && fault === "width" ? 4 : count >= 9 && fault in fourColumns ? 7 : 5,
+      col: count === 13 && fault === "width" ? 4 : count >= 11 && fault in fourColumns ? 7 : 5,
     }),
     capture: async ({ role, label, cells, controlCells }: CaptureRequest) => {
+      if (label === "Empty color emoji control" || label === "Color emoji control") {
+        expect(cells).toEqual({ top: 3, left: 3, bottom: 3, right: 4 })
+        count++
+        const isBlank = label === "Empty color emoji control"
+        const rendering =
+          isBlank || emojiMode === "no-rendering"
+            ? undefined
+            : emojiMode === "empty"
+              ? { background: "#000000", inkColour: "#000000", inkCount: 0, contrast: 0, rgb: colorRgb(0, 0, 0) }
+              : emojiMode === "mono"
+                ? { background: "#000000", inkColour: "#ffffff", inkCount: 20, contrast: 255, rgb: colorRgb(255, 255, 255) }
+                : { background: "#000000", inkColour: "#ffcc00", inkCount: 20, contrast: 255, rgb: colorRgb(255, 204, 0) }
+        return {
+          role,
+          label,
+          ref: String(count),
+          capturedAt: count,
+          regionDigest: isBlank || emojiMode === "empty" ? "emoji-blank" : "emoji-drawn",
+          regionRectangle: { x: 22, y: 42, width: 20, height: 20 },
+          ...(rendering ? { rendering } : {}),
+        }
+      }
       expect(cells).toEqual({ top: 2, left: 3, bottom: 2, right: 3 })
       expect(controlCells).toEqual({ top: 2, left: 4, bottom: 2, right: 4 })
       const pair = {
@@ -68,7 +101,7 @@ async function measure(fault: string) {
       const name = label.split(",")[0] as keyof typeof pair
       const pixels = pair[name][label.includes(",") ? 1 : 0]!
       const left = { x: 22, y: 22, width: 10, height: 20 }
-      const shift = fault === "moved" && count === 10 ? 1 : 0
+      const shift = fault === "moved" && count === 12 ? 1 : 0
       count++
       return {
         role,
@@ -84,6 +117,7 @@ async function measure(fault: string) {
   }
   const result = await term(source as unknown as TermProbeSource)
   expect(writes.filter((bytes) => bytes === "\x1b[2;4H ")).toHaveLength(4)
+  expect(writes.join("")).toContain("\u{1F600}")
   expect(writes.join("")).toContain("\u{1F1FA}\u{1F1F8}")
   expect(writes.join("")).toContain("\u{1F1FA}\u{1F1E6}")
   expect(writes.join("")).toContain("\x1b[?25h")
@@ -93,9 +127,29 @@ async function measure(fault: string) {
 test("two distinct, indivisible double-width drawings prove the flag, two separate letters refute it", async () => {
   const joined = await measure("joined")
   expect(joined.observation?.outcome).toBe("supported")
-  expect(joined.observation?.frames).toHaveLength(13)
-  expect((await measure("split")).observation?.outcome).toBe("unsupported")
+  expect(joined.observation?.frames).toHaveLength(15)
+  const split = await measure("split")
+  expect(split.observation?.outcome).toBe("unsupported")
+  expect(JSON.parse(split.response!).colorEmojiControl).toMatchObject({
+    drawn: true,
+    inColor: true,
+    font: { family: "Noto Color Emoji", version: "2.051" },
+  })
 })
+
+// @failure Without a color emoji font (monochrome or missing U+1F600), boxed letters or empty boxes grade No wrongly (#34529 Piece 86 B).
+test.each(["mono", "empty", "no-rendering"] as const)(
+  "split or four-column flags stay open when U+1F600 control is %s, while joined Yes still passes",
+  async (emojiMode) => {
+    const split = await measure("split", emojiMode)
+    expect(split.notTested).toBeDefined()
+    expect(split.assertions).toBeUndefined()
+    const four = await measure("two letters over four columns", emojiMode)
+    expect(four.notTested).toBeDefined()
+    expect(four.assertions).toBeUndefined()
+    expect((await measure("joined", emojiMode)).observation?.outcome).toBe("supported")
+  },
+)
 // @failure A terminal that draws the two letters beside each other, each two columns wide, stayed open (#34529).
 test("two letters over four columns refute the flag", async () => {
   const apart = await measure("two letters over four columns")
@@ -314,6 +368,19 @@ async function replayMac52887884103(app: RecordedMacApp) {
     write: () => {},
     queryCursorPosition: async () => ({ row: 2, col: 5 }),
     capture: async ({ role, label }: CaptureRequest) => {
+      if (label === "Empty color emoji control" || label === "Color emoji control") {
+        count++
+        const isBlank = label === "Empty color emoji control"
+        return {
+          role,
+          label,
+          ref: String(count),
+          capturedAt: count,
+          regionDigest: isBlank ? "sha256:emoji-blank" : "sha256:emoji-color",
+          regionRectangle: { x: app.cell.x, y: app.cell.y + app.cell.height, width: app.cell.width * 2, height: app.cell.height },
+          ...(isBlank ? {} : { rendering: { background: "#000000", inkColour: "#ffcc00", inkCount: 20, contrast: 255 } }),
+        }
+      }
       const table: Record<string, readonly CellPair[]> = {
         "Empty pair": [app.blank],
         "First letter": [app.firstLetter],
