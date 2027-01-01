@@ -285,9 +285,10 @@ export async function proveAltScreenShift(
   altSize: GridSize | null,
 ): Promise<AltScreenShift> {
   if (!altSize) throw new Error("the second screen didn't say how large it is")
-  // Both targets must fit into the size the second screen gives for itself, before anything is clicked there.
-  proofPoints({ ...grid, cols: altSize.cols, rows: altSize.rows })
   const targets = proofPoints(grid)
+  // These very two points must fit into the size the second screen gives for itself, before anything is clicked there.
+  const aim = { ...(grid.aim ?? DEFAULT_AIM), far: { x: targets[1]!.x, y: targets[1]!.y } }
+  proofPoints({ ...grid, cols: altSize.cols, rows: altSize.rows, aim })
   const measured: { target: ProofPoint; col: number; row: number; dCol: number; dRow: number }[] = []
   try {
     terminal.write("\x1b[?1002l\x1b[?1003l\x1b[?1000h\x1b[?1006h")
@@ -336,10 +337,7 @@ export async function proveAltScreenShift(
     cell: grid.cell,
     cols: altSize.cols,
     rows: altSize.rows,
-    aim: {
-      ...(grid.aim ?? DEFAULT_AIM),
-      far: { x: second.target.x, y: second.target.y },
-    },
+    aim,
   }
   // The cells that answered must lie inside the size the second screen gave, too.
   proofPoints(shiftedGrid)

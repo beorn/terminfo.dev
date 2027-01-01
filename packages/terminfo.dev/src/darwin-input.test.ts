@@ -507,12 +507,18 @@ describe("clicks on a hosted Mac open only after this run proved one (#30723)", 
     },
   )
 
-  it.each([{ altSize: null }, { altSize: [1, 1] as const }])("clicks nothing on a second screen: %j", async ({ altSize }) => {
-    const mac = await hosted({ appName: "warp", drag: "whole", altSize })
+  const warpGrid: PointerGrid = { origin: { x: 17, y: 46 }, cell: { width: 8, height: 16 }, cols: 123, rows: 39 }
+  it.each([
+    { altSize: null, why: "didn't say how large it is" },
+    { altSize: [1, 1] as const, why: "the measured text grid of 1x1 cells" },
+    // Large enough for two points of its own, but not for the far one that would really be clicked (cell 93,30).
+    { altSize: [85, 27] as const, why: "757,518, lies outside the measured text grid of 85x27 cells" },
+  ])("clicks nothing on a second screen: %j", async ({ altSize, why }) => {
+    const mac = await hosted({ appName: "warp", drag: "whole", gridOverride: warpGrid, altSize })
     const fact = await mac.prove()
     expect(fact).toContain("moves refused:")
     expect(fact).toContain("drags refused:")
-    expect(fact).toContain(altSize ? "the measured text grid of 1x1 cells" : "didn't say how large it is")
+    expect(fact).toContain(why)
     expect(mac.altClicks()).toBe(0)
     expect(mac.screens).toEqual(["enter", "exit"])
   })
