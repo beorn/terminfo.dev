@@ -10022,7 +10022,7 @@ function dualScreenMouseSteps(model: CardModel, input: BuildCardInput): CardMode
   return {
     ...model,
     ...(model.received && {
-      received: { ...model.received, ...(came ? { code: came } : { codeMuted: "nothing" as const }) },
+      received: { ...model.received, ...(came ? { code: came } : { codeMuted: "nothing" as const, notReported: true as const }) },
     }),
     steps: [
       { num: 1, code: "ESC [ ?1049 h", setup: true, words: "Switch to the second screen" },
