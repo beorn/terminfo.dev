@@ -9901,7 +9901,6 @@ export function runSentence(
   kind: string | undefined,
   stored: string,
   checks = "",
-  subjectName?: string,
 ): CardModel {
   const tone = model.verdict?.tone
   if ((tone !== "no" && tone !== "ok") || !model.received) return model
@@ -9918,13 +9917,11 @@ export function runSentence(
   )
   if (!row) return model
   const who = side === "lib" ? "The library" : side === "mux" ? "The multiplexer" : "The terminal"
-  const app = subjectName || who
-  const fill = (text: string) => text.replace("{who}", who).replace("{app}", app)
   const { code, fullCode, codeNote, differs, ...plain } = model.expected ?? { words: "" }
   const kept = { ...(code ? { code } : {}), ...(fullCode ? { fullCode } : {}), ...(codeNote ? { codeNote } : {}) }
   const { value, codeMuted, modeValue, ...seen } = model.received
   const own = tone === "ok" ? row.yes : typeof row.no === "function" ? row.no(seen.words) : row.no
-  const said = fill(own ?? seen.words)
+  const said = (own ?? seen.words).replace("{who}", who)
   return {
     ...model,
     ...(row.step ? { steps: moveMark(model.steps, row.step, tone === "ok" ? "pass" : "fail", row.stepAfter) } : {}),
@@ -9935,7 +9932,7 @@ export function runSentence(
             ...(row.expectedCode === undefined ? { ...kept, ...(differs ? { differs } : {}) } : {}),
             ...(row.expectedCode ? { code: row.expectedCode } : {}),
             ...(row.expectedNote ? { codeNote: row.expectedNote } : {}),
-            words: fill(row.expected ?? plain.words),
+            words: (row.expected ?? plain.words).replace("{who}", who),
           },
         }
       : {}),
@@ -10322,7 +10319,6 @@ export function buildCardModel(input: BuildCardInput): CardModel {
     input.subjectKind,
     storedWords(input, joined),
     storedChecks(input),
-    input.shortSubjectName,
   )
   const named = theWidthIsReadAtTheSample(
     expectedEndsLikeTheReply(stepsSayWhatTheyDo(judged, input.featureId, input.subjectKind)),

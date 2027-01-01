@@ -2074,13 +2074,13 @@ describe("Piece 70: cards for the five new picture tests (#34529)", () => {
         } as never)
         expect(cell.evidence).toEqual([
           `Tested the command that marks the start of a prompt (OSC ${protocol};A) first, since the set cannot work without it.`,
-          "Terminal doesn't take the command that marks the start of a prompt (A), and the set needs it.",
+          "The terminal doesn't take the command that marks the start of a prompt (A), and the set needs it.",
         ])
         expect(cell.evidence!.join(" ")).not.toMatch(forbidden)
         expect(model.received?.words).toBe(
-          "Terminal doesn't take the command that marks the start of a prompt (A), and the set needs it",
+          "The terminal doesn't take the command that marks the start of a prompt (A), and the set needs it",
         )
-        expect(model.expected?.words).toBe("Terminal takes the command that marks the start of a prompt (A)")
+        expect(model.expected?.words).toBe("The terminal takes the command that marks the start of a prompt (A)")
       }
     }
 
