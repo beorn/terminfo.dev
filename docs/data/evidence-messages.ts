@@ -76,6 +76,7 @@ export type ScreenDetail =
       /** False when the reset afterwards did not return the bold sample to its default frame. */
       resetRestored: boolean
     }
+  | { kind: "altscreen-1047-empties" }
 
 export type ScreenOutcome =
   | "unchanged"
@@ -140,6 +141,7 @@ export type EvidenceFacts =
       control: "worked" | "failed"
       /** WezTerm's own record of prompt, input and output (#34529); for the whole set, which of A, B, C and D it reads. */
       zones?: readonly string[]
+      mux?: true
     }
   | { kind: "app-state"; read: "report"; code: string; listed: boolean; controlListed: boolean }
   | { kind: "app-state"; read: "cursor"; command: string; control: string; reports: number; unchanged: number }
@@ -206,6 +208,16 @@ export type EvidenceFacts =
   | { kind: "app-state"; read: "held-osc720"; scrolled: boolean; lines?: number }
   /** Multiplexer scrollback.viewport-hold-output: first visible line before/after ordinary and synchronized output (#34529 Piece 82.1). */
   | { kind: "app-state"; read: "mux-viewport-hold"; held: boolean; snapped: boolean; inSync: boolean }
+  /** Herdr OSC 9;4 progress bar: unchanged whole window + outer log with clipboard and printed text (#34529 Piece 82.4). */
+  | { kind: "app-state"; read: "herdr-progress" }
+  /** Multiplexer DECSCLM smooth scrolling: outer log + 400-line equal pace times (#34529 Piece 82.7). */
+  | {
+      kind: "app-state"
+      read: "outer-decsclm"
+      pairs: readonly { readonly on: number; readonly off: number }[]
+      control: string
+      titleSetting?: string
+    }
   | { kind: "app-state"; read: "wheel-erase" }
   | { kind: "app-state"; read: "color-reset-pictures"; back: boolean; madeUp: boolean }
   | { kind: "app-state"; read: "counted-alt-screen"; before: number; after: number }
@@ -1657,9 +1669,32 @@ function scrollRateScreen(stored: StoredEvidence, cb: Record<string, unknown> | 
   }
 }
 
+function altScreen1047RetentionEmpties(stored: StoredEvidence): ScreenResult | undefined {
+  if (stored.featureId !== "modes.altscreen-1047" || stored.status !== "supported") return undefined
+  if (!Array.isArray(stored.callback) || stored.callback.length !== 3) return undefined
+  const partOutcome = (part: unknown): string | undefined => {
+    const tests = at(part, "tests")
+    if (Array.isArray(tests)) {
+      const first = tests.find((t) => isRecord(t) && typeof t.status === "string") as { status?: string } | undefined
+      if (first?.status) return first.status
+    }
+    const resp = parseEmbeddedJson(at(part, "response"))
+    const match = at(resp, "match")
+    if (match === "expected") return "supported"
+    if (match === "ignored" || match === "unchanged") return "unsupported"
+    return undefined
+  }
+  const [restore, retention, cleared] = stored.callback.map(partOutcome)
+  if (restore !== "supported" || retention !== "unsupported" || cleared !== "supported") return undefined
+  const clearedResp = parseEmbeddedJson(at(stored.callback[2], "response"))
+  const region = (isRecord(clearedResp) ? readRegion(clearedResp.region) : undefined) ?? regionOf(stored)
+  return { region, outcome: "expected", detail: { kind: "altscreen-1047-empties" } }
+}
+
 function screenResult(stored: StoredEvidence, kind: "screen" | "text-readback"): ScreenResult {
   const captures = captureObjects(stored.callback)
   const resolved =
+    altScreen1047RetentionEmpties(stored) ??
     ligatureScreen(stored, captures[0]) ??
     flagScreen(stored) ??
     nearestColorScreen(stored) ??
@@ -1881,6 +1916,32 @@ function declaredFacts(stored: StoredEvidence, read: AppStateRead): EvidenceFact
     }
   }
   const sent = at(stored.callback, "outerCommands.targetSent")
+  // Herdr OSC 9;4 (#34529 Piece 43 Step 6 / Piece 82.4): whole-window unchanged + outer log shows clipboard & text.
+  if (stored.featureId === "extensions.osc9-progress" && at(stored.callback, "seen.herdrProgressCheck") === true) {
+    const nonce = at(stored.callback, "outerCommands.detail.nonce")
+    const lines = at(stored.callback, "outerCommands.detail.unknown.lines")
+    const controls = at(stored.callback, "outerCommands.detail.commands.control")
+    const controlArrived =
+      (typeof controls === "number" && Number.isSafeInteger(controls) && controls >= 0) ||
+      (typeof nonce === "string" &&
+        Array.isArray(lines) &&
+        wroteIt(nonce, stored) &&
+        lines.some((line) => typeof line === "string" && line.includes(nonce)))
+    if (
+      stored.status !== "unsupported" ||
+      sent !== false ||
+      at(stored.callback, "outerCommands.findings.clipboardArrived") !== true ||
+      !controlArrived ||
+      at(stored.callback, "seen.wholeWindowUnchanged") !== true
+    ) {
+      fail(
+        stored,
+        "app-state",
+        "a progress outer-log reading without clipboardArrived, the printed text control, and wholeWindowUnchanged",
+      )
+    }
+    return { kind: "app-state", read: "herdr-progress" }
+  }
   // The checksum request (#34529): the title's own place in the stored bytes proves everything before it was read, and
   // the same terminal, started directly, received this very command.
   if (at(stored.callback, "outerCommands.findings.rawBytes") === true) {
@@ -1903,6 +1964,59 @@ function declaredFacts(stored: StoredEvidence, read: AppStateRead): EvidenceFact
       sent: false,
       controlArrived: true,
       fromBytes: true,
+    }
+  }
+  // Multiplexer DECSCLM (#34529 Piece 82.7): outer log + measured 400-line pace pairs called equal ("same").
+  if (stored.featureId === "modes.decsclm") {
+    const nonce = at(stored.callback, "outerCommands.detail.nonce")
+    const lines = at(stored.callback, "outerCommands.detail.unknown.lines")
+    const controls = at(stored.callback, "outerCommands.detail.commands.control")
+    const passedOn = at(stored.callback, "outerCommands.passedOn")
+    const rawPairs = at(stored.callback, "seen.pace.pairs")
+    const validPairs =
+      Array.isArray(rawPairs) &&
+      rawPairs.length > 0 &&
+      rawPairs.every(
+        (p) =>
+          isRecord(p) &&
+          typeof p.on === "number" &&
+          Number.isFinite(p.on) &&
+          p.on >= 0 &&
+          typeof p.off === "number" &&
+          Number.isFinite(p.off) &&
+          p.off >= 0,
+      )
+    const controlArrived =
+      (typeof controls === "number" && Number.isSafeInteger(controls) && controls >= 0) ||
+      (typeof nonce === "string" &&
+        Array.isArray(lines) &&
+        wroteIt(nonce, stored) &&
+        lines.some((line) => typeof line === "string" && line.includes(nonce)))
+    if (
+      stored.status !== "unsupported" ||
+      sent !== false ||
+      !controlArrived ||
+      at(stored.callback, "seen.pace.verdict") !== "same" ||
+      !validPairs
+    ) {
+      fail(
+        stored,
+        "app-state",
+        "a smooth-scrolling outer-log reading without equal measured times for 400 lines",
+      )
+    }
+    const control =
+      passedOn === undefined
+        ? read.control
+        : passedOn === "nothing"
+          ? "the text printed after it"
+          : "the text and the title sent after it"
+    return {
+      kind: "app-state",
+      read: "outer-decsclm",
+      pairs: (rawPairs as Array<{ on: number; off: number }>).map(({ on, off }) => ({ on, off })),
+      control,
+      ...(passedOn === "title-by-setting" && { titleSetting: titleSetting(stored) }),
     }
   }
   const nonce = at(stored.callback, "outerCommands.detail.nonce")
@@ -3168,6 +3282,7 @@ function appState(stored: StoredEvidence): EvidenceFacts {
       target: after === expected ? "expected" : after === before ? "unchanged" : "other",
       control: handledAfter === handledExpected ? "worked" : "failed",
       ...(at(stored.callback, "detail.reader") === "wezterm-zones" && { zones: zoneMarks(stored) }),
+      ...(stored.subjectKind === "mux" && { mux: true as const }),
     }
   }
   if (reader === "report") {
@@ -3554,6 +3669,11 @@ function cursorReplySentence(probeId: string, replies: readonly CardValue[]): st
 
 function screenDetailSentences(detail: ScreenDetail, region?: Region): string[] {
   switch (detail.kind) {
+    case "altscreen-1047-empties":
+      return [
+        region ? `Compared ${rows(region)} of the screen with the expected result.` : "Checked the screen after the test.",
+        "Mode 47 empties the second screen too, so we can't tell which command did it here.",
+      ]
     case "blink":
       return [
         `Sampled ${region ? rows(region) : "the styled cells"} ${detail.samples} times across ${detail.spanMs} ms.`,
@@ -3803,24 +3923,45 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
       return [`Read the multiplexer's stored OSC 9;4 progress after each write — ${steps.join("; ")}.`]
     }
     if (facts.read === "outer-reverse") {
+      const first =
+        "Read the log of the terminal around the multiplexer of the commands it got, and the colours of eight blank cells."
+      if (facts.route === "none" && !facts.reversed) {
+        return [
+          first,
+          "The multiplexer neither passed the command on nor redrew the screen reversed; the blank cells kept their colors.",
+        ]
+      }
       const route = {
-        both: "Screen passed ESC[?5h on to it and redrew the screen reversed",
-        held: "Screen passed ESC[?5h on to it",
-        redrawn: "Screen redrew the screen reversed itself",
-        "drawn-only": "Screen reversed drawn cells only",
-        late: "Screen passed ESC[?5h on only after the next control, so not while the screen was read",
-        none: "Screen neither passed ESC[?5h on nor redrew the screen reversed",
+        both: "The multiplexer passed ESC[?5h on to it and redrew the screen reversed",
+        held: "The multiplexer passed ESC[?5h on to it",
+        redrawn: "The multiplexer redrew the screen reversed itself",
+        "drawn-only": "The multiplexer reversed drawn cells only",
+        late: "The multiplexer passed ESC[?5h on only after the next control, so not while the screen was read",
+        none: "The multiplexer neither passed the command on nor redrew the screen reversed",
       }[facts.route]
       return [
-        "Read the outer terminal's own log of the commands it got, and the colours of eight blank cells.",
+        first,
         `${route}; the blank cells read ${facts.reversed ? "reversed" : "unchanged"}, and ESC[?5l ${facts.restored ? "restored the original colours" : "did not restore them"}.`,
+      ]
+    }
+    if (facts.read === "herdr-progress") {
+      return [
+        "Read the log of the terminal around the multiplexer of the commands it got.",
+        "The OSC 9;4 command did not reach the terminal around it, but the clipboard command and the text sent after it did. Nothing changed in the window.",
+      ]
+    }
+    if (facts.read === "outer-decsclm") {
+      const times = facts.pairs.map((p) => `${p.on} ms on, ${p.off} ms off`).join("; ")
+      return [
+        `Read the log of the terminal around the multiplexer of the commands it got: the command that turns mode 4 on did not reach it, while ${facts.control} did${facts.titleSetting ? `, with the multiplexer's ${facts.titleSetting} setting on` : ""}.`,
+        `Scrolling 400 lines took about as long with mode 4 on as off (${times}).`,
       ]
     }
     if (facts.read === "outer-log") {
       return [
         facts.fromBytes
           ? "Read every byte the outer terminal got."
-          : "Read the outer terminal's own log of the commands it got.",
+          : "Read the log of the terminal around the multiplexer of the commands it got.",
         `${facts.command} ${facts.sent ? "reached it" : "did not reach it"}${
           facts.controlArrived
             ? `${facts.sent ? ", and" : ", but"} ${facts.control} did${facts.titleSetting ? `, with the multiplexer's ${facts.titleSetting} setting on` : ""}.`
@@ -4217,7 +4358,7 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
     }
     if (facts.read === "state") {
       return [
-        "Read the app's own record of the command before and after it.",
+        `Read the ${facts.mux ? "multiplexer's" : "app's"} own record of the command before and after it.`,
         facts.target === "expected"
           ? "It changed to what the command sets."
           : `${facts.target === "unchanged" ? "It did not change" : "It changed, but not to what the command sets"}${

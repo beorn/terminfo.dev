@@ -640,7 +640,7 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     test,
     kind: "mux" as const,
     check: /App stores this row's semantic state/,
-    sent: /^ESC \]7999;/,
+    sent: test === "extensions.osc133-d" ? /^ESC \]7999;/ : /^ESC \](?:7999;|(?:133|633);Z\b)/,
     expected: words,
     yes: words,
   })),
@@ -1072,6 +1072,15 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
   },
   {
     test: "extensions.osc9-progress",
+    kind: "mux",
+    check: /whole window unchanged after OSC 9;4;1;50/,
+    on: "no",
+    expected: "The multiplexer passes the command on",
+    no: "The multiplexer doesn't pass the command on",
+    value: false,
+  },
+  {
+    test: "extensions.osc9-progress",
     check: /stores the last report's state/,
     expected: "The progress is stored, and no progress once it’s cleared",
     yes: "The progress is stored, and no progress once it’s cleared",
@@ -1367,7 +1376,6 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
   // Terminal.app keeps two characters and draws them as one flag (#34529).
   {
     test: "text.wide.emoji-flags",
-    kind: "term",
     check: /^Each flag is one drawing across two columns/,
     expected: "The flag is one picture, two columns wide",
     yes: "The flag is one picture, two columns wide",
@@ -1376,7 +1384,6 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
   },
   {
     test: "text.wide.emoji-flags",
-    kind: "term",
     check: /^Each flag is a single drawing across two columns/,
     on: "both",
     expected: "The flag is one character, two columns wide",
@@ -1390,6 +1397,24 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     check: /blank cells included/,
     on: "no",
     step: /^ESC \[ \?5 h/,
+  },
+  {
+    test: "modes.focus-tracking",
+    kind: "mux",
+    check: /outer terminal's command record.*no mode 1004 line/,
+    on: "no",
+    expected: "Losing and gaining focus are reported",
+    no: "The multiplexer doesn't pass the mode on, so the program gets no focus reports",
+    value: false,
+  },
+  {
+    test: "modes.decsclm",
+    kind: "mux",
+    when: /Scrolling 400 lines took about as long with mode 4 on as off/,
+    on: "no",
+    expected: "With mode 4 on, the text scrolls smoothly",
+    no: "The multiplexer doesn't pass the mode on, and the text scrolls just as fast with it as without it",
+    value: false,
   },
   {
     test: "modes.decsclm",

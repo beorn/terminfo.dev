@@ -3158,3 +3158,381 @@ describe("Piece 82 Point 1: multiplexer scrollback.viewport-hold-output (#34529)
     expect(() => cardFor("supported", shortQuiet)).toThrow(/multiplexer viewport-hold phases/)
   })
 })
+
+describe("Piece 82 Point 4: Herdr extensions.osc9-progress (#34529)", () => {
+  // Exact output from muxOsc9ProgressGrade (packages/probe-defs/src/mux-outer-rows.ts:962-1045, 899102ad23).
+  const expected =
+    "whole window unchanged after OSC 9;4;1;50, and outer log shows same-run OSC 52 clipboard command and printed text with no OSC 9;4"
+  const graded = {
+    outerCommands: {
+      status: "measured",
+      outer: { app: "kitty", version: "0.51.1" },
+      target: "OSC 9;4 (progress)",
+      targetSent: false,
+      findings: { clipboardArrived: true },
+      trace: { lines: 12, sha256: "a".repeat(64) },
+      detail: { nonce: "tdv-prog-1", commands: { control: 10, clipboard: 8 }, unknown: { lines: [] } },
+    },
+    seen: { herdrProgressCheck: true, wholeWindowUnchanged: true, fenceAnswered: true },
+  }
+  const storedForProgress = (callback: unknown) =>
+    ({
+      runId: "piece82-p4",
+      featureId: "extensions.osc9-progress",
+      subjectKind: "mux",
+      os: "linux",
+      status: "unsupported",
+      assertionType: "buffer_state",
+      writes: ["\x1b]9;4;1;50\x07", "\x1b]52;c;dGVzdA==\x07", "tdv-prog-1"],
+      queries: [],
+      frameKinds: [],
+      exchangeExtra: {},
+      callback,
+      assertions: [{ kind: "negative", expected, observed: JSON.stringify(callback) }],
+    }) as unknown as StoredEvidence
+
+  it("renders the decided Actual and clipboard+text+window evidence", () => {
+    const stored = storedForProgress(graded)
+    const evidence = evidenceSentences("extensions.osc9-progress", evidenceFacts(stored))
+    const model = buildCardModel({
+      status: "unsupported",
+      featureId: "extensions.osc9-progress",
+      featureName: "Progress indicator",
+      shortSubjectName: "Herdr",
+      subjectKind: "mux",
+      assertionType: "buffer_state",
+      declaredSequence: "",
+      expectedSentence: "",
+      traceEvidence: evidence,
+      exchange: { status: "unsupported", evidence, writes: stored.writes, events: [], assertions: stored.assertions },
+    } as never)
+    expect(model.expected?.words).toBe("The multiplexer passes the command on")
+    expect(model.received?.words).toBe("The multiplexer doesn't pass the command on")
+    expect(evidence[1]).toBe(
+      "The OSC 9;4 command did not reach the terminal around it, but the clipboard command and the text sent after it did. Nothing changed in the window.",
+    )
+  })
+
+  it("refuses when clipboardArrived, printed text control, or wholeWindowUnchanged is missing", () => {
+    expect(() =>
+      evidenceFacts(
+        storedForProgress({
+          ...graded,
+          outerCommands: { ...graded.outerCommands, findings: { clipboardArrived: false } },
+        }),
+      ),
+    ).toThrow(/progress outer-log reading/)
+    expect(() =>
+      evidenceFacts(
+        storedForProgress({
+          ...graded,
+          seen: { ...graded.seen, wholeWindowUnchanged: false },
+        }),
+      ),
+    ).toThrow(/progress outer-log reading/)
+    expect(() =>
+      evidenceFacts(
+        storedForProgress({
+          ...graded,
+          outerCommands: {
+            ...graded.outerCommands,
+            detail: { nonce: "tdv-prog-1", commands: { clipboard: 8 }, unknown: { lines: [] } },
+          },
+        }),
+      ),
+    ).toThrow(/progress outer-log reading/)
+  })
+})
+
+describe("Piece 82 Point 7: multiplexer modes.decsclm outer-log + 400-line pace (#34529)", () => {
+  // Exact output from muxSmoothScrollGrade (packages/probe-defs/src/mux-outer-rows.ts:917-952, 899102ad23).
+  const expected =
+    "the outer terminal's command record shows the text printed right after it and the window title, passed on the same way, and no mode 4 (smooth scrolling) line"
+  const graded = {
+    outerCommands: {
+      status: "measured",
+      outer: { app: "kitty", version: "0.51.1" },
+      target: "mode 4 (smooth scrolling)",
+      targetSent: false,
+      passedOn: "title",
+      trace: { lines: 12, sha256: "a".repeat(64) },
+      detail: { nonce: "tdv-decsclm-1", commands: { control: 10, title: 11 }, unknown: { lines: [] } },
+    },
+    seen: {
+      fence: { row: 1, col: 1 },
+      claimed: false,
+      pace: {
+        verdict: "same",
+        pairs: [
+          { off: 18, on: 19 },
+          { off: 17, on: 18 },
+          { off: 19, on: 18 },
+        ],
+      },
+    },
+  }
+  const storedForDecsclm = (callback: unknown) =>
+    ({
+      runId: "piece82-p7",
+      featureId: "modes.decsclm",
+      subjectKind: "mux",
+      os: "linux",
+      status: "unsupported",
+      assertionType: "buffer_state",
+      writes: ["\x1b[?4h", "tdv-decsclm-1"],
+      queries: [],
+      frameKinds: [],
+      exchangeExtra: {},
+      callback,
+      assertions: [{ kind: "negative", expected, observed: JSON.stringify(callback) }],
+    }) as unknown as StoredEvidence
+
+  it("renders Expected, Actual, and the 400-line measured times sentence", () => {
+    const stored = storedForDecsclm(graded)
+    const evidence = evidenceSentences("modes.decsclm", evidenceFacts(stored))
+    const model = buildCardModel({
+      status: "unsupported",
+      featureId: "modes.decsclm",
+      featureName: "Smooth scrolling",
+      shortSubjectName: "Zellij",
+      subjectKind: "mux",
+      assertionType: "buffer_state",
+      declaredSequence: "",
+      expectedSentence: "",
+      traceEvidence: evidence,
+      exchange: { status: "unsupported", evidence, writes: stored.writes, events: [], assertions: stored.assertions },
+    } as never)
+    expect(model.expected?.words).toBe("With mode 4 on, the text scrolls smoothly")
+    expect(model.received?.words).toBe(
+      "The multiplexer doesn't pass the mode on, and the text scrolls just as fast with it as without it",
+    )
+    expect(evidence[1]).toBe(
+      "Scrolling 400 lines took about as long with mode 4 on as off (19 ms on, 18 ms off; 18 ms on, 17 ms off; 18 ms on, 19 ms off).",
+    )
+  })
+
+  it("refuses when pace verdict is not equal or measured times are missing", () => {
+    expect(() =>
+      evidenceFacts(
+        storedForDecsclm({
+          ...graded,
+          seen: { ...graded.seen, pace: { verdict: "mixed", pairs: graded.seen.pace.pairs } },
+        }),
+      ),
+    ).toThrow(/smooth-scrolling outer-log reading/)
+    expect(() =>
+      evidenceFacts(
+        storedForDecsclm({
+          ...graded,
+          seen: { ...graded.seen, pace: { verdict: "same", pairs: [] } },
+        }),
+      ),
+    ).toThrow(/smooth-scrolling outer-log reading/)
+  })
+})
+
+describe("Piece 82 Point 6: multiplexer modes.focus-tracking outer-log (#34529, watching-139)", () => {
+  it("keeps Expected and uses the decided Actual sentence for Screen's mode 1004 outer-log No", () => {
+    // Exact assertion & outerCommands fields from stored 34529-watching-139 (Screen 5.0.3).
+    const expected =
+      "the outer terminal's command record shows the text printed right after it and the window title, passed on the same way, and no mode 1004 line"
+    const callback = {
+      outerCommands: {
+        status: "measured",
+        target: "mode 1004",
+        targetSent: false,
+        findings: { mouse: true },
+        passedOn: "title",
+        outer: { app: "kitty", version: "0.51.1" },
+        trace: { sha256: "bca9ea06d4784781119ed1cc22da1fb10359217acbc33262b57198e167ec673b", lines: 11 },
+        detail: {
+          nonce: "tdv-title-372248a96ffb44219da1a308",
+          commands: { control: 278, title: 381, also: { mouse: true } },
+          unknown: { count: 0, lines: [] },
+        },
+      },
+      seen: { decrpm: null, enabled: "a", reset: "a" },
+    }
+    const stored = {
+      runId: "24415b95f27726f8e450d503d7561904",
+      featureId: "modes.focus-tracking",
+      subjectKind: "mux",
+      os: "linux",
+      status: "unsupported",
+      assertionType: "buffer_state",
+      writes: ["\x1b[?1004h", "\x1b[?1004l", "\x1b]2;tdv-title-372248a96ffb44219da1a308\x1b\\"],
+      queries: [],
+      frameKinds: [],
+      exchangeExtra: {},
+      callback,
+      assertions: [{ kind: "negative", expected, observed: JSON.stringify(callback) }],
+    } as unknown as StoredEvidence
+    const evidence = evidenceSentences("modes.focus-tracking", evidenceFacts(stored))
+    const model = buildCardModel({
+      status: "unsupported",
+      featureId: "modes.focus-tracking",
+      featureName: "Focus tracking",
+      shortSubjectName: "GNU Screen",
+      subjectKind: "mux",
+      assertionType: "buffer_state",
+      declaredSequence: "",
+      expectedSentence: "",
+      traceEvidence: evidence,
+      exchange: { status: "unsupported", evidence, writes: stored.writes, events: [], assertions: stored.assertions },
+    } as never)
+    expect(model.expected?.words).toBe("Losing and gaining focus are reported")
+    expect(model.received?.words).toBe("The multiplexer doesn't pass the mode on, so the program gets no focus reports")
+  })
+})
+
+describe("Piece 82 Point 5: multiplexer text.wide.emoji-flags (#34529)", () => {
+  it("uses the same three flag sentences for multiplexers as for terminals", () => {
+    const draw = (status: "supported" | "unsupported", expected: string) =>
+      buildCardModel({
+        status,
+        featureId: "text.wide.emoji-flags",
+        featureName: "Emoji flags",
+        shortSubjectName: "tmux",
+        subjectKind: "mux",
+        assertionType: "screenshot",
+        declaredSequence: "",
+        expectedSentence: "",
+        traceEvidence: ["Compared pictures of two countries' flags with plain letters and a wide character, then wrote over each second column."],
+        exchange: {
+          status,
+          writes: ["\u{1F1FA}\u{1F1F8}"],
+          events: [{ kind: "write", sequence: "\u{1F1FA}\u{1F1F8}" }],
+          assertions: [{ kind: status === "supported" ? "positive" : "negative", expected, observed: "{}" }],
+        },
+      } as never)
+
+    const yes = draw("supported", "Each flag is a single drawing across two columns")
+    expect(yes.expected?.words).toBe("The flag is one character, two columns wide")
+    expect(yes.received?.words).toBe("The flag is drawn as one character")
+
+    const no = draw("unsupported", "Each flag is a single drawing across two columns")
+    expect(no.expected?.words).toBe("The flag is one character, two columns wide")
+    expect(no.received?.words).toBe("The flag is drawn as two separate letters")
+
+    const shaped = draw("supported", "Each flag is one drawing across two columns")
+    expect(shaped.expected?.words).toBe("The flag is one picture, two columns wide")
+    expect(shaped.received?.words).toBe("The flag is one picture, two columns wide")
+  })
+})
+
+describe("Piece 82 Point 8: Zellij shell marks record and 133;Z / 633;Z sent pattern (#34529)", () => {
+  it("says 'the multiplexer's own record' and matches 133;Z and 633;Z in the sent pattern", () => {
+    const zellijState = (featureId: string, status: "supported" | "unsupported", after: string, expectedState: string, madeUp: string) => {
+      const callback = {
+        status: "measured",
+        reader: "state",
+        runId: "piece82-p8",
+        detail: { effect: "command-phase", note: "The column wasn't tested." },
+        unknown: { before: "Running", after: "Running" },
+        handled: { before: "AtPrompt", after: "Running", expected: "Running" },
+        target: { before: "Running", after, expected: expectedState },
+      }
+      const stored = {
+        runId: "piece82-p8",
+        featureId,
+        subjectKind: "mux",
+        os: "linux",
+        status,
+        assertionType: "buffer_state",
+        writes: [madeUp],
+        queries: [],
+        frameKinds: [],
+        exchangeExtra: {},
+        callback,
+        assertions: [{ kind: status === "supported" ? "positive" : "negative", expected: "App stores this row's semantic state", observed: JSON.stringify(callback) }],
+      } as unknown as StoredEvidence
+      const evidence = evidenceSentences(featureId, evidenceFacts(stored))
+      const model = buildCardModel({
+        status,
+        featureId,
+        featureName: featureId,
+        shortSubjectName: "Zellij",
+        subjectKind: "mux",
+        assertionType: "buffer_state",
+        declaredSequence: "",
+        expectedSentence: "",
+        traceEvidence: evidence,
+        exchange: {
+          status,
+          evidence,
+          writes: [madeUp],
+          events: [{ kind: "write", sequence: madeUp }],
+          assertions: stored.assertions,
+        },
+      } as never)
+      return { evidence, model }
+    }
+
+    const a = zellijState("extensions.osc133-a", "supported", "AtPrompt", "AtPrompt", "\x1b]133;Z\x07")
+    expect(a.model.expected?.words).toBe("The start of the prompt is marked")
+    expect(a.model.received?.words).toBe("The start of the prompt is marked")
+    expect(a.evidence[0]).toBe("Read the multiplexer's own record of the command before and after it.")
+
+    const b633 = zellijState("extensions.osc633-b", "unsupported", "AtPrompt", "Typing", "\x1b]633;Z\x07")
+    expect(b633.model.expected?.words).toBe("The end of the prompt is marked")
+    expect(b633.model.received?.words).toBe("The end of the prompt isn’t marked")
+    expect(b633.evidence[0]).toBe("Read the multiplexer's own record of the command before and after it.")
+
+    const c = zellijState("extensions.osc133-c", "supported", '["Running","cmd-0"]', '["Running","cmd-0"]', "\x1b]133;Z\x07")
+    expect(c.model.expected?.words).toBe("Both commands are recorded as running")
+    expect(c.model.received?.words).toBe("Both commands are recorded as running")
+
+    const c633 = zellijState("extensions.osc633-c", "supported", '["Running","cmd-0"]', '["Running","cmd-0"]', "\x1b]633;Z\x07")
+    expect(c633.model.expected?.words).toBe("Both commands are recorded as running")
+  })
+})
+
+describe("Piece 82 Point 9: modes.altscreen-1047 with retentionEmpties (#34529)", () => {
+  it("puts the mode-47 note as the second evidence sentence word for word", () => {
+    // 3-part array shape produced by primaryRestoreCapture (packages/probe-defs/src/modes.ts:325-413, 899102ad23).
+    const callback = [
+      {
+        response: JSON.stringify({ match: "expected", region: { top: 1, left: 1, bottom: 1, right: 8 } }),
+        tests: [{ id: "primary-marker-restored", status: "supported" }],
+      },
+      {
+        response: JSON.stringify({ match: "ignored", region: { top: 1, left: 1, bottom: 1, right: 8 } }),
+        tests: [{ id: "alternate-retained-on-reentry", status: "unsupported" }],
+      },
+      {
+        response: JSON.stringify({ match: "expected", region: { top: 1, left: 1, bottom: 1, right: 8 } }),
+        tests: [{ id: "alternate-cleared-on-exit", status: "supported" }],
+      },
+    ]
+    const stored = {
+      runId: "piece82-p9",
+      featureId: "modes.altscreen-1047",
+      subjectKind: "mux",
+      os: "linux",
+      status: "supported",
+      assertionType: "screenshot",
+      writes: [],
+      queries: [],
+      frameKinds: ["pixels"],
+      exchangeExtra: {},
+      callback,
+      assertions: [{ kind: "positive", expected: "primary-marker-restored", observed: "{}" }],
+    } as unknown as StoredEvidence
+    const evidence = evidenceSentences("modes.altscreen-1047", evidenceFacts(stored))
+    expect(evidence).toEqual([
+      "Compared row 1, columns 1–8 of the screen with the expected result.",
+      "Mode 47 empties the second screen too, so we can't tell which command did it here.",
+    ])
+
+    // Normal 1047 (where mode 47 retained) keeps the ordinary screen evidence.
+    const normal = {
+      ...stored,
+      callback: [
+        callback[0],
+        { ...callback[1], tests: [{ id: "alternate-retained-on-reentry", status: "supported" }] },
+        callback[2],
+      ],
+    } as unknown as StoredEvidence
+    expect(evidenceSentences("modes.altscreen-1047", evidenceFacts(normal))[1]).not.toContain("Mode 47 empties")
+  })
+})

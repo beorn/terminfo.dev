@@ -304,10 +304,13 @@ const REAL_RECORDS: Readonly<Record<string, readonly [gitPath: string, featureId
  * Each entry names the exact run/batch it waits for. This list may ONLY get shorter as runs are placed in Git.
  */
 const WAITS_FOR_PLACEMENT: Readonly<Record<string, string>> = {
-  "app-state:outer-reverse": "multiplexer outer-terminal reverse-video run",
+  "app-state:outer-reverse": "piece8 runs 150–151 (Zellij modes.reverse-video)",
+  "screen-detail:altscreen-1047-empties": "piece49 #3 runs 203–204 (tmux modes.altscreen-1047 with mode 47 also emptying)",
   "app-state:warp-wheel-erase": "Warp macOS mouse-wheel erase.screen.scrollback run",
   "app-state:warp-wheel-erase-painted": "next Warp macOS painted-over erase.screen.scrollback run (from 1bae72a50b)",
+  "app-state:herdr-progress": "piece43 #16 (Herdr extensions.osc9-progress)",
   "app-state:mux-viewport-hold": "piece43 #12–15 (tmux, Screen, Zellij, Herdr scrollback.viewport-hold-output)",
+  "app-state:outer-decsclm": "piece8 runs 150–155 (Zellij, tmux, Herdr modes.decsclm)",
   "app-state:win-sync-output": "next Windows console mode 2026 run (from 1bae72a50b)",
   "reply-failure": "stored run with ReplyFailureEvidence on an assertion",
 }
