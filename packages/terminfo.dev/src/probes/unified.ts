@@ -14,6 +14,7 @@ import {
   TERMINAL_APP_PROMPT_MARK_FEATURES,
   MAC_OSC9_PROGRESS_APPS,
   MAC_OSC440_AUDIO_APPS,
+  EDITOR_OSC9_NOTIFICATION_APPS,
   MAC_OSC5522_WRITE_APPS,
   HOSTED_PAGE_ROUTES,
   resolveProbeIds,
@@ -1248,6 +1249,10 @@ async function runProbeBatchInRun(
     macOsc9Progress?: TermProbeSource["macOsc9Progress"]
     /** cmux whole-window sidebar + `cmuxOnly` control-socket OSC 9;4 progress driver (#34529 Piece 59). */
     cmuxOsc9Progress?: TermProbeSource["cmuxOsc9Progress"]
+    /** Windows visible-window & ownership check for classic `conhost` `extensions.osc52-read` (#34529 Piece 80 point 5). */
+    conhostOsc52ReadWindowCheck?: TermProbeSource["conhostOsc52ReadWindowCheck"]
+    /** Read-only macOS visible-window driver for VS Code & Cursor OSC 9 whole-window picture probe (#34529 Piece 80 point 4). */
+    editorOsc9Notification?: TermProbeSource["editorOsc9Notification"]
     /** Read-only CoreAudio output-running reader for OSC 440 (#34529 Piece 45 point 5). */
     macOsc440Audio?: TermProbeSource["macOsc440Audio"]
     /** Hosted macOS OSC 5522 write probe driver for Terminal.app & iTerm2 (#34529 Piece 45 point 7). */
@@ -2082,6 +2087,24 @@ async function runProbeBatchInRun(
         probe.id === "extensions.osc9-progress"
       ) {
         probeSource.cmuxOsc9Progress = options.cmuxOsc9Progress
+      }
+      if (
+        options.conhostOsc52ReadWindowCheck &&
+        options.subject?.kind === "term" &&
+        options.subject.id === "conhost" &&
+        options.subject.os === "windows" &&
+        probe.id === "extensions.osc52-read"
+      ) {
+        probeSource.conhostOsc52ReadWindowCheck = options.conhostOsc52ReadWindowCheck
+      }
+      if (
+        options.editorOsc9Notification &&
+        options.subject?.kind === "term" &&
+        EDITOR_OSC9_NOTIFICATION_APPS.has(options.subject.id) &&
+        options.subject.os === "macos" &&
+        probe.id === "extensions.notifications"
+      ) {
+        probeSource.editorOsc9Notification = options.editorOsc9Notification
       }
       if (
         options.macOsc440Audio &&

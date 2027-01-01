@@ -46,6 +46,7 @@ import {
   TERMINAL_APP_PROMPT_MARK_FEATURES,
   MAC_OSC9_PROGRESS_APPS,
   MAC_OSC440_AUDIO_APPS,
+  EDITOR_OSC9_NOTIFICATION_APPS,
   MAC_OSC5522_WRITE_APPS,
   TRACED_COMMANDS,
   collectorIds,
@@ -3205,6 +3206,32 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                       verifyOwner: ownedTerminal.cmuxNotifications.verifyOwner,
                     })
                   : undefined
+              const conhostOsc52ReadWindowCheck =
+                kind === "windowsHosted" &&
+                !muxSubject &&
+                measuredTerminal.name === "conhost" &&
+                consoleSelection === "clipboard" &&
+                consoleCapture?.consoleWindow !== undefined &&
+                selectedIds.includes("extensions.osc52-read")
+                  ? {
+                      assertOwned: consoleCapture.consoleWindow.assertOwned,
+                      listVisibleWindows: async () => consoleCapture!.consoleWindow!.listVisibleWindows(),
+                    }
+                  : undefined
+              const editorOsc9Notification =
+                kind === "darwinHosted" &&
+                !muxSubject &&
+                EDITOR_OSC9_NOTIFICATION_APPS.has(measuredTerminal.name) &&
+                capture !== undefined &&
+                !textCapture &&
+                selectedIds.includes("extensions.notifications")
+                  ? {
+                      listVisibleWindows: async () => {
+                        const { readMacOsNotificationWindowState } = await import("./cmux-notifications.ts")
+                        return readMacOsNotificationWindowState().visibleWindows
+                      },
+                    }
+                  : undefined
               const macOsc440Audio =
                 kind === "darwinHosted" &&
                 !muxSubject &&
@@ -3501,6 +3528,8 @@ export async function collectProbeRun(options: ProbeCollectionOptions = {}): Pro
                 ...(macTerminalAppMark && { macTerminalAppMark }),
                 ...(macOsc9Progress && { macOsc9Progress }),
                 ...(cmuxOsc9Progress && { cmuxOsc9Progress }),
+                ...(conhostOsc52ReadWindowCheck && { conhostOsc52ReadWindowCheck }),
+                ...(editorOsc9Notification && { editorOsc9Notification }),
                 ...(macOsc440Audio && { macOsc440Audio }),
                 ...(macOsc5522Write && { macOsc5522Write }),
                 ...(macOsc22Pointer && { macOsc22Pointer }),

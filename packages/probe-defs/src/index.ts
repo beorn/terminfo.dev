@@ -562,6 +562,18 @@ export {
   type MacOsc9ProgressDriver,
 } from "./mac-osc9-progress.ts"
 export {
+  EDITOR_OSC9_NOTIFICATION_APPS,
+  EDITOR_OSC9_CONTROL_AUTOCLOSE_MS,
+  EDITOR_OSC9_APPEAR_TIMEOUT_MS,
+  EDITOR_OSC9_CLOSE_TIMEOUT_MS,
+  EDITOR_OSC9_MIN_SILENT_WAIT_MS,
+  editorOsc9NotificationResult,
+  type EditorVisibleWindow,
+  type EditorOsc9NotificationDriver,
+  type EditorOsc9NotificationReading,
+  type EditorOsc9SendSummary,
+} from "./editor-osc9-notifications.ts"
+export {
   MAC_OSC440_AUDIO_APPS,
   MAC_NO_SOUND_OUTPUT_REASON,
   MAC_AUDIO_POLL_INTERVAL_MS,

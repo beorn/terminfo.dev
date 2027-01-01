@@ -24,7 +24,8 @@ export interface Win32ClipboardOs {
   /** False while another program has it open. */
   open(): boolean
   close(): void
-  content(): ClipboardContent
+  /** When `readText` is false, inspects only format count and owner without reading clipboard data bytes. */
+  content(readText?: boolean): ClipboardContent
   /** Names the formats on it and the program that filled it, never what they hold. For a refusal. */
   holder(): string
   /** Empties the clipboard, then puts the text there, if one is given. */
@@ -90,7 +91,8 @@ export function windowsClipboard(ownedConsole: () => OwnedConsole): ClipboardAda
         await sleep(wait)
       }
       try {
-        const { formats, owner, text } = os.content()
+        // When `last === null`, the clipboard must be empty; pass `false` so pre-existing clipboard contents are never read.
+        const { formats, owner, text } = os.content(last !== null)
         const expected = last === null ? formats === 0 : text === last
         // The console may replace our starting text, and only with the random text an OSC 52 test sent it.
         const written = last === baseline && !!text?.startsWith("terminfo-osc52-") && testText.test(text)

@@ -19,6 +19,7 @@ import {
   createWindowsCapture,
   createWindowsSyncOutputStreamDriver,
   loadWin32CaptureOs,
+  MAX_TOP_LEVEL_WINDOWS,
   scanBgraMarker,
   selectWindowsCaptureWindow,
   windowsCaptureGdi32Declaration,
@@ -813,6 +814,8 @@ test("Piece 74 Part C Condition 4: per-round ownership failure immediately purge
 
 function createFakeWin32CaptureFfi(
   over: {
+    getTopWindow?: () => bigint
+    getWindow?: (hwnd: bigint) => bigint
     gdiFlush?: () => number
     printWindow?: () => number
     selectObject?: (hdc: bigint, obj: bigint, callIndex: number) => bigint
@@ -843,8 +846,8 @@ function createFakeWin32CaptureFfi(
             SetProcessDpiAwarenessContext: () => 1,
             GetThreadDpiAwarenessContext: () => 1n,
             AreDpiAwarenessContextsEqual: () => 1,
-            GetTopWindow: () => 0n,
-            GetWindow: () => 0n,
+            GetTopWindow: () => (over.getTopWindow ? over.getTopWindow() : 0n),
+            GetWindow: (hwnd: bigint) => (over.getWindow ? over.getWindow(hwnd) : 0n),
             GetWindowThreadProcessId: () => 1,
             IsWindowVisible: () => 1,
             IsIconic: () => 0,
@@ -1005,4 +1008,66 @@ test("Part C GDI hardening: createWindowsSyncOutputStreamDriver preserves prior 
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+test("Piece 80 point 5 repair (d): consoleWindow.listVisibleWindows throws when enumerateVisibleWindows is missing (no fallback to owned windows)", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "terminfo-win-list-vis-"))
+  try {
+    const owned = consoleWindow()
+    const baseOs: Win32CaptureOs = {
+      enumerateOwnedWindows: () => [owned],
+      windowTitle: () => "Windows PowerShell",
+      captureClientBgra: () => new Uint8Array(owned.client.width * owned.client.height * 4),
+    }
+    const withoutDesktopEnum = await createWindowsCapture(dir, {
+      appPid: APP_PID,
+      consoleHwnd: CONSOLE_HWND,
+      readConsoleIdentity: () => String(CONSOLE_HWND),
+      onRetained: () => {},
+      os: baseOs,
+    })
+    expect(() => withoutDesktopEnum.consoleWindow!.listVisibleWindows()).toThrow(
+      /enumerateVisibleWindows is unavailable; refusing to fall back to owned windows alone/,
+    )
+
+    const withDesktopEnum = await createWindowsCapture(dir, {
+      appPid: APP_PID,
+      consoleHwnd: CONSOLE_HWND,
+      readConsoleIdentity: () => String(CONSOLE_HWND),
+      onRetained: () => {},
+      os: {
+        ...baseOs,
+        enumerateVisibleWindows: () => [
+          { hwnd: CONSOLE_HWND, ownerPid: CONSOLE_PID, className: "ConsoleWindowClass", width: 800, height: 600 },
+          { hwnd: 0x5555n, ownerPid: 9999, className: "#32770", width: 320, height: 180 },
+        ],
+      },
+    })
+    expect(withDesktopEnum.consoleWindow!.listVisibleWindows()).toEqual([
+      { hwnd: "0x30182", ownerPid: CONSOLE_PID, className: "ConsoleWindowClass", width: 800, height: 600 },
+      { hwnd: "0x5555", ownerPid: 9999, className: "#32770", width: 320, height: 180 },
+    ])
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("Piece 80 point 5 repair (e): enumerateVisibleWindows throws when MAX_TOP_LEVEL_WINDOWS is reached instead of truncating silently", () => {
+  const truncatedOs = loadWin32CaptureOs(
+    createFakeWin32CaptureFfi({
+      getTopWindow: () => 1n,
+      getWindow: (hwnd) => (hwnd <= BigInt(MAX_TOP_LEVEL_WINDOWS) ? hwnd + 1n : 0n),
+    }),
+  )
+  expect(() => truncatedOs.enumerateVisibleWindows!()).toThrow(
+    new RegExp(`reached MAX_TOP_LEVEL_WINDOWS \\(${MAX_TOP_LEVEL_WINDOWS}\\); window census is incomplete`),
+  )
+
+  const smallOs = loadWin32CaptureOs(
+    createFakeWin32CaptureFfi({
+      getTopWindow: () => 10n,
+      getWindow: (hwnd) => (hwnd === 10n ? 11n : 0n),
+    }),
+  )
+  expect(smallOs.enumerateVisibleWindows!().map((row) => row.hwnd)).toEqual([10n, 11n])
 })
