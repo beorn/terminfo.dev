@@ -146,11 +146,11 @@ function differenceRows(pair) {
   </div>
 </div>
 
-<p v-if="!multipleSystems && p.comparableScope === 'true' && p.jointConclusive !== '0'" class="compare-diff-summary">{{ p.differ }} differences among {{ p.jointConclusive }} shared features measured by the same method</p>
+<p v-if="!multipleSystems && p.comparableScope === 'true' && p.jointConclusive !== '0'" class="compare-diff-summary">{{ p.differ }} {{ Number(p.differ) === 1 ? 'difference' : 'differences' }} among {{ p.jointConclusive }} shared {{ Number(p.jointConclusive) === 1 ? 'feature' : 'features' }} measured by the same method</p>
 
 ## Feature Comparison
 
-<p v-if="appOnly">□ marks the {{ appOnly }} features only an app can show; a library has no result there.</p>
+<p v-if="appOnly">□ marks the {{ appOnly }} {{ appOnly === 1 ? 'feature' : 'features' }} only an app can show; a library has no result there.</p>
 
 <div v-for="cat in categories" :key="cat.name" class="compare-category">
 
@@ -213,7 +213,7 @@ function differenceRows(pair) {
 <div v-if="multipleSystems">
   <section v-for="pair in comparisonPairs" :key="pair.labelA + pair.labelB">
     <h2>{{ pair.labelA }} vs {{ pair.labelB }}</h2>
-    <p v-if="pair.comparable">{{ pair.differ }} differences among {{ pair.conclusive }} shared features measured by the same method.</p>
+    <p v-if="pair.comparable">{{ pair.differ }} {{ pair.differ === 1 ? 'difference' : 'differences' }} among {{ pair.conclusive }} shared {{ pair.conclusive === 1 ? 'feature' : 'features' }} measured by the same method.</p>
     <p v-else>We can’t confirm that both tests used the same setup.</p>
     <ResultList v-if="pair.differences.length" :items="differenceRows(pair)" />
   </section>

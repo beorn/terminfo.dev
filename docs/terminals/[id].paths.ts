@@ -2,7 +2,7 @@ import { join, dirname } from "node:path"
 import { fileURLToPath } from "node:url"
 import { loadTerminals as loadTerminalCatalog, subjectLabel, type TerminalRecord } from "@terminfo/catalog"
 import { loadProbes, featureSlug, catLabel, terminalSlug, loadAnalysis } from "../data/load-probes"
-import { publicAbout } from "../data/public-about"
+import { publicAbout, publicDescription } from "../data/public-about"
 import { linkifyContentExcluding } from "../data/linkify-content"
 import { terminalSummary } from "../data/result-summary"
 import { displayVersion } from "../.vitepress/theme/display-version"
@@ -165,7 +165,7 @@ export default {
             routeKey,
             osBackends: JSON.stringify(columns.map((column) => column.name)),
             backendName: meta.label ?? b.name,
-            backendDescription: meta.description ?? "",
+            backendDescription: publicDescription(slug, meta.description ?? "", selected?.subject?.kind),
             backendUrl: meta.url ?? "",
             backendUpstream: meta.upstream ?? "",
             backendType: meta.type ?? "",
@@ -185,9 +185,13 @@ export default {
                     terminalsData[selected.subject.id]?.label,
                   )
                 : (meta.label ?? terminal.name ?? b.name),
-            terminalDescription: meta.description ?? terminal.description ?? "",
+            terminalDescription: publicDescription(
+              slug,
+              meta.description ?? terminal.description ?? "",
+              selected?.subject?.kind,
+            ),
             terminalBody: linkifyContentExcluding(
-              publicAbout(meta.body ?? terminal.body ?? ""),
+              publicAbout(meta.body ?? terminal.body ?? "", slug, selected?.subject?.kind),
               new Set([`/terminals/${slug}`]),
             ),
             terminalUrl: meta.url ?? terminal.url ?? "",
@@ -275,7 +279,10 @@ export default {
           terminalVariant: "",
           pageName: pageOwnName(term.label, ""),
           terminalDescription: term.description ?? "",
-          terminalBody: linkifyContentExcluding(publicAbout(term.body ?? ""), new Set([`/terminals/${term.slug}`])),
+          terminalBody: linkifyContentExcluding(
+            publicAbout(term.body ?? "", term.slug, term.kind),
+            new Set([`/terminals/${term.slug}`]),
+          ),
           terminalUrl: term.url ?? "",
           terminalRepo: term.repo ?? "",
           terminalAuthor: "",

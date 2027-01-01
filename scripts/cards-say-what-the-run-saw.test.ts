@@ -20,10 +20,11 @@ import {
 } from "../docs/.vitepress/theme/card-explain.ts"
 import { evidenceFacts, evidenceSentences, type StoredEvidence } from "../docs/data/evidence-messages.ts"
 import { cardProofViolations, proveRedCard } from "../docs/.vitepress/theme/card-proof.ts"
-import { appSuppliesNote } from "../docs/data/app-supplies.ts"
+import { appSuppliesNote, handsUnhandledToApp, takesHandlersFromApp } from "../docs/data/app-supplies.ts"
+import { offByDefaultOf } from "../docs/data/off-by-default.ts"
 import { classifyUntestableCause, currentTrace, macFolderCommands } from "../docs/data/run-trace.ts"
 import { runTraceFacts } from "@terminfo/run-parser"
-import { storedRow } from "./stored-row.fixture.ts"
+import { preloadStoredRuns, storedRow } from "./stored-row.fixture.ts"
 
 interface Stored {
   readonly status: "supported" | "unsupported"
@@ -5533,5 +5534,159 @@ describe("Piece 99: Warp mouse, Warp 133 A/B/P, and console taskbar cards (#3452
         assertions: [],
       }),
     ).toThrow(/unexpected values/)
+  })
+})
+
+describe("Piece 102: library 133;P, Kitty display off-by-default closing, and mode 1005 widen step (#34529)", () => {
+  const LIB_VTERM = "content/probes-libs/vterm-0.17.1-linux-b1c7c297-3504-45e3-ab24-0f33f976d352.json"
+  const LIB_WEZTERM = "content/probes-libs/wezterm-0.1.0-fork.5-linux-87cb523d-a014-429b-8138-d566053b3658.json"
+  const LIB_ALACRITTY = "content/probes-libs/alacritty-0.26.0-linux-4f511aeb-41bd-4180-b3cb-06181726410f.json"
+  const LIB_LIBVTERM = "content/probes-libs/libvterm-0.3.3-linux-441e1f9b-7051-4222-84c5-1b3d8b87da52.json"
+  const LIB_XTERMJS = "content/probes-libs/xtermjs-6.0.0-linux-948a1f91-d1cd-49f2-89c1-e2e6c7ae7bb1.json"
+  const LIB_VT100_RUST = "content/probes-libs/vt100-rust-0.18.1-linux-451c8ec8-1a58-430e-b8eb-58a9d870e92f.json"
+  const LIB_KITTY = "content/probes-libs/kitty-0.51.1-linux-200d6cf4-d322-4168-be37-b0cc865684ce.json"
+  const APP_XTERM = "content/probes-apps/xterm-414-linux-91ad08a6cf3f89c3e8517f74aada9850.json"
+  const APP_CMUX = "content/probes-apps/cmux-0.65.2-macos-7adefd3d2c4e6a4bab32a751d8b2fc54.json"
+  const MUX_ZELLIJ = "content/probes-mux/zellij-0.46.1-linux-1924a5ebbfe49abeea9af0867f3586c4.json"
+  const MUX_SCREEN = "content/probes-mux/screen-5.0.3-linux-64ab7114f68c560f9eb702cf1c4e8808.json"
+  const APP_CURSOR = "content/probes-apps/cursor-3.35.4-macos-6c1db5ee170f1f569f07391e1378621f.json"
+
+  const catalog = JSON.parse(readFileSync("content/features.json", "utf8")) as Record<
+    string,
+    { name: string; sequence?: string; probe?: string }
+  >
+
+  function buildRealCard(gitPath: string, featureId: string, overrides: Readonly<Record<string, unknown>> = {}) {
+    const loaded = storedRow(gitPath, featureId)
+    const cell = loaded.traceCell()
+    const subject = loaded.version.subject
+    const desc = catalog[featureId]
+    return buildCardModel({
+      status: cell.status,
+      featureId,
+      featureName: desc?.name ?? featureId,
+      shortSubjectName: subject.id,
+      subjectKind: subject.kind,
+      subjectPage: subject.id,
+      subjectVersion: subject.version,
+      subjectOs: subject.os,
+      nonDefaultSetting: loaded.version.nonDefaultSetting,
+      assertionType: cell.assertionType,
+      declaredSequence: desc?.sequence,
+      untestableCause: cell.untestableCause,
+      traceEvidence: cell.evidence,
+      exchange: cell,
+      parserState: cell.parserState,
+      handsUnhandledToApp: handsUnhandledToApp(subject),
+      takesHandlersFromApp: takesHandlersFromApp(subject),
+      ...overrides,
+    } as never)
+  }
+
+  it("#6 OSC 133;P uses the same library-unhandled words as 133;A, and leaves non-forwarding libraries unchanged", () => {
+    preloadStoredRuns([
+      [LIB_LIBVTERM, "extensions.osc133-p"],
+      [LIB_LIBVTERM, "extensions.osc133-a"],
+      [LIB_VT100_RUST, "extensions.osc133-p"],
+      [LIB_VT100_RUST, "extensions.osc133-a"],
+      [LIB_XTERMJS, "extensions.osc133-p"],
+      [LIB_XTERMJS, "extensions.osc133-a"],
+      [LIB_ALACRITTY, "extensions.osc133-p"],
+      [LIB_KITTY, "extensions.osc133-p"],
+    ])
+    for (const path of [LIB_LIBVTERM, LIB_VT100_RUST]) {
+      const pCard = buildRealCard(path, "extensions.osc133-p")
+      const aCard = buildRealCard(path, "extensions.osc133-a")
+      expect(pCard.received?.words).toBe(aCard.received?.words.replace("OSC 133;A", "OSC 133;P"))
+      expect(pCard.received?.words).toBe(
+        "The library doesn’t handle OSC 133;P. It passes unknown commands on, so an app can handle it itself",
+      )
+    }
+    const xtermP = buildRealCard(LIB_XTERMJS, "extensions.osc133-p")
+    const xtermA = buildRealCard(LIB_XTERMJS, "extensions.osc133-a")
+    expect(xtermP.received?.words).toBe(xtermA.received?.words.replace("OSC 133;A", "OSC 133;P"))
+    expect(xtermP.received?.words).toBe("The library doesn’t handle OSC 133;P. An app can add its own handler for it")
+    // Negative guards: Alacritty (no forwarding/handler API) and Kitty (stores no mark) must not gain app-handler words.
+    expect(buildRealCard(LIB_ALACRITTY, "extensions.osc133-p").received?.words).toBe(
+      "The library doesn’t handle OSC 133;P",
+    )
+    expect(buildRealCard(LIB_KITTY, "extensions.osc133-p").received?.words).toBe("The library doesn’t store the mark")
+  })
+
+  it("#8 Kitty graphics display names the transmit setting on default WezTerm (lib) and vterm.js, never on Alacritty or non-default runs, with no row badge", () => {
+    preloadStoredRuns([
+      [LIB_WEZTERM, "extensions.kitty-graphics.display"],
+      [LIB_VTERM, "extensions.kitty-graphics.display"],
+      [LIB_ALACRITTY, "extensions.kitty-graphics.display"],
+    ])
+    expect(buildRealCard(LIB_WEZTERM, "extensions.kitty-graphics.display").closing).toBe(
+      "The library takes no Kitty images as delivered, so there was none to show. Its setting enable_kitty_graphics() = true turns them on.",
+    )
+    expect(buildRealCard(LIB_VTERM, "extensions.kitty-graphics.display").closing).toBe(
+      "The library takes no Kitty images as delivered, so there was none to show. Its setting kittyGraphicsImages: true turns them on.",
+    )
+    // Negative guards: Alacritty has no off-by-default transmit entry; a non-default run must not claim default delivery.
+    const fallback = "The library didn’t confirm our test image, so we couldn’t test showing or animating it."
+    expect(buildRealCard(LIB_ALACRITTY, "extensions.kitty-graphics.display").closing).toBe(fallback)
+    expect(
+      buildRealCard(LIB_WEZTERM, "extensions.kitty-graphics.display", {
+        nonDefaultSetting: {
+          setting: "enable_kitty_graphics",
+          value: "true",
+          default: "false",
+          features: ["extensions.kitty-graphics.transmit"],
+        },
+      }).closing,
+    ).toBe(fallback)
+    // No "off by default" row badge on Untestable display rows.
+    const wez = storedRow(LIB_WEZTERM, "extensions.kitty-graphics.display")
+    expect(
+      offByDefaultOf(
+        "extensions.kitty-graphics.display",
+        { page: "wezterm", sources: { r1: { subject: wez.version.subject } } },
+        { status: "untestable", origin: { runId: "r1" } },
+      ),
+    ).toBeUndefined()
+  })
+
+  it("#12 mode 1005 inserts the window-widen step from CSI 18 t answers on widened runs and omits it when width didn't change", () => {
+    preloadStoredRuns([
+      [APP_XTERM, "modes.utf8-mouse-1005"],
+      [APP_CMUX, "modes.utf8-mouse-1005"],
+      [MUX_ZELLIJ, "modes.utf8-mouse-1005"],
+      [MUX_SCREEN, "modes.utf8-mouse-1005"],
+      [APP_CURSOR, "modes.utf8-mouse-1005"],
+    ])
+    const xtermSteps = buildRealCard(APP_XTERM, "modes.utf8-mouse-1005").steps
+    expect(xtermSteps[1]?.code).toBe("ESC [ 18 t")
+    expect(xtermSteps[2]).toMatchObject({ code: "", words: "Widen the window from 100 to 107 columns" })
+    expect(xtermSteps[2]?.result).toBeUndefined()
+    expect(xtermSteps.at(-1)).toMatchObject({ words: "Click the left mouse button", result: "pass" })
+
+    const cmuxSteps = buildRealCard(APP_CMUX, "modes.utf8-mouse-1005").steps
+    expect(cmuxSteps[1]?.code).toBe("ESC [ 18 t")
+    expect(cmuxSteps[2]).toMatchObject({ code: "", words: "Widen the window from 94 to 126 columns" })
+
+    const zellijSteps = buildRealCard(MUX_ZELLIJ, "modes.utf8-mouse-1005").steps
+    expect(zellijSteps[1]?.code).toBe("ESC [ 18 t")
+    expect(zellijSteps[2]).toMatchObject({ code: "", words: "Widen the window from 61 to 107 columns" })
+
+    // Red widened mux card: proveRedCard keeps the widen step and passes cardProofViolations.
+    const screenRow = storedRow(MUX_SCREEN, "modes.utf8-mouse-1005")
+    const screenCell = screenRow.traceCell()
+    const screenBuilt = buildRealCard(MUX_SCREEN, "modes.utf8-mouse-1005")
+    const screenProved = proveRedCard(screenBuilt, "modes.utf8-mouse-1005", {
+      events: screenCell.events,
+      assertionType: screenCell.assertionType,
+      subject: screenRow.version.subject.id,
+      status: "unsupported",
+    }).model
+    expect(screenBuilt.steps.at(-1)).toMatchObject({ words: "Click the left mouse button", result: "fail" })
+    expect(screenProved.steps[2]).toMatchObject({ code: "", words: "Widen the window from 61 to 107 columns" })
+    expect(cardProofViolations(screenProved, "screen-1005")).toEqual([])
+
+    // Negative guard: Cursor's window stayed 124 columns wide, so no widen step may appear.
+    const cursorSteps = buildRealCard(APP_CURSOR, "modes.utf8-mouse-1005").steps
+    expect(cursorSteps.some((step) => step.words.includes("Widen the window"))).toBe(false)
   })
 })

@@ -332,12 +332,6 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     when: /"before":(\[[^\]]*\]),"first":\1,/,
     no: "The library doesn’t store the mark",
   },
-  {
-    test: "extensions.osc133-p",
-    when: /"target":\{"kind":"osc","code":"133"\}/,
-    expected: "The library handles OSC 133;P",
-    no: "The library doesn’t handle OSC 133;P",
-  },
   // What the run was judged by, matched by its stored condition.
   ...Object.entries(STYLE_ANSWERS).map(([test, what]) => ({
     test,

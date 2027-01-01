@@ -62,9 +62,10 @@ const countSentence = computed(() => {
   const decided = Number(current.value.bothDecided)
   const compared = Number(current.value.jointConclusive)
   const differ = Number(current.value.differ)
+  const featureWord = decided === 1 ? "feature" : "features"
   return decided === compared
-    ? `Both apps gave a yes or no for ${decided} features, measured by the same method; ${differ} differ.`
-    : `Both apps gave a yes or no for ${decided} features. We compared the ${compared} measured by the same method. The results differ for ${differ}.`
+    ? `Both apps gave a yes or no for ${decided} ${featureWord}, measured by the same method; ${differ} differ.`
+    : `Both apps gave a yes or no for ${decided} ${featureWord}. We compared the ${compared} measured by the same method. The results differ for ${differ}.`
 })
 
 function featureLink(row: Row) {
@@ -106,9 +107,9 @@ function featureLinks(rows: Row[]) {
     </div>
 
     <p v-if="Number(current.jointConclusive)" class="comparison-lead">
-      <strong>{{ current.appLabelB }}</strong> alone supports <strong>{{ onlyB }}</strong> features,
-      <strong>{{ current.appLabelA }}</strong> alone supports <strong>{{ onlyA }}</strong>, and
-      <strong>{{ bothSupport.length + neitherSupports.length }}</strong> match.
+      <strong>{{ current.appLabelB }}</strong> alone supports <strong>{{ onlyB }}</strong>
+      {{ onlyB === 1 ? "feature" : "features" }}, <strong>{{ current.appLabelA }}</strong> alone supports
+      <strong>{{ onlyA }}</strong>, and <strong>{{ bothSupport.length + neitherSupports.length }}</strong> match.
     </p>
     <div v-if="comparison.appSharedOs !== 'true'" class="comparison-unavailable">
       <p>The apps have no recorded measurements on a shared operating system.</p>

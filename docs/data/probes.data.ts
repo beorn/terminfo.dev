@@ -26,6 +26,7 @@ import { selectedSiteWorkingRun, siteWorkingHistory, type WorkingContext, type W
 import { createBuildMetadata } from "../../scripts/build-metadata.ts"
 import { siteProbesPath } from "../../scripts/site-out.ts"
 import { publicFeatures } from "./public-features.ts"
+import { GROK_BUILD_LABEL, publicDescription } from "./public-about.ts"
 import { loadRunObservers, type RunObservers } from "./run-observers.ts"
 import { displayVersions } from "../.vitepress/theme/display-version.ts"
 import { measuredSourceRuns } from "./measured-sources.ts"
@@ -362,13 +363,19 @@ export async function loadFullProbes(
   if (projection.grokBuildVersion && catalog.cursor) {
     catalog.cursor = {
       ...catalog.cursor,
-      label: "Grok Build (formerly Cursor)",
+      label: GROK_BUILD_LABEL,
       description: "AI coding app with an integrated terminal.",
       body: "",
     }
   }
   for (const [id, terminal] of Object.entries(catalog)) {
-    meta[id] = { ...meta[id], ...terminal }
+    meta[id] = {
+      ...meta[id],
+      ...terminal,
+      ...(terminal.description && {
+        description: publicDescription(terminal.slug, terminal.description, terminal.kind),
+      }),
+    }
   }
   const systemCounts = new Map<string, number>()
   const routeMeta = new Map<string, BackendMeta>()
@@ -386,12 +393,15 @@ export async function loadFullProbes(
     // #37761 item 10: a manifest backend entry describes the headless library of that id (Ghostty's is the
     // ghostty-web wasm build), so an app or multiplexer context keeps only the catalog's own facts about it.
     const own = kind === "lib" ? meta[id] : appMeta(meta[id], catalog[id])
+    const routeSlug = routeKey !== id ? routeKey : (own?.slug ?? id)
+    const libDesc = kind === "lib" ? publicDescription(routeSlug, own?.description ?? "", kind) : own?.description
     const original =
       routeMeta.get(routeKey) ??
       (routeKey === id && (kind === "term" || !appIds.has(id))
-        ? { ...own }
+        ? { ...own, ...(libDesc && { description: libDesc }) }
         : {
             ...own,
+            ...(libDesc && { description: libDesc }),
             label: subjectLabel(catalog, id, kind, own?.label),
             ...(routeKey !== id && { slug: routeKey }),
           })
