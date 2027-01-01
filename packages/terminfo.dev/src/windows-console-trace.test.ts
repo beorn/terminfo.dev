@@ -99,6 +99,28 @@ test("sends nothing when the trace can't start, and names the reason", async () 
   expect(calls).toHaveLength(2)
 })
 
+test("ends the link a traced OSC 8 opened, after the trace, even when a later command isn't answered", async () => {
+  const osc8 = "8;;https://example.com/terminfo-osc8"
+  const openLink = (sent: readonly string[]) => [...sent.join("").matchAll(/\x1b\]8;[^;]*;([^\x07\x1b]*)/g)].at(-1)?.[1]
+  const answered = look({ commands: [osc8, "133;A"] })
+  await answered.result
+  expect(answered.sent.join("")).toContain(osc8)
+  expect(openLink(answered.sent)).toBe("")
+
+  const sent: string[] = []
+  const unanswered = look({
+    commands: [osc8, "133;A"],
+    send: async (output) => {
+      sent.push(output)
+      if (output.includes("133;A")) throw new Error("no answer")
+    },
+  })
+  await expect(unanswered.result).rejects.toThrow("no answer")
+  expect(openLink(sent)).toBe("")
+
+  expect(look({ commands: ["133;A"] }).sent.join("")).not.toContain("]8;")
+})
+
 test("says so when the trace can't be read", async () => {
   const { result } = look({}, "tracerpt.exe")
   expect(await result).toMatchObject({ steps: { read: "5: Access is denied." }, note: "the trace could not be read" })

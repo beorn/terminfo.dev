@@ -176,7 +176,10 @@ async function traceInto(folder: string, options: Parameters<typeof lookAtConsol
     for (const body of [`7779;${nonce}`, ...options.commands]) await send(both(body))
   } finally {
     run("stop", "logman.exe", ["stop", SESSION, "-ets"])
-    if (original !== undefined) await send(`\x1b]2;${original}\x07`)
+    // A traced OSC 8 opens a link, and everything printed after it would belong to that link.
+    const endLink = options.commands.some((body) => body.startsWith("8;")) ? both("8;;") : ""
+    const restore = endLink + (original === undefined ? "" : `\x1b]2;${original}\x07`)
+    if (restore) await send(restore)
   }
   const known = { nonce, sent, title }
   if (!run("read", "tracerpt.exe", [etl, "-o", xml, "-of", "XML", "-y"])) {

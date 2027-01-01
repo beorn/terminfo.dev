@@ -68,6 +68,8 @@ interface Osc8SimOptions {
   waitAfterCtrlClickMs?: number
   lateOsc8HitDuringDirectOpen?: boolean
   conhostLowercaseMotion?: boolean
+  /** A link that something before this test opened and never closed; this console underlines every linked word. */
+  linkLeftOpen?: boolean
 }
 
 async function runWindowsOsc8Sim(opts: Osc8SimOptions = {}) {
@@ -82,6 +84,7 @@ async function runWindowsOsc8Sim(opts: Osc8SimOptions = {}) {
   let mouse1003 = false
   let mouse1006 = false
   let currentVisual = "blank"
+  let openLink = opts.linkLeftOpen === true
   let printedOsc8Url: string | undefined
   let hovering = false
   let clickCount = 0
@@ -101,7 +104,11 @@ async function runWindowsOsc8Sim(opts: Osc8SimOptions = {}) {
     if (text.includes("\x1b[?1006h")) mouse1006 = true
     if (text.includes("\x1b[?1006l")) mouse1006 = false
 
-    if (text.includes("\x1b[4mlink-word\x1b[24m")) {
+    if (/^\x1b\]8;;\x07/.test(text)) openLink = false
+    if (openLink && text.includes("link-word")) {
+      currentVisual = "osc8-underlined-word"
+      eventOrder.push("write:linked")
+    } else if (text.includes("\x1b[4mlink-word\x1b[24m")) {
       currentVisual = opts.sgr4MatchesPlain ? "plain-word" : "underlined-word"
       hovering = false
       eventOrder.push("write:underline")
@@ -389,6 +396,13 @@ describe("Generic Windows URL opener, loopback link catcher, and Ctrl+click inpu
 })
 
 describe("Hosted Windows OSC 8 probe (#34529 Piece 80 point 6)", () => {
+  test("ends a link that was left open before the test, so its plain words are plain", async () => {
+    const { row, eventOrder } = await runWindowsOsc8Sim({ subjectId: "conhost", linkLeftOpen: true })
+    expect(eventOrder).toContain("write:plain")
+    expect(eventOrder).not.toContain("write:linked")
+    expect(row.status).toBe("unsupported")
+  })
+
   test("grades Unsupported (No) in exact order (pointer+pictures -> Ctrl+click -> direct open LAST) with zero extra clicks; passes parseObservation, validateCurrentAssertions, and parseRun", async () => {
     const { batch, row, eventOrder, clickCount, ctrlClickCount } = await runWindowsOsc8Sim({ subjectId: "conhost" })
     expect(row.status).toBe("unsupported")

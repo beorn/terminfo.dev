@@ -184,8 +184,8 @@ export async function windowsOsc8LinkResult(ctx: TermProbeSource): Promise<Probe
 
   beginCaptureLifecycle(ctx)
   try {
-    // 0. Clear screen and take the baseline crop so we have the calibrated text origin in owned-window pixels.
-    ctx.write("\x1b[0m\x1b[2J\x1b[1;1H")
+    // 0. End any open link, clear the screen and take the baseline crop, which also gives the calibrated text origin.
+    ctx.write("\x1b]8;;\x07\x1b[0m\x1b[2J\x1b[1;1H")
     if (!(await ctx.queryCursorPosition())) {
       return notTestedResult("Open: cursor position was not answered before baseline capture", { step: "baseline-cpr" })
     }
