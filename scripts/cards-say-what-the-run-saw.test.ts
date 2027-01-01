@@ -3090,6 +3090,14 @@ describe("Piece 82 Point 1: multiplexer scrollback.viewport-hold-output (#34529)
   }
 
   const cardFor = (status: "supported" | "unsupported", callback: unknown) => {
+    const events = [
+      { kind: "write" as const, sequence: "\x1bc\x1b[3J\x1b[?25l\x1b[H" },
+      { kind: "write" as const, sequence: "mvh00000001-L0000" },
+      { kind: "query" as const, sequence: "\x1b[6n", reason: "reply", raw: "\x1b[24;1R", match: ["\x1b[24;1R", "24", "1"] },
+      { kind: "write" as const, sequence: "\r\nmvh00000001-L0044" },
+      { kind: "query" as const, sequence: "\x1b[6n", reason: "reply", raw: "\x1b[24;1R", match: ["\x1b[24;1R", "24", "1"] },
+    ]
+    const writes = events.filter((e) => e.kind === "write").map((e) => e.sequence)
     const stored = {
       runId: "piece82-p1",
       featureId: "scrollback.viewport-hold-output",
@@ -3097,7 +3105,7 @@ describe("Piece 82 Point 1: multiplexer scrollback.viewport-hold-output (#34529)
       os: "linux",
       status,
       assertionType: "buffer_state",
-      writes: [],
+      writes,
       queries: [],
       frameKinds: [],
       exchangeExtra: {},
@@ -3115,33 +3123,42 @@ describe("Piece 82 Point 1: multiplexer scrollback.viewport-hold-output (#34529)
       declaredSequence: "",
       expectedSentence: "",
       traceEvidence: evidence,
-      exchange: { status, evidence, writes: [], events: [], assertions: stored.assertions },
+      exchange: { status, evidence, writes, events, assertions: stored.assertions },
     } as never)
     return { evidence, model }
   }
 
-  it("renders Yes, No (one line on), and No (jump) with the app sentences and multiplexer evidence", () => {
+  it("renders Yes, No (one line on), and No (jump) naming the scroll key or command from record.route", () => {
     const yes = cardFor("supported", yesReading)
     expect(yes.model.expected?.words).toBe("The view stays in place")
     expect(yes.model.received?.words).toBe("The view stays in place")
+    expect(yes.model.received?.value).toBeUndefined()
     expect(yes.evidence).toEqual([
-      "Scrolled back with the multiplexer's own keys, printed new lines, and compared the first visible line before and after.",
+      "Scrolled back with Ctrl+b [ then Page Up, printed new lines, and compared the first visible line before and after.",
       "The first visible line stayed in place for both ordinary and synchronized output.",
     ])
+    expect(yes.evidence.join(" ").toLowerCase()).not.toContain("end of the history")
+    expect(yes.model.steps.find((s) => s.result === "pass")?.code).toBe("mvh00000001-L0044")
 
     const follow = cardFor("unsupported", followReading)
     expect(follow.model.expected?.words).toBe("The view stays in place")
     expect(follow.model.received?.words).toBe("The view moves with new output instead of staying in place")
     expect(follow.evidence[0]).toBe(
-      "Scrolled back with the multiplexer's own keys, printed new lines, and compared the first visible line before and after.",
+      "Scrolled back with Ctrl+a [ then Ctrl+b, printed new lines, and compared the first visible line before and after.",
     )
+    expect(follow.model.steps.find((s) => s.result === "fail")?.code).toBe("mvh00000001-L0044")
 
     const snap = cardFor("unsupported", snapReading)
     expect(snap.model.expected?.words).toBe("The view stays in place")
-    expect(snap.model.received?.words).toBe("The view jumps back down as soon as a new line is printed")
+    expect(snap.model.received?.words).toBe("The view jumps to the bottom")
+    expect(snap.evidence[0]).toBe(
+      "Scrolled back with zellij action page-scroll-up, printed new lines, and compared the first visible line before and after.",
+    )
+    expect(snap.evidence[1]).toBe("As soon as the new line arrived, the view jumped to the bottom.")
+    expect(snap.model.steps.find((s) => s.result === "fail")?.code).toBe("mvh00000001-L0044")
   })
 
-  it("refuses drift, failed quiet control, and verdict mismatches", () => {
+  it("refuses drift, failed quiet control, verdict mismatches, and unknown or missing route", () => {
     const drift = {
       ...yesReading,
       phases: {
@@ -3156,6 +3173,17 @@ describe("Piece 82 Point 1: multiplexer scrollback.viewport-hold-output (#34529)
       phases: { ...yesReading.phases, ordinary: { ...yesReading.phases.ordinary, quietWaitMs: 50 } },
     }
     expect(() => cardFor("supported", shortQuiet)).toThrow(/multiplexer viewport-hold phases/)
+    expect(() => cardFor("supported", { ...yesReading, route: undefined })).toThrow()
+    expect(() => cardFor("supported", { ...yesReading, route: "" })).toThrow()
+    expect(() => cardFor("supported", { ...yesReading, route: "some unknown scroll route" })).toThrow(
+      /recognized scroll key or command/,
+    )
+    expect(() =>
+      cardFor("supported", {
+        ...yesReading,
+        route: "tmux delivered copy-mode keys (kitty Page_Up; exit with q)",
+      }),
+    ).toThrow(/recognized scroll key or command/)
   })
 })
 

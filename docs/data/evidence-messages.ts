@@ -220,8 +220,8 @@ export type EvidenceFacts =
   | { kind: "app-state"; read: "held-alt-screen"; lines: number; keptSeparate: boolean }
   | { kind: "app-state"; read: "held-erase"; erased: boolean }
   | { kind: "app-state"; read: "held-osc720"; scrolled: boolean; lines?: number }
-  /** Multiplexer scrollback.viewport-hold-output: first visible line before/after ordinary and synchronized output (#34529 Piece 82.1). */
-  | { kind: "app-state"; read: "mux-viewport-hold"; held: boolean; snapped: boolean; inSync: boolean }
+  /** Multiplexer scrollback.viewport-hold-output: first visible line before/after ordinary and synchronized output (#34529 Piece 82.1 / Piece 91). */
+  | { kind: "app-state"; read: "mux-viewport-hold"; held: boolean; snapped: boolean; inSync: boolean; scrollAction: string }
   /** Herdr OSC 9;4 progress bar: unchanged whole window + outer log with clipboard and printed text (#34529 Piece 82.4). */
   | { kind: "app-state"; read: "herdr-progress" }
   /** Multiplexer DECSCLM smooth scrolling: outer log + 400-line equal pace times (#34529 Piece 82.7). */
@@ -3024,6 +3024,13 @@ function bareRecordReading(stored: StoredEvidence): EvidenceFacts | undefined {
       if (ordinary === null || synchronized === null) {
         refuse("multiplexer viewport-hold phases that don't satisfy the test's controls")
       }
+      const routeRaw = typeof cb.route === "string" ? cb.route.trim() : ""
+      const routeMatch =
+        /delivered (?:copy-mode keys|scroll commands) \(([^;()]+);\s*(?:exit|return) with [^;()]+\)$/.exec(routeRaw)
+      const scrollAction = routeMatch?.[1]?.trim().replace(/\bPage_?Up\b/g, "Page Up")
+      if (!scrollAction || /\b(?:kitty|wezterm|ghostty|alacritty|xterm)\b/i.test(scrollAction)) {
+        refuse("multiplexer viewport-hold reading without a recognized scroll key or command in route")
+      }
       const held = ordinary === "held" && synchronized === "held"
       if (passed !== held) refuse("multiplexer viewport-hold phases that don't match the verdict")
       const failed = ordinary !== "held" ? ordinary : synchronized
@@ -3033,6 +3040,7 @@ function bareRecordReading(stored: StoredEvidence): EvidenceFacts | undefined {
         held,
         snapped: !held && failed === "snapped",
         inSync: !held && ordinary === "held",
+        scrollAction,
       }
     }
   }
@@ -4644,11 +4652,11 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
     }
     if (facts.read === "mux-viewport-hold") {
       return [
-        "Scrolled back with the multiplexer's own keys, printed new lines, and compared the first visible line before and after.",
+        `Scrolled back with ${facts.scrollAction}, printed new lines, and compared the first visible line before and after.`,
         facts.held
           ? "The first visible line stayed in place for both ordinary and synchronized output."
           : facts.snapped
-            ? `As soon as the new line arrived${facts.inSync ? " inside a synchronized update" : ""}, the view jumped back to the bottom.`
+            ? `As soon as the new line arrived${facts.inSync ? " inside a synchronized update" : ""}, the view jumped to the bottom.`
             : `The view moved down one line with the new output${facts.inSync ? " inside a synchronized update" : ""} instead of staying in place.`,
       ]
     }
