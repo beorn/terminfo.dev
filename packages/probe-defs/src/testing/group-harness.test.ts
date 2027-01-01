@@ -14,6 +14,8 @@ import {
   contractGaps,
   inertLibProbeSource,
   loadGroupRows,
+  regradeRow,
+  replayTermProbeSource,
   requireStoredObservation,
   storedObservation,
   type NamedUnavailable,
@@ -144,3 +146,26 @@ test.each(ALL_PROBES.map((probe) => [probe.id, probe] as const))(
     expect(result.observation?.outcome).not.toBe("supported")
   },
 )
+
+test("Piece 98 #4: replayTermProbeSource and regradeRow enforce UndeclaredTerminalGeometry", async () => {
+  const undeclared = replayTermProbeSource(new Map(), {}, { id: "input.button-event-mouse" })
+  expect(() => undeclared.rows).toThrow(/accessed undeclared or unavailable terminal geometry/)
+  expect(() => undeclared.cols).toThrow(/accessed undeclared or unavailable terminal geometry/)
+
+  const declared = replayTermProbeSource(new Map(), {}, { id: "modes.deccolm", termNeedsGeometry: true })
+  expect(declared.cols).toBe(80)
+  expect(declared.rows).toBe(24)
+
+  await expect(
+    regradeRow(
+      {
+        id: "input.button-event-mouse",
+        term: async (ctx) => ({ pass: ctx.rows > 0 }),
+      } as never,
+      { id: "input.button-event-mouse", expected: "decided", claim: "mouse" },
+      {
+        term: replayTermProbeSource(new Map()),
+      },
+    ),
+  ).rejects.toMatchObject({ name: "UndeclaredTerminalGeometry" })
+})

@@ -8,6 +8,7 @@
  * @testonly none
  */
 import { describe, expect, test } from "vitest"
+import { withGuardedTerminalGeometry } from "./helpers.ts"
 import { inputProbes, isUrxvtMouse, URXVT_CLICK_SETUP } from "./input.ts"
 import { modesProbes as modeProbes } from "./modes.ts"
 import type { TermProbeSource } from "./types.ts"
@@ -77,52 +78,56 @@ async function app(
   const modes = new Set<string>()
   let [received, cols] = ["", 80]
   const probe = [...inputProbes, ...modeProbes].find((one) => one.id === id)!
-  const result = await probe.term!({
-    kind: "live",
-    now: () => Date.now(),
-    cols: 80,
-    rows: 24,
-    write: (bytes: string) => {
-      for (const [, mode, state] of bytes.matchAll(/\?(\d+)([hl])/g)) {
-        if (state === "h") modes.add(mode!)
-        else modes.delete(mode!)
-      }
-      if (bytes.includes("\x1b=")) modes.add("keypad")
-      if (bytes.includes("\x1b>")) modes.delete("keypad")
-    },
-    query: async () => ["", "24", String(cols)],
-    queryMode: async (mode: number) => (modes.has(String(mode)) ? "set" : "reset"),
-    queryWithSentinel: async () => null,
-    input: {
-      injectClick: async (button: number, at?: { x: number }) => {
-        received += sends(button === 1 ? "click" : "wheel", modes, at && at.x > 400 ? 100 : 48)
+  const result = await probe.term!(
+    withGuardedTerminalGeometry(
+      {
+        kind: "live",
+        now: () => Date.now(),
+        write: (bytes: string) => {
+          for (const [, mode, state] of bytes.matchAll(/\?(\d+)([hl])/g)) {
+            if (state === "h") modes.add(mode!)
+            else modes.delete(mode!)
+          }
+          if (bytes.includes("\x1b=")) modes.add("keypad")
+          if (bytes.includes("\x1b>")) modes.delete("keypad")
+        },
+        query: async () => ["", "24", String(cols)],
+        queryMode: async (mode: number) => (modes.has(String(mode)) ? "set" : "reset"),
+        queryWithSentinel: async () => null,
+        input: {
+          injectClick: async (button: number, at?: { x: number }) => {
+            received += sends(button === 1 ? "click" : "wheel", modes, at && at.x > 400 ? 100 : 48)
+          },
+          injectKey: async (key: "a" | "KP_Add") => {
+            received += sends(key, modes, 0)
+          },
+          injectMove: async () => {
+            if (!silentMoves) throw new Error("macOS move refused")
+          },
+          injectDrag: async () => {
+            received += sends("drag", modes, 48)
+          },
+          resizeWindow: async (width: number, height: number) => {
+            cols = width === 1400 ? 144 : 80
+            return { width: 560, height }
+          },
+        },
+        readInput: async (pattern: RegExp, _: number, act: () => Promise<void>) => {
+          received = ""
+          await act()
+          return pattern.exec(received)
+        },
+        readInjected: async (pattern: RegExp, _: number, act: () => Promise<void>) => {
+          received = ""
+          await act()
+          return { match: pattern.exec(received), reason: "reply", raw: received, rawBase64: btoa(received) }
+        },
+        ...more,
       },
-      injectKey: async (key: "a" | "KP_Add") => {
-        received += sends(key, modes, 0)
-      },
-      injectMove: async () => {
-        if (!silentMoves) throw new Error("macOS move refused")
-      },
-      injectDrag: async () => {
-        received += sends("drag", modes, 48)
-      },
-      resizeWindow: async (width: number, height: number) => {
-        cols = width === 1400 ? 144 : 80
-        return { width: 560, height }
-      },
-    },
-    readInput: async (pattern: RegExp, _: number, act: () => Promise<void>) => {
-      received = ""
-      await act()
-      return pattern.exec(received)
-    },
-    readInjected: async (pattern: RegExp, _: number, act: () => Promise<void>) => {
-      received = ""
-      await act()
-      return { match: pattern.exec(received), reason: "reply", raw: received, rawBase64: btoa(received) }
-    },
-    ...more,
-  } as unknown as TermProbeSource)
+      probe,
+      { rows: 24, cols: 80 },
+    ) as unknown as TermProbeSource,
+  )
   return { outcome: result.observation?.outcome, note: result.observation?.note, response: result.response, modes }
 }
 
@@ -249,6 +254,7 @@ describe("Piece 97 Part A: Warp dual-screen 1002 drags and 1003 moves (#34529)",
       readonly dropNormalRelease?: boolean
       readonly dropPositionAt?: number
       readonly dropPositionFrom?: number
+      readonly dropSizeAt?: "before" | "after"
       readonly resizeDuringTest?: boolean
       readonly sameAltEnd?: boolean
     } = {},
@@ -260,102 +266,118 @@ describe("Piece 97 Part A: Warp dual-screen 1002 drags and 1003 moves (#34529)",
     let normalDragCount = 0
     let normalMoveCount = 0
     let posCalls = 0
+    let sizeCalls = 0
     let rows = 24
     let lastMove = ""
     const probe = [...inputProbes, ...modeProbes].find((one) => one.id === id)!
-    const ctx = {
-      kind: "live" as const,
-      backendName: opts.backendName ?? "warp",
-      now: () => Date.now(),
-      cols: 80,
-      get rows() {
-        return rows
-      },
-      captureGeometry,
-      write: (bytes: string) => {
-        writes.push(bytes)
-        for (const [, mode, state] of bytes.matchAll(/\?(\d+)([hl])/g)) {
-          if (state === "h") modes.add(mode!)
-          else modes.delete(mode!)
-        }
-      },
-      query: async () => null,
-      queryMode: async () => null,
-      queryWithSentinel: async () => null,
-      queryCursorPosition: async () => {
-        posCalls += 1
-        if (opts.dropPositionAt === posCalls || posCalls >= (opts.dropPositionFrom ?? Infinity)) return null
-        return { row: 1, col: 1 }
-      },
-      input: {
-        injectClick: async () => {
-          if (modes.has("1000") && modes.has("1006")) received += "\x1b[<0;20;12M\x1b[<0;20;12m"
+    const ctx = withGuardedTerminalGeometry(
+      {
+        kind: "live" as const,
+        backendName: opts.backendName ?? "warp",
+        now: () => Date.now(),
+        captureGeometry,
+        write: (bytes: string) => {
+          writes.push(bytes)
+          for (const [, mode, state] of bytes.matchAll(/\?(\d+)([hl])/g)) {
+            if (state === "h") modes.add(mode!)
+            else modes.delete(mode!)
+          }
         },
-        injectKey: async (key: string) => {
-          received += key
+        query: async (seq: string, pattern: RegExp) => {
+          if (seq === "\x1b[18t") {
+            sizeCalls += 1
+            if (opts.dropSizeAt === "before" && sizeCalls === 1) return null
+            if (opts.dropSizeAt === "after" && !modes.has("1049") && sizeCalls >= 2) return null
+            return pattern.exec(`\x1b[8;${rows};80t`)
+          }
+          return null
         },
-        injectMove: async (x: number, y: number) => {
-          // A move to the place the mouse already has is no movement, so no terminal could report it.
-          if (lastMove === `${x};${y}`) return
-          lastMove = `${x};${y}`
-          const onAlt = modes.has("1049")
-          const col = Math.floor(x / 8) + 1
-          const row = Math.floor(y / 16) + 1
-          if (!modes.has("1003") || !modes.has("1006")) {
-            if ((onAlt && opts.modeOffLeak === "alt") || (!onAlt && opts.modeOffLeak === "normal")) {
-              received += `\x1b[<35;${col};${row}M`
+        queryMode: async () => null,
+        queryWithSentinel: async () => null,
+        queryCursorPosition: async () => {
+          posCalls += 1
+          if (opts.dropPositionAt === posCalls || posCalls >= (opts.dropPositionFrom ?? Infinity)) return null
+          return { row: 1, col: 1 }
+        },
+        input: {
+          injectClick: async () => {
+            if (modes.has("1000") && modes.has("1006")) received += "\x1b[<0;20;12M\x1b[<0;20;12m"
+          },
+          injectKey: async (key: string) => {
+            received += key
+          },
+          injectMove: async (x: number, y: number) => {
+            // A move to the place the mouse already has is no movement, so no terminal could report it.
+            if (lastMove === `${x};${y}`) return
+            lastMove = `${x};${y}`
+            const onAlt = modes.has("1049")
+            const col = Math.floor(x / 8) + 1
+            const row = Math.floor(y / 16) + 1
+            if (!modes.has("1003") || !modes.has("1006")) {
+              if ((onAlt && opts.modeOffLeak === "alt") || (!onAlt && opts.modeOffLeak === "normal")) {
+                received += `\x1b[<35;${col};${row}M`
+              }
+              return
             }
-            return
-          }
-          if (onAlt) {
-            if (opts.altMoves !== false) received += `\x1b[<35;${col};${row}M`
-            return
-          }
-          if (opts.resizeDuringTest) rows = 30
-          const idx = normalMoveCount++
-          if (opts.normalMoves?.(idx)) received += `\x1b[<35;${col};${row}M`
-        },
-        injectDrag: async () => {
-          const onAlt = modes.has("1049")
-          const endCol = opts.sameAltEnd ? 40 : dragCall % 2 === 0 ? 40 : 32
-          dragCall += 1
-          lastMove = ""
-          if (!(modes.has("1002") || modes.has("1003")) || !modes.has("1006")) {
-            if ((onAlt && opts.modeOffLeak === "alt") || (!onAlt && opts.modeOffLeak === "normal")) {
-              received += `\x1b[<32;30;12M`
+            if (onAlt) {
+              if (opts.altMoves !== false) received += `\x1b[<35;${col};${row}M`
+              return
             }
-            return
-          }
-          if (onAlt) {
-            const held = opts.altMoves === false ? "" : `\x1b[<32;30;12M`
-            received += `\x1b[<0;20;12M${held}\x1b[<0;${endCol};12m`
-            return
-          }
-          if (opts.resizeDuringTest) rows = 30
-          const n = normalDragCount++
-          if (n === 0) {
-            // Clearing drag: simulates a stuck is_selecting flag cleared on release.
-            const held = opts.clearingMoves === false ? "" : `\x1b[<32;30;12M`
-            received += `\x1b[<0;20;12M${held}\x1b[<0;${endCol};12m`
-            return
-          }
-          const idx = n - 1
-          const held = opts.normalMoves?.(idx) ? `\x1b[<32;30;12M` : ""
-          const release = opts.dropNormalRelease && idx === 1 ? "" : `\x1b[<0;${endCol};12m`
-          received += `\x1b[<0;20;12M${held}${release}`
+            if (opts.resizeDuringTest) rows = 30
+            const idx = normalMoveCount++
+            if (opts.normalMoves?.(idx)) received += `\x1b[<35;${col};${row}M`
+          },
+          injectDrag: async () => {
+            const onAlt = modes.has("1049")
+            const endCol = opts.sameAltEnd ? 40 : dragCall % 2 === 0 ? 40 : 32
+            dragCall += 1
+            lastMove = ""
+            if (!(modes.has("1002") || modes.has("1003")) || !modes.has("1006")) {
+              if ((onAlt && opts.modeOffLeak === "alt") || (!onAlt && opts.modeOffLeak === "normal")) {
+                received += `\x1b[<32;30;12M`
+              }
+              return
+            }
+            if (onAlt) {
+              const held = opts.altMoves === false ? "" : `\x1b[<32;30;12M`
+              received += `\x1b[<0;20;12M${held}\x1b[<0;${endCol};12m`
+              return
+            }
+            if (opts.resizeDuringTest) rows = 30
+            const n = normalDragCount++
+            if (n === 0) {
+              // Clearing drag: simulates a stuck is_selecting flag cleared on release.
+              const held = opts.clearingMoves === false ? "" : `\x1b[<32;30;12M`
+              received += `\x1b[<0;20;12M${held}\x1b[<0;${endCol};12m`
+              return
+            }
+            const idx = n - 1
+            const held = opts.normalMoves?.(idx) ? `\x1b[<32;30;12M` : ""
+            const release = opts.dropNormalRelease && idx === 1 ? "" : `\x1b[<0;${endCol};12m`
+            received += `\x1b[<0;20;12M${held}${release}`
+          },
+        },
+        readInput: async (pattern: RegExp, _: number, act: () => Promise<void>) => {
+          received = ""
+          await act()
+          return pattern.exec(received)
+        },
+        readInjected: async (pattern: RegExp, _: number, act: () => Promise<void>) => {
+          received = ""
+          await act()
+          return { match: pattern.exec(received), reason: "reply", raw: received, rawBase64: btoa(received) }
         },
       },
-      readInput: async (pattern: RegExp, _: number, act: () => Promise<void>) => {
-        received = ""
-        await act()
-        return pattern.exec(received)
+      probe,
+      {
+        get cols() {
+          return 80
+        },
+        get rows() {
+          return rows
+        },
       },
-      readInjected: async (pattern: RegExp, _: number, act: () => Promise<void>) => {
-        received = ""
-        await act()
-        return { match: pattern.exec(received), reason: "reply", raw: received, rawBase64: btoa(received) }
-      },
-    } as unknown as TermProbeSource
+    ) as unknown as TermProbeSource
     const result = await probe.term!(ctx)
     return { result, writes, modes }
   }
@@ -393,6 +415,8 @@ describe("Piece 97 Part A: Warp dual-screen 1002 drags and 1003 moves (#34529)",
     ["only 1 of 3 normal drags moves", { normalMoves: (i: number) => i === 0 }],
     ["normal drag misses release", { dropNormalRelease: true }],
     ["position question unanswered", { dropPositionAt: 3 }],
+    ["CSI 18 t unanswered before", { dropSizeAt: "before" as const }],
+    ["CSI 18 t unanswered after", { dropSizeAt: "after" as const }],
     ["window size changed", { resizeDuringTest: true }],
   ])("input.button-event-mouse stays Open when %s", async (_name, opts) => {
     const { result } = await runWarpMouse("input.button-event-mouse", opts)
@@ -406,6 +430,8 @@ describe("Piece 97 Part A: Warp dual-screen 1002 drags and 1003 moves (#34529)",
     ["mode-off leaks on normal screen", { modeOffLeak: "normal" as const }],
     ["only 1 of 3 normal moves reports", { normalMoves: (i: number) => i === 1 }],
     ["position question unanswered", { dropPositionAt: 4 }],
+    ["CSI 18 t unanswered before", { dropSizeAt: "before" as const }],
+    ["CSI 18 t unanswered after", { dropSizeAt: "after" as const }],
     ["window size changed", { resizeDuringTest: true }],
   ])("modes.mouse-all stays Open when %s", async (_name, opts) => {
     const { result } = await runWarpMouse("modes.mouse-all", opts)
@@ -425,5 +451,27 @@ describe("Piece 97 Part A: Warp dual-screen 1002 drags and 1003 moves (#34529)",
   test("non-Warp apps never enter the alternate screen during 1002 or 1003 probes", async () => {
     const { writes } = await runWarpMouse("input.button-event-mouse", { backendName: "kitty" })
     expect(writes.join("")).not.toContain("1049")
+  })
+
+  test("Piece 98 #4: fake source enforces unified.ts's UndeclaredTerminalGeometry guard", () => {
+    const undeclared = withGuardedTerminalGeometry(
+      { kind: "live" as const },
+      { id: "input.button-event-mouse" },
+      { cols: 80, rows: 24 },
+    )
+    expect(() => undeclared.rows).toThrow(/accessed undeclared or unavailable terminal geometry/)
+    expect(() => undeclared.cols).toThrow(/accessed undeclared or unavailable terminal geometry/)
+    try {
+      void undeclared.rows
+    } catch (error) {
+      expect((error as Error).name).toBe("UndeclaredTerminalGeometry")
+    }
+    const declared = withGuardedTerminalGeometry(
+      { kind: "live" as const },
+      { id: "modes.deccolm", termNeedsGeometry: true },
+      { cols: 80, rows: 24 },
+    )
+    expect(declared.cols).toBe(80)
+    expect(declared.rows).toBe(24)
   })
 })
