@@ -7261,10 +7261,16 @@ export function linkClicksAreShown(
 ): CardModel {
   if (featureId !== "extensions.osc8") return model
   const clicked = evidence
-    ?.map((line) => /^(Clicked|Double-clicked) \d+ places with (Ctrl|Cmd) held/.exec(line))
+    ?.map((line) =>
+      /^(Clicked|Double-clicked) \d+ places with (Ctrl|Cmd) held|^(Clicked) \d+ places with a plain left click/.exec(
+        line,
+      ),
+    )
     .find(Boolean)
   if (!clicked) return model
-  const click = `${clicked[1] === "Clicked" ? "Click" : "Double-click"} it with ${clicked[2]} held`
+  const click = clicked[3]
+    ? "Click it"
+    : `${clicked[1] === "Clicked" ? "Click" : "Double-click"} it with ${clicked[2]} held`
   const mac = clicked[2] === "Cmd"
   const steps: Omit<CardStepRow, "num">[] = []
   let [open, closed] = [false, false]
@@ -7273,7 +7279,7 @@ export function linkClicksAreShown(
     open = false
   }
   for (const { num: _num, ...step } of model.steps) {
-    if (/^ESC \[ \?100[06] [hl]$/.test(step.code)) continue
+    if (/^ESC \[ \?100[0236] [hl]$/.test(step.code)) continue
     // The command that closes the link comes between the text and the click.
     const closes = /^ESC \](?:8|99991);; ?BEL$/.test(step.code)
     const beside = mac && closed && step.words === "Print text"

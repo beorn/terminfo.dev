@@ -1545,7 +1545,16 @@ export const RUN_SENTENCES: readonly RunSentence[] = [
     expected: "The accent takes no cell of its own",
     yes: "The accent takes no cell of its own",
   },
-  // Herdr's run clicked on the word: nobody read a stored link (#34529).
+  // Linux click runs (Herdr, Alacritty, Ghostty): nobody read a stored link (#34529).
+  ...(["ok", "no"] as const).map((on) => ({
+    test: "extensions.osc8",
+    on,
+    when: /Clicked \d+ places with a plain left click/,
+    expected: "The link opens on a plain left click",
+    yes: "The link opens on a plain left click",
+    no: "The link doesn’t open on a plain left click",
+    value: false as const,
+  })),
   ...(["ok", "no"] as const).map((on) => ({
     test: "extensions.osc8",
     on,

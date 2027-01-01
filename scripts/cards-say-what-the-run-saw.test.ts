@@ -710,6 +710,76 @@ describe("a multiplexer's row decided by what happened, not by a reply (#34529)"
     expect(model.steps.map((step) => step.num)).toEqual([1, 2, 3, 4, 5, 6])
   })
 
+  it("names plain left click vs Ctrl held for Linux Alacritty and Ghostty links and checks their controls (#34529 Piece 90)", () => {
+    const linuxLink = (
+      status: "supported" | "unsupported",
+      detailExtra: Record<string, unknown>,
+      opened = status === "supported" ? [at("a"), "", "", at("d"), "", at("f")] : [at("a"), "", "", "", "", at("f")],
+    ) =>
+      stored({
+        featureId: "extensions.osc8",
+        subjectKind: "app",
+        status,
+        assertionType: "buffer_state",
+        callback: {
+          status: "measured",
+          reader: "state",
+          detail: {
+            opener: "a recorder named xdg-open",
+            pointerProof: { target: { col: 40, row: 12 }, move: { col: 40, row: 12 }, click: { col: 40, row: 12 } },
+            timing: { slowestOpenMs: 20, waitedOnTargetMs: 3000, requiredNoWaitMs: 3000 },
+            ...(status === "unsupported" ? { directSelfTest: { ok: true } } : {}),
+            ...detailExtra,
+            steps: opened.map((uri) => ({ opened: uri })),
+          },
+        },
+        assertions: [{ kind: status === "supported" ? "positive" : "negative", expected: "", observed: "{}" }],
+      })
+
+    const alacrittyYes = said(linuxLink("supported", { gesture: "click", program: "alacritty" }))
+    expect(alacrittyYes[0]).toBe("Clicked 6 places with a plain left click; our test noted the address instead of opening a browser.")
+    const alacrittyNo = said(linuxLink("unsupported", { gesture: "click", program: "alacritty" }))
+    expect(alacrittyNo[0]).toBe("Clicked 6 places with a plain left click; our test noted the address instead of opening a browser.")
+    expect(alacrittyNo[1]).toBe("The word with the link opened nothing, while an address in plain sight was opened.")
+
+    const find = ["\x1b[?1002l", "\x1b[?1000h", "\x1b[?1003h", "\x1b[?1006h", "\x1b[?1006l", "\x1b[?1003l", "\x1b[?1000l"]
+    const writes = [...find, at("a"), `\x1b]8;;${at("d")}\x07`, "link-word", "\x1b]8;;\x07"]
+    const model = buildCardModel({
+      ...{ status: "unsupported", featureId: "extensions.osc8", featureName: "OSC 8", shortSubjectName: "Alacritty" },
+      ...{ subjectKind: "app", assertionType: "buffer_state", expectedSentence: "", traceEvidence: alacrittyNo },
+      exchange: {
+        events: writes.map((sequence) => ({ kind: "write", sequence })),
+        evidence: alacrittyNo,
+        assertions: [{ kind: "negative", expected: "", observed: "{}" }],
+        withheldReply: false,
+      },
+    } as never)
+    expect(model.expected?.words).toBe("The link opens on a plain left click")
+    expect(model.received?.words).toBe("The link doesn’t open on a plain left click")
+    expect(model.steps.map((step) => step.words)).toEqual([
+      "Print text",
+      "Click it",
+      "Start hyperlink",
+      "Print text",
+      "End hyperlink",
+      "Click it",
+    ])
+
+    const ghosttyNo = said(linuxLink("unsupported", { gesture: "ctrl-click", program: "ghostty", portal: { checked: true, active: false } }))
+    expect(ghosttyNo[0]).toBe("Clicked 6 places with Ctrl held; our test noted the address instead of opening a browser.")
+
+    // Refusals for missing or failed controls.
+    expect(() => said(linuxLink("unsupported", { gesture: "ctrl-click", portal: { checked: true, active: true } }))).toThrow(/portal/)
+    expect(() => said(linuxLink("unsupported", { gesture: "click", directSelfTest: { ok: false } }))).toThrow(/self-test/)
+    expect(() =>
+      said(linuxLink("unsupported", { gesture: "click", timing: { slowestOpenMs: 20, waitedOnTargetMs: 1000, requiredNoWaitMs: 3000 } })),
+    ).toThrow(/post-click wait/)
+    expect(() =>
+      said(linuxLink("supported", { gesture: "click", pointerProof: { target: { col: 40, row: 12 }, move: { col: 45, row: 12 }, click: { col: 40, row: 12 } } })),
+    ).toThrow(/calibration/)
+    expect(() => said(linuxLink("supported", { gesture: "middle-click" }))).toThrow(/gesture/)
+  })
+
   it("names the clipboard's old text as the reason for a No, only when it was this run's own", () => {
     const write = (observed: string) =>
       stored({

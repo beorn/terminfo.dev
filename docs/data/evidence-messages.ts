@@ -154,8 +154,8 @@ export type EvidenceFacts =
       warp?: true
     }
   | { kind: "app-state"; read: "own-trace"; bodies: readonly string[]; parser?: true; noText?: true }
-  /** Clicks with Ctrl held on a word that carries the link, and on the same word without it (#34529). */
-  | { kind: "app-state"; read: "link-clicks"; clicks: number; opened: boolean }
+  /** Clicks on a word that carries the link, and on the same word without it (plain left click or Ctrl held, #34529). */
+  | { kind: "app-state"; read: "link-clicks"; clicks: number; opened: boolean; gesture?: "click" | "ctrl-click" }
   /** macOS: clicks with Cmd held; a page of our own test noted each address that was opened (#34529). */
   | { kind: "app-state"; read: "mac-links"; clicks: number; double: boolean; opened: boolean }
   /** macOS: the title after two title commands, a made-up one and OSC 0 (#34529). */
@@ -1774,17 +1774,71 @@ function linkClicks(stored: StoredEvidence): EvidenceFacts {
   const [first, plain, madeUp, linked, again, last] = opened
   const address = (value: unknown, letter: string) =>
     typeof value === "string" && value.startsWith("https://example.com/") && value.endsWith(letter)
+  const rawGesture = at(stored.callback, "detail.gesture")
+  if (rawGesture !== undefined && rawGesture !== "click" && rawGesture !== "ctrl-click") {
+    fail(stored, "app-state", `link click with an unrecognized gesture ${JSON.stringify(rawGesture)}`)
+  }
+  const gesture = rawGesture as "click" | "ctrl-click" | undefined
+  const pointerProof = at(stored.callback, "detail.pointerProof")
+  if (pointerProof !== undefined) {
+    const cellOf = (key: string) => {
+      const col = at(pointerProof, `${key}.col`)
+      const row = at(pointerProof, `${key}.row`)
+      return Number.isSafeInteger(col) && Number.isSafeInteger(row) ? { col: col as number, row: row as number } : null
+    }
+    const [target, move, click] = [cellOf("target"), cellOf("move"), cellOf("click")]
+    if (
+      !target ||
+      !move ||
+      !click ||
+      Math.abs(move.col - target.col) > 1 ||
+      Math.abs(move.row - target.row) > 1 ||
+      Math.abs(click.col - target.col) > 1 ||
+      Math.abs(click.row - target.row) > 1
+    ) {
+      fail(stored, "app-state", "link clicks whose pointer move/click calibration missed the target cell")
+    }
+  }
+  const passed = stored.status === "supported"
+  if (!passed && gesture !== undefined) {
+    const portal = at(stored.callback, "detail.portal")
+    if (portal !== undefined && (at(portal, "checked") !== true || at(portal, "active") === true)) {
+      fail(stored, "app-state", "link No while a desktop portal was active or unchecked")
+    }
+    const timing = at(stored.callback, "detail.timing")
+    const waited = at(timing, "waitedOnTargetMs")
+    const required = at(timing, "requiredNoWaitMs")
+    const slowest = at(timing, "slowestOpenMs")
+    if (
+      typeof waited !== "number" ||
+      typeof required !== "number" ||
+      typeof slowest !== "number" ||
+      required < 3000 ||
+      waited < required
+    ) {
+      fail(stored, "app-state", "link No without a full post-click wait")
+    }
+    if (at(stored.callback, "detail.directSelfTest.ok") !== true) {
+      fail(stored, "app-state", "link No without a verified direct opener self-test")
+    }
+  }
   if (
     opened.length !== 6 ||
     !address(first, "a") ||
     !address(last, "f") ||
     [plain, madeUp, again].some((value) => value !== "") ||
     !(linked === "" || address(linked, "d")) ||
-    (linked !== "") !== (stored.status === "supported")
+    (linked !== "") !== passed
   ) {
     fail(stored, "app-state", "clicks on a link without the controls that open a visible address and nothing else")
   }
-  return { kind: "app-state", read: "link-clicks", clicks: opened.length, opened: linked !== "" }
+  return {
+    kind: "app-state",
+    read: "link-clicks",
+    clicks: opened.length,
+    opened: linked !== "",
+    ...(gesture !== undefined && { gesture }),
+  }
 }
 
 function declaredFacts(stored: StoredEvidence, read: AppStateRead): EvidenceFacts {
@@ -4143,8 +4197,9 @@ const TEMPLATES: { [K in EvidenceKind]: Template<K> } = {
       ]
     }
     if (facts.read === "link-clicks") {
+      const how = facts.gesture === "click" ? "with a plain left click" : "with Ctrl held"
       return [
-        `Clicked ${facts.clicks} places with Ctrl held; our test noted the address instead of opening a browser.`,
+        `Clicked ${facts.clicks} places ${how}; our test noted the address instead of opening a browser.`,
         facts.opened
           ? "The word with the link opened the link's hidden address; the same word without a link, or inside a made-up command, opened nothing."
           : "The word with the link opened nothing, while an address in plain sight was opened.",
